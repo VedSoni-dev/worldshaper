@@ -13,6 +13,11 @@
 | `meshing.rs` | mesh director (scores, 24 in flight, 8 uploads or 2 MB per frame, 20 Hz / 5 Hz remesh limit) and LOD tile scheduler |
 | `governor.rs` | quality steps, FPS cap, background throttle, battery, thermal |
 | `camera.rs` `input.rs` `platform.rs` `shelf.rs` `uihost.rs` | camera maths, key codes and bindings, macOS calls, disk operations on `ws-io` threads, bridge to ws-ui |
+| `soundscape.rs` | what the state and events sound like (docs/build/audio.md) |
+| `hero*.rs` | the live scene behind Home (docs/build/hero.md) |
+| `offer.rs` | price of a making while the player is still typing: `ws_create` quote on a short thread, 0.2 s after the last change |
+| `mapper.rs` | the map picture: one column a frame within 3 columns of the player, kept in `<home>/cache/maps/<world>.map` |
+| `beginner.rs` | the clueless newcomer of the bot |
 | `bot.rs` `persona.rs` `headless.rs` `bench.rs` `soak.rs` `icon.rs` `offscreen.rs` | subcommands |
 
 ## Threads
@@ -67,6 +72,9 @@ All four automation commands use a private `WORLDSHAPER_HOME` (bot: `<shots>/hom
 `key <name> down|up` · `tap <name> [s]` · `action <Action> down|up|tap` · `mouse <dx> <dy>` · `look <yaw°> <pitch°>` · `cursor <x> <y>` · `click [left|right|middle] [s]` · `scroll <lines>` · `text <words>`
 `cmd teleport x y z | time n | skip n | give block|item <key> [n] | slot n | fly on|off | mode creative|survival|peaceful | say <words> | describe <words> | fuse a b | craft <recipe> | cast <spell> | respawn | place | use | pick | attack | dig on|off`
 `ui play | home | resume | quit | screenshot | open <id> | new <name> | fork | export <path> | import <path>`
+`strip <name> <frames> [every]` (contact sheet of the next frames at exactly 1/60 s each) · `catch <event> <name> [after] [timeout s] [before] [every]` (the frames around the next impact, kill, heavy, slash, telegraph, spell, topple, title, ripple, forming, bubble or toast)
+`fight on|off [seconds between blows] [species]` (chase and strike; `wait` keeps fighting) · `near villager|creature|item [dist]` then follows and faces it until `look` or `unwatch` · `tree [height]` · `calm motion|flashes|both|off` · `plain on|off` · `third on|off` · `stats` (audio, soundscape and event counts into the report)
+`beginner <seed> <minutes>`: a newcomer with real keys and mouse; logs margin notes, deaths and `STUCK` (30 s with nothing new), a picture every 30 s
 `shot <name>` (PNG in the shots folder) · `expect playing|home|alive|no_stall|tick_ge n|columns_ge n|meshes_ge n|target <text>|file <path>` · `log <text>` · `quit`
 A `report.json` is written next to the shots; the exit code is 1 when any line failed.
 
@@ -82,9 +90,10 @@ Compare: regress when a metric is more than 5% worse and more than 3x noise (1.4
 `simthread.rs`: `AUTOSAVE_TICKS`, `MAX_COLS_IN_FLIGHT`. `meshing.rs`: `MAX_MESH_IN_FLIGHT`, `UPLOADS_PER_FRAME`, `UPLOAD_BYTES_PER_FRAME`, `NEIGHBOUR_WAIT_NS`, detail distance (`detail_m`). `governor.rs`: thresholds 0.90 / 0.65 of budget, 2 s / 10 s / 5 s. `game.rs`: memory shed ladder in `slow_tick` (1100 MB soft ceiling), `THUMB_EVERY_S`. `camera.rs`: `LOOK_SPEED`, bob, sprint FOV.
 
 ## Known gaps
+- The map remembers at 2 m per pixel and at most 6000 columns per world.
 - Occlusion (`WindowEvent::Occluded`) pauses the world; there is no "keep running in the background" switch in `AppSettings`.
 - `AppSettings::battery_mode` is a bool: true = saver always on; false = on only while macOS Low Power Mode is on.
 - Import shows three steps from two calls: `import_preview` (step 1), then `import` (steps 2 and 3 together; a failure is shown on step 2).
 - Benchmark `crowd` and `flood_fire` can only use what `Command`s allow (options, placing blocks); there is no way to inject 512 synthetic laws or spawn 1536 entities directly.
-- `hud.spell` (selected spell) has no `Command`; next-spell is kept in ws-app and `Cast` sends the chosen key.
+- `hud.spell` (selected spell) has no `Command`; next-spell is kept in ws-app, `Cast` sends the chosen key and `GameUi::set_spell` tells the HUD.
 - The open-file hook adds `application:openURLs:` to winit's delegate class; it only fires for the bundled app (a bare binary gets files as arguments).

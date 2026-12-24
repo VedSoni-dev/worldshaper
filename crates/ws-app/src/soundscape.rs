@@ -469,7 +469,15 @@ impl Soundscape {
                 }
                 audio.play(Some(*at), sym!("gust"), 0.5, 1.5);
             }
-            RenderEvent::Title { style, .. } => { if style.as_str().contains("boss") { audio.play(None, sym!("omen"), 1.0, 0.8); audio.music_cue(Cue::Boss, 45.0); } else if !style.as_str().contains("law") { audio.play(None, sym!("book_open"), 0.8, 1.0); audio.moment(Sting::Discovery); } }
+            RenderEvent::Title { style, .. } => {
+                let k = style.as_str(); let over = k.contains("felled") || k.contains("spared") || k.contains("friend");
+                if k.contains("boss") || k.contains("nemesis") {
+                    // how it ends decides the piece: a sad one grieves, a strange one wonders, a finished one lets go
+                    let cue = if k.contains("grief") { Cue::Grief } else if k.contains("wonder") || over { Cue::Wonder } else { Cue::Boss };
+                    if over { audio.moment(Sting::Discovery); } else { audio.play(None, sym!("omen"), 1.0, 0.8); }
+                    audio.music_cue(cue, if over { 25.0 } else { 45.0 });
+                } else if !matches!(k, "law" | "phase" | "finish" | "line") { audio.play(None, sym!("book_open"), 0.8, 1.0); audio.moment(Sting::Discovery); }
+            }
             RenderEvent::Topple { at, height, .. } => {
                 // the creak, then the crash and the leaves, bigger for a taller tree
                 let big = (*height as f32 / 12.0).clamp(0.4, 1.5);

@@ -69,4 +69,5 @@ Rules the hero relies on:
 `hero_shots.rs`: one `Shot` per entry; `secs`, the path points and `sky` are plain numbers. `PARALLAX` in `hero.rs`.
 
 ## State
-(filled in as the work lands)
+Hooked in and running. Launch: a dawn haze (`DAWN` in hero.rs, never black) covers the scene until the 5 x 5 columns round the first camera are meshed, then lifts over 1.6 s. First run: `HeroIn::greeting` moves the word up and right, because the "Who goes there?" card and the traveller stand in the lower left.
+River mist uses `steam` with n > 8, which draws puffs only; n <= 8 (a pot, a vent) also gets brushed curls.

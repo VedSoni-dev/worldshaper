@@ -87,7 +87,7 @@ impl Vfx {
             // it bursts: shards with weight, an ink pop, chips by the particle recipe
             self.bits.shards(at, col, darken(col, 0.25), (4 + n as usize / 4).min(9), now);
             self.add(Fx::burst(at, 0.75, 8.0).col(INK, lighten(col, 0.5)).life(0.1).at(now));
-            self.add(Fx::ring(at, self.ev.basis.1 * 0.2, self.ev.basis.2 * 0.2, 0.1).col(PAPER, lighten(col, 0.5)).life(0.16).grow(1.0, 3.2).fade(0.3).at(now));
+            self.add(Fx::ring(at, self.ev.basis.1 * 0.2, self.ev.basis.2 * 0.2, 0.1).col(PAPER, lighten(col, 0.5)).life(0.16).alpha(0.65).grow(1.0, 3.0).fade(0.3).at(now));
         } else if key.contains("door") || key == "open" || key == "close" {
             // a door swings: the quarter circle a draughtsman draws for it, inked on the floor for a moment
             let away = Vec3::new(at.x - self.ev.player.x, 0.0, at.z - self.ev.player.z).normalize_or(Vec3::Z);

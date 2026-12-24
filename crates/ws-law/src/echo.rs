@@ -290,7 +290,7 @@ impl EchoState {
         for i in 0..self.scratch.len() {
             let e = self.scratch[i]; let at = BlockPos::from_vec(e.pos);
             if e.kind == Kinds::VILLAGER { let aff = (mind.affinity)(e.id); let name = if graph::villager(e.species).is_none() { (mind.name)(e.id) } else { None }; if let Some(p) = self.person(e.id, e.species, at) { p.at = at; p.alive = true; p.affinity = aff; if p.name.is_empty() && let Some(n) = name { p.name = n; } } }
-            else if e.kind == Kinds::CREATURE { if let Some(p) = self.pets.iter_mut().find(|p| p.id == e.id || (p.made && p.id.is_none() && p.species == e.species)) { p.id = e.id; p.at = at; if at.dist2(self.player) <= 32 * 32 { p.seen = tick; p.left = false; } } }
+            else if e.kind == Kinds::CREATURE && let Some(p) = self.pets.iter_mut().find(|p| p.id == e.id || (p.made && p.id.is_none() && p.species == e.species)) { p.id = e.id; p.at = at; if at.dist2(self.player) <= 32 * 32 { p.seen = tick; p.left = false; } }
         }
         // What the village itself decided about a death: who is blamed, who has the keys, who does the work now.
         for g in (mind.graves)() {
@@ -304,7 +304,7 @@ impl EchoState {
                 if id.is_none() { continue; } let Some(p) = self.people.iter().find(|p| p.id == id && p.alive) else { continue }; let r = Ref { id, key: p.key, at: p.at, alive: true };
                 let c = &mut self.seeds[i].carriers; match c.iter_mut().find(|c| c.0 == slot) { Some(c) => c.1 = r, None => if !c.is_full() { c.push((slot, r)); } }
             }
-            if g.at.x != 0 || g.at.z != 0 { if let Some(c) = self.seeds[i].carriers.iter_mut().find(|c| c.0 == Slot::Grave) { c.1.at = g.at; } }
+            if (g.at.x != 0 || g.at.z != 0) && let Some(c) = self.seeds[i].carriers.iter_mut().find(|c| c.0 == Slot::Grave) { c.1.at = g.at; }
         }
         // Animals that carry it themselves: the one that was let go, the one that was orphaned.
         for b in (mind.beasts)() {
@@ -312,7 +312,8 @@ impl EchoState {
             if let Some(s) = self.seeds.iter_mut().find(|s| s.deed == deed && s.subject.key == b.species && s.state == SeedState::Growing) && let Some(c) = s.carriers.iter_mut().find(|c| c.0 == slot) && (c.1.id.is_none() || c.1.id == b.id || !c.1.alive || (slot == Slot::Young && w.entity(c.1.id).is_none())) { c.1 = Ref { id: b.id, key: b.species, at: b.at, alive: true }; }
         }
         // Carriers move and die with what they are.
-        for s in &mut self.seeds { for c in &mut s.carriers { if c.1.id.is_none() { if let Some(p) = self.people.iter().find(|p| p.key == c.1.key && c.0 == Slot::Stranger && c.1.key.is_some()) { c.1.id = p.id; } continue; } if let Some(p) = self.people.iter().find(|p| p.id == c.1.id) { c.1.at = p.at; c.1.alive = p.alive; } else if let Some(e) = self.scratch.iter().find(|e| e.id == c.1.id) { c.1.at = BlockPos::from_vec(e.pos); } } }
+        for s in &mut self.seeds { for c in &mut s.carriers { if c.1.id.is_none() { if let Some(p) = self.people.iter().find(|p| p.key == c.1.key && c.0 == Slot::Stranger && c.1.key.is_some()) { c.1.id = p.id; } continue; }
+        if let Some(p) = self.people.iter().find(|p| p.id == c.1.id) { c.1.at = p.at; c.1.alive = p.alive; } else if let Some(e) = self.scratch.iter().find(|e| e.id == c.1.id) { c.1.at = BlockPos::from_vec(e.pos); } } }
         // Time and weather, as the world's own occasions.
         let t = w.time_of_day(); let phase = if t >= 0.55 { 2 } else if t >= 0.45 { 1 } else { 0 };
         if phase != self.phase { self.phase = phase; self.trig([When::Dawn, When::Dusk, When::Night][phase as usize], EntityId::NONE, Sym::NONE, self.player); }

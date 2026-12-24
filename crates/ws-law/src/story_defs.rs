@@ -174,7 +174,10 @@ fn load() -> StoryLib {
             _ => kinds[2] = true,
         } }
         let i = i as u16;
-        if kinds[0] { lib.spots.push(i); } if kinds[1] { lib.with.push(i); } if kinds[2] { lib.by_event.push(i); } if kinds[3] { lib.by_count.push(i); }
+        if kinds[0] { lib.spots.push(i); }
+        if kinds[1] { lib.with.push(i); }
+        if kinds[2] { lib.by_event.push(i); }
+        if kinds[3] { lib.by_count.push(i); }
     }
     check(&lib, &mut e);
     lib.errors = e; lib
@@ -188,7 +191,7 @@ fn check(lib: &StoryLib, e: &mut Vec<String>) {
         if c.text.chars().count() > 420 || c.wild.chars().count() > 420 { e.push(format!("clue {}: text over 420 characters", c.key)); }
         if c.find.is_empty() { e.push(format!("clue {}: cannot be found", c.key)); }
         if !(1..=3).contains(&c.act) { e.push(format!("clue {}: act {}", c.key, c.act)); }
-        if let Some(l) = &c.leaf { if !(1..=9).contains(&l.n) || l.law.is_empty() || l.riddle.is_empty() || l.denial.is_empty() { e.push(format!("leaf {}: incomplete", c.key)); } }
+        if let Some(l) = &c.leaf && (!(1..=9).contains(&l.n) || l.law.is_empty() || l.riddle.is_empty() || l.denial.is_empty()) { e.push(format!("leaf {}: incomplete", c.key)); }
     }
     let mut ns: Vec<u8> = lib.leaves().filter_map(|c| c.leaf.as_ref().map(|l| l.n)).collect(); ns.sort();
     if !lib.clues.is_empty() && ns != (1..=9).collect::<Vec<u8>>() { e.push(format!("the Nine Leaves are numbered {ns:?}")); }

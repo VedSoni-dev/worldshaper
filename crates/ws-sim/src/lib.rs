@@ -20,7 +20,7 @@ pub mod story;
 pub mod entity; pub mod creatures; pub mod path; pub mod spawn; pub mod combat; pub mod villager_body;
 pub mod creature_echo;
 // moves agent (moves, bosses, the Nemesis, the player's side of a fight: docs/build/moves.md)
-pub mod moves; pub mod moves_run; pub mod moves_player; pub mod bosses; pub mod bosses_bot; pub mod nemesis;
+pub mod moves; pub mod moves_run; pub mod moves_player; pub mod bosses; pub mod bosses_bot; pub mod nemesis; pub mod casts;
 #[cfg(test)] mod tick_trace;
 
 pub use world::{Entity, World};

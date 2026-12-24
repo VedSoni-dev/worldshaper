@@ -1,7 +1,8 @@
 //! Contact sheets of creatures, each fitted to its own tile, by day or by night, so a model can be judged one at a time:
 //!   scripts/cargo-lock.sh run --release -p ws-render --example bestiary -- <out dir> [--plans] [--ron <creatures file>]... [--keys a,b] [--night] [--act]
 //! `--plans`: the fourteen newer body plans in a few proportions. `--ron`: reads the species straight from the file, so an edit
-//! shows without a rebuild. `--act`: everyone does something. Prints which creature is in which tile, and its part count.
+//! shows without a rebuild. `--act`: everyone does something. `--poses`: each one standing, walking, running, sitting, asleep, glad,
+//! angry, afraid, eating, curious. Prints which creature is in which tile, and its part count.
 use glam::{Mat4, Vec3};
 use ws_render::entities::{self, body, bx, Builder, Entities, EntityFrame, PartGpu, PartInst, SceneParams, Xf};
 use ws_types::*;
@@ -27,14 +28,16 @@ fn plans() -> Vec<SpeciesDef> {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect(); let mut out = std::path::PathBuf::from("target/bestiary"); let (mut night, mut act) = (false, false); let mut defs: Vec<SpeciesDef> = Vec::new(); let mut keys: Vec<String> = Vec::new(); let mut name = String::from("all"); let mut i = 0;
-    while i < args.len() { match args[i].as_str() { "--night" => night = true, "--act" => act = true, "--plans" => { defs.extend(plans()); name = "plans".into(); }
+    let args: Vec<String> = std::env::args().skip(1).collect(); let mut out = std::path::PathBuf::from("target/bestiary"); let (mut night, mut act, mut poses) = (false, false, false); let mut defs: Vec<SpeciesDef> = Vec::new(); let mut keys: Vec<String> = Vec::new(); let mut name = String::from("all"); let mut i = 0;
+    while i < args.len() { match args[i].as_str() { "--night" => night = true, "--act" => act = true, "--poses" => poses = true, "--plans" => { defs.extend(plans()); name = "plans".into(); }
         "--ron" => { i += 1; let p = std::path::PathBuf::from(&args[i]); let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())); defs.extend(ws_content::parse_list::<SpeciesDef>(&text).unwrap_or_else(|e| panic!("{}: {e}", p.display()))); name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("ron").into(); }
         "--keys" => { i += 1; keys = args[i].split(',').map(str::to_string).collect(); name = format!("{name}_some"); }
         s => out = s.into() } i += 1; }
     std::fs::create_dir_all(&out).expect("out dir");
     if defs.is_empty() { defs = ws_content::content().registry.species.clone(); }
     if !keys.is_empty() { defs.retain(|d| keys.iter().any(|k| *k == d.key.as_str())); }
+    const SAY: [(Anim, Mood); 10] = [(Anim::Idle, Mood::Content), (Anim::Walk, Mood::Content), (Anim::Run, Mood::Content), (Anim::Sit, Mood::Content), (Anim::Sleep, Mood::Content), (Anim::Idle, Mood::Joy), (Anim::Idle, Mood::Anger), (Anim::Idle, Mood::Fear), (Anim::Eat, Mood::Content), (Anim::Idle, Mood::Curiosity)];
+    if poses { defs = defs.iter().flat_map(|d| (0..SAY.len()).map(move |i| SpeciesDef { key: Sym::new(&format!("{}_{i}", d.key)), ..d.clone() })).collect(); name += "_poses"; }
     let mut reg = Registry::default(); for d in &defs { reg.insert(Creation::Species(d.clone()), false); } reg.rebuild(&[]);
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("adapter");
@@ -51,7 +54,7 @@ fn main() {
         let rows = chunk.len().div_ceil(COLS) as u32; let (sw, sh) = (TILE * COLS as u32, TILE * rows); let mut sheet = vec![30u8; (sw * sh * 4) as usize]; let mut names = Vec::new();
         for (k, d) in chunk.iter().enumerate() {
             let ix = page * per + k; let size = d.props.get(Prop::Size) as f32; let scale = if size > 0.0 { 0.25 + 3.75 * size / 100.0 } else { 1.0 };
-            let (anim, mood) = if act { acts[ix % acts.len()] } else { (Anim::Idle, Mood::Content) }; let speed = match anim { Anim::Walk => 1.6, Anim::Run => 4.5, Anim::Fly => 2.0, _ => 0.0 };
+            let (anim, mood) = if poses { SAY[ix % SAY.len()] } else if act { acts[ix % acts.len()] } else { (Anim::Idle, Mood::Content) }; let speed = match anim { Anim::Walk => 1.6, Anim::Run => 4.5, Anim::Fly => 2.0, _ => 0.0 };
             let e = EntView { light: if night { 0xF1 } else { 0xF0 }, glow: 0, look_at: EntityId::NONE, id: EntityId(10 + ix as u32), def: ix as u16, kind: EntKind::Creature, prev: Vec3::ZERO, pos: Vec3::ZERO, yaw_prev: 3.72, yaw: 3.72, head_pitch: 0.0, scale, speed, anim, mood, mood_strength: 100, flags: 0, tint: 0, hurt: 255, look: 0, thing: Thing::default() };
             let snap = Snapshot { ents: vec![e], ..Snapshot::default() }; let mut ents = Entities::new(); let light = |_: Vec3| (15u8, 0u8); let visible = |_: Vec3, _: f32| true; let mut t = 0.0;
             while t < 1.45 { t += 1.0 / 60.0; ents.build(&EntityFrame { snap: &snap, alpha: 1.0, cam: Vec3::ZERO, time: t, dt: 1.0 / 60.0, registry: &reg, people: &[], light: &light, visible: &visible, part_cap: entities::MAX_PARTS, detail: 96.0 }); }

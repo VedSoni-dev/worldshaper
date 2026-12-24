@@ -19,10 +19,11 @@ fn main() {
     let cast: Vec<u16> = if defs.is_empty() { keys.iter().filter_map(|k| reg.species_ix.get(&Sym::new(k)).copied()).collect() } else { defs.iter().filter(|d| keys.is_empty() || keys.iter().any(|k| *k == d.key.as_str())).map(|d| reg.species_ix[&d.key]).collect() };
     let (w, h, t) = (1280u32, 800u32, 400u32); let mut r = Renderer::new(None, w, h, &AppSettings::default()).expect("renderer"); r.registry(reg.clone()); for m in meshes { r.mesh(m); } for q in tiles { r.lod(q); } r.flush_uploads();
     // level ground: the flattest 24 m run toward the north near the spawn
-    let gy = |x: i32, z: i32| generator.ground_y(x, z); let mut best = (i32::MAX, spawn.x, spawn.z);
-    for dz in (-30..30).step_by(3) { for dx in (-30..30).step_by(3) { let (x, z) = (spawn.x + dx, spawn.z + dz); let (mut lo, mut hi) = (i32::MAX, i32::MIN); for s in 0..=24 { for sx in -2..=2 { let g = generator.ground(x + sx, z - s); let y = if g.water > g.y { 999 } else { g.y }; lo = lo.min(y); hi = hi.max(y); } } if hi - lo < best.0 { best = (hi - lo, x, z); } } }
+    let gy = |x: i32, z: i32| generator.ground_y(x, z); let mut best = (i32::MAX, spawn.x, spawn.z); let mut cols = std::collections::HashMap::new();
+    let mut open = |x: i32, y: i32, z: i32| { let c = cols.entry((x >> 5, z >> 5)).or_insert_with(|| generator.column(ColumnPos::new(x >> 5, z >> 5))); (1..4).all(|k| reg.bprops(c.get(BlockPos::new(x, y + k, z)).block()).get(Prop::Solid) < 50) };
+    for dz in (-60..50).step_by(4) { for dx in (-60..60).step_by(4) { let (x, z) = (spawn.x + dx, spawn.z + dz); let (mut lo, mut hi) = (i32::MAX, i32::MIN); for s in 0..=24 { for sx in -1..=1 { let g = generator.ground(x + sx, z - s); let y = if g.water > g.y || !open(x + sx, g.y, z - s) { 999 } else { g.y }; lo = lo.min(y); hi = hi.max(y); } } if hi - lo < best.0 { best = (hi - lo, x, z); } } }
     let feet = Vec3::new(best.1 as f32 + 0.5, gy(best.1, best.2) as f32 + 1.0, best.2 as f32 + 0.5); println!("standing at {feet:?}, height spread {}", best.0);
-    let sky = SkyState { time: 0.74, moon_phase: 0.1, cloud: 0.6, weather: if clear { WeatherKind::Clear } else { WeatherKind::Fog }, weather_strength: if clear { 0.0 } else { 0.6 }, wind: [0.3, 0.1], ..SkyState::default() };
+    let sky = SkyState { time: 0.74, moon_phase: 0.1, cloud: 0.6, weather: if clear { WeatherKind::Clear } else { WeatherKind::Fog }, fog: if clear { 1.0 } else { 1.8 }, weather_strength: if clear { 0.0 } else { 1.0 }, wind: [0.3, 0.1], ..SkyState::default() };
     for (page, chunk) in cast.chunks(4).enumerate() {
         let (sw, sh) = (t * 4, t * chunk.len() as u32); let mut sheet = vec![20u8; (sw * sh * 4) as usize]; let mut names = Vec::new();
         for (row, &def) in chunk.iter().enumerate() { let d = &reg.species[def as usize]; names.push(d.key.as_str().to_string()); let size = d.props.get(Prop::Size) as f32; let scale = 0.25 + 3.75 * size / 100.0;

@@ -89,7 +89,8 @@ impl Errands {
         }
     }
     fn hook(&mut self, src: Src, bound: Thing, who: EntityId, what: String, ev: &Event) {
-        if self.hooks.iter().any(|h| h.src == src && h.who == who && h.bound == bound) { return; } if self.hooks.len() >= 16 { self.hooks.remove(0); }
+        if self.hooks.iter().any(|h| h.src == src && h.who == who && h.bound == bound) { return; }
+        if self.hooks.len() >= 16 { self.hooks.remove(0); }
         self.hooks.push(Hook { src, bound, who, what: text::clean(&what, limits::NAME_LEN), at: ev.pos, tick: ev.tick });
     }
     /// A slower look: hurt and frightened neighbours, and what the Director has written since.
@@ -222,7 +223,9 @@ impl Errands {
         if !end.says.is_empty() { let s = fill(&end.says); let who = if !o.giver.is_none() { giver.map(|g| g.id) } else { d.ways.get(way as usize).and_then(|w| w.goals.iter().find_map(|g| if let Goal::Say { to: Who::V(k), .. } | Goal::Give { to: Who::V(k), .. } = g { Some(*k) } else { None })).and_then(|k| { let mut v = Vec::new(); if let Some(p) = w.entity(EntityId::PLAYER) { w.near(p.pos, 24.0, 24, &mut v); } v.iter().find(|e| e.species == k).map(|e| e.id) }) }; if let Some(id) = who { ops.push(Op::Speech { who: id, text: s.clone(), mood: end.mood.unwrap_or_default(), reply: true }); st.out.talk.push((id, s)); } }
         if let (Some(m), Some(g)) = (end.mood, giver) { ops.push(Op::SetMood { who: g.id, mood: m, strength: 60 }); }
         for (k, n) in &end.gives { let t = if reg.item_ix.contains_key(k) { Thing::item(*k) } else { Thing::block(*k) }; if reg.exists(t) { ops.push(Op::GiveItem { to: EntityId::PLAYER, thing: t, count: *n }); } }
-        if end.clue.is_some() { st.grant(end.clue); } if end.flag.is_some() && !self.flags.contains(&end.flag) { self.flags.push(end.flag); } if end.unflag.is_some() { self.flags.retain(|f| *f != end.unflag); }
+        if end.clue.is_some() { st.grant(end.clue); }
+        if end.flag.is_some() && !self.flags.contains(&end.flag) { self.flags.push(end.flag); }
+        if end.unflag.is_some() { self.flags.retain(|f| *f != end.unflag); }
         if let Some((topic, t)) = &end.claim { st.out.claims.push((*topic, fill(t))); }
         if let Some(f) = quest_lib().favour(end.favour) { let mut l = f.law.clone(); l.expires = Some(tick + f.ticks as u64); l.born = tick; if l.strength == 0 { l.strength = 60; } l.cause = Cause { actor: if o.name.is_empty() { "Wrenfold".into() } else { o.name.clone() }, actor_id: o.giver, ..st.cause(&what, o.at) }; for t in [sym!("story"), sym!("temp")] { if !l.tags.contains(&t) { l.tags.push(t); } } ops.push(Op::ProposeLaw(Box::new(l))); }
         if end.regard != 0 { let k = if o.who.is_some() { o.who } else { Sym::NONE }; if k.is_some() { upd(&mut self.regard, k, 0, |r| (r + end.regard as i16).clamp(-300, 300)); } }

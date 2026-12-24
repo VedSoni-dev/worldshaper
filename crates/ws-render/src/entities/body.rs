@@ -9,15 +9,23 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// Colours of one species, derived from its `Look` and effective props.
 #[derive(Clone, Copy, Debug)]
-pub struct Pal { pub body: u32, pub top: u32, pub belly: u32, pub accent: u32, pub dark: u32, pub bone: u32, pub eye: u32, pub pat: Pattern, pub contrast: u8, pub glow: u8, pub fur: bool, pub cute: bool, pub glow_col: u32, /** 0..1 from the Dread prop: above a half the face is drawn wrong on purpose */ pub dread: f32 }
+pub struct Pal { pub body: u32, pub top: u32, pub belly: u32, pub accent: u32, pub dark: u32, pub bone: u32, pub eye: u32, pub pat: Pattern, pub contrast: u8, pub glow: u8, pub fur: bool, pub cute: bool, pub glow_col: u32, /** 0..1 from the Dread prop: above a half the face is drawn wrong on purpose */ pub dread: f32, /** the larger of Dread and Aggressive, 0..1 */ pub menace: f32 }
 impl Pal {
     pub fn of(d: &SpeciesDef, props: &Props) -> Pal { Pal::from_look(&d.look, props) }
     pub fn from_look(l: &Look, props: &Props) -> Pal {
         let glow = props.get(Prop::Glow);
         Pal { body: l.base, top: if l.top & 0xFFFFFF != 0 { l.top } else { l.base }, belly: lighten(l.base, 0.38), accent: l.accent, dark: darken(l.base, 0.6), bone: 0xEFE6D2, eye: 0x1D1A24, pat: l.pattern, contrast: l.contrast,
-            glow: (glow as u32 * 2).min(255) as u8, fur: matches!(l.pattern, Pattern::Fur | Pattern::Moss | Pattern::Leaves), cute: props.get(Prop::Aggressive) < 45 && props.get(Prop::Dread) < 30, glow_col: if glow > 0 { lighten(l.accent, 0.4) } else { 0xFFE39A }, dread: props.get(Prop::Dread) as f32 / 100.0 }
+            glow: (glow as u32 * 2).min(255) as u8, fur: matches!(l.pattern, Pattern::Fur | Pattern::Moss | Pattern::Leaves), cute: props.get(Prop::Aggressive) < 45 && props.get(Prop::Dread) < 30, glow_col: if glow > 0 { lighten(l.accent, 0.4) } else { 0xFFE39A }, dread: props.get(Prop::Dread) as f32 / 100.0, menace: props.get(Prop::Dread).max(props.get(Prop::Aggressive)) as f32 / 100.0 }
     }
-    pub(super) fn skin(&self, p: P) -> P { let p = p.pat(self.pat, self.accent, self.contrast); if self.fur { p.fl(F_FUR) } else { p } }
+    pub(super) fn skin(&self, p: P) -> P { let p = p.pat(self.pat, self.accent, if matches!(self.pat, Pattern::Weave | Pattern::Tiles) { self.contrast * 9 / 20 } else { self.contrast }); if self.fur { p.fl(F_FUR) } else { p } }
+}
+/// Is this body one of the frightening ones? Dread or a temper on the stranger plans, or a body that says so by itself (bones, a
+/// twitch, a mouth too wide, nothing where the eyes go) on anything that means the least harm.
+pub fn grim(d: &BodyDef, pal: &Pal) -> bool {
+    use BodyPlan::*; let strange = matches!(d.plan, Stalker | Skeletal | Shade | Mask | Centipede | Spider | Treant | Swarm | Jelly | Tentacled | Centaur | Worm | Golem);
+    let odd = d.twitch >= 30 || d.mouth >= 2; if d.bones || d.mouth >= 3 || (d.eyes == 0 && strange && d.plan != Swarm) { return true; }
+    let spirit = matches!(d.plan, Wisp | Biped) && pal.dread >= 0.3; let hollow = pal.dread >= 0.35 && (d.glow_eyes || d.eyes < 2);
+    (strange && !pal.cute) || (odd && pal.menace > 0.0 && (strange || d.plan == Dragon || !pal.cute)) || spirit || hollow
 }
 #[inline] pub(super) fn pc(v: u8) -> f32 { v as f32 / 100.0 }
 
@@ -28,19 +36,19 @@ pub fn sim_height(d: &BodyDef) -> f32 {
         BodyPlan::Blob => 0.7, BodyPlan::Ray => 0.15, BodyPlan::Crab => 0.35, BodyPlan::Wisp => 0.8 }
 }
 fn hare(d: &BodyDef) -> bool { d.plan == BodyPlan::Quadruped && d.ears >= 4 && d.neck_pct <= 60 && d.horns == 0 }
-fn key(d: &BodyDef) -> u128 {
-    let b = [d.plan as u8, d.leg_pct, d.neck_pct, d.tail_pct, d.head_pct, d.girth_pct, d.horns, d.ears, d.eyes, d.wings as u8 | (d.spikes as u8) << 1 | (d.mane as u8) << 2 | (d.shell as u8) << 3 | (d.glow_eyes as u8) << 4];
+fn key(d: &BodyDef, grim: bool) -> u128 {
+    let b = [d.plan as u8, d.leg_pct, d.neck_pct, d.tail_pct, d.head_pct, d.girth_pct, d.horns, d.ears, d.eyes, d.wings as u8 | (d.spikes as u8) << 1 | (d.mane as u8) << 2 | (d.shell as u8) << 3 | (grim as u8) << 4 | d.mouth.min(7) << 5, d.arm_pct, d.carry.stable_hash() as u8, (d.carry.stable_hash() >> 8) as u8, d.twitch, d.veil];
     b.iter().fold(0u128, |k, v| (k << 8) | *v as u128)
 }
 static FITS: parking_lot::Mutex<Option<rustc_hash::FxHashMap<u128, (f32, Vec3)>>> = parking_lot::Mutex::new(None);
 /// Builds the body once without ears, horns, wings and other trim, and measures it: (scale that makes the body as tall as the
 /// hit box, fitted width / height / length). Cached per `BodyDef`, so it allocates only the first time a shape is seen.
-fn measured(d: &BodyDef) -> (f32, Vec3) {
-    let k = key(d);
+fn measured(d: &BodyDef, grim: bool) -> (f32, Vec3) {
+    let k = key(d, grim);
     if let Some(v) = FITS.lock().as_ref().and_then(|m| m.get(&k).copied()) { return v; }
     let plain = BodyDef { horns: 0, ears: 0, mane: false, spikes: false, wings: false, ..*d };
-    let mut out = Vec::with_capacity(128); let mut b = Builder::new(&mut out, 512, Xf::ID, 1.0);
-    raw(&mut b, &plain, &Pal::from_look(&Look::default(), &Props::EMPTY), &Pose::still(1, 0.0));
+    let mut out = Vec::with_capacity(128); let mut b = Builder::new(&mut out, 512, Xf::ID, 1.0); b.grim = grim;
+    raw(&mut b, &plain, &Pal { cute: !grim, ..Pal::from_look(&Look::default(), &Props::EMPTY) }, &Pose::still(1, 0.0));
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for p in out.iter().filter(|p| p.flags & 255 == 0 && p.half[0].max(p.half[2]) > 0.03) { let (c, h) = (Vec3::from(p.pos), Vec3::from(p.half)); lo = lo.min(c - h); hi = hi.max(c + h); }
     let size = if hi.x > lo.x { v3(hi.x - lo.x, hi.y.max(0.05), hi.z - lo.z) } else { raw_dims(d) };
@@ -51,9 +59,9 @@ fn measured(d: &BodyDef) -> (f32, Vec3) {
     v
 }
 /// Scale applied to the raw model so that its body is as tall as the sim's hit box.
-pub fn fit(d: &BodyDef) -> f32 { measured(d).0 }
+pub fn fit(d: &BodyDef) -> f32 { measured(d, false).0 }
 /// Bounding size (width, height to the top of the head, length) at scale 1: for the far LOD box, blob shadows and bubble anchors.
-pub fn dims(d: &BodyDef) -> Vec3 { measured(d).1 }
+pub fn dims(d: &BodyDef) -> Vec3 { measured(d, false).1 }
 fn raw_dims(d: &BodyDef) -> Vec3 {
     let (lg, nk, hd, g) = (pc(d.leg_pct), pc(d.neck_pct), pc(d.head_pct), pc(d.girth_pct));
     match d.plan {
@@ -74,19 +82,23 @@ fn raw_dims(d: &BodyDef) -> Vec3 {
 }
 
 pub fn creature(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
-    let (k, size) = measured(d);
+    let harm = !pal.cute; let wrong = grim(d, pal); let calm = Pal { cute: pal.cute && !wrong && !d.glow_eyes && d.eyes > 0, contrast: if wrong && !matches!(d.plan, BodyPlan::Quadruped | BodyPlan::Golem | BodyPlan::Giant) { pal.contrast * 2 / 5 } else { pal.contrast }, ..*pal }; let pal = &calm;
+    let (k, size) = measured(d, wrong); b.grim = wrong;
     // twitch: time runs in jerks, so every motion of the body stutters, and now and then the whole thing snaps a little
     let mut p = *p;
     if d.twitch > 0 { let tw = d.twitch as f32 / 100.0; let hz = 30.0 - 24.0 * tw; let held = (p.t * hz).floor() / hz; p.t = p.t + (held - p.t) * tw.min(1.0); p.phase = { let q = TAU / (4.0 + 12.0 * (1.0 - tw)); p.phase + ((p.phase / q).floor() * q - p.phase) * tw };
         let snap = hash01((p.t * 1.7) as u32 ^ p.seed); if snap > 1.0 - 0.25 * tw { p.head_yaw += (hash01(p.seed ^ (p.t * 1.7) as u32 ^ 91) - 0.5) * 1.6 * tw; } }
+    // what means harm does not smile while it waits
+    if (harm || wrong) && matches!(p.mood, Mood::Content | Mood::Joy | Mood::Curiosity) && p.a(Anim::Sleep) < 0.5 { p.mood = Mood::Anger; p.mood_k = 0.5; }
     b.mouth = d.mouth; b.face = None;
     let lift = d.hover as f32 * 0.1 * (1.0 - p.a(Anim::Dead)) + if d.hover > 0 { (p.t * 1.3).sin() * 0.04 } else { 0.0 };
     b.at_s(v3(0.0, lift, 0.0), Quat::IDENTITY, k, |b| { raw(b, d, pal, &p); super::monsters::trims(b, d, pal, &p, size / k); });
-    b.mouth = 0;
+    b.mouth = 0; b.grim = false;
 }
 fn raw(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     match d.plan {
-        BodyPlan::Quadruped => quadruped(b, d, pal, p), BodyPlan::Biped => biped(b, d, pal, p), BodyPlan::Bird => bird(b, d, pal, p), BodyPlan::Fish => fish(b, d, pal, p),
+        BodyPlan::Biped if b.grim => super::horror::stalker(b, d, pal, p), BodyPlan::Wisp if b.grim => super::horror::shade(b, d, pal, p),
+        BodyPlan::Quadruped => if let Some(k) = super::beasts::frame_of(d) { super::beasts::draw(b, d, pal, p, k) } else { quadruped(b, d, pal, p) }, BodyPlan::Biped => biped(b, d, pal, p), BodyPlan::Bird => bird(b, d, pal, p), BodyPlan::Fish => fish(b, d, pal, p),
         BodyPlan::Serpent => serpent(b, d, pal, p), BodyPlan::Bug => bug(b, d, pal, p), BodyPlan::Blob => blob(b, d, pal, p), BodyPlan::Ray => ray(b, d, pal, p),
         BodyPlan::Crab => crab(b, d, pal, p), BodyPlan::Giant => giant(b, d, pal, p), BodyPlan::Wisp => wisp(b, d, pal, p),
         BodyPlan::Person => { let look = Appearance { skin: pal.body, hair: pal.dark, top: pal.accent, bottom: pal.dark, ..Appearance::default() }; super::person::person(b, &look, p, None, &Registry::default()) }
@@ -97,6 +109,7 @@ fn raw(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
 // ---------- shared pieces ----------
 /// Eyes on the +Z face at z, centred on (0, y). `r` = eye radius, `gap` = half distance between the pair.
 pub fn eyes(b: &mut Builder, d: &BodyDef, pal: &Pal, f: &Face, y: f32, z: f32, gap: f32, r: f32) {
+    if b.grim { return super::horror::eyes(b, d, pal, y, z, gap, r); }
     b.face = Some((b.frame(), [y, z, gap, r]));
     let n = d.eyes;
     if n == 0 { return; }
@@ -135,6 +148,7 @@ pub fn eyes(b: &mut Builder, d: &BodyDef, pal: &Pal, f: &Face, y: f32, z: f32, g
 /// Mouth decal: a line that smiles or frowns, opening into a mouth with a tongue. `BodyDef::mouth` (in `b.mouth`) bends the rule:
 /// 1 small, 2 wide, 3 far too wide (a fixed grin of teeth that no mood changes), 4 a vertical slit, 5 none here (it is on the belly).
 pub fn mouth(b: &mut Builder, f: &Face, c: [f32; 3], w: f32, col: u32) {
+    if b.grim { return super::horror::mouth(b, b.mouth, f, c, w); }
     match b.mouth {
         5 => return,
         3 | 4 => { let up = b.mouth == 4; let (len, gape) = (w * if up { 3.4 } else { 5.2 }, w * (0.45 + 0.9 * f.open)); let n = if up { 5 } else { 9 };

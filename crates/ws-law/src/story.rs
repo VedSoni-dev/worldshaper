@@ -46,7 +46,8 @@ pub(crate) fn has_words(said: &str, any: &[String]) -> bool { let s = said.to_lo
 /// Whole sentences of a text, up to `max` characters.
 pub(crate) fn opening(t: &str, max: usize) -> String {
     let mut out = String::new();
-    for s in sentences(t) { if !out.is_empty() && out.chars().count() + s.chars().count() + 1 > max { break; } if !out.is_empty() { out.push(' '); } out.push_str(s); }
+    for s in sentences(t) { if !out.is_empty() && out.chars().count() + s.chars().count() + 1 > max { break; }
+    if !out.is_empty() { out.push(' '); } out.push_str(s); }
     text::clean(&out, max)
 }
 fn sentences(t: &str) -> Vec<&str> {
@@ -101,7 +102,8 @@ impl Story {
         self.talked.truncate(256); self.names.truncate(256); for n in &mut self.names { n.1 = text::clean(&n.1, limits::NAME_LEN); }
         self.blocks.truncate(128); self.later.truncate(16); if self.ending.is_some() && l.ending(self.ending).is_none() { self.ending = Sym::NONE; self.hearing = Hearing::default(); }
         let ok = |p: &BlockPos| p.x.unsigned_abs() < WORLD_LIMIT as u32 && p.z.unsigned_abs() < WORLD_LIMIT as u32 && (-64..=512).contains(&p.y);
-        self.blocks.retain(|b| ok(&b.0)); self.later.retain(|b| ok(&b.1)); if !ok(&self.at) { self.at = BlockPos::default(); } if !ok(&self.hearing.at) { self.hearing = Hearing::default(); }
+        self.blocks.retain(|b| ok(&b.0)); self.later.retain(|b| ok(&b.1)); if !ok(&self.at) { self.at = BlockPos::default(); }
+        if !ok(&self.hearing.at) { self.hearing = Hearing::default(); }
         self.errands.sanitize();
     }
     pub fn state_hash(&self) -> u64 { postcard::to_allocvec(self).map(|b| b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, x| (h ^ *x as u64).wrapping_mul(0x100_0000_01b3))).unwrap_or(0) }
@@ -220,7 +222,8 @@ impl Story {
     /// The chronicler speaks: a text too long for one note becomes several, one after another.
     pub(crate) fn say(&mut self, title: &str, text: &str) {
         let mut cur = String::new();
-        for s in sentences(text) { if !cur.is_empty() && cur.chars().count() + s.chars().count() + 1 > 215 { let t = std::mem::take(&mut cur); self.note(title, &t); } if !cur.is_empty() { cur.push(' '); } cur.push_str(s); }
+        for s in sentences(text) { if !cur.is_empty() && cur.chars().count() + s.chars().count() + 1 > 215 { let t = std::mem::take(&mut cur); self.note(title, &t); }
+        if !cur.is_empty() { cur.push(' '); } cur.push_str(s); }
         if !cur.is_empty() { self.note(title, &cur); }
         if self.notes.len() > 32 { self.notes.drain(..self.notes.len() - 32); }
     }
@@ -270,7 +273,8 @@ impl Story {
     /// What the tied threads add up to. The last truths wait until enough of the Leaves have been read to bear them.
     fn truths(&mut self) {
         let leaves = self.leaves(); let mut wait = false;
-        for t in &story_lib().truths { if self.knows(t.key) || t.needs.iter().filter(|(a, b)| self.linked(*a, *b)).count() < t.min as usize { continue; } if leaves >= t.leaves as usize { self.pending.push(t.key); } else { wait = true; } }
+        for t in &story_lib().truths { if self.knows(t.key) || t.needs.iter().filter(|(a, b)| self.linked(*a, *b)).count() < t.min as usize { continue; }
+        if leaves >= t.leaves as usize { self.pending.push(t.key); } else { wait = true; } }
         if wait && !self.held { self.held = true; self.say("Not yet", "There is something under those threads, and I can see its shape. I would sooner you read more of the Nine before I say it. That is not coyness. It is about somebody you know."); }
     }
     fn linked(&self, a: Sym, b: Sym) -> bool { self.links.iter().any(|l| *l == (a, b) || *l == (b, a)) }
@@ -314,7 +318,7 @@ impl Story {
                 if got > 0 { q.steps.push((format!("{got} of nine found."), true)); }
                 for c in open.iter().take(if got > 0 { 5 } else { 6 }) { if let Some(l) = &c.leaf { q.steps.push((sentences(&l.riddle).first().map(|s| s.to_string()).unwrap_or_default(), false)); } }
             }
-            _ if self.ending.is_some() => { let e = lib.ending(self.ending)?; q.title = e.title.clone(); q.text = opening(&e.text, 300); q.steps = vec![(e.how.clone(), true)]; q.done = true; }
+            _ if self.ending.is_some() => { let e = lib.ending(self.ending)?; q.title = e.title.clone(); q.text = opening(&e.text.replace("{who}", &self.name_of(self.hearing.loved)), 300); q.steps = vec![(e.how.clone(), true)]; q.done = true; }
             _ => {
                 q.text = opening(&a.text, 150);
                 if self.hearing.stage == Stage::Question { q.steps = lib.endings.iter().map(|e| (e.how.clone(), false)).collect(); }

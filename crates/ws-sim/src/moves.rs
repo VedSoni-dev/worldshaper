@@ -238,7 +238,7 @@ pub struct MoveState {
     /// Sorted by id.
     pub movers: Vec<Mover>,
     pub zones: Vec<Zone>, pub waves: Vec<Wave>, pub temp: Vec<Temp>,
-    pub player: Fighter, pub bosses: BossState, pub nemesis: NemesisState,
+    pub player: Fighter, pub bosses: BossState, pub nemesis: NemesisState, /** who is at home in the structures (casts.rs) */ pub casts: crate::casts::CastState,
     /// Entities with an id below this have been looked at for elite promotion.
     pub seen_id: u32, pub edits_left: u8, pub hud_sig: u64, pub stats: Stats,
 }
@@ -668,6 +668,7 @@ pub fn step(w: &mut World) {
     if !w.pocket { bosses::step(w); }
     if !w.pocket { nemesis::step(w); }
     if now.is_multiple_of(10) { auras(w); }
+    crate::casts::step(w);
 }
 
 /// Last tick's facts that matter here: deaths, the player's death, sounds a boss listens for.
@@ -676,11 +677,11 @@ fn facts(w: &mut World) {
     for i in 0..n {
         let ev = &w.last_events()[i]; let (pos, actor) = (ev.pos, ev.actor);
         match ev.kind {
-            EventKind::Killed { who, species } => { died(w, who, species, actor, pos); if actor == EntityId::PLAYER { nemesis::kin_killed(w, who, species, pos.center()); } }
+            EventKind::Killed { who, species } => { crate::casts::died(w, who); died(w, who, species, actor, pos); if actor == EntityId::PLAYER { nemesis::kin_killed(w, who, species, pos.center()); } }
             EventKind::PlayerDied { .. } => { nemesis::player_died(w, actor); bosses::player_died(w); moves_player::reset(w); }
             EventKind::SignalFired { signal } => bosses::heard(w, signal, pos),
             // a bell rung by hand is heard like one that was struck: by bosses, and by every creature with a rule about bells
-            EventKind::BellRung => w.emit(pos, EntityId::NONE, EventKind::SignalFired { signal: sym!("bell_rung") }),
+            EventKind::BellRung => { crate::casts::noise(w, pos); w.emit(pos, EntityId::NONE, EventKind::SignalFired { signal: sym!("bell_rung") }); }
             EventKind::Fed { who, .. } => { bosses::fed(w, who); nemesis::fed(w, who); }
             EventKind::Hurt { who, amount, .. } if actor == EntityId::PLAYER && who != EntityId::PLAYER => nemesis::wronged(w, who, amount),
             _ => {}

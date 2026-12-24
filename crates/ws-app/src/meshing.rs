@@ -70,6 +70,17 @@ impl MeshDirector {
         self.secs.get(&p.section()).map(|s| s.blocks.get(p.local()))
     }
 
+    /// The highest block of a column that is not air, a leaf or a plant: what the ground is from above.
+    pub fn top(&self, x: i32, z: i32, reg: &Registry) -> Option<(i32, Cell)> {
+        let col = BlockPos::new(x, 0, z).column();
+        for sy in (0..COLUMN_SECTIONS).rev() {
+            let Some(s) = self.secs.get(&col.section(sy)) else { continue };
+            if s.air { continue; }
+            for y in (0..32).rev() { let p = BlockPos::new(x, sy * 32 + y, z); let c = s.blocks.get(p.local()); if !c.is_air() { let b = reg.bprops(c.block()); if b.get(Prop::Solid) >= 50 || b.get(Prop::Fluid) > 0 { return Some((p.y, c)); } } }
+        }
+        None
+    }
+
     /// Voxel light around the camera for things that carry none of their own (the player's body and hands).
     pub fn fill_light(&self, eye: Vec3) {
         let c = eye.floor().as_ivec3();

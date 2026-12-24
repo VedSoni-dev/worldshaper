@@ -42,6 +42,8 @@ impl UiHost {
     /// What is being thought of on the Describe or Fuse page.
     pub fn idea(&self, snap: &Snapshot) -> Option<ws_ui::game::Idea> { self.game.idea(&snap.hud) }
     pub fn set_offer(&mut self, offer: Option<ws_ui::game::Offer>, words: Option<(&str, Vec<(String, bool)>)>) { self.game.set_offer(offer); if let Some((t, w)) = words { self.game.set_describe_words(t, w); } }
+    pub fn map_open(&self) -> bool { self.game.overlay() == ws_ui::game::Overlay::Map }
+    pub fn set_map(&mut self, m: (u64, [f32; 2], f32)) { self.game.set_map_image(Some(m)); }
     pub fn go_home(&mut self) { self.game.close(); self.game.guide.close(); }
     pub fn enter_game(&mut self) { self.game.close(); self.home.close_all(); }
     /// A sheet (New World, My Worlds, Settings...) covers most of the Home backdrop.

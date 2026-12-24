@@ -3,7 +3,7 @@
 Everything is synthesised; there are no samples. `ws-audio` is the synth and mixer. `crates/ws-app/src/soundscape.rs` decides what the game's state and events should sound like. `Audio` (main thread) only builds small `Copy` commands and pushes them into a wait-free ring; the `Engine` runs in the cpal callback with no locks and no heap (`tests/no_alloc.rs`). A thread named `ws-audio` owns the stream and reopens it when the device changes. `Offline` drives the same engine without a device.
 
 ## Hook-up for the app lead (4 calls)
-`soundscape.rs` is compiled (`mod soundscape;` is in main.rs) but not called yet. Add `sound: Soundscape` to `Game` and replace the three direct audio call sites in game.rs:
+Done in game.rs; kept here as the contract. Add `sound: Soundscape` to `Game` and replace the three direct audio call sites in game.rs:
 
 ```rust
 // 1. once per frame, instead of audio.listener_facing(..) + audio.scene(..)   (game.rs "---- sound ----")
@@ -16,7 +16,7 @@ self.sound.ui(&mut self.audio, k);
 // 4. when a world is opened or closed
 self.sound.reset();
 ```
-Until then the game sounds as in round one (the old calls still work; all additions are additive).
+The bot's `stats` line prints `Audio::stats()` and `Soundscape::counts`.
 
 ## What the soundscape does
 - **Player**: its own footsteps from the block under the feet, cadence from pace, left/right pitch, armour rustle; the sim's player `step_*` events are dropped so nothing doubles. Landing by fall height on the surface hit (`land_<mat>`), swim strokes, splash, dive/surface, gasp when breath was low, breath after 4 s of sprinting, heartbeat under 30 % health, swing by weapon weight, brushing through plants.
@@ -62,7 +62,6 @@ Measured 2026-12-24 on this Mac mini (Apple M6, 48 kHz, 512-frame callback) whil
 - Live callback, three runs: quiet 0.8-1.0 %, typical 1.7 / 3.7 / 3.7 %, storm + boss + fight 4.0 / 4.4 / 4.5 % (governor and lite active). The callback wakes cold on a loaded machine and costs 4-10 times the offline figure.
 
 ## Known gaps
-- Not hooked into game.rs yet (4 calls above). ws-app did not compile at hand-over because game.rs and syncworld.rs do not yet match new `UiAction::TestAi` and `RenderEvent` variants; soundscape.rs type-checks, its 4 tests could not be run.
 - Live typical cost was over 3 % in two of three runs on the loaded machine; it needs a re-measure on an idle one.
 - Nobody has listened: every level and timbre was set from numbers and spectrograms.
 - Slide sounds exist (`slide_<mat>`) but nothing triggers them; no per-tool impact sound beyond swing weight and the block's `hit_<mat>`.

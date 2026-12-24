@@ -3,7 +3,12 @@ use super::{defs::*, flat2, opening, valley_place, Stage, Story};
 use ws_types::*;
 
 const PAGE: i64 = 30;
-fn fill(t: &str, slots: &[(&str, String)]) -> String { let mut s = t.to_string(); for (k, v) in slots { s = s.replace(&format!("{{{k}}}"), v); } s }
+fn fill(t: &str, slots: &[(&str, String)]) -> String {
+    // small numbers read as words, and nothing is said about none
+    let mut s = t.to_string(); let is = |k: &str, v: &str| slots.iter().any(|x| x.0 == k && x.1 == v);
+    if is("errands", "0") { s = s.replace(" You did {errands} of the things I asked.", ""); }
+    if is("n", "1") { s = s.replace("There are {n} of them now", "There is only the one").replace("There are {n}.", "There is one."); }
+    for (k, v) in slots { s = s.replace(&format!("{{{k}}}"), v); } s }
 
 impl Story {
     /// Where the Hearing is held: the great book, or where the player woke if this world has no room for it.
@@ -91,10 +96,10 @@ impl Story {
     fn end(&mut self, w: &dyn WorldRead, key: Sym, to: Sym, ops: &mut Vec<Op>) {
         let Some(e) = story_lib().ending(key) else { return }; let tick = w.tick();
         self.ending = key; self.ended = tick; self.after_day = tick / w.settings().ticks_per_day().max(1); self.hearing.stage = Stage::Answered; self.sig += 1;
-        let who = if to.is_some() { self.name_of(to) } else { "a neighbour".into() }; let text = fill(&e.text, &[("who", who)]);
+        self.hearing.loved = to; let who = if to.is_some() { self.name_of(to) } else { "a neighbour".into() }; let text = fill(&e.text, &[("who", who)]);
         self.notes.clear(); self.say(&e.title, &text); self.out.titles.push((e.title.clone(), String::new(), sym!("ending"))); self.record(w, ops, EntryKind::Legend, &e.title, &text, 100);
         let at = w.entity(EntityId::PLAYER).map(|p| BlockPos::from_vec(p.pos)).unwrap_or(self.at);
-        if let Some(l) = &e.law { let mut l = l.clone(); l.strength = 60; l.cause = Cause { kind: CauseKind::Setting, ..self.cause(&e.how, at) }; ops.push(Op::ProposeLaw(Box::new(l))); }
+        if let Some(l) = &e.law { let mut l = l.clone(); l.strength = 60; l.cause = Cause { kind: CauseKind::Setting, ..self.cause("You were asked what you would do with the pen, and answered.", at) }; ops.push(Op::ProposeLaw(Box::new(l))); }
         ops.push(Op::Ripple { at, color: 0xB8452E });
         let dy = w.settings().sea_level as i32 - 96;
         for (place, x, y, z, block) in &e.blocks {

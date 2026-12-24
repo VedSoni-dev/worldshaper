@@ -11,6 +11,8 @@ use ws_ui::{Draw, Rect};
 #[path = "entities/body.rs"] pub mod body;
 #[path = "entities/items.rs"] pub mod items;
 #[path = "entities/monsters.rs"] pub mod monsters;
+#[path = "entities/horror.rs"] pub mod horror;
+#[path = "entities/beasts.rs"] pub mod beasts;
 #[path = "entities/person.rs"] pub mod person;
 
 /// Hard cap on parts per frame (renderer.md 5).
@@ -293,9 +295,11 @@ pub struct Builder<'a> {
     /// Face rules for the body being built: mouth kind (`BodyDef::mouth`), eye shine 0..1 (darkness), and where the face is
     /// (frame, eye height, face plane z, half eye gap, eye radius), noted by `body::eyes` for the trims that hang off a head.
     pub mouth: u8, pub shine: f32, pub face: Option<(Xf, [f32; 4])>,
+    /// The body being built is one of the frightening ones (`body::grim`): `horror.rs` draws its face.
+    pub grim: bool,
 }
 impl<'a> Builder<'a> {
-    pub fn new(out: &'a mut Vec<PartInst>, cap: usize, root: Xf, scale: f32) -> Self { let base = out.len(); Builder { out, cap, st: [Xf::ID; 32], top: 0, base, root, scl: Vec3::splat(scale), lod: 0, sky: 255, block: 0, fade: 255, flash: 0, tint: 0, glow: 0, reveal: f32::MAX, flags: 0, mouth: 0, shine: 0.0, face: None } }
+    pub fn new(out: &'a mut Vec<PartInst>, cap: usize, root: Xf, scale: f32) -> Self { let base = out.len(); Builder { out, cap, st: [Xf::ID; 32], top: 0, base, root, scl: Vec3::splat(scale), lod: 0, sky: 255, block: 0, fade: 255, flash: 0, tint: 0, glow: 0, reveal: f32::MAX, flags: 0, mouth: 0, shine: 0.0, face: None, grim: false } }
     pub fn count(&self) -> usize { self.out.len() - self.base }
     /// Run `f` inside a child frame.
     #[inline] pub fn at(&mut self, t: Vec3, q: Quat, f: impl FnOnce(&mut Self)) { self.at_s(t, q, 1.0, f) }
@@ -504,7 +508,9 @@ impl Entities {
             if dist > 256.0 || !(f.visible)(pos + Vec3::Y * rad * 0.5, rad) { continue; }
             let lod = if dist < f.detail.clamp(8.0, 96.0) { 0 } else if dist < 96.0 { 1 } else if dist < 160.0 { 2 } else { 3 };
             // the sim samples voxel light where the entity stands; things that glow light themselves a little
-            let (sky, blk) = (e.light >> 4, (e.light & 15).max(e.glow.min(15)));
+            let mut blk = (e.light & 15).max(e.glow.min(15)); let sky = e.light >> 4;
+            // and the light the player carries falls on whoever comes near it, as it does on the ground
+            let pl = &f.snap.player; if pl.glow > 0 && !pl.dead && e.id != EntityId::PLAYER { let reach = 2.5 + pl.glow.min(15) as f32 * 0.85; let k = 1.0 - pos.distance(pl.pos) / reach; if k > 0.0 { blk = blk.max((k * 9.0) as u8); } }
             let seed = hash(e.id.0);
             let dy = (e.yaw - e.yaw_prev + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
             let yaw = e.yaw_prev + dy * f.alpha;

@@ -105,7 +105,7 @@ impl GameUi {
             let metres = [128.0, 512.0, 2048.0][self.map_zoom.min(2)]; let k = m.w / metres; let p = snap.player.pos; let c = m.center(); let at = |x: f32, z: f32| [c[0] + (x - p.x) * k, c[1] + (z - p.z) * k];
             ui.stroke_rect(&Pen::new(InkKind::Ink, 1.5, ink).seed(5).wobble(0.5), m); ui.stroke_rect(&Pen::new(InkKind::Ink, 0.7, fade(ink, 0.7)).seed(6).wobble(0.4), m.inset(-4.0));
             ui.clip(m.inset(1.0), |ui| {
-                if let Some((img, centre, across)) = self.map_image { let s = across * k; let o = at(centre[0], centre[1]); ui.with_alpha(0.5, |ui| ui.image(Rect::new(o[0] - s * 0.5, o[1] - s * 0.5, s, s), img, 0.0)); }
+                if let Some((img, centre, across)) = self.map_image { let s = across * k; let o = at(centre[0], centre[1]); ui.with_alpha(0.86, |ui| ui.image(Rect::new(o[0] - s * 0.5, o[1] - s * 0.5, s, s), img, 0.0)); }
                 // Ruled in pencil: 32 m up close, 128 m regions further out.
                 let step = if metres <= 128.0 { 32.0 } else if metres <= 512.0 { 128.0 } else { 512.0 }; let (x0, z0) = (((p.x - metres * 0.5) / step).floor() * step, ((p.z - metres * 0.5) / step).floor() * step); let n = (metres / step) as i32 + 2;
                 for i in 0..n { let a = at(x0 + i as f32 * step, z0 + i as f32 * step); let pen = Pen::new(InkKind::Pencil, 0.8, rgba(0x33241A, 0.3)).seed(i as u32).wobble(0.15); ui.stroke_line(&pen, [a[0], m.y], [a[0], m.bottom()]); ui.stroke_line(&pen, [m.x, a[1]], [m.right(), a[1]]); }

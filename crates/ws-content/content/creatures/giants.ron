@@ -165,7 +165,7 @@
     key: "noontyrant", name: "Noon Tyrant", plural: "Noon Tyrants",
     lore: "The worst hour of the day, walking. Under the open sun nothing marks it. It has never had to learn what a roof is.",
     tags: ["giant", "spirit"],
-    props: {Alive: 100, Mass: 30, Size: 90, Speed: 55, Levity: 25, Armor: 100, Strength: 80, Heat: 60, Glow: 100,
+    props: {Alive: 100, Mass: 30, Size: 90, Speed: 55, Levity: 25, Armor: 80, Strength: 80, Heat: 60, Glow: 100,
             Aggressive: 85, Senses: 100, Magic: 60, Dread: 70, Loud: 40},
     hp: 400, damage: 24,
     look: (base: 0xF2E3B0, accent: 0xE0A85A, pattern: Ripples, contrast: 30, top: 0xFBF3D6),
@@ -176,8 +176,8 @@
     rules: [
         // Shade (light under 12: a roof, a cave mouth, deep woods) takes its armour and a good deal of its pace.
         (on: Every(ticks: 20), when: [(c: Light(cmp: Lt, v: 12))], do: [ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 30), ModProp(who: Me, prop: Speed, op: Sub, v: 25, dur: 30)]),
-        // In full sun it heals faster than most can hurt it.
-        (on: Every(ticks: 40), when: [(c: Light(cmp: Ge, v: 12)), (c: Health(who: Me, cmp: Lt, pct: 100))], do: [Heal(who: Me, amount: 10)]),
+        // In full sun it mends, slowly enough that a patient fighter still gets there; shade is the short way.
+        (on: Every(ticks: 40), when: [(c: Light(cmp: Ge, v: 12)), (c: Health(who: Me, cmp: Lt, pct: 100))], do: [Heal(who: Me, amount: 5)]),
         (on: Strikes(what: (kinds: 14)), do: [SetFlag(at: Other, flag: Burning, on: true), Fx(fx: "flame", sound: "fire")], cooldown: 80),
         // It drinks the pools near anyone it is hunting, so water will not save you from what follows.
         (on: Every(ticks: 200), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [SetBlock(at: RandomNear(r: 4, sel: (kinds: 1, id: "water")), to: Air), Fx(fx: "steam", sound: "hum")], budget: (cap: 2, regen: 2)),

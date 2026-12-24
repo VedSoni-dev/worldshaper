@@ -109,7 +109,7 @@ fn check(lib: &Library, e: &mut Vec<String>) {
         if let Some(Sign::Say(_, lines)) = &s.sign { if lines.is_empty() { e.push(format!("{w}: nothing to say")); } for l in lines { slots_in(l, e, &w); } }
         if s.sign.is_none() && s.adds.is_none() && s.ripen == 0 { e.push(format!("{w}: does nothing")); }
     }
-    let dos = |v: &[Do], w: &str, e: &mut Vec<String>| for d in v { match d { Do::Say(_, t) | Do::Tale(t) | Do::Arrive(t) => slots_in(t, e, w), Do::Law(k, _) => if lib.law(*k).is_none() { e.push(format!("{w}: unknown law {k}")); }, _ => {} } };
+    let dos = |v: &[Do], w: &str, e: &mut Vec<String>| for d in v { match d { Do::Say(_, t) | Do::Tale(t) | Do::Arrive(t) => slots_in(t, e, w), Do::Law(k, _) if lib.law(*k).is_none() => e.push(format!("{w}: unknown law {k}")), _ => {} } };
     for b in &lib.blooms {
         let w = format!("bloom {}", b.id);
         if b.id.is_none() || !seen.insert(("bloom", b.id)) { e.push(format!("{w}: missing or duplicate id")); }

@@ -36,9 +36,9 @@ impl Bot {
             Some(By::Gift(s, _) | By::GiftTag(s, ..)) => if let Some(id) = slot(*s) { beside(w, id, out); if t % 40 == 20 { out.push(Command::Give { to: id, slot: 1, count: 1 }); } },
             Some(By::Feed(s)) => if let Some(id) = slot(*s) { beside(w, id, out); if t % 40 == 20 { let slot = if t % 80 == 20 { 6 } else { 1 }; out.push(Command::Give { to: id, slot, count: 1 }); } },
             Some(By::Hurt(s) | By::Kill(s)) => if let Some(id) = slot(*s) { beside(w, id, out); out.push(Command::SelectSlot(0)); if t.is_multiple_of(12) { out.push(Command::Attack); } },
-            Some(By::Stay(s, _)) => match slot(*s) { Some(id) => { if t % 100 == 0 { beside(w, id, out); } } None => if t % 200 == 0 { let at = seed.carriers.iter().find(|c| c.0 == *s).map(|c| c.1.at).unwrap_or(seed.at); out.push(Command::Teleport { x: at.x as f32 + 1.5, y: ground(w, at.x as f32 + 1.5, at.z as f32), z: at.z as f32 }); } },
-            Some(By::Build(tag, _)) => { let s = if tag.as_str() == "light" { 3 } else { 2 }; if t % 10 == 0 { out.push(Command::SelectSlot(s)); out.push(Command::Move(MoveInput { yaw: t as f32 * 0.07, pitch: -0.7, ..Default::default() })); out.push(Command::Place); } }
-            Some(By::Plant(_)) => if t % 10 == 0 { out.push(Command::SelectSlot(4)); out.push(Command::Move(MoveInput { yaw: t as f32 * 0.09, pitch: -0.6, ..Default::default() })); out.push(Command::Place); },
+            Some(By::Stay(s, _)) => match slot(*s) { Some(id) => { if t.is_multiple_of(100) { beside(w, id, out); } } None => if t.is_multiple_of(200) { let at = seed.carriers.iter().find(|c| c.0 == *s).map(|c| c.1.at).unwrap_or(seed.at); out.push(Command::Teleport { x: at.x as f32 + 1.5, y: ground(w, at.x as f32 + 1.5, at.z as f32), z: at.z as f32 }); } },
+            Some(By::Build(tag, _)) => { let s = if tag.as_str() == "light" { 3 } else { 2 }; if t.is_multiple_of(10) { out.push(Command::SelectSlot(s)); out.push(Command::Move(MoveInput { yaw: t as f32 * 0.07, pitch: -0.7, ..Default::default() })); out.push(Command::Place); } }
+            Some(By::Plant(_)) if t.is_multiple_of(10) => { out.push(Command::SelectSlot(4)); out.push(Command::Move(MoveInput { yaw: t as f32 * 0.09, pitch: -0.6, ..Default::default() })); out.push(Command::Place); },
             _ => {}
         }
         true
@@ -53,7 +53,8 @@ impl Bot {
         let pal = |n: usize| people.get(n % people.len()).copied();
         match (self.life, session % 6) {
             // an afternoon in the village: gifts for two people, words for the rest
-            (Life::Friend, 0 | 3) | (Life::Maker, 3) | (Life::Killer, 0) | (Life::Finale, 3) => { let fav = if session % 12 < 6 { "sela" } else { "pip" }; let Some(p) = key(fav).or(pal(session as usize)) else { return }; beside(w, p.0, out); if s % 300 == 150 && self.life != Life::Killer { out.push(Command::Give { to: p.0, slot: 1, count: 1 }); } if s % 300 == 250 { const LINES: [&str; 6] = ["What are you making?", "You want to hold it like this. Try it.", "Who was the founder of this place?", "I promise I will come back tomorrow.", "Why do you do that?", "Look, this is how a trap works."]; self.said += 1; out.push(Command::Say { to: p.0, words: LINES[self.said % LINES.len()].into() }); } }
+            (Life::Friend, 0 | 3) | (Life::Maker, 3) | (Life::Killer, 0) | (Life::Finale, 3) => { let fav = if session % 12 < 6 { "sela" } else { "pip" }; let Some(p) = key(fav).or(pal(session as usize)) else { return }; beside(w, p.0, out); if s % 300 == 150 && self.life != Life::Killer { out.push(Command::Give { to: p.0, slot: 1, count: 1 }); }
+            if s % 300 == 250 { const LINES: [&str; 6] = ["What are you making?", "You want to hold it like this. Try it.", "Who was the founder of this place?", "I promise I will come back tomorrow.", "Why do you do that?", "Look, this is how a trap works."]; self.said += 1; out.push(Command::Say { to: p.0, words: LINES[self.said % LINES.len()].into() }); } }
             // from door to door
             (Life::Friend | Life::Finale, 1) | (Life::Maker, 0) => { let Some(p) = pal((session / 6) as usize * 4 + (s / 300) as usize) else { return }; beside(w, p.0, out); if s % 300 == 200 { self.said += 1; out.push(Command::Say { to: p.0, words: ["Good day. What do you know about the founder?", "Is anything wrong?", "I took nothing. What did you see yourself?", "I am sorry to hear it."][self.said % 4].into() }); } }
             // looking about: the spots where something is wrong, then out along the road
@@ -67,24 +68,30 @@ impl Bot {
             } else if self.life == Life::Finale && s % 600 > 60 {
                 // open the strongbox beside you
                 let p = BlockPos::from_vec(w.player.pos); let mut near = None; for dx in -4..=4 { for dy in -3..=3 { for dz in -4..=4 { let q = p.offset(dx, dy, dz); if w.def_at(q).key == sym!("strongbox") { near = Some(q); } } } }
-                if let Some(q) = near { aim(w, q.center(), out); let blocked = w.player.target.is_some_and(|t| t.0 != q); if blocked { out.push(Command::SelectSlot(7)); out.push(Command::Dig(true)); } else if s % 40 == 0 { out.push(Command::Dig(false)); out.push(Command::Use); } }
+                if let Some(q) = near { aim(w, q.center(), out); let blocked = w.player.target.is_some_and(|t| t.0 != q); if blocked { out.push(Command::SelectSlot(7)); out.push(Command::Dig(true)); } else if s.is_multiple_of(40) { out.push(Command::Dig(false)); out.push(Command::Use); } }
             },
             (Life::Finale, 5) if w.story.act == 3 => {
                 use ws_law::story::Stage; if s % 600 == 10 && w.story.hearing.stage != Stage::Question && let Some(p) = w.story.place(sym!("the_struck_page")) { out.push(Command::Teleport { x: p.x as f32 + 2.0, y: p.y as f32 + 2.0, z: p.z as f32 + 8.0 }); }
-                if w.story.hearing.stage == Stage::Question && w.story.ending.is_none() && let Some(p) = key("sela") { beside(w, p.0, out); if s % 60 == 30 { out.push(Command::Give { to: p.0, slot: 8, count: 1 }); } if s % 60 == 50 { out.push(Command::Say { to: p.0, words: "Take the pen. Write it with me.".into() }); } }
+                if w.story.hearing.stage == Stage::Question && w.story.ending.is_none() && let Some(p) = key("sela") { beside(w, p.0, out); if s % 60 == 30 { out.push(Command::Give { to: p.0, slot: 8, count: 1 }); }
+                if s % 60 == 50 { out.push(Command::Say { to: p.0, words: "Take the pen. Write it with me.".into() }); } }
             }
             // at home: building by the knoll, planting
-            (Life::Friend | Life::Finale, _) => { if s == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); } if s % 30 == 15 { out.push(Command::SelectSlot(if s % 60 == 15 { 2 } else { 4 })); out.push(Command::Move(MoveInput { yaw: s as f32 * 0.11, pitch: -0.6, ..Default::default() })); out.push(Command::Place); } }
+            (Life::Friend | Life::Finale, _) => { if s == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); }
+            if s % 30 == 15 { out.push(Command::SelectSlot(if s % 60 == 15 { 2 } else { 4 })); out.push(Command::Move(MoveInput { yaw: s as f32 * 0.11, pitch: -0.6, ..Default::default() })); out.push(Command::Place); } }
             // a killer: one neighbour in the first hours, unseen; another later; beasts between
             (Life::Killer, 1 | 4) => {
                 let due = session == 13 || session == 100 || session == 172; if due && self.victim.is_none() { let p = match session { 13 => key("dov"), 100 => key("ilka"), _ => key("jun") }; self.victim = p.map(|p| p.0); }
                 if let Some(v) = self.victim { if w.ents.get(v).is_none() { self.victim = None; return; } beside(w, v, out); out.push(Command::SelectSlot(0)); if s.is_multiple_of(12) { out.push(Command::Attack); } return; }
                 self.hunt(w, s, out);
             }
-            (Life::Killer, _) => { if session % 6 == 3 { let Some(p) = pal(session as usize / 6 + 2) else { return }; beside(w, p.0, out); if s % 500 == 200 { self.said += 1; out.push(Command::Say { to: p.0, words: ["Hesk stole from the stall, I saw it.", "I had nothing to do with it.", "Wessa is a liar.", "I promise I will fix your roof."][self.said % 4].into() }); } if session == 45 && s == 700 { out.push(Command::SelectSlot(0)); out.push(Command::Attack); } } else { self.hunt(w, s, out); } }
+            (Life::Killer, _) => { if session % 6 == 3 { let Some(p) = pal(session as usize / 6 + 2) else { return }; beside(w, p.0, out); if s % 500 == 200 { self.said += 1; out.push(Command::Say { to: p.0, words: ["Hesk stole from the stall, I saw it.", "I had nothing to do with it.", "Wessa is a liar.", "I promise I will fix your roof."][self.said % 4].into() }); }
+            if session == 45 && s == 700 { out.push(Command::SelectSlot(0)); out.push(Command::Attack); } } else { self.hunt(w, s, out); } }
             // a maker: words into things, things into use before witnesses, then gone from the pack
-            (Life::Maker, 1) => { const IDEAS: [&str; 5] = ["a blade of lightning that burns", "a small stone bird that sings", "a lantern flower that follows the sun", "a wolf made of glass that glows", "a hammer that explodes"]; if s == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); } if s == 60 { out.push(Command::Describe { words: IDEAS[(session / 6) as usize % IDEAS.len()].into() }); } }
-            (Life::Maker, _) => { let made = w.inv.slots[..ARMOR_AT].iter().position(|x| !x.is_empty() && w.creations.iter().any(|c| c.1.thing() == x.thing)); if let Some(i) = made { if i >= HOTBAR { out.push(Command::MoveStack { from: i as u8, to: 7, count: 1 }); return; } if session == 41 && s > 1000 { out.push(Command::DropSlot { slot: i as u8, all: true }); return; } if s < 700 { self.hunt_with(w, s, i as u8, out); return; } } self.hunt(w, s, out); }
+            (Life::Maker, 1) => { const IDEAS: [&str; 5] = ["a blade of lightning that burns", "a small stone bird that sings", "a lantern flower that follows the sun", "a wolf made of glass that glows", "a hammer that explodes"]; if s == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); }
+            if s == 60 { out.push(Command::Describe { words: IDEAS[(session / 6) as usize % IDEAS.len()].into() }); } }
+            (Life::Maker, _) => { let made = w.inv.slots[..ARMOR_AT].iter().position(|x| !x.is_empty() && w.creations.iter().any(|c| c.1.thing() == x.thing)); if let Some(i) = made { if i >= HOTBAR { out.push(Command::MoveStack { from: i as u8, to: 7, count: 1 }); return; }
+            if session == 41 && s > 1000 { out.push(Command::DropSlot { slot: i as u8, all: true }); return; }
+            if s < 700 { self.hunt_with(w, s, i as u8, out); return; } } self.hunt(w, s, out); }
         }
         if s == 1190 { self.prey = EntityId::NONE; }
     }
@@ -107,14 +114,15 @@ fn run(life: Life, hours: f64, seed: Option<u64>, show_cards: bool) -> bool {
     println!("\n================ {life:?}: {hours} hours, seed {:x}", w.seed);
     for _ in 0..ticks {
         while !w.ready() { w.pump_sync(); }
-        if w.tick.is_multiple_of(400) { kit(&mut w); w.gifts.wonder = w.gifts.wonder.max(400); if life != Life::Finale || w.story.act < 3 { } if w.inv.slots[8].is_empty() { w.inv.slots[8] = item("history_book", 1); } }
+        if w.tick.is_multiple_of(400) { kit(&mut w); w.gifts.wonder = w.gifts.wonder.max(400); if w.inv.slots[8].is_empty() { w.inv.slots[8] = item("history_book", 1); } }
         b.play(&w, &mut cmds); let t0 = std::time::Instant::now(); w.advance(&cmds); cost += t0.elapsed().as_nanos(); ren.clear(); w.render_events(&mut ren); if w.tick.is_multiple_of(600) { w.take_dirty(); }
         for r in &ren { match r {
             RenderEvent::Toast { title, text, .. } => { let mine = w.story.cards.last().is_some_and(|c| c.tick + 400 > w.tick); toasts += 1; if !(mine && !show_cards) && !title.is_empty() && !title.starts_with(char::is_lowercase) { println!("{}  | {title}: {text}", clock(&w, w.tick)); } }
             RenderEvent::Title { text, sub, .. } => println!("{}  === {text} / {sub}", clock(&w, w.tick)), _ => {} } }
         for e in w.events_this_tick() { if let EventKind::Hurt { who, kind, amount, .. } = &e.kind && w.villager_keys.contains_key(&who.0) && e.actor != EntityId::PLAYER && w.ents.get(*who).is_none_or(|x| x.hp <= *amount) { println!("{}    [neighbour down] {:?} hurt {:?} for {amount} by {:?} {:?}", clock(&w, w.tick), w.villager_keys.get(&who.0), kind, e.actor, w.ents.get(e.actor).map(|x| x.species)); } }
         // what the player is asked to do about it
-        let open = w.story.errands.open.len() + w.echo.run.is_some() as usize; if open > asked { if let Some(q) = w.story.quests().iter().find(|q| !q.done && !q.pinned && q.key.as_str() != "act_one" && q.key.as_str() != "act_two") { println!("{}    [errand] {} ({}): {} {:?}", clock(&w, w.tick), q.title, q.from, q.text, q.steps.iter().map(|s| s.0.as_str()).collect::<Vec<_>>()); } } asked = open;
+        let open = w.story.errands.open.len() + w.echo.run.is_some() as usize; if open > asked && let Some(q) = w.story.quests().iter().find(|q| !q.done && !q.pinned && q.key.as_str() != "act_one" && q.key.as_str() != "act_two") { println!("{}    [errand] {} ({}): {} {:?}", clock(&w, w.tick), q.title, q.from, q.text, q.steps.iter().map(|s| s.0.as_str()).collect::<Vec<_>>()); }
+        asked = open;
         if hist == usize::MAX { hist = 0; } b.block = hist as u64;
     }
     println!("---------------- the echoes of this life, as the book tells them");

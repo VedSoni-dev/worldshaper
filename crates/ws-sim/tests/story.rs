@@ -29,7 +29,8 @@ fn a_card_is_found_tied_and_shown() {
 fn an_errand_opens_by_itself_and_ends_by_facts() {
     let mut w = world(); w.time.clock = 6000;
     let pip = folk(&w, "pip"); let mut got = false;
-    for _ in 0..900 { if w.ents.get(pip).is_none() { break; } beside(&mut w, pip); run(&mut w, 19); if w.story.errands.open.iter().any(|o| o.who == sym!("pip")) { got = true; break; } if w.tick > 60_000 { break; } }
+    for _ in 0..900 { if w.ents.get(pip).is_none() { break; } beside(&mut w, pip); run(&mut w, 19); if w.story.errands.open.iter().any(|o| o.who == sym!("pip")) { got = true; break; }
+    if w.tick > 60_000 { break; } }
     assert!(got, "Pip never asked anything of somebody who stood next to her for an hour");
     let q = hud(&w).quests.iter().find(|q| q.from == "Pip Venn").cloned().expect("in the ribbon"); assert!(q.steps.len() >= 2 && !q.text.is_empty());
     step(&mut w, &[Command::PinQuest(q.key)]); run(&mut w, 2); assert!(hud(&w).quests[0].pinned, "a pinned errand comes first");

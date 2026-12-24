@@ -117,7 +117,7 @@ pub struct Game {
     /// Bots: a frame is exactly this long, whatever the clock says (film strips).
     pub fixed_dt: Option<f32>,
     /// Render events seen since the start, by kind, and the last one of each kind in words (bots, reports).
-    pub seen: EventsSeen, /** the margin note last shown, as sent (bots) */ pub last_note: String, light_at: (Vec3, u64), offers: crate::offer::Offers,
+    pub seen: EventsSeen, /** the margin note last shown, as sent (bots) */ pub last_note: String, light_at: (Vec3, u64), offers: crate::offer::Offers, map: crate::mapper::Mapper,
     ai_test_on: AiProvider, quit: bool, debug: String, next_slow: f64, shed: u8, next_shed: f64, pub footprint_mb: f32, ai_info_at: f64,
 }
 
@@ -161,7 +161,7 @@ impl Game {
             idle_snap: Snapshot::default(), time: 0.0, last_frame_ns: now_ns(), frames: 0, frame_ms: Ring::new(4096), hot_allocs: 0, last_stats: FrameStats::default(),
             thumbs_have: Vec::new(), next_thumb_at: f64::MAX, thumb_pending: false, last_thumb: None, was_paused: true,
             opens: VecDeque::new(), import_file: None, export_override: None,
-            auto_move: None, fixed_dt: None, seen: EventsSeen::default(), last_note: String::new(), light_at: (Vec3::splat(1.0e9), 0), offers: crate::offer::Offers::default(), ai_test_on: AiProvider::Off, quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
+            auto_move: None, fixed_dt: None, seen: EventsSeen::default(), last_note: String::new(), light_at: (Vec3::splat(1.0e9), 0), offers: crate::offer::Offers::default(), map: Default::default(), ai_test_on: AiProvider::Off, quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
         };
         g.meshes.radius_m = g.settings.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0;
         g.ui.set_bindings(&g.bindings, None);
@@ -266,6 +266,7 @@ impl Game {
     }
     fn end_session(&mut self, save: bool) {
         self.release_controls();
+        self.map.close();
         if let Some(mut s) = self.session.take() {
             let thumb = if save && s.started { self.last_thumb.take() } else { None };
             s.sim.stop(thumb, 5.0);
@@ -395,7 +396,11 @@ impl Game {
         let cam = {
             let (snap, reg, generator, started, staged) = match &self.session { Some(s) => (s.snap.get(), s.registry.as_ref(), s.generator.as_ref(), s.started && !s.dead, s.id.is_empty()), None => (&self.idle_snap, None, None, false, false) };
             alpha = if snap.paused || snap.publish_ns == 0 { 1.0 } else { ((t_start.saturating_sub(snap.publish_ns)) as f32 / simthread::TICK_NS as f32).clamp(0.0, 1.0) };
-            if self.mode == Mode::Playing { self.look.player(&snap.player, alpha, dt, &self.settings, &self.meshes, reg.map(|r| &**r)) }
+            if self.mode == Mode::Playing { {
+                let head = snap.hud.talk.as_ref().and_then(|t| snap.ents.iter().find(|e| e.id == t.who)).map(|e| e.prev.lerp(e.pos, alpha) + Vec3::Y * 1.45 * e.scale.max(0.3));
+                self.look.talk(head, &snap.player, dt, &self.settings);
+                self.look.player(&snap.player, alpha, dt, &self.settings, &self.meshes, reg.map(|r| &**r))
+            } }
             else if self.mode == Mode::Home && started && snap.publish_ns != 0 && let (Some(registry), Some(generator)) = (reg, generator) {
                 // The menu's backdrop is a directed tour of the paused world (docs/build/hero.md).
                 let out = self.hero.frame(&crate::hero::HeroIn { dt, snap, registry, generator, mouse: self.ui_in.mouse, size: [wpt, hpt], reduce_motion: self.settings.reduce_motion, staged, covered: self.ui.sheet_open(), greeting: self.ui.greeting() }, &mut self.meshes, &mut self.renderer);
@@ -446,6 +451,12 @@ impl Game {
 
         // ---- light for the player's own body and hands ----
         if self.mode == Mode::Playing && (self.light_at.0.distance(cam.pos) > 3.0 || self.frames >= self.light_at.1) { self.light_at = (cam.pos, self.frames + 20); self.meshes.fill_light(cam.pos); }
+
+        // ---- the map: one column a frame, a picture only while it is open ----
+        if self.mode == Mode::Playing && let Some(s) = &self.session && let Some(reg) = &s.registry {
+            self.map.see(cam.pos, &self.meshes, reg);
+            if self.ui.map_open() { let m = self.map.picture(cam.pos, now, &mut self.renderer); self.ui.set_map(m); }
+        }
 
         // ---- meshing and distant terrain ----
         let t_ns = now_ns();
@@ -633,13 +644,14 @@ impl Game {
                 MainMsg::Source(src) => s.source = Some(src),
                 MainMsg::Started { id, name, registry, generator, source, spawn_yaw } => {
                     s.source = Some(source);
+                    self.map.open(&id);
                     s.started = true; s.id = id; if !name.is_empty() { s.name = name; }
                     self.renderer.registry(registry.clone()); self.ui.set_registry(registry.clone());
                     s.registry = Some(registry); s.generator = Some(generator);
                     self.look.yaw = spawn_yaw; self.look.pitch = 0.0;
                     if !s.id.is_empty() && self.settings.last_world != s.id { self.settings.last_world = s.id.clone(); }
                 }
-                MainMsg::Persisted { id, name } => { s.id = id.clone(); s.name = name; self.settings.last_world = id; self.shelf.refresh_worlds(self.thumbs_have.clone()); }
+                MainMsg::Persisted { id, name } => { self.map.rename(&id); s.id = id.clone(); s.name = name; self.settings.last_world = id; self.shelf.refresh_worlds(self.thumbs_have.clone()); }
                 MainMsg::SaveFailed(e) => self.ui.notify(&format!("Can't save: {e}"), false),
                 MainMsg::Note(text) => self.ui.notify(&text, true),
                 MainMsg::Exported(r) => match r { Ok((to, bytes)) => self.ui.notify(&format!("Exported {} ({})", shelf::file_name(&to), shelf::size_text(bytes)), true), Err(e) => self.ui.notify(&e, false) },

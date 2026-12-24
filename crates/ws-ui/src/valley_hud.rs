@@ -207,15 +207,17 @@ impl GameUi {
             let word = if t.affinity > 60 { "close to you" } else if t.affinity > 20 { "warm to you" } else if t.affinity >= -20 { "neither warm nor cold" } else if t.affinity >= -60 { "wary of you" } else { "wants you gone" };
             let trust = if t.trust > 70 { "and takes your word" } else if t.trust > 35 { "and half believes you" } else { "and doubts what you say" };
             let mut need = 0.0; for ch in t.chips.iter().take(4) { need += (ui.face_measure(ch, Typeface::Text, 15.5) + 48.0).min(210.0) + 10.0; } let up = if need > strip.w - 2.0 { 36.0 } else { 0.0 };
-            let x = Self::over_world(ui, strip.x + 4.0, strip.y - 104.0 - up, &t.name, Typeface::Fell, 24.0, 1.0);
-            Self::over_world(ui, strip.x + 14.0 + x, strip.y - 98.0 - up, &{ let mut s = crate::game::Tmp::new(); for ch in t.job.chars().take(40) { for l in ch.to_lowercase() { let _ = s.try_push(l); } } let _ = write!(s, ", {word} {trust}"); s }, Typeface::TextItalic, 16.0, 0.95);
+            let about = { let mut s = crate::game::Tmp::new(); for ch in t.job.chars().take(40) { for l in ch.to_lowercase() { let _ = s.try_push(l); } } let _ = write!(s, ", {word} {trust}"); s };
+            let (nw, aw) = (ui.face_measure(&t.name, Typeface::Fell, 23.0), ui.face_measure(&about, Typeface::TextItalic, 16.0));
+            Self::scrap_under(ui, Rect::new(strip.x - 8.0, strip.y - 107.0 - up, (nw + aw + 40.0).min(strip.w * 0.98), 34.0), seed + 9, 1.0);
+            let x = ui.write_max(strip.x + 6.0, strip.y - 105.0 - up, &t.name, Typeface::Fell, 23.0, rgb(INK), 260.0); ui.write_max(strip.x + 14.0 + x, strip.y - 100.0 - up, &about, Typeface::TextItalic, 16.0, rgba(INK, 0.8), strip.w - x - 30.0);
             // What they took from your words: a drawing that fills with ink the more they believe it.
             if let Some((claim, pct)) = t.beliefs.last() {
-                let b = Rect::new(strip.right() - 196.0, strip.y - 150.0 - up, 196.0, 62.0); let p = (*pct as f32 / 100.0).clamp(0.0, 1.0);
+                let b = Rect::new(strip.right() - 196.0, strip.y - 178.0 - up, 196.0, 62.0); let p = (*pct as f32 / 100.0).clamp(0.0, 1.0);
                 ui.with_rot(0.025, b.center(), |ui| { ui.stuff(b, Stuff::Paper).edge(Edge::Torn).lift(3.0).curl(0.6).seed(seed + 3).draw(); let sk = Sketch::of_words(claim, &reg); let pr = Rect::new(b.x + 8.0, b.y + 6.0, 50.0, 50.0);
                     ui.sketch(pr, &sk, &Pen::pencil(1.2).seed(5)); ui.sketch(pr, &sk, &Pen::ink(1.3).seed(5).progress(p));
                     ui.write_wrap(Rect::new(b.x + 64.0, b.y + 7.0, b.w - 72.0, 0.0), claim, Typeface::Hand, 15.5, 18.0, rgba(0x1F3A5F, 0.95), 2, 1.0);
-                    ui.write_max(b.x + 64.0, b.bottom() - 21.0, if p > 0.8 { "she is sure of it" } else if p > 0.5 { "mostly believed" } else if p > 0.2 { "half believed" } else { "barely believed" }, Typeface::TextItalic, 13.5, rgba(INK, 0.65), b.w - 70.0); });
+                    ui.write_max(b.x + 64.0, b.bottom() - 21.0, if p > 0.8 { "quite sure of it" } else if p > 0.5 { "mostly believed" } else if p > 0.2 { "half believed" } else { "barely believed" }, Typeface::TextItalic, 13.5, rgba(INK, 0.65), b.w - 70.0); });
             }
             // Loose slips: things you might say.
             let field_id = ui.id("say"); let typing = ui.is_focused(field_id); let mut send: Option<String> = None; let mut x = strip.x + 6.0; let mut row = 0.0f32;

@@ -23,8 +23,10 @@ pub fn aim(from: Vec3, to: Vec3) -> (f32, f32) {
 pub struct Look {
     pub yaw: f32, pub pitch: f32, pub third_person: bool,
     bob_phase: f32, bob_amount: f32, fov_kick: f32, orbit: f32, orbit_y: f32,
+    /// 0..1 into a conversation, and how far the eye has stepped back for it.
+    talk: f32, back: f32,
 }
-impl Default for Look { fn default() -> Self { Look { yaw: 0.0, pitch: 0.0, third_person: false, bob_phase: 0.0, bob_amount: 0.0, fov_kick: 0.0, orbit: 0.6, orbit_y: f32::NAN } } }
+impl Default for Look { fn default() -> Self { Look { yaw: 0.0, pitch: 0.0, third_person: false, bob_phase: 0.0, bob_amount: 0.0, fov_kick: 0.0, orbit: 0.6, orbit_y: f32::NAN, talk: 0.0, back: 0.0 } } }
 
 impl Look {
     /// Raw mouse counts.
@@ -33,6 +35,22 @@ impl Look {
         self.yaw = wrap_angle(self.yaw + dx * k);
         let dy = if s.invert_y { -dy } else { dy };
         self.pitch = (self.pitch - dy * k).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    }
+
+    /// While someone is being talked to the view turns to them, comes in a little, and steps back when they stand too
+    /// close to be seen. `head` = where theirs is.
+    pub fn talk(&mut self, head: Option<Vec3>, p: &PlayerView, dt: f32, s: &AppSettings) {
+        let k = |r: f32| 1.0 - (-dt * r).exp();
+        self.talk += (if head.is_some() { 1.0 } else { 0.0 } - self.talk) * k(4.0);
+        let mut back = 0.0;
+        if let Some(h) = head {
+            let eye = p.pos + Vec3::new(0.0, if p.eye > 0.1 { p.eye } else { 1.62 }, 0.0);
+            let (yaw, pitch) = aim(eye, h - Vec3::Y * 0.12);
+            let r = if s.reduce_motion { 3.0 } else { 5.0 };
+            self.yaw = wrap_angle(self.yaw + wrap_angle(yaw - self.yaw) * k(r)); self.pitch += (pitch.clamp(-0.5, 0.5) - self.pitch) * k(r);
+            back = (2.3 - Vec3::new(h.x - eye.x, 0.0, h.z - eye.z).length()).clamp(0.0, 2.0);
+        }
+        self.back += (back - self.back) * k(5.0);
     }
 
     /// First or third person view of the player.
@@ -53,6 +71,12 @@ impl Look {
         let kick = if calm { 0.0 } else { ((p.speed - 5.0) / 3.0).clamp(0.0, 1.0) * 5.0 };
         self.fov_kick += (kick - self.fov_kick) * (1.0 - (-dt * 6.0).exp());
         let mut pos = eye;
+        if self.back > 0.01 && !self.third_person {
+            // a step back from the talk, as far as the room allows
+            let flat = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero(); let mut d = 0.0f32;
+            while d < self.back { let q = eye - flat * (d + 0.35); if reg.is_some_and(|reg| world.cell(BlockPos::from_vec(q)).is_some_and(|c| !c.is_air() && reg.bprops(c.block()).get(Prop::Solid) > 0)) { break; } d += 0.1; }
+            pos -= flat * d.min(self.back);
+        }
         if self.third_person {
             // Pull back until something solid is in the way.
             let mut dist = 4.5f32;
@@ -66,7 +90,7 @@ impl Look {
             }
             pos = eye - fwd * dist + Vec3::Y * 0.25 * (dist / 4.5);
         }
-        Camera { pos, yaw: self.yaw, pitch: self.pitch, fov_deg: (s.fov as f32).clamp(50.0, 120.0) + self.fov_kick, third_person: self.third_person }
+        Camera { pos, yaw: self.yaw, pitch: self.pitch, fov_deg: (s.fov as f32).clamp(50.0, 120.0) + self.fov_kick - 9.0 * self.talk, third_person: self.third_person }
     }
 
     /// Home screen: drift on a 40 m circle around the saved player position at 0.5 m/s, looking inwards.

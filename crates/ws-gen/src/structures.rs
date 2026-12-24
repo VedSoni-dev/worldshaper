@@ -460,6 +460,22 @@ impl Generator {
     }
 }
 
+/// A placed structure as the simulation needs it: which one, where its floor's middle is, and the box it fills (inclusive corners).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place { pub key: Sym, pub anchor: BlockPos, pub lo: BlockPos, pub hi: BlockPos, pub underground: bool }
+impl Generator {
+    /// Every find of the wild (story places and arenas too) whose anchor lies within `r` blocks of (x, z), nearest first. Pure.
+    pub fn places_near(&self, x: i32, z: i32, r: i32) -> Vec<Place> {
+        let r = r.clamp(0, 512); let mut out: Vec<Place> = Vec::new();
+        sites_in(self, x - r, z - r, x + r, z + r, &mut |_, s| {
+            let def = &self.reg.structures[s.def as usize]; let (fx, fz) = rot_size(def, s.rot);
+            out.push(Place { key: def.key, anchor: s.anchor, lo: s.origin, hi: BlockPos::new(s.origin.x + fx - 1, s.origin.y + def.size.1 as i32 - 1, s.origin.z + fz - 1), underground: s.underground });
+        });
+        out.sort_by_key(|p| { let (dx, dz) = ((p.anchor.x - x) as i64, (p.anchor.z - z) as i64); (dx * dx + dz * dz, p.anchor.x, p.anchor.y, p.anchor.z) });
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

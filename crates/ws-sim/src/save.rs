@@ -97,7 +97,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     w.creatures = dec(&p, "creatures").unwrap_or_default();
     w.gifts = dec(&p, "gifts").unwrap_or_default();
     w.guide = dec(&p, "guide").unwrap_or_default();
-    w.moves = dec(&p, "moves").unwrap_or_default();
+    w.moves = dec(&p, "moves").unwrap_or_default(); crate::casts::sanitize(&mut w.moves.casts); for c in w.moves.casts.out.values_mut() { c.stored.retain_mut(|e| clean_entity(&reg, e) && e.kind == EntKind::Creature); }
     w.proving = blob(&p, "proving").map(crate::proving::ProvingState::load).unwrap_or_default();
     w.story = dec(&p, "story").unwrap_or_default(); w.story.sanitize();
     w.echo = dec(&p, "echo").unwrap_or_else(|| ws_law::echo::EchoState::new(&w.settings)); w.echo.sanitize();

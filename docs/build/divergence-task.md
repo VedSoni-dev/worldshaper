@@ -1,0 +1,16 @@
+# Task: make real worlds different (top v1 priority, 24 December)
+Evidence: `shots/play/all60.json` (24 personas, 1 game hour each, real game headless, ~6 s wall each).
+The mock pacing tests say distance 61-71; the real game says **24-46** and the laws are the same ones:
+- `wary_peace` ("The branchdeer came back") in 24 of 24 worlds, at the same second (423 s) in 22. (Its early copy before the first sunset is now held back in Classic, but it is still queued everywhere, sometimes 2-3 variants per world.)
+- First law `stars_come_out` in 12 of 24, for walking. Lumberjack, warrior, dreamer, gardener, arsonist, builder, wizard, fuser, thief all get it. `waystones_wake` 10, `answered_prayer` 12, `village_carries_on` 7.
+- An hour of felling gives no law about trees; burning none about fire; casting none about magic; fusing none about making; 1604 blocks mined none about the deep. miner and hermit share 83 % of their laws.
+- The forming page is full of neglect ("Nobody minds the Rainworms", "left the villagers alone for 54 minutes") at 100 % while the thing the player does all day is absent.
+- The seeds differ in nothing else, so this IS the game's promise failing.
+
+## Wanted
+1. **What you do most, compared with what everyone does, wins.** Walking, finding places, standing still, and leaving things alone are background: everybody does them. They may win only when they are truly the player's signature (explorer, hermit, sleeper) or nothing active is near. Suggest: weigh active channels against a baseline of background; at most about one law in four from neglect or walking unless that is the dominant share; the first law must name the top active deed of the first ten minutes when there is one.
+2. Director miracles and species must not come out the same in every world: the opening pick depends on what the player has done and on the seed of deeds, never a fixed template at a fixed second; one `wary_peace` per world at most.
+3. **The bots must really do their thing.** Lumberjack dug 106 blocks in an hour of "chop", arsonist lit things 1415 times: did anything burn? Fix `crates/ws-app/src/persona.rs` where a bot is stuck, starving or dying (16-27 deaths an hour), and say if the death rate is the game's fault (too lethal for a person) rather than the bot's.
+4. `headless` prints a matrix at the end: pairwise distance between personas' worlds (signature distance AND share of laws in common), worst pairs first. Target at 1 h: no law in more than 6 of 24 worlds; first laws: at least 14 different across 24; mean share of laws in common under 8 %, worst pair under 35 %; divergence from the start 45+ for active personas; every persona has at least one law in the first two about its own activity. At 10 min the first law is already the persona's own. At 5 h distances 60+.
+5. Same persona, two different `--dice` seeds (if there is no such flag, add one): similar themes, different details.
+Fix the system (weights, caps, selection, templates' feeds), never by special-casing personas. Keep the promises: whisper under 45 s, first law at the first sunset, 3-7 laws at 1 h, 14-22 at 5 h, `ws-law` tests green (add a test that background deeds cannot beat an active signature).

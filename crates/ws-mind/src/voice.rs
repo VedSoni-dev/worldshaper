@@ -172,6 +172,8 @@ impl MindState {
             MemKind::Praised => "had a kind word for everyone".into(), MemKind::Traded => "traded fair at the stall".into(),
             MemKind::Promise => format!("made a promise about {}", self.np(m.what, true, speaker, PLAYER, false).0), MemKind::Broke => format!("broke a promise about {}", self.np(m.what, true, speaker, PLAYER, false).0),
             MemKind::Feast => "rang the bell".into(),
+            MemKind::SawPlant => { let n = self.player.planted.max(1); if n <= 1 { format!("planted {}", self.np(m.what, true, speaker, PLAYER, false).0) } else { format!("planted {} {}", count_word(n), self.term_name(m.what, false)) } }
+            MemKind::SawWear => "came down to the square dressed for a war nobody has told us about".into(),
             _ => return None,
         })
     }

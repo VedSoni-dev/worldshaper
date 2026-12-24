@@ -448,7 +448,8 @@ impl MindState {
         let nature = if props.get(Prop::Aggressive) >= 50 || props.get(Prop::Dread) >= 40 { "danger" } else if props.get(Prop::Value) >= 40 { "value" } else if props.get(Prop::Edible) >= 15 { "food" } else if props.get(Prop::Glow) >= 40 { "glow" } else { "plain" };
         // Someone with their own way of putting it uses it.
         let key = self.people[v as usize].key;
-        let own = |why: &str| data().persona(key).is_some_and(|pi| data().personas[pi as usize].lines.iter().any(|l| l.a.as_str() == "about" && l.w.as_str() == why));
+        let per = self.people[v as usize].persona; let _ = key;
+        let own = |why: &str| data().personas.get(per as usize).is_some_and(|x| x.lines.iter().any(|l| l.a.as_str() == "about" && l.w.as_str() == why));
         let (own_nature, own_lore) = (own(nature), own("lore"));
         let s = Slots { subj: t, ..Default::default() };
         if own_nature && salt % 4 != 3 && self.reply(v, "about", nature, &s, salt, ops) { return; }
@@ -593,7 +594,7 @@ impl MindState {
     /// The card sent to the AI for a nicer wording of a line already said. Holds nothing secret and nothing about the player's machine.
     fn ai_card(&self, v: Vid, intent: &str) -> (String, String) {
         let p = &self.people[v as usize]; let d = data();
-        let tic = d.persona(p.key).map(|i| d.personas[i as usize].tic.text.clone()).unwrap_or_default();
+        let tic = d.personas.get(p.persona as usize).map(|x| x.tic.text.clone()).unwrap_or_default();
         let persona = format!("{}, {}, {} of {}. Voice: {}. Verbal tic: {}. {} Traits (0-100): bold {}, kind {}, curious {}, devout {}, greedy {}, talkative {}. Mood: {}.",
             p.name, p.age, self.job_of(v).name.to_lowercase(), self.village, p.voice, if tic.is_empty() { "none" } else { &tic }, p.bio, p.traits[0], p.traits[1], p.traits[2], p.traits[3], p.traits[4], p.traits[5], p.mood.word());
         let mut mems: Vec<&Memory> = p.mem.iter().collect(); mems.sort_by(|a, b| b.weight.cmp(&a.weight).then(b.tick.cmp(&a.tick)));

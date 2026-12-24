@@ -1,6 +1,6 @@
 //! Villager minds: needs, moods, memories, relations, beliefs, jobs, talk. Bodies live in ws-sim.
 //! How it works and how to tune it: docs/build/mind.md.
-pub mod belief; pub mod data; mod events; pub mod lex; mod life; pub mod mock; pub mod model; mod talk; mod trade; pub mod voice;
+pub mod belief; pub mod data; mod events; pub mod lex; mod life; pub mod mock; pub mod model; mod talk; mod trade; pub mod voice; pub mod works;
 #[cfg(test)] mod tests;
 use model::*;
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,8 @@ pub struct MindState {
     hit_name: String, gift_name: String,
     /// Lines anyone said in the last minute: (hash, tick). Shared lines in here are passed over so the square does not echo.
     recent: ArrayVec<(u32, u32), 24>,
+    /// Shrines, torches, bars and other marks the village's beliefs leave on the world.
+    pub works: works::Works,
     /// Authored relations and beliefs waiting for everyone to exist.
     setup: Vec<(Vid, Vec<(Sym, i8, String)>, Vec<(Sym, u8)>)>,
     #[serde(skip)] cache: Cache,
@@ -55,7 +57,8 @@ impl MindState {
         let clan_name = parts.next_back().unwrap_or("").to_string();
         let key = if v.key.is_some() { v.key } else { Sym::slug(&format!("{first}_{}", id.0)) };
         let h = hash2(self.seed, key.stable_hash());
-        let persona = d.persona(key).or_else(|| if d.pool.is_empty() { None } else { Some(d.pool[(h % d.pool.len() as u64) as usize]) }).unwrap_or(u16::MAX);
+        // Invented people take a template in turn (from a seeded start) so a village of fifty still has sixteen different kinds of secret-keeper.
+        let persona = d.persona(key).or_else(|| if d.pool.is_empty() { None } else { Some(d.pool[((hash2(self.seed, 0x706f) + vid as u64 * 5) % d.pool.len() as u64) as usize]) }).unwrap_or(u16::MAX);
         let victim = d.personas.get(persona as usize).and_then(|p| p.secret.as_ref()).and_then(|s| Sym::try_new(&s.victim)).unwrap_or(Sym::NONE);
         let mut needs = [80u16, 90, 90, 70, 70, 50];
         for (i, n) in needs.iter_mut().enumerate() { *n = (*n + ((h >> (i * 5)) % 10) as u16) * 256; }
@@ -162,6 +165,9 @@ impl MindState {
         self.started = true;
         if self.seed == 0 { self.seed = w.seed(); }
         if self.village.is_empty() { self.village = "Wrenfold".into(); }
+        // A place with none of the Classic twelve in it has its own name.
+        let d0 = data::data();
+        if !self.people.iter().any(|p| d0.persona(p.key).is_some()) { let (a, b) = (d0.list("village_a"), d0.list("village_b")); if !a.is_empty() && !b.is_empty() { let h = hash2(self.seed, 0x76696c); self.village = format!("{}{}", a[(h % a.len() as u64) as usize], b[((h >> 24) % b.len() as u64) as usize]); } }
         self.finish_setup(Some(w.registry()));
         // The square is where the Elder walks; without one, the middle of the homes.
         let d = data::data();
@@ -191,8 +197,19 @@ impl MindState {
         self.hticks = (w.settings().ticks_per_day() / 24).max(1) as u32;
         let t = w.time_of_day(); self.hour = if t.is_finite() { (6.0 + 24.0 * t).rem_euclid(24.0) } else { 12.0 };
         if !self.started { self.weather = w.weather(); self.start(w); } else { self.ensure_lexicon(w.registry()); }
-        match w.entity(EntityId::PLAYER) { Some(p) => { self.player.pos = BlockPos::from_vec(p.pos); self.player.seen = true; } None => self.player.seen = false }
+        match w.entity(EntityId::PLAYER) {
+            Some(p) => {
+                self.player.pos = BlockPos::from_vec(p.pos); self.player.seen = true;
+                // What you wear is noticed once a day by whoever is standing near.
+                if self.now.is_multiple_of(100) && p.props.get(Prop::Armor) >= 10 && self.player.wear_day != self.day + 1 {
+                    let mut ws = ArrayVec::new(); self.witnesses(self.player.pos, 20, &mut ws);
+                    if !ws.is_empty() { self.player.wear_day = self.day + 1; let now = self.now; for &o in ws.iter().take(4) { self.remember(o, Memory { tick: now, kind: MemKind::SawWear, who: Term::YOU, what: Term::NONE, weight: 30, valence: -5, src: NOBODY, ..Default::default() }); } }
+                }
+            }
+            None => self.player.seen = false,
+        }
         for e in events { self.on_event(e, w, ops); }
+        self.works_step(w, ops);
         // Thinking, a few people per tick: every 10 ticks near you, 20 in loaded land, 200 beyond it.
         let n = self.people.len() as u32;
         for v in 0..n {
@@ -224,6 +241,7 @@ impl MindState {
             self.hour_mark = hour_ix;
             let day = self.now / (self.hticks * 24); let new_day = day != self.day; self.day = day;
             self.hourly(w, ops, new_day);
+            self.works_hourly(w, ops);
             // Shelves fill while the stall is tended.
             for p in &mut self.people { if matches!(p.activity, Activity::Work | Activity::Trade) { for s in &mut p.stock { *s = (*s + 1).min(6); } } }
         }

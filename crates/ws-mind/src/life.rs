@@ -88,6 +88,8 @@ impl MindState {
         if (12.0..13.0).contains(&h) || (18.0..19.0).contains(&h) { return Activity::Gather; }
         if Self::work_hours(job, h) {
             if p.low_days >= 3 { return Activity::Wander; }
+            // Nobody works beside a thing they hold cursed.
+            if let Some(t) = self.shunned_near(p.work, 8) && self.hold(v, t, &[Pred::IsCursed], 50).is_some() { return Activity::Wander; }
             return match job.style { WorkStyle::Work | WorkStyle::Tend => Activity::Work, WorkStyle::Walk => Activity::Socialize, WorkStyle::Play => Activity::Wander, WorkStyle::Stall => Activity::Trade };
         }
         if (17.0..18.0).contains(&h) { return Activity::Haul; }
@@ -101,11 +103,11 @@ impl MindState {
     }
     fn gather_spot(&self, v: Vid) -> BlockPos {
         let p = &self.people[v as usize];
-        let a = v as f32 * 2.4; let r = 2.5 + (v % 3) as f32;
+        let a = v as f32 * 2.4; let r = 2.5 + (v % 3) as f32; let square = self.meeting_place();
         let mut side = 0;
         // Families at feud stand apart.
         if p.clan != 255 && let Some(f) = self.factions.iter().find(|f| f.alive && f.kind == FactionKind::Feud && f.heat <= -40 && (f.sides.0 == p.clan || f.sides.1 == p.clan)) { side = if f.sides.0 == p.clan { -7 } else { 7 }; }
-        self.square.offset((a.cos() * r) as i32 + side, 0, (a.sin() * r) as i32)
+        square.offset((a.cos() * r) as i32 + side, 0, (a.sin() * r) as i32)
     }
 
     // ---------- one think ----------
@@ -213,6 +215,8 @@ impl MindState {
                 } else if p.request.is_some_and(|r| !r.asked) { if self.bark(v, "request", &Slots::default(), tick, ops) && let Some(r) = &mut self.people[v as usize].request { r.asked = true; } }
                 else if self.player.outcast && roll < 2 { self.bark(v, "outcast", &Slots::default(), tick, ops); }
             }
+            else if roll >= 90 && p.is_child() && act == Activity::Wander && self.now.is_multiple_of(4) { self.bark(v, "play", &Slots::default(), tick, ops); }
+            else if roll == 94 && let Some(t) = self.shunned_near(p.pos, 14) { if self.bark(v, "shun", &Slots { subj: t, to: NOBODY, ..Default::default() }, tick, ops) { self.people[v as usize].add_need(SAFETY, -10); } }
             else if roll == 99 && matches!(act, Activity::Work | Activity::Trade) && dist2(p.pos, self.player.pos) <= 20 * 20 && self.now.is_multiple_of(3) { self.bark(v, "work", &Slots::default(), tick, ops); }
             else if roll == 98 && act == Activity::Worship { let why = if self.factions.get(p.faith as usize).is_some_and(|f| f.rite == Rite::Vigil) { "vigil" } else { "worship" }; self.bark(v, why, &Slots::default(), tick, ops); }
             else if roll == 97 && night_out && p.need(SAFETY) < 50 { self.bark(v, "night", &Slots::default(), tick, ops); }
@@ -250,14 +254,26 @@ impl MindState {
         let mut target = EntityId::NONE; let mut speed = 100u8;
         let (goal, mut at) = match act {
             Activity::Sleep => (GoalKind::Sleep, p.home), Activity::Eat | Activity::Hide | Activity::Mourn => (GoalKind::Return, p.home), Activity::Idle => (GoalKind::Idle, p.pos),
-            Activity::Work | Activity::Trade => (GoalKind::Work, p.work), Activity::Haul => (GoalKind::Seek, self.square), Activity::Gather => (GoalKind::Gather, self.gather_spot(v)),
+            Activity::Work | Activity::Trade => (GoalKind::Work, p.work), Activity::Haul => (GoalKind::Seek, self.meeting_place()), Activity::Gather => (GoalKind::Gather, self.gather_spot(v)),
             Activity::Socialize => {
                 // Nearest friend who is up and about, else the square.
                 let friend = p.rel.iter().filter(|r| r.other < PLAYER && r.affinity >= 20 && self.people[r.other as usize].loaded && self.people[r.other as usize].activity.can_talk()).max_by_key(|r| (r.affinity, std::cmp::Reverse(r.other))).map(|r| r.other);
                 match friend { Some(f) => { target = self.people[f as usize].id; (GoalKind::Talk, self.people[f as usize].pos) } None => (GoalKind::Wander, self.gather_spot(v)) }
             }
             Activity::Worship => (GoalKind::Worship, self.factions.get(p.faith as usize).filter(|f| f.alive).map(|f| f.shrine).unwrap_or(p.home)),
-            Activity::Wander => (GoalKind::Wander, if p.is_child() { p.work } else { self.square }),
+            Activity::Wander if p.is_child() => {
+                // Children play: tag with another child, chasing whatever runs, trailing after you, or just tearing about.
+                let phase = (now / 500 + v as u32) % 4;
+                let other = self.people.iter().enumerate().find(|(i, o)| *i != v as usize && o.is_child() && o.loaded && !o.dead && o.activity == Activity::Wander).map(|(_, o)| (o.id, o.pos));
+                let (near_me, here) = (p.near_player, p.pos);
+                let prey = if phase == 1 && near_me { let mut near = std::mem::take(&mut self.cache.near); near.clear(); w.near(here.center(), 20.0, 12, &mut near); let hit = near.iter().find(|e| e.kind == Kinds::CREATURE && e.props.get(Prop::Fearful) >= 50 && e.props.get(Prop::Aggressive) < 30).map(|e| (e.id, BlockPos::from_vec(e.pos))); self.cache.near = near; hit } else { None };
+                let p = &self.people[v as usize];
+                if let (0 | 3, Some((id, at))) = (phase, other) { target = id; speed = 150; (GoalKind::Follow, at) }
+                else if let Some((id, at)) = prey { target = id; speed = 140; (GoalKind::Follow, at) }
+                else if phase == 2 && self.player.seen && dist2(p.pos, self.player.pos) <= 30 * 30 && p.affinity(PLAYER) >= 0 && !self.player.outcast { target = EntityId::PLAYER; speed = 110; (GoalKind::Follow, self.player.pos) }
+                else { speed = 130; (GoalKind::Wander, p.work) }
+            }
+            Activity::Wander => (GoalKind::Wander, self.meeting_place()),
             Activity::Flee => { target = threat; speed = 160; (if threat.is_none() { GoalKind::Return } else { GoalKind::Flee }, p.home) }
             Activity::Confront => (GoalKind::Seek, p.goal_at), Activity::Errand => (p.errand.1, p.errand.0), Activity::Follow => { target = EntityId::PLAYER; speed = 120; (GoalKind::Follow, self.player.pos) }
             Activity::Secret => (GoalKind::Seek, self.secret_spot(v)), Activity::Watch => (GoalKind::Guard, p.work),
@@ -297,6 +313,24 @@ impl MindState {
         self.people[v as usize].talk_cd = now + cd + jit; self.people[o as usize].talk_cd = now + cd / 2 + jit;
         self.people[v as usize].last_partner = o; self.people[o as usize].last_partner = v;
         self.people[v as usize].add_need(COMPANY, 8); self.people[o as usize].add_need(COMPANY, 8);
+        // Half the time the talk is about you: what one of them saw you do and the other has not heard.
+        let window = self.hticks * 48;
+        let deed = {
+            let (pv, po) = (&self.people[v as usize], &self.people[o as usize]);
+            pv.mem.iter().filter(|m| m.who == Term::YOU && m.kind != MemKind::Told && m.weight >= 25 && now.saturating_sub(m.tick) < window && !po.mem.iter().any(|x| x.who == Term::YOU && x.kind == m.kind && (x.what == m.what || m.what.is_none()))).max_by_key(|m| (m.weight, m.tick)).copied()
+        };
+        if let Some(m) = deed && hash2(self.seed ^ now as u64, (v as u64) << 8 | o as u64).is_multiple_of(2) {
+            let what = if m.what.is_none() && matches!(m.kind, MemKind::Harmed | MemKind::Robbed | MemKind::Insulted | MemKind::Threatened) { self.vid_term(v) } else { m.what };
+            let n = if m.kind == MemKind::Gifted && m.n == 0 { v as u16 + 1 } else { m.n };
+            if self.vid_term(o) != what { self.remember(o, Memory { weight: m.weight / 2, src: v, shared: true, valence: m.valence / 2, what, n, mine: false, ..m }); }
+            if self.people[v as usize].near_player {
+                let why = match m.kind { MemKind::SawBuild => "built", MemKind::SawKill => "killed", MemKind::SawPlant => "planted", MemKind::SawMiracle if m.n == 2 => "made", MemKind::SawWear => "wore", MemKind::SawDestroy if m.what.kind == TermKind::Concept => "felled", MemKind::Gifted => "gave", MemKind::Harmed => "hit", _ => "deed" };
+                let s = Slots { mem: Some(m), to: o, ..Default::default() }; let tick = w.tick();
+                let said = self.people[v as usize].loaded && self.now >= self.bark_tick.saturating_add(60) && (self.speak(v, "talk", why, &s, tick, 0x7a, false, ops) || self.speak(v, "talk", "deed", &s, tick, 0x7a, false, ops));
+                if said { self.bark_tick = self.now; self.speak(o, "talk", "reply", &Slots { mem: Some(m), to: v, ..Default::default() }, tick, 0x7b, false, ops); }
+            }
+            return;
+        }
         let cid = self.pick_gossip(v, o);
         if cid == NO_CLAIM { return; }
         let rec = self.claims[cid as usize];

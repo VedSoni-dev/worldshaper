@@ -11,12 +11,14 @@ pub const QUAD_BYTES: u64 = 12;
 const START_QUADS: u32 = 2 * 1024 * 1024;
 const MAX_QUADS: u32 = 8 * 1024 * 1024;
 /// Seconds a new column waits before it starts to fade in, and how long the fade lasts.
-pub const FADE_DELAY: f32 = 0.10;
+pub const FADE_DELAY: f32 = 0.20;
 pub const FADE_TIME: f32 = 0.45;
 /// Face groups that cannot be seen are skipped, unless skipping costs a draw call for fewer than this many quads.
 const RUN_GAP: u32 = 256;
 /// Depth-only quads are nearly free, draw calls are not: shadow casters go out as one run per section.
 const SHADOW_RUN_GAP: u32 = 8192;
+/// Foliage shells are drawn for sections with geometry this close, metres.
+pub const SHELL_RANGE: f32 = 34.0;
 const WIN: i32 = 32;
 const WIN_Y: i32 = 8;
 const CELLS: usize = (WIN * WIN * WIN_Y) as usize;
@@ -58,16 +60,18 @@ pub struct DrawLists {
     /// Back to front.
     pub water: Vec<Draw>,
     pub translucent: Vec<Draw>,
+    /// Cut-out ranges of sections close enough for foliage shells.
+    pub shells: Vec<Draw>,
     pub quads: u32,
     pub sections: u32,
 }
 impl DrawLists {
-    fn clear(&mut self) { self.opaque.clear(); self.fading.clear(); self.cutout.clear(); self.water.clear(); self.translucent.clear(); self.quads = 0; self.sections = 0; }
+    fn clear(&mut self) { self.opaque.clear(); self.fading.clear(); self.cutout.clear(); self.water.clear(); self.translucent.clear(); self.shells.clear(); self.quads = 0; self.sections = 0; }
     pub fn draws(&self) -> u32 { (self.opaque.len() + self.fading.len() + self.cutout.len() + self.water.len() + self.translucent.len()) as u32 }
 }
 
 #[derive(Clone, Copy, Default)]
-struct ColInfo { count: u16, fade_t0: f32 }
+struct ColInfo { count: u16, fade_t0: f32, /** inside the radius the flood covers, so its sections can be drawn */ in_range: bool }
 
 pub struct Sections {
     arena: Arena,
@@ -90,9 +94,13 @@ pub struct Sections {
     vis: Vec<u32>,
     sort: Vec<(f32, Draw)>,
     pub lists: DrawLists,
-    pub shadow: [Vec<Draw>; 2],
+    /// Caster lists: near cascade, far cascade, and the top-down rain map.
+    pub shadow: [Vec<Draw>; 3],
     /// Set when geometry changed since the far cascade was last drawn.
     pub shadow_dirty: bool,
+    /// Same for the rain map.
+    pub rain_dirty: bool,
+    resync: Vec<(ColumnPos, f32)>,
     pub uploaded_bytes: u64,
 }
 
@@ -110,8 +118,8 @@ impl Sections {
             slots: vec![Slot::default(); MAX_SLOTS], free_slots: (0..MAX_SLOTS as u32).rev().collect(), map: FxHashMap::default(), cols: FxHashMap::default(),
             grid: vec![NONE; CELLS], pending: Vec::with_capacity(256), frame: 1,
             mark: vec![0; CELLS], entered: vec![0; CELLS], queue: Vec::with_capacity(CELLS * 6), vis: Vec::with_capacity(MAX_SLOTS), sort: Vec::with_capacity(1024),
-            lists: DrawLists { opaque: Vec::with_capacity(4096), fading: Vec::with_capacity(1024), cutout: Vec::with_capacity(2048), water: Vec::with_capacity(1024), translucent: Vec::with_capacity(1024), quads: 0, sections: 0 },
-            shadow: [Vec::with_capacity(2048), Vec::with_capacity(4096)], shadow_dirty: true, uploaded_bytes: 0,
+            lists: DrawLists { opaque: Vec::with_capacity(4096), fading: Vec::with_capacity(1024), cutout: Vec::with_capacity(2048), water: Vec::with_capacity(1024), translucent: Vec::with_capacity(1024), shells: Vec::with_capacity(256), quads: 0, sections: 0 },
+            shadow: [Vec::with_capacity(2048), Vec::with_capacity(4096), Vec::with_capacity(512)], shadow_dirty: true, rain_dirty: true, resync: Vec::with_capacity(512), uploaded_bytes: 0,
         }
     }
     fn make_quads(gpu: &Gpu, quads: u32) -> wgpu::Buffer {
@@ -141,7 +149,7 @@ impl Sections {
         if s.counted { self.uncount(s.pos.column()); }
         self.slots[i as usize] = Slot::default();
         self.free_slots.push(i);
-        self.shadow_dirty = true;
+        self.shadow_dirty = true; self.rain_dirty = true;
     }
     fn uncount(&mut self, col: ColumnPos) {
         if let Some(ci) = self.cols.get_mut(&col) { ci.count = ci.count.saturating_sub(1); if ci.count == 0 { self.cols.remove(&col); } }
@@ -150,10 +158,22 @@ impl Sections {
         self.pending.clear(); self.map.clear(); self.cols.clear(); self.arena.clear();
         self.slots.iter_mut().for_each(|s| *s = Slot::default());
         self.free_slots.clear(); self.free_slots.extend((0..MAX_SLOTS as u32).rev());
-        self.grid.fill(NONE); self.lists.clear(); self.shadow[0].clear(); self.shadow[1].clear(); self.shadow_dirty = true;
+        self.grid.fill(NONE); self.lists.clear(); self.shadow[0].clear(); self.shadow[1].clear(); self.shadow[2].clear(); self.shadow_dirty = true; self.rain_dirty = true;
     }
-    /// When the column started fading in (None = no full-detail geometry there). The LOD layer fades out against it.
-    pub fn column_fade(&self, c: ColumnPos) -> Option<f32> { self.cols.get(&c).map(|c| c.fade_t0) }
+    /// When the column started fading in. None = full detail is not drawn there (nothing loaded, or outside the view radius),
+    /// so the distant tile must cover it. The LOD layer fades out against this.
+    pub fn column_fade(&self, c: ColumnPos) -> Option<f32> { self.cols.get(&c).filter(|c| c.in_range).map(|c| c.fade_t0) }
+    /// Give every section of a column the same fade start (they fade in together against one distant tile).
+    fn set_column_fade(&mut self, gpu: &Gpu, col: ColumnPos, t0: f32) {
+        for y in 0..WIN_Y {
+            let p = col.section(y);
+            if let Some(&i) = self.map.get(&p) {
+                self.slots[i as usize].fade_t0 = t0;
+                let o = p.origin();
+                gpu.queue.write_buffer(&self.table_buf, i as u64 * 16, bytemuck::bytes_of(&SectionGpu { origin: [o.x, o.y, o.z], fade_t0: t0 }));
+            }
+        }
+    }
 
     /// Upload queued meshes, nearest to the camera first, until a budget is hit. `max_sections = usize::MAX` drains everything.
     pub fn flush(&mut self, gpu: &Gpu, cam: Vec3, now: f32, max_sections: usize, max_bytes: u64) -> usize {
@@ -192,10 +212,16 @@ impl Sections {
             (Some((t, true)), true) => t,
             (Some((t, true)), false) => { self.uncount(col); t }
             (p, true) => {
-                let ci = self.cols.entry(col).or_insert(ColInfo { count: 0, fade_t0: now + FADE_DELAY });
+                let ci = self.cols.entry(col).or_insert(ColInfo { count: 0, fade_t0: now + FADE_DELAY, in_range: false });
                 ci.count += 1;
-                // A section joining a column that is already on screen appears at once.
-                if p.is_some() { ci.fade_t0.min(now - FADE_TIME) } else { ci.fade_t0 }
+                if ci.count > 1 && now < ci.fade_t0 {
+                    // The column is still arriving: wait until its sections stop coming before the distant tile lets go,
+                    // so a half-loaded column never shows a hole.
+                    ci.fade_t0 = now + FADE_DELAY;
+                    let t = ci.fade_t0;
+                    self.set_column_fade(gpu, col, t);
+                    t
+                } else if p.is_some() { ci.fade_t0.min(now - FADE_TIME) } else { ci.fade_t0 }
             }
             (p, false) => p.map(|x| x.0).unwrap_or(now),
         };
@@ -220,7 +246,7 @@ impl Sections {
         let o = m.pos.origin();
         gpu.queue.write_buffer(&self.table_buf, i as u64 * 16, bytemuck::bytes_of(&SectionGpu { origin: [o.x, o.y, o.z], fade_t0 }));
         if m.pos.in_height() { self.grid[cell_index(m.pos)] = i; }
-        self.shadow_dirty = true;
+        self.shadow_dirty = true; self.rain_dirty = true;
         total as u64 * QUAD_BYTES
     }
 
@@ -256,12 +282,20 @@ impl Sections {
 
     /// Flood from the camera section through connected faces, frustum-testing as it goes, then build the draw lists.
     /// `cam_block` + `cam_frac` is the camera; `radius` is the view distance in sections.
-    pub fn cull(&mut self, cam_block: IVec3, cam_frac: Vec3, frustum: &Frustum, radius: i32, now: f32, occlusion: bool) {
+    pub fn cull(&mut self, gpu: &Gpu, cam_block: IVec3, cam_frac: Vec3, frustum: &Frustum, radius: i32, now: f32, occlusion: bool) {
         self.frame += 1;
         let frame = self.frame;
         self.vis.clear(); self.queue.clear(); self.lists.clear();
         let radius = radius.clamp(1, WIN / 2 - 1);
         let cs = SectionPos::new(cam_block.x >> 5, cam_block.y >> 5, cam_block.z >> 5);
+        // Which columns can be drawn at all this frame. One that comes into range fades in from now, against its distant tile.
+        self.resync.clear();
+        for (col, ci) in self.cols.iter_mut() {
+            let inr = (col.x - cs.x).abs() <= radius && (col.z - cs.z).abs() <= radius;
+            if inr && !ci.in_range && ci.fade_t0 < now { ci.fade_t0 = now; self.resync.push((*col, now)); }
+            ci.in_range = inr;
+        }
+        for k in 0..self.resync.len() { let (col, t) = self.resync[k]; self.set_column_fade(gpu, col, t); }
         let start = SectionPos::new(cs.x, cs.y.clamp(0, WIN_Y - 1), cs.z);
         let rel_min = |p: SectionPos| Vec3::new(((p.x << 5) - cam_block.x) as f32, ((p.y << 5) - cam_block.y) as f32, ((p.z << 5) - cam_block.z) as f32) - cam_frac;
         // queue entry: cell index | from face (0..5, 6 = none) << 16 | travelled directions << 20
@@ -327,7 +361,11 @@ impl Sections {
                 }
             }
             if let Some((ra, rb)) = run { out.push(Draw { first: ra, count: rb - ra, slot: i }); self.lists.quads += rb - ra; }
-            if s.cutout.1 > 0 { self.lists.cutout.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); self.lists.quads += s.cutout.1; }
+            if s.cutout.1 > 0 {
+                self.lists.cutout.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); self.lists.quads += s.cutout.1;
+                // nearest point of the bounds within reach of the foliage shells
+                if mn.max(Vec3::ZERO).min(mx).length_squared() < SHELL_RANGE * SHELL_RANGE && !fading { self.lists.shells.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); }
+            }
             if s.water.1 > 0 || s.translucent.1 > 0 {
                 let c = (mn + mx) * 0.5;
                 if s.water.1 > 0 { self.sort.push((c.length_squared(), Draw { first: s.water.0, count: s.water.1, slot: i })); self.lists.quads += s.water.1; }

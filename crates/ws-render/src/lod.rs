@@ -10,12 +10,14 @@ const LOD_QUADS: u32 = 1024 * 1024;
 const QUAD_BYTES: u64 = 8;
 /// Fade start that means "not covered by full detail".
 const NEVER: f32 = 1.0e30;
+/// Tiles that stay on under the rim of full detail sit this far lower, so they only show where full detail has no wall.
+const UNDERLAY_DROP: f32 = -0.5;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
-struct TileGpu { origin: [i32; 2], fade_t0: f32, step: f32 }
+struct TileGpu { origin: [i32; 2], fade_t0: f32, y_off: f32 }
 
-struct Tile { used: bool, data: LodTile, off: u32, len: u32, y_min: f32, y_max: f32, step: u8, dirty: bool, gpu_t0: f32 }
+struct Tile { used: bool, data: LodTile, off: u32, len: u32, y_min: f32, y_max: f32, step: u8, dirty: bool, gpu_t0: f32, gpu_off: f32 }
 
 pub struct Lod {
     arena: Arena,
@@ -42,29 +44,31 @@ pub struct Lod {
 fn soften_canopy(t: &mut LodTile) {
     let top = |t: &LodTile, i: usize| t.height[i] as i32 + t.canopy[i] as i32;
     let mut fill = [0u8; 256];
+    let mut fill_kind = [ws_types::BlockId::AIR; 256];
     for z in 0..16i32 { for x in 0..16i32 {
         let i = (x | z << 4) as usize;
         if t.canopy[i] > 0 { continue; }
-        let (mut n, mut sum) = (0, 0);
+        let (mut n, mut sum, mut kind) = (0, 0, ws_types::BlockId::AIR);
         for (dx, dz) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
             let (nx, nz) = (x + dx, z + dz);
             if !(0..16).contains(&nx) || !(0..16).contains(&nz) { continue; }
             let k = (nx | nz << 4) as usize;
-            if t.canopy[k] > 0 { n += 1; sum += top(t, k); }
+            if t.canopy[k] > 0 { n += 1; sum += top(t, k); kind = t.canopy_block[k]; }
         }
-        if n >= 3 { fill[i] = (sum / n - 1 - t.height[i] as i32).clamp(0, 40) as u8; }
+        if n >= 3 { fill[i] = (sum / n - 1 - t.height[i] as i32).clamp(0, 40) as u8; fill_kind[i] = kind; }
     } }
     for i in 0..256 {
         if t.water[i >> 5] >> (i & 31) & 1 != 0 { continue; }
         let c = t.canopy[i].max(fill[i]);
         if c == 0 { continue; }
+        if t.canopy[i] == 0 { t.canopy_block[i] = fill_kind[i]; }
         let h = t.height[i] as i32;
         let q = ((h + c as i32 + 1) / 3) * 3;
         t.canopy[i] = (q - h).clamp(1, 60) as u8;
     }
 }
 
-fn blank() -> LodTile { LodTile { pos: ColumnPos::new(0, 0), height: [0; 256], top: [ws_types::BlockId::AIR; 256], canopy: [0; 256], water: [0; 8] } }
+fn blank() -> LodTile { LodTile { pos: ColumnPos::new(0, 0), height: [0; 256], top: [ws_types::BlockId::AIR; 256], canopy: [0; 256], canopy_block: [ws_types::BlockId::AIR; 256], water: [0; 8] } }
 
 impl Lod {
     pub fn new(gpu: &Gpu) -> Self {
@@ -74,7 +78,7 @@ impl Lod {
         let table = gpu.buffer("lod table", (MAX_TILES * 16) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
         let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("lod"), layout: &layout, entries: &[crate::gpu::bind_buf(0, &buf), crate::gpu::bind_buf(1, &table)] });
         let mut tiles = Vec::with_capacity(MAX_TILES);
-        for _ in 0..MAX_TILES { tiles.push(Tile { used: false, data: blank(), off: 0, len: 0, y_min: 0.0, y_max: 0.0, step: 1, dirty: false, gpu_t0: NEVER }); }
+        for _ in 0..MAX_TILES { tiles.push(Tile { used: false, data: blank(), off: 0, len: 0, y_min: 0.0, y_max: 0.0, step: 1, dirty: false, gpu_t0: NEVER, gpu_off: 0.0 }); }
         Lod { arena: Arena::new(LOD_QUADS), buf, table, layout, bind, tiles, free: (0..MAX_TILES as u32).rev().collect(), map: FxHashMap::default(), dirty: Vec::with_capacity(MAX_TILES),
             scratch: LodMesh::default(), params: LodParams { sea_level: ws_types::DEFAULT_SEA_LEVEL, water: ws_types::BlockId::AIR, leaf: ws_types::BlockId::AIR, step: 1, edge_drop: 24 }, have_params: false,
             solid: Vec::with_capacity(MAX_TILES), fading: Vec::with_capacity(512), quads: 0 }
@@ -100,7 +104,7 @@ impl Lod {
                 let i = match self.free.pop() { Some(i) => i, None => match self.farthest(cam_col) { Some(i) => { self.drop_tile(i); match self.free.pop() { Some(i) => i, None => return } } None => return } };
                 self.map.insert(pos, i);
                 let t = &mut self.tiles[i as usize];
-                t.used = true; t.off = 0; t.len = 0; t.step = 1; t.gpu_t0 = -1.0; t.dirty = false;
+                t.used = true; t.off = 0; t.len = 0; t.step = 1; t.gpu_t0 = -1.0; t.gpu_off = 0.0; t.dirty = false;
                 i
             }
         };
@@ -166,12 +170,20 @@ impl Lod {
             // One cell size everywhere: where 2 m and 4 m tiles meet, their skirts are computed against different
             // neighbour heights and leave slits. The far ring is cheap enough at 2 m (measured in docs/build/renderer.md).
             if t.len == 0 || dist > far + 24.0 { continue; }
-            let fade = match secs.column_fade(pos) { None => NEVER, Some(t0) => t0 };
-            if fade != NEVER && now >= fade + FADE_TIME { continue; }
-            if !frustum.aabb(base + Vec3::new(0.0, t.y_min, 0.0), base + Vec3::new(32.0, t.y_max, 32.0)) { continue; }
-            if t.gpu_t0 != fade {
-                t.gpu_t0 = fade;
-                gpu.queue.write_buffer(&self.table, i as u64 * 16, bytemuck::bytes_of(&TileGpu { origin: [pos.x << 5, pos.z << 5], fade_t0: fade, step: t.step as f32 }));
+            // Full detail replaces a tile only where it is actually drawn. Where it is loaded but out of the view radius,
+            // or not there yet, the tile stays: there is never a column with neither.
+            let (mut fade, mut y_off) = (match secs.column_fade(pos) { None => NEVER, Some(t0) => t0 }, 0.0);
+            if fade != NEVER && now >= fade + FADE_TIME {
+                // Replaced. Along the rim of full detail the tile stays on underneath: the outermost sections have no side
+                // walls, and without something below them the sky would show through.
+                let open = |dx: i32, dz: i32| secs.column_fade(ColumnPos::new(pos.x + dx, pos.z + dz)).is_none_or(|t0| now < t0 + FADE_TIME);
+                if !(open(1, 0) || open(-1, 0) || open(0, 1) || open(0, -1)) { continue; }
+                fade = NEVER; y_off = UNDERLAY_DROP;
+            }
+            if !frustum.aabb(base + Vec3::new(0.0, t.y_min - 1.0, 0.0), base + Vec3::new(32.0, t.y_max, 32.0)) { continue; }
+            if t.gpu_t0 != fade || t.gpu_off != y_off {
+                t.gpu_t0 = fade; t.gpu_off = y_off;
+                gpu.queue.write_buffer(&self.table, i as u64 * 16, bytemuck::bytes_of(&TileGpu { origin: [pos.x << 5, pos.z << 5], fade_t0: fade, y_off }));
             }
             let d = Draw { first: t.off, count: t.len, slot: i };
             self.quads += t.len;

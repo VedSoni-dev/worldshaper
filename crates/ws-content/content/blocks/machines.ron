@@ -27,6 +27,14 @@
   (on: FlagCleared(Charged), when: [(not: true, c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 51)), (not: true, c: Adjacent(what: (kinds: 1, need: [(Conductive, Ge, 1)]), dirs: 4))], do: [SetFlag(at: Offset(0, 2, 0), flag: Charged, on: true), Fx(fx: "spark", sound: "click")], budget: (cap: 64, regen: 60)),
  ]),
 
+(key: "toss_coil", name: "Toss coil", lore: "A spark riser with a wen coin loose in its throat. Half the sparks get past the coin. Nobody can say which half, and people have tried for money.",
+ tags: ["metal", "built", "machine"],
+ props: {Solid: 100, Hard: 24, Mass: 30, Conductive: 4, Value: 14, Loud: 20},
+ shape: Post, tool: Mine, sound: "step_metal", look: (base: 0xC9AB66, accent: 0xD8D6CC, pattern: Dots, contrast: 46),
+ rules: [
+  (on: FlagSet(Charged), when: [(not: true, c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 51))], do: [SetFlag(at: Above, flag: Charged, on: true), Fx(fx: "spark", sound: "click")], chance: 5000, budget: (cap: 64, regen: 60)),
+ ]),
+
 (key: "fuse_cord", name: "Slow match", lore: "Cord soaked in resin and second thoughts. It burns about a pace a second, which is exactly long enough to remember what you left behind.",
  tags: ["cloth", "built", "machine"],
  props: {Hard: 2, Mass: 1, Flammable: 100, Fuel: 8},
@@ -521,7 +529,7 @@
   (on: Touched(by: (kinds: 14)), do: [Push(who: Other, dir: Up, force: 100), Fx(fx: "dust", sound: "twang")], cooldown: 20),
  ]),
 
-(key: "gust_vent", name: "Gust vent", lore: "A reed grille over a hide lung that is not breathing. You can walk straight through it, and for now it lets you.",
+(key: "gust_vent", name: "Gust vent", lore: "A reed grille over a hide lung that is not breathing. You can walk straight through it, and for now nothing happens to your hat.",
  tags: ["cloth", "built", "machine", "slack"],
  props: {Solid: 10, Hard: 12, Mass: 8, Flammable: 30, Fuel: 10, Value: 12},
  shape: Pane, tool: Cut, sound: "step_grass", look: (base: 0xA6A86C, accent: 0x8A6546, pattern: Weave, contrast: 40),
@@ -530,7 +538,7 @@
   (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, tag: "taut"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Grown))], budget: (cap: 32, regen: 30)),
   (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "taut"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Grown))], budget: (cap: 32, regen: 30)),
  ]),
-(key: "gust_vent_blowing", name: "Gust vent, blowing", lore: "The lung is working. Step into the grille and it hands you back to the side you came from, hat first.",
+(key: "gust_vent_blowing", name: "Gust vent, blowing", lore: "The lung is working and the draught goes straight up. Step in and you go with it. Stack a few on one spring and Wrenfold has a lift, and a new way to lose hats.",
  tags: ["cloth", "built", "machine", "taut"],
  props: {Solid: 10, Hard: 12, Mass: 8, Flammable: 30, Fuel: 10, Value: 12, Loud: 50},
  shape: Pane, tool: Cut, sound: "wind", look: (base: 0xB9B27A, accent: 0x8A6546, pattern: Ripples, contrast: 46),
@@ -539,7 +547,47 @@
  rules: [
   (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
   (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
-  (on: Touched(by: (kinds: 14)), do: [Push(who: Other, dir: Away, force: 70), Fx(fx: "leaves", sound: "wind")], cooldown: 10),
+  (on: Touched(by: (kinds: 14)), do: [Push(who: Other, dir: Up, force: 60), Fx(fx: "leaves", sound: "wind")], cooldown: 4),
+ ]),
+
+(key: "mist_head", name: "Mist head", lore: "A russet rose on a pipe, dry. It is thinking about rain the way a cat thinks about a bath.",
+ tags: ["metal", "built", "machine", "slack"],
+ props: {Solid: 100, Hard: 24, Mass: 20, Value: 16},
+ shape: Post, tool: Mine, sound: "step_metal", look: (base: 0xB07A5A, accent: 0x8FA6B8, pattern: Dots, contrast: 40),
+ forms: [(Grown, "mist_head_wet")],
+ rules: [
+  (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, tag: "taut"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Grown))], budget: (cap: 32, regen: 30)),
+  (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "taut"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Grown))], budget: (cap: 32, regen: 30)),
+ ]),
+(key: "mist_head_wet", name: "Mist head, misting", lore: "A fine wet fog, four paces every way. Tilled soil stops sulking, fires beside it give up, and the cat has left.",
+ tags: ["metal", "built", "machine", "taut"],
+ props: {Solid: 100, Hard: 24, Mass: 20, Wet: 60, Value: 16, Loud: 20},
+ shape: Post, tool: Mine, sound: "step_water", look: (base: 0x8A6E5E, accent: 0x9CC3CC, pattern: Dots, contrast: 46),
+ forms: [(Withered, "mist_head")],
+ drops: [(item: (kind: Block, key: "mist_head"), min: 1, max: 1, chance_pct: 100)],
+ rules: [
+  (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
+  (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
+ ]),
+
+(key: "hot_bed", name: "Hot bed", lore: "A plank box of compost with a lid on. Cold, it is where the gardener keeps his disappointment.",
+ tags: ["wood", "soil", "built", "machine", "slack"],
+ props: {Solid: 100, Hard: 14, Mass: 30, Opaque: 100, Flammable: 15, Fuel: 30, Value: 10},
+ tool: Chop, sound: "step_soil", look: (base: 0x7D6752, accent: 0xB89B72, top: 0x67523F, pattern: Planks, contrast: 40),
+ forms: [(Grown, "hot_bed_warm"), (Burnt, "ash")],
+ rules: [
+  (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, tag: "taut"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Grown))], budget: (cap: 32, regen: 30)),
+  (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "taut"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Grown))], budget: (cap: 32, regen: 30)),
+ ]),
+(key: "hot_bed_warm", name: "Hot bed, working", lore: "Lid off and steaming gently. Whatever grows beside it grows a third faster and looks faintly embarrassed about why.",
+ tags: ["wood", "soil", "built", "machine", "taut"],
+ props: {Solid: 100, Hard: 14, Mass: 30, Opaque: 100, Alive: 4, Fertile: 100, Flammable: 15, Fuel: 30, Value: 10},
+ tool: Chop, sound: "step_soil", look: (base: 0x6A5442, accent: 0xB89B72, top: 0x554132, pattern: Planks, contrast: 46),
+ forms: [(Withered, "hot_bed"), (Burnt, "ash")],
+ drops: [(item: (kind: Block, key: "hot_bed"), min: 1, max: 1, chance_pct: 100)],
+ rules: [
+  (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
+  (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
  ]),
 
 // ───────────────────────── doers: one spark, one deed ─────────────────────────
@@ -619,6 +667,16 @@
  tool: Mine, sound: "step_stone", look: (base: 0xD8D2C4, accent: 0x5F452E, pattern: Facets, contrast: 44),
  rules: [
   (on: FlagSet(Charged), do: [SetFlag(at: Above, flag: Burning, on: true), Fx(fx: "spark", sound: "ignite")], budget: (cap: 16, regen: 12)),
+ ]),
+
+(key: "fling_arm", name: "Fling arm", lore: "A plank on a very big spring. One spark and any siege loaf lying within reach leaves, directly away from the arm and somewhat upward. Wrenfold has never been besieged; the loaves had to go somewhere.",
+ tags: ["wood", "built", "machine"],
+ props: {Solid: 100, Hard: 20, Mass: 30, Conductive: 4, Flammable: 20, Fuel: 30, Bouncy: 30, Value: 16, Loud: 40},
+ tool: Chop, sound: "step_wood", look: (base: 0xB89B72, accent: 0xD8D6CC, pattern: Planks, contrast: 46),
+ forms: [(Burnt, "ash")],
+ rules: [
+  (on: FlagSet(Charged), do: [Emit(signal: "fling_call", r: 2), Fx(fx: "dust", sound: "twang")], cooldown: 20, budget: (cap: 16, regen: 12)),
+  (on: Signal("loaf_here"), do: [Push(who: Other, dir: Up, force: 70), Push(who: Other, dir: Away, force: 100)]),
  ]),
 
 (key: "thunder_keg", name: "Thunder keg", lore: "Char, salt and resin packed in a small barrel by somebody steady. A spark or a flame opens a room in the hillside. The quarrymen call it the short shift.",

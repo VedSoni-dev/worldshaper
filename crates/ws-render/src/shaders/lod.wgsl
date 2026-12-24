@@ -1,5 +1,5 @@
 // ---- lod.wgsl : distant heightfield tiles. Format: docs/build/quad-format.md section 4 ----
-struct TileRec { origin: vec2<i32>, fade_t0: f32, step: f32 };
+struct TileRec { origin: vec2<i32>, fade_t0: f32, y_off: f32 };
 @group(2) @binding(0) var<storage, read> lod_quads: array<u32>;
 @group(2) @binding(1) var<storage, read> tiles: array<TileRec>;
 
@@ -38,7 +38,7 @@ struct LOut {
     if (face == 2u) { local = vec3<f32>(2.0 * (x + cu * w), y, 2.0 * (z + cv * h)); n = vec3<f32>(0.0, 1.0, 0.0); }
     else if (face < 2u) { local = vec3<f32>(2.0 * x, y - (1.0 - cv) * drop, 2.0 * (z + cu * w)); n = vec3<f32>(select(-1.0, 1.0, face == 0u), 0.0, 0.0); }
     else { local = vec3<f32>(2.0 * (x + cu * w), y - (1.0 - cv) * drop, 2.0 * z); n = vec3<f32>(0.0, 0.0, select(-1.0, 1.0, face == 4u)); }
-    let rel = vec3<f32>(f32(tile.origin.x - G.cam_block.x) + local.x, local.y - f32(G.cam_block.y), f32(tile.origin.y - G.cam_block.z) + local.z) - G.cam_frac.xyz;
+    let rel = vec3<f32>(f32(tile.origin.x - G.cam_block.x) + local.x, local.y + tile.y_off - f32(G.cam_block.y), f32(tile.origin.y - G.cam_block.z) + local.z) - G.cam_frac.xyz;
     o.rel = rel;
     o.wp = local + vec3<f32>(f32(tile.origin.x & 255), 0.0, f32(tile.origin.y & 255));
     o.n = n;

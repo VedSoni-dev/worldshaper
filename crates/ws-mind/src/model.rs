@@ -96,7 +96,7 @@ pub struct ClaimRec {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
-pub enum MemKind { #[default] Told, Harmed, Helped, Gifted, Robbed, Insulted, Praised, Threatened, SawKill, SawTheft, SawMiracle, SawBuild, SawDestroy, Lied, Traded, Death, Feast, Promise, Broke }
+pub enum MemKind { #[default] Told, Harmed, Helped, Gifted, Robbed, Insulted, Praised, Threatened, SawKill, SawTheft, SawMiracle, SawBuild, SawDestroy, Lied, Traded, Death, Feast, Promise, Broke, SawPlant, SawWear }
 impl MemKind { pub fn bad(self) -> bool { matches!(self, MemKind::Harmed | MemKind::Robbed | MemKind::Insulted | MemKind::Threatened | MemKind::Lied | MemKind::Broke) } }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -269,6 +269,7 @@ impl Villager {
 pub struct PlayerRec {
     pub epithet: String, pub epithet_rank: u8, pub words: u32, pub claims: u32, pub lies: u16,
     pub felled: u32, pub dug: u32, pub placed: u32, pub top_placed: Sym, pub kills: ArrayVec<(Sym, u16), 8>, pub hits: u16, pub gifts: u16, pub deaths: u16, pub made: u16, pub casts: u16, pub trades: u16,
+    pub planted: u32, pub wear_day: u32,
     pub last_made: String, pub outcast: bool, pub first_subject: Term, pub bell_tick: u32, pub bells: u16, pub idle_poked: bool, pub copied_block: bool, pub pos: BlockPos, pub seen: bool,
 }
 

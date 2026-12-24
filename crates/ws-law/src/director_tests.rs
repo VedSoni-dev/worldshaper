@@ -202,10 +202,13 @@ impl Bot {
 fn content_parses_and_resolves() {
     let lib = library(); let reg = &ws_content::content().registry;
     assert!(lib.errors.is_empty(), "{} director content errors:\n{}", lib.errors.len(), lib.errors.join("\n"));
-    assert_eq!(lib.templates.len(), 40);
+    assert!(lib.templates.len() >= 110, "{} templates", lib.templates.len());
     let n = |k| lib.templates.iter().filter(|t| t.kind == k).count();
-    assert_eq!((n(EvKind::Species), n(EvKind::Feud), n(EvKind::Disaster), n(EvKind::Miracle), n(EvKind::Legend)), (10, 8, 10, 7, 5));
-    for s in ["t.omen", "t.rumour", "t.warning", "t.said", "t.averted", "x.missed", "warn.base", "add.omen", "wrong.cause", "lore.species", "law.storm.name", "law.storm.text", "c.any", "n.any", "place.adj", "place.feature", "epithet.any", "syllable"] { assert!(lib.has(s), "grammar symbol {s} is missing"); }
+    println!("templates: {} (species {}, feuds {}, disasters {}, miracles {}, legends {}); families: {:?}", lib.templates.len(), n(EvKind::Species), n(EvKind::Feud), n(EvKind::Disaster), n(EvKind::Miracle), n(EvKind::Legend), { let mut f: BTreeMap<&str, usize> = BTreeMap::new(); for t in &lib.templates { *f.entry(t.family.as_str()).or_default() += 1; } f });
+    // Every quarrel has its own words and its own levers.
+    for t in lib.templates.iter().filter(|t| t.effects.contains(&EffectDef::StartFeud)) { let fd = t.feud.as_ref().unwrap_or_else(|| panic!("{} has no feud levers", t.id)); assert!(fd.mend.is_some() && fd.worsen.is_some() && fd.profit.is_some() && !fd.reward.is_empty(), "{}", t.id); for part in ["cold.say", "open.t", "open.x", "open.say", "reckoning.t", "reckoning.x", "reckoning.say", "settled.t", "settled.x", "mended.t", "mended.x", "worse.x", "profit.t", "profit.x"] { assert!(lib.has(&format!("{}.{part}", t.id)), "{}.{part} is missing", t.id); } }
+    assert_eq!(lib.grammar.get("place.root").map(|a| a.len()), Some(grammar::NAME_TABLE)); assert_eq!(lib.grammar.get("place.adj").map(|a| a.len()), Some(grammar::NAME_TABLE));
+    for s in ["person.name", "god.name", "storm.name", "feud.profit.t", "feud.profit.x", "war.profit.x", "t.omen", "t.rumour", "t.warning", "t.said", "t.averted", "x.missed", "warn.base", "add.omen", "wrong.cause", "lore.species", "law.storm.name", "law.storm.text", "c.any", "n.any", "place.adj", "place.feature", "epithet.any", "syllable"] { assert!(lib.has(s), "grammar symbol {s} is missing"); }
     for pre in ["feud", "war"] { for st in ["cold", "open", "reckoning", "settled", "mended"] { for part in ["t", "x", "say"] { assert!(lib.has(&format!("{pre}.{st}.{part}")), "{pre}.{st}.{part}"); } } }
     for ch in Channel::ALL { let c = ch.name().to_ascii_lowercase(); for pre in ["c", "n", "title"] { assert!(lib.has(&format!("{pre}.{c}")), "{pre}.{c}"); } }
     assert_eq!(lib.grammar.get("syllable").map(|a| a.len()), Some(24));

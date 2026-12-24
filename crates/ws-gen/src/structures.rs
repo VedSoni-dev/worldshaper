@@ -29,12 +29,12 @@ pub fn stamp(reg: &Registry, def: &StructureDef, origin: BlockPos, rot: u8, buf:
     let air = sym!("air");
     for (i, k) in def.palette.iter().enumerate().take(64).skip(1) { pal[i] = if *k == air { Some(Cell::AIR) } else { let b = reg.block_id(*k); (!b.is_air()).then_some(Cell::new(b)) }; }
     let under = { let b = reg.block_id(sym!("stonework")); if b.is_air() { reg.block_id(sym!("stone")) } else { b } };
-    // What the layout holds at a local position: 0 outside or left alone, 1 cleared, 2 a solid block, 3 anything else.
-    let solid = |c: Cell| reg.bprops(c.block()).get(Prop::Solid) > 0 && matches!(reg.block(c.block()).shape, Shape::Cube | Shape::Slab | Shape::Stairs);
+    // What the layout holds at a local position: 0 outside or left alone, 1 cleared, 2 a solid cube, 3 anything else, 4 a slab or stairs.
+    let kind = |c: Cell| { let d = reg.block(c.block()); if reg.bprops(c.block()).get(Prop::Solid) == 0 { 3 } else { match d.shape { Shape::Cube => 2, Shape::Slab | Shape::Stairs => 4, _ => 3 } } };
     let what = |lx: i32, ly: i32, lz: i32| -> u8 {
         if lx < 0 || ly < 0 || lz < 0 { return 0; }
         let Some(ch) = def.layers.get(ly as usize).and_then(|l| l.get(lz as usize)).and_then(|r| r.as_bytes().get(lx as usize)) else { return 0 };
-        match validate::palette_index(*ch).and_then(|i| pal.get(i).copied().flatten()) { None => 0, Some(c) if c.is_air() => 1, Some(c) if solid(c) => 2, _ => 3 }
+        match validate::palette_index(*ch).and_then(|i| pal.get(i).copied().flatten()) { None => 0, Some(c) if c.is_air() => 1, Some(c) => kind(c) }
     };
     // Unrotated side offsets in `Face::SIDES` order (+X, -X, +Z, -Z), and where each side points after rotation.
     const SIDE: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
@@ -50,15 +50,15 @@ pub fn stamp(reg: &Registry, def: &StructureDef, origin: BlockPos, rot: u8, buf:
         match shape {
             Shape::Ladder => (0..4).find(|s| what(lx + SIDE[*s].0, ly, lz + SIDE[*s].1) == 2).map_or(0, turned),
             Shape::Door => {
-                let along_x = what(lx - 1, ly, lz) >= 2 || what(lx + 1, ly, lz) >= 2;
+                let along_x = matches!(what(lx - 1, ly, lz), 2 | 4) || matches!(what(lx + 1, ly, lz), 2 | 4);
                 let (a, b) = if along_x { (2, 3) } else { (0, 1) };
                 // The outside is the side the layout leaves alone; inside it is cleared.
-                let out = if what(lx + SIDE[a].0, ly, lz + SIDE[a].1) <= what(lx + SIDE[b].0, ly, lz + SIDE[b].1) { a } else { b };
+                let out = if what(lx + SIDE[a].0, ly, lz + SIDE[a].1) == 0 || what(lx + SIDE[b].0, ly, lz + SIDE[b].1) != 0 { a } else { b };
                 turned(out)
             }
-            Shape::Stairs => (0..4).find(|s| what(lx + SIDE[*s].0, ly + 1, lz + SIDE[*s].1) >= 2).or_else(|| (0..4).find(|s| what(lx + SIDE[*s].0, ly, lz + SIDE[*s].1) == 2)).map_or(0, turned),
-            // A slab under a ceiling with nothing below it is the upper half.
-            Shape::Slab => (what(lx, ly - 1, lz) == 1 && what(lx, ly + 1, lz) == 2) as u8,
+            Shape::Stairs => (0..4).find(|s| matches!(what(lx + SIDE[*s].0, ly + 1, lz + SIDE[*s].1), 2 | 4)).or_else(|| (0..4).find(|s| what(lx + SIDE[*s].0, ly, lz + SIDE[*s].1) == 2)).map_or(0, turned),
+            // A slab with no footing that hangs off a wall (a flower box, a shelf, an awning on a wall) is the upper half.
+            Shape::Slab => (!matches!(what(lx, ly - 1, lz), 2 | 4) && ly > 0 && (0..4).any(|s| what(lx + SIDE[s].0, ly, lz + SIDE[s].1) == 2)) as u8,
             _ => 0,
         }
     };
@@ -96,8 +96,34 @@ pub struct Site { pub def: u16, /** Centre of the footprint, on the floor layer.
 /// Largest distance from a site's anchor to any of its blocks, horizontally.
 const HALF_MAX: i32 = 24;
 
+/// Free ground kept between two finds.
+const GAP: i32 = 6;
 /// The site of spawn rule `si` in grid cell (gx, gz), if one exists. Pure; costs a few ground samples when the dice pass.
+/// Two finds never share ground: where footprints (plus `GAP`) of two surface sites or of two underground sites meet, the rule
+/// that comes first in `Registry::structure_spawns` keeps the place.
 pub fn site(g: &Generator, si: usize, gx: i32, gz: i32) -> Option<Site> {
+    let s = site_alone(g, si, gx, gz)?;
+    let (fx, fz) = rot_size(&g.reg.structures[s.def as usize], s.rot);
+    let (x0, z0, x1, z1) = (s.origin.x - GAP, s.origin.z - GAP, s.origin.x + fx - 1 + GAP, s.origin.z + fz - 1 + GAP);
+    for (sj, sp) in g.reg.structure_spawns.iter().enumerate().take(si) {
+        if sp.underground != s.underground { continue; }
+        let spacing = (sp.spacing as i32).max(48);
+        for cz in (z0 - HALF_MAX).div_euclid(spacing)..=(z1 + HALF_MAX).div_euclid(spacing) { for cx in (x0 - HALF_MAX).div_euclid(spacing)..=(x1 + HALF_MAX).div_euclid(spacing) {
+            // Hash only: where that cell's candidate would stand.
+            let h = hash2(seed32(g.settings.seed, 0x57A0 + sj as u32), cx, cz);
+            if h % 100 >= sp.chance_pct as u32 { continue; }
+            let h2 = hash2(h, cz, cx);
+            let (ax, az) = (cx.wrapping_mul(spacing) + (h2 % spacing as u32) as i32, cz.wrapping_mul(spacing) + (h2 / 7919 % spacing as u32) as i32);
+            if ax < x0 - HALF_MAX || ax > x1 + HALF_MAX || az < z0 - HALF_MAX || az > z1 + HALF_MAX { continue; }
+            let Some(o) = site_alone(g, sj, cx, cz) else { continue };
+            let (ofx, ofz) = rot_size(&g.reg.structures[o.def as usize], o.rot);
+            if o.origin.x <= x1 && o.origin.x + ofx > x0 && o.origin.z <= z1 && o.origin.z + ofz > z0 { return None; }
+        } }
+    }
+    Some(s)
+}
+/// `site` without the neighbour test.
+fn site_alone(g: &Generator, si: usize, gx: i32, gz: i32) -> Option<Site> {
     let sp = g.reg.structure_spawns.get(si)?;
     let di = *g.reg.structure_ix.get(&sp.structure)?;
     let def = &g.reg.structures[di as usize];

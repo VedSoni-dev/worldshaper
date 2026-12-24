@@ -90,7 +90,7 @@ impl Column {
 
 /// Distant terrain, 2 m cells, 16x16 per column.
 #[derive(Clone, Debug)]
-pub struct LodTile { pub pos: ColumnPos, pub height: [u8; 256], pub top: [BlockId; 256], pub canopy: [u8; 256], pub water: [u32; 8] }
+pub struct LodTile { pub pos: ColumnPos, pub height: [u8; 256], pub top: [BlockId; 256], pub canopy: [u8; 256], /** Leaf block of the tree whose crown `canopy` describes, per cell; AIR = unknown (the mesher falls back to `LodParams::leaf`). */ pub canopy_block: [BlockId; 256], pub water: [u32; 8] }
 
 #[cfg(test)]
 mod tests {

@@ -308,7 +308,7 @@ fn world(seed: u64) -> impl Fn(i32, i32, i32) -> (Cell, u8) {
 }
 
 fn tile(h: impl Fn(usize, usize) -> u8) -> LodTile {
-    let mut t = LodTile { pos: ColumnPos::new(3, -2), height: [0; 256], top: [BlockId(TURF); 256], canopy: [0; 256], water: [0; 8] };
+    let mut t = LodTile { pos: ColumnPos::new(3, -2), height: [0; 256], top: [BlockId(TURF); 256], canopy: [0; 256], canopy_block: [BlockId::AIR; 256], water: [0; 8] };
     for z in 0..16 { for x in 0..16 { t.height[x | z << 4] = h(x, z); } } t
 }
 #[test] fn lod_tiles() {

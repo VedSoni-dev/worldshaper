@@ -41,12 +41,12 @@ Sheet content geometry is `home_main.rs::inner()` (24 inset, 16 under the header
 - Settings that ui.md lists but `AppSettings` lacks (aim assist, pad options, output device, caption split, crosshair, hold time) have no control.
 
 ## Looking at the menus without a GPU
-`scripts/cargo-lock.sh run --release -p ws-ui --example home_shots -- <out dir> [scene prefix ...]` paints every screen at 1280x720 and 1920x1080 to PNG (62 images) from `demo_data()`. The painter is a stand-in: backdrop, thumbnails, thing icons and the person are placeholders; boxes, glass, shadows and text are the real draw list. `HomeUi::stage("worlds_delete")` etc. puts the menus in a named state (shots and tests only).
+`scripts/cargo-lock.sh run --release -p ws-ui --example home_shots -- <out dir> [scene prefix ...] [--plain]` paints every screen at 1280x720 and 1920x1080 to PNG (62 images) from `demo_data()` with the reference rasteriser `ws_ui::soft`. The backdrop is a stand-in for the hero scene; thumbnails, thing icons and the person are the rasteriser's placeholders. `HomeUi::stage("worlds_delete")` etc. puts the menus in a named state (shots and tests only).
 The Home scrim is drawn by `home_main.rs::scrim` (whole-device-pixel strips, no overlap, at most 2 alpha steps apart), not `Ui::scrim_left`; `home_scrim_has_no_seams_at_any_size` checks it. Pause can reuse it if `scrim` is made public.
 Measured on the test Mac (M6): every sheet builds in 0.004 to 0.48 ms per frame (Creations with 507 cards is the slowest), 290 to 790 draw items, at 1280x720, 1920x1080 and 1024x640.
 
 ## Art direction v2: things from the valley (docs/ART_UI.md)
-The default look. `HomeUi::plain = true` gives the v1 glass sheets back (wire it to the Plain accessibility switch when `AppSettings` has one; all v1 code and tests are kept). Behaviour, data and actions are identical in both.
+The default look. The menus follow `ui.style()`: `ui.set_style(UiStyle::Plain)` (the Plain accessibility style) gives the v1 sheets back; all v1 code and tests are kept. Behaviour, data and actions are identical in both.
 | Screen | Object | File |
 |---|---|---|
 | Home | a signpost: a squared post running out of the bottom of the frame, six boards pegged to it (Play is the big freshly painted one with the world's name in a hand), a small weathered Quit board. The pointed-at board swings out on a loose spring. No wordmark: the hero scene's voxel title is the title | `home_paper.rs::signpost` |
@@ -57,7 +57,7 @@ The default look. `HomeUi::plain = true` gives the v1 glass sheets back (wire it
 | Creations | paper cards pinned to a cloth board in a wooden frame, a pinned label for the chosen one | `home_shelf.rs::creations` |
 | Import | a letter: checks ticked in ink, a wax seal when it passes | `home_shelf.rs::import` |
 | Confirm | a small paper note (`craft::slip`), red tag to confirm | `home_craft.rs` |
-`home_craft.rs` is the kit: `plank`, `peg`, `pin`, `paper`, `journal`, `ribbon`, `frame`, `rule`, `ink_ring`, `word` / `words_row` (a choice = a word ringed in ink), `tag` (stamped paper tag: `Stamp`, `Plain`, `Red`, `Quiet`), `slip`, `carved`, `on_paper`. Today they are built from `Box` / `Shadow` / text so they run on any renderer; each is the one place to switch to the lead's `Sheet` / `Ink` / `Seal` materials (docs/build/ui-materials.md) as the `Ui` builders land. Shared v1 pieces (`tile`, `pick_grid`, `fact`, the settings rows, the option rows) check `ui.on_paper` and draw in ink.
+`home_craft.rs` is the kit: `plank`, `peg`, `pin`, `paper`, `journal`, `ribbon`, `frame`, `rule`, `ink_ring`, `word` / `words_row` (a choice = a word ringed in ink), `tag` (stamped paper tag: `Stamp`, `Plain`, `Red`, `Quiet`), `slip`, `carved`, `on_paper`. They are built from the lead's materials (docs/build/ui-materials.md): wood, paper (deckle or cut), stitched leather, canvas, cloth, brass as `Sheet`s; rings, rules and stamp frames as `Ink`; the import seal as `Seal`. Handwriting is `Typeface::Hand` through `hand_in` / `hand_label` / `hand_par`; stamps are `Typeface::FellSc`. Boards, paintings and pinned cards hang a little off level with `ui.with_rot` (hit testing follows). Creations are ink `Sketch`es: the thing itself when the base registry knows it, else what its name and origin suggest, chosen once per list and cached. Shared v1 pieces (`tile`, `pick_grid`, `fact`, the settings rows, the option rows) check `ui.on_paper` and draw in ink.
 `home::option_rows(ui, ed, s, cx, advanced, tab)` gives just the rows of one page, for callers with their own page switch (the journal uses it; `world_options` still draws Simple / Advanced itself).
 
 ### Signpost and the hero scene: the agreement proposed to the hero agent
@@ -67,3 +67,6 @@ The default look. `HomeUi::plain = true` gives the v1 glass sheets back (wire it
 - Light: boards are lit from the upper left like every UI material. If the hero wants the post to belong more, it can (a) keep the ground behind `signpost_post` darker than the sky, (b) add a soft `Blot` shadow to the right of the post with the sun's colour, using the rects above. No call into ws-ui is needed.
 - If the hero agent prefers a real post in a locked-off shot, the same two functions give the screen rects to project; say so in `docs/build/hero.md` and the boards can drop their drawn post and keep only the lettering and hit areas.
 The signpost fades out while any journal, shelf or board is open (one strong object at a time) and takes no input then.
+
+Measured in the valley style on the test Mac (M6), 500 creations and 65 worlds loaded: signpost under 700 draw items; sheets 160 to 1080 items; 0.003 to 0.40 ms per frame (Creations is the slowest; rows out of sight are skipped and the name sort is cached).
+World option added since: `Opt::Powers` (Earned / From the start / None) on the People page.

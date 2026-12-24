@@ -638,6 +638,7 @@ impl MindState {
             self.factions.push(Faction { kind: if doubters { FactionKind::Doubters } else { FactionKind::Religion }, name: name.clone(), tenets, founder, sides: (0, 0), shrine, rite, fervor: 80, born: self.now, low_days: 0, heat: 0, alive: true });
             let fid = (self.factions.len() - 1) as u8;
             for &m in &members { self.people[m as usize].faith = fid; }
+            if !doubters { self.raise_shrine(fid as usize, w, ops); }
             let text = self.claim_text(&rec.claim, NOBODY, NOBODY); let chain = self.chain_text(cid);
             let fname = self.people[founder as usize].name.clone();
             // A second faith that denies the first: schism.

@@ -72,7 +72,7 @@ const LAND: u8 = 0; const CANOPY: u8 = 1; const WATER: u8 = 2;
 fn fine(t: &LodTile, p: &LodParams, x: usize, z: usize) -> LodCell {
     let i = x | z << 4;
     if t.water[i >> 5] >> (i & 31) & 1 != 0 && (t.height[i] as i32) < p.sea_level { LodCell { y: p.sea_level, mat: p.water.0, kind: WATER } }
-    else if t.canopy[i] > 0 { LodCell { y: t.height[i] as i32 + t.canopy[i] as i32, mat: p.leaf.0, kind: CANOPY } }
+    else if t.canopy[i] > 0 { LodCell { y: t.height[i] as i32 + t.canopy[i] as i32, mat: if t.canopy_block[i].is_air() { p.leaf.0 } else { t.canopy_block[i].0 }, kind: CANOPY } }
     else { LodCell { y: t.height[i] as i32, mat: t.top[i].0, kind: LAND } }
 }
 /// The tallest fine cell of a coarse cell stands for it.

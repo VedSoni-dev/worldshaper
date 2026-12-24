@@ -55,7 +55,7 @@ fn main() {
         }
     }
     println!("done in {:.0} s of wall time; {columns} columns generated in {:.0} s outside the tick; {saved_sections} sections handed to the save; {events} events", t0.elapsed().as_secs_f64(), gen_ns as f64 / 1e9);
-    println!("worst tick of the whole run: {:.3} ms at tick {worst_all_at}", worst_all as f64 / 1000.0);
+    println!("worst tick of the whole run: {:.3} ms at tick {worst_all_at}; the wanderer walked about {:.1} km and died {} times", worst_all as f64 / 1000.0, me.walked / 1000.0, me.deaths);
     if rows.len() >= 4 {
         // drift: compare the second quarter with the last quarter (the first is warm-up)
         let q = rows.len() / 4; let mean = |r: &[(u64, f64, f64, f64)], f: fn(&(u64, f64, f64, f64)) -> f64| r.iter().map(f).sum::<f64>() / r.len().max(1) as f64;

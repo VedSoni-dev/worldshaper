@@ -246,7 +246,7 @@ def smoker_field():
     s.ok.update((x, y, z) for x in range(17) for y in range(9) for z in range(15))
     return s
 
-@reg(["stranded_reef", "glass_dunes", "saltflat", "bone_orchard"], 1100, 80)
+@reg(["stranded_reef", "glass_dunes", "saltflat", "bone_orchard", "shore", "dry_steppe"], 1100, 80)
 def whale_gate():
     s = S("whale_gate", "The Rib Road", 13, 9, 27, 0, ("find", "bones", "sacred"),
           "Great ribs raised in pairs to make an avenue across dry ground that was sea floor once: the coral either side is bone white and still in rows. At the far end, a tabby hut the size of a cupboard, for the one whose job was to sweep the road.")
@@ -338,7 +338,7 @@ def careful_camp():
     for (x, z) in ((1, 0), (13, 0), (0, 12)): s.set(x, 1, z, 'bait_stake')
     return s
 
-@reg(["rime_spires", "snowfell", "lichen_barrens"], 1100, 80)
+@reg(["rime_spires", "snowfell", "lichen_barrens", "pinehold", "heather_moor"], 1100, 80)
 def ice_larder():
     s = S("ice_larder", "The Long Larder", 11, 9, 17, 5, ("find", "dungeon", "store"),
           "A cellar cut into old ice and stocked for a winter that was expected to be bad. It was. The stores were hardly touched. One block of sky-coloured ice lights the far end, where somebody laid out a table for one and a great many candles.")

@@ -38,7 +38,7 @@ pub fn scripted(w: &World, out: &mut Vec<Command>) {
 
 /// What the long-run wanderer remembers between ticks.
 #[derive(Clone, Debug, Default)]
-pub struct Wanderer { pub heading: f32, stuck: u32, blocked: u32, pause_until: u64, pub deaths: u32, pub turns: u32, was_dead: bool }
+pub struct Wanderer { pub heading: f32, stuck: u32, blocked: u32, pause_until: u64, pub deaths: u32, pub turns: u32, was_dead: bool, anchor: [f32; 2], dig_until: u64, /** metres between the three-second checks, summed */ pub walked: f32 }
 
 /// A traveller for soak runs: keeps a heading for minutes at a time so that the world streams past, climbs,
 /// swims and turns away from what it cannot pass, and now and then stops to dig, build, eat, talk, cast and make
@@ -53,10 +53,17 @@ pub fn wander(w: &World, m: &mut Wanderer, out: &mut Vec<Command>) {
     let moving = t >= m.pause_until;
     let slow = p.vel.x.abs() + p.vel.z.abs() < 0.6;
     if moving && slow && !p.in_water { m.stuck += 1; } else { m.stuck = 0; }
-    // jumping did not help for three seconds: go round
-    if m.stuck > 60 { m.stuck = 0; m.blocked += 1; m.heading += if m.blocked % 2 == 0 { 1.2 } else { -0.7 }; }
+    // every three seconds: have we got anywhere? If not go round; after four tries dig through
+    if t.is_multiple_of(60) {
+        let d = ((p.pos.x - m.anchor[0]).powi(2) + (p.pos.z - m.anchor[1]).powi(2)).sqrt();
+        m.anchor = [p.pos.x, p.pos.z]; m.walked += d.min(20.0);
+        if moving && d < 1.5 { m.blocked += 1; m.heading += if m.blocked % 2 == 0 { 1.3 } else { -0.8 }; if m.blocked % 5 == 4 { m.dig_until = t + 90; } } else if d > 6.0 { m.blocked = 0; }
+    }
+    let digging = t < m.dig_until;
+    if t + 1 == m.dig_until { out.push(Command::Dig(false)); }
     let night = w.time.is_night();
-    out.push(Command::Move(MoveInput { dir: [0.0, if moving { 1.0 } else { 0.0 }], yaw: m.heading, pitch: if moving { -0.3 } else { -1.2 }, jump: moving && (m.stuck > 2 || p.in_water || t % 97 == 0), sprint: moving && (t / 1200) % 3 == 0, crouch: false, rise: 0.0 }));
+    out.push(Command::Move(MoveInput { dir: [0.0, if moving { 1.0 } else { 0.0 }], yaw: m.heading, pitch: if digging { -0.15 } else if moving { -0.3 } else { -1.2 }, jump: moving && !digging && (m.stuck > 2 || p.in_water || t % 97 == 0), sprint: moving && (t / 1200) % 3 == 0, crouch: false, rise: 0.0 }));
+    if digging && t % 30 == 1 { out.push(Command::SelectSlot(0)); out.push(Command::Dig(true)); }
     // a stop every five minutes
     if t % 6000 == 0 { m.pause_until = t + 260; }
     let since = t % 6000;

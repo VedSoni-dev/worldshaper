@@ -108,7 +108,7 @@ impl MindState {
                         self.remember(v, Memory { tick: now, kind: MemKind::Harmed, who: Term::YOU, what: Term::NONE, weight: 80, valence: -60, src: NOBODY, ..Default::default() });
                         { let r = self.rel_mut(v, PLAYER); r.loss = r.loss.saturating_add(10 + *amount / 2); }
                         self.affect(v, PLAYER, -30 * scale / 100, -20, 30);
-                        self.people[v as usize].add_need(SAFETY, -40);
+                        self.people[v as usize].add_need(SAFETY, -40); self.alarm();
                         self.player.hits = self.player.hits.saturating_add(1); self.hit_name = self.people[v as usize].first.clone();
                         let hurt = self.vid_term(v); self.broke_word(&[hurt], tick, ops);
                         self.people[v as usize].bark_cd = 0; self.exclaim(v, "scold", "hit_me", &Slots::default(), tick, ops);
@@ -122,7 +122,7 @@ impl MindState {
                         if let Some(&o) = ws.iter().find(|o| **o != v) { let s = Slots { who: me, ..Default::default() }; self.people[o as usize].bark_cd = 0; self.exclaim(o, if first { "bark" } else { "scold" }, if first { "doors" } else { "hit" }, &s, tick, ops); }
                     } else if let Some(a) = w.entity(e.actor).filter(|a| a.kind == Kinds::CREATURE) {
                         // A beast did it: fear, and proof about its kind for everyone who saw.
-                        let kind = Term::new(TermKind::Creature, a.species);
+                        let kind = Term::new(TermKind::Creature, a.species); self.alarm();
                         let mut all: ArrayVec<Vid, 16> = ws.clone(); if !all.contains(&v) && !all.is_full() { all.push(v); }
                         let mut out = Vec::new();
                         for &o in &all {
@@ -233,6 +233,15 @@ impl MindState {
                     self.copy_job = Some((o, e.pos, *block, now + 300));
                     let p = &mut self.people[o as usize]; p.goal = GoalKind::Seek; p.goal_at = e.pos; p.goal_tick = now + 100;
                     ops.push(Op::Goal { who: p.id, goal: GoalKind::Seek, target: EntityId::NONE, at: e.pos, ticks: 300, speed_pct: 110 });
+                }
+            }
+            EventKind::Planted { crop } if by_player => {
+                self.player.planted = self.player.planted.saturating_add(1);
+                if self.player.planted % 4 == 1 {
+                    self.witnesses(e.pos, 32, &mut ws);
+                    let n = self.player.planted.min(60_000) as u16;
+                    self.witness_mem(&ws[..ws.len().min(6)], Memory { tick: now, kind: MemKind::SawPlant, who: Term::YOU, what: Term::new(TermKind::Block, *crop), weight: (25 + n / 2).min(50) as u8, valence: 10, src: NOBODY, n, ..Default::default() });
+                    for &o in ws.iter().take(3) { if self.people[o as usize].job.as_str() == "farmer" { self.affect(o, PLAYER, 2, 0, 0); } }
                 }
             }
             EventKind::BellRung => {

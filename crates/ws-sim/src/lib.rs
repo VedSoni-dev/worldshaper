@@ -12,6 +12,7 @@ pub mod rules; pub mod natives; pub mod fluids; pub mod fire; pub mod growth;
 pub mod gifts;
 // creatures agent
 pub mod entity; pub mod creatures; pub mod path; pub mod spawn; pub mod combat; pub mod villager_body;
+#[cfg(test)] mod tick_trace;
 
 pub use world::{Entity, World};
 

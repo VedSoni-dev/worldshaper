@@ -1,6 +1,5 @@
 //! A villager's day: needs, mood, the schedule, the thing they hide, the village larder, and who they stop to talk to.
 use crate::{belief::*, data::*, model::*, voice::*, MindState};
-use ws_types::glam::Vec3;
 use ws_types::rng::hash2;
 use ws_types::*;
 
@@ -552,5 +551,4 @@ impl MindState {
     pub(crate) fn hold(&self, v: Vid, subj: Term, preds: &[Pred], min: u8) -> Option<u16> {
         self.people[v as usize].beliefs.iter().filter(|b| b.conf >= min).find(|b| self.claims.get(b.claim as usize).is_some_and(|r| r.claim.subj == subj && !r.claim.neg && preds.contains(&r.claim.pred))).map(|b| b.claim)
     }
-    pub(crate) fn player_vec(w: &dyn WorldRead) -> Option<Vec3> { w.entity(EntityId::PLAYER).map(|e| e.pos) }
 }

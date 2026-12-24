@@ -375,18 +375,14 @@ fn the_director_learns_what_the_player_throws_back() {
     let run = |revert: bool| { let mut s = Sim::new(21, DirectorKind::Balanced, Profile::Life); if revert { s.bot.revert = Some(EvKind::Species); } s.run(5 * HOUR); s };
     let (plain, vetoed) = (run(false), run(true));
     assert_eq!(vetoed.bot.reverted, 3, "the bot found only {} species laws to revert", vetoed.bot.reverted);
-    let third = vetoed.dir.past.iter().filter(|p| p.reverted).map(|p| p.tick).max().unwrap_or(0); let _ = third;
     // Share of species among the 20 events after the third revert, against the same stretch of the untouched run.
-    let cut = vetoed.log.fired.iter().filter(|f| f.kind == EvKind::Species).nth(2).map(|f| f.tick).unwrap();
-    let share = |s: &Sim| { let next: Vec<_> = s.log.fired.iter().filter(|f| f.tick > cut && f.kind != EvKind::Legend).take(20).collect(); (next.iter().filter(|f| f.kind == EvKind::Species).count(), next.len()) };
+    let cut = *vetoed.bot.revert_ticks.last().unwrap();
+    let share = |s: &Sim| { let next: Vec<_> = s.log.fired.iter().filter(|f| f.tick > cut).take(20).collect(); (next.iter().filter(|f| f.kind == EvKind::Species).count(), next.len()) };
     let (a, b) = (share(&plain), share(&vetoed));
-    println!("veto: untouched {}/{}, after three reverts {}/{}; penalties now {:?}", a.0, a.1, b.0, b.1, vetoed.dir.veto);
-    println!("  plain species at {:?}", plain.log.fired.iter().filter(|f| f.kind == EvKind::Species).map(|f| f.tick).collect::<Vec<_>>());
-    println!("  vetoed species at {:?}, reverted at {:?}", vetoed.log.fired.iter().filter(|f| f.kind == EvKind::Species).map(|f| f.tick).collect::<Vec<_>>(), vetoed.bot.revert_ticks);
-    assert!(b.0 * a.1 * 2 <= a.0 * b.1.max(1) && a.0 > 0, "species share after three reverts: {}/{} against {}/{} untouched", b.0, b.1, a.0, a.1);
+    println!("veto: species were {}/{} of the next 20 events untouched, {}/{} after three reverts (reverted at {:?})", a.0, a.1, b.0, b.1, vetoed.bot.revert_ticks);
+    assert!(a.0 > 0 && b.0 * 2 <= a.0 && b.1 == 20, "species share after three reverts: {}/{} against {}/{} untouched", b.0, b.1, a.0, a.1);
     // A reverted (template, binding) pair stays away for 72000 ticks.
     for (i, f) in vetoed.log.fired.iter().enumerate() { if let Some(p) = vetoed.dir.past.iter().find(|p| p.reverted && p.bind_key == f.key && p.template == f.template) { for g in &vetoed.log.fired[i + 1..] { assert!(!(g.template == f.template && g.key == f.key && g.tick < p.tick + 72_000), "{} came back {} ticks after it was thrown back", g.template, g.tick - p.tick); } } }
-    println!("veto: species were {}/{} of the next 20 non-legend events untouched, {}/{} after three reverts", a.0, a.1, b.0, b.1);
 }
 
 // ---------- caps and cost (9) ----------

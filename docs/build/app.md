@@ -22,6 +22,9 @@
 - The sim thread never ticks while `World::ready()` is false: it raises missing columns to P0 and waits (counted as `stall`). It runs at most 2 ticks back to back and resets its clock when more than 150 ms behind (slow motion, counted as `slips`).
 - Columns: `World::wanted()` -> pool job (`Generator::column`, then saved sections from the store laid over it, `recompute_height` + `light_alone`) -> `World::provide()`, at most 6 per tick once ready. Results are only provided while still wanted.
 - The last `Command::Move` is re-sent every tick until main sends a new one, so a slow frame does not stop the player.
+- **Terrain before the first tick.** ws-sim activates a provided column only inside a tick, so a paused world would show nothing. Until the first tick of a session the sim thread also sends each generated column's sections straight to main (version 0). The loading card and the Home backdrop are meshed from those; the sim's own section events replace them once it runs. The world's clock does not move while loading.
+- Section events whose blocks and light are the same `Arc`s as before only update the version (ws-sim re-announces the neighbours of every new column; the mesh director already tracks new neighbours itself).
+- Sections farther than `(R_UNLOAD + 3) * 32 * 1.42` m from the focus are forgotten by the mesh director even without a `ColumnGone` (previews of columns the sim never activated).
 
 ## Input
 - Key code (`AppSettings::keys`, the `u16`) = macOS virtual key code; mouse buttons are `0x200 + n` (0 left, 1 right, 2 middle). `0xFFFF` = unbound. Names: `input::key_name`.
@@ -35,7 +38,9 @@
 - Home shows a live view: the last world opened paused, or an unsaved Classic valley (same seed, so Play is instant: `SimCtl::Persist` gives it a folder). The camera drifts on a 40 m circle.
 - Play -> Loading until the 7x7 columns around the player are meshed (`MeshDirector::progress`), or 20 s with more than half, or 45 s.
 - Autosave: every 600 ticks, when a pausing overlay opens, when the window loses focus, before export / fork / quit. `Store::save` returning false keeps the dirty sections for a retry 20 ticks later; they stay readable by the generator through an overlay so an unloaded edited column comes back edited.
-- Thumbnail: `Renderer::request_thumb` 20 s after entering a world, every 5 min, on pause and on quit; it travels with the next checkpoint.
+- Thumbnail: `Renderer::request_thumb` 20 s after entering a world, every 5 min, on pause and on quit; resampled from the renderer's 480x270 to ws-save's 384x216 (`game::fit_thumb`); it travels with the next checkpoint. World card image id = `game::thumb_id(world id)`.
+- Save trouble: `Store::status()` failures and `take_notices()` repairs are shown once each as a toast.
+- Home backdrop: `hero::Hero` (docs/build/hero.md) directs the camera, sky and cast while `mode == Home` and the world has started; before that, and during loading, the plain orbit in `camera.rs` is used.
 - A panic on the sim thread or inside ws-save is caught: the world closes with a message and the menu stays up.
 - SIGTERM / SIGINT quit normally (final save, AI helper processes stopped).
 
@@ -79,7 +84,7 @@ Compare: regress when a metric is more than 5% worse and more than 3x noise (1.4
 ## Known gaps
 - Occlusion (`WindowEvent::Occluded`) pauses the world; there is no "keep running in the background" switch in `AppSettings`.
 - `AppSettings::battery_mode` is a bool: true = saver always on; false = on only while macOS Low Power Mode is on.
-- Import shows three steps but ws-save reports one result, so the first step carries any failure.
+- Import shows three steps from two calls: `import_preview` (step 1), then `import` (steps 2 and 3 together; a failure is shown on step 2).
 - Benchmark `crowd` and `flood_fire` can only use what `Command`s allow (options, placing blocks); there is no way to inject 512 synthetic laws or spawn 1536 entities directly.
 - `hud.spell` (selected spell) has no `Command`; next-spell is kept in ws-app and `Cast` sends the chosen key.
 - The open-file hook adds `application:openURLs:` to winit's delegate class; it only fires for the bundled app (a bare binary gets files as arguments).

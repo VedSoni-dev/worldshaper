@@ -16,7 +16,7 @@ pub(crate) mod index;
 #[cfg(test)] pub(crate) mod testworld;
 #[cfg(test)] mod tests;
 pub use engine::{Bucket, Change, Engine, EntRef, Ev, Saved, Sim, Stats, Subject, Trig};
-pub use index::{scaled_mods, CRule, RuleIndex};
+pub use index::{scaled_mods, CRule, RuleIndex, SharedIndex};
 
 /// Everything the rule engine keeps. Only `Saved` (budgets, fatigue, cooldowns, counters, learned rules,
 /// personal property changes) is written to the save and hashed; indices, queues and wheels are rebuilt.
@@ -59,25 +59,32 @@ impl Fire {
 /// through `fire` while it is out (damage raising Hurt, and so on) are kept.
 pub(crate) fn with<R>(w: &mut World, f: impl FnOnce(&mut Engine, &mut World) -> R) -> R {
     let mut e = std::mem::take(&mut w.rules.0);
+    w.rules.0.ix = e.ix.clone(); // `fire` still needs the index while the engine is out
     let r = f(&mut e, w);
     let stray = std::mem::replace(&mut w.rules.0, e);
     w.rules.0.absorb(stray);
     r
 }
 
+/// Definition slot of an entity, also when it has just died (it stays in the list until the end of the tick).
+fn slot_of(w: &World, id: EntityId) -> u32 {
+    let ix = &w.rules.0.ix;
+    if id == EntityId::PLAYER { return ix.slot_player(); }
+    match w.ents.slot(id).and_then(|i| w.ents.list.get(i)) { Some(e) if e.id == id => { let r = ent_ref(w, e); ix.slot_ent(r.kind, r.def) } _ => u32::MAX }
+}
 fn to_ev(w: &World, f: &Fire) -> Option<Ev> {
     let ix = &w.rules.0.ix;
     let trig = Trig::from_index(f.trig, f.flag)?;
     let (host, slot) = match f.host {
         // the block or creature may be gone by the time the trigger runs (Broken, Died): remember what it was
         Host::Cell(p) => { let b = w.get_cell(p).block(); if b.is_air() { return None; } (Subject::Cell(p), b.0 as u32) }
-        Host::Entity(id) => (Subject::Ent(id), w.ent(id).map(|e| ix.slot_ent(e.kind, e.def)).unwrap_or(u32::MAX)),
+        Host::Entity(id) => (Subject::Ent(id), slot_of(w, id)),
         Host::Item { holder, item } => (Subject::Held { holder, item: *ix.reg.item_ix.get(&item)? }, u32::MAX),
         Host::Spell { caster, spell } => (Subject::Spell { caster, spell: ix.reg.spell_ix.get(&spell).copied().unwrap_or(u16::MAX) }, u32::MAX),
     };
     let other = if f.other.is_none() { Subject::None } else { Subject::Ent(f.other) };
     let target = if !f.target.is_none() { Subject::Ent(f.target) } else if f.target_at != f.at { Subject::Cell(f.target_at) } else { Subject::None };
-    let oslot = if f.other.is_none() { u32::MAX } else { w.ent(f.other).map(|e| ix.slot_ent(e.kind, e.def)).unwrap_or(u32::MAX) };
+    let oslot = if f.other.is_none() { u32::MAX } else { slot_of(w, f.other) };
     Some(Ev::on(trig, host, f.at).by(other).aim(target).slot(slot).oslot(oslot))
 }
 

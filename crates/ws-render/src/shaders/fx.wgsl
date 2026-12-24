@@ -4,7 +4,9 @@ struct TOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @l
 @vertex fn vs_target(@builtin(vertex_index) vi: u32) -> TOut {
     var o: TOut;
     let face = vi / 6u;
-    let c = (3492u >> (2u * (vi % 6u))) & 3u;
+    // same winding rule as terrain quads: faces 0, 2 and 5 are wound the other way round
+    let rev = face == 0u || face == 2u || face == 5u;
+    let c = (select(3492u, 1944u, rev) >> (2u * (vi % 6u))) & 3u;
     let cu = f32(c & 1u); let cv = f32(c >> 1u);
     let axis = face >> 1u;
     let pos_side = (face & 1u) == 0u;

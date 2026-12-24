@@ -185,7 +185,7 @@ const CONTRACTIONS: &[(&str, &str)] = &[
 /// Lowercase, strip punctuation, expand contractions, cap at 160 characters and 24 words. Returns (text, had a question mark).
 pub fn normalize(text: &str) -> (String, bool) {
     let mut out = String::with_capacity(text.len().min(200)); let mut q = false; let mut word = String::new(); let mut n = 0usize;
-    let mut flush = |word: &mut String, out: &mut String, n: &mut usize| {
+    let flush = |word: &mut String, out: &mut String, n: &mut usize| {
         if word.is_empty() || *n >= 24 { word.clear(); return; }
         let w = word.trim_matches('\'');
         if w.is_empty() { word.clear(); return; }
@@ -212,7 +212,7 @@ pub fn normalize(text: &str) -> (String, bool) {
 }
 
 #[derive(Clone, Debug, Default)]
-struct Tok { roles: Roles, /** first raw word */ at: u8, len: u8, plural: bool }
+struct Tok { roles: Roles, /** first raw word */ at: u8, len: u8 }
 impl Tok {
     fn is(&self, f: impl Fn(&Role) -> bool) -> bool { self.roles.iter().any(f) }
     fn term(&self) -> Option<Term> { self.roles.iter().find_map(|r| if let Role::Term(t) = r { Some(*t) } else { None }) }
@@ -247,8 +247,8 @@ impl<'a> Sentence<'a> {
                 if let Some(r) = found { hit = Some((r, n, true)); break; }
             }
             if hit.is_none() && let Some(r) = lx.fuzzy_roles(raw[i]) { hit = Some((r.clone(), 1, false)); }
-            let (roles, n, plural) = hit.unwrap_or((Roles::new(), 1, false));
-            toks.push(Tok { roles, at: i as u8, len: n as u8, plural }); i += n;
+            let (roles, n, _plural) = hit.unwrap_or((Roles::new(), 1, false));
+            toks.push(Tok { roles, at: i as u8, len: n as u8 }); i += n;
         }
         Sentence { lx, ctx, raw, toks, mention: Term::NONE, coined: None, quant: false }
     }

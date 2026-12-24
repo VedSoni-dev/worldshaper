@@ -248,7 +248,8 @@ impl Game {
     }
     fn open_world(&mut self, id: &str, play: bool) {
         if self.session.as_ref().is_some_and(|s| s.id == id && !s.dead) {
-            if play { self.mode = if self.session.as_ref().is_some_and(|s| s.started) { Mode::Loading { since: now_s() } } else { Mode::Loading { since: now_s() } }; self.ui.enter_game(); }
+            // Already the world behind the menu: no reload, just step in.
+            if play { self.hero.leave(&mut self.meshes); self.mode = Mode::Loading { since: now_s() }; self.ui.enter_game(); }
             return;
         }
         self.start_session(Start::Open { id: id.to_string(), profile: Box::new(self.settings.profile.clone()) }, play);

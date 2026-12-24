@@ -68,6 +68,15 @@ impl Default for RuleIndex {
     fn default() -> Self { RuleIndex::compile(air_registry(), &[]) }
 }
 
+/// The compiled index, shared. The default is one empty index for everybody, so that an `Engine::default()`
+/// (made every time the engine is taken out of the world) allocates nothing.
+#[derive(Clone)]
+pub struct SharedIndex(pub Arc<RuleIndex>);
+impl Default for SharedIndex {
+    fn default() -> Self { static EMPTY: std::sync::LazyLock<Arc<RuleIndex>> = std::sync::LazyLock::new(|| Arc::new(RuleIndex::default())); SharedIndex(EMPTY.clone()) }
+}
+impl std::ops::Deref for SharedIndex { type Target = RuleIndex; fn deref(&self) -> &RuleIndex { &self.0 } }
+
 /// Property changes of all active world-wide laws in LawId order, scaled by strength, for `Registry::rebuild`.
 pub fn scaled_mods(laws: &[Law]) -> Vec<PropMod> {
     let mut act: Vec<&Law> = laws.iter().filter(|w| matches!(w.status, LawStatus::Active | LawStatus::Locked) && w.scope == LawScope::World).collect();

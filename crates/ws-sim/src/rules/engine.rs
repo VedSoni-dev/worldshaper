@@ -312,7 +312,7 @@ impl Default for Env {
 #[derive(Clone, Default)]
 pub struct Engine {
     pub sv: Saved,
-    pub ix: Arc<RuleIndex>,
+    pub ix: SharedIndex,
     pub env: Env,
     pub stats: Stats,
     // sections
@@ -382,7 +382,7 @@ impl Engine {
     // ------------------------------------------------------------ registry and laws
     /// Recompile after any definition or law change. Budgets, cooldowns and queues survive.
     pub fn compile(&mut self, reg: Arc<Registry>, laws: &[Law]) {
-        self.ix = Arc::new(RuleIndex::compile(reg, laws));
+        self.ix = SharedIndex(Arc::new(RuleIndex::compile(reg, laws)));
         if self.census.len() < self.ix.nb as usize { self.census.resize(self.ix.nb as usize, 0); }
         // masks changed: what ticks and what is active must be looked at again
         for i in 0..self.secs.len() { if self.secs[i].live { self.secs[i].ticking = true; self.secs[i].mask = u32::MAX; let p = self.secs[i].pos; if !self.scan_q.contains(&p) { self.scan_q.push_back(p); } } }

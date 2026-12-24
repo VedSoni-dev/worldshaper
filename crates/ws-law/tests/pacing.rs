@@ -9,11 +9,14 @@ use ws_types::*;
 
 const HOUR: u64 = 72_000;
 
-struct Row { name: &'static str, mixed: bool, whisper: u64, first_law: u64, laws_1h: usize, laws_5h: usize, active: usize, locked: usize, d_1h: u32, d_5h: u32, comps: [u32; 6], mean_us: f64, max_us: f64, tiers: [usize; 3], grew: usize }
+/// Which laws and which world the players are let loose on.
+#[derive(Clone)]
+struct Set { tpls: Vec<LawTemplate>, reg: Registry, spell: &'static str }
+
+struct Row { reach: std::collections::BTreeMap<Sym, (u32, u8)>, enacted: Vec<Sym>, name: &'static str, mixed: bool, whisper: u64, first_law: u64, laws_1h: usize, laws_5h: usize, active: usize, locked: usize, d_1h: u32, d_5h: u32, comps: [u32; 6], mean_us: f64, max_us: f64, tiers: [usize; 3], grew: usize }
 
 /// Every law this run enacted has a cause that is true: right deeds, right numbers, right order.
-fn check_causes(run: &Run, out: &mut String) {
-    let tpls = templates();
+fn check_causes(run: &Run, tpls: &[LawTemplate], out: &mut String) {
     for seen in &run.seen {
         let law = run.law.law(seen.id).expect("enacted law is on record");
         let d = run.law.cause_detail(seen.id).expect("every law has a cause");
@@ -23,11 +26,14 @@ fn check_causes(run: &Run, out: &mut String) {
         assert!(!law.cause.line.is_empty() && law.cause.counts.len() == d.lines.len(), "{who}: a sentence and one count per line");
         assert!(!law.cause.line.contains('{') && !law.name.contains('{') && !law.text.contains('{'), "{who}: no unfilled placeholder");
         assert_eq!(d.enact_tick, seen.tick);
-        let tpl = tpls.iter().find(|t| t.law.key == d.template).expect("template exists");
+        // Customs made straight from a belief have a built-in template; their only cause line is the belief itself.
+        let custom = d.template.as_str().starts_with("custom.");
+        let tpl = tpls.iter().find(|t| t.law.key == d.template);
+        assert!(custom || tpl.is_some(), "{who}: template {} exists", d.template);
         for line in &d.lines {
             match line.sub {
                 255 => {
-                    let truth = truth_count(run, tpl, line, d.first_tick, d.enact_tick);
+                    let truth = truth_count(run, tpl.expect("a deed line comes from a template"), line, d.first_tick, d.enact_tick);
                     assert_eq!(line.count, truth, "{who}: says {:?} x{} {:?}, the player really did {truth} between ticks {} and {}", line.verb, line.count, line.what, d.first_tick, d.enact_tick);
                     assert!(law.cause.line.contains(&line.count.to_string()) || matches!(line.verb, Verb::Walk | Verb::Idle | Verb::Fuse | Verb::Describe | Verb::Hurt | Verb::Talk | Verb::Feed | Verb::Harvest | Verb::Cast | Verb::Miscast | Verb::Give | Verb::Trade | Verb::Steal | Verb::Claim | Verb::Die | Verb::Discover), "{who}: the sentence carries the number: {}", law.cause.line);
                 }
@@ -62,9 +68,9 @@ fn check_caps(run: &Run) {
     for l in &run.law.laws { assert!((30..=100).contains(&l.strength), "{n}: strength {}", l.strength); }
 }
 
-fn one(i: usize, style: Style) -> (String, Row) {
+fn one(i: usize, style: Style, set: &Set) -> (String, Row) {
     let mut out = String::new();
-    let mut run = Run::new(style, WorldSettings::default(), 1000 + i as u64);
+    let mut run = Run::with(style, WorldSettings::default(), 1000 + i as u64, set.tpls.clone(), set.reg.clone(), set.spell);
     run.time_it = true;
     run.run_to(9_000);
     let forming: Vec<String> = run.law.pressures().into_iter().take(3).map(|p| format!("{:3} %  {}: {}", p.pct, p.title, p.hint)).collect();
@@ -78,7 +84,7 @@ fn one(i: usize, style: Style) -> (String, Row) {
     for (t, line) in run.timeline.iter().take(46) { let _ = writeln!(out, "  {}  {line}", at_min(*t)); }
     if run.timeline.len() > 46 { let _ = writeln!(out, "  ... {} more lines", run.timeline.len() - 46); }
     for (t, line) in run.timeline.iter().skip(46).filter(|l| l.1.starts_with("LAW") || l.1.starts_with("YOU")) { let _ = writeln!(out, "  {}  {line}", at_min(*t)); }
-    check_causes(&run, &mut out);
+    check_causes(&run, &set.tpls, &mut out);
     check_caps(&run);
     let whisper = run.whisper_tick.unwrap_or_else(|| panic!("{name}: no whisper at all"));
     let first_law = run.seen.first().map(|l| l.tick).unwrap_or_else(|| panic!("{name}: no law at all"));
@@ -91,25 +97,26 @@ fn one(i: usize, style: Style) -> (String, Row) {
     let mut tiers = [0usize; 3];
     for l in run.law.active() { tiers[run.law.cause_detail(l.id).unwrap().tier as usize] += 1; }
     let ticks = run.w.tick as f64;
-    let row = Row { name, mixed: run.style.mixed, whisper, first_law, laws_1h, laws_5h: run.seen.len(), active: run.law.active().count(), locked: run.law.laws.iter().filter(|l| l.status == LawStatus::Locked).count(), d_1h, d_5h: comps.iter().sum(), comps,
+    let enacted = run.seen.iter().filter_map(|l| run.law.cause_detail(l.id)).map(|d| d.template).collect();
+    let row = Row { reach: run.reach.clone(), enacted, name, mixed: run.style.mixed, whisper, first_law, laws_1h, laws_5h: run.seen.len(), active: run.law.active().count(), locked: run.law.laws.iter().filter(|l| l.status == LawStatus::Locked).count(), d_1h, d_5h: comps.iter().sum(), comps,
         mean_us: run.ns as f64 / ticks / 1000.0, max_us: run.max_ns as f64 / 1000.0, tiers, grew: run.law.history.iter().filter(|h| h.title.ends_with("grew up")).count() };
     (out, row)
 }
 
-#[test]
-fn twenty_four_styles_five_hours() {
+fn sweep(set: &Set, label: &str) -> Vec<Row> {
     let all = styles();
     assert_eq!(all.len(), 24);
     let t0 = std::time::Instant::now();
-    let results: Vec<(String, Row)> = std::thread::scope(|sc| { let hs: Vec<_> = all.into_iter().enumerate().map(|(i, st)| sc.spawn(move || one(i, st))).collect(); hs.into_iter().map(|h| h.join().expect("a style failed")).collect() });
+    let results: Vec<(String, Row)> = std::thread::scope(|sc| { let hs: Vec<_> = all.into_iter().enumerate().map(|(i, st)| sc.spawn(move || one(i, st, set))).collect(); hs.into_iter().map(|h| h.join().expect("a style failed")).collect() });
     let secs = t0.elapsed().as_secs_f64();
     for (text, _) in &results { print!("{text}"); }
-    println!("\n{:<13} {:>7} {:>9} {:>6} {:>6} {:>6} {:>6} {:>8} {:>4} {:>6} {:>6}   {:<30} {:>8} {:>8}", "style", "whisper", "first law", "1h", "5h", "active", "locked", "Mi/Ma/Ep", "grew", "D 1h", "D 5h", "laws/props/eco/belief/dial/terr", "mean us", "max us");
+    println!("\n##### {label} #####");
+    println!("{:<13} {:>7} {:>9} {:>4} {:>4} {:>6} {:>6} {:>8} {:>4} {:>6} {:>6}   {:<30} {:>8} {:>8}", "style", "whisper", "first law", "1h", "5h", "active", "locked", "Mi/Ma/Ep", "grew", "D 1h", "D 5h", "laws/props/eco/belief/dial/terr", "mean us", "max us");
     for (_, r) in &results {
-        println!("{:<13} {:>6.1}s {:>9} {:>6} {:>6} {:>6} {:>6} {:>8} {:>4} {:>6.1} {:>6.1}   {:<30} {:>8.2} {:>8.0}", r.name, r.whisper as f64 / 20.0, at_min(r.first_law), r.laws_1h, r.laws_5h, r.active, r.locked, format!("{}/{}/{}", r.tiers[0], r.tiers[1], r.tiers[2]), r.grew, r.d_1h as f64 / 100.0, r.d_5h as f64 / 100.0,
+        println!("{:<13} {:>6.1}s {:>9} {:>4} {:>4} {:>6} {:>6} {:>8} {:>4} {:>6.1} {:>6.1}   {:<30} {:>8.2} {:>8.0}", r.name, r.whisper as f64 / 20.0, at_min(r.first_law), r.laws_1h, r.laws_5h, r.active, r.locked, format!("{}/{}/{}", r.tiers[0], r.tiers[1], r.tiers[2]), r.grew, r.d_1h as f64 / 100.0, r.d_5h as f64 / 100.0,
             r.comps.iter().map(|c| format!("{:.0}", *c as f64 / 100.0)).collect::<Vec<_>>().join("/"), r.mean_us, r.max_us);
     }
-    let rows: Vec<&Row> = results.iter().map(|r| &r.1).collect();
+    let rows: Vec<Row> = results.into_iter().map(|r| r.1).collect();
     let mean = rows.iter().map(|r| r.mean_us).sum::<f64>() / rows.len() as f64;
     let worst = rows.iter().map(|r| r.max_us).fold(0.0, f64::max);
     println!("\n24 styles x 360000 ticks in {secs:.1} s wall ({} threads). ws-law step: mean {mean:.2} us, worst single tick {worst:.0} us.", std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
@@ -126,5 +133,47 @@ fn twenty_four_styles_five_hours() {
         }
     }
     assert!(mean < 100.0, "mean ws-law step {mean:.1} us is over the 0.1 ms budget");
-    assert!(worst < 1000.0 * 5.0, "worst ws-law step {worst:.0} us");
+    assert!(worst < 5000.0, "worst ws-law step {worst:.0} us");
+    rows
+}
+
+/// Which templates the 24 players reached, and how far. A template nobody can feed is a content bug.
+fn coverage(set: &Set, rows: &[Row], file: &str) -> (usize, usize, usize) {
+    let src = std::fs::read_to_string(file).unwrap_or_default();
+    let line_of = |k: Sym| src.lines().position(|l| l.contains(&format!("key: \"{k}\""))).map(|i| i + 1).unwrap_or(0);
+    let (mut never_fed, mut never_omen, mut never_law) = (vec![], vec![], vec![]);
+    println!("\n{:<26} {:>5} {:<8} {:>4} {:>7} {:>7} {:>7}  line", "template", "tier", "group", "wild", "fed by", "omen in", "law in");
+    for t in &set.tpls {
+        let k = t.law.key;
+        let fed = rows.iter().filter(|r| r.reach.get(&k).is_some_and(|x| x.0 > 0 || x.1 > 0)).count();
+        let omen = rows.iter().filter(|r| r.reach.get(&k).is_some_and(|x| x.1 >= 2)).count();
+        let law = rows.iter().filter(|r| r.enacted.contains(&k)).count();
+        println!("{:<26} {:>5} {:<8} {:>4} {:>7} {:>7} {:>7}  {}", k.as_str(), t.tier.label(), t.group.label(), t.wild, fed, omen, law, line_of(k));
+        if t.wild > 2 { continue; } // not in a world of ordinary wildness
+        if fed == 0 { never_fed.push(k); } else if omen == 0 { never_omen.push(k); } else if law == 0 { never_law.push(k); }
+    }
+    let list = |v: &[Sym]| v.iter().map(|k| format!("{k} ({file}:{})", line_of(*k))).collect::<Vec<_>>().join(", ");
+    println!("\nnever fed by any of the 24 styles ({}): {}", never_fed.len(), list(&never_fed));
+    println!("fed but never showed an omen ({}): {}", never_omen.len(), list(&never_omen));
+    println!("showed an omen but never became law ({}): {}", never_law.len(), list(&never_law));
+    (never_fed.len(), never_omen.len(), never_law.len())
+}
+
+/// The small test templates on the mock registry: the stable regression run.
+#[test]
+fn twenty_four_styles_five_hours() {
+    let set = Set { tpls: templates(), reg: registry(), spell: "ember_bolt" };
+    let rows = sweep(&set, "test templates, mock registry");
+    coverage(&set, &rows, concat!(env!("CARGO_MANIFEST_DIR"), "/tests/templates.ron"));
+}
+
+/// The shipped laws on the shipped registry: the same 24 players, the same promises.
+#[test]
+fn shipped_laws_five_hours() {
+    let c = ws_content::content();
+    assert!(c.laws.len() >= 40, "content/laws did not load: {:?}", c.errors.iter().filter(|e| e.contains("laws")).collect::<Vec<_>>());
+    let set = Set { tpls: c.laws.clone(), reg: c.registry.clone(), spell: "warm_hands" };
+    let rows = sweep(&set, "shipped laws, shipped registry");
+    let (never_fed, _, _) = coverage(&set, &rows, concat!(env!("CARGO_MANIFEST_DIR"), "/../ws-content/content/laws/base.ron"));
+    assert!(never_fed <= 12, "{never_fed} shipped templates are never fed by any of the 24 play styles");
 }

@@ -7,10 +7,11 @@
 - [ ] render: entity light + shadows; EntView look_at; Renderer::settings -> set_player_look; glass luma clamp.
 - [ ] app: audio extras (say, creature, strangeness, strain, duck_birds, water_source, captions); flush_settings at quit; Notice::SectionLost; g.set_view(yaw).
 - [ ] ui: BringCreation with world id, save preset, import confirm, creation rename, Made::notes in HudView.
-- [ ] content: tag on plank; wall-flat shape for signs/tapestries; sign text entry; base_world.rs biome count test must be >= 12; economy_check.py for swarm items; items for antler, tusk, shell, claw.
+- [ ] content: tag on plank; wall-flat shape for signs/tapestries; sign text entry; base_world.rs biome count test must be >= 12; economy_check.py for swarm items.
 - [ ] save: drop crc32fast from root manifest; law EntryId = max + 1.
 - [ ] audio: live callback 4.7% worst vs 3% budget; user listening test.
 - [ ] ai: orphaned `ollama serve` after a hard kill.
 - [ ] create/sim: tool material specials (Levity, Cold, Stealth, Buoyant, Brittle, Dread, Magic, Toxic) should act on hits, not only stats.
 - [ ] sim: `SetBlock Here` in a `Broken` rule must land after the break (marrowstone).
 - [ ] content: grave_salt, bog_candle, gloom_pelt, singing_sliver, null_grit referenced by creatures/deep.ron.
+- [ ] sim: fire `Trigger::Used` on creatures (shearing, milking). A tame `pack`-tagged animal within 8 m adds bag slots.

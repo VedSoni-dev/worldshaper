@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Waits until the shared tree builds, then runs a short bot check and installs the app. Used while agents are editing.
-ROOT=${0:A:h:h}; cd $ROOT; OUT=${1:-shots/fresh}; mkdir -p $OUT; rm -f $OUT/*.png
+setopt null_glob; ROOT=${0:A:h:h}; cd $ROOT; OUT=${1:-shots/fresh}; mkdir -p $OUT; rm -f $OUT/*.png
 for n in {1..80}; do
   if scripts/cargo-lock.sh build --release -p ws-app > /tmp/fresh.txt 2>&1; then
     cp target/release/worldshaper /tmp/ws_fresh_bin

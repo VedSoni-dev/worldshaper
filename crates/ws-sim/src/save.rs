@@ -28,7 +28,7 @@ fn enc<T: Serialize>(v: &T) -> Vec<u8> { postcard::to_allocvec(v).unwrap_or_defa
 /// Every saved blob, by name. `state_hash` hashes exactly these bytes.
 pub(crate) fn blobs(w: &World) -> Vec<(&'static str, Vec<u8>)> {
     vec![("sim", enc(&core_of(w))), ("entities", enc(&w.ents.list)), ("rules", enc(&w.rules)), ("creatures", enc(&w.creatures)), ("gifts", enc(&w.gifts)), ("guide", enc(&w.guide)), ("moves", enc(&w.moves)), ("proving", w.proving.save()), ("story", enc(&w.story)), ("echo", enc(&w.echo)), ("village", enc(&w.village)),
-        ("mind", enc(&w.mind)), ("law", enc(&w.law)), ("magic", enc(&w.magic)), ("director", enc(&w.director)), ("seen", enc(&seen_of(w)))]
+        ("mind", enc(&w.mind)), ("law", enc(&w.law)), ("magic", enc(&w.magic)), ("director", enc(&w.director)), ("seen", enc(&seen_of(w))), ("hands", enc(&w.player.casting))]
 }
 /// What was looked up a moment ago and is looked up again only now and then: the forming laws the guide speaks of, the benches in reach, the player as the laws' selectors last saw them.
 type Seen = (Vec<(String, String, u8, CauseKind)>, u64, u64, Vec<StationKind>, Props);
@@ -55,6 +55,8 @@ fn clean_entity(reg: &Registry, e: &mut Entity) -> bool {
     true
     }
 
+/// Something may happen a step beyond the edge (a thing thrown over it): near enough for any arithmetic.
+fn by_pos(p: &BlockPos) -> bool { p.x.unsigned_abs() <= WORLD_LIMIT as u32 + 1024 && p.z.unsigned_abs() <= WORLD_LIMIT as u32 + 1024 && p.y.unsigned_abs() <= 4096 }
 /// Positions from a file must be inside the world before any arithmetic touches them.
 fn ok_pos(p: &BlockPos) -> bool { (-WORLD_LIMIT..WORLD_LIMIT).contains(&p.x) && (-WORLD_LIMIT..WORLD_LIMIT).contains(&p.z) && (-64..=512).contains(&p.y) }
 
@@ -112,7 +114,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         if !c.player.prev.is_finite() { c.player.prev = c.player.pos; }
         let pl = &mut c.player;
         pl.hp_max = pl.hp_max.clamp(1000, 300_000); pl.hp = pl.hp.clamp(0, pl.hp_max); pl.food = pl.food.clamp(0, crate::player::FULL); pl.stamina = pl.stamina.clamp(0, crate::player::FULL); pl.breath = pl.breath.clamp(0, 300);
-        pl.selected = pl.selected.min(HOTBAR as u8 - 1); pl.props.sanitize(); pl.eff.sanitize(); pl.cairns.truncate(8); pl.felling.truncate(32); pl.landmarks.truncate(4096); pl.landmarks.sort(); pl.landmarks.dedup();
+        pl.selected = pl.selected.min(HOTBAR as u8 - 1); pl.props.sanitize(); pl.eff.sanitize(); pl.cairns.truncate(8); pl.felling.truncate(512); pl.landmarks.truncate(4096); pl.landmarks.sort(); pl.landmarks.dedup();
         while pl.placed.len() > 65_536 { pl.placed.pop_last(); }
         pl.placed.retain(|k, v| [k.0, k.1].iter().all(|v| (-(WORLD_LIMIT >> 4)..WORLD_LIMIT >> 4).contains(v)) && v.0 > 0 && v.0 < 10_000_000);
         pl.cairns.retain(ok_pos); pl.felling.retain(ok_pos); if !ok_pos(&pl.marks_at) { pl.marks_at = BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1); }
@@ -134,7 +136,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         c.chests.retain(|k, _| ok_pos(k));
         while c.chests.len() > 65_536 { c.chests.pop_last(); }
         for ch in c.chests.values_mut() { ch.slots.truncate(64); for s in &mut ch.slots { clean_stack_in(&reg, s, true); } }
-        c.people.truncate(4096); c.bases.truncate(16); c.bases.retain(|b| ok_pos(&b.0)); c.changes.retain(|ch| ok_pos(&ch.pos)); for e in c.events.iter_mut().chain(c.events_prev.iter_mut()) { if !ok_pos(&e.pos) { e.pos = BlockPos::default(); } } c.retired.truncate(4096); c.retired.sort(); c.retired.dedup();
+        c.people.truncate(4096); c.bases.truncate(16); c.bases.retain(|b| ok_pos(&b.0)); c.changes.retain(|ch| ok_pos(&ch.pos)); for e in c.events.iter_mut().chain(c.events_prev.iter_mut()) { if !by_pos(&e.pos) { e.pos = BlockPos::default(); } } c.retired.truncate(4096); c.retired.sort(); c.retired.dedup();
         c.events.truncate(limits::EVENTS_PER_TICK); c.events_prev.truncate(limits::EVENTS_PER_TICK); c.changes.truncate(limits::EDITS_PER_TICK * 4);
         let pc = BlockPos::from_vec(c.player.pos).column();
         c.active.retain(|a| (a.x - pc.x).abs().max((a.z - pc.z).abs()) <= limits::R_UNLOAD + 1); c.active.sort(); c.active.dedup(); c.active.truncate(limits::MAX_COLUMNS);
@@ -165,6 +167,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     w.ents.next_id = w.ents.next_id.max(ents.last().map(|e| e.id.0 + 1).unwrap_or(2));
     w.ents.list = ents; w.ents.reindex();
     // ---- derived state
+    w.player.casting = dec::<Option<(ws_types::Sym, u8)>>(&p, "hands").flatten().map(|(k, t)| (k, t.min(20)));
     let seen = dec::<Seen>(&p, "seen"); w.rules.0.people.player = seen.as_ref().map_or(w.player.props, |s| s.4); w.rules.0.people.player.sanitize();
     crate::ops::refresh_laws(&mut w, true);
     w.render.clear();

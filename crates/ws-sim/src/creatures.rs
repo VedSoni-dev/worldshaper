@@ -734,6 +734,7 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, sc: &mut Scratch, pl: &Pl, dt: u
             else if !matches!(st, State::Sleep) || sp.length_squared() > 0.09 { dir = sp.normalize(); frac = 0.25f32.max(1.5 / speed.max(1.0)).min(1.0); }
         }
     } else { e.brain.sep = [0.0; 2]; }
+    let dir = room(w, e, k, dir);
     if dt == 1 { locomote(w, e, k, dir, speed * frac, airborne); } else { snap_move(w, e, k, dir, speed * frac, dt, airborne); }
     // the ground feels a giant walk
     if giant && e.tier == 0 && e.on_ground && e.vel.x * e.vel.x + e.vel.z * e.vel.z > 0.2 && (w.tick + e.id.0 as u64).is_multiple_of(14) {
@@ -879,6 +880,13 @@ pub(crate) fn steer(w: &World, e: &mut Entity, k: &Kind, dest: Vec3, flee: bool,
     Vec3::new(dir.x, vy.clamp(-1.0, 1.0), dir.z)
 }
 
+/// A giant that walks stops short of the player, so that there is something to see besides its belly. Its moves may still go through.
+pub(crate) fn room(w: &World, e: &Entity, k: &Kind, dir: Vec3) -> Vec3 {
+    if k.bits & K_GIANT == 0 || w.player.dead { return dir; }
+    let d = w.player.pos - e.pos; let flat = Vec3::new(d.x, 0.0, d.z); let far = flat.length();
+    if far > 0.62 * e.scale || far < 1e-3 || d.y > e.height || d.y < -2.0 { return dir; }
+    let n = flat / far; let into = dir.x * n.x + dir.z * n.z; if into > 0.0 { dir - n * into } else { dir }
+}
 /// Full physics for the near tier.
 pub(crate) fn locomote(w: &mut World, e: &mut Entity, k: &Kind, dir: Vec3, speed: f32, airborne: bool) {
     let p = e.props; let dtt = TICK_DT;

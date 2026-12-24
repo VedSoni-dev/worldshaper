@@ -26,29 +26,31 @@ Each cell: seconds to the last blow, health lost (of 100, healing included), dea
 
 | Boss | Gentle | Fair | Hard | Brutal | Fair, trick not worked on purpose | Without a blow |
 |---|---|---|---|---|---|---|
-| barrowlord | 67 s, 27, 0 | 74 s, 59, 0 | 100 s, 188, 0 | 82 s, 272, 0 | 142 s, 125, 0 | Spared, 27 s |
-| mistmother | 152 s, 127, 0 | 84 s, 130, 0 | 115 s, 281, 0 | 145 s, 449, 1 | 249 s, 322, 0 | Spared, 25 s |
-| strawking | 103 s, 25, 0 | 98 s, 102, 0 | 109 s, 153, 0 | 123 s, 99, 0 | 97 s, 99, 0 | Spared, 25 s |
-| moonmoth | 84 s, 6, 0 | 128 s, 39, 0 | 132 s, 20, 0 | 86 s, 50, 0 | 99 s, 20, 0 (Spared) | Spared, 27 s |
-| thunderhoof | 74 s, 40, 0 | 76 s, 63, 0 | 78 s, 200, 0 | 85 s, 208, 0 | 137 s, 167, 0 | Spared, 28 s |
-| noontyrant | 74 s, 61, 0 | 68 s, 58, 0 | 63 s, 106, 0 | 78 s, 220, 0 | 165 s, 132, 0 | Spared, 27 s |
-| unmoored | 91 s, 37, 0 | 103 s, 143, 0 | 98 s, 183, 0 | 98 s, 253, 0 | 104 s, 125, 0 | Spared, 25 s |
-| pilgrim | 118 s, 48, 0 | 116 s, 125, 0 | 119 s, 178, 0 | 177 s, 547, 1 | 145 s, 165, 0 | Spared, 49 s |
-| pinefather | 101 s, 56, 0 | 117 s, 110, 0 | 126 s, 141, 0 | 143 s, 289, 0 | 141 s, 168, 0 | Spared, 28 s |
-| hollowhorn | 98 s, 42, 0 | 82 s, 136, 0 | 83 s, 196, 0 | 93 s, 264, 0 | 187 s, 226, 0 | Spared, 23 s |
-| snowsleeper | 114 s, 41, 0 | 145 s, 112, 0 | 117 s, 207, 0 | 106 s, 184, 0 | 139 s, 252, 0 | Spared, 21 s |
-| shardmother | 86 s, 40, 0 | 85 s, 156, 0 | 86 s, 161, 0 | 86 s, 139, 0 | 176 s, 281, 0 | Spared, 22 s |
-| slagmother | 124 s, 119, 0 | 116 s, 293, 0 | 120 s, 300, 0 | 174 s, 694, 1 | 99 s, 254, 0 | Spared, 25 s |
-| capfather | 59 s, 114, 0 | 83 s, 224, 0 | 61 s, 181, 0 | 85 s, 338, 0 | 100 s, 264, 0 | Spared, 25 s |
-| echo | 94 s, 35, 0 | 94 s, 92, 0 | 89 s, 109, 0 | 109 s, 129, 0 | 99 s, 86, 0 | Spared, 27 s |
-| reflection | 97 s, 20, 0 | 88 s, 85, 0 | 106 s, 98, 0 | 94 s, 101, 0 | 99 s, 96, 0 | Spared, 23 s |
-| weight | 92 s, 49, 0 | 102 s, 152, 0 | 112 s, 177, 0 | 107 s, 300, 0 | 109 s, 134, 0 | Spared, 25 s |
-| hour | 99 s, 42, 0 | 92 s, 64, 0 | 100 s, 205, 0 | 92 s, 265, 0 | 115 s, 154, 0 | Spared, 35 s |
-| tide | 100 s, 29, 0 | 86 s, 104, 0 | 102 s, 203, 0 | 95 s, 211, 0 | 86 s, 104, 0 | Spared, 25 s |
-| author | 152 s, 38, 0 | 162 s, 108, 0 | 156 s, 150, 0 | 182 s, 351, 0 | 169 s, 127, 0 | Spared, 27 s |
+| barrowlord | 88 s, 49, 0 | 56 s, 85, 0 | 103 s, 171, 0 | 63 s, 239, 0 | 101 s, 168, 0 | Spared, 27 s |
+| mistmother | 134 s, 73, 0 | 80 s, 145, 0 | 118 s, 246, 0 | 149 s, 545, 1 | 158 s, 196, 0 | Spared, 25 s |
+| strawking | 100 s, 40, 0 | 109 s, 86, 0 | 107 s, 121, 0 | 123 s, 246, 0 | 126 s, 105, 0 | Spared, 25 s |
+| moonmoth | 125 s, 7, 0 | 101 s, 20, 0 | 107 s, 48, 0 | 92 s, 49, 0 | 91 s, 24, 0 | Spared, 27 s |
+| thunderhoof | 77 s, 27, 0 | 77 s, 103, 0 | 86 s, 278, 0 | 96 s, 244, 0 | 119 s, 142, 0 | Spared, 28 s |
+| noontyrant | 93 s, 32, 0 | 77 s, 87, 0 | 90 s, 226, 0 | 96 s, 137, 0 | 226 s, 147, 0 | Spared, 27 s |
+| unmoored | 99 s, 48, 0 | 98 s, 152, 0 | 104 s, 197, 0 | 196 s, 286, 1 | 117 s, 106, 0 | Spared, 25 s |
+| pilgrim | 106 s, 62, 0 | 123 s, 113, 0 | 119 s, 127, 0 | 174 s, 516, 1 | 139 s, 188, 0 | Spared, 49 s |
+| pinefather | 97 s, 60, 0 | 117 s, 107, 0 | 117 s, 163, 0 | 124 s, 246, 0 | 133 s, 124, 0 | Spared, 28 s |
+| hollowhorn | 80 s, 41, 0 | 83 s, 130, 0 | 85 s, 223, 0 | 86 s, 234, 0 | 177 s, 240, 0 | Spared, 23 s |
+| snowsleeper | 107 s, 59, 0 | 103 s, 129, 0 | 135 s, 236, 0 | 154 s, 305, 0 | 183 s, 117, 0 | Spared, 21 s |
+| shardmother | 84 s, 53, 0 | 84 s, 117, 0 | 85 s, 158, 0 | 94 s, 308, 0 | 170 s, 207, 0 | Spared, 22 s |
+| slagmother | 104 s, 72, 0 | 87 s, 183, 0 | 98 s, 316, 0 | 115 s, 384, 0 | 87 s, 183, 0 | Spared, 25 s |
+| capfather | 47 s, 50, 0 | 55 s, 131, 0 | 64 s, 240, 0 | 73 s, 290, 0 | 118 s, 329, 0 | Spared, 25 s |
+| echo | 109 s, 41, 0 | 92 s, 91, 0 | 100 s, 172, 0 | 118 s, 99, 0 | 143 s, 157, 0 | Spared, 27 s |
+| reflection | 81 s, 31, 0 | 85 s, 68, 0 | 96 s, 90, 0 | 102 s, 151, 0 | 91 s, 65, 0 | Spared, 23 s |
+| weight | 98 s, 68, 0 | 106 s, 98, 0 | 121 s, 205, 0 | 89 s, 203, 0 | 113 s, 136, 0 | Spared, 25 s |
+| hour | 109 s, 47, 0 | 92 s, 32, 0 | 123 s, 169, 0 | 97 s, 207, 0 | 148 s, 33, 0 | Spared, 35 s |
+| tide | 87 s, 47, 0 | 85 s, 108, 0 | 88 s, 183, 0 | 102 s, 245, 0 | 85 s, 108, 0 | Spared, 25 s |
+| author | 145 s, 38, 0 | 142 s, 102, 0 | 140 s, 217, 0 | 151 s, 327, 0 | 200 s, 197, 0 | Spared, 27 s |
 
 The trick is worked by the bot with a player's means (drops the salt, places the lamp, wets it), not by walking it to the arena's lever.
-`boss_content_is_whole` checks separately that each arena holds the blocks its trick needs. The Noon Tyrant without shade is hard, not hopeless (armour 80, the sun mends it by 5): it falls in 165 s on Fair, more than twice as long as with shade.
+`boss_content_is_whole` checks separately that each arena holds the blocks its trick needs. The Noon Tyrant without shade is hard, not hopeless (armour 80, the sun mends it by 5): it falls in 226 s on Fair, three times as long as with shade.
+
+Giants that only walk stop at 0.62 of their scale from the player (`creatures::room`), so there is something to see besides the belly; their moves still go through.
 
 ## Habits
 `Unwatched` (new): cannot move or finish a tell while the player looks at it with nothing solid between (tallwait, nearer tree, caryatid).

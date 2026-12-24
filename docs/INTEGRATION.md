@@ -77,18 +77,22 @@
   - ui (O5): while `HudView` has a boss, hold back guide hints, omens and toasts; three slips of paper cover the left third during the telegraph.
   - entities (O4): Moonmoth's body is a blown-out white disc with four sticks: its glow needs a cap so the wing pattern shows. Noon Tyrant's legs are white on a white floor: a darker shin or an ink edge would separate them.
   - **Done by O5**: title fade, ink under names and phase titles, notes held back, `fight` distance, `wound`. **Done by the bosses agent** (owns entities now): hurt flash fades with body size, Moonmoth glow capped. New in the bot, for O5 to know: `cmd weather clear|cloudy|rain|storm|snow|fog|ash`.
-  - bot (O5): `fight` walks to 1.6 m from the CENTRE, which is inside a giant. Please stop at `half_w + 1.6` and aim at the nearest part of the body. New door for you: `World::wound(species, pct)` leaves the nearest one with that much health; a verb `wound <species> <pct>` shows phases and endings in seconds.
+  - Still weak: the Weight, the Sleeper and Hollowhorn are so wide that at sword's length the body fills the view, half see-through. Fine from 5 m. A narrower torso or a longer reach would cure it.
+  - Also done (bosses agent): giants thin out while the eye is inside them, stop short of the player when they walk, and the Noon Tyrant is bronze instead of white.
+  - Done: `fight` walked to 1.6 m from the CENTRE, which is inside a giant. Please stop at `half_w + 1.6` and aim at the nearest part of the body. New door for you: `World::wound(species, pct)` leaves the nearest one with that much health; a verb `wound <species> <pct>` shows phases and endings in seconds.
 - [ ] **O5 leftovers** (app, UI, vfx):
-  - sim: casts send no `SpellStage::Charge` (no wind-up to show). Leaves of a felled tree hang until they decay.
-  - content/hints: "You're holding {held}." wants an article ("holding torch").
-  - law: some omen titles end mid-sentence ("The waystone was warm when you passed it, and").
+  - **Done:** wind-up and `SpellStage::Charge`; leaves of a felled tree fall within two seconds (docs/build/vfx.md).
+  - **Done (O5):** history titles may be `NAME_LEN * 3` long, so an omen is a whole sentence (ws-law press, director, lib; ws-sim commands, ops).
+  - render (O6): **night under trees is black.** Newcomer bot, `world seed 7`, a pine and larch wood at night without a torch: five of eight pictures have nothing in them but the crosshair (shots/o5/l2/n12_3*..4*). Open ground at night reads well. Ask: a floor under the sky's ambient below a canopy (moonlight through leaves), so trunks stand out from the ground two steps away; caves may stay black.
   - audio: nobody has listened yet; live callback 1.2 to 2.5 % on a quiet machine, up to 5.6 % while others build.
 
 - [ ] **renderer agent, 24 December** (docs/build/renderer.md):
-  - app (O5): call `renderer.biomes(pos, ids)` for every column it holds and every distant tile it sends, `ids` = `Registry::biomes` indices of the four quarters (-x -z), (+x -z), (-x +z), (+x +z): `column.biomes[8 | 8 << 5]` and so on, `generator.ground(x, z).biome` for tiles. Until then all greens change with the player and not at the border.
-  - app: keep `HudView::biome` filled (the display name): the whole look of a land hangs on it, in the Home scene too.
+  - **Done:** app (O5): call `renderer.biomes(pos, ids)` for every column it holds and every distant tile it sends, `ids` = `Registry::biomes` indices of the four quarters (-x -z), (+x -z), (-x +z), (+x +z): `column.biomes[8 | 8 << 5]` and so on, `generator.ground(x, z).biome` for tiles. Until then all greens change with the player and not at the border.
+  - **Done, Home too:** app: keep `HudView::biome` filled (the display name): the whole look of a land hangs on it, in the Home scene too.
   - part.wgsl: the renderer agent added a soft rim and a little light through fur (six lines in `fs`) at the lead's request; O4 had finished. Change the numbers freely.
-  - gen: around arenas and story places the leaves are cleared but the trunks stay: rows of bare poles (arena_barrowlord, leaf_heat, leaf_sound). Clear whole trees, or none.
-  - gen: `LodTile` could carry real tree positions (x, z, height, kind); far trees then stand where the near ones do and nothing moves when detail arrives.
-  - gen/content: peat and bog ground are near black in shade; a lighter `look.base` for `peat` would help fen, black_mire and lantern_marsh more than exposure can.
-  - gen: arena_shardmother and arena_capfather are great unlit halls; a few more glowing blocks on the walls would show their size.
+  - **Done (renderer agent):** gen: around arenas and story places the leaves are cleared but the trunks stay: rows of bare poles (arena_barrowlord, leaf_heat, leaf_sound). Clear whole trees, or none.
+  - **Done (renderer agent):** gen: `LodTile` could carry real tree positions (x, z, height, kind); far trees then stand where the near ones do and nothing moves when detail arrives.
+  - **Done (renderer agent):** gen/content: peat and bog ground are near black in shade; a lighter `look.base` for `peat` would help fen, black_mire and lantern_marsh more than exposure can.
+  - **Done (renderer agent, in docs/build/gen_world_structs/part_h.py):** gen: arena_shardmother and arena_capfather are great unlit halls; a few more glowing blocks on the walls would show their size.
+  - app (O5), to know: on `Quality::Auto` in a window the renderer now finds its own starting step in the first forty frames (`AutoStep`); your governor still counts, the worse of the two steps is used. Nothing to change.
+  - app (O5): `cargo clippy -p ws-render` stops on three `approx_constant` errors (6.28 written for TAU) in spellfx.rs, vfx.rs and vfx_events.rs.

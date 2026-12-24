@@ -446,6 +446,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl, m: &mut Mover, fight:
         let away = Vec3::new(e.pos.x - t.pos.x, 0.0, e.pos.z - t.pos.z).normalize_or_zero();
         let air = e.props.get(Prop::Flying) >= 15;
         let mut dir = if away == Vec3::ZERO { dir_of(e.yaw) } else { away }; if air { dir.y = if m.habit == Habit::Diver { 0.8 } else { 0.0 }; }
+        let dir = crate::creatures::room(w, e, k, dir);
         crate::creatures::locomote(w, e, k, dir, run_speed(e) * 0.8, air);
         face(e, e.pos + dir, 0.3); e.anim = if air { Anim::Fly } else { Anim::Run };
         if d > 11.0 { m.retreat_until = now; }

@@ -126,8 +126,10 @@ pub(crate) fn step(w: &mut World) {
         w.booting = false;
         let mut must = std::mem::take(&mut w.must_have); must.sort();
         w.boot_new.sort_by(|a, b| b.cmp(a)); w.boot_new.dedup();
-        // a new or loaded world has its light finished before anything reads it; after a jump the rest is budgeted
-        if !must.is_empty() || w.tick <= 1 { crate::light::settle(w); }
+        // a new or loaded world has its light finished before anything reads it. So has a short jump that kept some of the old columns:
+        // those stood at the rim, and how bright a rim is depends on neighbours long gone (a loaded world never had them), so grass
+        // would live in one and wither in the other. After a long jump everything is new and the light is budgeted
+        if !must.is_empty() || w.tick <= 1 || w.cols.order.len() > w.boot_new.len() { crate::light::settle(w); }
         // columns that were active when the world was saved are told of at once (it must continue exactly as it was); those nobody
         // had been told of yet wait their turn below, as they did before
         if !must.is_empty() {

@@ -340,6 +340,9 @@ fn holds(w: &World, counts: &[u8; DEEDS], c: &When, n: &Near, novelty_at: u64, s
 fn notes(w: &mut World, st: &mut GuideState, d: &Data) {
     let tick = w.tick; let n = near(w);
     let slow: Slow = (st.water, st.wall, st.miss, st.walked_cm, st.pit_jumps);
+    // Somebody who chats and digs always finds something new, and still wants to know what to do next: after a minute and a half
+    // without a word from the margin, it speaks up as if nothing had happened.
+    let new_at = if tick > st.last_note + 1800 { st.novelty_at.min(st.last_note) } else { st.novelty_at };
     // of the path only one step is ever on offer: the first unfinished one that fits this moment
     let mut path_taken = false;
     let mut best: Option<(usize, u8)> = None;
@@ -350,11 +353,11 @@ fn notes(w: &mut World, st: &mut GuideState, d: &Data) {
         let answered = def.done.is_some_and(|(deed, k)| st.counts[deed as usize] >= k.max(1));
         let per = &mut st.per[row].1;
         if answered || per.shows >= max || (def.kind == HintKind::Path && path_taken) { per.hold = 0; continue; }
-        let ok = def.when.iter().all(|c| holds(w, &st.counts, c, &n, st.novelty_at, slow));
+        let ok = def.when.iter().all(|c| holds(w, &st.counts, c, &n, new_at, slow));
         per.hold = if ok { per.hold.saturating_add(EVERY as u16) } else { 0 };
         if !ok { continue; }
         if def.kind == HintKind::Path { path_taken = true; }
-        let waited = if def.kind == HintKind::Path { tick.saturating_sub(st.novelty_at) >= def.after as u64 && per.hold >= 20 } else { per.hold >= def.after };
+        let waited = if def.kind == HintKind::Path { tick.saturating_sub(new_at) >= def.after as u64 && per.hold >= 20 } else { per.hold >= def.after };
         if !waited || (per.last != 0 && tick - per.last < gap) { continue; }
         let pri = if def.pri == 0 { if def.kind == HintKind::Path { 30 } else { 50 } } else { def.pri };
         if best.is_none_or(|b| pri > b.1) { best = Some((row, pri)); }

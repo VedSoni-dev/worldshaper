@@ -539,9 +539,14 @@ impl Engine {
         else {
             self.column(w, c, false, 0);
             if self.sv.left.len() >= 4096 { self.sv.left.pop_first(); }
-            self.sv.left.insert((c.x, c.z), now);
+            // what it had not caught up with yet is still owed to it
+            let owed = self.catch_q.iter().filter(|(s, _)| s.column() == c).map(|(_, t)| *t).max().unwrap_or(0);
+            self.catch_q.retain(|(s, _)| s.column() != c);
+            self.sv.left.insert((c.x, c.z), now.saturating_sub(owed));
         }
     }
+    /// This column is inside the ring where blocks tick (as of this tick's rule phase).
+    pub(crate) fn ticks_in(&self, c: ColumnPos) -> bool { self.tick_cols.binary_search(&c).is_ok() }
     /// Take over what was queued on another engine value (triggers raised while this one was taken out of the world).
     pub fn absorb(&mut self, mut other: Engine) {
         for ev in other.incoming.drain(..) { self.push(ev); }
@@ -902,6 +907,8 @@ impl Engine {
             if at > now || self.starved { due[keep] = (pos, at.max(now + 256)); keep += 1; continue; }
             let c = w.cell(pos);
             if c.is_air() || ix.mask_block(c.block()) & (1 << T_EVERY) == 0 { self.every_set.remove(&pos); continue; }
+            // outside the ring where blocks tick it waits; it asks again when its slot comes round
+            if !self.ticks_in(pos.column()) { due[keep] = (pos, now + 256); keep += 1; continue; }
             let cx = eval::Ctx::cell(pos, c);
             eval::fire(self, ix, w, &cx, &Trig::Every);
             match Self::every_due(ix, c.block().0 as u32, cell_key(pos), now) {

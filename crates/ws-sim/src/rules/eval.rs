@@ -348,7 +348,7 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
                         let cur = w.cell(p);
                         if cur.is_air() || e.apply_op(ix, w, p, cur, EditOp::Flag(*flag, *on)) == cur { continue; }
                         if e.edits_full() || !e.charge(cr, p, Lane::Rule, cost) { return Out::Denied; }
-                        if e.edit(w, p, EditOp::Flag(*flag, *on), cx.host) { out = Out::Done; if *flag == Flag::Burning && *on { e.stats.ignitions += 1; e.note(w, p, EventKind::Ignited { block: reg.block(cur.block()).key }); } }
+                        if e.edit(w, p, EditOp::Flag(*flag, *on), cx.host) { out = Out::Done; if *flag == Flag::Burning && *on { e.stats.ignitions += 1; let k = EventKind::Ignited { block: reg.block(cur.block()).key }; if cx.host.actor() == EntityId::PLAYER { w.emit(p, EntityId::PLAYER, k); } else { e.note(w, p, k); } } }
                     }
                     Subject::Ent(id) => {
                         let Some(x) = w.ent(id) else { continue };

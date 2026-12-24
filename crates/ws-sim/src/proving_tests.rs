@@ -37,7 +37,7 @@ fn a_spell_said_in_words_does_what_the_words_say_and_nothing_else() {
     let mut w = world(false); w.step(&[say("a spell that makes me jump high")]); steps(&mut w, 40);
     let key = mine(&w).thing().key; let sp = w.player.spells.iter().find(|s| s.key == key).cloned().expect("learned");
     assert!(ws_create::magic::words::is(&sp) && !sp.rules.is_empty());
-    let jump = w.player.eff.get(Prop::Jump); w.step(&[Command::Cast { spell: key }]); steps(&mut w, 3);
+    let jump = w.player.eff.get(Prop::Jump); w.step(&[Command::Cast { spell: key }]); steps(&mut w, 17); // a strong one is drawn for up to 14 ticks first
     assert!(w.player.eff.get(Prop::Jump) > jump, "{jump} -> {}", w.player.eff.get(Prop::Jump));
     assert_eq!(w.rules.stats().burning, 0);
 }

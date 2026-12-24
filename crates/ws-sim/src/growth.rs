@@ -161,7 +161,9 @@ impl Engine {
             m.clear();
             if self.matured.is_empty() { self.matured = m; }
         }
-        if let Some((s, ticks)) = self.catch_q.pop_front() { self.catch_up(&ix, w, s, ticks); }
+        // one section a tick, and only inside the ring where blocks tick: at the rim the light still depends on who loaded first
+        let near = self.catch_q.iter().position(|(s, _)| self.ticks_in(s.column()));
+        if let Some((s, ticks)) = near.and_then(|i| self.catch_q.remove(i)) { self.catch_up(&ix, w, s, ticks); }
         self.sync(w);
     }
 }

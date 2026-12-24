@@ -27,5 +27,7 @@ Files (crates/ws-render/src): `vfx.rs` (the pool of strokes and ground marks, `V
 In the real game, with the bot (docs/build/app.md): `catch heavy <name> 24` writes a contact sheet of the frames around the next heavy blow. Without the game: `scripts/cargo-lock.sh run --release -p ws-render --example filmstrip -- <dir> [--only law,topple] [--bench]`.
 
 ## Known gaps
-- `Charge` is never sent by the sim: a cast has no wind-up, so the sigil is dashed off at the release.
-- The leaves of a felled tree stay in the air until they decay; only the drawn tree falls.
+
+## Wind-up and felling (sim side in `ops::cast`, `player::felling`)
+- A spell of power 45-64 is drawn for 8 ticks, 65 and up for 14, weaker ones go at once (`ops::wind_up`). `cast` sends `SpellStage::Charge` aimed where the spell will land, `release` does the rest; a refusal after the wind-up shows `Fizzle`. Dying drops it. `Player::casting` is saved in a blob of its own (`hands`), so older worlds open.
+- A felled tree loses two logs a tick, then its orphaned leaves (none of another tree's), up to 24 a tick with their drops: the crown is gone in about two seconds.

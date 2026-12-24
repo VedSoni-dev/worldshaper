@@ -507,7 +507,7 @@ impl MagicState {
         let paid = if deficit > 0 { format!(" It cost {deficit} health as well as the last of the sway.") } else { String::new() };
         let mut line = if let Some(r) = row {
             let effect = glyphs::effect_words(&g2, p); let pick = Rng::new(w.seed(), tick, caster.0 as u64, 0x4D05).below(r.lines.len().max(1) as u32) as usize;
-            let text = miscast::fill(r.lines.get(pick).map_or("{Whose} {spell} goes wrong.", |s| s.as_str()), &[("{Whose}", &whose(&who)), ("{Who}", &who), ("{them}", &them(&who)), ("{spell}", &sname), ("{target}", &twords), ("{new}", if r.kind == MiscastKind::WrongNoun { g2.subject.name() } else { &new_words }), ("{old}", g.subject.name()), ("{effect}", &effect)]);
+            let text = miscast::fill(r.lines.get(pick).map_or("{Whose} {spell} goes wrong.", |s| s.as_str()), &[("{Whose}", &whose(&who)), ("{Who}", &who), ("{them}", &them(&who)), ("{spell}", &sname), ("{target}", &twords), ("{new}", match if r.kind == MiscastKind::WrongNoun { g2.subject.name() } else { &new_words } { "" => "nothing in particular", x => x }), ("{old}", g.subject.name()), ("{effect}", &effect)]);
             format!("{who} cast {sname}{on}. Risk {miss}%, rolled {roll}: a miscast, severity {sev}. {text}")
         } else if tail.is_empty() { format!("{who} cast {sname}{on}: {}. Risk was {miss}%.", did.take().unwrap_or_else(|| self.landed(&g2, p, plan.hits.len()))) } else { format!("{who} cast {sname}{on}. Risk was {miss}%.") };
         if !tail.is_empty() { line.push(' '); line.push_str(&tail); }

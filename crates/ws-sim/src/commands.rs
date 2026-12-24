@@ -221,7 +221,7 @@ fn ai(w: &mut World, r: &AiReply) {
         AiReply::Enriched { .. } | AiReply::Pack { .. } => {}
         AiReply::Dialogue { villager, line, .. } => { let line = ws_types::text::clean(line, limits::SAY_LEN); if !line.is_empty() { w.mind.enrich(*villager, &line); w.hud_dirty = true; } }
         AiReply::Flavor { entry, title, text, .. } => {
-            let (title, text) = (ws_types::text::clean(title, limits::NAME_LEN * 2), ws_types::text::clean(text, limits::LORE_LEN * 2));
+            let (title, text) = (ws_types::text::clean(title, limits::NAME_LEN * 3), ws_types::text::clean(text, limits::LORE_LEN * 2));
             if let Some(e) = w.law.history.iter_mut().find(|e| e.id == *entry) { if !title.is_empty() { e.title = title; }
             if !text.is_empty() { e.text = text; } w.history_len = usize::MAX; w.hud_dirty = true; }
         }

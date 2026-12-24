@@ -262,7 +262,7 @@ fn apply(w: &mut World, op: Op) {
             if let Some(id) = w.law.enact(law, w.tick) { w.emit(at, EntityId::NONE, EventKind::LawBorn { law: id, key }); w.hud_dirty = true; }
         }
         Op::SetLaw { law, status, why } => { let why = ws_types::text::clean(&why, limits::LORE_LEN); if w.law.set_status(law, status, &why, w.tick) { let at = BlockPos::from_vec(w.player.pos); w.emit(at, EntityId::NONE, EventKind::LawChanged { law, status }); w.hud_dirty = true; } }
-        Op::Record(mut e) => { e.title = ws_types::text::clean(&e.title, limits::NAME_LEN * 2); e.text = ws_types::text::clean(&e.text, limits::LORE_LEN * 2); if e.tick == 0 { e.tick = w.tick; } w.law.record(*e); w.hud_dirty = true; }
+        Op::Record(mut e) => { e.title = ws_types::text::clean(&e.title, limits::NAME_LEN * 3); e.text = ws_types::text::clean(&e.text, limits::LORE_LEN * 2); if e.tick == 0 { e.tick = w.tick; } w.law.record(*e); w.hud_dirty = true; }
         Op::Toast { title, text, icon } => { w.render.push(RenderEvent::Toast { title: ws_types::text::clean(&title, 80), text: ws_types::text::clean(&text, limits::LORE_LEN), icon, entry: EntryId(0) }); }
         Op::Spawn { species, at, count, r } => {
             if !w.reg.species_ix.contains_key(&species) { return; }
@@ -512,7 +512,24 @@ pub(crate) fn refuse_line(w: &mut World, title: &str, line: String) {
 
 // ------------------------------------------------------------------ casting
 
+/// Ticks a spell is drawn before it is let go: small ones are a flick of the hand, the big ones can be seen coming.
+fn wind_up(d: &SpellDef) -> u8 { match d.power { 0..=44 => 0, 45..=64 => 8, _ => 14 } }
+
 pub(crate) fn cast(w: &mut World, key: Sym) {
+    if w.player.dead || w.player.spell_cd > 0 || w.player.casting.is_some() { return; }
+    let Some(def) = w.player.spells.iter().find(|s| s.key == key).cloned().or_else(|| w.reg.spell(key).cloned()) else { return };
+    let ticks = wind_up(&def);
+    if ticks == 0 { release(w, key); return; }
+    if let Err(line) = crate::gifts::cast_price(w, &def) { refuse_line(w, Gift::Spellcraft.label(), line); return; }
+    w.player.casting = Some((key, ticks)); w.player.spell_cd = ticks as u16 + 1; w.hud_dirty = true;
+    let (eye, dir) = (w.player.eye_pos(), w.player.look()); let from = eye + dir * 0.6 - Vec3::Y * 0.25;
+    // the mark is inked where the spell will land, not under the ground behind it
+    let range = def.range.max(4) as f32; let to = physics::raycast(w, eye, dir, range, false).map_or(eye + dir * range, |h| h.pos.center());
+    w.render.push(RenderEvent::Spell { by: EntityId::PLAYER, spell: key, form: def.form, verb: def.verb, from, to, stage: SpellStage::Charge, power: def.power, color: def.color });
+}
+
+/// The spell leaves the hand, aimed where the player looks now.
+pub(crate) fn release(w: &mut World, key: Sym) {
     if w.player.dead || w.player.spell_cd > 0 { return; }
     let Some(def) = w.player.spells.iter().find(|s| s.key == key).cloned().or_else(|| w.reg.spell(key).cloned().map(|mut s| { ws_create::magic::compile(&mut s); s })) else { return };
     // strong spells cost Wonder on top of sway
@@ -530,7 +547,7 @@ pub(crate) fn cast(w: &mut World, key: Sym) {
     let plan = magic.cast(&*w, EntityId::PLAYER, &def, at, target);
     w.magic = magic;
     let me = BlockPos::from_vec(w.player.pos);
-    if plan.outcome == ws_create::magic::Outcome::Refused { inventory::deny(w, &plan.line); return; }
+    if plan.outcome == ws_create::magic::Outcome::Refused { inventory::deny(w, &plan.line); if wind_up(&def) > 0 { show_cast(w, EntityId::PLAYER, &def, eye + dir * 0.6, at, &plan); } return; }
     crate::gifts::spend(w, wonder);
     show_cast(w, EntityId::PLAYER, &def, eye + dir * 0.6 - Vec3::Y * 0.25, at, &plan);
     for h in &plan.hits { rules::run(w, &plan.rules, Fire::new(&Trigger::Used, Host::Spell { caster: EntityId::PLAYER, spell: key }, me).by(EntityId::PLAYER).aim(h.who, h.at), plan.power); }
@@ -539,7 +556,7 @@ pub(crate) fn cast(w: &mut World, key: Sym) {
     w.ops.extend(plan.ops);
     w.player.spell_cd = def.cooldown.max(10); w.player.swing = w.player.swing.wrapping_add(1);
     w.sound(eye, if plan.clean { sym!("cast") } else { sym!("miscast") }, 0.9, 1.0);
-    if !plan.line.is_empty() && !plan.clean { w.player.hint = plan.line; w.player.hint_until = w.tick + 100; }
+    if !plan.line.is_empty() && !plan.clean { w.player.hint = ws_types::text::clean(&plan.line, 1024); w.player.hint_until = w.tick + 100; }
     w.hud_dirty = true;
 }
 

@@ -56,8 +56,11 @@ pub struct Player {
     /// Tick of the last "not yet" toast, so that it is not repeated every click.
     pub refused_at: u64,
     pub hint: String, pub hint_until: u64,
-    /// Logs still to topple, top first.
+    /// Logs still to topple, top first, then the leaves that have lost their tree.
     pub felling: Vec<BlockPos>,
+    /// The spell being drawn in the air and the ticks until it is let go.
+    /// Saved in a blob of its own ("hands"): this struct is written by position and old worlds must still open.
+    #[serde(skip)] pub casting: Option<(Sym, u8)>,
     /// Blocks placed per 16 m cell: (count, sum of x, y, z) for base detection.
     pub placed: BTreeMap<(i32, i32), (u32, [i64; 3])>,
     /// Blocks ever placed, and that count when the bases were last worked out.
@@ -73,7 +76,7 @@ impl Default for Player {
             dead: false, bed: None, spawn: Vec3::new(0.5, 100.0, 0.5), spawn_yaw: 0.0, invuln: 0, hurt_at: 0, hurt_flash: 0, input: MoveInput::default(),
             coyote: 0, jump_buf: 0, jump_was: false, air_peak: 0.0, still_ticks: 0, idle_ticks: 0, step_acc: 0.0, digging: false, dig_at: None, dig_progress: 0, dig_need: 0, dig_idle: 0, swing: 0, attack_cd: 0, hold_ticks: 0, use_cd: 0,
             target: None, target_entity: EntityId::NONE, selected: 0, eating: None, sleeping: false, winded: 0, queasy: 0, poison: 0, spells: Vec::new(), spell: 0, spell_cd: 0, cairns: Vec::new(),
-            moved_cm: 0, biome: Sym::NONE, biome_wait: 0, landmarks: Vec::new(), talk: EntityId::NONE, crate_open: None, mounted: EntityId::NONE, pack_open: EntityId::NONE, swum_cm: 0, refused_at: 0, hint: String::new(), hint_until: 0, felling: Vec::new(), placed: BTreeMap::new(), placed_total: 0, bases_total: 0, marks_at: BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1), populated: false }
+            moved_cm: 0, biome: Sym::NONE, biome_wait: 0, landmarks: Vec::new(), talk: EntityId::NONE, crate_open: None, mounted: EntityId::NONE, pack_open: EntityId::NONE, swum_cm: 0, refused_at: 0, hint: String::new(), hint_until: 0, felling: Vec::new(), casting: None, placed: BTreeMap::new(), placed_total: 0, bases_total: 0, marks_at: BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1), populated: false }
     }
 }
 /// What a person is before gear, food and magic: walks 4.3 m/s (Speed 54), jumps 1.25 m (Jump 31).
@@ -391,11 +394,7 @@ pub fn break_block_with(w: &mut World, at: BlockPos, drops: bool, by: EntityId, 
     if whole && w.settings.mode != GameMode::Creative {
         w.drop_item(at.center(), ItemStack::new(Thing::block(def.key), 1), Vec3::new(0.0, 2.5, 0.0));
     } else if drops && !def.no_drop && w.settings.mode != GameMode::Creative {
-        let mut r = w.rng(rng::hash_pos(0, at.x, at.y, at.z), 0xD20B);
-        let rate = w.dial(Dial::DropRate);
-        let out = |w: &mut World, t: Thing, n: u32, r: &mut Rng| { if n == 0 || !reg.exists(t) { return; } let v = Vec3::new(r.frange(-1.0, 1.0), 2.5, r.frange(-1.0, 1.0)); w.drop_item(at.center(), ItemStack::new(t, n.min(99) as u16), v); };
-        if def.drops.is_empty() { out(w, Thing::block(def.key), 1, &mut r); }
-        else { for d in &def.drops { if d.chance_pct < 100 && r.below(100) >= d.chance_pct as u32 { continue; } let base = r.range(d.min as i32, d.max.max(d.min) as i32) as u32; let scaled = base * rate; let n = scaled / 100 + if r.below(100) < scaled % 100 { 1 } else { 0 }; out(w, d.item, n, &mut r); } }
+        drop_from(w, at, def);
     }
     w.fx(at.center(), sym!("crumble"), def.look.base, 8);
     let s = def.sound.as_str(); let snd = if let Some(rest) = s.strip_prefix("step_") { Sym::new(&["break_", rest].concat()) } else { sym!("break_stone") };
@@ -405,6 +404,7 @@ pub fn break_block_with(w: &mut World, at: BlockPos, drops: bool, by: EntityId, 
 fn start_felling(w: &mut World, base: BlockPos, block: BlockId) {
     // connected trunk cells at or above the cut, 26-neighbourhood, at most 24
     let mut found: Vec<BlockPos> = Vec::new(); let mut open = vec![base];
+    w.player.felling.clear();
     while let Some(p) = open.pop() {
         for dy in 0..=1 { for dz in -1..=1 { for dx in -1..=1 {
             let n = p.offset(dx, dy, dz);
@@ -420,7 +420,46 @@ fn start_felling(w: &mut World, base: BlockPos, block: BlockId) {
     'leaf: for r in 1..=2i32 { for dy in -r..=r { for dz in -r..=r { for dx in -r..=r { let id = w.block(crown.offset(dx, dy, dz)); let d = w.reg.block(id); if d.tags.contains(&sym!("leaf")) { leaf = d.key; break 'leaf; } } } } }
     let look = w.player.look(); let dir = Vec3::new(look.x, 0.0, look.z).normalize_or(Vec3::NEG_Z);
     w.render.push(RenderEvent::Topple { at: base.center() - Vec3::Y * 0.5, dir, height: (crown.y - base.y + 1).clamp(1, 40) as u8, trunk: key, leaf });
+    let leaves = orphans(w, &found); found.extend(leaves);
     w.player.felling = found;
+}
+
+/// Leaves that hung on these logs and on no other tree, lowest last: they come down with the trunk instead of hanging
+/// in the air until they rot.
+fn orphans(w: &World, logs: &[BlockPos]) -> Vec<BlockPos> {
+    const REACH: i32 = 5; const MAX: usize = 480;
+    if logs.is_empty() { return Vec::new(); }
+    let (leaf, trunk) = (sym!("leaf"), sym!("trunk"));
+    let is = |p: BlockPos, t: Sym| w.reg.block(w.block(p)).tags.contains(&t);
+    let mut seen: rustc_hash::FxHashSet<BlockPos> = rustc_hash::FxHashSet::default(); let mut out: Vec<(BlockPos, i32)> = logs.iter().map(|p| (*p, 0)).collect(); let mut i = 0;
+    while i < out.len() && out.len() < MAX + logs.len() {
+        let (p, d) = out[i]; i += 1; if d >= REACH { continue; }
+        for f in Face::ALL { let n = p.step(f); if !logs.contains(&n) && is(n, leaf) && seen.insert(n) { out.push((n, d + 1)); } }
+    }
+    // what another trunk stands closer to stays with that tree
+    let (lo, hi) = logs.iter().fold((logs[0], logs[0]), |(a, b), p| (BlockPos::new(a.x.min(p.x), a.y.min(p.y), a.z.min(p.z)), BlockPos::new(b.x.max(p.x), b.y.max(p.y), b.z.max(p.z))));
+    let r = REACH + 4; let mut others: Vec<BlockPos> = Vec::new();
+    for y in lo.y - 2..=hi.y + r { for z in lo.z - r..=hi.z + r { for x in lo.x - r..=hi.x + r { let p = BlockPos::new(x, y, z); if others.len() < 64 && !logs.contains(&p) && is(p, trunk) { others.push(p); } } } }
+    let gap = |a: BlockPos, b: BlockPos| (a.x - b.x).abs() + (a.y - b.y).abs() + (a.z - b.z).abs();
+    let mut leaves: Vec<BlockPos> = out.into_iter().skip(logs.len()).filter(|(p, _)| { let mine = logs.iter().map(|l| gap(*l, *p)).min().unwrap_or(0); others.iter().all(|o| gap(*o, *p) > mine) }).map(|x| x.0).collect();
+    leaves.sort_by(|a, b| b.y.cmp(&a.y).then(a.cmp(b)));
+    leaves
+}
+/// One leaf block lets go: gone without the noise of a broken block, now and then leaving what it would have dropped.
+fn shed(w: &mut World, at: BlockPos) {
+    let c = w.get_cell(at); let reg = w.reg.clone(); let def = reg.block(c.block()); if !def.tags.contains(&sym!("leaf")) { return; }
+    w.set_cell_urgent(at, Cell::AIR);
+    if w.settings.mode != GameMode::Creative && !def.no_drop && !def.drops.is_empty() { drop_from(w, at, def); }
+    if (at.x ^ at.y ^ at.z) & 3 == 0 { w.fx(at.center(), sym!("leaves"), def.look.base, 5); }
+}
+/// What the block's own drop list gives.
+fn drop_from(w: &mut World, at: BlockPos, def: &BlockDef) {
+    let reg = w.reg.clone();
+    let mut r = w.rng(rng::hash_pos(0, at.x, at.y, at.z), 0xD20B);
+    let rate = w.dial(Dial::DropRate);
+    let out = |w: &mut World, t: Thing, n: u32, r: &mut Rng| { if n == 0 || !reg.exists(t) { return; } let v = Vec3::new(r.frange(-1.0, 1.0), 2.5, r.frange(-1.0, 1.0)); w.drop_item(at.center(), ItemStack::new(t, n.min(99) as u16), v); };
+    if def.drops.is_empty() { out(w, Thing::block(def.key), 1, &mut r); }
+    else { for d in &def.drops { if d.chance_pct < 100 && r.below(100) >= d.chance_pct as u32 { continue; } let base = r.range(d.min as i32, d.max.max(d.min) as i32) as u32; let scaled = base * rate; let n = scaled / 100 + if r.below(100) < scaled % 100 { 1 } else { 0 }; out(w, d.item, n, &mut r); } }
 }
 
 pub(crate) fn attack(w: &mut World, target: EntityId) {
@@ -464,8 +503,19 @@ pub(crate) fn attack(w: &mut World, target: EntityId) {
 
 /// Held dig/attack, toppling trees, eating in progress.
 fn acting(w: &mut World) {
-    // toppling logs: two per tick, top down
-    for _ in 0..2 { if let Some(p) = w.player.felling.first().copied() { w.player.felling.remove(0); if !w.get_cell(p).is_air() { break_block(w, p, true, EntityId::PLAYER); } } }
+    // toppling: two logs a tick from the top, and the crown lets go around them within a second
+    if !w.player.felling.is_empty() {
+        let mut q = std::mem::take(&mut w.player.felling); let leaf = sym!("leaf");
+        let logs = q.iter().position(|p| w.reg.block(w.block(*p)).tags.contains(&leaf)).unwrap_or(q.len());
+        let (cut, crown) = (logs.min(2), (q.len() - logs).min(24));
+        for p in q.splice(logs..logs + crown, []).collect::<Vec<_>>() { shed(w, p); }
+        for p in q.drain(..cut).collect::<Vec<_>>() { if !w.get_cell(p).is_air() { break_block(w, p, true, EntityId::PLAYER); } }
+        // anything else dug or burnt it first: nothing to do for it
+        if cut == 0 && crown == 0 { q.clear(); }
+        w.player.felling = q;
+    }
+    // a spell drawn in the air is let go when its sign is finished
+    if let Some((key, left)) = w.player.casting { if w.player.dead { w.player.casting = None; } else if left <= 1 { w.player.casting = None; w.player.spell_cd = 0; crate::ops::release(w, key); } else { w.player.casting = Some((key, left - 1)); } }
     if let Some((slot, left)) = w.player.eating {
         if slot != w.player.selected && slot < HOTBAR as u8 || w.inv.get(slot).is_none() { w.player.eating = None; }
         else if left <= 1 { w.player.eating = None; finish_eating(w, slot); }
@@ -799,7 +849,7 @@ pub fn heal(w: &mut World, milli: i32) { let p = &mut w.player; if !p.dead { p.h
 
 fn die(w: &mut World, kind: DamageKind, by: EntityId) {
     let at = BlockPos::from_vec(w.player.pos);
-    { let p = &mut w.player; p.hp = 0; p.dead = true; p.vel = Vec3::ZERO; p.digging = false; p.eating = None; p.sleeping = false; p.mounted = EntityId::NONE; p.talk = EntityId::NONE; p.crate_open = None; p.flags = 0; p.poison = 0; p.felling.clear(); }
+    { let p = &mut w.player; p.hp = 0; p.dead = true; p.vel = Vec3::ZERO; p.digging = false; p.eating = None; p.sleeping = false; p.mounted = EntityId::NONE; p.talk = EntityId::NONE; p.crate_open = None; p.flags = 0; p.poison = 0; p.felling.clear(); p.casting = None; }
     w.time.lapse = 1;
     w.emit(at, by, EventKind::PlayerDied { kind });
     w.render.push(RenderEvent::Died);

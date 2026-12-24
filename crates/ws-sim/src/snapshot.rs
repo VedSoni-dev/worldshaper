@@ -30,7 +30,7 @@ pub(crate) fn fill(w: &World, out: &mut Snapshot) {
     out.tick = w.tick; out.paused = w.paused;
     out.player = PlayerView {
         prev: p.prev, pos: p.pos, eye: p.eye, on_ground: p.on_ground, in_water: p.in_water, flying: p.flying,
-        hurt_flash: p.hurt_flash as f32 / 6.0, target: p.target, target_entity: p.target_entity,
+        hurt_flash: p.hurt_flash as f32 / 6.0, target: if p.dead { None } else { p.target }, target_entity: if p.dead { EntityId::NONE } else { p.target_entity },
         dig: if p.dig_need > 0 && p.dig_at.is_some() { (p.dig_progress as f32 / p.dig_need as f32).min(1.0) } else { 0.0 },
         swing: p.swing, speed: Vec3::new(p.vel.x, 0.0, p.vel.z).length(), dead: p.dead, glow: (15 * p.eff.get(Prop::Glow) as u32 / 100) as u8,
     };

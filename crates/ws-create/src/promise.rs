@@ -371,7 +371,9 @@ pub fn pieces(words: &str) -> Vec<String> {
         let mut from = 0;
         while let Some(i) = lower[from..].find(pat) { let at = from + i; cuts.push((at, skip, law)); from = at + pat.len(); }
     }
-    cuts.sort_by(|a, b| a.0.cmp(&b.0).then(b.2.cmp(&a.2))); cuts.dedup_by(|b, a| b.0 < a.0 + a.1);
+    cuts.sort_by(|a, b| a.0.cmp(&b.0).then(b.2.cmp(&a.2)));
+    // where two cuts overlap the law wins (", and a law that")
+    cuts.dedup_by(|b, a| if b.0 < a.0 + a.1 { if b.2 && !a.2 { *a = *b; } true } else { false });
     let mut out: Vec<String> = Vec::new(); let mut start = 0; let mut law = false;
     for (at, skip, is_law) in cuts {
         if !clean.is_char_boundary(at) || !clean.is_char_boundary(at + skip) { continue; }

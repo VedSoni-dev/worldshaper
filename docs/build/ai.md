@@ -90,8 +90,10 @@ Reply constraint, tried in this order and remembered per server: `response_forma
 ## Measured on this Mac (M-series, 16 GB), 2026-12-24
 - Local, real `qwen2.5:1.5b` (the only Qwen installed), server started by the game: ready in 1.1 s, 1115 MB held. Enrich 5/5 valid, median 1.0 s. Dialogue 5/5, about 0.2 s. Flavor 3/5 (two lost a number and were refused), 0.36 s. World truth 5/5, 0.18 s. Quality: names and truths are usable, lore is generic, history rewrites wander. A 7b model should be the real target; not installed here, not measured.
 - Claude, real, one prompt: agent ready in 5.8 s, a line in 0.85 s, valid and in character.
+- Any ACP agent, real: Claude Code picked from `detect_agents()` and tried with `test_provider()`: 2.5 s from picking to an answer, the answer itself 0.83 s ("Claude Agent answered in 0.8 s").
+- Any compatible server, real: Ollama's own `/v1` endpoint with qwen2.5:1.5b: connected, JSON-schema output accepted (no fallback needed), "Try it" 1.0 s cold and 0.2 s warm, Enrich 3/3 valid. The two fallbacks are tested against the mock only.
 - ChatGPT: **not tested against the real Codex** (not installed). Tested only against the fake agent.
-- 34 tests in 1.2 s against a mock HTTP server, a mock Ollama and a fake ACP agent (`tests/fake_acp_agent.py`, needs /usr/bin/python3). By hand: `-- --ignored --nocapture --exact tests::providers::real_local_qwen` (or `real_claude_smoke`, `raw_local_output`), one at a time.
+- 45 tests in 1.5 s against a mock HTTP server, a mock Ollama, a mock OpenAI-compatible server and a fake ACP agent (`tests/fake_acp_agent.py`, needs /usr/bin/python3). By hand, one at a time, with `-- --ignored --nocapture --exact`: `tests::providers::real_local_qwen`, `real_claude_smoke`, `raw_local_output`, `tests::anything::real_agent_from_the_detected_list`, `real_server_is_ollamas_openai_endpoint`.
 
 ## Small local models
 They get short instructions, a trimmed draft and less to do (`Style::Small`): Enrich has no rules, Dialogue sees only the villager and the line (not the player's words), World returns only the truth and the settings stay procedural. Tune the four prompts in `SMALL_SYSTEMS`; check with `raw_local_output`.

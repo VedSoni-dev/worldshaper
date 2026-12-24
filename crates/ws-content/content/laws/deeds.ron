@@ -350,6 +350,25 @@
   murmur: "We brought the boundary quarrel to you on Tuesday. You said nothing. Very wise. We've split the field.",
 ),
 (
+  law: (key: "statues_at_noon", name: "Everyone Stands Still at Noon", icon: "people", tags: ["idler"], strength: 60,
+    text: "The children started it as a game about you, and it stuck. On the stroke of noon the whole village stops where it is and holds the pose for as long as it can bear, then gets on with the day feeling oddly rested. Visitors find it unnerving.",
+    mods: [(sel: (kinds: 1, id: "statue"), prop: Charm, op: Add, v: 20), (sel: (kinds: 1, id: "statue"), prop: Value, op: Add, v: 15)],
+    dials: [(dial: VillagerJoy, v: 118), (dial: HungerRate, v: 90), (dial: GossipSpeed, v: 85)],
+    rules: [
+      (host: (kinds: 4), rule: (on: DayPhase(Noon), do: [Goal(who: Me, goal: Idle, toward: Me, dur: 400), Fx(fx: "stars", sound: "bell")])),
+      (host: (kinds: 4), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Idle, toward: Me, dur: 100), Say(line: "am_i_doing_it_right")], chance: 1500, cooldown: 2400)),
+    ],
+  ),
+  tier: Major, wild: 1, group: Folk, aspect: "stillgame",
+  feeds: [(src: LawActive("still_as_a_stone"), pts_pct: 150), (src: LawActive("moss_takes_you"), pts_pct: 200), (src: Deed(Idle), pts_pct: 80)],
+  gates: [(verb: Idle, min: 4)],
+  omen: "Pip stood beside you without moving for a full minute, then fell over laughing.",
+  omen_rules: [
+    (host: (kinds: 4), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Idle, toward: Me, dur: 60)], chance: 800, cooldown: 2400)),
+  ],
+  murmur: "Am I doing it right? You have to not blink. Hesk blinked. Hesk always blinks.",
+),
+(
   law: (key: "green_tide", name: "The Green Came In Like a Tide", icon: "leaf", tags: ["idler"], strength: 60,
     text: "With you standing still at the middle of it, everything green has crept inward. Clover and springmoss carpet the ground where you wait, roses climb any wall you lean on, rain comes a fifth oftener, and growing things look their best.",
     mods: [
@@ -1296,6 +1315,30 @@
   murmur: "My hat's gone, my hoe's gone, and the cat looks shifty. I don't say it was you. I say it started with you.",
 ),
 (
+  law: (key: "skipping_rhyme", name: "There Is a Skipping Rhyme About You", icon: "speech", tags: ["brute", "liar"], strength: 60,
+    text: "The village children made up a rhyme about what you did, and everyone knows it. It is chanted at the noon gathering, chalked on a board in the square with a fair likeness, repeated at twice the speed of gossip, and it scans annoyingly well.",
+    mods: [(sel: (kinds: 1, id: "notice_board"), prop: Dread, op: Add, v: 20)],
+    dials: [(dial: GossipSpeed, v: 190), (dial: VillagerJoy, v: 105)],
+    rules: [
+      (host: (kinds: 4), rule: (on: Sees(what: (kinds: 8)), do: [Say(line: "the_rhyme_about_you"), Fx(fx: "confetti", sound: "voice_high")], chance: 3000, cooldown: 1800)),
+      (host: (kinds: 4), rule: (on: DayPhase(Noon), do: [Goal(who: Me, goal: Gather, toward: Me, dur: 600), Say(line: "the_rhyme_about_you")], chance: 5000)),
+      (host: (kinds: 4), rule: (on: DayPhase(Noon), when: [(c: Counter(key: (scope: World, id: "c_wanted_boards"), cmp: Lt, v: 3)), (c: Near(what: (kinds: 1, id: "notice_board"), r: 6, cmp: Lt, n: 1)), (c: Near(what: (kinds: 1, tag: "natural", need: [(Alive, Ge, 20), (Hard, Le, 1), (Growth, Lt, 1)]), r: 3, cmp: Ge, n: 1))], do: [SetBlock(at: RandomNear(r: 3, sel: (kinds: 1, tag: "natural", need: [(Alive, Ge, 20), (Hard, Le, 1), (Growth, Lt, 1)])), to: Id("notice_board")), Count(key: (scope: World, id: "c_wanted_boards"), delta: 1), Fx(fx: "dust", sound: "place_wood")], chance: 3000, budget: (cap: 2, regen: 1))),
+    ],
+  ),
+  tier: Major, wild: 1, group: Folk, aspect: "rhyme",
+  feeds: [
+    (src: LawActive("doors_close"), pts_pct: 200),
+    (src: LawActive("nailed_down"), pts_pct: 200),
+    (src: Deed(Hurt), sel: (kinds: 4), pts_pct: 60),
+    (src: Deed(Steal), pts_pct: 60),
+  ],
+  omen: "Two small girls with a rope stopped chanting when you came round the corner, and started again when you had passed.",
+  omen_rules: [
+    (host: (kinds: 4), rule: (on: Sees(what: (kinds: 8)), do: [Say(line: "the_rhyme_about_you")], chance: 800, cooldown: 3600)),
+  ],
+  murmur: "One for the miller and two for his teeth, three for... no, I shouldn't. The children sing it. It's catchy, is all.",
+),
+(
   law: (key: "standing_fair", name: "The Fair Never Packs Up", icon: "people", tags: ["trader"], strength: 60,
     text: "Your trading turned the square into a permanent fair. There is bunting over every stall and a sack of something by every door, prices are down by a third, gossip runs at double speed between the counters, and nobody goes home before dusk.",
     mods: [
@@ -1343,8 +1386,13 @@
 ),
 (
   law: (key: "everyone_knows_everything", name: "Everyone Knows Everything at Once", icon: "speech", tags: ["prophet", "liar"], strength: 60,
-    text: "The village has become one long sentence. A thing said at the well is known at the forge before the echo dies, four times faster than gossip used to run, crowds form at a word, half of it is wrong, and they will believe anything by teatime.",
-    mods: [(sel: (kinds: 1, id: "notice_board"), prop: Charm, op: Add, v: 40), (sel: (kinds: 1, id: "bell"), prop: Charm, op: Add, v: 20)],
+    text: "The village has become one long sentence. A thing said at the well is known at the forge before the echo dies, four times faster than gossip used to run, crowds form at a word, every wall has ears, and they will believe anything by teatime.",
+    mods: [
+      (sel: (kinds: 1, id: "notice_board"), prop: Charm, op: Add, v: 40),
+      (sel: (kinds: 1, id: "bell"), prop: Charm, op: Add, v: 20),
+      (sel: (kinds: 1, tag: "built"), prop: Loud, op: Add, v: 10),
+      (sel: (kinds: 1, tag: "built"), prop: Charm, op: Add, v: 8),
+    ],
     dials: [(dial: GossipSpeed, v: 400), (dial: VillagerJoy, v: 90), (dial: TradePrice, v: 110), (dial: XpWonder, v: 130)],
     rules: [
       (host: (kinds: 4), rule: (on: Sees(what: (kinds: 4)), do: [Goal(who: Me, goal: Talk, toward: Other, dur: 200)], cooldown: 600)),

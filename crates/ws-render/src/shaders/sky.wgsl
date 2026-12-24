@@ -20,7 +20,16 @@ fn disc(d: vec3<f32>, to: vec3<f32>, radius: f32) -> vec2<f32> {
     return vec2<f32>(dot(d, right), dot(d, up)) / (k * tan(radius));
 }
 
-fn stars(d: vec3<f32>) -> f32 {
+fn stars(dv: vec3<f32>) -> f32 {
+    // the star field turns with the hours, about the axis the sun goes round
+    let turn = vec2<f32>(cos(G.sky_fx.z), sin(G.sky_fx.z));
+    let d = vec3<f32>(dv.x * turn.x + dv.y * turn.y, dv.y * turn.x - dv.x * turn.y, dv.z);
+    let dens = G.sky_fx.y;
+    // a river of small stars across the sky, a pale wash at the usual density and a blaze when the law crowds the sky
+    let axis = vec3<f32>(0.55, 0.31, 0.775);
+    let off = dot(d, axis);
+    let wisp = textureSampleLevel(noise_tex, repeat_samp, d.xy * 0.9 + d.z * 0.37, 0.0).g;
+    let river = exp(-off * off * 26.0) * (0.35 + 0.65 * wisp);
     // hash points on a cube-face grid: no stretching at the poles
     let a = abs(d);
     var uv: vec2<f32>; var face: f32;
@@ -31,12 +40,36 @@ fn stars(d: vec3<f32>) -> f32 {
     let id = floor(g);
     let rnd = hash22(id + face * 37.0);
     let rnd2 = hash21(id * 1.7 + face * 11.0);
-    if (rnd2 > 0.13) { return 0.0; }
+    let wash = river * (0.030 + 0.035 * dens) * min(dens, 1.5);
+    if (rnd2 > (0.13 + 0.30 * river) * dens) { return wash; }
     let p = fract(g) - 0.5 - (rnd - 0.5) * 0.7;
     let size = 0.04 + 0.11 * rnd.x * rnd.x * rnd.x;
     let tw = 0.7 + 0.3 * sin(G.cam_frac.w * (2.0 + rnd.y * 9.0) + rnd.x * 40.0);
-    return smoothstep(size, size * 0.3, length(p)) * (0.35 + 1.5 * rnd.y * rnd.y) * tw;
+    return wash + smoothstep(size, size * 0.3, length(p)) * (0.35 + 1.5 * rnd.y * rnd.y) * tw;
 }
+
+// One moon: a flat disc with a painted terminator. `vis` 0..1 fades it in, `ph` is its phase, `tint` its paint.
+fn moon(c_in: vec3<f32>, d: vec3<f32>, dir: vec3<f32>, rad: f32, ph: f32, tint: vec3<f32>, vis: f32, night: f32) -> vec3<f32> {
+    var c = c_in;
+    if (vis <= 0.0) { return c; }
+    let mp = disc(d, dir, rad);
+    let mr = length(mp);
+    if (mr >= 1.6) { return c; }
+    let k = cos(ph * 6.2831853);
+    // lit side is where x exceeds the terminator ellipse
+    let term = k * sqrt(max(1.0 - mp.y * mp.y, 0.0));
+    let lit = select(smoothstep(-term - 0.06, -term + 0.06, -mp.x), smoothstep(term - 0.06, term + 0.06, mp.x), ph < 0.5);
+    let in_disc = smoothstep(1.0, 0.94, mr);
+    let seas = textureSampleLevel(noise_tex, repeat_samp, mp * 0.11 + dir.xz * 3.1 + vec2<f32>(0.3, 0.6), 0.0).b;
+    let pits = textureSampleLevel(noise_tex, repeat_samp, mp * 0.31 + dir.zx * 5.3, 0.0).g;
+    let mare = 0.80 + 0.17 * seas + 0.06 * pits;
+    let up = smoothstep(-0.05, 0.05, dir.y) * (0.25 + 0.75 * night) * vis;
+    let face = mix(vec3<f32>(0.035, 0.045, 0.08), vec3<f32>(0.92, 0.95, 1.0) * tint * mare * 1.9, lit);
+    c = mix(c, face, in_disc * up);
+    c += vec3<f32>(0.5, 0.6, 0.9) * tint * smoothstep(1.6, 1.0, mr) * (1.0 - in_disc) * 0.10 * up * (0.3 + 0.7 * lit);
+    return c;
+}
+const MOON_PAINT: array<vec3<f32>, 4> = array<vec3<f32>, 4>(vec3<f32>(1.0, 0.78, 0.70), vec3<f32>(0.72, 1.0, 0.86), vec3<f32>(1.0, 0.90, 0.62), vec3<f32>(0.74, 0.80, 1.0));
 
 @fragment fn fs_sky(v: FsTri) -> @location(0) vec4<f32> {
     let d = view_ray(v.uv);
@@ -60,23 +93,16 @@ fn stars(d: vec3<f32>) -> f32 {
         let up = smoothstep(-0.09, 0.02, G.sun_dir.w) * G.key_dir.w;
         c += sun_col * (core * 14.0 + band * 3.0) * up;
     }
-    // moon: flat disc with a painted terminator
+    // moons: the far, small ones first, so the first moon passes in front. A moon that a law adds grows as it fades in.
     let mrad = 0.0227 * G.sky_glow.w;
-    let mp = disc(d, G.moon_dir.xyz, mrad);
-    let mr = length(mp);
-    if (mr < 1.6) {
-        let ph = G.moon_dir.w;
-        let k = cos(ph * 6.2831853);
-        // lit side is where x exceeds the terminator ellipse
-        let term = k * sqrt(max(1.0 - mp.y * mp.y, 0.0));
-        let lit = select(smoothstep(-term - 0.06, -term + 0.06, -mp.x), smoothstep(term - 0.06, term + 0.06, mp.x), ph < 0.5);
-        let in_disc = smoothstep(1.0, 0.94, mr);
-        let mare = 0.82 + 0.18 * textureSampleLevel(noise_tex, repeat_samp, mp * 0.11 + vec2<f32>(0.3, 0.6), 0.0).b;
-        let up = smoothstep(-0.05, 0.05, G.moon_dir.y) * (0.25 + 0.75 * night);
-        let face = mix(vec3<f32>(0.035, 0.045, 0.08), vec3<f32>(0.92, 0.95, 1.0) * mare * 1.9, lit);
-        c = mix(c, face, in_disc * up);
-        c += vec3<f32>(0.5, 0.6, 0.9) * smoothstep(1.6, 1.0, mr) * (1.0 - in_disc) * 0.10 * up * (0.3 + 0.7 * lit);
+    for (var i = 3; i >= 0; i--) {
+        let vis = clamp(G.sky_fx.x - 1.0 - f32(i), 0.0, 1.0);
+        if (vis > 0.0) {
+            c = moon(c, d, G.moons[i].xyz, mrad * G.moons[i].w * (0.55 + 0.45 * vis), fract(G.moon_dir.w + 0.31 * f32(i + 1)), MOON_PAINT[i], vis, night);
+        }
     }
+    let vis0 = clamp(G.sky_fx.x, 0.0, 1.0);
+    c = moon(c, d, G.moon_dir.xyz, mrad * (0.55 + 0.45 * vis0), G.moon_dir.w, vec3<f32>(1.0), vis0, night);
     c += vec3<f32>(0.5, 0.58, 0.8) * flash_glow(d);
     return vec4<f32>(c, 1.0);
 }

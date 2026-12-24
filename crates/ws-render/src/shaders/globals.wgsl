@@ -26,8 +26,8 @@ struct Globals {
     fog_params: vec4<f32>,         // x height falloff per metre, y camera height above the fog floor, z far fade start, w far fade end
     weather: vec4<f32>,            // x wetness, y snow, z precipitation strength, w lightning flash
     wind: vec4<f32>,               // xy wind (m/s), zw camera xz plus cloud scroll, wrapped at the cloud period (add to render-space xz)
-    grass_tint: vec4<f32>,         // rgb multiplier for living greens, w strength
-    water_tint: vec4<f32>,         // rgb, w strength
+    grass_tint: vec4<f32>,         // rgb multiplier for living greens (1 = the home valley's green), w strength
+    water_tint: vec4<f32>,         // rgb water colour, w strength
     screen: vec4<f32>,             // xy render size in px, zw 1 / size
     shadow: vec4<f32>,             // x cascade 0 radius, y cascade 1 radius, z 1 / shadow texels, w shadows on (0/1)
     post: vec4<f32>,               // x exposure, y bloom, z underwater 0/1, w in-cave 0..1
@@ -42,6 +42,8 @@ struct Globals {
     rain: vec4<f32>,               // rain cover map: xy centre xz in render space, z half size in metres (0 = no map), w top y in render space
     bolt: vec4<f32>,               // lightning bolt: xy unit direction on the ground towards it, z seed, w strength
     sun_screen: vec4<f32>,         // xy sun position in screen uv, z light shaft strength, w unused
+    sky_fx: vec4<f32>,             // x moons in the sky (fractional while one fades), y star density (1 = usual), z turn of the star field (radians), w unused
+    moons: array<vec4<f32>, 4>,    // moons two to five: xyz direction, w size relative to the first
 };
 @group(0) @binding(0) var<uniform> G: Globals;
 

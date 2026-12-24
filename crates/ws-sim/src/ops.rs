@@ -301,7 +301,7 @@ fn apply(w: &mut World, op: Op) {
 /// Fusion or description accepted: the thing forms in front of the player for a few seconds (fusion.md 8).
 /// The one door for fusing and describing: the gifts this kind of thing needs, then the offering against its
 /// worth (which may shrink the draft and takes Wonder and, for a description, what is held), then it forms.
-pub(crate) fn make(w: &mut World, mut made: ws_create::Made, how: Verb, words: String, mut inputs: Vec<ItemStack>, parents: Vec<Thing>, parts: Vec<Creation>) {
+pub(crate) fn make(w: &mut World, mut made: ws_create::Made, how: Verb, words: String, mut inputs: Vec<ItemStack>, parents: Vec<Thing>, mut parts: Vec<Creation>) {
     let fused = how == Verb::Fuse;
     let give_back = |w: &mut World, inputs: Vec<ItemStack>| for s in inputs { w.give_stack(s); };
     if w.settings.mode != GameMode::Creative {
@@ -309,7 +309,8 @@ pub(crate) fn make(w: &mut World, mut made: ws_create::Made, how: Verb, words: S
     }
     let (jar, sel) = (crate::gifts::wonder(w), w.player.selected);
     let held = w.inv.get(sel).cloned();
-    let count = match crate::gifts::settle(w, &mut made, fused, &inputs) {
+    // the parts a sentence invents are priced with the thing itself and may come back marked down
+    let count = match crate::gifts::settle_parts(w, &mut made, &mut parts, fused, &inputs) {
         Ok(n) => n,
         Err(line) => { give_back(w, inputs); refuse_line(w, if fused { Gift::Joining.label() } else { Gift::Imagining.label() }, line); return; }
     };

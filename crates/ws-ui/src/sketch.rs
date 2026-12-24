@@ -9,7 +9,8 @@ use crate::widgets::Ui;
 use ws_types::*;
 
 #[derive(Clone, Copy, Debug)]
-pub enum Sketch<'a> { Body(&'a BodyDef), Block(Shape), Tree(TreeShape), Item(ItemRole, ToolClass), Moon, Sun, Star, Flame, Water, Eye, House, Person, Bread, Book, Bell, Stone, Spell, Unknown }
+pub enum Sketch<'a> { Body(&'a BodyDef), Block(Shape), Tree(TreeShape), Item(crate::sketch_items::ItemInk), Moon, Sun, Star, Flame, Water, Eye, House, Person, Bread, Book, Bell, Stone, Spell,
+    /** Things the mystery is made of. */ Chair, Door, Page, Notes, Hand, Grave, Shadow, Unknown }
 
 const WORDS: &[(&str, u8)] = &[("moon", 0), ("night", 0), ("sun", 1), ("day", 1), ("star", 2), ("sky", 2), ("fire", 3), ("flame", 3), ("burn", 3), ("torch", 3), ("ember", 3), ("warm", 3), ("water", 4), ("rain", 4), ("river", 4), ("sea", 4), ("flood", 4), ("eye", 5), ("watch", 5), ("fate", 5),
     ("house", 6), ("home", 6), ("village", 6), ("shelter", 6), ("built", 6), ("wrenfold", 6), ("bread", 8), ("hunger", 8), ("food", 8), ("grain", 8), ("crop", 8), ("book", 9), ("history", 9), ("bell", 10), ("stone", 11), ("gravity", 11), ("rock", 11), ("magic", 12), ("spell", 12), ("miscast", 12),
@@ -20,7 +21,7 @@ impl<'a> Sketch<'a> {
         match t.kind {
             ThingKind::Creature => reg.species(t.key).map(|d| Sketch::Body(&d.body)).unwrap_or(Sketch::Unknown),
             ThingKind::Block => match reg.block_by_key(t.key) { Some(d) if d.tags.iter().any(|g| matches!(g.as_str(), "trunk" | "leaf" | "sapling")) => Sketch::Tree(TreeShape::Round), Some(d) if d.tags.iter().any(|g| g.as_str() == "liquid") => Sketch::Water, Some(d) => Sketch::Block(d.shape), None => Sketch::Unknown },
-            ThingKind::Item => reg.item(t.key).map(|d| if d.role == ItemRole::Food { Sketch::Bread } else { Sketch::Item(d.role, d.tool) }).unwrap_or(Sketch::Unknown),
+            ThingKind::Item => reg.item(t.key).map(|d| Sketch::Item(crate::sketch_items::ink_of(d))).unwrap_or(Sketch::Unknown),
             ThingKind::Spell => Sketch::Spell, ThingKind::Building => Sketch::House,
         }
     }
@@ -30,7 +31,21 @@ impl<'a> Sketch<'a> {
         for d in &reg.species { if !d.name.is_empty() && (find_ci(low, &d.name).is_some() || (!d.plural.is_empty() && find_ci(low, &d.plural).is_some())) { return Sketch::Body(&d.body); } }
         // People are the last resort: almost every sentence has a "you" in it.
         let mut best: Option<(usize, u8)> = None; for (w, k) in WORDS { if let Some(at) = find_ci(low, w) { let at = if *k == 7 { at + 10_000 } else { at }; if best.is_none_or(|b| at < b.0) { best = Some((at, *k)); } } }
+        if best.is_none_or(|b| b.1 == 7) { for (w, sk) in MYSTERY { if find_ci(low, w).is_some() { return *sk; } } if let Some(i) = crate::sketch_items::ink_of_word(low) { return Sketch::Item(i); } }
         match best.map(|b| b.1) { Some(0) => Sketch::Moon, Some(1) => Sketch::Sun, Some(2) => Sketch::Star, Some(3) => Sketch::Flame, Some(4) => Sketch::Water, Some(5) => Sketch::Eye, Some(6) => Sketch::House, Some(7) => Sketch::Person, Some(8) => Sketch::Bread, Some(9) => Sketch::Book, Some(10) => Sketch::Bell, Some(11) => Sketch::Stone, Some(12) => Sketch::Spell, Some(13) => Sketch::Tree(TreeShape::Round), _ => Sketch::Unknown }
+    }
+}
+
+const MYSTERY: &[(&str, Sketch<'static>)] = &[("chair", Sketch::Chair), ("seat", Sketch::Chair), ("door", Sketch::Door), ("gate", Sketch::Door), ("page", Sketch::Page), ("leaf", Sketch::Page), ("letter", Sketch::Page), ("note", Sketch::Page), ("melody", Sketch::Notes), ("song", Sketch::Notes), ("tune", Sketch::Notes),
+    ("hum", Sketch::Notes), ("hand", Sketch::Hand), ("print", Sketch::Hand), ("carving", Sketch::Hand), ("grave", Sketch::Grave), ("cairn", Sketch::Grave), ("tomb", Sketch::Grave), ("shadow", Sketch::Shadow), ("noon", Sketch::Shadow), ("oak", Sketch::Tree(TreeShape::Round)), ("name", Sketch::Page), ("struck", Sketch::Page), ("shaper", Sketch::Person)];
+impl<'a> Sketch<'a> {
+    /// The drawing for a key from the story or the content: a thing in the registry by that key, else the words in the key
+    /// ("empty_chair", "bell_that_answers"). Clue cards and errands are drawn from this.
+    pub fn of_key(key: Sym, reg: &'a Registry) -> Sketch<'a> {
+        if key.is_none() { return Sketch::Unknown; }
+        for kind in [ThingKind::Creature, ThingKind::Item, ThingKind::Block] { let t = Thing { kind, key }; if reg.exists(t) { return Sketch::of_thing(t, reg); } }
+        let k = key.as_str(); for (w, sk) in MYSTERY { if find_ci(k, w).is_some() { return *sk; } }
+        Sketch::of_words(k, reg)
     }
 }
 
@@ -40,21 +55,21 @@ pub(crate) fn find_ci(hay: &str, needle: &str) -> Option<usize> {
     (0..=h.len() - n.len()).find(|&i| h[i..i + n.len()].eq_ignore_ascii_case(n))
 }
 
-struct Sk<'a> { ui: &'a mut Ui, c: [f32; 2], k: f32, pen: Pen, n: u32, total: u32, dry: bool }
+pub(crate) struct Sk<'a> { ui: &'a mut Ui, c: [f32; 2], k: f32, pen: Pen, n: u32, total: u32, dry: bool }
 impl Sk<'_> {
-    fn go(&mut self) -> Option<Pen> { let i = self.n; self.n += 1; if self.dry { return None; } let t = (self.pen.progress * self.total as f32 - i as f32).clamp(0.0, 1.0); if t <= 0.0 { None } else { Some(Pen { progress: t, seed: self.pen.seed.wrapping_add(i * 17), ..self.pen }) } }
-    fn map(&self, pts: &[[f32; 2]], out: &mut [[f32; 2]; 20]) -> usize { let n = pts.len().min(20); for i in 0..n { out[i] = [self.c[0] + pts[i][0] * self.k, self.c[1] + pts[i][1] * self.k]; } n }
+    pub(crate) fn go(&mut self) -> Option<Pen> { let i = self.n; self.n += 1; if self.dry { return None; } let t = (self.pen.progress * self.total as f32 - i as f32).clamp(0.0, 1.0); if t <= 0.0 { None } else { Some(Pen { progress: t, seed: self.pen.seed.wrapping_add(i * 17), ..self.pen }) } }
+    pub(crate) fn map(&self, pts: &[[f32; 2]], out: &mut [[f32; 2]; 20]) -> usize { let n = pts.len().min(20); for i in 0..n { out[i] = [self.c[0] + pts[i][0] * self.k, self.c[1] + pts[i][1] * self.k]; } n }
     /// A flowing open line.
-    fn path(&mut self, pts: &[[f32; 2]]) { if let Some(p) = self.go() { let mut b = [[0.0; 2]; 20]; let n = self.map(pts, &mut b); self.ui.stroke_path(&p, &b[..n]); } }
+    pub(crate) fn path(&mut self, pts: &[[f32; 2]]) { if let Some(p) = self.go() { let mut b = [[0.0; 2]; 20]; let n = self.map(pts, &mut b); self.ui.stroke_path(&p, &b[..n]); } }
     /// A flowing closed outline.
-    fn lp(&mut self, pts: &[[f32; 2]]) { if let Some(p) = self.go() { let mut b = [[0.0; 2]; 20]; let n = self.map(pts, &mut b); self.ui.stroke_loop(&p, &b[..n]); } }
+    pub(crate) fn lp(&mut self, pts: &[[f32; 2]]) { if let Some(p) = self.go() { let mut b = [[0.0; 2]; 20]; let n = self.map(pts, &mut b); self.ui.stroke_loop(&p, &b[..n]); } }
     /// Straight pieces.
-    fn poly(&mut self, pts: &[[f32; 2]], closed: bool) { if let Some(p) = self.go() { let mut b = [[0.0; 2]; 20]; let n = self.map(pts, &mut b); self.ui.stroke_poly(&p, &b[..n], closed); } }
-    fn ring(&mut self, x: f32, y: f32, r: f32) { if let Some(p) = self.go() { self.ui.stroke_circle(&p, [self.c[0] + x * self.k, self.c[1] + y * self.k], r * self.k); } }
-    fn dot(&mut self, x: f32, y: f32, w: f32) { if let Some(p) = self.go() { let q = [self.c[0] + x * self.k, self.c[1] + y * self.k]; self.ui.stroke_line(&Pen { width: (w * self.k).max(p.width * 1.2), wobble: 0.0, ..p }, q, [q[0] + 0.02, q[1] + 0.02]); } }
+    pub(crate) fn poly(&mut self, pts: &[[f32; 2]], closed: bool) { if let Some(p) = self.go() { let mut b = [[0.0; 2]; 20]; let n = self.map(pts, &mut b); self.ui.stroke_poly(&p, &b[..n], closed); } }
+    pub(crate) fn ring(&mut self, x: f32, y: f32, r: f32) { if let Some(p) = self.go() { self.ui.stroke_circle(&p, [self.c[0] + x * self.k, self.c[1] + y * self.k], r * self.k); } }
+    pub(crate) fn dot(&mut self, x: f32, y: f32, w: f32) { if let Some(p) = self.go() { let q = [self.c[0] + x * self.k, self.c[1] + y * self.k]; self.ui.stroke_line(&Pen { width: (w * self.k).max(p.width * 1.2), wobble: 0.0, ..p }, q, [q[0] + 0.02, q[1] + 0.02]); } }
     /// Hatching on the shaded side.
-    fn shade(&mut self, poly: &[[f32; 2]], spacing: f32) { if let Some(p) = self.go() { let mut b = [[0.0; 2]; 20]; let n = self.map(poly, &mut b); let alpha = (p.color[3] as f32 * 0.6 * p.progress) as u8; self.ui.hatch(&Pen { width: p.width * 0.7, color: [p.color[0], p.color[1], p.color[2], alpha], wobble: 0.0, progress: 1.0, ..p }, &b[..n], spacing * self.k, 0.9); } }
-    fn ground(&mut self, x0: f32, x1: f32, y: f32) { self.path(&[[x0, y], [(x0 + x1) * 0.5, y + 0.02], [x1, y - 0.01]]); }
+    pub(crate) fn shade(&mut self, poly: &[[f32; 2]], spacing: f32) { if let Some(p) = self.go() { let mut b = [[0.0; 2]; 20]; let n = self.map(poly, &mut b); let alpha = (p.color[3] as f32 * 0.6 * p.progress) as u8; self.ui.hatch(&Pen { width: p.width * 0.7, color: [p.color[0], p.color[1], p.color[2], alpha], wobble: 0.0, progress: 1.0, ..p }, &b[..n], spacing * self.k, 0.9); } }
+    pub(crate) fn ground(&mut self, x0: f32, x1: f32, y: f32) { self.path(&[[x0, y], [(x0 + x1) * 0.5, y + 0.02], [x1, y - 0.01]]); }
 }
 
 fn quadruped(s: &mut Sk, b: &BodyDef) {
@@ -138,25 +153,21 @@ fn tree(s: &mut Sk, shape: TreeShape) {
 fn moon(s: &mut Sk) { s.path(&[[0.2, -0.66], [-0.3, -0.56], [-0.6, -0.1], [-0.44, 0.44], [0.06, 0.66], [0.5, 0.46]]); s.path(&[[0.2, -0.66], [-0.06, -0.3], [-0.04, 0.16], [0.2, 0.42], [0.5, 0.46]]); s.shade(&[[0.1, -0.6], [-0.3, -0.5], [-0.54, -0.1], [-0.4, 0.4], [0.06, 0.6], [0.4, 0.46], [0.12, 0.38], [-0.12, 0.14], [-0.14, -0.3]], 0.1); for (x, y) in [(0.52, -0.3), (0.34, 0.02), (0.7, 0.1)] { s.poly(&[[x - 0.06, y], [x + 0.06, y]], false); s.poly(&[[x, y - 0.06], [x, y + 0.06]], false); } }
 fn sun(s: &mut Sk) { s.ring(0.0, 0.0, 0.34); for i in 0..8 { let a = i as f32 * 0.785 + 0.2; s.poly(&[[a.cos() * 0.5, a.sin() * 0.5], [a.cos() * 0.78, a.sin() * 0.78]], false); } }
 fn water(s: &mut Sk) { for i in 0..3 { let y = -0.3 + i as f32 * 0.3; let o = (i % 2) as f32 * 0.14; s.path(&[[-0.7 + o, y], [-0.46 + o, y - 0.14], [-0.22 + o, y], [0.02 + o, y + 0.12], [0.26 + o, y], [0.5 + o, y - 0.14], [0.7, y]]); } }
-fn stone(s: &mut Sk) { s.poly(&[[-0.6, 0.5], [-0.66, 0.0], [-0.3, -0.5], [0.2, -0.56], [0.62, -0.14], [0.56, 0.5]], true); s.poly(&[[-0.3, -0.5], [-0.06, -0.08], [0.2, -0.56]], false); s.poly(&[[-0.06, -0.08], [0.02, 0.5]], false); s.shade(&[[0.0, -0.06], [0.24, -0.5], [0.58, -0.14], [0.52, 0.46], [0.06, 0.46]], 0.09); s.ground(-0.74, 0.74, 0.56); }
-fn item(s: &mut Sk, role: ItemRole, tool: ToolClass) {
-    let handle = |s: &mut Sk| { s.path(&[[-0.5, 0.7], [-0.1, 0.1], [0.3, -0.5]]); s.path(&[[-0.4, 0.76], [0.0, 0.16], [0.4, -0.44]]); };
-    match (role, tool) {
-        (_, ToolClass::Mine) => { handle(s); s.path(&[[-0.2, -0.66], [0.3, -0.62], [0.7, -0.2], [0.78, 0.1]]); s.path(&[[-0.2, -0.66], [0.26, -0.44], [0.6, -0.14], [0.78, 0.1]]); }
-        (_, ToolClass::Chop) => { handle(s); s.lp(&[[0.16, -0.66], [0.56, -0.74], [0.8, -0.36], [0.56, -0.08], [0.44, -0.36]]); s.shade(&[[0.46, -0.7], [0.76, -0.36], [0.56, -0.12], [0.46, -0.36]], 0.07); }
-        (_, ToolClass::Dig) => { handle(s); s.lp(&[[0.2, -0.36], [0.44, -0.74], [0.78, -0.7], [0.74, -0.34], [0.4, -0.2]]); }
-        (_, ToolClass::Cut) => { s.path(&[[-0.5, 0.7], [-0.2, 0.3]]); s.path(&[[-0.2, 0.3], [-0.3, -0.4], [0.2, -0.74], [0.66, -0.4], [0.6, 0.0]]); s.path(&[[-0.2, 0.3], [-0.1, -0.3], [0.2, -0.54], [0.5, -0.34], [0.6, 0.0]]); }
-        (ItemRole::Weapon, _) => { s.poly(&[[-0.56, 0.6], [0.5, -0.56], [0.66, -0.7], [0.58, -0.5], [-0.46, 0.68]], true); s.poly(&[[-0.6, 0.3], [-0.2, 0.7]], false); s.path(&[[-0.56, 0.6], [-0.72, 0.78]]); }
-        (ItemRole::Bow, _) => { s.path(&[[-0.3, 0.76], [0.5, 0.3], [0.5, -0.3], [-0.3, -0.76]]); s.poly(&[[-0.3, 0.76], [-0.3, -0.76]], false); s.poly(&[[-0.3, 0.0], [0.7, 0.0]], false); }
-        (ItemRole::Armor | ItemRole::Shield, _) => { s.lp(&[[0.0, -0.7], [0.56, -0.5], [0.5, 0.2], [0.0, 0.74], [-0.5, 0.2], [-0.56, -0.5]]); s.poly(&[[0.0, -0.66], [0.0, 0.7]], false); s.shade(&[[0.03, -0.64], [0.52, -0.48], [0.46, 0.2], [0.03, 0.66]], 0.09); }
-        (ItemRole::Seed, _) => { s.lp(&[[-0.2, 0.4], [-0.3, 0.1], [0.0, -0.1], [0.3, 0.1], [0.2, 0.4], [0.0, 0.5]]); s.path(&[[0.0, -0.1], [0.04, -0.4], [-0.1, -0.66]]); s.lp(&[[-0.1, -0.66], [-0.4, -0.7], [-0.3, -0.44]]); }
-        (ItemRole::Bucket, _) => { s.poly(&[[-0.5, -0.3], [-0.36, 0.66], [0.36, 0.66], [0.5, -0.3]], false); s.lp(&[[-0.5, -0.3], [0.0, -0.44], [0.5, -0.3], [0.0, -0.16]]); s.path(&[[-0.5, -0.3], [0.0, -0.84], [0.5, -0.3]]); s.shade(&[[0.04, -0.14], [0.48, -0.26], [0.34, 0.62], [0.04, 0.62]], 0.09); }
-        (ItemRole::Book, _) => book(s), (ItemRole::Focus | ItemRole::Essence, _) => spell(s), (ItemRole::Food, _) => bread(s),
-        _ => { s.lp(&[[-0.5, 0.6], [-0.6, 0.0], [-0.3, -0.36], [0.3, -0.36], [0.6, 0.0], [0.5, 0.6], [0.0, 0.7]]); s.path(&[[-0.3, -0.36], [0.0, -0.5], [0.3, -0.36]]); s.path(&[[-0.1, -0.44], [-0.24, -0.76]]); s.path(&[[0.1, -0.44], [0.26, -0.72]]); s.shade(&[[0.04, -0.3], [0.56, 0.0], [0.46, 0.56], [0.04, 0.64]], 0.09); }
+pub(crate) fn stone(s: &mut Sk) { s.poly(&[[-0.6, 0.5], [-0.66, 0.0], [-0.3, -0.5], [0.2, -0.56], [0.62, -0.14], [0.56, 0.5]], true); s.poly(&[[-0.3, -0.5], [-0.06, -0.08], [0.2, -0.56]], false); s.poly(&[[-0.06, -0.08], [0.02, 0.5]], false); s.shade(&[[0.0, -0.06], [0.24, -0.5], [0.58, -0.14], [0.52, 0.46], [0.06, 0.46]], 0.09); s.ground(-0.74, 0.74, 0.56); }
+pub(crate) fn bread(s: &mut Sk) { s.lp(&[[-0.7, 0.2], [-0.6, -0.24], [-0.1, -0.44], [0.5, -0.36], [0.72, 0.0], [0.6, 0.34], [0.0, 0.42]]); for x in [-0.3, 0.0, 0.3] { s.path(&[[x - 0.1, -0.26], [x, -0.1], [x + 0.12, -0.2]]); } s.shade(&[[-0.6, 0.12], [0.68, 0.08], [0.56, 0.32], [0.0, 0.39], [-0.6, 0.22]], 0.07); }
+pub(crate) fn bell(sk: &mut Sk) { sk.lp(&[[-0.5, 0.4], [-0.3, -0.3], [0.0, -0.6], [0.3, -0.3], [0.5, 0.4], [0.0, 0.5]]); sk.dot(0.0, 0.62, 0.08); sk.path(&[[-0.1, -0.6], [0.0, -0.8], [0.1, -0.6]]); sk.shade(&[[0.03, -0.54], [0.28, -0.28], [0.46, 0.38], [0.03, 0.46]], 0.08); }
+fn mystery(sk: &mut Sk, what: &Sketch) {
+    match what {
+        Sketch::Chair => { sk.poly(&[[-0.4, -0.7], [-0.4, 0.7]], false); sk.poly(&[[-0.4, 0.06], [0.44, 0.06], [0.44, 0.7]], false); sk.poly(&[[-0.4, -0.7], [-0.16, -0.74], [-0.16, 0.06]], false); sk.poly(&[[-0.4, -0.4], [-0.16, -0.42]], false); sk.poly(&[[-0.4, 0.16], [0.44, 0.16]], false); sk.poly(&[[-0.3, 0.46], [0.44, 0.46]], false); sk.ground(-0.6, 0.66, 0.74); }
+        Sketch::Door => { sk.poly(&[[-0.4, 0.72], [-0.4, -0.5], [0.0, -0.76], [0.4, -0.5], [0.4, 0.72]], false); sk.poly(&[[-0.28, 0.72], [-0.28, -0.42], [0.0, -0.6], [0.28, -0.42], [0.28, 0.72]], false); sk.dot(0.16, 0.12, 0.07); sk.shade(&[[0.02, -0.56], [0.26, -0.4], [0.26, 0.7], [0.02, 0.7]], 0.09); sk.ground(-0.66, 0.66, 0.74); }
+        Sketch::Page => { sk.poly(&[[-0.46, -0.7], [0.3, -0.72], [0.5, -0.5], [0.44, 0.1], [0.5, 0.4], [0.36, 0.7], [-0.5, 0.66]], true); sk.poly(&[[0.3, -0.72], [0.3, -0.5], [0.5, -0.5]], false); for y in [-0.4f32, -0.2, 0.0, 0.2] { sk.path(&[[-0.3, y], [0.0, y - 0.03], [0.28, y + 0.01]]); } sk.poly(&[[-0.34, 0.44], [0.3, 0.36]], false); }
+        Sketch::Notes => { for y in [-0.3f32, -0.1, 0.1, 0.3] { sk.path(&[[-0.76, y], [0.0, y + 0.03], [0.76, y]]); } for (x, y) in [(-0.46f32, 0.2f32), (-0.1, 0.0), (0.24, -0.2), (0.54, 0.1)] { sk.dot(x, y, 0.13); sk.poly(&[[x + 0.07, y], [x + 0.07, y - 0.46]], false); } }
+        Sketch::Hand => { sk.path(&[[-0.3, 0.74], [-0.44, 0.2], [-0.4, -0.2]]); sk.path(&[[0.34, 0.74], [0.44, 0.2], [0.4, -0.1]]); for (x, top) in [(-0.3f32, -0.5f32), (-0.1, -0.72), (0.1, -0.76), (0.3, -0.58)] { sk.path(&[[x - 0.1, -0.1], [x - 0.08, top], [x + 0.08, top], [x + 0.1, -0.1]]); } sk.path(&[[0.4, -0.1], [0.66, -0.3], [0.74, -0.14], [0.44, 0.2]]); }
+        Sketch::Grave => { sk.path(&[[-0.36, 0.6], [-0.38, -0.3], [0.0, -0.7], [0.38, -0.3], [0.36, 0.6]]); sk.poly(&[[-0.14, -0.2], [0.14, -0.2]], false); sk.poly(&[[-0.2, 0.0], [0.2, 0.0]], false); sk.path(&[[-0.76, 0.62], [-0.3, 0.5], [0.3, 0.52], [0.76, 0.62]]); sk.shade(&[[0.04, -0.62], [0.34, -0.28], [0.32, 0.5], [0.04, 0.5]], 0.09); }
+        _ => { sk.path(&[[-0.1, 0.5], [-0.06, 0.0], [0.0, -0.4]]); sk.lp(&[[0.0, -0.4], [-0.4, -0.5], [-0.3, -0.8], [0.2, -0.84], [0.44, -0.56]]); sk.ground(-0.5, 0.4, 0.52); sk.dot(0.0, -0.96, 0.05); }
     }
 }
-fn bread(s: &mut Sk) { s.lp(&[[-0.7, 0.2], [-0.6, -0.24], [-0.1, -0.44], [0.5, -0.36], [0.72, 0.0], [0.6, 0.34], [0.0, 0.42]]); for x in [-0.3, 0.0, 0.3] { s.path(&[[x - 0.1, -0.26], [x, -0.1], [x + 0.12, -0.2]]); } s.shade(&[[-0.6, 0.12], [0.68, 0.08], [0.56, 0.32], [0.0, 0.39], [-0.6, 0.22]], 0.07); }
-fn book(s: &mut Sk) { s.path(&[[0.0, -0.3], [-0.3, -0.46], [-0.72, -0.36]]); s.path(&[[0.0, -0.3], [0.3, -0.46], [0.72, -0.36]]); s.poly(&[[-0.72, -0.36], [-0.72, 0.4]], false); s.poly(&[[0.72, -0.36], [0.72, 0.4]], false); s.path(&[[-0.72, 0.4], [-0.3, 0.3], [0.0, 0.46]]); s.path(&[[0.72, 0.4], [0.3, 0.3], [0.0, 0.46]]); s.poly(&[[0.0, -0.3], [0.0, 0.46]], false); for i in 0..3 { let y = -0.16 + i as f32 * 0.16; s.path(&[[0.14, y - 0.06], [0.36, y - 0.12], [0.58, y - 0.06]]); } }
+pub(crate) fn book(s: &mut Sk) { s.path(&[[0.0, -0.3], [-0.3, -0.46], [-0.72, -0.36]]); s.path(&[[0.0, -0.3], [0.3, -0.46], [0.72, -0.36]]); s.poly(&[[-0.72, -0.36], [-0.72, 0.4]], false); s.poly(&[[0.72, -0.36], [0.72, 0.4]], false); s.path(&[[-0.72, 0.4], [-0.3, 0.3], [0.0, 0.46]]); s.path(&[[0.72, 0.4], [0.3, 0.3], [0.0, 0.46]]); s.poly(&[[0.0, -0.3], [0.0, 0.46]], false); for i in 0..3 { let y = -0.16 + i as f32 * 0.16; s.path(&[[0.14, y - 0.06], [0.36, y - 0.12], [0.58, y - 0.06]]); } }
 fn spell(s: &mut Sk) { s.ring(0.0, 0.0, 0.62); s.poly(&[[-0.14, -0.4], [-0.14, 0.4]], false); s.poly(&[[-0.14, -0.3], [0.26, -0.06], [-0.14, 0.18]], false); for a in [0.6f32, 2.4, 4.3] { s.dot(a.cos() * 0.84, a.sin() * 0.84, 0.035); } }
 
 impl Ui {
@@ -168,13 +179,13 @@ impl Ui {
         for pass in 0..2 {
             sk.n = 0; sk.dry = pass == 0;
             match what {
-                Sketch::Body(b) => creature(&mut sk, b), Sketch::Block(sh) => block(&mut sk, *sh), Sketch::Tree(t) => tree(&mut sk, *t), Sketch::Item(role, tool) => item(&mut sk, *role, *tool),
+                Sketch::Body(b) => creature(&mut sk, b), Sketch::Block(sh) => block(&mut sk, *sh), Sketch::Tree(t) => tree(&mut sk, *t), Sketch::Item(i) => crate::sketch_items::draw(&mut sk, *i), Sketch::Chair | Sketch::Door | Sketch::Page | Sketch::Notes | Sketch::Hand | Sketch::Grave | Sketch::Shadow => mystery(&mut sk, what),
                 Sketch::Moon => moon(&mut sk), Sketch::Sun => sun(&mut sk), Sketch::Water => water(&mut sk), Sketch::Stone => stone(&mut sk), Sketch::Bread => bread(&mut sk), Sketch::Book => book(&mut sk), Sketch::Spell => spell(&mut sk), Sketch::Person => biped(&mut sk, false),
                 Sketch::Star => sk.poly(&[[0.0, -0.74], [0.18, -0.22], [0.72, -0.22], [0.28, 0.1], [0.44, 0.62], [0.0, 0.3], [-0.44, 0.62], [-0.28, 0.1], [-0.72, -0.22], [-0.18, -0.22]], true),
                 Sketch::Flame => { sk.lp(&[[0.04, -0.8], [0.4, -0.2], [0.44, 0.3], [0.0, 0.66], [-0.44, 0.3], [-0.3, -0.1], [-0.1, 0.0]]); sk.path(&[[0.02, -0.2], [0.2, 0.16], [0.0, 0.44], [-0.16, 0.2]]); sk.ground(-0.4, 0.4, 0.74); }
                 Sketch::Eye => { sk.path(&[[-0.74, 0.0], [-0.3, -0.36], [0.3, -0.36], [0.74, 0.0]]); sk.path(&[[-0.74, 0.0], [-0.3, 0.34], [0.3, 0.34], [0.74, 0.0]]); sk.ring(0.0, 0.0, 0.24); sk.dot(0.0, 0.0, 0.1); for x in [-0.4f32, 0.0, 0.4] { sk.poly(&[[x, -0.42], [x * 1.2, -0.6]], false); } }
                 Sketch::House => { sk.poly(&[[-0.5, 0.7], [-0.5, -0.06], [0.5, -0.06], [0.5, 0.7]], false); sk.poly(&[[-0.66, 0.0], [0.0, -0.6], [0.66, 0.0]], false); sk.poly(&[[-0.1, 0.7], [-0.1, 0.26], [0.14, 0.26], [0.14, 0.7]], false); sk.path(&[[0.34, -0.36], [0.4, -0.6], [0.3, -0.74], [0.42, -0.9]]); sk.shade(&[[0.03, -0.54], [0.6, 0.0], [0.48, 0.0], [0.48, 0.68], [0.18, 0.68], [0.18, 0.0], [0.03, 0.0]], 0.09); sk.ground(-0.74, 0.74, 0.74); }
-                Sketch::Bell => { sk.lp(&[[-0.5, 0.4], [-0.3, -0.3], [0.0, -0.6], [0.3, -0.3], [0.5, 0.4], [0.0, 0.5]]); sk.dot(0.0, 0.62, 0.08); sk.path(&[[-0.1, -0.6], [0.0, -0.8], [0.1, -0.6]]); sk.shade(&[[0.03, -0.54], [0.28, -0.28], [0.46, 0.38], [0.03, 0.46]], 0.08); }
+                Sketch::Bell => bell(&mut sk),
                 Sketch::Unknown => { sk.path(&[[-0.24, -0.34], [-0.1, -0.66], [0.3, -0.6], [0.3, -0.2], [0.02, 0.02], [0.0, 0.26]]); sk.dot(0.0, 0.56, 0.07); }
             }
             if pass == 0 { sk.total = sk.n; }

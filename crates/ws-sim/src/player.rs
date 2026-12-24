@@ -77,9 +77,11 @@ impl Default for Player {
     }
 }
 /// What a person is before gear, food and magic: walks 4.3 m/s (Speed 54), jumps 1.25 m (Jump 31).
-pub fn base_props() -> Props { Props::of(&[(Prop::Alive, 100), (Prop::Speed, 54), (Prop::Jump, 31), (Prop::Swimming, 40), (Prop::Size, BASE_SIZE), (Prop::Flammable, 15), (Prop::Smart, 100), (Prop::Senses, 60)]) }
+pub fn base_props() -> Props { Props::of(&[(Prop::Alive, 100), (Prop::Speed, 54), (Prop::Jump, 31), (Prop::Swimming, 40), (Prop::Mass, BASE_MASS), (Prop::Size, BASE_SIZE), (Prop::Flammable, 15), (Prop::Smart, 100), (Prop::Senses, 60)]) }
 /// Size of a person 1.8 m tall (body scale = 0.25 + 3.75 x Size / 100 metres).
 pub const BASE_SIZE: u8 = 41;
+/// As heavy as a villager, so that pushes, kicks and gusts throw both alike.
+pub const BASE_MASS: u8 = 30;
 /// Properties of worn and held things that pass to the wearer as they are (the rest act through their rules).
 const GEAR: [Prop; 14] = [Prop::Swimming, Prop::Buoyant, Prop::Mass, Prop::Charged, Prop::Glow, Prop::Charm, Prop::Stealth, Prop::Speed, Prop::Jump, Prop::Levity, Prop::Slick, Prop::Burrow, Prop::Flying, Prop::Dread];
 
@@ -262,7 +264,7 @@ pub fn step(w: &mut World) {
         let gb = reg.bprops(body.ground);
         let b2 = gb.get(Prop::Bouncy) as f32 / 100.0;
         if h > 3.5 && !swimming && !w.player.flying && w.settings.rules.fall_damage {
-            let dmg = (h - 3.5 - if light >= 1 { 4.0 } else { 0.0 }).max(0.0) * 8.0 * (1.0 - b2) * (1.0 + eff.get(Prop::Mass) as f32 / 100.0) * if light >= 1 { 0.5 } else { 1.0 };
+            let dmg = (h - 3.5 - if light >= 1 { 4.0 } else { 0.0 }).max(0.0) * 8.0 * (1.0 - b2) * (1.0 + (eff.get(Prop::Mass) as f32 - BASE_MASS as f32) / 100.0).max(0.5) * if light >= 1 { 0.5 } else { 1.0 };
             if dmg >= 1.0 { hurt(w, dmg as u16, DamageKind::Fall, EntityId::NONE); }
         }
         if b2.max(bouncy) >= 0.3 && !inp.crouch && body.fall > 4.0 { body.vel.y = body.fall * b2.max(bouncy); body.on_ground = false; }
@@ -775,7 +777,7 @@ fn hurt_raw(w: &mut World, dmg: u16, kind: DamageKind, by: EntityId) -> u16 {
     if !quiet { w.sound(e, sym!("hurt"), 0.8, 1.0); w.render.push(RenderEvent::Shake { at: e, power: (dmg as f32 / 30.0).clamp(0.1, 0.8) }); }
     // knock back from whoever hit
     if let Some(from) = w.pos_of(by).filter(|_| by != EntityId::PLAYER && !by.is_none()) {
-        let d = (w.player.pos - from).with_y(0.0).normalize_or_zero(); let k = 1.0 / (1.0 + w.player.eff.get(Prop::Mass) as f32 / 25.0);
+        let d = (w.player.pos - from).with_y(0.0).normalize_or_zero(); let k = (1.0 + BASE_MASS as f32 / 25.0) / (1.0 + w.player.eff.get(Prop::Mass) as f32 / 25.0);
         w.player.vel += (d * 5.0 + Vec3::Y * 3.0) * k;
         // a charged wearer bites back
         let ch = w.player.eff.get(Prop::Charged); if ch >= 10 && !matches!(kind, DamageKind::Shock) { w.ops.push(Op::Hurt { who: by, amount: (ch / 10) as u16, kind: DamageKind::Shock, by: EntityId::PLAYER }); }

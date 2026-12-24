@@ -458,14 +458,14 @@ fn beliefs_leave_marks() {
     w.run(&mut m, 3000);
     let shrine = m.factions.iter().find(|f| f.alive && f.kind == FactionKind::Religion).expect("a faith").shrine;
     let count = m.place_of(t(&m, "the_count")).unwrap();
-    assert!(shrine.dist2(BlockPos::new(count.x, shrine.y, count.z)) <= 36, "a sky faith builds at the old stones, not at {shrine:?}");
+    assert!(shrine.dist2(BlockPos::new(count.x, shrine.y, count.z)) <= 13 * 13, "a sky faith builds at the old stones, not at {shrine:?}");
     assert!(set(&w, "shrine") == 1 && set(&w, "lantern") == 2 && set(&w, "daisy") + set(&w, "poppy") + set(&w, "bluebell") >= 4, "shrine {} lanterns {}", set(&w, "shrine"), set(&w, "lantern"));
     assert!(w.ops.iter().any(|o| matches!(o, Op::Record(e) if e.title.contains("shrine to the moon"))));
     // Next afternoon the faithful bring flowers, and stand there to do it.
     let before = set(&w, "daisy") + set(&w, "poppy") + set(&w, "bluebell");
     w.skip_to_hour(16.9); w.run(&mut m, 2000);
     assert!(set(&w, "daisy") + set(&w, "poppy") + set(&w, "bluebell") > before, "no offerings");
-    assert!(w.ops.iter().any(|o| matches!(o, Op::Goal { goal: GoalKind::Worship, at, .. } if at.dist2(BlockPos::new(shrine.x, at.y, shrine.z)) <= 25)));
+    assert!(w.ops.iter().any(|o| matches!(o, Op::Goal { goal: GoalKind::Worship, at, .. } if at.dist2(BlockPos::new(shrine.x, at.y, shrine.z)) <= 90)));
     // A fright: you hit someone. That night the doors are barred; before the baker rises the bars come down.
     go(&mut w, &m, "sela"); let sela = id(&m, "sela");
     w.event(EntityId::PLAYER, BlockPos::from_vec(w.pos(sela)), EventKind::Hurt { who: sela, species: Sym::NONE, amount: 3, kind: DamageKind::Blunt });

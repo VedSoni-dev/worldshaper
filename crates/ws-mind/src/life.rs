@@ -280,7 +280,7 @@ impl MindState {
                     && (self.people[r.other as usize].pos.y - self.square.y).abs() <= 2).max_by_key(|r| (r.affinity, std::cmp::Reverse(r.other))).map(|r| r.other);
                 match friend { Some(f) => { target = self.people[f as usize].id; (GoalKind::Talk, self.people[f as usize].pos) } None => (GoalKind::Wander, self.gather_spot(v)) }
             }
-            Activity::Worship => (GoalKind::Worship, self.factions.get(p.faith as usize).filter(|f| f.alive).map(|f| f.shrine).unwrap_or(p.home)),
+            Activity::Worship => (GoalKind::Worship, self.factions.get(p.faith as usize).filter(|f| f.alive).map(|f| self.worship_spot(v, f.shrine)).unwrap_or(p.home)),
             Activity::Wander if p.is_child() => {
                 // Children play: tag with another child, chasing whatever runs, trailing after you, or just tearing about.
                 let phase = (now / 500 + v as u32) % 4;

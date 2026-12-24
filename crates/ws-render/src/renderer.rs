@@ -311,9 +311,12 @@ impl Renderer {
         self.lod.insert(t, c);
     }
     pub fn clear_world(&mut self) {
-        self.sections.clear(); self.lod.clear(); self.c1_valid = false; self.ripple = None; self.shake = 0.0; self.lights.clear();
+        self.sections.clear(); self.lod.clear(); self.c1_valid = false; self.ripple = None; self.shake = 0.0; self.lights.clear(); self.mood = None;
         for p in &mut self.passes { p.clear_world(); }
     }
+    /// Sky, fog and tints ease towards a new biome or law over a few seconds. Call this for a cut (a teleport, a loaded
+    /// game, a photo of a state that was just set): the next frame is there at once. `clear_world` does it too.
+    pub fn snap_atmosphere(&mut self) { self.mood = None; }
     /// Fx, Forming, Ripple, Shake, Bubble.
     pub fn event(&mut self, e: &RenderEvent) {
         let now = self.last.map(|l| l.time).unwrap_or(0.0);
@@ -441,7 +444,11 @@ impl Renderer {
         let ta = Instant::now();
 
         // light and shadows
-        let env = sky::env(&f.snap.sky);
+        // the air eases towards what the biome and the laws ask for; a long gap between frames is a cut anyway
+        let want = sky::Mood::of(&f.snap.sky);
+        let mood = match self.mood { Some(mut m) if f.dt > 0.0 && f.dt <= 0.5 => { m.approach(&want, 1.0 - (-f.dt / sky::MOOD_TIME).exp()); m } _ => want };
+        self.mood = Some(mood);
+        let env = sky::env_mood(&f.snap.sky, &mood);
         let light = env.key_dir;
         let cam_world = cam_block.as_dvec3() + cam_frac.as_dvec3();
         let mut shadow_vp = [Mat4::IDENTITY; 2];

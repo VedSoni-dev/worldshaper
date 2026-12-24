@@ -12,9 +12,15 @@ pub struct World { pub reg: Arc<Registry>, pub generator: Generator, pub spawn: 
 /// `radius` columns of full detail around the village, tiles out to 16 columns.
 pub fn build(radius: i32) -> World {
     let reg = Arc::new(ws_content::content().registry.clone());
-    let generator = Generator::new(&WorldSettings::default(), reg.clone());
+    build_in(&WorldSettings::default(), reg, radius, 16)
+}
+
+/// Any world: `radius` columns of full detail around its spawn (the Classic valley: around the village), tiles out to `far` columns.
+#[allow(dead_code)]
+pub fn build_in(settings: &WorldSettings, reg: Arc<Registry>, radius: i32, far: i32) -> World {
+    let generator = Generator::new(settings, reg.clone());
     let (spawn, _) = generator.spawn();
-    let centre = ColumnPos::new(spawn.x >> 5, (spawn.z - 48) >> 5);
+    let centre = if settings.classic_valley { ColumnPos::new(spawn.x >> 5, (spawn.z - 48) >> 5) } else { ColumnPos::new(spawn.x >> 5, spawn.z >> 5) };
     println!("spawn {spawn:?}, {} blocks in the registry", reg.blocks.len());
     let t0 = Instant::now();
     let mut wanted = Vec::new();
@@ -56,7 +62,7 @@ pub fn build(radius: i32) -> World {
     println!("{} columns in {:.0} ms, {} sections meshed in {:.0} ms, {} quads ({:.1} MB)", cols.len(), gen_ms, meshes.len(), mesh_ms, quads, quads as f32 * 12.0 / 1048576.0);
     let t2 = Instant::now();
     let mut tiles = Vec::new();
-    for dz in -16..=16i32 { for dx in -16..=16i32 { tiles.push(generator.lod_tile(ColumnPos::new(centre.x + dx, centre.z + dz))); } }
+    for dz in -far..=far { for dx in -far..=far { tiles.push(generator.lod_tile(ColumnPos::new(centre.x + dx, centre.z + dz))); } }
     println!("{} LOD tiles in {:.0} ms", tiles.len(), t2.elapsed().as_secs_f32() * 1000.0);
     World { reg, generator, spawn, centre, meshes, tiles }
 }

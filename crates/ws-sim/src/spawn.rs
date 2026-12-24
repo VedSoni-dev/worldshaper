@@ -122,8 +122,8 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
     let mut rng = Rng::new(w.seed, first as u64, rng::hash_pos(0x706f, cell.0, first as i32, cell.1), 0x706f70);
     let mut pop = w.creatures.pops.remove(&cell).unwrap_or_default();
     for cat in [CAT_GRAZER, CAT_PREDATOR, CAT_DARK] {
-        // hunters hold territories: three cells in four have none
-        if cat == CAT_PREDATOR && !rng::hash_pos(w.seed ^ 0x7072, cell.0, 0, cell.1).is_multiple_of(4) { continue; }
+        // hunters hold territories: two cells in three have none
+        if cat == CAT_PREDATOR && !rng::hash_pos(w.seed ^ 0x7072, cell.0, 0, cell.1).is_multiple_of(3) { continue; }
         let cap = cat_cap(w, cat);
         let mut total: u32 = pop.rows.iter().filter(|r| reg.species_ix.get(&r.species).and_then(|d| w.creatures.kinds.get(*d as usize)).is_some_and(|k| k.cat == cat)).map(|r| r.cap as u32).sum();
         let mut weights: arrayvec::ArrayVec<(u16, u32), 64> = arrayvec::ArrayVec::new();
@@ -131,7 +131,8 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
             let Some(k) = w.creatures.kinds.get(i) else { continue };
             if k.cat != cat || !habitat_fits(&d.habitat, biome) || weights.is_full() { continue; }
             // every kind has its own ranges: half the cells that would suit it are somebody else's
-            if rng::hash_pos(w.seed ^ 0x7465, cell.0, i as i32, cell.1) & 1 == 1 { continue; }
+            // (big herds need more room: the larger the group a kind keeps, the fewer cells it holds)
+            if cat != CAT_PREDATOR && rng::hash_pos(w.seed ^ 0x7465, cell.0, i as i32, cell.1) % (4 + d.habitat.group_max.max(1) as u64) >= 4 { continue; }
             // a den's own pack is the only one of its kind around it
             if w.creatures.packs.iter().any(|p| p.species == d.key && (p.center.x - (cell.0 * 64 + 32)).abs().max((p.center.z - (cell.1 * 64 + 32)).abs()) < p.r as i32 + 128) { continue; }
             // giants and bosses are events: one cell in 48 can hold a given one, and only one of it
@@ -235,6 +236,9 @@ pub fn step(w: &mut World) {
             let eye = w.player.eye_pos(); let to = at + Vec3::Y - eye; let dist = to.length();
             if dist < 32.0 || (dist < 80.0 && w.player.look().dot(to / dist.max(0.01)) > 0.4 && crate::physics::raycast(w, eye, to, dist - 1.0, false).is_none()) { continue; }
         }
+        // territory: a herd or pack does not settle on top of another of its kind
+        let mut crowded = false; w.ents.for_near(at, if k.cat == CAT_PREDATOR { 96.0 } else { 56.0 }, |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { crowded = true; } });
+        if crowded { continue; }
         // room left in this cell for its category
         let mut loaded = 0;
         { let kinds = &w.creatures.kinds; w.ents.for_near(Vec3::new((cell.0 * 64 + 32) as f32, at.y, (cell.1 * 64 + 32) as f32), 96.0, |_, o| { if o.kind == EntKind::Creature && o.brain.state != State::Dead && cell_of_pos(o.pos) == cell && kinds.get(o.def as usize).is_some_and(|x| x.cat == k.cat) { loaded += 1; } }); }

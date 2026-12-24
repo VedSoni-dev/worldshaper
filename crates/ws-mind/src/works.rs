@@ -42,6 +42,16 @@ impl MindState {
         self.works.shun.iter().copied().find(|t| self.place_of(*t).is_some_and(|p| { let (x, z) = (p.x - at.x, p.z - at.z); x * x + z * z <= r * r }))
     }
 
+    /// Where this believer stands at a shrine: a loose half ring on the village side, so nobody crowds the lamps.
+    pub(crate) fn worship_spot(&self, v: Vid, shrine: BlockPos) -> BlockPos {
+        let toward = step_toward(shrine, self.square, 1.0);
+        let (dx, dz) = ((toward.x - shrine.x).signum(), (toward.z - shrine.z).signum());
+        let (dx, dz) = if dx == 0 && dz == 0 { (0, 1) } else { (dx, dz) };
+        let k = v as i32; let side = (k % 5) - 2; let back = 3 + (k / 5) % 3 * 2;
+        // back along the way to the village, spread sideways
+        BlockPos::new(shrine.x + dx * back - dz * side * 2, shrine.y, shrine.z + dz * back + dx * side * 2)
+    }
+
     /// Take the bar off this person's door (they are going out).
     pub(crate) fn unbar(&mut self, v: Vid) {
         let Some((x, y, z)) = crate::data::data().personas.get(self.people[v as usize].persona as usize).and_then(|p| p.door) else { return; };
@@ -78,7 +88,8 @@ impl MindState {
         let own = self.place_of(subj).filter(|p| !matches!(subj.kind, TermKind::Player | TermKind::Person | TermKind::Village) && p.dist2(self.square) <= 260 * 260 && p.dist2(self.square) > 6 * 6);
         let stones = if lx.has_tag(subj, Sym::new("sky"), reg) { self.place_of(lx.by_key(Sym::new("the_count"))).filter(|p| p.dist2(self.square) <= 260 * 260) } else { None };
         let (site, indoors) = match (own.or(stones), village_shrine) {
-            (Some(p), _) => (step_toward(p, self.square, 4.0), false),
+            // Well clear of the thing itself (the old stones stand in a tight ring), on the village side.
+            (Some(p), _) => (step_toward(p, self.square, 11.0), false),
             (None, Some(s)) => (s, true),
             (None, None) => (step_toward(self.square, self.square.offset(10, 0, 3), 9.0), false),
         };
@@ -175,7 +186,8 @@ impl MindState {
                 for v in 0..self.people.len() as Vid { let p = &self.people[v as usize]; if p.faith == fi as u8 && p.loaded && !p.dead && !matches!(p.activity, Activity::Errand | Activity::Flee | Activity::Hide) && !rng::hash2(self.seed ^ self.day as u64, v as u64 ^ 0x0ff).is_multiple_of(3) && givers.try_push(v).is_err() { break; } }
                 let flowers = ["daisy", "poppy", "bluebell"];
                 for (n, &v) in givers.iter().enumerate() {
-                    let p = &mut self.people[v as usize]; p.activity = Activity::Errand; p.act_until = now + 800; p.errand = (site.offset(n as i32 - 1, 0, 3), GoalKind::Worship);
+                    let spot = self.worship_spot(v, site);
+                    let p = &mut self.people[v as usize]; p.activity = Activity::Errand; p.act_until = now + 800; p.errand = (spot, GoalKind::Worship);
                     let _ = self.ledger.take_food();
                     if self.works.flowers < FLOWER_CAP && let Some(k) = has(reg, flowers[(self.works.flowers % 3) as usize]) {
                         // A widening ring of flowers, one per offering.

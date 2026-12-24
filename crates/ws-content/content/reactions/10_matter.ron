@@ -1,0 +1,64 @@
+// More emergent reactions between properties. Each is a small discovery with its own behaviour.
+// Struct: ws-create/src/make.rs `Reaction`. `thing` is what `act` drops, trails, spawns or turns things into; `on` is what it acts on.
+[
+// ---- heat ----
+(id: "kiln", needs: [(Heat, 50), (Loose, 40)], kinds: [Block], act: Transform, thing: "clearpane", on: (kinds: 1, tag: "sand"), adj: "Kiln", weak: Wet, pat: Facets, aura: "flame", note: "Kiln: heat in loose grains. Sand that lies against it fuses to glass."),
+(id: "cinder", needs: [(Heat, 40), (Decay, 30)], kinds: [Creature], act: Trail, thing: "ash", adj: "Cinder", weak: Wet, pat: Ash, aura: "smoke", note: "Cinder: it burns down as it goes, and leaves ash where it walks."),
+(id: "hearth", needs: [(Heat, 30), (Charm, 40)], lacks: [(Dread, 30)], kinds: [Block, Creature], act: Cheer, when: Night, adj: "Hearth", weak: Wet, tint: 0xE0A060, aura: "hearts", note: "Hearth: warm and welcoming. Those near it at night take heart."),
+(id: "brand", needs: [(Heat, 50), (Sharp, 40)], kinds: [Item], adds: [(Sharp, 10)], act: Ignite, adj: "Brand", weak: Wet, pat: Veins, tint: 0xE8743C, note: "Brand: a hot edge. Its cut sets alight."),
+(id: "pepper", needs: [(Edible, 40), (Heat, 40)], kinds: [Item, Block], act: Mod(Speed, 45), when: Eaten, adj: "Pepper", tint: 0xD0482C, note: "Pepper: hot food. Whoever eats it runs like their mouth is on fire."),
+(id: "banked", needs: [(Fuel, 40), (Heat, 40)], kinds: [Block], adds: [(Glow, 20)], act: Smoke, adj: "Banked", weak: Wet, pat: Cracks, note: "Banked: fuel already warm. It smokes, and keeps its heat for days."),
+// ---- cold ----
+(id: "icicle", needs: [(Cold, 40), (Sharp, 40)], kinds: [Item, Block], act: Mod(Speed, -45), when: Hit, adj: "Icicle", weak: Heat, pat: Frost, tint: 0xB8DCF0, note: "Icicle: a cold edge. What it cuts goes slow and numb."),
+(id: "rime", needs: [(Cold, 50), (Hard, 50)], kinds: [Block, Item], adds: [(Hard, 15), (Slick, 20), (Meltable, -30)], adj: "Rime", weak: Heat, pat: Frost, note: "Rime: frozen hard. Harder, slicker, and slow to thaw."),
+(id: "chill", needs: [(Cold, 40), (Alive, 40)], kinds: [Creature], act: Freeze, adj: "Winter", weak: Heat, pat: Frost, body: [Mane], aura: "frost", note: "Winter: cold in something alive. What it strikes is chilled and slowed."),
+(id: "flurry", needs: [(Cold, 40), (Loose, 40)], kinds: [Block], adds: [(Levity, 15)], act: Snow, when: Dusk, adj: "Flurry", weak: Heat, tint: 0xE8F0F4, aura: "frost", note: "Flurry: cold loose grains. Some evenings it calls down snow."),
+(id: "sorbet", needs: [(Edible, 40), (Cold, 40)], kinds: [Item, Block], act: Douse, when: Eaten, adj: "Sorbet", weak: Heat, tint: 0xC8E8F0, note: "Sorbet: cold food. Eaten, it puts out whatever is burning nearby, you included."),
+// ---- charge ----
+(id: "volt", needs: [(Charged, 40), (Alive, 40)], kinds: [Creature], act: Shock, when: Hurt, adj: "Volt", weak: Wet, pat: Veins, aura: "spark", note: "Volt: charge in something alive. Hurt it and it shocks back."),
+(id: "beacon", needs: [(Charged, 40), (Glow, 40)], kinds: [Block], adds: [(Glow, 20)], act: Sparkle, when: Storm, adj: "Beacon", pat: Veins, tint: 0xF0F0A0, note: "Beacon: charged light. In a storm it flares so bright it can be seen for miles."),
+(id: "magnet", needs: [(Charged, 30), (Conductive, 60), (Mass, 40)], kinds: [Block, Item], act: Pull, on: (kinds: 8), adj: "Lodestone", pat: Strata, note: "Lodestone: charged metal. Loose things slide toward it."),
+(id: "clap", needs: [(Charged, 40), (Loud, 40)], act: Scare, when: Hit, adj: "Clap", pat: Cracks, note: "Clap: struck, it cracks like thunder and everything timid bolts."),
+// ---- poison and rot ----
+(id: "acid", needs: [(Corrosive, 40)], any: [(Fluid, 30), (Wet, 40), (Alive, 40)], act: Corrode, adj: "Acid", weak: Loose, pat: Pores, tint: 0xB8D848, aura: "poison", note: "Acid: it eats away whatever it touches."),
+(id: "miasma", needs: [(Toxic, 40), (Levity, 30)], act: Poison, when: Near, adj: "Miasma", weak: Wet, pat: Swirl, tint: 0x9AB060, aura: "poison", note: "Miasma: poison light enough to drift. Standing near it sickens."),
+(id: "remedy", needs: [(Toxic, 40), (Healing, 40)], kinds: [Item, Block], adds: [(Toxic, -40), (Healing, 20)], act: Heal, when: Eaten, adj: "Remedy", pat: Dots, tint: 0xA8D8B0, note: "Remedy: poison and cure in balance. The dose makes the medicine: eaten, it mends."),
+(id: "compost", needs: [(Decay, 40), (Wet, 40)], kinds: [Block], act: Fertilize, adj: "Compost", weak: Heat, pat: Pores, tint: 0x5A4A30, note: "Compost: wet rot. Whatever grows beside it grows fast."),
+(id: "rust", needs: [(Decay, 30), (Conductive, 50)], kinds: [Block, Item], adds: [(Hard, -20), (Brittle, 20)], act: Corrode, on: (kinds: 1, tag: "metal"), adj: "Rust", pat: Speckle, tint: 0xA85A30, note: "Rust: rot in metal. It weakens, and passes the rust to metal it touches."),
+(id: "ferment", needs: [(Decay, 30), (Edible, 40)], kinds: [Item, Block], act: Mod(Fearful, -45), when: Eaten, adj: "Ferment", pat: Pores, note: "Ferment: food on the turn. Whoever eats it fears nothing for a while."),
+(id: "nettle", chain: ["thorn"], needs: [(Toxic, 30)], kinds: [Block], act: Poison, when: Touched, adj: "Nettle", weak: Heat, pat: Dots, note: "Nettle: a thorn with poison in it. Brushing past leaves a sting that lasts."),
+// ---- light and dark ----
+(id: "dazzle", needs: [(Glow, 30), (Hard, 40), (Slick, 40)], kinds: [Block, Item], act: Mod(Senses, -45), when: Lit, adj: "Mirror", pat: Flat, note: "Mirror: bright and smooth. In daylight it dazzles whoever comes close."),
+(id: "shade", needs: [(Dread, 30), (Stealth, 40)], kinds: [Block, Creature], act: Mod(Glow, -50), adj: "Shade", weak: Glow, tint: 0x2E2A38, aura: "smoke", note: "Shade: it drinks the light around it. Lamps gutter when it passes."),
+(id: "nightbloom", needs: [(Growth, 30), (Glow, 30)], kinds: [Block], adds: [(Glow, 10)], act: Bloom, when: Night, adj: "Nightbloom", weak: Heat, pat: Dots, aura: "glow_motes", note: "Nightbloom: it opens after dark, and grows by its own light."),
+(id: "sunstone", needs: [(Sunfed, 40), (Hard, 30)], kinds: [Block], adds: [(Glow, 30)], act: Sparkle, when: Dusk, adj: "Sunstone", pat: Facets, tint: 0xF0D070, note: "Sunstone: it soaks up the day and gives it back at dusk."),
+(id: "flash", needs: [(Explosive, 30), (Glow, 40)], kinds: [Block, Item], act: Mod(Senses, -60), when: Dies, adj: "Flash", weak: Wet, note: "Flash: light packed tight. Break it and everything near is blinded."),
+(id: "rocket", needs: [(Explosive, 30), (Levity, 30)], kinds: [Block, Item], act: Launch, when: Burning, adj: "Rocket", weak: Wet, aura: "spark", note: "Rocket: it goes up before it goes off. Light it and stand clear."),
+// ---- water, air and earth ----
+(id: "sponge", needs: [(Porous, 50)], any: [(Alive, 30), (Hard, 20)], lacks: [(Wet, 40)], kinds: [Block, Creature], act: Absorb, adj: "Sponge", pat: Pores, note: "Sponge: full of holes and thirsty. It drinks up the water around it."),
+(id: "whirl", needs: [(Levity, 40), (Loose, 40)], kinds: [Block], act: Push, adj: "Whirl", pat: Swirl, aura: "dust", note: "Whirl: light loose stuff. It swirls up and shoves things about."),
+(id: "bog", needs: [(Loose, 50), (Wet, 50)], kinds: [Block], act: Mod(Speed, -50), when: Touched, adj: "Bog", pat: Ripples, tint: 0x6A6048, note: "Bog: wet loose ground. Step in it and you wade."),
+(id: "slide", needs: [(Loose, 60), (Mass, 60)], kinds: [Block], act: Push, when: Hit, adj: "Slide", pat: Strata, note: "Slide: heavy and loose. Strike it and it gives way, carrying off whatever stood on it."),
+(id: "sunder", needs: [(Mass, 70), (Sharp, 40)], kinds: [Item, Creature], act: Break, when: Hit, adj: "Sunder", note: "Sunder: a heavy edge. Its blows split stone."),
+(id: "burr", needs: [(Sharp, 30), (Sticky, 40)], kinds: [Block, Creature], act: Mod(Speed, -40), when: Touched, adj: "Burr", pat: Dots, note: "Burr: sharp and sticky. It clings to whatever brushes it and will not let go."),
+(id: "gossamer", needs: [(Sticky, 30), (Levity, 30)], kinds: [Creature], act: Trail, thing: "cobweb", adj: "Gossamer", weak: Heat, pat: Weave, note: "Gossamer: sticky and light. It leaves web behind it."),
+(id: "slip", needs: [(Slick, 50), (Alive, 40)], kinds: [Creature], adds: [(Speed, 15)], act: Teleport, when: Hurt, adj: "Slip", pat: Ripples, note: "Slip: slippery and alive. Nothing holds it: hurt, it is suddenly elsewhere."),
+(id: "geode", needs: [(Hard, 50), (Growth, 30)], kinds: [Block], adds: [(Spread, 10)], act: Spread, on: (kinds: 1, tag: "stone"), adj: "Geode", weak: Loud, pat: Facets, note: "Geode: a hard thing that grows. It creeps slowly over stone."),
+// ---- the holy and the dreadful ----
+(id: "font", needs: [(Sacred, 40), (Wet, 40)], kinds: [Block, Item], act: Harm, when: Touched, on: (kinds: 2, tag: "undead"), adj: "Font", tint: 0xD8E8F0, aura: "stars", note: "Font: blessed water. The dead cannot bear its touch."),
+(id: "ward", needs: [(Sacred, 40), (Hard, 40)], kinds: [Block], act: Scare, on: (kinds: 2, tag: "dark"), adj: "Ward", pat: Runes, tint: 0xE8E0C0, aura: "stars", note: "Ward: holy stone. Things of the dark keep their distance."),
+(id: "curse", needs: [(Dread, 40), (Value, 40)], kinds: [Item, Block], act: Mod(Strength, -45), when: Touched, adj: "Cursed", pat: Runes, tint: 0x5A4070, note: "Cursed: lovely and wrong. Whoever lays a hand on it weakens."),
+(id: "dirge", needs: [(Dread, 40), (Loud, 40)], act: Howl, when: Midnight, adj: "Dirge", tint: 0x403850, note: "Dirge: a dreadful sound. At midnight it moans, and the timid flee."),
+(id: "terror", needs: [(Dread, 50), (Alive, 40), (Aggressive, 40)], kinds: [Creature], act: Hunt, when: Night, adj: "Terror", weak: Glow, body: [Fangs], note: "Terror: dread on legs. After dark, it hunts."),
+// ---- minds and manners ----
+(id: "sage", needs: [(Smart, 60), (Magic, 40)], kinds: [Creature], act: Awe, adj: "Sage", body: [Head], aura: "glow_motes", note: "Sage: clever and strange. Villagers stand in awe of it."),
+(id: "fond", needs: [(Curious, 60), (Charm, 40)], lacks: [(Aggressive, 40)], kinds: [Creature], act: Follow, adj: "Fond", note: "Fond: curious and sweet. It follows whoever it meets."),
+(id: "flock", needs: [(Social, 60), (Fearful, 50)], kinds: [Creature], act: Flee, when: Hears, adj: "Flock", note: "Flock: timid and close. One loud noise and they all run."),
+(id: "brute", needs: [(Aggressive, 60), (Size, 55)], kinds: [Creature], act: Scare, adj: "Brute", body: [Horns], note: "Brute: big and mean. Small things scatter when it comes."),
+(id: "warden", needs: [(Tameable, 40), (Strength, 50)], kinds: [Creature], act: Guard, adj: "Warden", note: "Warden: strong and loyal. It stands guard over its keeper."),
+(id: "delver", needs: [(Burrow, 40), (Strength, 40)], kinds: [Creature], act: Break, on: (kinds: 1, tag: "soil"), adj: "Delver", body: [Fangs], note: "Delver: it digs through soft ground as if it were water."),
+(id: "rainsong", needs: [(Loud, 30), (Wet, 50), (Alive, 40)], kinds: [Creature], act: Rain, when: Dusk, adj: "Rainsong", note: "Rainsong: wet and loud. Its evening calling brings rain."),
+(id: "moonlit", needs: [(Nocturnal, 50), (Glow, 30)], kinds: [Creature], act: Howl, when: Moonrise, adj: "Moonlit", tint: 0xC8D0E8, note: "Moonlit: a night thing that shines. It greets the moon out loud."),
+(id: "hoard", needs: [(Value, 60), (Alive, 40)], kinds: [Creature], act: Drop, thing: "pearl", when: Dies, adj: "Hoard", pat: Facets, note: "Hoard: something precious, alive. It leaves treasure where it falls."),
+(id: "phantom", needs: [(Levity, 40), (Stealth, 50), (Alive, 20)], kinds: [Creature], act: Teleport, when: Near, adj: "Phantom", weak: Glow, note: "Phantom: weightless and unseen. Come close and it is somewhere else."),
+]

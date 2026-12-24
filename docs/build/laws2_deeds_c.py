@@ -59,7 +59,7 @@ law("thieves_weather", "Nothing Stays Where It Was Put",
     murmur="My hat's gone, my hoe's gone, and the cat looks shifty. I don't say it was you. I say it started with you.")
 
 law("skipping_rhyme", "There Is a Skipping Rhyme About You",
-    "The village children made up a rhyme about what you did, and now everyone knows it. It is chanted at the noon gathering, chalked on a board in the square with a fair likeness, repeated at twice the speed of ordinary gossip, and it scans annoyingly well.",
+    "The village children made up a rhyme about what you did, and everyone knows it. It is chanted at the noon gathering, chalked on a board in the square with a fair likeness, repeated at twice the speed of gossip, and it scans annoyingly well.",
     "Folk", "Major", 1, "rhyme", "speech", ["brute", "liar"],
     feeds=[active("doors_close", 200), active("nailed_down", 200), deed("Hurt", V, 60), deed("Steal", None, 60)],
     mods=[M(blk("notice_board"), "Dread", "Add", 20)],

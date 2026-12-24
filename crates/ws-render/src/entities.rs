@@ -479,7 +479,7 @@ impl Entities {
             if self.hand.dig_n == 0 { self.hand.dig_t0 = ht; self.hand.dig_n = 1; }
             let beat = ((ht - self.hand.dig_t0) / DIG_BEAT + 0.38).floor() as u32 + 1;
             if beat > self.hand.dig_n { self.hand.dig_n = beat;
-                if let Some((bp, face)) = pv.target { if self.dig_hits.len() < 8 { let n = face.normal(); self.dig_hits.push(Vec3::new(bp.x as f32 + 0.5 + n.x as f32 * 0.5, bp.y as f32 + 0.5 + n.y as f32 * 0.5, bp.z as f32 + 0.5 + n.z as f32 * 0.5)); } } }
+                if let Some((bp, face)) = pv.target { if self.dig_hits.len() < 8 { let n = face.dir().as_vec3(); self.dig_hits.push(Vec3::new(bp.x as f32 + 0.5, bp.y as f32 + 0.5, bp.z as f32 + 0.5) + n * 0.5); } } }
         } else { self.hand.dig_n = 0; }
         self.hand.kick = (self.hand.kick - f.dt * 5.0).max(0.0);
     }

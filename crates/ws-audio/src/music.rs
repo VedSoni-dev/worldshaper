@@ -126,6 +126,7 @@ impl Music {
         self.release_all();
         let p = piece(id);
         if !p.rests { self.playing = true; }
+        else if self.playing && self.piece_left <= 0.0 { self.piece_left = self.rng.range(40.0, 90.0); }
         else if was_menu { self.playing = false; self.piece_left = self.rng.range(4.0, 9.0); }
         else if !self.playing { self.piece_left = self.piece_left.min(self.rng.range(8.0, 16.0)); }
     }
@@ -334,7 +335,6 @@ impl Music {
             }
         }
         // accompaniment
-        let half = p.bar / 8;
         match p.arp {
             1 if st.is_multiple_of(2) && (p.id == PieceId::Menu || round % 4 != 1) => {
                 let pat = [0, 4, 9, 4, 7, 4, 9, 11][(st / 2) as usize % 8];
@@ -376,7 +376,6 @@ impl Music {
             let d = if p.id == PieceId::Caves { 7 } else { 28 } + [0, 1, 2, 4, 5, 7][self.rng.below(6) as usize];
             let m = self.midi(d); let pan = self.rng.bi(); self.pluck(m, 0.18, pan, 0.0, 0.8, false);
         }
-        let _ = half;
         self.step += 1;
     }
 

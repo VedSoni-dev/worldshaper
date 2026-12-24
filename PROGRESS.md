@@ -10,3 +10,5 @@ Rules: `docs/BRIEF.md`, `docs/DECISIONS.md`. Use `scripts/cargo-lock.sh` and `sc
   - 2026-12-23 22:45 FIRST PLAYABLE: `scripts/bundle.sh` -> dist/Worldshaper.app, installed to /Applications. Bot run OK (0.75 ms median frame offscreen, M6).
   - Second rounds running for: sim core (gifts hooks), rules, creatures, minds, Director, renderer, valley art, UI v2 theme, audio, structures+loot, machines, laws. New: D1 gifts (docs/GIFTS.md), B1 hero, B2 Windows.
   - Then: integrate, clippy, test, bench baseline, Wave 5 playtest (24 personas), Wave 6 polish x3.
+- Repo: https://github.com/VedSoni-dev/worldshaper (private). Push after each integration.
+- When everything is done: put Windows zip and Mac app in a GitHub release, then email the user (their own Gmail address) the Windows .exe download link. Gmail blocks .exe attachments, even zipped, so send a link.

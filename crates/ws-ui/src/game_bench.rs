@@ -7,7 +7,7 @@ use crate::widgets::*;
 use std::fmt::Write;
 use ws_types::*;
 
-const KINDS: [&str; 6] = ["Auto", "Block", "Creature", "Item", "Spell", "Building"];
+pub(crate) const KINDS: [&str; 6] = ["Auto", "Block", "Creature", "Item", "Spell", "Building"];
 /// Words the built-in reading of a description always knows, besides every name, tag and property in the registry.
 const VOCAB: &[&str] = &["glowing", "glows", "glow", "hot", "cold", "frozen", "burning", "fire", "ice", "fast", "slow", "giant", "huge", "tiny", "small", "big", "angry", "friendly", "gentle", "shy", "flying", "flies", "swims", "swimming", "explosive", "explodes", "sticky", "bouncy", "sharp", "heavy", "light", "wet", "dry", "glass", "stone", "wood", "night", "day", "sacred", "holy", "cursed", "toxic", "poison", "healing", "heals", "loud", "quiet", "magic", "magical", "hungry", "tame", "wild", "soft", "hard", "floating", "floats", "grows", "spreads", "eats", "fears", "loves", "hates", "block", "creature", "animal", "item", "tool", "spell", "building", "house", "tower", "plant", "tree", "flower", "bird", "fish", "beast", "water", "sun", "moon", "dark", "bright"];
 
@@ -19,21 +19,21 @@ impl GameUi {
         match t.kind { ThingKind::Block => self.reg.block_by_key(t.key).map(|d| &d.origin), ThingKind::Item => self.reg.item(t.key).map(|d| &d.origin), ThingKind::Creature => self.reg.species(t.key).map(|d| &d.origin), ThingKind::Spell => self.reg.spell(t.key).map(|d| &d.origin), ThingKind::Building => self.reg.structure(t.key).map(|d| &d.origin) }
     }
     pub(crate) fn is_made(&self, t: Thing) -> bool { self.origin(t).is_some_and(|o| *o != Origin::Core) }
-    fn have(&self, ing: &Ingredient, hud: &HudView) -> u32 {
+    pub(crate) fn have(&self, ing: &Ingredient, hud: &HudView) -> u32 {
         hud.slots.iter().take(ARMOR_AT).filter(|s| !s.is_empty() && match ing { Ingredient::Exact(t) => s.thing == *t, Ingredient::Tag(tag) => self.reg.tags(s.thing).contains(tag) }).map(|s| s.count as u32).sum()
     }
     /// How many times the recipe can be made right now, and whether its station is near.
-    fn can_make(&self, r: &RecipeDef, hud: &HudView) -> (u32, bool) {
+    pub(crate) fn can_make(&self, r: &RecipeDef, hud: &HudView) -> (u32, bool) {
         let n = r.inputs.iter().map(|(i, need)| self.have(i, hud) / (*need).max(1) as u32).min().unwrap_or(0);
         (n, r.station == StationKind::Hand || hud.stations.contains(&r.station))
     }
-    fn knows(&self, r: &RecipeDef, hud: &HudView) -> bool { r.known || hud.known_recipes.contains(&r.key) }
+    pub(crate) fn knows(&self, r: &RecipeDef, hud: &HudView) -> bool { r.known || hud.known_recipes.contains(&r.key) }
 
     pub(crate) fn bench(&mut self, ui: &mut Ui, snap: &Snapshot, hud: &HudView) {
         let open = self.overlay.is_bench(); let mut r = layout::workbench(ui.canvas());
         let crate_rows = if self.overlay == Overlay::Pack { hud.crate_open.as_ref().map(|c| c.1.len().div_ceil(9).min(4)).unwrap_or(0) } else { 0 };
         if crate_rows > 2 { let grow = (crate_rows - 2) as f32 * 52.0; r.y -= grow * 0.5; r.h += grow; }
-        let resp = ui.overlay("bench", r, Material::Regular, open, 0.14, |ui, r| self.bench_body(ui, r, snap, hud));
+        let resp = if ui.valley() { let rr = Rect::new(r.x - 20.0, r.y - 40.0, r.w + 90.0, r.h + 46.0); ui.overlay("bench", rr, Material::None, open, 0.34, |ui, _| self.v_bench_body(ui, r, snap, hud)) } else { ui.overlay("bench", r, Material::Regular, open, 0.14, |ui, r| self.bench_body(ui, r, snap, hud)) };
         if !resp.visible { return; }
         if open {
             ui.layer(Layer::Sheet, |ui| self.hotbar(ui, hud, true));
@@ -366,7 +366,7 @@ impl GameUi {
 pub(crate) fn spell_line(s: &SpellDef) -> crate::game::Tmp {
     match s.subject { Some(p) => tmp!("{} \u{00B7} {} {}", s.form.label(), s.verb.label(), p.name().to_lowercase()), None => tmp!("{} \u{00B7} {}", s.form.label(), s.verb.label()) }
 }
-fn prop_color(p: Prop) -> u32 { [0x6FC7B5, 0xE5654F, 0x7FB2D9, 0xF0B45C, 0xB79AD6, 0x7FBF8A, 0xD9C98F][(p as usize) % 7] }
+pub(crate) fn prop_color(p: Prop) -> u32 { [0x6FC7B5, 0xE5654F, 0x7FB2D9, 0xF0B45C, 0xB79AD6, 0x7FBF8A, 0xD9C98F][(p as usize) % 7] }
 /// Built-in reading used until the exact one arrives: is this a word the world has a meaning for?
 pub(crate) fn knows_word(reg: &Registry, w: &str) -> bool {
     let w = w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase(); if w.len() < 3 { return false; }

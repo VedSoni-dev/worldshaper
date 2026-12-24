@@ -63,7 +63,18 @@ pub fn world(reg: &Registry) -> (HudView, Snapshot) {
     let spells: Vec<SpellDef> = reg.spells.iter().take(5).cloned().collect();
     let hud = HudView { hp: 14, hp_max: 20, food: 17, food_max: 20, stamina: 80, sway: 34, sway_max: 60, breath: None, slots, selected: 3, target_name: "Paleleaf log".into(), target_note: "burns, alive".into(), mode: GameMode::Survival, spells, spell: 0, strain: 0,
         known_recipes: recipes, stations: vec![StationKind::Hand, StationKind::Bench], crafting: None, crate_open: None, talk: Some(talk), laws, history: Arc::new(history), pressures, settings: Arc::new(WorldSettings::default()), biome: "Home valley".into(), pos: BlockPos::new(120, 97, -40),
-        creations: vec![Thing::block(Sym::new("saltglass")), Thing::creature(Sym::new("wolf"))], hint: "E Talk to Maren".into(), ..Default::default() };
+        creations: vec![Thing::block(Sym::new("saltglass")), Thing::creature(Sym::new("wolf"))], hint: "E Talk to Maren".into(), wonder: 23,
+        gifts: vec![
+            GiftView { gift: Gift::Joining, level: 2, pct: 40, can: "Join two blocks or two items into something new.".into(), hint: "Living things will not join for you yet.".into() },
+            GiftView { gift: Gift::Imagining, level: 1, pct: 70, can: "Describe a plant or a simple block and it will be.".into(), hint: "See more of the world. Then sleep under the oldest tree.".into() },
+            GiftView { gift: Gift::Kinship, level: 1, pct: 20, can: "Animals let you near. One may follow.".into(), hint: "Feed what is hungry.".into() },
+            GiftView { gift: Gift::Spellcraft, level: 0, pct: 30, can: String::new(), hint: "Somebody in the valley knows how. Ask the one who talks to rain.".into() },
+            GiftView { gift: Gift::Raising, level: 0, pct: 0, can: String::new(), hint: "A village remembers who built for it.".into() },
+            GiftView { gift: Gift::Lightness, level: 0, pct: 55, can: String::new(), hint: "Climb until there is no more up.".into() },
+            GiftView { gift: Gift::Weathering, level: 0, pct: 0, can: String::new(), hint: "Stand in a storm and do not run.".into() },
+            GiftView { gift: Gift::Voice, level: 1, pct: 10, can: "People listen a little longer.".into(), hint: "Be believed, three times.".into() },
+            GiftView { gift: Gift::Lawspeaking, level: 0, pct: 0, can: String::new(), hint: "The world writes its own laws. For now.".into() },
+        ], ..Default::default() };
     let mut ents = Vec::new();
     for i in 0..12 { let a = i as f32 * 0.9; ents.push(EntView { id: EntityId(40 + i), kind: EntKind::Villager, pos: Vec3::new(128.0 + a.cos() * (8.0 + i as f32 * 2.2), 97.0, -48.0 + a.sin() * (7.0 + i as f32 * 1.7)), ..Default::default() }); }
     for i in 0..26 { ents.push(EntView { id: EntityId(100 + i), kind: EntKind::Creature, pos: Vec3::new(120.0 + (hash(i, 3) - 0.5) * 240.0, 97.0, -40.0 + (hash(i, 9) - 0.5) * 240.0), ..Default::default() }); }

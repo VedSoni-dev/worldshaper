@@ -14,9 +14,9 @@ use ws_types::*;
 use ws_types::glam;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Overlay { #[default] None, Pause, Pack, Craft, Fuse, Describe, Spells, Talk, History, Map, Options, Settings, Death }
+pub enum Overlay { #[default] None, Pause, Pack, Craft, Fuse, Describe, Spells, Talk, History, Map, Options, Settings, Death, Catalogue, Sky, WriteLaw }
 impl Overlay {
-    pub fn is_bench(self) -> bool { matches!(self, Overlay::Pack | Overlay::Craft | Overlay::Fuse | Overlay::Describe | Overlay::Spells) }
+    pub fn is_bench(self) -> bool { matches!(self, Overlay::Pack | Overlay::Craft | Overlay::Fuse | Overlay::Describe | Overlay::Spells | Overlay::Catalogue | Overlay::Sky | Overlay::WriteLaw) }
 }
 
 /// Pure layout: where everything on the HUD and each overlay sits for a canvas (ui.md sections 10 and 11).

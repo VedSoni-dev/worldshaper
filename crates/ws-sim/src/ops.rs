@@ -272,7 +272,7 @@ fn apply(w: &mut World, op: Op) {
         Op::SpawnVillager(v) => { if w.ents.list.iter().filter(|e| e.kind == EntKind::Villager && e.alive).count() < limits::VILLAGERS { spawn_villager(w, &v); } }
         Op::Kill { who } => { if who == EntityId::PLAYER { player::hurt(w, 1000, DamageKind::Magic, EntityId::NONE); } else if w.ents.get(who).is_some() { combat::kill(w, who, EntityId::NONE); } }
         Op::Hurt { who, amount, kind, by } => { w.hurt(who, amount.min(1000), kind, by); }
-        Op::Register(c) => { let o = match origin_of(&c) { Origin::Core => Origin::Director, o => o.clone() }; if let Some(t) = register(w, *c, o) { let at = BlockPos::from_vec(w.player.pos); w.emit(at, EntityId::NONE, EventKind::CreationStage { thing: t, stage: 0 }); } }
+        Op::Register(c) => { let c = Box::new(crate::proving::with(w, |w, st| crate::proving::hook::director(w, st, *c))); let o = match origin_of(&c) { Origin::Core => Origin::Director, o => o.clone() }; if let Some(t) = register(w, *c, o) { let at = BlockPos::from_vec(w.player.pos); w.emit(at, EntityId::NONE, EventKind::CreationStage { thing: t, stage: 0 }); } }
         Op::Retire(t) => retire(w, t),
         Op::SetBlock { at, to, soft } => {
             if !at.in_height() || !w.is_loaded(at) { return; }
@@ -331,19 +331,21 @@ pub(crate) fn begin_forming(w: &mut World, made: ws_create::Made, how: Verb, wor
     let at = match physics::raycast(w, eye, dir, 3.0, false) { Some(h) => h.pos.step(h.face), None => BlockPos::from_vec(eye + dir * 2.5) };
     let creative = w.settings.mode == GameMode::Creative;
     let ticks: u64 = if creative { 2 } else if known { 17 } else { 51 };
-    let ai = !known && !creative && w.settings.ai_enabled;
+    // a live proving ground asks for its own trial (and the app asks the AI beside it)
+    let ai = !known && !creative && w.settings.ai_enabled && !w.proving.live;
     w.forming_serial = w.forming_serial.wrapping_add(1);
     let id = w.forming_serial;
     w.render.push(RenderEvent::Forming { at: at.center(), size: 1.0, kind: thing.kind, ticks: ticks as u16, color: made.color });
     w.sound(at.center(), sym!("forming_start"), 0.9, 1.0);
     if ai { w.render.push(RenderEvent::Ai(Box::new(AiRequest::Enrich { id, words: words.clone(), draft: Box::new(c.clone()) }))); }
     w.forming.push(FormingJob { id, creation: c, at, done_at: w.tick + ticks, deadline: w.tick + 8 + 120 + 27, how, words, color: made.color, instability: made.instability, waiting_ai: ai, count, inputs, from: w.player.pos, started: w.tick, known, parts, wonder });
+    crate::proving::with(w, |w, st| crate::proving::hook::forming(w, st, id));
     w.hud_dirty = true;
 }
 
 /// An AI answer for a forming thing. It may only refine the draft: same kind, same key.
 pub(crate) fn enrich_forming(w: &mut World, id: u32, reply: Option<Creation>) {
-    let tick = w.tick; let reg = w.reg.clone();
+    let tick = w.tick; let reg = w.reg.clone(); let creative = w.settings.mode == GameMode::Creative;
     let mut capped: Option<(Creation, Creation)> = None;
     let Some(j) = w.forming.iter_mut().find(|j| j.id == id && j.waiting_ai) else { return };
     j.waiting_ai = false;
@@ -352,7 +354,7 @@ pub(crate) fn enrich_forming(w: &mut World, id: u32, reply: Option<Creation>) {
         // an answer may restyle what was paid for, never enrich it
         if validate::creation(&mut c, &reg).is_ok() { let paid = j.creation.clone(); capped = Some((paid, c)); }
     }
-    j.done_at = j.done_at.max(tick + 27);
+    j.done_at = j.done_at.max(tick + if creative { 1 } else { 27 });
     if let Some((paid, mut c)) = capped { crate::gifts::enrich_cap(w, &paid, &mut c); if let Some(j) = w.forming.iter_mut().find(|j| j.id == id) { j.creation = c; } }
 }
 
@@ -517,6 +519,7 @@ pub(crate) fn cast(w: &mut World, key: Sym) {
     let me = BlockPos::from_vec(w.player.pos);
     if plan.outcome == ws_create::magic::Outcome::Refused { inventory::deny(w, &plan.line); return; }
     crate::gifts::spend(w, wonder);
+    show_cast(w, EntityId::PLAYER, &def, eye + dir * 0.6 - Vec3::Y * 0.25, at, &plan);
     for h in &plan.hits { rules::run(w, &plan.rules, Fire::new(&Trigger::Used, Host::Spell { caster: EntityId::PLAYER, spell: key }, me).by(EntityId::PLAYER).aim(h.who, h.at), plan.power); }
     w.ops.extend(plan.ops);
     w.player.spell_cd = def.cooldown.max(10); w.player.swing = w.player.swing.wrapping_add(1);
@@ -525,10 +528,22 @@ pub(crate) fn cast(w: &mut World, key: Sym) {
     w.hud_dirty = true;
 }
 
+/// Tell the renderer and the sound what a cast looks like, stage by stage. Presentation only.
+fn show_cast(w: &mut World, by: EntityId, d: &SpellDef, from: Vec3, at: BlockPos, plan: &ws_create::magic::CastPlan) {
+    if from.distance(w.player.pos) > 96.0 { return; }
+    let home = matches!(d.form, SpellForm::Self_ | SpellForm::Burst);
+    let to = if home { w.pos_of(by).unwrap_or(from) } else { plan.hits.first().and_then(|h| w.pos_of(h.who)).map(|p| p + Vec3::Y * 0.6).unwrap_or_else(|| at.center()) };
+    let mut push = |stage: SpellStage, to: Vec3| w.render.push(RenderEvent::Spell { by, spell: d.key, form: d.form, verb: d.verb, from, to, stage, power: plan.power.min(100), color: d.color });
+    if !plan.clean { push(SpellStage::Fizzle, to); return; }
+    push(SpellStage::Release, to);
+    if d.form == SpellForm::Bolt { push(SpellStage::Travel, to); }
+    push(SpellStage::Impact, to);
+}
+
 /// Casts magicians made during `magic.step`: their ops are already queued, the rules run here.
 pub(crate) fn npc_casts(w: &mut World) {
     let casts = w.magic.take_npc_casts();
-    for c in casts { let Some(p) = w.pos_of(c.caster) else { continue }; let me = BlockPos::from_vec(p); for h in &c.plan.hits { rules::run(w, &c.plan.rules, Fire::new(&Trigger::Used, Host::Spell { caster: c.caster, spell: Sym::NONE }, me).by(c.caster).aim(h.who, h.at), c.plan.power); } }
+    for c in casts { let Some(p) = w.pos_of(c.caster) else { continue }; show_cast(w, c.caster, &c.spell, p + Vec3::Y * 1.25, c.at, &c.plan); let me = BlockPos::from_vec(p); for h in &c.plan.hits { rules::run(w, &c.plan.rules, Fire::new(&Trigger::Used, Host::Spell { caster: c.caster, spell: Sym::NONE }, me).by(c.caster).aim(h.who, h.at), c.plan.power); } }
 }
 
 // ------------------------------------------------------------------ dropped items

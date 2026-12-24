@@ -18,6 +18,8 @@ pub enum Find {
     Landmark(Sym),
     /// A crate opened in a structure of that key.
     Opened(Sym),
+    /// The strongbox of a Leaf's own place.
+    Box(Sym),
     /// Words said to a villager (`who` empty = anyone) that contain one of these.
     Ask { #[serde(default)] who: Sym, words: Vec<String> },
     /// Standing within `r` of that villager, optionally during `hours`.
@@ -36,6 +38,8 @@ pub enum Find {
     Died, DiedOf(DamageKind), Slept,
     /// The first law of this world, the first one the player undid, locked, or wrote in words.
     LawBorn, Reverted, Locked, WroteLaw,
+    /// The law with this key undone by the player; a thing made by hand or at a station.
+    Undid(Sym), Craft(Sym),
     /// That many different villagers spoken to.
     Talked(u8),
     /// That many clues, links, leaves, or minutes played.
@@ -98,7 +102,7 @@ pub struct VoiceDef { pub key: Sym, pub lines: Vec<String> }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct ActDef { pub n: u8, pub title: String, /** The entry written when the act opens. */ pub text: String, /** The thread in the Errands ribbon. */ pub quest: String, pub steps: Vec<String> }
+pub struct ActDef { pub n: u8, pub title: String, /** The entry written when the act opens. */ pub text: String, /** The thread in the Errands ribbon. */ pub quest: String, /** (what, the cards any one of which ticks it) */ pub steps: Vec<(String, Vec<Sym>)> }
 
 /// One way the Hearing ends. Nothing here ends the save.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -200,6 +204,7 @@ fn check(lib: &StoryLib, e: &mut Vec<String>) {
         if t.needs.is_empty() || t.min == 0 || t.min as usize > t.needs.len() { e.push(format!("truth {}: needs {} of {}", t.key, t.min, t.needs.len())); }
         for (a, b) in &t.needs { if lib.thread(*a, *b).is_none() { e.push(format!("truth {}: no thread {} - {}", t.key, a, b)); } }
     }
+    for a in &lib.acts { for (_, keys) in &a.steps { for k in keys { if !card(*k) { e.push(format!("act {}: unknown card {k}", a.n)); } } } }
     for n in 1..=3 { if !lib.clues.is_empty() && lib.act(n).is_none() { e.push(format!("act {n} is missing")); } }
     for en in &lib.endings { if en.title.is_empty() || en.text.is_empty() || en.how.is_empty() { e.push(format!("ending {}: incomplete", en.key)); } }
 }

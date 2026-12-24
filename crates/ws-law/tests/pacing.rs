@@ -96,8 +96,8 @@ fn one(i: usize, style: Style, set: &Set) -> (String, Row) {
     let first_law = run.seen.first().map(|l| l.tick).unwrap_or_else(|| panic!("{name}: no law at all"));
     assert!((300..=900).contains(&whisper), "{name}: first whisper at tick {whisper}, promised by 900 (45 s)");
     assert!((12_000..=12_200).contains(&first_law), "{name}: first law at tick {first_law}, promised at the first sunset (12000)");
-    let first = run.law.history.iter().find(|h| h.kind == EntryKind::Law).unwrap();
-    assert!(first.text.starts_with("At the first sunset a bell rang once"), "{name}: {}", first.text);
+    let first = run.law.history.iter().filter(|h| h.law.is_some()).min_by_key(|h| h.tick).unwrap(); // it may have been undone since
+    assert!(first.text.starts_with("At the first sunset a bell rang once"), "{name}: first law {first_law}, entry tick {}: {} || {:?}", first.tick, first.text, run.law.history.iter().filter(|h| h.law.is_some()).map(|h| (h.tick, h.kind, h.title.as_str())).take(5).collect::<Vec<_>>());
     let sig = run.law.signature(&run.w);
     let comps = distance_components(&sig, run.law.origin_signature());
     let mut tiers = [0usize; 3];

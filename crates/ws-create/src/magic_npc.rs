@@ -161,7 +161,7 @@ impl MagicState {
         if let Some(say) = after { ops.push(Op::Speech { who: id, text: say.into(), mood: Mood::Joy, reply: false }); self.note(w, format!("{who}: \"{say}\"")); }
         ops.append(&mut plan.ops);
         if self.npc_casts.len() >= tune::NPC_QUEUE { self.npc_casts.remove(0); }
-        self.npc_casts.push(NpcCast { caster: id, plan });
+        self.npc_casts.push(NpcCast { caster: id, spell: d, at, plan });
     }
     /// A magician nobody is watching still casts. No targets, no rules: only what would be left behind for someone to find.
     /// Strain at home, practice, a held spell as a law, and now and then a lasting mistake with its scar and cause.

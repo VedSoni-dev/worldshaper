@@ -12,7 +12,12 @@ use ws_types::*;
 #[path = "proving_worker.rs"] mod worker;
 #[cfg(test)] #[path = "proving_tests.rs"] mod tests;
 pub use state::{hook, ProvingState};
-pub use worker::Prover;
+pub use worker::{Prover, ProverStats, Retry};
+
+/// Run something on the proving state beside the world, the way `mind`, `magic` and `law` are passed.
+pub(crate) fn with<R>(w: &mut crate::world::World, f: impl FnOnce(&mut crate::world::World, &mut ProvingState) -> R) -> R { let mut st = std::mem::take(&mut w.proving); let r = f(w, &mut st); w.proving = st; r }
+/// Once a tick. Nothing on trial, nothing on the page: one comparison.
+pub(crate) fn step(w: &mut crate::world::World) { if !w.proving.idle() { with(w, hook::step); } }
 
 /// One promise and how it came out, before and after mending.
 #[derive(Clone, Debug)]
@@ -60,8 +65,8 @@ impl Ground {
 
     /// The promises a draft makes: from the words when there are words, else read off the draft itself.
     pub fn promises(&self, words: &str, c: &Creation) -> (Vec<Promise>, promise::Reading) {
-        let fused = matches!(make::origin(c), Origin::Player { parents, .. } if !parents.is_empty());
-        let reading = if words.trim().is_empty() || fused { promise::Reading::default() } else { promise::read(words, c.thing().kind, &self.reg) };
+        // no words: a fusion, an import, a Director species, a part. What it does is what it promises.
+        let reading = if words.trim().is_empty() { promise::Reading::default() } else { promise::read(words, c.thing().kind, &self.reg) };
         let mut v = reading.promises.clone();
         if v.is_empty() { let base = match make::origin(c) { Origin::Player { parents, .. } => parents.first().map(|t| self.reg.props(*t)), _ => None }; v = promise::of_creation(c, base.as_ref()); }
         v.extend(promise::implied(c)); v.extend(promise::safety(c)); v.extend(promise::looks(c, &reading));

@@ -263,6 +263,7 @@ impl Renderer {
         material::build(&Registry::default(), &mut materials);
         gpu.queue.write_buffer(&shared.material_buffer, 0, bytemuck::cast_slice(&materials));
         log::info!("renderer: {} ({:?}), hdr {:?}, out {:?}, timestamps {}", gpu.info.name, gpu.info.backend, gpu.hdr_format, gpu.out_format, gpu.timestamps);
+        Self::personal(s);
         Ok(Renderer { gpu, surface: init.surface, config: init.config, shared, lay, pipes, targets, sections, lod, passes, settings: s.clone(), q_step: 0, quality, registry: None, materials,
             globals: bytemuck::Zeroable::zeroed(), frame_no: 0, out_size, c1_center: DVec3::ZERO, c1_light: Vec3::Y, c1_valid: false, c1_age: 0, light_prev: Vec3::Y, shake: 0.0, ripple: None, cloud_off: [0.0; 2],
             last: None, timer, thumb, stats: FrameStats::default(), split: CpuSplit::default(), needs_configure: false,
@@ -296,12 +297,15 @@ impl Renderer {
     pub fn settings(&mut self, s: &AppSettings) {
         let vsync_changed = (s.fps_cap == 0) != (self.settings.fps_cap == 0);
         self.settings = s.clone();
+        Self::personal(s);
         if vsync_changed && let (Some(surface), Some(config)) = (&self.surface, &mut self.config) {
             config.present_mode = if s.fps_cap == 0 { wgpu::PresentMode::AutoNoVsync } else { wgpu::PresentMode::Fifo };
             surface.configure(&self.gpu.device, config);
         }
         self.apply_quality();
     }
+    /// Accessibility switches and the player's own look, which the effect and entity code read as globals.
+    fn personal(s: &AppSettings) { crate::vfx::set_access(s.reduce_motion, s.reduce_flashes); crate::entities::set_player_look(&s.profile.look); }
     /// 0 = best .. 5 = cheapest. Called by the governor when hot or slow.
     pub fn quality_step(&mut self, q: u8) { let q = q.min(5); if q != self.q_step { self.q_step = q; self.apply_quality(); } }
     pub fn quality(&self) -> QualityState { self.quality }
@@ -425,7 +429,8 @@ impl Renderer {
         if sea != self.lod.sea_level() && let Some(r) = self.registry.clone() { self.lod.set_world(&r, sea); }
 
         // camera, with shake
-        let mut cam = f.cam;
+        // blows kick it (impact.rs; zero under reduce_motion), slams and storms rattle it
+        let mut cam = crate::impact::kicked(f.cam);
         if self.shake > 0.001 && !self.settings.reduce_motion {
             let k = self.shake * self.shake;
             cam.yaw += (now * 37.0).sin() * 0.012 * k;

@@ -17,9 +17,13 @@ fn one(w: &mut World, c: &Command) {
         ops::refuse_line(w, title, line); return;
     }
     match c {
-        Command::NudgeLaw { .. } | Command::Dismantle { .. } | Command::WriteSign { .. } => {} // bridge: gifts agent (first two), sim lead (signs)
+        Command::WriteSign { .. } => {} // bridge: sim lead
+        Command::NudgeLaw { law, up } => crate::gifts::nudge_law(w, *law, *up),
+        Command::Dismantle { slot } => if !dead { crate::gifts::take_apart(w, *slot) },
         Command::AskHelp => crate::guide::ask(w),
-        Command::PinQuest(_) | Command::DropQuest(_) | Command::LinkClues { .. } | Command::Tweak { .. } | Command::Untweak { .. } => {} // bridge: story, proving and guide agents (docs/PEAK.md) hook in here
+        Command::PinQuest(_) | Command::DropQuest(_) | Command::LinkClues { .. } => {} // bridge: story agent (docs/PEAK.md) hooks in here
+        Command::Tweak { thing, words } => crate::proving::with(w, |w, st| crate::proving::hook::tweak(w, st, *thing, words)),
+        Command::Untweak { thing } => crate::proving::with(w, |w, st| crate::proving::hook::untweak(w, st, *thing)),
         Command::Move(m) => {
             let yaw = if m.yaw.is_finite() { m.yaw.rem_euclid(std::f32::consts::TAU) } else { w.player.yaw };
             w.player.input = MoveInput { dir: [fin(m.dir[0], -1.0, 1.0), fin(m.dir[1], -1.0, 1.0)], yaw, pitch: fin(m.pitch, -1.55, 1.55), jump: m.jump, sprint: m.sprint, crouch: m.crouch, rise: fin(m.rise, -1.0, 1.0) };
@@ -117,9 +121,9 @@ fn one(w: &mut World, c: &Command) {
         Command::SetLook(p) => { let mut p = (**p).clone(); p.name = ws_types::text::clean(&p.name, 24); if p.name.is_empty() { p.name = "Wanderer".into(); } w.profile = p; }
         Command::RetireCreation(t) => ops::retire(w, *t),
         Command::PlaceBuilding { key, at, turn } => if !dead { ops::place_building(w, *key, *at, *turn) },
-        Command::Import(c) => { if let Some(t) = ops::register(w, (**c).clone(), Origin::Imported) { let name = c.name().to_string(); w.toast(&name, "Added to this world.", sym!("page")); let at = BlockPos::from_vec(w.player.pos); w.emit(at, EntityId::PLAYER, EventKind::CreationStage { thing: t, stage: 0 }); w.hud_dirty = true; } else { inventory::deny(w, "That creation does not fit this world."); } }
+        Command::Import(c) => crate::proving::with(w, |w, st| crate::proving::hook::import(w, st, c)),
         Command::SaveBuilding { a, b, name } => ops::save_building(w, *a, *b, name),
-        Command::Ai(r) => ai(w, r),
+        Command::Ai(r) => if !crate::proving::with(w, |w, st| crate::proving::hook::reply(w, st, r)) { ai(w, r) },
         Command::Teleport { x, y, z } => {
             if !(x.is_finite() && y.is_finite() && z.is_finite()) { return; }
             let lim = w.settings.size.half_extent() as f32 - 2.0;

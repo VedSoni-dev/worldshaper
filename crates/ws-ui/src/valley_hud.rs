@@ -147,7 +147,7 @@ impl GameUi {
                 ui.with_alpha(a, |ui| { let body = Rect::new(base[0] - 5.0, base[1] - h, 10.0, h); ui.stuff(body, Stuff::Paper).radius(3.0).tint(rgb(0xF2E7C9)).lift(2.0).thick(1.0).seed(8).draw(); ui.blot(Rect::new(body.x - 3.0, body.bottom() - 3.0, 16.0, 6.0), rgb(0xE9DDBC), 0.3, 3);
                     if v > 0.0 { let f = [base[0], body.y - 6.0 + (ui.time() * 7.0).sin() * 0.5]; ui.light(Rect::new(f[0] - 16.0, f[1] - 16.0, 32.0, 32.0), rgba(0xFFC978, 0.55), 0.98, 2); ui.blot(Rect::new(f[0] - 3.0, f[1] - 6.0, 6.0, 11.0), rgb(0xFFB54A), 0.4, 5); ui.blot(Rect::new(f[0] - 1.4, f[1] - 2.0, 2.8, 5.5), rgb(0xFFF4D0), 0.5, 6); }
                     ui.stroke_line(&Pen::new(InkKind::Ink, 0.9, rgb(0x2B2520)).wobble(0.0), [base[0], body.y], [base[0], body.y - 3.0]); });
-                if let Some(sp) = hud.spells.get(hud.spell as usize) { Self::over_world(ui, base[0] + 14.0, l.spell.y + 22.0, &sp.name, Typeface::Hand, 16.0, a); } } }
+                if let Some(sp) = self.spell_now(hud) { Self::over_world(ui, base[0] + 14.0, l.spell.y + 22.0, &sp.name, Typeface::Hand, 16.0, a); } } }
     }
 
     /// The belt: leather, nine loops, a brass buckle. The chosen loop's strap lifts.

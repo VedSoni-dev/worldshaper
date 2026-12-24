@@ -415,6 +415,11 @@ fn start_felling(w: &mut World, base: BlockPos, block: BlockId) {
     found.sort_by(|a, b| b.y.cmp(&a.y).then(a.cmp(b)));
     let key = w.reg.block(block).key;
     w.emit(base, EntityId::PLAYER, EventKind::TreeFelled { tree: key, logs: found.len() as u16 + 1 });
+    // what it looks like: the whole tree leans the way the player faces and comes down as one piece
+    let crown = found.first().copied().unwrap_or(base); let mut leaf = Sym::NONE;
+    'leaf: for r in 1..=2i32 { for dy in -r..=r { for dz in -r..=r { for dx in -r..=r { let id = w.block(crown.offset(dx, dy, dz)); let d = w.reg.block(id); if d.tags.contains(&sym!("leaf")) { leaf = d.key; break 'leaf; } } } } }
+    let look = w.player.look(); let dir = Vec3::new(look.x, 0.0, look.z).normalize_or(Vec3::NEG_Z);
+    w.render.push(RenderEvent::Topple { at: base.center() - Vec3::Y * 0.5, dir, height: (crown.y - base.y + 1).clamp(1, 40) as u8, trunk: key, leaf });
     w.player.felling = found;
 }
 

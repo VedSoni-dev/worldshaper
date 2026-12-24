@@ -297,9 +297,9 @@ impl Run {
         if tick.is_multiple_of(1200) { self.drift(); }
 
         let mut ops = std::mem::take(&mut self.ops); ops.clear();
-        let t0 = self.time_it.then(std::time::Instant::now);
+        let t0 = self.time_it.then(cpu_ns);
         self.law.step(&self.w, &self.events, &mut ops);
-        if let Some(t0) = t0 { let d = t0.elapsed().as_nanos(); self.ns += d; self.max_ns = self.max_ns.max(d); }
+        if let Some(t0) = t0 { let d = (cpu_ns() - t0) as u128; self.ns += d; self.max_ns = self.max_ns.max(d); }
         for op in ops.drain(..) {
             match op {
                 Op::ProposeLaw(l) => { let (name, line) = (l.name.clone(), l.cause.line.clone()); if let Some(id) = self.law.enact(*l, tick) { if let Some(d) = self.law.cause_detail(id) { self.reach.entry(d.template).or_insert((0, 0)).1 = 4; } self.seen.push(LawSeen { id, tick, name: name.clone(), line: line.clone() }); self.note(format!("LAW      {name}  <-  {line}")); } else { self.note(format!("refused  {name}")); } }
@@ -365,4 +365,13 @@ pub fn truth_count(run: &Run, tpls: &[&LawTemplate], line: &CauseLine, from: u64
         let (tags, props): (&[Sym], Props) = if t.what.key.is_some() && reg.exists(t.what) { (reg.tags(t.what), reg.props(t.what)) } else { (&[], Props::EMPTY) };
         tpls.iter().flat_map(|t| t.feeds.iter()).any(|f| matches!(&f.src, FeedSrc::Deed(v) if *v == line.verb) && { let mut sel = f.sel.clone(); if sel.id == s(BIND) { sel.id = Sym::NONE; } sel.matches(kind, t.what.key, tags, &props) })
     }).map(|t| t.n).sum()
+}
+
+/// CPU time of this thread in nanoseconds: other programs on the Mac do not count.
+pub fn cpu_ns() -> u64 {
+    #[repr(C)] struct Ts { sec: i64, nsec: i64 }
+    unsafe extern "C" { fn clock_gettime(id: i32, ts: *mut Ts) -> i32; }
+    let mut t = Ts { sec: 0, nsec: 0 };
+    // CLOCK_THREAD_CPUTIME_ID is 16 on macOS
+    unsafe { clock_gettime(16, &mut t) }; t.sec as u64 * 1_000_000_000 + t.nsec as u64
 }

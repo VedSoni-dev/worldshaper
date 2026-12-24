@@ -23,7 +23,8 @@ pub enum Goal {
     Reach(Sym),
     /// Stand at a spot of the valley, optionally during clock hours.
     At { x: i32, z: i32, #[serde(default = "r8")] r: u8, #[serde(default)] hours: Option<(u8, u8)> },
-    Say { #[serde(default)] to: Who, #[serde(default)] words: Vec<String> },
+    /// With `n` over 1: that many different people.
+    Say { #[serde(default)] to: Who, #[serde(default)] words: Vec<String>, #[serde(default = "one")] n: u16 },
     Break { #[serde(default)] what: What, #[serde(default = "one")] n: u16, #[serde(default)] at: Option<(i32, i32, u8)> },
     Place { #[serde(default)] what: What, #[serde(default = "one")] n: u16, #[serde(default)] at: Option<(i32, i32, u8)> },
     Craft { #[serde(default)] what: What, #[serde(default = "one")] n: u16 },

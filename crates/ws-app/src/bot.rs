@@ -41,7 +41,7 @@ pub fn run(args: &Args) -> i32 {
     let opts = GameOpts { start, automation: true, workers: args.workers(), job_delay_ms: args.num("--job-delay-ms", 0), lock_quality: true };
     let mut off = match Offscreen::new(w, h, opts) { Ok(o) => o, Err(e) => { eprintln!("bot: renderer failed: {e}"); return 1; } };
     off.game.screenshot_dir = Some(shots.clone());
-    let mut bot = Bot { off, shots: shots.clone(), failures: Vec::new(), shot_names: Vec::new(), log: Vec::new() };
+    let mut bot = Bot { off, fight: 0.0, next_blow: 0.0, shots: shots.clone(), failures: Vec::new(), shot_names: Vec::new(), log: Vec::new() };
     let t0 = crate::platform::now_s();
     for (n, c) in &lines {
         if bot.off.game.quit_requested() { break; }
@@ -56,6 +56,15 @@ pub fn run(args: &Args) -> i32 {
     println!("{report}");
     bot.off.game.shutdown();
     if bot.failures.is_empty() { 0 } else { 1 }
+}
+
+/// Half size, box filtered.
+fn shrink(px: &[u8], w: u32, h: u32) -> Vec<u8> {
+    let (w, tw, th) = (w as usize, (w / 2) as usize, (h / 2) as usize);
+    let mut out = vec![255u8; tw * th * 4];
+    if px.len() < w * h as usize * 4 { return out; }
+    for y in 0..th { for x in 0..tw { let i = (y * 2 * w + x * 2) * 4; for k in 0..3 { out[(y * tw + x) * 4 + k] = ((px[i + k] as u32 + px[i + 4 + k] as u32 + px[i + w * 4 + k] as u32 + px[i + w * 4 + 4 + k] as u32) / 4) as u8; } } }
+    out
 }
 
 /// Split a line into words; "double quotes" keep spaces.
@@ -73,7 +82,7 @@ fn words(line: &str) -> Vec<String> {
     out
 }
 
-struct Bot { off: Offscreen, shots: PathBuf, failures: Vec<String>, shot_names: Vec<String>, log: Vec<String> }
+struct Bot { off: Offscreen, /** seconds between blows, 0 = peace */ fight: f64, next_blow: f64, shots: PathBuf, failures: Vec<String>, shot_names: Vec<String>, log: Vec<String> }
 
 fn num<T: std::str::FromStr>(c: &[String], i: usize) -> Result<T, String> { c.get(i).ok_or_else(|| format!("missing argument {i}"))?.parse().map_err(|_| format!("bad number {:?}", c[i])) }
 fn opt<T: std::str::FromStr>(c: &[String], i: usize, d: T) -> T { c.get(i).and_then(|s| s.parse().ok()).unwrap_or(d) }
@@ -85,7 +94,7 @@ impl Bot {
         let a1 = c.get(1).map(|s| s.as_str()).unwrap_or("");
         match c[0].as_str() {
             "size" | "home" | "world" => {}
-            "wait" => self.off.run(num::<f64>(c, 1)?, |_, _| {}),
+            "wait" => { let until = crate::platform::now_s() + num::<f64>(c, 1)?; while crate::platform::now_s() < until && !self.off.game.quit_requested() { self.beat(); } }
             "frames" => self.off.frames(num(c, 1)?),
             "wait_ticks" => { if !self.off.wait_ticks(num(c, 1)?, opt(c, 2, 120.0)) { return Err("the simulation did not advance in time".into()); } }
             "wait_playing" => { if !self.off.wait_playing(opt(c, 1, 60.0)) { return Err("the world did not become playable in time".into()); } }
@@ -132,6 +141,19 @@ impl Bot {
                 self.off.game.capture_png(&path)?;
                 self.shot_names.push(a1.to_string());
             }
+            // Film strips. `strip <name> <frames> [every]`: the next frames; `catch <event> <name> [after] [timeout] [before]`: frames around the next
+            // impact | kill | heavy | slash | telegraph | spell | topple | title | ripple | forming | toast. Time runs at exactly 1/60 s per frame.
+            "strip" => { let (n, every) = (num::<usize>(c, 2)?, opt(c, 3, 1usize)); self.strip(a1, None, n, every, 0, 30.0)?; }
+            "catch" => { let name = c.get(2).cloned().ok_or("catch <event> <name>")?; let (after, timeout, before, every) = (opt(c, 3, 14usize), opt(c, 4, 20.0f64), opt(c, 5, 2usize), opt(c, 6, 1usize)); self.strip(&name, Some(a1), after, every, before, timeout)?; }
+            // Turn to the nearest creature and keep striking it: `fight on|off [seconds between blows]`.
+            "fight" => self.fight = if a1 == "off" { 0.0 } else { opt(c, 2, 0.35) },
+            "calm" => { self.off.game.settings.reduce_motion = a1 == "motion" || a1 == "both"; self.off.game.settings.reduce_flashes = a1 == "flashes" || a1 == "both"; self.off.frame(); }
+            "plain" => { self.off.game.settings.plain_ui = a1 != "off"; self.off.frame(); }
+            "third" => { self.off.game.look.third_person = a1 != "off"; self.off.frame(); }
+            // What was heard and seen so far, into the report.
+            "stats" => { let g = &self.off.game; let a = g.audio.stats(); let (around, sources) = g.sound.surroundings();
+                self.log.push(format!("audio: device {} voices {}/{} cpu {:.1} % peak {:.2} lite {} | soundscape {:?} enclosed {:.2} sources {sources}", a.device, a.voices, a.voice_cap, a.cpu * 100.0, a.peak, a.lite, g.sound.counts, around.enclosed));
+                self.log.push(format!("events: {}", g.seen.list().iter().filter(|x| x.1 > 0).map(|x| format!("{} {}", x.0, x.1)).collect::<Vec<_>>().join(", "))); }
             "expect" => self.expect(c)?,
             "log" => { let g = &self.off.game; let s = g.snapshot(); let count = |k: EntKind| s.ents.iter().filter(|e| e.kind == k).count();
                 self.log.push(format!("{} | tick {} pos {:.1} {:.1} {:.1} target {:?} hp {} mode {:?} creatures {} villagers {} items {} time {:.3} biome {:?} laws {}", rest(c, 1), s.tick, s.player.pos.x, s.player.pos.y, s.player.pos.z, s.hud.target_name, s.hud.hp, g.mode, count(EntKind::Creature), count(EntKind::Villager), count(EntKind::Item), s.sky.time, s.hud.biome, s.hud.laws.len())); }
@@ -139,6 +161,54 @@ impl Bot {
             other => return Err(format!("unknown command {other:?}")),
         }
         Ok(true)
+    }
+
+    /// One frame, striking at whatever is nearest when a fight is on.
+    fn beat(&mut self) {
+        let now = crate::platform::now_s();
+        if self.fight > 0.0 {
+            let g = &mut self.off.game;
+            let snap = g.snapshot(); let eye = snap.player.pos + glam::Vec3::Y * snap.player.eye;
+            if let Some(e) = snap.ents.iter().filter(|e| e.kind == EntKind::Creature && e.anim != Anim::Dead).min_by(|a, b| a.pos.distance_squared(eye).total_cmp(&b.pos.distance_squared(eye))).copied() {
+                let (yaw, pitch) = crate::camera::aim(eye, e.pos + glam::Vec3::Y * 0.5 * e.scale.clamp(0.4, 3.0));
+                g.look.yaw = yaw; g.look.pitch = pitch;
+                let walk = if e.pos.distance(eye) > 2.6 { 1.0 } else { 0.0 };
+                g.auto_move = Some(MoveInput { dir: [0.0, walk], yaw, pitch, jump: false, sprint: false, crouch: false, rise: 0.0 });
+                if now >= self.next_blow { self.next_blow = now + self.fight; g.command(Command::Attack); }
+            } else { g.auto_move = None; }
+        } else if self.off.game.auto_move.is_some() { self.off.game.auto_move = None; }
+        self.off.frame();
+    }
+
+    fn strip(&mut self, name: &str, event: Option<&str>, after: usize, every: usize, before: usize, timeout: f64) -> Result<(), String> {
+        if name.is_empty() || !name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-') { return Err("a strip needs a plain name".into()); }
+        let (w, h) = self.off.game.size_px();
+        self.off.game.fixed_dt = Some(1.0 / 60.0);
+        let (after, every) = (after.clamp(1, 96), every.max(1));
+        let mut frames: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new();
+        let until = crate::platform::now_s() + timeout;
+        let count = |g: &game::Game| event.map(|k| g.seen.of(k)).unwrap_or(Some(0));
+        let start = count(&self.off.game);
+        let mut hit = event.is_none();
+        if start.is_none() { self.off.game.fixed_dt = None; return Err(format!("no such event {event:?}")); }
+        while !hit && crate::platform::now_s() < until {
+            self.beat();
+            if before > 0 || count(&self.off.game) != start { let px = shrink(&self.off.game.renderer.capture(w, h), w, h); frames.push_back(px); }
+            if count(&self.off.game) != start { hit = true; } else { while frames.len() > before { frames.pop_front(); } }
+        }
+        if hit { for i in 1..after * every { self.beat(); if i % every == 0 { let px = shrink(&self.off.game.renderer.capture(w, h), w, h); frames.push_back(px); } } }
+        self.off.game.fixed_dt = None;
+        if !hit { return Err(format!("no {} in {timeout} s", event.unwrap_or("frame"))); }
+        let (tw, th) = (w / 2, h / 2); let cols = if tw > 700 { 3 } else { 4 }.min(frames.len()) as u32; let rows = (frames.len() as u32).div_ceil(cols); let gap = 4;
+        let (sw, sh) = (cols * (tw + gap), rows * (th + gap));
+        let mut sheet = vec![255u8; (sw * sh * 4) as usize];
+        for (i, f) in frames.iter().enumerate() {
+            let (x, y) = ((i as u32 % cols) * (tw + gap), (i as u32 / cols) * (th + gap));
+            for r in 0..th { let (s, d) = ((r * tw * 4) as usize, (((y + r) * sw + x) * 4) as usize); let n = (tw * 4) as usize; sheet[d..d + n].copy_from_slice(&f[s..s + n]); }
+        }
+        game::write_png(&self.shots.join(format!("{name}.png")), sw, sh, &sheet)?;
+        self.shot_names.push(name.to_string());
+        Ok(())
     }
 
     fn command(&self, c: &[String]) -> Result<Command, String> {
@@ -162,6 +232,8 @@ impl Bot {
             "describe" => Command::Describe { words: rest(c, 2) },
             "fuse" => Command::Fuse { a: num(c, 2)?, b: num(c, 3)?, binder: opt(c, 4, 255) },
             "craft" => Command::Craft { recipe: Sym::try_new(c.get(2).map(|s| s.as_str()).unwrap_or("")).ok_or("bad recipe key")?, count: opt(c, 3, 1), material: opt(c, 4, 255) },
+            "learn" => { let reg = self.off.game.registry().ok_or("no world yet")?; let k = c.get(2).map(|s| s.as_str()).unwrap_or(""); Command::LearnSpell { spell: reg.spells.iter().find(|s| s.key.as_str() == k).cloned().ok_or("no such spell")? } }
+            "options" => { let mut s = (*snap.hud.settings).clone(); for kv in &c[2..] { let Some((k, v)) = kv.split_once('=') else { continue }; match k { "animals" => s.creature_pct = v.parse().map_err(|_| "bad number")?, "magic" => s.magic_pct = v.parse().map_err(|_| "bad number")?, _ => return Err(format!("unknown option {k}")) } } Command::SetOptions(Box::new(s)) }
             "cast" => Command::Cast { spell: Sym::try_new(c.get(2).map(|s| s.as_str()).unwrap_or("")).ok_or("bad spell key")? },
             "respawn" => Command::Respawn, "place" => Command::Place, "use" => Command::Use, "pick" => Command::Pick, "attack" => Command::Attack,
             "dig" => Command::Dig(c.get(2).map(|s| s.as_str()) != Some("off")),

@@ -43,7 +43,7 @@ fn content_loads_clean() {
 fn lines_are_well_formed() {
     let d = crate::data::data();
     const SLOTS: &[&str] = &["you", "epithet", "claim", "belief", "subj", "obj", "thing", "what", "it", "who", "mem", "src", "kin", "tie", "job", "name", "first", "bio", "village", "need", "lore", "deed", "loss", "god", "n", "price", "count", "act",
-        "word", "dir", "dist", "place", "wares", "seller", "lie", "doubter", "hint", "feud", "faith", "clan", "them"];
+        "word", "dir", "dist", "place", "wares", "seller", "lie", "doubter", "hint", "feud", "faith", "clan", "them", "item", "letter", "yes", "no"];
     let persona_lines = d.personas.iter().flat_map(|p| p.lines.iter());
     for l in d.lines.iter().chain(persona_lines) {
         let mut rest = l.t.as_str();

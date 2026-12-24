@@ -11,7 +11,7 @@ use glam::{Vec2, Vec3};
 /// Least time between two runs of ink frames, seconds: never more than two flashes a second.
 pub const FRAME_GAP: f32 = 0.5;
 
-/// What the camera should add this frame. Apply to the `Camera` before `Renderer::frame` (or inside it, next to the shake).
+/// What the camera should add this frame. `Renderer::frame` applies it; callers do not.
 #[derive(Clone, Copy, Debug)]
 pub struct CamKick { /** world space */ pub pos: Vec3, pub yaw: f32, pub pitch: f32, /** multiply the field of view */ pub fov_mul: f32 }
 impl Default for CamKick { fn default() -> Self { CamKick { pos: Vec3::ZERO, yaw: 0.0, pitch: 0.0, fov_mul: 1.0 } } }

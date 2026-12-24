@@ -10,6 +10,7 @@ mod game;
 mod governor;
 mod headless;
 mod hero;
+mod offer;
 mod host;
 mod icon;
 mod input;

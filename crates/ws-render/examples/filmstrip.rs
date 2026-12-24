@@ -6,7 +6,7 @@
 use glam::Vec3;
 use std::sync::Arc;
 use std::time::Instant;
-use ws_render::{impact, Camera, FrameInput, Renderer};
+use ws_render::{Camera, FrameInput, Renderer};
 use ws_types::*;
 
 #[path = "shared/world.rs"] mod world;
@@ -51,12 +51,11 @@ impl Sheet {
     }
 }
 
-struct Stage { r: Renderer, snap: Snapshot, clock: f32, w: u32, h: u32, reg: Arc<Registry>, gen: ws_gen::Generator, origin: Vec3, each: bool, dir: std::path::PathBuf, only: Option<String> }
+struct Stage { r: Renderer, snap: Snapshot, clock: f32, w: u32, h: u32, reg: Arc<Registry>, generator: ws_gen::Generator, origin: Vec3, each: bool, dir: std::path::PathBuf, only: Option<String> }
 impl Stage {
-    fn ground(&self, x: f32, z: f32) -> Vec3 { Vec3::new(x, self.gen.ground_y(x.floor() as i32, z.floor() as i32) as f32 + 1.0, z) }
+    fn ground(&self, x: f32, z: f32) -> Vec3 { Vec3::new(x, self.generator.ground_y(x.floor() as i32, z.floor() as i32) as f32 + 1.0, z) }
     fn step(&mut self, cam: Camera) -> ws_render::FrameStats {
         self.clock += 1.0 / 60.0;
-        let cam = impact::kicked(cam);
         let s = self.r.frame(&FrameInput { snap: &self.snap, alpha: 1.0, cam, time: self.clock, dt: 1.0 / 60.0, ui: None, atlas: &[], hide_hand: false });
         // the sim's "ticks since hurt" keeps counting
         for e in &mut self.snap.ents { e.hurt = e.hurt.saturating_add(1); e.prev = e.pos; }
@@ -107,13 +106,13 @@ fn main() {
     let mut snap = Snapshot::default();
     snap.sky = SkyState { time: 0.2, cloud: 0.35, moon_phase: 0.42, wind: [0.9, 0.35], ..SkyState::default() };
     snap.player.pos = sp; snap.player.prev = sp; snap.player.eye = 1.62; snap.player.on_ground = true;
-    let mut st = Stage { r, snap, clock: 100.0, w, h, reg: reg.clone(), gen: generator, origin: sp, each, dir: out_dir.clone(), only };
+    let mut st = Stage { r, snap, clock: 100.0, w, h, reg: reg.clone(), generator, origin: sp, each, dir: out_dir.clone(), only };
     // a level patch of ground near the spawn for the fights: least height spread over a 9 x 9 square
     let mut best = (f32::MAX, sp);
     for dz in (-40..40).step_by(4) { for dx in (-40..40).step_by(4) {
         let (cx, cz) = (sp.x + dx as f32, sp.z + dz as f32);
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-        for z in -4..=4 { for x in -4..=4 { let g = st.gen.ground(cx as i32 + x, cz as i32 + z); let y = g.y as f32; lo = lo.min(y); hi = hi.max(y); if g.water > g.y { hi += 50.0; } } }
+        for z in -4..=4 { for x in -4..=4 { let g = st.generator.ground(cx as i32 + x, cz as i32 + z); let y = g.y as f32; lo = lo.min(y); hi = hi.max(y); if g.water > g.y { hi += 50.0; } } }
         let score = (hi - lo) + (dx * dx + dz * dz) as f32 * 0.0005;
         if score < best.0 { best = (score, st.ground(cx, cz)); }
     } }
@@ -326,7 +325,7 @@ fn main() {
     // ---------- small pleasures: a block set down, one broken, a door, a chest, a pot, digging ----------
     if let Some(mut sheet) = st.sheet("world", 6) {
         let a = arena;
-        let at = |dx: f32, dz: f32, up: f32| { let g = st.gen.ground_y((a.x + dx) as i32, (a.z + dz) as i32) as f32; Vec3::new((a.x + dx).floor() + 0.5, g + 1.0 + up, (a.z + dz).floor() + 0.5) };
+        let at = |dx: f32, dz: f32, up: f32| { let g = st.generator.ground_y((a.x + dx) as i32, (a.z + dz) as i32) as f32; Vec3::new((a.x + dx).floor() + 0.5, g + 1.0 + up, (a.z + dz).floor() + 0.5) };
         let spots = [at(-3.0, 0.0, 0.5), at(-1.0, 0.0, 0.5), at(1.0, 0.0, 0.5), at(3.0, 0.0, 0.5), at(5.0, 0.0, 0.5)];
         let cam = cam_at(a + Vec3::new(1.0, 2.6, -6.0), a + Vec3::new(1.0, 0.6, 0.0), 62.0);
         st.snap.player.pos = a + Vec3::new(1.0, 0.0, -6.0);
@@ -338,7 +337,7 @@ fn main() {
             if [3, 5, 7, 10, 14, 19, 26, 34, 44].contains(&f) { sheet.push(st.shot()); }
         }
         // digging, first person: the cracks spread under the pick, each stroke lands on the beat
-        let b = a; let bp = BlockPos::new(b.x.floor() as i32 + 1, st.gen.ground_y(b.x.floor() as i32 + 1, b.z.floor() as i32 - 1), b.z.floor() as i32 - 1);
+        let b = a; let bp = BlockPos::new(b.x.floor() as i32 + 1, st.generator.ground_y(b.x.floor() as i32 + 1, b.z.floor() as i32 - 1), b.z.floor() as i32 - 1);
         st.snap.player.pos = b; st.snap.player.prev = b; st.hold("pick");
         let eye = b + Vec3::Y * 1.62;
         let cam = cam_at(eye, Vec3::new(bp.x as f32 + 0.5, bp.y as f32 + 1.0, bp.z as f32 + 0.5), 75.0);
@@ -394,7 +393,7 @@ fn main() {
                 }
                 let s = st.step(cam);
                 std::thread::sleep(std::time::Duration::from_millis(6));
-                cpu.push(s.cpu_ms); hooks.push(st.r.cpu_split().hooks); vfx.push(ws_render::vfx::cpu_ms()); gpu.push(st.r.pass_stats().iter().find(|p| p.name.contains("translucent")).map(|p| p.ms).unwrap_or(0.0));
+                cpu.push(s.cpu_ms); hooks.push(st.r.cpu_split().hooks); vfx.push(ws_render::vfx::cpu_ms()); gpu.push(st.r.pass_stats().iter().find(|p| p.name.contains("translucent")).map(|p| p.gpu_ms).unwrap_or(0.0));
             }
             let med = |v: &mut Vec<f32>| { v.sort_by(|a, b| a.total_cmp(b)); v[v.len() / 2] };
             (med(&mut cpu), med(&mut hooks), med(&mut vfx), med(&mut gpu), n)
@@ -406,6 +405,6 @@ fn main() {
         println!("bench  quiet: frame {:.2} ms, hooks {:.3} ms, vfx {:.3} ms, translucent pass {:.3} ms GPU", quiet.0, quiet.1, quiet.2, quiet.3);
         println!("bench  fight: frame {:.2} ms, hooks {:.3} ms, vfx {:.3} ms, translucent pass {:.3} ms GPU  ({} events in 10 s; {} strokes, {} marks on the last frame)", fight.0, fight.1, fight.2, fight.3, fight.4, strokes, marks);
         println!("bench  the fight costs {:+.3} ms GPU in the translucent pass and {:+.3} ms CPU in the hooks", fight.3 - quiet.3, fight.1 - quiet.1);
-        for p in st.r.pass_stats() { println!("  pass {:<18} {:.3} ms", p.name, p.ms); }
+        for p in st.r.pass_stats() { println!("  pass {:<18} {:.3} ms", p.name, p.gpu_ms); }
     }
 }

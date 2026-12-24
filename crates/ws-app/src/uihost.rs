@@ -37,6 +37,11 @@ impl UiHost {
     /// Help for beginners: `?` pressed in the world, and whether the History key is being held (ws-ui guide.rs).
     pub fn help_key(&mut self) { self.game.guide.press_help(); }
     pub fn help_hold(&mut self, held: bool, dt: f32) { self.game.guide.hold_help(held, dt); }
+    /// The talker's mouth on screen (0..1 of the view) and which spell `Cast` would send.
+    pub fn set_talk(&mut self, mouth: Option<[f32; 2]>, spell: usize) { let c = self.ui.canvas(); self.game.set_talk_anchor(mouth.map(|m| [m[0] * c.w, m[1] * c.h])); self.game.set_spell(spell); }
+    /// What is being thought of on the Describe or Fuse page.
+    pub fn idea(&self, snap: &Snapshot) -> Option<ws_ui::game::Idea> { self.game.idea(&snap.hud) }
+    pub fn set_offer(&mut self, offer: Option<ws_ui::game::Offer>, words: Option<(&str, Vec<(String, bool)>)>) { self.game.set_offer(offer); if let Some((t, w)) = words { self.game.set_describe_words(t, w); } }
     pub fn go_home(&mut self) { self.game.close(); self.game.guide.close(); }
     pub fn enter_game(&mut self) { self.game.close(); self.home.close_all(); }
     /// A sheet (New World, My Worlds, Settings...) covers most of the Home backdrop.

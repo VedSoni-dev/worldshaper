@@ -51,11 +51,11 @@ fn looking_at_a_tree_says_exactly_that_and_felling_it_earns_one_kind_word() {
     let mut w = world(quiet());
     // find a trunk near the knoll and stand in front of it
     let at = BlockPos::from_vec(w.player.pos); let reg = w.registry().clone(); let mut trunk = None;
-    'find: for r in 1..40i32 { for dz in -r..=r { for dx in -r..=r { if dx.abs().max(dz.abs()) != r { continue; } let (x, z) = (at.x + dx, at.z + dz); let Some(top) = w.stand_y(x, z) else { continue };
+    'find: for r in 1..96i32 { for dz in -r..=r { for dx in -r..=r { if dx.abs().max(dz.abs()) != r { continue; } let (x, z) = (at.x + dx, at.z + dz); let Some(top) = w.stand_y(x, z) else { continue };
         // the lowest trunk block of the column, with open ground two blocks south of it
         let mut base = None; for y in (top - 16..=top).rev() { if reg.tags(Thing::block(w.def_at(BlockPos::new(x, y, z)).key)).iter().any(|t| t.as_str() == "trunk") { base = Some(y); } }
         if let Some(y) = base && w.stand_y(x, z + 2).is_some_and(|g| (g - y).abs() <= 1) && !w.solid(BlockPos::new(x, y, z + 1)) { trunk = Some(BlockPos::new(x, y, z)); break 'find; } } } }
-    let Some(t) = trunk else { panic!("no tree within 40 blocks of the start") };
+    let Some(t) = trunk else { panic!("no tree within 96 blocks of the start") };
     // stand two blocks south of it, looking north at the trunk
     let feet = w.stand_y(t.x, t.z + 2).unwrap_or(t.y);
     run(&mut w, 2, &[Command::Teleport { x: t.x as f32 + 0.5, y: feet as f32, z: t.z as f32 + 2.5 }]);

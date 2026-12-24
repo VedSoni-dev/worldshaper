@@ -140,7 +140,7 @@ pub struct Hit { pub who: EntityId, pub at: BlockPos }
 pub struct CastPlan { pub rules: Vec<Rule>, /** sway spent */ pub sway: u16, pub clean: bool, pub ops: Vec<Op>, pub hits: Vec<Hit>, /** effective power 0..=100 after settings, belief and null ground */ pub power: u8, /** the risk it was cast at, percent */ pub miss: u8, pub outcome: Outcome, /** what happened, in one or two plain sentences */ pub line: String }
 /// A cast a magician made during `step`.
 #[derive(Clone, Debug)]
-pub struct NpcCast { pub caster: EntityId, pub plan: CastPlan }
+pub struct NpcCast { pub caster: EntityId, /** what was cast; an experiment is in no registry */ pub spell: SpellDef, pub at: BlockPos, pub plan: CastPlan }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Mode { Normal, ShowOff, Experiment, Innate }

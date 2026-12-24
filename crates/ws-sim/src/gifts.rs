@@ -15,6 +15,8 @@ use state::{Grant, SAMPLE};
 /// Ticks between two laws written by word (six Classic days).
 pub const LAW_REST: u64 = 6 * DAY_TICKS;
 pub const LAW_WONDER: u16 = 12;
+/// How far one `NudgeLaw` moves a law's strength, and what it costs.
+pub const NUDGE: u8 = 10; pub const NUDGE_WONDER: u16 = 2;
 /// Blocks a raised building may have at Raising 1, 2, 3.
 pub const RAISE_BLOCKS: [u32; 3] = [160, 700, u32::MAX];
 
@@ -111,7 +113,9 @@ pub fn needs(w: &World, c: &Command) -> Option<(Gift, u8)> {
         Command::PlaceBuilding { .. } => Some((Gift::Raising, 1)),
         Command::SetFly(true) if w.player.eff.get(Prop::Flying) == 0 => Some((Gift::Lightness, 3)),
         Command::SetWeather(k) => Some((Gift::Weathering, weather_needs(w.time.weather, *k))), Command::SetTime(_) => Some((Gift::Weathering, 3)),
-        Command::WriteLaw { .. } => Some((Gift::Lawspeaking, 3)),
+        Command::WriteLaw { .. } => Some((Gift::Lawspeaking, 3)), Command::NudgeLaw { .. } => Some((Gift::Lawspeaking, 2)),
+        // what was crafted comes apart by hand; what was imagined or fused has to be let go of the way it was made
+        Command::Dismantle { slot } if w.inv.get(*slot).is_some_and(|s| w.creations.iter().any(|c| c.1.thing() == s.thing)) => Some((Gift::Joining, 1)),
         _ => None,
     }
 }
@@ -159,6 +163,33 @@ pub fn raise(w: &mut World, key: Sym) -> Result<(), String> {
     if !short.is_empty() { return Err(format!("{} raises itself, but not from nothing. It still wants {}.", def.name, short.join(", "))); }
     for (t, n) in bill { w.inv.take(t, n); }
     w.hud_dirty = true; Ok(())
+}
+/// `Command::NudgeLaw`: lean on one active law, ten points of strength up or down. ws-law takes the change up within
+/// moments. Locked laws do not move, and no law can be nudged below 20 (undoing one is `LawStatus`) or above 100.
+pub fn nudge_law(w: &mut World, id: LawId, up: bool) {
+    let Some(i) = w.law.laws.iter().position(|l| l.id == id && matches!(l.status, LawStatus::Active | LawStatus::Locked)) else { crate::inventory::deny(w, "That law is not in force."); return };
+    if w.law.laws[i].status == LawStatus::Locked { crate::inventory::deny(w, "It is locked. Nothing moves it, not even you."); return; }
+    let (old, name) = (w.law.laws[i].strength, w.law.laws[i].name.clone());
+    let new = if up { old.saturating_add(NUDGE).min(100) } else { old.saturating_sub(NUDGE).max(old.min(20)) };
+    if new == old { crate::inventory::deny(w, if up { "It is as strong as a law can be." } else { "It is barely there already. You could undo it instead." }); return; }
+    if !spend(w, NUDGE_WONDER) { crate::inventory::deny(w, &format!("Leaning on a law costs {NUDGE_WONDER} Wonder, and your jar holds {}.", w.gifts.wonder)); return; }
+    w.law.laws[i].strength = new;
+    let at = BlockPos::from_vec(w.player.pos); let text = format!("You leaned on \"{name}\": {old} went to {new} of 100.");
+    w.law.record(HistoryEntry { tick: w.tick, kind: EntryKind::Reverted, title: format!("{name}, {}", if up { "louder" } else { "quieter" }), text: text.clone(), cause: Cause { kind: CauseKind::Deed, actor: "you".into(), actor_id: EntityId::PLAYER, line: text.clone(), at, ..Default::default() }, law: Some(id), weight: 25, ..Default::default() });
+    w.emit(at, EntityId::PLAYER, EventKind::LawChanged { law: id, status: LawStatus::Active });
+    w.render.push(RenderEvent::Ripple { at: w.player.pos, color: if up { 0xF2E3A0 } else { 0x9FB4C8 } });
+    w.toast(&name, &text, sym!("page")); w.hud_dirty = true;
+}
+/// `Command::Dismantle`: one of what lies in a slot comes apart into what it was made of, at a loss.
+pub fn take_apart(w: &mut World, slot: u8) {
+    let Some(st) = w.inv.get(slot).filter(|s| !s.is_empty()).cloned() else { return };
+    let parts = dismantle(w, st.thing); let name = w.reg.name(st.thing).to_string();
+    if parts.is_empty() { crate::inventory::deny(w, "Nothing useful would be left of it."); return; }
+    w.inv.take_slot(slot, 1);
+    let got: Vec<String> = parts.iter().map(|(t, n)| format!("{n} {}", w.reg.name(*t).to_lowercase())).collect();
+    for (t, n) in parts { w.give(EntityId::PLAYER, t, n); }
+    let p = w.player.eye_pos() + w.player.look(); w.fx(p, sym!("crumble"), 0, 10); w.sound(p, sym!("break_wood"), 0.7, 0.9);
+    w.toast(&name, &format!("Taken apart: {}.", got.join(", ")), sym!("page")); w.hud_dirty = true;
 }
 /// Percent added to how much villagers believe the player (Voice 1, 2, 3), and how far it reaches:
 /// 1 = whoever is spoken to, 2 = everyone in earshot, 3 = the whole village.

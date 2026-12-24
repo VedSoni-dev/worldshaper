@@ -1054,7 +1054,7 @@ pub(crate) mod tests {
         w.tick += 1; w.events.clear(); w.render.clear(); w.ops.clear(); w.changes.clear();
         w.time.clock = (w.tick % w.time.day_len() as u64) as u32;
         w.ents.rebuild_grid(w.player.pos);
-        step(w);
+        step(w); crate::moves::step(w);
         // dropped stacks are the lead's: here they just lie there for a while
         let now = w.tick; for e in &mut w.ents.list { if e.kind == EntKind::Item && now > e.born + 600 { e.alive = false; } }
         spawn::step(w);

@@ -43,6 +43,8 @@ pub mod layout {
 /// What the world asks for a thing about to be made, from `ws_create`: its worth, what is offered so far, the wonder it takes,
 /// and the lines the page shows (a refusal, a substitution: "You have never seen keening. The world guesses: glass.").
 #[derive(Clone, Debug, Default, PartialEq)] pub struct Offer { pub worth: u32, pub offered: u32, pub wonder: u16, /** What the world says: a refusal, a substitution, what it would take. */ pub lines: Vec<String>, /** The real things it would take from the pack, laid on the page. */ pub things: Vec<(Thing, u16)> }
+/// A making the player is considering, for whoever works out what it would cost.
+#[derive(Clone, Debug, PartialEq)] pub enum Idea { Words(String), Fuse(Thing, Thing, Option<Thing>) }
 pub(crate) struct Banner { pub title: String, pub line: String, pub kind: CauseKind, pub age: f32, pub hold: f32 }
 pub(crate) struct Whisper { pub text: String, pub kind: Option<CauseKind>, pub age: f32 }
 pub(crate) struct Caption { pub text: String, pub age: f32, /** radians from straight ahead; None = speech */ pub dir: Option<f32> }
@@ -74,7 +76,7 @@ pub struct GameUi {
     pub(crate) death_line: String,
     // valley style and gifts
     pub(crate) book_page: usize, pub(crate) page_cool: f32, pub(crate) gifts_seen: [u8; 9], pub(crate) gifts_init: bool, pub(crate) bloom: Option<(Gift, u8, f32)>, pub(crate) wonder_seen: u16, pub(crate) wonder_age: f32,
-    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) title: Option<crate::valley_story::TitleCard>, pub(crate) thread_from: Sym, pub(crate) thread_try: (Sym, Sym, f32), pub(crate) clue_sel: Sym, pub(crate) quest_sel: Sym, pub(crate) met_sel: Option<Thing>, pub(crate) met_kind_sel: usize, pub(crate) tweak: String, pub(crate) tweaks: u8, pub(crate) making_seen: u64,
+    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) spell_turned: usize, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) title: Option<crate::valley_story::TitleCard>, pub(crate) thread_from: Sym, pub(crate) thread_try: (Sym, Sym, f32), pub(crate) clue_sel: Sym, pub(crate) quest_sel: Sym, pub(crate) met_sel: Option<Thing>, pub(crate) met_kind_sel: usize, pub(crate) tweak: String, pub(crate) tweaks: u8, pub(crate) making_seen: u64,
     /// Help for beginners: margin notes, "What can I do?", the recipe helper (guide.rs; docs/build/ui-api.md, "Guide").
     pub guide: crate::guide::Guide,
 }
@@ -89,7 +91,7 @@ impl GameUi {
             held: None, inspect: 255, craft_search: String::new(), craft_sel: Sym::NONE, craft_n: 1, craft_can: false, craft_material: 255, fuse: [255; 3], made_seen: usize::MAX, made: None, waiting: 0.0,
             describe: String::new(), describe_kind: 0, describe_words: Vec::new(), describe_for: String::new(), spell_sel: 0, spell_tab: 0, comp: [0, 0, 0], comp_power: 40.0, comp_name: String::new(),
             say: String::new(), talk_mode: 0, book_tab: 0, book_sel: EntryId(0), book_law: LawId(0), book_search: String::new(), book_filter: 0, book_rows: Vec::new(), book_key: (usize::MAX, 0, 0, 0), confirm: None, also: 0, pressure_sel: 0,
-            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None, thread_from: Sym::NONE, thread_try: (Sym::NONE, Sym::NONE, 0.0), clue_sel: Sym::NONE, quest_sel: Sym::NONE, met_sel: None, met_kind_sel: 0, tweak: String::new(), tweaks: 0, making_seen: 0,
+            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, spell_turned: 0, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None, thread_from: Sym::NONE, thread_try: (Sym::NONE, Sym::NONE, 0.0), clue_sel: Sym::NONE, quest_sel: Sym::NONE, met_sel: None, met_kind_sel: 0, tweak: String::new(), tweaks: 0, making_seen: 0,
         }
     }
     /// Call on `RenderEvent::Registry`.
@@ -104,6 +106,14 @@ impl GameUi {
     pub fn set_talk_anchor(&mut self, mouth: Option<[f32; 2]>) { self.talk_anchor = mouth; }
     /// What the world asks for the thing on the making page (worth, offered, wonder, refusal or substitution lines).
     pub fn set_offer(&mut self, offer: Option<Offer>) { self.offer = offer; }
+    /// The spell the Cast key would send; the sim does not know which one the player has turned to.
+    pub fn set_spell(&mut self, i: usize) { self.spell_turned = i; }
+    pub(crate) fn spell_now<'a>(&self, hud: &'a HudView) -> Option<&'a SpellDef> { hud.spells.get(self.spell_turned.min(hud.spells.len().saturating_sub(1))) }
+    /// What is on the making page now (None when it is closed or empty).
+    pub fn idea(&self, hud: &HudView) -> Option<Idea> {
+        let at = |i: u8| hud.slots.get(i as usize).filter(|s| !s.is_empty()).map(|s| s.thing);
+        match self.overlay { Overlay::Describe if self.describe.trim().chars().count() >= 3 => Some(Idea::Words(self.describe.clone())), Overlay::Fuse => Some(Idea::Fuse(at(self.fuse[0])?, at(self.fuse[1])?, at(self.fuse[2]))), _ => None }
+    }
     pub fn set_map_image(&mut self, image: Option<(u64, [f32; 2], f32)>) { self.map_image = image; }
     pub fn overlay(&self) -> Overlay { self.overlay }
     pub fn open(&mut self, o: Overlay) { if self.overlay != o { self.held = None; } self.overlay = o; }
@@ -322,7 +332,7 @@ impl GameUi {
         // Hotbar. While the workbench is open it is drawn there, on the sheet layer, so it can be used.
         if !self.overlay.is_bench() && !matches!(self.overlay, Overlay::Death | Overlay::Talk) { self.hotbar(ui, hud, false); }
         // Spell chip.
-        if !quiet && let Some(sp) = hud.spells.get(hud.spell as usize) {
+        if !quiet && let Some(sp) = self.spell_now(hud) {
             let r = l.spell; ui.surface(r, 14.0, Material::Thin);
             ui.fill(Rect::new(r.x + 10.0, r.y + 10.0, 28.0, 28.0), 14.0, fade(rgb(if sp.color == 0 { 0x6FC7B5 } else { sp.color }), 0.22)); ui.icon(Rect::new(r.x + 16.0, r.y + 16.0, 16.0, 16.0), Icon::Rune, rgb(if sp.color == 0 { 0x6FC7B5 } else { sp.color }));
             ui.with_text_shadow(|ui| { ui.text_max(r.x + 46.0, r.y + 7.0, &sp.name, TextStyle::CalloutEm, th.ink1, r.w - 56.0); });

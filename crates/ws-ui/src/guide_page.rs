@@ -48,7 +48,7 @@ impl Guide {
         if ask_again { ui.emit(UiAction::Command(Command::AskHelp)); ui.sound("page"); self.ask_age = 0.0; }
         if let Some(p) = go && open { self.page = p; ui.sound("page"); }
         if notes != self.notes() { self.set_notes(notes); }
-        if let Some(p) = pin { self.pin(p); ui.sound("pin"); }
+        if let Some(p) = pin { self.pin(p); ui.sound("paper"); }
         if resp.close && open { self.close(); ui.sound("close"); }
     }
 
@@ -134,7 +134,7 @@ impl Guide {
                 ui.push_id(i, |ui| { if ui.list_row_sel("row", None, reg.name(*t), "", &trail, sel == Some(*t)).clicked { pick = Some(*t); } });
             }
         });
-        if let Some(t) = pick { self.sel = Some(t); self.replan(hud, reg); ui.sound("tick"); }
+        if let Some(t) = pick { self.sel = Some(t); self.replan(hud, reg); ui.sound("quill"); }
         if ui.valley() { ui.stroke_line(&Pen::new(InkKind::Pencil, 1.0, fade(ink, 0.35)).wobble(0.6).seed(8), [b.x + 249.0, b.y + 4.0], [b.x + 249.0, b.bottom() - 4.0]); } else { ui.vline(b.x + 249.0, b.y, b.h, ui.th.hairline); }
         // the plan
         let (Some(t), Some(p)) = (self.sel, self.plan.as_ref()) else { ui.rich(right.x, right.y + 8.0, right.w, &runs("Pick a thing and I will tell you how it is come by."), &Set { hand: true, ..set(Typeface::Note, 25.0, 27.0, soft, TextStyle::Callout) }, app, usize::MAX, true); return };

@@ -70,6 +70,20 @@ impl MeshDirector {
         self.secs.get(&p.section()).map(|s| s.blocks.get(p.local()))
     }
 
+    /// Voxel light around the camera for things that carry none of their own (the player's body and hands).
+    pub fn fill_light(&self, eye: Vec3) {
+        let c = eye.floor().as_ivec3();
+        let (origin, size) = (c - glam::IVec3::new(12, 8, 12), glam::IVec3::new(24, 16, 24));
+        let mut last: Option<(SectionPos, Option<&Sec>)> = None;
+        ws_render::entities::light_grid().lock().fill(origin, size, |x, y, z| {
+            let p = BlockPos::new(x, y, z);
+            if !p.in_height() { return 0xF0; }
+            let sp = p.section();
+            if last.is_none_or(|l| l.0 != sp) { last = Some((sp, self.secs.get(&sp))); }
+            last.and_then(|l| l.1).map_or(0xF0, |s| s.light.raw(p.local() as usize))
+        });
+    }
+
     fn mark(&mut self, pos: SectionPos, urgent: bool, now: u64) {
         if let Some(s) = self.secs.get_mut(&pos) {
             s.dirty = true;

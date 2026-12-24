@@ -18,6 +18,9 @@ pub const VERSIONS: usize = 8;
 pub const VERSIONED_THINGS: usize = 96;
 /// Ticks a tweak, import or Director species waits for its proof before the quick check is used instead.
 pub const PENDING_WAIT: u64 = 100;
+/// Makings remembered for a richer draft that comes late, and for how long.
+pub const RECENT: usize = 8;
+pub const LATE_WAIT: u64 = 2400;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Page { id: u32, name: String, words: String, key: Thing, rows: Vec<(String, Option<bool>)>, /** verdicts not yet inked */ ink: Vec<(String, Option<bool>)>, notes: Vec<String>, later: Vec<String>, next_ink: u64, proven: bool, done: bool, thing: Option<Thing>, until: u64 }
@@ -32,7 +35,7 @@ pub struct ProvingState {
     /// A `Prover` is listening to this world's `RenderEvent::Ai` requests. Set by whoever runs the world; without
     /// it everything gets the quick check (properties, parts, colours, looks) inside the tick and no trial.
     #[serde(skip)] pub live: bool,
-    page: Option<Page>, versions: BTreeMap<Thing, Vec<Creation>>, pending: Vec<Pending>, laws: Vec<(u32, Thing, Vec<Law>)>, serial: u32,
+    page: Option<Page>, versions: BTreeMap<Thing, Vec<Creation>>, pending: Vec<Pending>, laws: Vec<(u32, Thing, Vec<Law>)>, /** forming jobs whose trial has not come back */ asked: Vec<u32>, /** makings that formed lately: a richer draft may still arrive for them */ recent: Vec<(u32, Thing, u64)>, serial: u32,
     /// Running totals: proofs that came back, things kept out.
     pub proven: u32, pub refused: u32,
 }
@@ -43,13 +46,14 @@ impl ProvingState {
         let mut s: ProvingState = postcard::from_bytes(bytes).unwrap_or_default();
         while s.versions.len() > VERSIONED_THINGS { let Some(k) = s.versions.keys().next().copied() else { break }; s.versions.remove(&k); }
         for v in s.versions.values_mut() { let n = v.len(); if n > VERSIONS { v.drain(..n - VERSIONS); } }
-        s.pending.truncate(16); s.laws.truncate(8);
+        s.pending.truncate(16); s.laws.truncate(8); s.asked.truncate(8); s.recent.truncate(RECENT);
         if let Some(p) = &mut s.page { p.rows.truncate(24); p.ink.truncate(24); p.notes.truncate(12); p.later.truncate(12); }
         s
     }
     /// Earlier versions kept of a thing.
     pub fn versions_of(&self, t: Thing) -> usize { self.versions.get(&t).map(|v| v.len()).unwrap_or(0) }
-    pub fn waiting(&self) -> usize { self.pending.len() }
+    pub fn waiting(&self) -> usize { self.pending.len() + self.asked.len() }
+    pub(crate) fn idle(&self) -> bool { self.page.is_none() && self.pending.is_empty() && self.laws.is_empty() && self.asked.is_empty() }
     fn next_id(&mut self) -> u32 { self.serial = self.serial.wrapping_add(1) & 0x3FFF_FFFF; MINE | self.serial.max(1) }
 }
 
@@ -70,8 +74,7 @@ fn read_page(note: &str) -> (Vec<(String, Option<bool>)>, Vec<String>) {
 /// and as the floor under everything else.
 pub fn quick(c: &Creation, words: &str, looks: bool, reg: &Registry) -> (Creation, Vec<(String, Option<bool>)>, Vec<String>) {
     let mut c = c.clone();
-    let fused = matches!(make::origin(&c), Origin::Player { parents, .. } if !parents.is_empty());
-    let reading = if words.trim().is_empty() || fused { promise::Reading::default() } else { promise::read(words, c.thing().kind, reg) };
+    let reading = if words.trim().is_empty() { promise::Reading::default() } else { promise::read(words, c.thing().kind, reg) };
     let mut promises = reading.promises.clone();
     if promises.is_empty() { promises = promise::of_creation(&c, None); }
     if looks { promises.extend(promise::looks(&c, &reading)); }
@@ -95,20 +98,26 @@ pub mod hook {
     use super::*;
 
     /// After `begin_forming` pushed job `id` (fusing and describing both come through it): open the page, and
-    /// ask the proving ground for a trial.
+    /// ask the proving ground for a trial. With no `Prover` listening the quick check has to do, here and now.
     pub fn forming(w: &mut World, st: &mut ProvingState, id: u32) {
         let reg = w.reg.clone(); let live = st.live; let tick = w.tick;
         let Some(j) = w.forming.iter_mut().find(|j| j.id == id) else { return };
         if j.known { return; }
         let words = if j.how == Verb::Describe { j.words.clone() } else { String::new() };
-        // the floor under everything: properties, parts and colours are right before a trial is even asked for
-        let (c, rows, notes) = quick(&j.creation, &words, !live, &reg);
-        j.creation = c;
-        let mut page = page_for(id, &j.creation, &j.words, rows.iter().map(|r| (r.0.clone(), None)).collect());
+        let mut page = page_for(id, &j.creation, &j.words, Vec::new());
         if live {
-            if !j.waiting_ai { w.render.push(RenderEvent::Ai(Box::new(AiRequest::Enrich { id, words: j.words.clone(), draft: Box::new(j.creation.clone()) }))); }
+            // reading the promises is all the tick pays for; checking and mending happen on the worker
+            let asked = if words.is_empty() { promise::of_creation(&j.creation, None) } else { promise::read(&words, j.creation.thing().kind, &reg).promises };
+            page.rows = asked.into_iter().filter(|p| p.asked()).map(|p| (p.text, None)).collect();
+            w.render.push(RenderEvent::Ai(Box::new(AiRequest::Enrich { id, words, draft: Box::new(j.creation.clone()) })));
             j.waiting_ai = true;
-        } else { page.ink = rows; page.later = notes; page.proven = true; page.next_ink = tick + INK_EVERY; }
+            st.asked.push(id); if st.asked.len() > 8 { st.asked.remove(0); }
+        } else {
+            let (c, rows, notes) = quick(&j.creation, &words, true, &reg);
+            j.creation = c;
+            page.rows = rows.iter().map(|r| (r.0.clone(), None)).collect();
+            page.ink = rows; page.later = notes; page.proven = true; page.next_ink = tick + INK_EVERY;
+        }
         st.page = Some(page);
         w.hud_dirty = true;
     }
@@ -118,14 +127,26 @@ pub mod hook {
         let reg = w.reg.clone();
         match r {
             // an unproven answer for a job that waits for its trial does not get to end the wait
-            AiReply::Failed { id } | AiReply::Enriched { id, .. } => st.live && st.page.as_ref().is_some_and(|p| p.id == *id && !p.proven) && w.forming.iter().any(|j| j.id == *id),
+            AiReply::Failed { id } => st.asked.contains(id),
+            // with nobody proving, an AI's draft still gets the quick check before it may form
+            AiReply::Enriched { id, creation } => {
+                if st.live { return true; }
+                let Some(j) = w.forming.iter().find(|j| j.id == *id && j.waiting_ai) else { return true };
+                let words = if j.how == Verb::Describe { j.words.clone() } else { String::new() };
+                let (c, rows, notes) = quick(creation, &words, true, &reg);
+                if let Some(p) = st.page.as_mut().filter(|p| p.id == *id) { p.rows = rows.iter().map(|r| (r.0.clone(), None)).collect(); p.ink = rows; p.later = notes; p.next_ink = w.tick + 1; }
+                ops::enrich_forming(w, *id, Some(c));
+                true
+            }
             AiReply::Pack { id, drafts, laws, note } => {
                 let (rows, notes) = read_page(note);
                 if id & MINE != 0 { return answered(w, st, *id, drafts.first().and_then(|d| d.first()), rows, notes); }
-                let Some(ix) = w.forming.iter().position(|j| j.id == *id) else { return false };
+                let Some(ix) = w.forming.iter().position(|j| j.id == *id) else { late(w, st, *id, drafts.first(), laws, rows, notes); return true };
+                let first = st.asked.iter().position(|a| a == id).map(|i| st.asked.remove(i)).is_some();
                 st.proven += 1;
-                if let Some(p) = st.page.as_mut().filter(|p| p.id == *id) { p.ink = rows; p.later = notes.clone(); p.proven = true; p.next_ink = w.tick + 1; }
+                if let Some(p) = st.page.as_mut().filter(|p| p.id == *id) { if !first { p.rows.clear(); } p.ink = rows; p.later = notes.clone(); p.notes.clear(); p.proven = true; p.next_ink = w.tick + 1; }
                 let Some(draft) = drafts.first().filter(|d| !d.is_empty()) else {
+                    if !first { return true; }
                     // kept out: everything offered comes back
                     st.refused += 1;
                     let j = w.forming.remove(ix);
@@ -133,21 +154,49 @@ pub mod hook {
                     crate::gifts::refund(w, j.wonder);
                     w.fx(j.at.center(), sym!("fizzle"), j.color, 12); w.sound(j.at.center(), sym!("deny"), 0.7, 0.8);
                     let line = notes.first().cloned().unwrap_or_else(|| "It would not hold together.".into());
-                    w.toast(&j.creation.name().to_string(), &line, sym!("page"));
+                    w.toast(j.creation.name(), &line, sym!("page"));
                     if let Some(p) = st.page.as_mut().filter(|p| p.id == *id) { p.done = true; p.until = w.tick + PAGE_STAYS; }
                     w.hud_dirty = true; return true;
                 };
                 let j = &mut w.forming[ix];
                 let main = draft.iter().find(|c| std::mem::discriminant(*c) == std::mem::discriminant(&j.creation)).cloned();
                 let key = j.creation.thing();
-                for c in draft.iter().filter(|c| c.thing() != key) { let mut c = c.clone(); if j.parts.len() < 6 && validate::creation(&mut c, &reg).is_ok() && !reg.exists(c.thing()) && !j.parts.iter().any(|p| p.thing() == c.thing()) { j.parts.push(c); } }
+                add_parts(&mut j.parts, draft, main.as_ref().map(|m| m.thing()), key, &reg);
                 j.waiting_ai = true;
                 ops::enrich_forming(w, *id, main);
-                if !laws.is_empty() { st.laws.retain(|l| l.0 != *id); if st.laws.len() < 8 { st.laws.push((*id, key, laws.iter().take(2).cloned().collect())); } }
+                keep_laws(st, *id, key, laws);
                 w.hud_dirty = true; true
             }
             _ => false,
         }
+    }
+    /// The other pieces of a mod: new things only, sound ones only. A proven version of a part replaces the draft of it.
+    fn add_parts(parts: &mut Vec<Creation>, draft: &[Creation], main: Option<Thing>, key: Thing, reg: &Registry) {
+        for c in draft.iter().filter(|c| c.thing() != key && Some(c.thing()) != main) {
+            let mut c = c.clone(); if reg.exists(c.thing()) { continue; }
+            match parts.iter_mut().find(|p| p.thing() == c.thing()) { Some(p) => *p = c, None => if parts.len() < 6 && validate::creation(&mut c, reg).is_ok() { parts.push(c); } }
+        }
+    }
+    fn keep_laws(st: &mut ProvingState, id: u32, key: Thing, laws: &[Law]) { if !laws.is_empty() { st.laws.retain(|l| l.0 != id); if st.laws.len() < 8 { st.laws.push((id, key, laws.iter().take(2).cloned().collect())); } } }
+    /// A richer, proven draft that came after the thing had formed: it becomes the next version of it, the first
+    /// one a tap away. Not when the player has changed it in the meantime, and never worth more than was paid.
+    fn late(w: &mut World, st: &mut ProvingState, id: u32, draft: Option<&Vec<Creation>>, laws: &[Law], rows: Vec<(String, Option<bool>)>, notes: Vec<String>) {
+        let Some((_, thing, _)) = st.recent.iter().find(|r| r.0 == id && w.tick <= r.2 + LATE_WAIT).copied() else { return };
+        let Some(old) = player_made(w, thing) else { return };
+        if st.versions_of(thing) > 0 || w.retired.contains(&thing) { return; }
+        let Some(draft) = draft else { return };
+        let Some(mut c) = draft.iter().find(|c| std::mem::discriminant(*c) == std::mem::discriminant(&old)).cloned() else { return };
+        let main = c.thing();
+        let reg = w.reg.clone(); let mut parts = Vec::new(); add_parts(&mut parts, draft, Some(main), thing, &reg);
+        crate::proving::rekey(&mut c, &old);
+        for p in parts { let o = make::origin(&old).clone(); ops::register(w, p, o); }
+        crate::gifts::enrich_cap(w, &old, &mut c);
+        if validate::creation(&mut c, &w.reg).is_err() || c == old { return; }
+        st.proven += 1;
+        let mut page = page_for(id, &c, "", Vec::new()); page.ink = rows; page.later = notes; page.proven = true; page.next_ink = w.tick + 1;
+        st.page = Some(page);
+        new_version(w, st, old, c);
+        keep_laws(st, id, thing, laws);
     }
 
     /// `Command::Tweak { thing, words }`: change something you made, in words. It goes through the gate again.
@@ -179,19 +228,19 @@ pub mod hook {
         if ops::register(w, prev, origin).is_some() { w.toast(&name, "Back to how it was.", sym!("page")); let at = BlockPos::from_vec(w.player.pos); w.emit(at, EntityId::PLAYER, EventKind::CreationStage { thing, stage: st.versions_of(thing).min(255) as u8 }); w.hud_dirty = true; }
     }
 
-    /// `Command::Import(c)`: Some = register this (it had the quick check); None = it waits for its trial and is
-    /// registered when the proof comes back.
-    pub fn import(w: &mut World, st: &mut ProvingState, c: &Creation) -> Option<Creation> {
-        let (c2, _, _) = quick(c, "", true, &w.reg);
-        if !st.live || st.pending.len() >= 8 || w.reg.exists(c2.thing()) { return Some(c2); }
+    /// `Command::Import(c)`: quick check at once, then its trial; it is registered when the proof comes back.
+    pub fn import(w: &mut World, st: &mut ProvingState, c: &Creation) {
+        let mut c = c.clone(); if validate::creation(&mut c, &w.reg).is_err() { inventory::deny(w, "That creation does not fit this world."); return; }
+        let (c2, _, _) = quick(&c, "", true, &w.reg);
+        if !st.live || st.pending.len() >= 8 { finish_import(w, c2); return; }
         let id = st.next_id();
         w.render.push(RenderEvent::Ai(Box::new(AiRequest::Enrich { id, words: "import:".into(), draft: Box::new(c2.clone()) })));
         st.pending.push(Pending { id, what: Waiting::Import, creation: c2, words: String::new(), at: w.tick });
-        None
     }
     /// `Op::Register` from the Director: the species goes in at once with the quick check (the Director spawns
     /// it in the same breath), and is replaced by the mended one if its trial finds fault.
     pub fn director(w: &mut World, st: &mut ProvingState, c: Creation) -> Creation {
+        let mut c = c; if validate::creation(&mut c, &w.reg).is_err() { return c; }
         let (c2, _, _) = quick(&c, "", true, &w.reg);
         if st.live && st.pending.len() < 8 && !w.reg.exists(c2.thing()) {
             let id = st.next_id();
@@ -204,6 +253,18 @@ pub mod hook {
     /// Once a tick, beside `ops::forming_step`.
     pub fn step(w: &mut World, st: &mut ProvingState) {
         let tick = w.tick;
+        // a trial that never came back: the quick check has to do before the job runs out of time
+        let mut i = 0;
+        while i < st.asked.len() {
+            let id = st.asked[i]; let reg = w.reg.clone();
+            let Some(j) = w.forming.iter_mut().find(|j| j.id == id) else { st.asked.remove(i); continue };
+            if tick + 2 < j.deadline { i += 1; continue; }
+            let words = if j.how == Verb::Describe { j.words.clone() } else { String::new() };
+            let (c, rows, mut notes) = quick(&j.creation, &words, true, &reg);
+            j.creation = c; j.waiting_ai = false; st.asked.remove(i);
+            notes.push("The proving ground did not answer in time: only its looks and properties were checked.".into());
+            if let Some(p) = st.page.as_mut().filter(|p| p.id == id) { p.ink = rows; p.later = notes; p.proven = true; p.next_ink = tick; }
+        }
         if let Some(p) = &mut st.page {
             if p.proven && !p.ink.is_empty() && tick >= p.next_ink {
                 let (text, v) = p.ink.remove(0);
@@ -215,7 +276,8 @@ pub mod hook {
             if p.proven && p.ink.is_empty() && !p.later.is_empty() { p.notes.append(&mut p.later); w.hud_dirty = true; }
             if !p.done && p.id & MINE == 0 && p.id != 0 && !w.forming.iter().any(|j| j.id == p.id) {
                 p.done = true; p.thing = Some(p.key).filter(|t| w.reg.exists(*t)); p.until = tick + PAGE_STAYS;
-                if !p.proven { p.proven = true; p.notes.push("It formed before the proving ground answered: only its looks and properties were checked.".into()); }
+                if !p.proven { p.proven = true; p.notes.push("It came apart before it was finished. What went in came back.".into()); }
+                if let Some(t) = p.thing { if st.recent.len() >= RECENT { st.recent.remove(0); } st.recent.push((p.id, t, tick)); }
                 w.hud_dirty = true;
             }
             if p.done && p.ink.is_empty() && tick >= p.until { st.page = None; w.hud_dirty = true; }

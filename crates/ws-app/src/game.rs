@@ -83,9 +83,25 @@ pub struct FrameReport {
     pub capture_mouse: bool, pub text_cursor: bool, pub fullscreen: bool,
 }
 
+/// How often each presentation event arrived, for scripts that wait for one and for the bot's report.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EventsSeen { pub impact: u32, pub kill: u32, pub heavy: u32, pub slash: u32, pub telegraph: u32, pub spell: u32, pub topple: u32, pub title: u32, pub ripple: u32, pub sound: u32, pub bubble: u32, pub toast: u32, pub forming: u32 }
+impl EventsSeen {
+    fn note(&mut self, e: &RenderEvent) {
+        match e {
+            RenderEvent::Impact { power, kill, .. } => { self.impact += 1; if *kill { self.kill += 1; } if *power >= 70 { self.heavy += 1; } }
+            RenderEvent::Slash { .. } => self.slash += 1, RenderEvent::Telegraph { .. } => self.telegraph += 1, RenderEvent::Spell { .. } => self.spell += 1, RenderEvent::Topple { .. } => self.topple += 1,
+            RenderEvent::Title { .. } => self.title += 1, RenderEvent::Ripple { .. } => self.ripple += 1, RenderEvent::Sound { .. } => self.sound += 1, RenderEvent::Bubble { .. } => self.bubble += 1,
+            RenderEvent::Toast { .. } => self.toast += 1, RenderEvent::Forming { .. } => self.forming += 1, _ => {}
+        }
+    }
+    pub fn list(&self) -> [(&'static str, u32); 13] { [("impact", self.impact), ("kill", self.kill), ("heavy", self.heavy), ("slash", self.slash), ("telegraph", self.telegraph), ("spell", self.spell), ("topple", self.topple), ("title", self.title), ("ripple", self.ripple), ("sound", self.sound), ("bubble", self.bubble), ("toast", self.toast), ("forming", self.forming)] }
+    pub fn of(&self, kind: &str) -> Option<u32> { self.list().iter().find(|x| x.0 == kind).map(|x| x.1) }
+}
+
 pub struct Game {
     pub opts: GameOpts, pub settings: AppSettings, applied: AppSettings, save_settings_at: Option<f64>,
-    pub renderer: Renderer, audio: Audio, pub sound: crate::soundscape::Soundscape, ai: Option<Ai>, pub pool: Arc<Pool>, pub ui: UiHost, shelf: Shelf,
+    pub renderer: Renderer, pub audio: Audio, pub sound: crate::soundscape::Soundscape, ai: Option<Ai>, pub pool: Arc<Pool>, pub ui: UiHost, shelf: Shelf,
     session: Option<Session>, pub mode: Mode, /** loading step 2: (since, last time meshing was busy) */ settling: Option<(f64, f64)>, pub hero: crate::hero::Hero, hero_on: bool, live_view_failed: bool, pending_create: Option<PendingCreate>, next_ai_id: u32, /** creations waiting for a world to be played: (world id, "" = whichever is next) */ pending_bring: Vec<(String, Creation)>,
     pub meshes: MeshDirector, pub lod: LodDirector, preview: PreviewDirector, pub governor: Governor, decision: Decision,
     bindings: Bindings, held: [bool; ACTIONS], pressed: Vec<Action>, listening: Option<Action>,
@@ -98,7 +114,23 @@ pub struct Game {
     opens: VecDeque<PathBuf>, import_file: Option<PathBuf>, pub export_override: Option<PathBuf>,
     /// Bots: movement decided elsewhere replaces the held keys.
     pub auto_move: Option<MoveInput>,
+    /// Bots: a frame is exactly this long, whatever the clock says (film strips).
+    pub fixed_dt: Option<f32>,
+    /// Render events seen since the start, by kind, and the last one of each kind in words (bots, reports).
+    pub seen: EventsSeen, light_at: (Vec3, u64), offers: crate::offer::Offers,
     ai_test_on: AiProvider, quit: bool, debug: String, next_slow: f64, shed: u8, next_shed: f64, pub footprint_mb: f32, ai_info_at: f64,
+}
+
+/// Where the mouth of whoever the player is talking to is on screen, 0..1 from the top left.
+fn talk_anchor(snap: &Snapshot, alpha: f32, cam: &ws_render::Camera, aspect: f32) -> Option<[f32; 2]> {
+    let who = snap.hud.talk.as_ref()?.who;
+    let e = snap.ents.iter().find(|e| e.id == who)?;
+    let d = e.prev.lerp(e.pos, alpha) + Vec3::Y * 1.45 * e.scale.max(0.3) - cam.pos;
+    let (f, r, u) = cam.basis();
+    let z = d.dot(f);
+    if z < 0.2 { return None; }
+    let t = (cam.fov_deg.to_radians() * 0.5).tan() * z;
+    Some([(0.5 + 0.5 * d.dot(r) / (t * aspect)).clamp(0.12, 0.82), (0.5 - 0.5 * d.dot(u) / t).clamp(0.2, 0.62)])
 }
 
 pub fn thumb_id(world: &str) -> u64 { rng::hash_str(world) | 1 }
@@ -129,7 +161,7 @@ impl Game {
             idle_snap: Snapshot::default(), time: 0.0, last_frame_ns: now_ns(), frames: 0, frame_ms: Ring::new(4096), hot_allocs: 0, last_stats: FrameStats::default(),
             thumbs_have: Vec::new(), next_thumb_at: f64::MAX, thumb_pending: false, last_thumb: None, was_paused: true,
             opens: VecDeque::new(), import_file: None, export_override: None,
-            auto_move: None, ai_test_on: AiProvider::Off, quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
+            auto_move: None, fixed_dt: None, seen: EventsSeen::default(), light_at: (Vec3::splat(1.0e9), 0), offers: crate::offer::Offers::default(), ai_test_on: AiProvider::Off, quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
         };
         g.meshes.radius_m = g.settings.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0;
         g.ui.set_bindings(&g.bindings, None);
@@ -142,6 +174,7 @@ impl Game {
         self.scale_factor = scale_factor.max(0.5);
         if (w, h) != self.size_px { self.size_px = (w, h); self.renderer.resize(w, h); }
     }
+    pub fn size_px(&self) -> (u32, u32) { self.size_px }
     pub fn quit_requested(&self) -> bool { self.quit }
     pub fn request_quit(&mut self) { self.quit = true; }
     pub fn world_id(&self) -> Option<&str> { self.session.as_ref().map(|s| s.id.as_str()) }
@@ -293,6 +326,7 @@ impl Game {
     pub fn frame(&mut self) -> FrameReport {
         let t_start = now_ns();
         let dt = ((t_start - self.last_frame_ns) as f64 * 1e-9).clamp(0.0005, 0.25) as f32;
+        let dt = self.fixed_dt.unwrap_or(dt);
         self.last_frame_ns = t_start;
         let now = now_s();
         self.time += dt as f64;
@@ -385,6 +419,10 @@ impl Game {
             // Never a blank screen behind the menu: the sky shows at once and terrain fills in. So the backdrop's
             // opaque launch cover (its last draw while `cover() > 0`) is left out; its dissolves between shots stay.
             let under: &[ws_ui::Draw] = if self.hero_on { let d = self.hero.draws(); if self.hero.cover() > 0.003 && !d.is_empty() { &d[..d.len() - 1] } else { d } } else { &[] };
+            if self.mode == Mode::Playing {
+                self.ui.set_talk(talk_anchor(snap, alpha, &cam, wpt / hpt.max(1.0)), self.spell_ix);
+                if let Some(reg) = self.session.as_ref().and_then(|s| s.registry.as_ref()) { self.offers.step(&mut self.ui, snap, reg, dt); }
+            }
             let view = UiView { mode, snap, yaw: self.look.yaw, pitch: self.look.pitch, debug: self.show_debug.then_some(self.debug.as_str()), under };
             self.ui.help_hold(matches!(self.mode, Mode::Playing) && self.held[Action::History as usize], self.ui_in.dt);
             self.ui_out = self.ui.frame(&self.ui_in, &view, &mut self.settings, &mut self.actions);
@@ -403,6 +441,9 @@ impl Game {
         if let Some(s) = &mut self.session && s.started && s.told_paused != pause { s.sim.ctl(SimCtl::Pause(pause)); s.told_paused = pause; }
         if pause && !self.was_paused && self.mode == Mode::Playing { self.checkpoint(true); }
         self.was_paused = pause;
+
+        // ---- light for the player's own body and hands ----
+        if self.mode == Mode::Playing && (self.light_at.0.distance(cam.pos) > 3.0 || self.frames >= self.light_at.1) { self.light_at = (cam.pos, self.frames + 20); self.meshes.fill_light(cam.pos); }
 
         // ---- meshing and distant terrain ----
         let t_ns = now_ns();
@@ -567,6 +608,7 @@ impl Game {
                 MainMsg::Render(e) => {
                     // Every event goes to the soundscape: it voices creatures, speech, blows and spells, not only `Sound`.
                     { let meshes = &self.meshes; self.sound.event(&mut self.audio, &e, s.snap.get(), s.registry.as_deref(), &|p| meshes.cell(p)); }
+                    self.seen.note(&e);
                     match &e {
                         RenderEvent::Sound { .. } => self.ui.event(&e),
                         RenderEvent::Registry(r) => { s.registry = Some(r.clone()); self.renderer.registry(r.clone()); self.ui.set_registry(r.clone()); }

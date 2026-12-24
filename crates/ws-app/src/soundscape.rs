@@ -242,6 +242,8 @@ impl Soundscape {
         let snap = f.snap; let pl = &snap.player; let hud = &snap.hud; let sky = &snap.sky;
         if pl.dead { self.last_pos = pl.pos; return; }
         let moved = Vec3::new(pl.pos.x - self.last_pos.x, 0.0, pl.pos.z - self.last_pos.z).length();
+        // the first frame in a world and a teleport are not strides
+        let moved = if self.last_pos == Vec3::ZERO || moved > 2.5 { 0.0 } else { moved };
         let speed = if dt > 0.0 { (moved / dt).min(12.0) } else { 0.0 };
         self.last_pos = pl.pos;
         let under = cells(BlockPos::from_vec(pl.pos - Vec3::Y * 0.2)).filter(|c| !c.is_air()).or_else(|| cells(BlockPos::from_vec(pl.pos - Vec3::Y * 1.2)));

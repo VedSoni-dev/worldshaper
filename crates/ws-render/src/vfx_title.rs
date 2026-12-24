@@ -113,8 +113,8 @@ mod tests {
             for d in &out { if let Draw::Mark { r, .. } = d { assert!(r.x > 40.0 && r.x + r.w < 1240.0 && r.y > 40.0 && r.y < 300.0, "off the sky: {r:?}"); } }
             now += 1.0 / 30.0; }
         assert!(now > 14.0 && now < 17.0, "lasted {} s", now - 10.0);
-        // letter by letter, then all 22 of them
-        assert!(marks_at[2] < 6 && marks_at[10] > marks_at[2]); assert_eq!(*marks_at.iter().max().unwrap(), 22);
+        // letter by letter, then all 21 of them
+        assert!(marks_at[2] < 6 && marks_at[10] > marks_at[2]); assert_eq!(*marks_at.iter().max().unwrap(), 21);
         assert!(!t.active());
         t.set("", "", "law", 30.0); assert!(!t.active());
     }

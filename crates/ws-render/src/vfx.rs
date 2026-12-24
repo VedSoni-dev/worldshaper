@@ -8,7 +8,7 @@ use crate::hooks::{FrameCtx, Shared};
 use crate::DEPTH_FORMAT;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 pub const MAX_FX: usize = 768;
 pub const MAX_STROKES: usize = 4096;
@@ -39,6 +39,13 @@ static REDUCE_FLASHES: AtomicBool = AtomicBool::new(false);
 pub fn set_access(reduce_motion: bool, reduce_flashes: bool) { REDUCE_MOTION.store(reduce_motion, Ordering::Relaxed); REDUCE_FLASHES.store(reduce_flashes, Ordering::Relaxed); }
 pub fn reduce_motion() -> bool { REDUCE_MOTION.load(Ordering::Relaxed) }
 pub fn reduce_flashes() -> bool { REDUCE_FLASHES.load(Ordering::Relaxed) }
+
+static STATS: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
+/// CPU time of the drawn effects on the last frame, milliseconds.
+pub fn cpu_ms() -> f32 { f32::from_bits(STATS[0].load(Ordering::Relaxed)) }
+/// (strokes, ground marks) on the last frame.
+pub fn counts() -> (usize, usize) { (STATS[1].load(Ordering::Relaxed) as usize, STATS[2].load(Ordering::Relaxed) as usize) }
+pub(crate) fn note_stats(ms: f32, strokes: usize, marks: usize) { STATS[0].store(ms.to_bits(), Ordering::Relaxed); STATS[1].store(strokes as u32, Ordering::Relaxed); STATS[2].store(marks as u32, Ordering::Relaxed); }
 
 /// 96 bytes, shared by strokes and ground marks.
 #[repr(C)] #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]

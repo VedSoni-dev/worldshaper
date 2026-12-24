@@ -6,20 +6,23 @@ use ws_types::*;
 
 enum Job { World(Arc<Registry>, Vec<Law>), Ask { id: u32, words: String, draft: Box<Creation> }, Drafts { id: u32, drafts: Vec<Vec<Creation>>, laws: Vec<Law> }, Stop }
 /// How the built-in draft of a forming job came out, kept so an AI answer for the same job can be compared.
-struct Known { id: u32, words: String, paid: Creation, score: i32, retried: bool }
+struct Known { id: u32, words: String, paid: Creation, score: i32, /** AI drafts already tried */ seen: usize, retried: bool }
+/// A second chance for the AI: what its first draft promised and did not do.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Retry { pub id: u32, pub failed: Vec<String> }
 
 /// Timings and counts, for the HUD's debug line and the tests.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct ProverStats { pub proofs: u32, pub refused: u32, pub last_ms: f32, pub worst_ms: f32, pub total_ms: f32 }
 
 pub struct Prover {
-    tx: mpsc::Sender<Job>, rx: Mutex<mpsc::Receiver<Command>>, retry: Mutex<mpsc::Receiver<AiRequest>>,
+    tx: mpsc::Sender<Job>, rx: Mutex<mpsc::Receiver<Command>>, retry: Mutex<mpsc::Receiver<Retry>>,
     busy: Arc<AtomicU32>, stats: Arc<Mutex<ProverStats>>, ids: Mutex<Vec<u32>>, thread: Option<std::thread::JoinHandle<()>>,
 }
 impl Prover {
     /// One idle thread. Call `set_world` before the first request (and on every `RenderEvent::Registry`).
     pub fn start() -> Prover {
-        let (tx, jobs) = mpsc::channel::<Job>(); let (out, rx) = mpsc::channel::<Command>(); let (rtx, retry) = mpsc::channel::<AiRequest>();
+        let (tx, jobs) = mpsc::channel::<Job>(); let (out, rx) = mpsc::channel::<Command>(); let (rtx, retry) = mpsc::channel::<Retry>();
         let busy = Arc::new(AtomicU32::new(0)); let stats = Arc::new(Mutex::new(ProverStats::default()));
         let (b2, s2) = (busy.clone(), stats.clone());
         let thread = std::thread::Builder::new().name("proving".into()).spawn(move || run(jobs, out, rtx, b2, s2)).ok();
@@ -50,13 +53,13 @@ impl Prover {
     /// Proven results, to be sent to the simulation with the tick's other commands.
     pub fn poll(&self) -> Option<Command> { self.rx.lock().ok()?.try_recv().ok() }
     /// At most once per job: a second ask for the AI, with the checks its drafts failed.
-    pub fn retry(&self) -> Option<AiRequest> { self.retry.lock().ok()?.try_recv().ok() }
+    pub fn retry(&self) -> Option<Retry> { self.retry.lock().ok()?.try_recv().ok() }
     pub fn busy(&self) -> u32 { self.busy.load(Ordering::Relaxed) }
     pub fn stats(&self) -> ProverStats { self.stats.lock().map(|s| *s).unwrap_or_default() }
 }
 impl Drop for Prover { fn drop(&mut self) { let _ = self.tx.send(Job::Stop); if let Some(t) = self.thread.take() { let _ = t.join(); } } }
 
-fn run(jobs: mpsc::Receiver<Job>, out: mpsc::Sender<Command>, retry: mpsc::Sender<AiRequest>, busy: Arc<AtomicU32>, stats: Arc<Mutex<ProverStats>>) {
+fn run(jobs: mpsc::Receiver<Job>, out: mpsc::Sender<Command>, retry: mpsc::Sender<Retry>, busy: Arc<AtomicU32>, stats: Arc<Mutex<ProverStats>>) {
     let mut ground: Option<Ground> = None; let mut known: Vec<Known> = Vec::new();
     let done = |o: &Outcome| { if let Ok(mut s) = stats.lock() { s.proofs += 1; if o.main.refused.is_some() { s.refused += 1; } s.last_ms = o.ms; s.worst_ms = s.worst_ms.max(o.ms); s.total_ms += o.ms; } };
     while let Ok(job) = jobs.recv() {
@@ -73,7 +76,7 @@ fn run(jobs: mpsc::Receiver<Job>, out: mpsc::Sender<Command>, retry: mpsc::Sende
                     let o = if fused { g.gate_drafts(id, "", &[vec![(*draft).clone()]], &[], Some(&draft)) } else { g.gate_words(id, &words, Some(&draft)).ok().or_else(|| g.gate_drafts(id, &words, &[vec![(*draft).clone()]], &[], Some(&draft))) };
                     let Some(o) = o else { busy.fetch_sub(1, Ordering::Relaxed); continue };
                     if known.len() >= 32 { known.remove(0); }
-                    known.push(Known { id, words: words.clone(), paid: (*draft).clone(), score: o.score(), retried: false });
+                    known.push(Known { id, words: words.clone(), paid: (*draft).clone(), score: o.score(), seen: 0, retried: false });
                     o
                 };
                 done(&o);
@@ -82,12 +85,20 @@ fn run(jobs: mpsc::Receiver<Job>, out: mpsc::Sender<Command>, retry: mpsc::Sende
             }
             Job::Drafts { id, drafts, laws } => {
                 let (Some(g), Some(k)) = (ground.as_mut(), known.iter_mut().find(|k| k.id == id)) else { busy.fetch_sub(1, Ordering::Relaxed); continue };
-                if let Some(o) = g.gate_drafts(id, &k.words, &drafts, &laws, Some(&k.paid)) {
+                // answers grow draft by draft: only what has not been tried yet is put on trial, with the law that came with it.
+                // An answer no longer than the last one is the second attempt: a mended first draft.
+                let from = if drafts.len() > k.seen { k.seen } else { 0 };
+                let tag = |l: &Law, i: usize| !l.tags.iter().any(|t| t.as_str().starts_with("draft_")) || l.tags.contains(&Sym::new(&format!("draft_{i}")));
+                let mended = from == 0 && k.seen > 0;
+                k.seen = k.seen.max(drafts.len());
+                for (i, d) in drafts.iter().enumerate().skip(from).take(3) {
+                    let own: Vec<Law> = laws.iter().filter(|l| tag(l, i)).cloned().collect();
+                    let Some(o) = g.gate_drafts(id, &k.words, std::slice::from_ref(d), &own, Some(&k.paid)) else { continue };
                     done(&o);
-                    let failed: Vec<String> = o.main.rows.iter().filter(|r| r.promise.asked() && r.verdict.broken()).map(|r| r.promise.text.clone()).collect();
+                    let failed: Vec<String> = o.main.rows.iter().filter(|r| r.promise.asked()).filter_map(|r| if let ws_create::promise::Verdict::Broken(why) = &r.first { Some(format!("{}: {why}", r.promise.text)) } else { None }).collect();
                     // a richer draft replaces the built-in one only when it keeps at least as much
                     if o.main.refused.is_none() && o.score() >= k.score { k.score = o.score(); let _ = out.send(o.command()); }
-                    if !failed.is_empty() && !k.retried { k.retried = true; let _ = retry.send(AiRequest::Enrich { id, words: format!("{}\n[second attempt: these did not really happen in the trial: {}]", k.words, failed.join("; ")), draft: Box::new(o.main.creation.clone()) }); }
+                    if i == 0 && !mended && !failed.is_empty() && !k.retried { k.retried = true; let _ = retry.send(Retry { id, failed }); }
                 }
                 busy.fetch_sub(1, Ordering::Relaxed);
             }

@@ -284,7 +284,7 @@ pub struct World {
     // ---- systems
     pub time: TimeState,
     pub law: ws_law::LawState, pub mind: ws_mind::MindState, pub magic: ws_create::magic::MagicState, pub director: ws_law::director::Director,
-    pub rules: RuleState, pub creatures: CreatureState, pub gifts: crate::gifts::GiftState, /** help for beginners (guide.rs) */ pub guide: crate::guide::GuideState, /** moves, bosses, the Nemesis (moves.rs) */ pub moves: crate::moves::MoveState,
+    pub rules: RuleState, pub creatures: CreatureState, pub gifts: crate::gifts::GiftState, /** help for beginners (guide.rs) */ pub guide: crate::guide::GuideState, /** moves, bosses, the Nemesis (moves.rs) */ pub moves: crate::moves::MoveState, /** makings on trial (proving.rs) */ pub proving: crate::proving::ProvingState,
     // ---- derived, refreshed when laws change
     pub dials: [u32; Dial::ALL.len()],
     pub laws_view: Vec<Law>,

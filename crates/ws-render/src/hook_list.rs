@@ -51,7 +51,7 @@ impl Pass for Extras {
             RenderEvent::Forming { at, size, kind, ticks, color } => self.forming.start(*at, *size, *kind, *ticks, *color, now),
             RenderEvent::Ripple { at, color } => { self.forming.ripple(*at, *color, &mut self.particles); self.vfx.event(e, now, &self.reg, &mut self.ents, &mut self.particles); }
             RenderEvent::Bubble { who, text, mood } => self.bubbles.say(*who, text, *mood),
-            RenderEvent::Telegraph { by, mv, ticks, .. } => self.ents.telegraph(*by, mv.as_str(), *ticks, now),
+            RenderEvent::Telegraph { by, mv, ticks, .. } => { self.ents.telegraph(*by, mv.as_str(), *ticks, now); self.vfx.event(e, now, &self.reg, &mut self.ents, &mut self.particles); }
             // blows, weapon strokes, telegraphs, spells, titles, falling trees
             _ => self.vfx.event(e, now, &self.reg, &mut self.ents, &mut self.particles),
         }
@@ -83,9 +83,11 @@ impl Pass for Extras {
         else if f.hide_hand { self.hand.clear(); } else { self.ents.build_hand(&mut self.hand, &ef, &look, held, true); }
         // drawn effects: they take what the entities queued (struck-down bodies, the hand's blows), add their own solid parts
         // (pieces, falling trees, block pops) to the part list, and may spawn particles, so particles are advanced after them
+        let t0 = std::time::Instant::now();
         self.vfx.frame(f, ctx, &self.reg, &mut self.ents, &mut self.particles);
         self.vfx.bits.build(&mut self.ents.parts, if ctx.quality.step >= 4 { 6000 } else { MAX_PARTS }, cam, ctx.time);
         self.vfx_gpu.upload(gpu, &self.vfx, ctx, ctx.shared);
+        crate::vfx::note_stats(t0.elapsed().as_secs_f32() * 1000.0, self.vfx.strokes.len(), self.vfx.decals.len());
         self.impact_gpu.prepare(gpu, &self.vfx.impact, ctx);
         self.vfx.impact.shown(ctx.time);
         self.particles.update(ctx.dt, ctx.sky.wind); self.particles.build(cam);

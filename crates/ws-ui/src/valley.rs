@@ -6,7 +6,6 @@ use crate::icons::{self, Icon};
 use crate::scribe::Face;
 use crate::text::TextStyle;
 use crate::widgets::*;
-use ws_types::*;
 
 /// Which interface the player gets. `Plain` is the first design (system fonts, glass panels): an accessibility choice.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)] pub enum UiStyle { #[default] Valley, Plain }
@@ -85,11 +84,8 @@ impl InkPen<'_> {
         for s in 0..self.subs {
             let (a, b) = (self.starts[s], if s + 1 < self.subs { self.starts[s + 1] } else { self.n }); if b < a + 2 { continue; }
             let pts = &self.pts[a..b]; let clip = self.ui.xclip(); let alpha = self.ui.alpha; let pen = Pen { seed: self.pen.seed + s as u32, ..self.pen };
-            let (mut inks, m, layer) = (self.ui.inks, self.ui.m, self.ui.layer); let _ = (m, layer);
-            let mut tmp: [Option<Draw>; 0] = []; let _ = &mut tmp;
-            let ui = &mut *self.ui; path_curves(&pen, pts, false, true, clip, alpha, &mut inks, &mut |d| ui.push(d));
+            let mut inks = self.ui.inks; let ui = &mut *self.ui; path_curves(&pen, pts, false, true, clip, alpha, &mut inks, &mut |d| ui.push(d)); ui.inks = inks;
             if fill { ui.hatch(&Pen { width: pen.width * 0.9, wobble: 0.0, ..pen }, pts, pen.width * 1.05, 0.6); }
-            ui.inks = ui.inks.max(inks);
         }
         self.n = 0; self.subs = 0;
     }
@@ -141,7 +137,8 @@ impl Ui {
     pub fn with_rot(&mut self, angle: f32, pivot: [f32; 2], f: impl FnOnce(&mut Ui)) { if angle == 0.0 { f(self) } else { self.with_transform(rot_about(angle, pivot), f) } }
 
     // ---------- materials ----------
-    pub fn sheet(&mut self, r: Rect, stuff: Stuff) -> SheetB<'_> { SheetB { ui: self, r, rot: 0.0, radius: 0.0, stuff, edge: Edge::Straight, sides: SIDES_ALL, seed: 1 + stuff as u32 * 7, tint: [255; 4], lift: 0.0, thick: 0.0, curl: 0.0 } }
+    /// A sheet of material: `ui.stuff(r, Stuff::Paper).edge(Edge::Deckle).lift(3.0).draw()`.
+    pub fn stuff(&mut self, r: Rect, stuff: Stuff) -> SheetB<'_> { SheetB { ui: self, r, rot: 0.0, radius: 0.0, stuff, edge: Edge::Straight, sides: SIDES_ALL, seed: 1 + stuff as u32 * 7, tint: [255; 4], lift: 0.0, thick: 0.0, curl: 0.0 } }
     /// A soft stain or wash filling the ellipse of `r`.
     pub fn blot(&mut self, r: Rect, color: Color, soft: f32, seed: u32) { if self.alpha > 0.003 { let d = Draw::Blot { r, rot: 0.0, color: self.ca(color), soft, seed, add: false, clip: self.xclip() }; self.push(d); } }
     /// A patch of warm light (added, not blended): a candle, the crack between two things being fused.

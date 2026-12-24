@@ -75,6 +75,18 @@ impl MagicState {
         let mut pick: Option<(usize, BlockPos, EntityId, Mode, &str)> = None;
         let aim_for = |s: &SpellDef, e: &EntityInfo| if s.form == SpellForm::Self_ { (pos, EntityId::NONE) } else { (BlockPos::from_vec(e.pos), e.id) };
         if c.kind == CasterKind::Innate { pick = Some((0, pos, EntityId::NONE, Mode::Innate, "")); }
+        // a job somebody is paying for comes before everything else
+        let mut job = None;
+        if pick.is_none() && let Some(di) = self.open_deal(id) {
+            let d = &self.deals[di]; let want = d.want.as_str(); let other = d.target != id;
+            let i = c.book.iter().position(|s| (s.key == d.want || s.tags.contains(&d.want)) && Glyphs::of(s).cost() <= c.sway + 2 && (!other || s.form != SpellForm::Self_ || want.starts_with("need:")));
+            let t = near.iter().find(|e| e.id == d.target).or_else(|| near.iter().find(|e| e.id == d.client));
+            if let (Some(i), Some(e)) = (i, t) && dist(e) <= 24.0 {
+                let s = &c.book[i];
+                let (at, tid) = if s.form == SpellForm::Self_ || s.form == SpellForm::Burst { (pos, EntityId::NONE) } else if want == "need:crops" { (Self::find_block(w, BlockPos::from_vec(e.pos), 5, |cell, p| p.get(Prop::Growth) >= 1 && cell.level() < 15).unwrap_or(BlockPos::from_vec(e.pos)), EntityId::NONE) } else { aim_for(s, e) };
+                job = Some(di); pick = Some((i, at, tid, Mode::Normal, "As agreed."));
+            }
+        }
         // 1. someone is hurt
         if pick.is_none() && let Some(i) = tagged(c, "heal") && let Some(e) = near.iter().find(|e| is(e, Kinds::VILLAGER.or(Kinds::PLAYER)) && e.hp_pct > 0 && e.hp_pct < 60 && dist(e) <= 8.0 && (e.id != id || c.book[i].form == SpellForm::Self_ || c.book[i].form == SpellForm::Touch)) {
             let (at, t) = aim_for(&c.book[i], e); pick = Some((i, at, t, Mode::Normal, "Hold still.")); }
@@ -86,18 +98,6 @@ impl MagicState {
         if pick.is_none() && let Some(i) = tagged(c, "curse") && let Some(e) = near.iter().find(|e| e.id != id && is(e, Kinds::LIVING) && dist(e) <= 24.0 && self.grudge(id, e.id) >= tune::GRUDGE) {
             let (at, t) = if c.book[i].form == SpellForm::Burst { (pos, EntityId::NONE) } else { aim_for(&c.book[i], e) };
             if c.book[i].form != SpellForm::Burst || dist(e) <= 3.5 { cursed = e.id; pick = Some((i, at, t, Mode::Normal, "I have not forgotten.")); }
-        }
-        // 4. a job somebody is paying for
-        let mut job = None;
-        if pick.is_none() && let Some(di) = self.open_deal(id) {
-            let d = &self.deals[di]; let want = d.want.as_str(); let other = d.target != id;
-            let i = c.book.iter().position(|s| (s.key == d.want || s.tags.contains(&d.want)) && Glyphs::of(s).cost() <= c.sway + 2 && (!other || s.form != SpellForm::Self_ || want.starts_with("need:")));
-            let t = near.iter().find(|e| e.id == d.target).or_else(|| near.iter().find(|e| e.id == d.client));
-            if let (Some(i), Some(e)) = (i, t) && dist(e) <= 24.0 {
-                let s = &c.book[i];
-                let (at, tid) = if s.form == SpellForm::Self_ || s.form == SpellForm::Burst { (pos, EntityId::NONE) } else if want == "need:crops" { (Self::find_block(w, BlockPos::from_vec(e.pos), 5, |cell, p| p.get(Prop::Growth) >= 1 && cell.level() < 15).unwrap_or(BlockPos::from_vec(e.pos)), EntityId::NONE) } else { aim_for(s, e) };
-                job = Some(di); pick = Some((i, at, tid, Mode::Normal, "As agreed."));
-            }
         }
         // strained air: a careful magician waits it out. Healing and defence do not wait.
         let wary = self.strain(pos) >= if c.kind == CasterKind::Hedge { tune::HEDGE_WARY_STRAIN } else { tune::WARY_STRAIN };

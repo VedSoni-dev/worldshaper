@@ -75,13 +75,14 @@ Themed text is set with embedded OFL fonts rasterised by fontdue into the same k
 
 ## Using it from `Ui` (home screens)
 ```rust
-ui.sheet(r, Stuff::Paper).edge(Edge::Deckle).lift(3.0).seed(7).draw();        // builder; also .rot .radius .sides .tint .thick .curl
-ui.ink(InkKind::Ink, 1.4, color).path(&[[x, y], ..]);                           // smooth stroke through points
-ui.ink(..).line(a, b);  .circle(c, r);  .rect(r, radius);  .seed(n)  .wobble(0.6)  .progress(0..1)
-ui.blot(r, color, soft);  ui.seal(c, radius, color, press);  ui.vignette(color, inner, outer);
+ui.stuff(r, Stuff::Paper).edge(Edge::Deckle).lift(3.0).seed(7).draw();        // builder; also .rot .radius .sides .tint .thick .curl
+let pen = Pen::ink(1.4).seed(3);                                               // also Pen::pencil, Pen::new(kind, width, color), .wobble .progress .color
+ui.stroke_path(&pen, &[[x, y], ..]);  stroke_loop  stroke_poly(.., closed)  stroke_line(a, b)  stroke_circle  stroke_ellipse  stroke_rect  hatch(&pen, poly, spacing, angle)
+ui.blot(r, color, soft, seed);  ui.light(..);  ui.seal(c, radius, color, seed, press);  ui.vignette(color, inner, outer);
 ui.with_transform(m, |ui| ..);  ui.with_rot(angle, pivot, |ui| ..);              // hit testing follows
-ui.hand(x, y, text, size, color) -> width;                                      // handwriting; ui.hand_wrap(r, ..)
-ui.sketch(r, Sketch::Thing(thing), ink, progress);                              // procedural ink drawing of a creature, block, tree, moon...
+ui.write(x, y, text, Face::Fell, size, color) -> width;  write_in  write_wrap    // the valley's faces at any size
+ui.hand(x, y, text, Face::Hand, size, color, mess, seed) -> width;              // handwriting: letters off the line
+ui.sketch(r, &Sketch::of_thing(thing, &reg), &pen);  Sketch::of_words(text, &reg)  // procedural ink drawing: creature, block, tree, moon...
 ui.style() -> UiStyle::{Valley, Plain};  ui.set_style(..)
 ```
 Every v1 widget keeps its name and behaviour and draws itself as an object in the Valley style (button = stamped paper tag, toggle = wooden peg, slider = bead on a cord, choice = stamped word with an ink ring, text field = ruled line, scroll = ribbon, focus = an ink ring drawn by hand). `Material::{Thin, Regular, Thick, Paper}` surfaces become paper sheets, so a screen that has not been redesigned yet is at least in the same world.

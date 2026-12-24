@@ -423,7 +423,8 @@
 (a: "job", w: "child", t: "I fish and I know everything about everyone. Gran says that's not a job. It should be."),
 // ---------- name / me / time / weather / who / like / yes / no ----------
 (a: "name", t: "{name}. The {job}. You'd have found that out from anybody."),
-(a: "name", t: "I'm {name}. And you're {you}, apparently."),
+(a: "name", t: "I'm {name}. And you're {epithet}, apparently."),
+(a: "name", t: "{name}. Everyone here knows everyone, so nobody's had to say it out loud in years."),
 (a: "name", w: "again", t: "Still {name}. I'd have told you if it changed."),
 (a: "me", w: "known", t: "You're {epithet}. You {deed}. That's what they say at the bell."),
 (a: "me", w: "known", t: "Around here? {epithet}. You earned it when you {deed}."),

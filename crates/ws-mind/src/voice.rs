@@ -204,7 +204,8 @@ impl MindState {
     pub(crate) fn address(&self, v: Vid, salt: u64) -> String {
         let p = &self.people[v as usize]; let aff = p.affinity(PLAYER);
         if p.grudge(PLAYER) { return "you".into(); }
-        if !self.player.epithet.is_empty() && (!salt.is_multiple_of(3) || aff >= 40) { return self.player.epithet.clone(); }
+        // Spoken to your face, "the Talker" is just "Talker".
+        if !self.player.epithet.is_empty() && (!salt.is_multiple_of(3) || aff >= 40) { return cap(self.player.epithet.strip_prefix("the ").unwrap_or(&self.player.epithet)); }
         if aff >= 40 { "friend".into() } else { "stranger".into() }
     }
     /// The player deed this villager knows best.

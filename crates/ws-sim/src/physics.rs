@@ -49,7 +49,8 @@ pub fn shape_lut(reg: &Registry) -> Vec<u8> {
         let cube = matches!(d.shape, Shape::Cube | Shape::Liquid);
         let fluid = p.has(Prop::Fluid) || d.shape == Shape::Liquid;
         let solid = p.get(Prop::Solid) >= 50 && !fluid;
-        (solid as u8) * L_SOLID | (!cube as u8) * L_SHAPED | (fluid as u8) * L_FLUID | ((solid && cube && p.get(Prop::Opaque) >= 90) as u8) * L_WALL
+        let bit = |on: bool, b: u8| if on { b } else { 0 };
+        bit(solid, L_SOLID) | bit(!cube, L_SHAPED) | bit(fluid, L_FLUID) | bit(solid && cube && p.get(Prop::Opaque) >= 90, L_WALL)
     }).collect()
 }
 #[inline] fn lut(w: &World, b: BlockId) -> u8 { w.ids.shape.get(b.0 as usize).copied().unwrap_or(0) }

@@ -1,0 +1,42 @@
+// Migrations: shipped creatures on the move because of what the player changed. `Kind(tag)` picks a species of the local biome.
+[
+(id: "mg_grazers_come", kind: Miracle, tier: T, tone: Warm, weight: 9, cooldown: 60000, max_per_world: 2, family: "migration",
+ needs: [Tally(Plant, "", 30)], forbids: [Recent("kill_ground", 12000)], binds: [Slot("species", Kind("grazer")), Slot("deed", Tallied(Plant, ""))],
+ omens: [(Creatures, "o.mg_grazers_come.1")],
+ effects: [SpawnGroup(slot: "species", count: 6)], aftermath: [Mark("herd_came")], tags: ["migration"]),
+
+(id: "mg_birds_leave", kind: Disaster, tier: S, tone: Grim, weight: 9, cooldown: 72000, max_per_world: 2, family: "migration", harmful: false, active: 3600,
+ needs: [Tally(Kill, "bird", 8)], binds: [Slot("species", SpeciesMaxTally("bird")), Slot("deed", Tallied(Kill, "bird"))],
+ omens: [(Ambient, "o.mg_birds_leave.1")],
+ effects: [TempLaw(law: "silent_sky", ticks: 3600)], avert: Deed(Feed, "", 3, ""), aftermath: [Mark("birds_gone")], tags: ["migration", "birds"]),
+
+(id: "mg_fish_run", kind: Miracle, tier: S, tone: Warm, weight: 8, cooldown: 60000, max_per_world: 2, family: "migration",
+ needs: [Hist("water_moved", 2400), Tally(Place, "water", 12)], binds: [Slot("place", Mark("water_moved")), Slot("species", Kind("fish")), Slot("deed", Tallied(Place, "water"))],
+ omens: [(Ambient, "o.mg_fish_run.1")],
+ effects: [SpawnGroup(slot: "species", count: 6)], tags: ["migration", "water"]),
+
+(id: "mg_carrion", kind: Disaster, tier: S, tone: Grim, weight: 8, cooldown: 48000, max_per_world: 3, family: "migration", harmful: false,
+ needs: [Hist("kill_ground", 0)], binds: [Slot("place", Mark("kill_ground")), Slot("species", Kind("scavenger"))],
+ omens: [(Creatures, "o.mg_carrion.1")],
+ effects: [SpawnGroup(slot: "species", count: 4)], aftermath: [Mark("carrion")], tags: ["migration", "death"]),
+
+(id: "mg_new_pack", kind: Disaster, tier: T, tone: Grim, weight: 9, cooldown: 96000, max_per_world: 2, family: "migration",
+ needs: [Hist("predator_scarce", 36000), Tally(Kill, "prey", 15)], forbids: [LiveKind(Disaster)], binds: [Slot("species", Kind("predator")), Slot("place", OldMark("predator_scarce")), Slot("deed", Tallied(Kill, "predator"))],
+ omens: [(Ambient, "o.mg_new_pack.1"), (Villager, "o.mg_new_pack.2")],
+ effects: [SpawnGroup(slot: "species", count: 4), TempLaw(law: "blood_scent", site: Sphere("place", 64), ticks: 2400, budget: 100)], avert: Deed(Quiet, "kill", 1800, ""), tags: ["migration", "hunt"]),
+
+(id: "mg_deep_rise", kind: Disaster, tier: T, tone: Wild, weight: 9, cooldown: 96000, max_per_world: 2, family: "migration",
+ needs: [Pressure(Mine, 80), Tally(Dig, "deep", 30)], forbids: [LiveKind(Disaster)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("species", Kind("deep")), Slot("deed", Tallied(Dig, "deep"))],
+ omens: [(Ambient, "o.mg_deep_rise.1"), (Rumour, "o.mg_deep_rise.2")],
+ effects: [SpawnGroup(slot: "species", count: 5)], avert: Deed(PlaceTagged, "", 20, "place"), aftermath: [Mark("deep_up")], tags: ["migration", "mine"]),
+
+(id: "mg_mounts", kind: Miracle, tier: S, tone: Warm, weight: 8, cooldown: 72000, max_per_world: 1, family: "migration",
+ needs: [Pressure(Roam, 60)], binds: [Slot("species", Kind("mount")), Slot("deed", TopChannel)],
+ omens: [(Creatures, "o.mg_mounts.1")],
+ effects: [SpawnGroup(slot: "species", count: 3)], tags: ["migration", "roam"]),
+
+(id: "mg_spirits", kind: Miracle, tier: T, tone: Wild, weight: 8, cooldown: 96000, max_per_world: 2, family: "migration", cause: Magic,
+ needs: [Tally(Cast, "", 80), Fact(Day, 2)], binds: [Slot("place", RegionMaxPressure(Magic)), Slot("species", Kind("spirit")), Slot("deed", TopDeeds(Magic, "place", 3))],
+ omens: [(Sky, "o.mg_spirits.1"), (Ambient, "o.mg_spirits.2")],
+ effects: [SpawnGroup(slot: "species", count: 3), TempLaw(law: "thin_veil", site: Sphere("place", 48), ticks: 4800)], avert: Deed(Quiet, "cast", 1800, ""), tags: ["migration", "magic"]),
+]

@@ -281,7 +281,7 @@ fn shapes_collide_and_are_aimed_at_as_drawn() {
     for z in -6..=6 { for x in -6..=12 { w.set_cell(o.offset(x, -1, z), Cell::new(plank)); } }
     let stand = |w: &mut World, x: f32, z: f32| { w.advance(&[Command::Teleport { x, y: 200.0, z }, Command::Move(MoveInput::default())]); for _ in 0..3 { w.advance(&[]); } };
     let walk = |w: &mut World, yaw: f32, ticks: u32, jump: bool| { let m = Command::Move(MoveInput { dir: [0.0, 1.0], yaw, jump, ..Default::default() }); for _ in 0..ticks { w.advance(std::slice::from_ref(&m)); } w.advance(&[Command::Move(MoveInput { yaw, ..Default::default() })]); };
-    let east = std::f32::consts::FRAC_PI_2; let south = std::f32::consts::PI;
+    let east = std::f32::consts::FRAC_PI_2;
     stand(&mut w, 0.5, 0.5);
     assert!((w.player.pos.y - 200.0).abs() < 0.01 && w.player.on_ground, "the floor holds: {:?}", w.player.pos);
 

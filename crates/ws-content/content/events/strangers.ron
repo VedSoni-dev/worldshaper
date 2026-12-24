@@ -1,0 +1,53 @@
+// Strangers and travellers: word of what the player does reaches the road, and somebody walks in and stays (at most eight per world).
+// `Stranger(role)` names them from the grammar and writes their bio from `stranger.<role>.bio`.
+[
+(id: "st_pedlar", kind: Miracle, tier: S, tone: Wry, weight: 9, cooldown: 60000, max_per_world: 1, family: "stranger",
+ needs: [Tally(Trade, "", 5)], binds: [Slot("deed", Tallied(Trade, "")), Slot("victim", VillagerMaxTrades)],
+ omens: [(Rumour, "o.st_pedlar.1")],
+ effects: [Stranger(role: "pedlar", job: "trader"), Gift(item: "map_shard", count: 1)], aftermath: [Mark("stranger")], tags: ["stranger", "trade"]),
+
+(id: "st_pilgrim", kind: Miracle, tier: S, tone: Warm, weight: 9, cooldown: 60000, max_per_world: 1, family: "stranger", cause: Belief,
+ needs: [Belief(5), Hist("shrine", 0)], binds: [Slot("belief", BeliefMaxFollowers)],
+ omens: [(Rumour, "o.st_pilgrim.1")],
+ effects: [Stranger(role: "pilgrim", job: "keeper"), Mood(mood: Curiosity, strength: 40)], aftermath: [Mark("stranger")], tags: ["stranger", "faith"]),
+
+(id: "st_refugees", kind: Miracle, tier: T, tone: Grim, weight: 9, cooldown: 72000, max_per_world: 2, family: "stranger",
+ needs: [Hist("disaster", 2400)], binds: [Slot("event", PastEvent("disaster"))],
+ omens: [(Creatures, "o.st_refugees.1"), (Rumour, "o.st_refugees.2")],
+ effects: [Stranger(role: "refugee", job: "farmer"), Mood(mood: Sorrow, strength: 30)], aftermath: [Mark("stranger"), Mark("refugees")], tags: ["stranger"]),
+
+(id: "st_hunter", kind: Miracle, tier: S, tone: Grim, weight: 8, cooldown: 60000, max_per_world: 1, family: "stranger",
+ needs: [Tally(Kill, "predator", 4)], binds: [Slot("species", SpeciesMaxTally("predator")), Slot("deed", Tallied(Kill, "predator"))],
+ omens: [(Rumour, "o.st_hunter.1")],
+ effects: [Stranger(role: "hunter", job: "hunter"), Gift(item: "arrow", count: 8)], aftermath: [Mark("stranger")], tags: ["stranger", "hunt"]),
+
+(id: "st_tinker", kind: Miracle, tier: S, tone: Wry, weight: 8, cooldown: 60000, max_per_world: 1, family: "stranger",
+ needs: [Tally(Place, "machine", 6)], binds: [Slot("deed", Tallied(Place, "machine"))],
+ omens: [(Rumour, "o.st_tinker.1")],
+ effects: [Stranger(role: "tinker", job: "smith"), Gift(item: "cord", count: 6)], aftermath: [Mark("stranger")], tags: ["stranger", "build"]),
+
+(id: "st_bard", kind: Miracle, tier: S, tone: Wry, weight: 8, cooldown: 72000, max_per_world: 1, family: "stranger",
+ needs: [Hist("titled", 6000), Fact(TopPressure, 60)], binds: [Slot("deed", TopChannel)],
+ omens: [(Rumour, "o.st_bard.1")],
+ effects: [Stranger(role: "bard"), SeedBelief(text: "b.st_bard"), Mood(mood: Joy, strength: 40)], aftermath: [Mark("stranger"), Mark("sung")], tags: ["stranger", "tale"]),
+
+(id: "st_healer", kind: Miracle, tier: S, tone: Warm, weight: 9, cooldown: 60000, max_per_world: 1, family: "stranger",
+ needs: [Tally(Die, "", 2)], binds: [Slot("place", Mark("death_site")), Slot("deed", Tallied(Die, ""))],
+ omens: [(Rumour, "o.st_healer.1")],
+ effects: [Stranger(role: "healer", job: "healer"), Gift(item: "poultice", count: 2)], aftermath: [Mark("stranger")], tags: ["stranger", "death"]),
+
+(id: "st_orphan", kind: Miracle, tier: S, tone: Warm, weight: 8, cooldown: 72000, max_per_world: 1, family: "stranger",
+ needs: [Pressure(Kind, 70)], binds: [Slot("place", RegionMaxPressure(Kind)), Slot("deed", TopDeeds(Kind, "place", 3))],
+ omens: [(Creatures, "o.st_orphan.1")],
+ effects: [Stranger(role: "orphan", job: "child")], aftermath: [Mark("stranger")], tags: ["stranger", "kind"]),
+
+(id: "st_magician", kind: Feud, tier: T, tone: Wild, weight: 8, cooldown: 96000, max_per_world: 1, family: "stranger", cause: Magic,
+ needs: [Pressure(Magic, 60), Tally(Cast, "curse", 5)], binds: [Slot("place", RegionMaxPressure(Magic)), Slot("deed", Tallied(Cast, "curse"))],
+ omens: [(Sky, "o.st_magician.1"), (Rumour, "o.st_magician.2")],
+ effects: [Stranger(role: "magician"), TempLaw(law: "duel_flicker", site: Sphere("place", 48), ticks: 3600)], aftermath: [Mark("stranger"), Mark("rival_mage")], tags: ["stranger", "magic"]),
+
+(id: "st_prospector", kind: Miracle, tier: S, tone: Wry, weight: 8, cooldown: 60000, max_per_world: 1, family: "stranger",
+ needs: [Tally(Dig, "ore", 20)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("deed", Tallied(Dig, "ore"))],
+ omens: [(Rumour, "o.st_prospector.1")],
+ effects: [Stranger(role: "prospector", job: "smith"), Gift(item: "ore_compass", count: 1)], aftermath: [Mark("stranger")], tags: ["stranger", "mine"]),
+]

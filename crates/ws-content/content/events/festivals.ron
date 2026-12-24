@@ -1,0 +1,37 @@
+// Festivals: the village answers what the player has been doing with a day off. All harmless, all short, each leaves something in hand.
+[
+(id: "fs_first_loaf", kind: Miracle, tier: S, tone: Warm, weight: 9, cooldown: 48000, max_per_world: 2, family: "festival",
+ needs: [Pressure(Farm, 30), Tally(Harvest, "", 30), Fact(Villagers, 3)], binds: [Slot("place", RegionMaxPressure(Farm)), Slot("deed", Tallied(Harvest, ""))],
+ omens: [(Villager, "o.fs_first_loaf.1")],
+ effects: [TempLaw(law: "harvest_supper", ticks: 3600), Mood(mood: Joy, strength: 60), Gift(item: "bread", count: 3)], aftermath: [Mark("feast")], tags: ["feast"]),
+
+(id: "fs_lantern_night", kind: Miracle, tier: S, tone: Warm, weight: 9, cooldown: 60000, max_per_world: 2, family: "festival",
+ needs: [Tally(Place, "light", 20), Fact(Villagers, 3)], binds: [Slot("deed", Tallied(Place, "light")), Slot("victim", VillagerNear(0))],
+ omens: [(Sky, "o.fs_lantern_night.1")],
+ effects: [TempLaw(law: "lantern_night", ticks: 6000), Mood(mood: Awe, strength: 50), Gift(item: "lantern", count: 2)], aftermath: [Mark("feast")], tags: ["feast", "light"]),
+
+(id: "fs_bell_day", kind: Miracle, tier: S, tone: Wry, weight: 8, cooldown: 60000, max_per_world: 2, family: "festival",
+ needs: [Tally(Worship, "", 3), Fact(Villagers, 3)], binds: [Slot("deed", Tallied(Worship, "")), Slot("victim", VillagerNear(0))],
+ omens: [(Villager, "o.fs_bell_day.1")],
+ effects: [TempLaw(law: "bell_day", ticks: 3600), Mood(mood: Joy, strength: 50)], aftermath: [Mark("feast")], tags: ["feast", "bell"]),
+
+(id: "fs_makers_fair", kind: Miracle, tier: T, tone: Wild, weight: 9, cooldown: 72000, max_per_world: 2, family: "festival", cause: Creation,
+ needs: [Pressure(Create, 40), Fact(Villagers, 3)], binds: [Slot("place", RegionMaxPressure(Create)), Slot("thing", NeglectedCreation)],
+ omens: [(Villager, "o.fs_makers_fair.1"), (Rumour, "o.fs_makers_fair.2")],
+ effects: [TempLaw(law: "makers_fair", ticks: 6000), Mood(mood: Curiosity, strength: 60), Gift(item: "essence", count: 1)], aftermath: [Mark("feast")], tags: ["feast", "create"]),
+
+(id: "fs_hunters_feast", kind: Miracle, tier: S, tone: Warm, weight: 8, cooldown: 60000, max_per_world: 2, family: "festival",
+ needs: [Pressure(Hunt, 30), Tally(Give, "food", 6)], binds: [Slot("deed", Tallied(Give, "food")), Slot("victim", VillagerMaxGifts)],
+ omens: [(Villager, "o.fs_hunters_feast.1")],
+ effects: [TempLaw(law: "hunters_feast", ticks: 3600), Mood(mood: Joy, strength: 60), Gift(item: "stew", count: 2)], aftermath: [Mark("feast")], tags: ["feast", "hunt"]),
+
+(id: "fs_wake", kind: Miracle, tier: S, tone: Grim, weight: 9, cooldown: 36000, max_per_world: 3, family: "festival",
+ needs: [Hist("fresh_grave", 2400), Fact(Villagers, 2)], binds: [Slot("place", Mark("fresh_grave")), Slot("victim", VillagerNear(0))],
+ omens: [(Villager, "o.fs_wake.1")],
+ effects: [Mood(mood: Sorrow, strength: 40), Scatter(block: "poppy", count: 5, r: 3), Clear("fresh_grave")], aftermath: [Mark("mourned")], tags: ["death", "feast"]),
+
+(id: "fs_roof_raising", kind: Miracle, tier: S, tone: Warm, weight: 9, cooldown: 60000, max_per_world: 2, family: "festival",
+ needs: [Pressure(Build, 60), Fact(BuildNearFolk, 2)], binds: [Slot("place", RegionMaxPressure(Build)), Slot("deed", TopDeeds(Build, "place", 3)), Slot("victim", VillagerNear(0))],
+ omens: [(Villager, "o.fs_roof_raising.1")],
+ effects: [Mood(mood: Joy, strength: 50), Gift(item: "plank", count: 24), Gift(item: "thatch", count: 12)], aftermath: [Mark("feast")], tags: ["feast", "build"]),
+]

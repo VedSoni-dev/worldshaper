@@ -177,6 +177,23 @@ pub fn step(w: &mut World) {
 
 pub(crate) fn deny(w: &mut World, why: &str) { let p = w.player.pos; w.sound(p, sym!("deny"), 0.6, 1.0); w.player.hint.clear(); w.player.hint.push_str(why); w.player.hint_until = w.tick + 60; w.hud_dirty = true; }
 
+/// A crate nobody has opened yet that stands in a generated structure holds that structure's loot: the same
+/// world and place always give the same things. Pages of spells in it are learned on the spot.
+pub fn first_open(w: &mut World, at: BlockPos) {
+    if w.chests.contains_key(&at) || w.def_at(at).role != BlockRole::Crate { return; }
+    let reg = w.reg.clone();
+    let mut slots = vec![ItemStack::default(); CRATE_SLOTS]; let mut n = 0;
+    for mut st in w.generator.crate_loot(at) {
+        if st.is_empty() || !reg.exists(st.thing) { continue; }
+        match st.thing.kind {
+            ThingKind::Spell => { if let Some(mut sp) = reg.spell(st.thing.key).cloned() { ws_create::magic::compile(&mut sp); if crate::ops::learn_spell(w, sp) { let name = reg.name(st.thing).to_string(); w.toast(&name, "A page you can read. You know it now.", sym!("page")); } } }
+            ThingKind::Block | ThingKind::Item => { if n < CRATE_SLOTS { st.count = st.count.min(stack_max(&reg, st.thing)); slots[n] = st; n += 1; } }
+            _ => {}
+        }
+    }
+    w.chests.insert(at, Chest { slots, cairn: false, made: w.tick });
+}
+
 /// Is this block a container the player may open from where they stand?
 pub fn chest_at(w: &World, at: BlockPos) -> bool {
     let c = w.get_cell(at); if c.is_air() { return false; }
@@ -188,6 +205,7 @@ pub fn crate_move(w: &mut World, at: BlockPos, from_crate: bool, slot: u8, count
     if at.y == PACK_Y { pack_move(w, EntityId(at.x as u32), from_crate, slot, count); return; }
     if !chest_at(w, at) { return; }
     let reg = w.reg.clone();
+    first_open(w, at);
     let cairn = w.reg.block(w.block(at)).role == BlockRole::Cairn;
     let chest = w.chests.entry(at).or_insert_with(|| Chest { slots: vec![ItemStack::default(); CRATE_SLOTS], cairn, made: 0 });
     if from_crate {
@@ -251,8 +269,14 @@ pub fn pack_add(w: &mut World, st: ItemStack) -> u16 {
     let reg = w.reg.clone(); let at = w.ents.get(id).map(|e| e.block_pos()).unwrap_or_default();
     let (_, chest) = w.packs.entry(id.0).or_insert_with(|| (at, Chest { slots: vec![ItemStack::default(); PACK_SLOTS], cairn: false, made: 0 }));
     let max = stack_max(&reg, st.thing); let mut left = st.count;
-    for s in chest.slots.iter_mut() { if left == 0 { break; } if !s.is_empty() && same(s, &st) && s.count < max { let m = (max - s.count).min(left); s.count += m; left -= m; } }
-    for s in chest.slots.iter_mut() { if left == 0 { break; } if s.is_empty() { let m = max.min(left); *s = ItemStack { count: m, ..st.clone() }; left -= m; } }
+    for s in chest.slots.iter_mut() {
+        if left == 0 { break; }
+        if !s.is_empty() && same(s, &st) && s.count < max { let m = (max - s.count).min(left); s.count += m; left -= m; }
+    }
+    for s in chest.slots.iter_mut() {
+        if left == 0 { break; }
+        if s.is_empty() { let m = max.min(left); *s = ItemStack { count: m, ..st.clone() }; left -= m; }
+    }
     if left != st.count { w.inv.touch(); }
     left
 }
@@ -281,8 +305,14 @@ fn pack_move(w: &mut World, id: EntityId, from_pack: bool, slot: u8, count: u16)
         let Some(src) = w.inv.get(slot).cloned() else { return };
         let n = if count == 0 { src.count } else { count.min(src.count) };
         let max = stack_max(&reg, src.thing); let mut left = n;
-        for s in chest.slots.iter_mut() { if left == 0 { break; } if !s.is_empty() && same(s, &src) && s.count < max { let m = (max - s.count).min(left); s.count += m; left -= m; } }
-        for s in chest.slots.iter_mut() { if left == 0 { break; } if s.is_empty() { let m = max.min(left); *s = ItemStack { count: m, ..src.clone() }; left -= m; } }
+        for s in chest.slots.iter_mut() {
+            if left == 0 { break; }
+            if !s.is_empty() && same(s, &src) && s.count < max { let m = (max - s.count).min(left); s.count += m; left -= m; }
+        }
+        for s in chest.slots.iter_mut() {
+            if left == 0 { break; }
+            if s.is_empty() { let m = max.min(left); *s = ItemStack { count: m, ..src.clone() }; left -= m; }
+        }
         w.inv.take_slot(slot, n - left);
     }
     w.inv.touch();

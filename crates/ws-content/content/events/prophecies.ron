@@ -1,0 +1,22 @@
+// Prophecies: a villager says aloud where the player's habits are heading, well before the threshold. Whispers; they cost nothing
+// and each names the thing that would stop it. `b.<id>` is what is said.
+[
+(id: "pr_hollow_ground", kind: Miracle, tier: W, tone: Grim, weight: 10, cooldown: 96000, max_per_world: 1, family: "prophecy",
+ needs: [Pressure(Mine, 45)], forbids: [Recent("earth", 96000)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("deed", TopDeeds(Mine, "place", 3)), Slot("actor", VillagerNear(0))],
+ effects: [SeedBelief(text: "b.pr_hollow_ground")], tags: ["prophecy"]),
+(id: "pr_empty_wood", kind: Miracle, tier: W, tone: Grim, weight: 10, cooldown: 96000, max_per_world: 1, family: "prophecy",
+ needs: [Pressure(Hunt, 35)], binds: [Slot("species", SpeciesMaxTally("")), Slot("deed", TopDeeds(Hunt, "place", 3)), Slot("actor", VillagerNear(0))],
+ effects: [SeedBelief(text: "b.pr_empty_wood")], tags: ["prophecy"]),
+(id: "pr_last_tree", kind: Miracle, tier: W, tone: Wry, weight: 10, cooldown: 96000, max_per_world: 1, family: "prophecy",
+ needs: [Pressure(Fell, 35)], binds: [Slot("place", RegionMaxPressure(Fell)), Slot("deed", TopDeeds(Fell, "place", 3)), Slot("actor", VillagerNear(0))],
+ effects: [SeedBelief(text: "b.pr_last_tree")], tags: ["prophecy"]),
+(id: "pr_cold_fire", kind: Miracle, tier: W, tone: Wild, weight: 10, cooldown: 96000, max_per_world: 1, family: "prophecy", cause: Magic,
+ needs: [Pressure(Magic, 35)], binds: [Slot("place", RegionMaxPressure(Magic)), Slot("deed", TopDeeds(Magic, "place", 3)), Slot("actor", VillagerNear(0))],
+ effects: [SeedBelief(text: "b.pr_cold_fire")], tags: ["prophecy"]),
+(id: "pr_two_tables", kind: Miracle, tier: W, tone: Wry, weight: 10, cooldown: 96000, max_per_world: 1, family: "prophecy",
+ needs: [Fact(GiftGap, 2)], binds: [Slot("victim", VillagerMaxGifts), Slot("actor", VillagerLeastGifts)],
+ effects: [SeedBelief(text: "b.pr_two_tables")], tags: ["prophecy"]),
+(id: "pr_water_dream", kind: Miracle, tier: W, tone: Warm, weight: 10, cooldown: 96000, max_per_world: 1, family: "prophecy",
+ needs: [Pressure(Kind, 35)], binds: [Slot("place", RegionMaxPressure(Kind)), Slot("deed", TopDeeds(Kind, "place", 3)), Slot("actor", VillagerNear(0))],
+ effects: [SeedBelief(text: "b.pr_water_dream")], tags: ["prophecy"]),
+]

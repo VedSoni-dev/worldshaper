@@ -190,6 +190,7 @@ impl Ui {
             announce: if self.announce.is_empty() { None } else { Some(&self.announce) }, copy: if self.copy.is_empty() { None } else { Some(&self.copy) } }
     }
     pub fn draw_list(&self) -> &DrawList { &self.out }
+    pub(crate) fn mark_style_changed(&mut self) { self.style_changed = true; self.scribe.mark_all_dirty(); }
     /// For tests and tools: what could take focus in the top layer of the frame just built, and what has it.
     pub fn focusables(&self) -> Vec<(Id, Rect)> { let top = self.block.min(4); self.focusables.iter().filter(|f| f.layer as usize == top).map(|f| (f.id, f.nav)).collect() }
     pub fn focused(&self) -> Id { self.focus[self.block.min(4)] }

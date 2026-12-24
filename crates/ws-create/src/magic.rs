@@ -466,7 +466,7 @@ impl MagicState {
             if row.is_some_and(|r| matches!(r.kind, MiscastKind::Flip | MiscastKind::WrongNoun)) && c.learn_glyphs(&g2) && !npc { tail.push_str(&format!(" You know the glyph {} now.", if g2.verb != g.verb { g2.verb.label() } else { g2.subject.name() })); }
             if miscast { c.miscasts += 1; } else {
                 if let Err(i) = c.practised.binary_search(&g.hash()) && c.practised.len() < 64 { c.practised.insert(i, g.hash()); }
-                if !c.knows_spell(g.hash()) && c.book.len() < tune::BOOK && (npc || w.registry().spell(spell.key).is_none_or(|s| Glyphs::of(s).hash() != g.hash())) { let mut s = spell.clone(); glyphs::compile(&mut s); s.name = sname.clone(); c.book.push(s); }
+                if !c.knows_spell(g.hash()) && c.book.len() < tune::BOOK && (npc || !w.registry().spells.iter().any(|s| Glyphs::of(s).hash() == g.hash())) { let mut s = spell.clone(); glyphs::compile(&mut s); s.name = sname.clone(); c.book.push(s); }
                 let r = tune::RANKS.iter().filter(|n| c.practised.len() >= **n).count() as u8; if r > c.rank { c.rank = r; ranked = Some(r); }
             }
         }

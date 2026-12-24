@@ -12,10 +12,12 @@ pub enum Icon {
 }
 pub(crate) const STROKE: f32 = 1.7;
 
-pub(crate) fn paint(icon: Icon, p: &mut Painter) {
+/// The paths of every icon, written once and replayed on two kinds of pen: the atlas painter (Plain style) and ink strokes (valley).
+macro_rules! icon_body { ($icon:expr, $pen:expr, $P:ty) => {{
+    let p: &mut $P = $pen;
     use Icon::*;
-    let cloud = |p: &mut Painter, dy: f32| { p.m(7.0, 17.0 + dy); p.c(3.4, 17.0 + dy, 3.0, 12.2 + dy, 6.6, 11.6 + dy); p.c(6.8, 7.2 + dy, 12.6, 5.8 + dy, 14.6, 9.6 + dy); p.c(18.6, 8.8 + dy, 21.2, 12.4 + dy, 19.6, 15.2 + dy); p.c(19.0, 16.4 + dy, 17.8, 17.0 + dy, 16.6, 17.0 + dy); p.z(); p.stroke(); };
-    match icon {
+    let cloud = |p: &mut $P, dy: f32| { p.m(7.0, 17.0 + dy); p.c(3.4, 17.0 + dy, 3.0, 12.2 + dy, 6.6, 11.6 + dy); p.c(6.8, 7.2 + dy, 12.6, 5.8 + dy, 14.6, 9.6 + dy); p.c(18.6, 8.8 + dy, 21.2, 12.4 + dy, 19.6, 15.2 + dy); p.c(19.0, 16.4 + dy, 17.8, 17.0 + dy, 16.6, 17.0 + dy); p.z(); p.stroke(); };
+    match $icon {
         Close => { p.line(6.5, 6.5, 17.5, 17.5); p.line(17.5, 6.5, 6.5, 17.5); p.stroke(); }
         Check => { p.m(5.5, 12.5); p.l(10.0, 17.0); p.l(18.5, 7.5); p.stroke(); }
         ChevronRight => { p.m(9.5, 5.5); p.l(15.5, 12.0); p.l(9.5, 18.5); p.stroke(); }
@@ -95,4 +97,6 @@ pub(crate) fn paint(icon: Icon, p: &mut Painter) {
         Sliders => { p.line(4.5, 8.0, 19.5, 8.0); p.line(4.5, 16.0, 19.5, 16.0); p.stroke(); p.dot(9.0, 8.0, 2.6); p.dot(15.0, 16.0, 2.6); }
         More => { p.dot(6.0, 12.0, 1.6); p.dot(12.0, 12.0, 1.6); p.dot(18.0, 12.0, 1.6); }
     }
-}
+}} }
+pub(crate) fn paint(icon: Icon, p: &mut Painter) { icon_body!(icon, p, Painter) }
+pub(crate) fn paint_ink(icon: Icon, p: &mut crate::valley::InkPen<'_>) { icon_body!(icon, p, crate::valley::InkPen<'_>) }

@@ -365,7 +365,11 @@ fn wear_tool(w: &mut World, uses: u16) {
 }
 
 /// Remove a block as the player would: events, rules, drops, sounds. `drops` false = nothing falls out.
-pub fn break_block(w: &mut World, at: BlockPos, drops: bool, by: EntityId) {
+pub fn break_block(w: &mut World, at: BlockPos, drops: bool, by: EntityId) { break_block_with(w, at, drops, by, ToolClass::None) }
+
+/// `tool` is the class of the tool in the breaker's hand. A cutting tool (sickle) takes plants, leaves, vines and
+/// fungi whole: the block itself instead of its drop list. Crops keep their drop list whatever cuts them.
+pub fn break_block_with(w: &mut World, at: BlockPos, drops: bool, by: EntityId, tool: ToolClass) {
     let cell = w.get_cell(at); if cell.is_air() { return; }
     let reg = w.reg.clone(); let def = reg.block(cell.block());
     rules::fire(w, Fire::new(&Trigger::Broken { by: Sel::default() }, Host::Cell(at), at).by(by));
@@ -375,7 +379,10 @@ pub fn break_block(w: &mut World, at: BlockPos, drops: bool, by: EntityId) {
     w.set_cell_urgent(at, Cell::AIR);
     w.emit(at, by, EventKind::BlockBroken { block: def.key });
     if def.tags.contains(&sym!("crop")) && cell.level() >= 12 { w.emit(at, by, EventKind::Harvested { crop: def.key }); }
-    if drops && !def.no_drop && w.settings.mode != GameMode::Creative {
+    let whole = tool == ToolClass::Cut && !def.tags.contains(&sym!("crop")) && [sym!("plant"), sym!("leaf"), sym!("vine"), sym!("fungus")].iter().any(|t| def.tags.contains(t));
+    if whole && w.settings.mode != GameMode::Creative {
+        w.drop_item(at.center(), ItemStack::new(Thing::block(def.key), 1), Vec3::new(0.0, 2.5, 0.0));
+    } else if drops && !def.no_drop && w.settings.mode != GameMode::Creative {
         let mut r = w.rng(rng::hash_pos(0, at.x, at.y, at.z), 0xD20B);
         let rate = w.dial(Dial::DropRate);
         let out = |w: &mut World, t: Thing, n: u32, r: &mut Rng| { if n == 0 || !reg.exists(t) { return; } let v = Vec3::new(r.frange(-1.0, 1.0), 2.5, r.frange(-1.0, 1.0)); w.drop_item(at.center(), ItemStack::new(t, n.min(99) as u16), v); };
@@ -476,7 +483,7 @@ fn acting(w: &mut World) {
         let reg = w.reg.clone(); let def = reg.block(cell.block());
         let class = held.as_ref().filter(|s| s.thing.kind == ThingKind::Item).and_then(|s| reg.item(s.thing.key)).map(|d| d.tool).unwrap_or(ToolClass::None);
         let trunk = def.tags.contains(&sym!("trunk"));
-        break_block(w, at, drops, EntityId::PLAYER);
+        break_block_with(w, at, drops, EntityId::PLAYER, class);
         if trunk { if class == ToolClass::Chop { start_felling(w, at, cell.block()); } else if !w.reg.block(w.block(at.down())).tags.contains(&sym!("trunk")) { w.emit(at, EntityId::PLAYER, EventKind::TreeFelled { tree: def.key, logs: 1 }); } }
         wear_tool(w, if class != ToolClass::None && class == def.tool { 1 } else { 2 });
         let p = &mut w.player; p.dig_at = None; p.dig_progress = 0; p.dig_need = 0;
@@ -513,6 +520,7 @@ pub fn place(w: &mut World, block: Option<Sym>) -> bool {
     let facing: u8 = if look.x.abs() > look.z.abs() { if look.x > 0.0 { 0 } else { 1 } } else if look.z > 0.0 { 2 } else { 3 };
     let level = match def.shape { Shape::Stairs | Shape::Ladder => facing, Shape::Door => [1, 0, 3, 2][facing as usize], Shape::Slab => (face == Face::NegY) as u8, _ => 0 };
     w.set_cell_urgent(at, Cell::with(id, level, 0));
+    if def.role == BlockRole::Crate { w.chests.insert(at, Chest { slots: vec![ItemStack::default(); inventory::CRATE_SLOTS], cairn: false, made: w.tick }); }
     if block.is_none() && w.settings.mode != GameMode::Creative { w.inv.take_slot(sel, 1); }
     w.emit(at, EntityId::PLAYER, EventKind::BlockPlaced { block: key });
     if reg.bprops(id).get(Prop::Glow) >= 30 { w.emit(at, EntityId::PLAYER, EventKind::Recorded { kind: sym!("light") }); }
@@ -557,7 +565,7 @@ pub fn use_action(w: &mut World, may_place: bool) {
     if let Some((at, _)) = w.player.target {
         let cell = w.get_cell(at); let def = reg.block(cell.block());
         let handled = match def.role {
-            BlockRole::Crate | BlockRole::Cairn => { w.player.crate_open = Some(at); w.hud_dirty = true; let c = at.center(); w.sound(c, sym!("open"), 0.6, 1.0); true }
+            BlockRole::Crate | BlockRole::Cairn => { inventory::first_open(w, at); w.player.crate_open = Some(at); w.player.pack_open = EntityId::NONE; w.hud_dirty = true; let c = at.center(); w.sound(c, sym!("open"), 0.6, 1.0); true }
             BlockRole::Bed => { sleep(w, at); true }
             BlockRole::Door => { let open = cell.level() & 4 == 0; w.set_cell_urgent(at, cell.set_level(cell.level() ^ 4)); let c = at.center(); w.sound(c, if open { sym!("open") } else { sym!("close") }, 0.7, 1.0); true }
             BlockRole::Bell => { ring_bell(w, at); true }

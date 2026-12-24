@@ -37,7 +37,7 @@
 (id: "tonewood", pair: ("wood", "crystal"), kinds: [Block], act: Sing, when: Hit, adj: "Tone", pat: Bark, note: "Tonewood: knock on it and it answers with a note."),
 (id: "conk", pair: ("wood", "fungus"), kinds: [Block], act: Spread, on: (kinds: 1, tag: "wood"), adj: "Conk", weak: Heat, pat: Pores, note: "Conk: fungus in timber. It creeps along logs and beams."),
 (id: "lens", pair: ("glass", "light"), kinds: [Block], act: Ignite, when: Noon, adj: "Lens", pat: Flat, note: "Lens: glass that gathers light. At noon it sets fire to what lies beside it."),
-(id: "perfume", pair: ("liquid", "flower"), kinds: [Block], adds: [(Charm, 25)], act: Pull, on: (kinds: 2, tag: "insect"), adj: "Perfume", aura: "petals", note: "Perfume: flower-water. Every insect for a field around comes to it."),
+(id: "perfume", pair: ("liquid", "flower"), lacks: [(Heat, 40), (Toxic, 30)], kinds: [Block], adds: [(Charm, 25)], act: Pull, on: (kinds: 2, tag: "insect"), adj: "Perfume", aura: "petals", note: "Perfume: flower-water. Every insect for a field around comes to it."),
 (id: "windup", pair: ("creature", "machine"), kinds: [Creature], adds: [(Hunger, -60), (Armor, 25)], act: Chime, when: Hurt, adj: "Windup", pat: Scales, note: "Windup: half machine. It never tires, never eats, and clangs when struck."),
 (id: "familiar", pair: ("creature", "spell"), kinds: [Creature], adds: [(Magic, 30), (Tameable, 40)], act: Follow, adj: "Familiar", pat: Runes, aura: "glow_motes", note: "Familiar: a creature with a spell in it. It keeps close to whoever made it."),
 ]

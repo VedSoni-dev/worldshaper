@@ -53,9 +53,9 @@
 // ---- minds and manners ----
 (id: "sage", needs: [(Smart, 60), (Magic, 40)], kinds: [Creature], act: Awe, adj: "Sage", body: [Head], aura: "glow_motes", note: "Sage: clever and strange. Villagers stand in awe of it."),
 (id: "fond", needs: [(Curious, 60), (Charm, 40)], lacks: [(Aggressive, 40)], kinds: [Creature], act: Follow, adj: "Fond", note: "Fond: curious and sweet. It follows whoever it meets."),
-(id: "flock", needs: [(Social, 60), (Fearful, 50)], kinds: [Creature], act: Flee, when: Hears, adj: "Flock", note: "Flock: timid and close. One loud noise and they all run."),
+(id: "flock", needs: [(Social, 60), (Fearful, 50)], lacks: [(Aggressive, 40)], kinds: [Creature], act: Flee, when: Hears, adj: "Flock", note: "Flock: timid and close. One loud noise and they all run."),
 (id: "brute", needs: [(Aggressive, 60), (Size, 55)], kinds: [Creature], act: Scare, adj: "Brute", body: [Horns], note: "Brute: big and mean. Small things scatter when it comes."),
-(id: "warden", needs: [(Tameable, 40), (Strength, 50)], kinds: [Creature], act: Guard, adj: "Warden", note: "Warden: strong and loyal. It stands guard over its keeper."),
+(id: "warden", needs: [(Tameable, 50), (Strength, 50)], lacks: [(Aggressive, 50)], kinds: [Creature], act: Guard, adj: "Warden", note: "Warden: strong and loyal. It stands guard over its keeper."),
 (id: "delver", needs: [(Burrow, 40), (Strength, 40)], kinds: [Creature], act: Break, on: (kinds: 1, tag: "soil"), adj: "Delver", body: [Fangs], note: "Delver: it digs through soft ground as if it were water."),
 (id: "rainsong", needs: [(Loud, 30), (Wet, 50), (Alive, 40)], kinds: [Creature], act: Rain, when: Dusk, adj: "Rainsong", note: "Rainsong: wet and loud. Its evening calling brings rain."),
 (id: "moonlit", needs: [(Nocturnal, 50), (Glow, 30)], kinds: [Creature], act: Howl, when: Moonrise, adj: "Moonlit", tint: 0xC8D0E8, note: "Moonlit: a night thing that shines. It greets the moon out loud."),

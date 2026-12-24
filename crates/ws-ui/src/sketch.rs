@@ -9,7 +9,7 @@ use crate::widgets::Ui;
 use ws_types::*;
 
 #[derive(Clone, Copy, Debug)]
-pub enum Sketch<'a> { Body(&'a BodyDef), Block(Shape), Tree(TreeShape), Item(crate::sketch_items::ItemInk), Moon, Sun, Star, Flame, Water, Eye, House, Person, Bread, Book, Bell, Stone, Spell,
+pub enum Sketch<'a> { Body(&'a BodyDef), Block(Shape), Tree(TreeShape), /** By role alone (kept for callers without a registry). */ Item(ItemRole, ToolClass), /** By silhouette, as the icon in the pack. */ Made(crate::sketch_items::ItemInk), Moon, Sun, Star, Flame, Water, Eye, House, Person, Bread, Book, Bell, Stone, Spell,
     /** Things the mystery is made of. */ Chair, Door, Page, Notes, Hand, Grave, Shadow, Unknown }
 
 const WORDS: &[(&str, u8)] = &[("moon", 0), ("night", 0), ("sun", 1), ("day", 1), ("star", 2), ("sky", 2), ("fire", 3), ("flame", 3), ("burn", 3), ("torch", 3), ("ember", 3), ("warm", 3), ("water", 4), ("rain", 4), ("river", 4), ("sea", 4), ("flood", 4), ("eye", 5), ("watch", 5), ("fate", 5),
@@ -21,7 +21,7 @@ impl<'a> Sketch<'a> {
         match t.kind {
             ThingKind::Creature => reg.species(t.key).map(|d| Sketch::Body(&d.body)).unwrap_or(Sketch::Unknown),
             ThingKind::Block => match reg.block_by_key(t.key) { Some(d) if d.tags.iter().any(|g| matches!(g.as_str(), "trunk" | "leaf" | "sapling")) => Sketch::Tree(TreeShape::Round), Some(d) if d.tags.iter().any(|g| g.as_str() == "liquid") => Sketch::Water, Some(d) => Sketch::Block(d.shape), None => Sketch::Unknown },
-            ThingKind::Item => reg.item(t.key).map(|d| Sketch::Item(crate::sketch_items::ink_of(d))).unwrap_or(Sketch::Unknown),
+            ThingKind::Item => reg.item(t.key).map(|d| Sketch::Made(crate::sketch_items::ink_of(d))).unwrap_or(Sketch::Unknown),
             ThingKind::Spell => Sketch::Spell, ThingKind::Building => Sketch::House,
         }
     }
@@ -31,7 +31,7 @@ impl<'a> Sketch<'a> {
         for d in &reg.species { if !d.name.is_empty() && (find_ci(low, &d.name).is_some() || (!d.plural.is_empty() && find_ci(low, &d.plural).is_some())) { return Sketch::Body(&d.body); } }
         // People are the last resort: almost every sentence has a "you" in it.
         let mut best: Option<(usize, u8)> = None; for (w, k) in WORDS { if let Some(at) = find_ci(low, w) { let at = if *k == 7 { at + 10_000 } else { at }; if best.is_none_or(|b| at < b.0) { best = Some((at, *k)); } } }
-        if best.is_none_or(|b| b.1 == 7) { for (w, sk) in MYSTERY { if find_ci(low, w).is_some() { return *sk; } } if let Some(i) = crate::sketch_items::ink_of_word(low) { return Sketch::Item(i); } }
+        if best.is_none_or(|b| b.1 == 7) { for (w, sk) in MYSTERY { if find_ci(low, w).is_some() { return *sk; } } if let Some(i) = crate::sketch_items::ink_of_word(low) { return Sketch::Made(i); } }
         match best.map(|b| b.1) { Some(0) => Sketch::Moon, Some(1) => Sketch::Sun, Some(2) => Sketch::Star, Some(3) => Sketch::Flame, Some(4) => Sketch::Water, Some(5) => Sketch::Eye, Some(6) => Sketch::House, Some(7) => Sketch::Person, Some(8) => Sketch::Bread, Some(9) => Sketch::Book, Some(10) => Sketch::Bell, Some(11) => Sketch::Stone, Some(12) => Sketch::Spell, Some(13) => Sketch::Tree(TreeShape::Round), _ => Sketch::Unknown }
     }
 }
@@ -179,7 +179,7 @@ impl Ui {
         for pass in 0..2 {
             sk.n = 0; sk.dry = pass == 0;
             match what {
-                Sketch::Body(b) => creature(&mut sk, b), Sketch::Block(sh) => block(&mut sk, *sh), Sketch::Tree(t) => tree(&mut sk, *t), Sketch::Item(i) => crate::sketch_items::draw(&mut sk, *i), Sketch::Chair | Sketch::Door | Sketch::Page | Sketch::Notes | Sketch::Hand | Sketch::Grave | Sketch::Shadow => mystery(&mut sk, what),
+                Sketch::Body(b) => creature(&mut sk, b), Sketch::Block(sh) => block(&mut sk, *sh), Sketch::Tree(t) => tree(&mut sk, *t), Sketch::Made(i) => crate::sketch_items::draw(&mut sk, *i), Sketch::Item(role, tool) => crate::sketch_items::draw(&mut sk, crate::sketch_items::ink_of(&ItemDef { role: *role, tool: *tool, ..Default::default() })), Sketch::Chair | Sketch::Door | Sketch::Page | Sketch::Notes | Sketch::Hand | Sketch::Grave | Sketch::Shadow => mystery(&mut sk, what),
                 Sketch::Moon => moon(&mut sk), Sketch::Sun => sun(&mut sk), Sketch::Water => water(&mut sk), Sketch::Stone => stone(&mut sk), Sketch::Bread => bread(&mut sk), Sketch::Book => book(&mut sk), Sketch::Spell => spell(&mut sk), Sketch::Person => biped(&mut sk, false),
                 Sketch::Star => sk.poly(&[[0.0, -0.74], [0.18, -0.22], [0.72, -0.22], [0.28, 0.1], [0.44, 0.62], [0.0, 0.3], [-0.44, 0.62], [-0.28, 0.1], [-0.72, -0.22], [-0.18, -0.22]], true),
                 Sketch::Flame => { sk.lp(&[[0.04, -0.8], [0.4, -0.2], [0.44, 0.3], [0.0, 0.66], [-0.44, 0.3], [-0.3, -0.1], [-0.1, 0.0]]); sk.path(&[[0.02, -0.2], [0.2, 0.16], [0.0, 0.44], [-0.16, 0.2]]); sk.ground(-0.4, 0.4, 0.74); }

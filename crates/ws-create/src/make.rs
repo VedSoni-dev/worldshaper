@@ -444,10 +444,14 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
             if clash >= r.min.max(1) && r.min > 0 { fire(&mut d, r, clash, reg, &mut f); reacted += 1; extra_inst += r.inst as u32; cracked |= r.pat == Some(Pattern::Cracks); }
         }
         let stock = d.stock.clone();
-        if let Some(r) = table.iter().find(|r| r.secret && (r.kinds.is_empty() || r.kinds.contains(&kind)) && r.fits(&stock)) { fire(&mut d, r, 70, reg, &mut f); extra_inst += r.inst as u32; }
+        // A secret is the whole story of its pair: nothing else crowds in.
+        let secret = table.iter().find(|r| r.secret && (r.kinds.is_empty() || r.kinds.contains(&kind)) && r.fits(&stock));
+        if let Some(r) = secret { fire(&mut d, r, 70, reg, &mut f); extra_inst += r.inst as u32; }
         let mut cands: Vec<(u16, usize)> = Vec::new();
-        for (i, r) in table.iter().enumerate().filter(|(_, r)| r.clash.is_none() && !r.secret) {
+        for (i, r) in table.iter().enumerate().filter(|(_, r)| r.clash.is_none() && !r.secret && secret.is_none()) {
             if !r.kinds.is_empty() && !r.kinds.contains(&kind) { continue; }
+            // What the dominant parent already came through does not happen to it twice.
+            if stock.first().is_some_and(|x| x.tags.contains(&r.mark())) { continue; }
             if r.wake && d.wake.is_none() { continue; }
             if (r.pair.is_some() || !r.chain.is_empty()) && !r.fits(&stock) { continue; }
             if r.needs.iter().any(|(p, v)| d.raw.get(*p) < *v) || r.lacks.iter().any(|(p, v)| d.raw.get(*p) >= *v) { continue; }
@@ -465,7 +469,13 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
         }
         cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let loose_kind = matches!(&d.c, Creation::Item(i) if matches!(i.role, ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow | ItemRole::Food | ItemRole::Armor | ItemRole::Shield));
-        for (score, i) in cands.into_iter().filter(|(sc, i)| !(loose_kind && *sc < 100 && table[*i].act.is_some() && !table[*i].wake)).take(2) { let r = &table[i]; fire(&mut d, r, (score % 100).max(40) as u8, reg, &mut f); reacted += 1; extra_inst += r.inst as u32; }
+        // Two at most, and only one of them may be a reaction that knows its ingredients.
+        let mut knowing = false; let mut fired = 0;
+        for (score, i) in cands.into_iter().filter(|(sc, i)| !(loose_kind && *sc < 100 && table[*i].act.is_some() && !table[*i].wake)) {
+            if fired == 2 { break; }
+            let r = &table[i]; if score >= 100 { if knowing { continue; } knowing = true; }
+            fire(&mut d, r, (score % 100).max(40) as u8, reg, &mut f); fired += 1; reacted += 1; extra_inst += r.inst as u32;
+        }
     }
     // Weapons, spells, food and things worn let loose what they are made of, unless the words already said what they do.
     let via = match &d.c { Creation::Spell(_) => Some((Via::Spell, 1)), Creation::Item(i) => match i.role { ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow => Some((Via::Weapon, 1)), ItemRole::Food => Some((Via::Food, 1)), ItemRole::Armor | ItemRole::Shield => Some((Via::Wear, 1)), _ => None }, _ => None };

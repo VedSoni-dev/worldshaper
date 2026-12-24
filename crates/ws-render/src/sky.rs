@@ -91,7 +91,8 @@ fn thickness(fog: Vec3) -> f32 {
 }
 
 /// (turn ahead of the first moon, lean off its path, size relative to it) for moons two to five.
-const MORE_MOONS: [(f32, f32, f32); 4] = [(1.15, -0.22, 0.62), (-0.85, 0.74, 0.44), (2.30, 0.10, 0.80), (-2.00, -0.52, 0.36)];
+/// They keep close company, so a sky of five is a procession and not a scatter.
+const MORE_MOONS: [(f32, f32, f32); 4] = [(0.42, 0.08, 0.62), (-0.36, 0.70, 0.44), (0.88, 0.58, 0.80), (-0.78, 0.02, 0.36)];
 
 struct Key { e: f32, zenith: u32, horizon: u32, glow: Vec3, sun: Vec3, sky_amb: Vec3, ground: Vec3 }
 /// Keyframes over the sine of the sun's elevation. Colours are painted, not physical: a gouache sky.

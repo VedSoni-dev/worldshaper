@@ -134,6 +134,7 @@ const FLAVOR_OK: &str = r#"{"title":"The Thinning River","text":"34 trees fell b
 
 mod providers;
 mod anything;
+mod mods;
 
 // ---------- no key ----------
 

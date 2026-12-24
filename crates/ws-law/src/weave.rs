@@ -1,6 +1,7 @@
 //! Consequences: when two laws in force touch the same thing, they sometimes produce a third, named law, so a late world is woven
 //! rather than stacked. A consequence shows its omen like any law, costs no slot, stands on both parents and fades if either is undone.
 use crate::deeds::{self, Syms};
+use crate::state::Who;
 use crate::state::*;
 use crate::{book, inst, Compiled, LawState};
 use ws_types::*;

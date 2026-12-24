@@ -74,7 +74,29 @@ pub fn world(reg: &Registry) -> (HudView, Snapshot) {
             GiftView { gift: Gift::Weathering, level: 0, pct: 0, can: String::new(), hint: "Stand in a storm and do not run.".into() },
             GiftView { gift: Gift::Voice, level: 1, pct: 10, can: "People listen a little longer.".into(), hint: "Be believed, three times.".into() },
             GiftView { gift: Gift::Lawspeaking, level: 0, pct: 0, can: String::new(), hint: "The world writes its own laws. For now.".into() },
-        ], ..Default::default() };
+        ],
+        quests: vec![
+            QuestView { key: Sym::new("oven"), title: "A second oven".into(), text: "Wrenfold eats faster than I can bake since the wolves took the east field. If you can find me forty bricks and something to bind them, I will build a second oven, and the first loaf out of it is yours. Do not ask Osk. He will say he is busy.".into(), steps: vec![("Bring forty bricks".into(), true), ("Find something to bind them".into(), false), ("Stand by while it is lit".into(), false)], from: "Maren".into(), story: false, at: Some(BlockPos::new(131, 96, -48)), pinned: true, done: false },
+            QuestView { key: Sym::new("chair"), title: "The chair nobody sits in".into(), text: "There is a chair at my table that I set a bowl in front of every night. I do not know why I do it. Nobody in this house has ever sat there. Would you look at it? You have the kind of eyes that look at things.".into(), steps: vec![("Look at the chair".into(), true), ("Ask who it was made for".into(), false)], from: "Tilla".into(), story: true, at: None, pinned: false, done: false },
+            QuestView { key: Sym::new("fenhens"), title: "Twelve fenhens, counted".into(), text: "They got out again. All twelve. I would take it kindly.".into(), steps: vec![("Bring them back, or most of them".into(), true)], from: "Osk".into(), story: false, at: None, pinned: false, done: true },
+            QuestView { key: Sym::new("bell"), title: "Somebody rang the bell".into(), text: "Nobody asked this of you. The bell at The Count rang at noon and no one was near it. You could go and see. You need not.".into(), steps: vec![("Go up to The Count".into(), false)], from: String::new(), story: true, at: None, pinned: false, done: false },
+        ],
+        clues: vec![
+            ClueView { key: Sym::new("empty_chair"), title: "A chair for nobody".into(), text: "Every house in Wrenfold sets one more chair than it has people. Nobody can say for whom.".into(), sketch: Sym::new("empty_chair"), links: vec![Sym::new("skipped_name")] },
+            ClueView { key: Sym::new("skipped_name"), title: "The skipped name".into(), text: "When they list who built the village, their mouths skip one. They do not hear themselves do it.".into(), sketch: Sym::new("struck_name"), links: vec![Sym::new("empty_chair")] },
+            ClueView { key: Sym::new("oak_noon"), title: "No shadow at noon".into(), text: "The Founder's Oak casts no shadow at midday. Nobody wrote that law. It is not in my book.".into(), sketch: Sym::new("oak_shadow"), links: vec![] },
+            ClueView { key: Sym::new("red_line"), title: "A red line".into(), text: "A line in red ink appeared in the book overnight. It is not my hand. It is nearly yours.".into(), sketch: Sym::new("torn_page"), links: vec![] },
+            ClueView { key: Sym::new("bell_answers"), title: "The bell that answers".into(), text: "Ring the village bell and another answers from The Count, a breath late.".into(), sketch: Sym::new("bell"), links: vec![] },
+            ClueView { key: Sym::new("melody"), title: "A tune they all know".into(), text: "Four notes. Children hum it. Nobody taught it to them.".into(), sketch: Sym::new("melody"), links: vec![] },
+            ClueView { key: Sym::new("hand_carving"), title: "A hand in the stone".into(), text: "Cut into the standing stone, at the height of a child: one open hand.".into(), sketch: Sym::new("hand_carving"), links: vec![] },
+            ClueView { key: Sym::new("door_north"), title: "The door that faces north".into(), text: "One door in the ruin faces away from the valley. It has been opened from the inside.".into(), sketch: Sym::new("door"), links: vec![] },
+            ClueView { key: Sym::new("line_chair_name"), title: String::new(), text: "The chair is kept for the one whose name they cannot say.".into(), sketch: Sym::NONE, links: vec![Sym::new("empty_chair"), Sym::new("skipped_name")] },
+        ],
+        ideas: vec!["You are holding a torch and it is getting dark. Put it down somewhere.".into(), "Maren wants bricks. Clay is by the river.".into(), "You have never been up The Count.".into()],
+        met: Arc::new(vec![Thing::creature(Sym::new("wolf")), Thing::creature(Sym::new("fenhen")), Thing::creature(Sym::new("emberhart")), Thing::creature(Sym::new("lanterntoad")), Thing::creature(Sym::new("blinkhare")), Thing::creature(Sym::new("hoarmoth")), Thing::creature(Sym::new("ringstalker")),
+            Thing::block(Sym::new("stone")), Thing::block(Sym::new("sand")), Thing::block(Sym::new("saltglass")), Thing::block(Sym::new("paleleaf_log")), Thing::block(Sym::new("paleleaf_leaves")), Thing::block(Sym::new("clay")), Thing::block(Sym::new("glass")),
+            Thing::item(Sym::new("torch")), Thing::item(Sym::new("hide")), Thing::item(Sym::new("bone")), Thing::item(Sym::new("feather")), Thing::item(Sym::new("stick")), Thing::item(Sym::new("cord")), Thing::item(Sym::new("raw_meat")), Thing::item(Sym::new("bread")), Thing::item(Sym::new("fang"))]),
+        ..Default::default() };
     let mut ents = Vec::new();
     for i in 0..12 { let a = i as f32 * 0.9; ents.push(EntView { id: EntityId(40 + i), kind: EntKind::Villager, pos: Vec3::new(128.0 + a.cos() * (8.0 + i as f32 * 2.2), 97.0, -48.0 + a.sin() * (7.0 + i as f32 * 1.7)), ..Default::default() }); }
     for i in 0..26 { ents.push(EntView { id: EntityId(100 + i), kind: EntKind::Creature, pos: Vec3::new(120.0 + (hash(i, 3) - 0.5) * 240.0, 97.0, -40.0 + (hash(i, 9) - 0.5) * 240.0), ..Default::default() }); }

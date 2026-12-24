@@ -35,6 +35,8 @@ pub fn kill(w: &mut World, who: EntityId, by: EntityId) {
 pub(crate) fn hurt_ent(w: &mut World, e: &mut Entity, amount: u16, kind: DamageKind, by: EntityId) -> u16 {
     if !e.is_being() || !e.alive || e.brain.state == State::Dead || amount == 0 || e.hp == 0 { return 0; }
     if melee(kind) && e.hurt_at != 0 && w.tick < e.hurt_at + IFRAMES { return 0; }
+    // moves agent hook: shields, poise and stagger, boss stages, the Nemesis's hide
+    let amount = crate::moves::incoming(w, e, amount, kind, by); if amount == 0 { return 0; }
     let mut raw = amount as u32;
     if e.brain.resist & (1 << kind as u16) != 0 { raw = (raw * 3 / 4).max(1); }
     if !e.stack.is_empty() && e.props.get(Prop::Smart) >= 30 && melee(kind) { raw = after_armor(raw, w.reg.props(e.stack.thing).get(Prop::Armor)); }

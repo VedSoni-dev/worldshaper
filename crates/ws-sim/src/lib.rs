@@ -17,6 +17,8 @@ pub mod proving;
 // creatures agent
 pub mod entity; pub mod creatures; pub mod path; pub mod spawn; pub mod combat; pub mod villager_body;
 pub mod creature_echo;
+// moves agent (moves, bosses, the Nemesis, the player's side of a fight: docs/build/moves.md)
+pub mod moves; pub mod moves_run; pub mod moves_player; pub mod bosses; pub mod bosses_bot; pub mod nemesis;
 #[cfg(test)] mod tick_trace;
 
 pub use world::{Entity, World};
@@ -60,7 +62,7 @@ impl World {
             events: Vec::new(), events_prev: Vec::new(), carry: 0, carry_prev: 0, think_mark: 0, ops: Vec::new(), render: Vec::new(),
             time: time::TimeState::default(),
             law: ws_law::LawState::new(&settings), mind: ws_mind::MindState::new(&settings), magic: ws_create::magic::MagicState::new(&settings), director: ws_law::director::Director::new(&settings),
-            rules: Default::default(), creatures: Default::default(), gifts: Default::default(), guide: Default::default(),
+            rules: Default::default(), creatures: Default::default(), gifts: Default::default(), guide: Default::default(), moves: Default::default(),
             dials: [100; Dial::ALL.len()], laws_view: Vec::new(), law_sig: 0, gifts_sig: 0, all_spells: Vec::new(), has_scoped: false, bases: Vec::new(),
             forming: Vec::new(), forming_serial: 0, stamps: Vec::new(), chests: BTreeMap::new(), packs: BTreeMap::new(), signs: BTreeMap::new(), villager_keys: BTreeMap::new(), looted: Default::default(), settled: BTreeMap::new(), settled_at: BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1), retired: Vec::new(), skip: 0,
             stations: vec![StationKind::Hand], pressures: Vec::new(), pressures_at: 0, pressures_sig: 0, settings_ver: 1, settings_arc: Arc::new(settings.clone()),
@@ -123,6 +125,7 @@ impl World {
         prof.mark(self, "player");
         self.ents.rebuild_grid(self.player.pos);
         creatures::step(self);
+        moves::step(self);
         prof.mark(self, "creatures");
         ops::items_step(self);
         prof.mark(self, "items");

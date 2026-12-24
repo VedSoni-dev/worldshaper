@@ -7,7 +7,7 @@ pub const SIG_LAWS: usize = 256;
 pub const SIG_PROPS: usize = 96;
 pub const SIG_ECO: usize = 128;
 pub const SIG_BELIEFS: usize = 64;
-pub const SIG_TERRAIN: usize = 257;
+pub const SIG_TERRAIN: usize = 385;
 /// Mixed into a family key for the "props that went down" half of a built-in family's change.
 pub const NEG_SALT: u64 = 0x6E65_675F_7072_6F70;
 

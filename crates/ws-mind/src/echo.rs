@@ -8,10 +8,6 @@ use serde::{Deserialize, Serialize};
 use ws_types::rng::hash2;
 use ws_types::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum GriefForm { #[default] None, Silence, Drink, Prayer, Revenge, Forgiveness, Work }
-impl GriefForm { pub fn key(self) -> &'static str { match self { GriefForm::None => "", GriefForm::Silence => "silence", GriefForm::Drink => "drink", GriefForm::Prayer => "prayer", GriefForm::Revenge => "revenge", GriefForm::Forgiveness => "forgiveness", GriefForm::Work => "work" } } }
-
 /// Someone who is gone, and what their going left behind.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Hole {

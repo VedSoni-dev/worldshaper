@@ -138,7 +138,7 @@ fn pack(shared: &Shared, stop: &Receiver<()>, r: &Arc<PackRequest>, again: Optio
         let mut kept = lock(&shared.packs);
         kept.retain(|k| k.request.id != r.id);
         if kept.len() >= 4 { kept.remove(0); }
-        kept.push(pack::Remembered { request: r.clone(), style, first_text });
+        kept.push(pack::Remembered { request: r.clone(), first_text });
     }
 }
 

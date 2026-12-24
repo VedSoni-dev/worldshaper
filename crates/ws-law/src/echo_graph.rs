@@ -33,18 +33,18 @@ impl EchoState {
     pub(super) fn draw(&self, w: &dyn WorldRead, seed: &Seed, slot: Slot) -> Option<Ref> {
         if let Some((_, r)) = seed.carriers.iter().find(|c| c.0 == slot && c.1.alive) { return Some(*r); }
         let subj = seed.subject.key; let taken = |k: Sym| seed.carriers.iter().any(|c| c.1.key == k && c.0 != Slot::Witness);
-        let mut best: Option<(i32, Sym)> = None;
-        let mut pick = |score: i32, k: Sym| { if self.person_ref(k).is_some() && k != subj && best.is_none_or(|b| score > b.0 || (score == b.0 && k < b.1)) { best = Some((score, k)); } };
+        let best: std::cell::Cell<Option<(i32, Sym)>> = std::cell::Cell::new(None);
+        let pick = |score: i32, k: Sym| { if self.person_ref(k).is_some() && k != subj && best.get().is_none_or(|b| score > b.0 || (score == b.0 && k < b.1)) { best.set(Some((score, k))); } };
         match slot {
             Slot::Kin => ties(subj, |k, aff, tie, _| if !tie.is_empty() { pick(aff as i32, k) }),
-            Slot::Child => { ties(subj, |k, aff, _, _| if villager(k).is_some_and(|v| v.age < 14) { pick(aff as i32 + 100, k) }); if best.is_none() { for p in &self.people { if villager(p.key).is_some_and(|v| v.age < 14) { pick(p.said as i32, p.key); } } } }
+            Slot::Child => { ties(subj, |k, aff, _, _| if villager(k).is_some_and(|v| v.age < 14) { pick(aff as i32 + 100, k) }); if best.get().is_none() { for p in &self.people { if villager(p.key).is_some_and(|v| v.age < 14) { pick(p.said as i32, p.key); } } } }
             Slot::Friend => ties(subj, |k, aff, tie, _| if tie.is_empty() && aff >= 30 && !taken(k) { pick(aff as i32, k) }),
             Slot::Rival => ties(subj, |k, aff, _, _| if aff <= -10 { pick(-(aff as i32), k) }),
             // Nobody saw: the one the dead quarrelled with is the one the village looks at. Failing that, the newest face.
-            Slot::Blamed => { if !seed.secret { return None; } ties(subj, |k, aff, _, _| if aff <= -10 { pick(-(aff as i32), k) }); if best.is_none() { for p in self.people.iter().filter(|p| villager(p.key).is_none() && p.alive) { pick(p.id.0 as i32, p.key); } } }
+            Slot::Blamed => { if !seed.secret { return None; } ties(subj, |k, aff, _, _| if aff <= -10 { pick(-(aff as i32), k) }); if best.get().is_none() { for p in self.people.iter().filter(|p| villager(p.key).is_none() && p.alive) { pick(p.id.0 as i32, p.key); } } }
             Slot::Heir => { ties(subj, |k, aff, tie, _| if !tie.is_empty() { pick(aff as i32 + 50, k) } else if aff >= 30 { pick(aff as i32, k) }); }
             Slot::Successor => { let job = villager(subj).map(|v| v.job); ties(subj, |k, aff, _, _| pick(aff as i32 / 2 + if villager(k).map(|v| v.job) == job { 100 } else { 0 }, k)); if let Some(v) = villager(subj) { for (who, _, note) in &v.relations { if note.contains("apprentice") { pick(200, *who); } } } }
-            Slot::Holder => { ties(subj, |k, _, _, d| if d != 0 { pick(d.abs(), k) }); if best.is_none() { for p in self.people.iter().filter(|p| p.alive && p.key != subj) { pick(-(super::flat2(p.at, seed.at).min(1 << 30) as i32), p.key); } } }
+            Slot::Holder => { ties(subj, |k, _, _, d| if d != 0 { pick(d.abs(), k) }); if best.get().is_none() { for p in self.people.iter().filter(|p| p.alive && p.key != subj) { pick(-(super::flat2(p.at, seed.at).min(1 << 30) as i32), p.key); } } }
             Slot::Smith => { for p in self.people.iter().filter(|p| p.alive) { if villager(p.key).is_some_and(|v| v.job.as_str() == "smith") { pick(1, p.key); } } }
             Slot::Witness => { for id in &seed.witnesses { if let Some(p) = self.people.iter().find(|p| p.id == *id && p.alive) { return Some(Ref { id: p.id, key: p.key, at: p.at, alive: true }); } } return None; }
             Slot::Valued => return self.valued(w),
@@ -53,7 +53,7 @@ impl EchoState {
             Slot::Place | Slot::Grave => return Some(Ref { at: seed.at, alive: true, ..Default::default() }),
             _ => return None,
         }
-        best.and_then(|b| self.person_ref(b.1))
+        best.get().and_then(|b| self.person_ref(b.1))
     }
     /// What the player values now: the animal they tamed and fed, else the neighbour they give to most, else their home.
     pub(super) fn valued(&self, w: &dyn WorldRead) -> Option<Ref> {

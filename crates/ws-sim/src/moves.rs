@@ -23,7 +23,7 @@ impl MoveKind {
 }
 /// What a hit leaves on its victim.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum Status { #[default] None, Slow, Chill, Burn, Poison, Fear, Lift, Hex, Daze }
+pub enum Status { #[default] None, Slow, Chill, Burn, Poison, Fear, Lift, Hex, Daze, /** armour gives way for a while */ Sunder }
 /// What a move does to the ground, always within the budgets of `may_edit`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Terrain { #[default] None, /** breaks soft blocks where it lands */ Crack, /** sets what burns alight */ Scorch, /** freezes fluid */ Freeze, /** leaves `what` blocks behind for a while */ Raise }
@@ -215,7 +215,7 @@ impl Mover {
 
 /// Harm that stays on the ground for a while (fire, spores, ink, frost).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct Zone { pub at: [f32; 3], pub r: f32, pub until: u64, pub dmg: u8, pub kind: DamageKind, pub status: Status, pub by: EntityId, pub species: Sym, pub color: u32, pub fx: Sym }
+pub struct Zone { pub at: [f32; 3], pub r: f32, pub until: u64, pub born: u64, pub dmg: u8, pub kind: DamageKind, pub status: Status, pub by: EntityId, pub species: Sym, pub color: u32, pub fx: Sym }
 /// A ring that runs outward along the ground. Jump it.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Wave { pub at: [f32; 3], pub r: f32, pub speed: f32, pub max: f32, pub dmg: u16, pub kind: DamageKind, pub push: u8, pub by: EntityId, pub species: Sym, pub starts: u64, pub hit_player: bool, pub color: u32, pub status: Status }
@@ -301,6 +301,7 @@ pub(crate) fn apply_status(w: &mut World, at: Vec3, who: EntityId, st: Status, f
         Status::Fear => { if who == EntityId::PLAYER { fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Speed, op: Math::Sub, v: 15, dur: 60 }); } else { let p = BlockPos::from_vec(at); crate::creatures::set_goal(w, who, GoalKind::Flee, from, p, 100, 100); return; } }
         Status::Lift => { fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Levity, op: Math::Add, v: 50, dur: 40 }); fx.push(Effect::Push { who: Who::Other, dir: PushDir::Up, force: 40 }); }
         Status::Hex => fx.push(Effect::SetFlag { at: Where::Other, flag: Flag::Hexed, on: true }),
+        Status::Sunder => fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Armor, op: Math::Sub, v: 25, dur: 100 }),
         Status::Daze => { if who == EntityId::PLAYER { w.player.attack_cd = w.player.attack_cd.max(14); fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Speed, op: Math::Sub, v: 25, dur: 40 }); } else if let Some(m) = w.moves.mover_mut(who) { m.stagger_until = m.stagger_until.max(w.tick + 30); return; } else { return; } }
     }
     let on = Trigger::Strikes { what: Sel::default() }; let p = BlockPos::from_vec(at);
@@ -654,7 +655,7 @@ fn facts(w: &mut World) {
     for i in 0..n {
         let ev = &w.last_events()[i]; let (pos, actor) = (ev.pos, ev.actor);
         match ev.kind {
-            EventKind::Killed { who, species } => died(w, who, species, actor, pos),
+            EventKind::Killed { who, species } => { died(w, who, species, actor, pos); if actor == EntityId::PLAYER { nemesis::kin_killed(w, who, species, pos.center()); } }
             EventKind::PlayerDied { .. } => { nemesis::player_died(w, actor); bosses::player_died(w); moves_player::reset(w); }
             EventKind::SignalFired { signal } => bosses::heard(w, signal, pos),
             EventKind::Fed { who, .. } => { bosses::fed(w, who); nemesis::fed(w, who); }

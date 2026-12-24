@@ -405,4 +405,4 @@ pub(crate) fn build(r: &PackRequest, style: Style, text: &str, draft_ix: usize) 
 }
 
 /// Kept between the first answer and the one repair turn.
-pub(crate) struct Remembered { pub request: Arc<PackRequest>, pub style: Style, pub first_text: String }
+pub(crate) struct Remembered { pub request: Arc<PackRequest>, pub first_text: String }

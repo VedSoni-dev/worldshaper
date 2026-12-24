@@ -159,6 +159,8 @@ fn update(w: &mut World, e: &mut Entity, sc: &mut Scratch, pl: &Pl, dt: u32) {
         if e.goal_ticks == 0 { e.brain.set(bit::FORCED, false); e.brain.go(State::Idle); e.target = EntityId::NONE; e.speed_pct = 100; }
     }
     if tk % 20 < dt as u64 { needs(w, e, &k); if e.brain.state == State::Dead { return; } }
+    // moves agent hook: a creature in a tell, a move, a rest or a stagger is moved by moves.rs this tick
+    if dt == 1 && crate::moves::drive(w, e, &k, pl) { return; }
     if tk % (if dt == 1 { 10 } else { 20 }) < dt as u64 { think(w, e, &k, pl); }
     act(w, e, &k, sc, pl, dt);
 }
@@ -176,6 +178,21 @@ fn needs(w: &mut World, e: &mut Entity, k: &Kind) {
         if e.brain.food == 0 && rng.below(10) == 0 { combat::hurt_ent(w, e, 1, DamageKind::Hunger, EntityId::NONE); }
     } else { e.brain.food = 10_000; }
     e.hunger_pct = (e.brain.food / 100) as u8;
+    // resentment wears off only with long quiet time near the one it resents, and the cleverest never forget
+    // without a kindness (feeding or sparing does that at once)
+    if e.brain.resents(EntityId::PLAYER) {
+        let near = !w.player.dead && w.player.pos.distance_squared(e.pos) < 40.0 * 40.0;
+        if w.tick < e.hurt_at + 600 { e.brain.calm = 0; } else if near { e.brain.calm = e.brain.calm.saturating_add(20); }
+        let smart = p.get(Prop::Smart) as u64;
+        if smart < 60 {
+            let need = w.settings.ticks_per_day() * (15 + smart) / 15 * (200 - p.get(Prop::Tameable).min(100) as u64 - p.get(Prop::Social).min(100) as u64 / 2) / 200;
+            let kin = e.brain.recalls(EntityId::PLAYER, M_KIN).is_some();
+            if e.brain.calm as u64 >= need * if kin { 3 } else { 1 } {
+                e.brain.memo.retain(|m| !(m.who == EntityId::PLAYER && (m.what == M_HURT || m.what == M_KIN)));
+                e.brain.calm = 0; note(w, e.id, e.pos, sym!("animal_forgave"));
+            }
+        }
+    } else if e.brain.calm != 0 { e.brain.calm = 0; }
     if e.hp < e.hp_max && e.hp > 0 && e.brain.food >= 6000 && w.tick > e.hurt_at + 100 && rng.below(2) == 0 { e.hp += 1; }
     let age = w.tick.saturating_sub(e.born);
     if e.brain.has(bit::BABY) && age * w.dial(Dial::GrowthRate).max(10) as u64 / 100 >= (101 - p.get(Prop::Growth).min(100) as u64) * 240 {
@@ -220,9 +237,13 @@ fn breed(w: &mut World, e: &mut Entity, rng: &mut Rng) {
     w.ents.for_near(e.pos, 4.0, |i, o| { if mate.is_none() && o.kind == EntKind::Creature && o.def == def && o.id != me && !o.brain.has(bit::BABY) && o.brain.food >= fed && now >= o.brain.breed_at && o.brain.state != State::Dead { mate = Some(i); } });
     let Some(m) = mate else { return };
     // territory: a herd or pack only grows to the size its kind keeps; beyond that the land is taken
-    let room = if e.brain.pack != 0 { w.creatures.packs.get(e.brain.pack as usize - 1).map(|p| p.want as u32).unwrap_or(6) } else { w.reg.species.get(def as usize).map(|d| d.habitat.group_max.max(d.habitat.group_min).max(2) as u32 + 2).unwrap_or(6) };
-    let mut kin = 1u32; w.ents.for_near(e.pos, if hunter { 56.0 } else { 26.0 }, |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { kin += 1; } });
-    if kin >= room { e.brain.breed_at = now + 600; return; }
+    let gm = w.reg.species.get(def as usize).map(|d| d.habitat.group_max.max(d.habitat.group_min)).unwrap_or(4);
+    let room = if e.brain.pack != 0 { w.creatures.packs.get(e.brain.pack as usize - 1).map(|p| p.want as u32).unwrap_or(6) } else { spawn::range_room(w, gm) };
+    // close by is the herd; the wider count is what the whole range can feed (three herds' worth)
+    let (near_r, far_r) = (if hunter { 56.0 } else { 26.0 }, spawn::spacing(w, 96.0));
+    let (mut kin, mut wide) = (1u32, 1u32); let pos = e.pos;
+    w.ents.for_near(pos, far_r, |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { wide += 1; if o.pos.distance_squared(pos) < near_r * near_r { kin += 1; } } });
+    if kin >= room || wide >= room * 3 { e.brain.breed_at = now + 600; return; }
     let at = (e.pos + w.ents.list[m].pos) * 0.5;
     let Some(id) = spawn::make(w, def, at, true, true) else { return };
     let rest = now + w.settings.ticks_per_day() / 2;
@@ -1448,6 +1469,65 @@ pub(crate) mod tests {
         let n = crate::creature_echo::niches(&w);
         assert_eq!(n.len(), 1, "nothing moved in: {:?}", w.creatures.pops[&(0, 0)]);
         assert!(n[0].lost == sym!("woolback") && n[0].filled != sym!("woolback") && w.creatures.pops[&(0, 0)].rows[0].species == n[0].filled, "{n:?}");
+    }
+
+    #[test] fn density_option_changes_how_crowded_the_land_is() {
+        let run = |pct: u16| { let mut w = flat_world_at("home_valley", pct, 6, 99); let mut most = 0; for t in 0..9000 { tick(&mut w); w.time.clock = 3000; if t % 200 == 0 { most = most.max(spawn::creature_total(&w)); } } most };
+        let (lonely, normal, crowded) = (run(30), run(100), run(300));
+        println!("density: 30 % -> {lonely}, 100 % -> {normal}, 300 % -> {crowded} creatures at most");
+        assert!(lonely * 2 <= normal && lonely >= 1, "30 % should feel lonely: {lonely} vs {normal}");
+        assert!(crowded as f32 >= normal as f32 * 1.8 && crowded as f32 <= normal as f32 * 3.4, "300 % should be about 2.5x: {crowded} vs {normal}");
+    }
+
+    #[test] fn resentment_fades_slowly_faster_for_the_forgiving_never_for_the_clever() {
+        let mut w = flat_world("home_valley", 0, 3);
+        let def = w.reg.species_ix[&sym!("woolback")]; let day = w.settings.ticks_per_day();
+        let mk = |w: &mut World, x: f32, smart: u8, tame: u8| { let id = spawn::make(w, def, Vec3::new(x, 64.0, 20.5), false, false).unwrap(); let e = w.ents.get_mut(id).unwrap(); e.props.set(Prop::Smart, smart); e.props.set(Prop::Tameable, tame); e.props.set(Prop::Social, 0); e.props.set(Prop::Aging, 0); e.props.set(Prop::Speed, 0); e.brain.remember(EntityId::PLAYER, M_HURT, 1); id };
+        let (plain, gentle, clever) = (mk(&mut w, 10.5, 15, 0), mk(&mut w, 14.5, 15, 100), mk(&mut w, 18.5, 80, 0));
+        let mut forgave = [0u64; 3];
+        for t in 1..=3 * day {
+            tick(&mut w);
+            for (i, id) in [plain, gentle, clever].into_iter().enumerate() { let e = w.ents.get_mut(id).expect("died"); e.brain.food = 9000; if forgave[i] == 0 && !e.brain.resents(EntityId::PLAYER) { forgave[i] = t; } }
+        }
+        println!("forgave after ticks (plain, gentle, clever): {forgave:?} (a day is {day})");
+        assert!(forgave[0] > day && forgave[0] <= 3 * day, "plain: {}", forgave[0]);
+        assert!(forgave[1] != 0 && forgave[1] < forgave[0], "the forgiving kind must be quicker");
+        assert_eq!(forgave[2], 0, "the clever one must not forget without a kindness");
+        assert!(use_on_feed(&mut w, clever), "could not feed it");
+        assert!(w.ents.get(clever).unwrap().brain.trusts(EntityId::PLAYER), "a kindness must mend it at once");
+    }
+    fn use_on_feed(w: &mut World, id: EntityId) -> bool {
+        let food = w.reg.items.iter().find(|d| d.props.has(Prop::Edible) && !is_meat(&w.reg, Thing::item(d.key))).map(|d| d.key).expect("no plant food");
+        w.inv.slots[0] = ItemStack::new(Thing::item(food), 2); w.player.selected = 0;
+        use_on(w, id, 0)
+    }
+
+    /// Every shipped kind, two of each on land that suits it roughly: a minute of life without nonsense.
+    #[test] fn every_species_behaves_for_a_minute() {
+        let mut w = flat_world_at("home_valley", 0, 6, 99);
+        let reg = w.reg.clone(); let mut rng = Rng::from_seed(7); let mut placed = Vec::new();
+        for (i, d) in reg.species.iter().enumerate() {
+            if d.key == sym!("villager") { continue; }
+            let a = rng.f32() * std::f32::consts::TAU; let dist = rng.frange(20.0, 150.0);
+            for n in 0..2 { if let Some(id) = spawn::make(&mut w, i as u16, Vec3::new(a.cos() * dist + n as f32 * 1.5, 100.0, a.sin() * dist), false, false) { placed.push((id, d.key, d.habitat.in_water)); } }
+        }
+        assert!(placed.len() >= reg.species.len(), "only {} of {} kinds x2 placed", placed.len(), reg.species.len() * 2);
+        let mut states: std::collections::BTreeMap<String, u32> = Default::default();
+        for t in 0..1200 {
+            tick(&mut w); w.time.clock = if t < 600 { 3000 } else { w.time.day_half + 3000 };
+            for e in &w.ents.list { if e.kind != EntKind::Creature { continue; }
+                assert!(e.pos.is_finite() && e.vel.is_finite() && e.yaw.is_finite(), "{} went non-finite", e.species);
+                assert!(e.pos.y > 60.0 && e.pos.y < 200.0, "{} left the world at y {}", e.species, e.pos.y);
+                assert!(e.hp <= e.hp_max && e.half_w > 0.0 && e.height > 0.0, "{} has a broken body", e.species);
+                if t % 100 == 0 { *states.entry(format!("{:?}", e.brain.state)).or_default() += 1; }
+            }
+        }
+        let alive = placed.iter().filter(|p| w.ents.get(p.0).is_some_and(|e| e.brain.state != State::Dead)).count();
+        let land = placed.iter().filter(|p| !p.2).count(); let land_alive = placed.iter().filter(|p| !p.2 && w.ents.get(p.0).is_some_and(|e| e.brain.state != State::Dead)).count();
+        let moved = w.ents.list.iter().filter(|e| e.kind == EntKind::Creature && hdist(e.pos, e.brain.home.center()) > 2.0).count();
+        println!("{} kinds, {} placed, {alive} alive after a minute ({land_alive} of {land} land animals), {moved} have moved; states seen: {states:?}", reg.species.len(), placed.len());
+        assert!(land_alive * 10 >= land * 7, "too many land animals died in a minute: {land_alive} of {land}");
+        assert!(states.len() >= 6, "the state machine is not being used: {states:?}");
     }
 
     /// 600 creatures of every shipped species around the player: the creature phase must stay under 2.5 ms.

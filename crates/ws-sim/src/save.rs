@@ -27,7 +27,7 @@ fn enc<T: Serialize>(v: &T) -> Vec<u8> { postcard::to_allocvec(v).unwrap_or_defa
 
 /// Every saved blob, by name. `state_hash` hashes exactly these bytes.
 pub(crate) fn blobs(w: &World) -> Vec<(&'static str, Vec<u8>)> {
-    vec![("sim", enc(&core_of(w))), ("entities", enc(&w.ents.list)), ("rules", enc(&w.rules)), ("creatures", enc(&w.creatures)), ("gifts", enc(&w.gifts)), ("guide", enc(&w.guide)),
+    vec![("sim", enc(&core_of(w))), ("entities", enc(&w.ents.list)), ("rules", enc(&w.rules)), ("creatures", enc(&w.creatures)), ("gifts", enc(&w.gifts)), ("guide", enc(&w.guide)), ("moves", enc(&w.moves)),
         ("mind", enc(&w.mind)), ("law", enc(&w.law)), ("magic", enc(&w.magic)), ("director", enc(&w.director))]
 }
 
@@ -97,6 +97,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     w.creatures = dec(&p, "creatures").unwrap_or_default();
     w.gifts = dec(&p, "gifts").unwrap_or_default();
     w.guide = dec(&p, "guide").unwrap_or_default();
+    w.moves = dec(&p, "moves").unwrap_or_default();
     // ---- the lead's own state
     if let Some(mut c) = core {
         if !finite(c.player.pos) || !finite(c.player.spawn) || !c.player.vel.is_finite() || !c.player.yaw.is_finite() || !c.player.pitch.is_finite() { let sp = w.player.spawn; c.player.pos = sp; c.player.prev = sp; c.player.spawn = sp; c.player.vel = glam::Vec3::ZERO; c.player.yaw = 0.0; c.player.pitch = 0.0; c.player.input = MoveInput::default(); }

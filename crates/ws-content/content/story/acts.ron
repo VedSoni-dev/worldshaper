@@ -1,0 +1,19 @@
+// The three acts. `text` is the entry the chronicler writes when the act opens; `quest` and `steps` are its thread in the Errands
+// ribbon. A step is ticked when any of its cards is on the Loose Threads page. Steps never say where to go.
+[
+(n: 1, title: "The Struck Page", quest: "Small things are wrong",
+ text: "Small things are wrong in this country, and they are wrong in the same direction. I have started a page for them at the back of the book, with pins and red thread. You need not look. They will keep. They have kept for forty years.",
+ steps: [
+  ("Something is missing from a table.", ["empty_chair", "dusk_chair", "clue_empty_chair", "clue_nine_seats"]),
+  ("Something is missing from the count.", ["skipped_name", "maro_count", "boundary_marks", "clue_struck_name", "clue_milestone_zero", "clue_torn_shelf"]),
+  ("Something is missing from the light.", ["noon_oak", "clue_shadowless", "clue_mirror_pair", "clue_star_table", "gap_stars"]),
+  ("Something is missing from the tune.", ["dov_hum", "weir_tune", "grace", "clue_tuned_pipes", "choir"]),
+  ("Something has been added to your book.", ["red_line", "first_death"]),
+ ]),
+(n: 2, title: "The Nine Leaves", quest: "The Nine Leaves",
+ text: "There were nine laws before yours. Each was written on a leaf of this book and each was torn out afterwards, by the same hand. They are still out there: in ruins, in beasts, in what people will not say at supper. Every one of them was a kindness. I'd read them in order, if you can get them, and watch what happens to the kindness.",
+ steps: []),
+(n: 3, title: "The Author", quest: "The Hearing",
+ text: "You have read what the last author wrote, and what it cost, and whom. The valley has a question for you now. It is the one it asked forty years ago. It does not want to know who the villain was. It wants to know what you have written. It will call witnesses. They will be yours.",
+ steps: []),
+]

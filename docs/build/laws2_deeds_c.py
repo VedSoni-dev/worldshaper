@@ -389,3 +389,133 @@ law("valley_of_all_trades", "The Valley Does a Bit of Everything",
     omen_rules=[R(V, sees(P), [say("what_are_you_today")], chance=800, cd=3600)],
     murmur="We've no butcher and four of everything else, and tomorrow it'll be different. Best the village has ever run.",
     replaces=["second_jobs", "cannot_place_you"])
+
+
+# =====================================================================================================================
+section("YOUR MATERIAL: the one rock, seed, fuel and building block you keep coming back to")
+# Bound to the thing itself, so two miners in different rock (or two builders in different blocks) get different laws.
+
+law("rock_knows_your_swing", "{S} Knows Your Swing",
+    "You have dug so much {s} that it has stopped arguing. It breaks easier for you, the piece beside the one you strike often comes away with it, it glints faintly where you have not dug yet, and the village pays more for it.",
+    "Craft", "Major", 1, "quarry", "hammer", ["miner"],
+    feeds=[deed("Dig", BB, 150)], gates=[G("Dig", BB, 60)],
+    mods=[M(BB, "Hard", "Sub", 15), M(BB, "Value", "Add", 25), M(BB, "Glow", "Add", 8)],
+    rules=[
+        R(BB, broken(P), [brk(ring(1, BB, 1)), fx("crumble", "break_stone")], chance=3000, cap=12, regen=6),
+        R(BB, touched(P), [fx("glow_motes", "hum")], chance=300),
+    ],
+    omen="You struck one block of {s} and the one beside it cracked too, as if to save you the trouble.",
+    omen_rules=[R(BB, broken(P), [fx("crumble", "break_stone")], chance=2500)],
+    murmur="You and that {s}. Hesk says it falls out of the hill when it hears you coming.",
+    next="rock_gives_itself_up")
+
+law("rock_gives_itself_up", "{S} Gives Itself Up",
+    "The {s} has surrendered. Strike one block and its neighbours come away in a sheet, it shines in the dark to show you where the rest is, it is worth three times what it was, and villagers lay it at their doors to be safe.",
+    "Craft", "Epochal", 1, "quarry", "hammer", ["miner"],
+    feeds=[active("rock_knows_your_swing", 100), deed("Dig", BB, 100)], gates=[G("Dig", BB, 60)],
+    mods=[M(BB, "Hard", "Sub", 30), M(BB, "Value", "Add", 50), M(BB, "Glow", "Add", 20), M(BB, "Charm", "Add", 20)],
+    dials=[D("XpWonder", 115)],
+    rules=[
+        R(BB, broken(P), [brk(ring(1, BB, 3)), fx("crumble", "break_stone")], chance=5000, cap=24, regen=12),
+        R(BB, touched(P), [fx("glow_motes", "hum")], chance=600),
+        R(V, dayphase("Noon"), [setblock(rnear(3, PATH), to("bind")), fx("dust", "place_wood")], when=[near(BB, 4, "Lt", 3)], chance=1500, cap=3, regen=1),
+    ],
+    omen="A whole face of {s} let go at one tap and lay down at your feet in a neat row.",
+    omen_rules=[R(BB, touched(P), [fx("glow_motes", "hum")], chance=1500)],
+    murmur="We put a slab of {s} at every door. It likes you, see, so we reckon it will put in a word.",
+    replaces=["rock_knows_your_swing"])
+
+law("green_thumb_for", "{Ss} Know Your Hands",
+    "You have planted so many {ss} that they have got used to you. Set one down and those nearby jump a size, they grow at a run, they lean your way as you pass, and the village swears they sulk for anybody else.",
+    "Self_", "Major", 1, "greenthumb", "leaf", ["farmer", "lumberjack"],
+    feeds=[deed("Plant", BB, 150)], gates=[G("Plant", BB, 12)],
+    mods=[M(BB, "Growth", "Add", 25), M(BB, "Charm", "Add", 15)],
+    rules=[
+        R(BB, "Placed", [setlevel(ring(3, BB, 4), 1), fx("petals", "shiver")], chance=4000, cap=8, regen=4),
+        R(BB, touched(P), [fx("leaves", "shiver")], chance=2500),
+    ],
+    omen="You set a row and the last one in was already taller than the first by the time you stood up.",
+    omen_rules=[R(BB, "Placed", [fx("petals", "shiver")], chance=2500)],
+    murmur="I put in {ss} the same day as you. Yours are up to my knee. Mine are thinking about it.",
+    next="follows_you_home")
+
+law("follows_you_home", "{Ss} Follow You Home",
+    "The {ss} have stopped waiting to be planted. They seed themselves in the grass wherever you walk, spread from every bed, grow at a gallop, and the village now tells where you have been by what is coming up.",
+    "Self_", "Epochal", 1, "greenthumb", "leaf", ["farmer", "lumberjack"],
+    feeds=[active("green_thumb_for", 100), deed("Plant", BB, 100)], gates=[G("Plant", BB, 12)],
+    mods=[M(BB, "Growth", "Add", 40), M(BB, "Charm", "Add", 30), M(BB, "Spread", "Add", 20)],
+    dials=[D("GrowthRate", 115)],
+    rules=[
+        R(BB, "Placed", [setlevel(ring(3, BB, 6), 1), fx("petals", "shiver")], cap=12, regen=6),
+        R(P, every(200), [setblock(rnear(3, GRASS), to("bind")), fx("petals", "chirp")], when=[near(BB, 4, "Lt", 2)], chance=2500, cap=4, regen=2),
+        block_seeds(5, 150, 1),
+        R(V, sees(P), [say("we_followed_the_seedlings")], chance=600, cd=4800),
+    ],
+    omen="There is a {s} coming up in each of your footprints from yesterday.",
+    omen_rules=[R(P, every(400), [fx("petals", "chirp")], chance=2500)],
+    murmur="Found you by the {ss}. There's a line of them from your door to the bridge and back.",
+    replaces=["green_thumb_for"])
+
+law("catches_at_a_glance", "{Ss} Catch at a Glance From You",
+    "You have burned so many {ss} that they have come to expect it. They take a spark far easier and burn hotter, one near you will now and then light by itself on a dry day, and villagers move theirs indoors when you visit.",
+    "Craft", "Major", 1, "tinder", "flame", ["arsonist"],
+    feeds=[deed("Burn", BB, 100)], gates=[G("Burn", BB, 40)],
+    mods=[M(BB, "Flammable", "Add", 25), M(BB, "Fuel", "Add", 20), M(BB, "Dread", "Add", 15)],
+    rules=[
+        R(BB, "RandomTick", [setflag("Here", "Burning"), fx("flame", "fire")], when=[near(P, 6, "Ge", 1), weather("Clear"), phase("Day")], chance=60, cap=2, regen=1),
+        R(BB, touched(P), [fx("spark", "click")], chance=1500),
+    ],
+    omen="A {s} you had not touched yet was already smoking when you got to it.",
+    omen_rules=[R(BB, touched(P), [fx("spark", "click")], chance=1500)],
+    murmur="Mind my {ss}, would you. Don't look at them like that. They can tell.",
+    next="kindling_now")
+
+law("kindling_now", "{Ss} Are Kindling Now",
+    "Every {s} in the valley has given up being anything but fuel. They flare at a spark, burn twice as long, light by themselves near you in dry weather, ashbloom comes up round them in warning, and fire runs faster everywhere.",
+    "Craft", "Epochal", 1, "tinder", "flame", ["arsonist"],
+    feeds=[active("catches_at_a_glance", 100), deed("Burn", BB, 100)], gates=[G("Burn", BB, 40)],
+    mods=[M(BB, "Flammable", "Add", 45), M(BB, "Fuel", "Add", 40), M(BB, "Dread", "Add", 30), M(BB, "Heat", "Add", 10)],
+    dials=[D("FireSpeed", 125)],
+    rules=[
+        R(BB, "RandomTick", [setflag("Here", "Burning"), fx("flame", "fire")], when=[near(P, 8, "Ge", 1), weather("Clear")], chance=150, cap=4, regen=1),
+        R(BB, "RandomTick", [setblock(rnear(2, GRASS), to("ashbloom")), fx("petals", "shiver")], when=[near(blk("ashbloom"), 3, "Lt", 2)], chance=400, cap=6, regen=2),
+        R(BB, touched(P), [fx("spark", "click")], chance=2500),
+        R(V, sees(P), [say("not_near_the_woodpile"), feel("Here", "Fear", 3)], chance=800, cd=3600),
+    ],
+    omen="Grey flowers have come up in a ring round the nearest {s}, the way they do on burnt ground. Nothing has burned there yet.",
+    omen_rules=[R(BB, touched(P), [fx("spark", "click")], chance=2500)],
+    murmur="We keep the {ss} in the well house now. Under water. It seemed safest, with you about.",
+    replaces=["catches_at_a_glance"])
+
+law("mad_for_your_block", "The Village Is Mad for {S}",
+    "You have set down so much {s} that the village wants nothing else. They patch their paths and walls with it at noon, pay well over the odds for it, come to admire it, and any {s} you place sits firmer than it used to.",
+    "Craft", "Major", 1, "material", "hammer", ["builder"],
+    feeds=[deed("Place", BB, 200)], gates=[G("Place", BB, 30)],
+    mods=[M(BB, "Value", "Add", 30), M(BB, "Charm", "Add", 25), M(BB, "Hard", "Add", 10)],
+    rules=[
+        R(V, dayphase("Noon"), [setblock(rnear(3, PATH), to("bind")), fx("dust", "place_wood")], when=[near(BB, 4, "Lt", 4)], chance=2500, cap=4, regen=2),
+        R(BB, "Placed", [emit("look_at_this", 12), fx("stars", "chirp")], when=[near(V, 8, "Ge", 1)], chance=2500, cd=400, cap=6, regen=4),
+        R(V, signal("look_at_this"), [goal("Seek", dur=200), feel("Here", "Joy", 3)]),
+    ],
+    omen="Somebody has mended the village path with a single piece of {s}. It does not match and they are very proud of it.",
+    omen_rules=[R(V, sees(P), [say("where_did_you_get_it")], chance=800, cd=3600)],
+    murmur="Where do you get your {s}? No reason. I've only gone and promised the whole lane a wall of it.",
+    next="town_made_of")
+
+law("town_made_of", "A Town Made of {S}",
+    "The village has rebuilt itself in {s} and will not hear of anything else. Paths, patches and doorsteps are all {s}, it is worth four times what it was and twice as hard to break, and strangers call the place by it.",
+    "Craft", "Epochal", 1, "material", "hammer", ["builder"],
+    feeds=[active("mad_for_your_block", 100), deed("Place", BB, 100)], gates=[G("Place", BB, 30)],
+    mods=[M(BB, "Value", "Add", 60), M(BB, "Charm", "Add", 40), M(BB, "Hard", "Add", 25), M(BB, "Armor", "Add", 20)],
+    dials=[D("BuildCopy", 160), D("VillagerJoy", 110)],
+    rules=[
+        R(V, dayphase("Noon"), [setblock(rnear(3, PATH), to("bind")), fx("dust", "place_wood")], when=[near(BB, 4, "Lt", 8)], cap=8, regen=4),
+        R(V, dayphase("Dusk"), [setblock(rnear(3, COVER), to("bind")), fx("dust", "place_wood")], when=[near(BB, 4, "Lt", 6)], chance=2500, cap=4, regen=2),
+        R(BB, "Placed", [emit("look_at_this", 12), fx("stars", "chirp")], when=[near(V, 8, "Ge", 1)], chance=4000, cd=400, cap=6, regen=4),
+        R(V, signal("look_at_this"), [goal("Seek", dur=200), feel("Here", "Joy", 4)]),
+    ],
+    omen="The well, the bench and the dog's bowl have all been redone in {s} since yesterday.",
+    omen_rules=[R(V, sees(P), [say("where_did_you_get_it")], chance=1500, cd=2400)],
+    murmur="Welcome to {S}town. We voted. It was that or name it after you, and the {s} won.",
+    replaces=["mad_for_your_block"])
+

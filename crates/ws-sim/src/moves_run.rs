@@ -139,7 +139,7 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl, m: &mut Mover, def: &Mo
                 if m.t % 3 == 1 && m.n < 10 {
                     m.n += 1;
                     let kind = def.damage_kind(e.props.get(Prop::Sharp));
-                    add_zone(w, Zone { at: e.pos.into(), r: def.r, until: now + 100 + def.amount as u64 * 2, dmg: (dmg / 5).clamp(if dmg > 0 { 1 } else { 0 }, 40) as u8, kind, status: def.status, by: e.id, species: e.species, color: def.tint(), fx: def.fx });
+                    add_zone(w, Zone { at: e.pos.into(), r: def.r, until: now + 100 + def.amount as u64 * 2, born: now, dmg: (dmg / 5).clamp(if dmg > 0 { 1 } else { 0 }, 40) as u8, kind, status: def.status, by: e.id, species: e.species, color: def.tint(), fx: def.fx });
                     match def.terrain {
                         Terrain::Raise => { let b = w.reg.block_id(def.what); let q = BlockPos::from_vec(before + Vec3::Y * 0.1); if !occupied(w, q) { place_temp(w, q, b, now + 300); } }
                         Terrain::Scorch => ground(w, e, def, before, def.r),
@@ -163,7 +163,10 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl, m: &mut Mover, def: &Mo
                 bosses::wall_hit(w, e.id);
                 return true;
             }
-            wall || m.gone >= def.len.max(2.0) || m.t >= 80
+            let done = wall || m.gone >= def.len.max(2.0) || m.t >= 80;
+            // it went past and you stood your ground
+            if done && !trail && !flee && m.target == EntityId::PLAYER && !m.has(flag::HIT) && def.dmg > 0 { bosses::braved(w, e.id); }
+            done
         }
         MoveKind::Slam => {
             stand(w, e, k);

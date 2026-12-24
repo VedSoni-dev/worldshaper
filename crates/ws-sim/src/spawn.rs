@@ -43,6 +43,11 @@ pub fn cat_cap(w: &World, cat: u8) -> u32 {
 }
 /// Room for births in a cell: the spawn cap, or the 100 % cap where natural spawning is turned off.
 fn breed_cap(w: &World, cat: u8) -> u32 { if w.settings.creature_pct == 0 { CELL_CAPS[cat.min(2) as usize] } else { cat_cap(w, cat).max(2) } }
+/// How much room a herd or pack needs between itself and the next of its kind, in metres, at the world's
+/// creature density: 300 % packs them about 2.5 times as tight as 30 % spreads them thin.
+pub fn spacing(w: &World, base: f32) -> f32 { (base * (100.0 / w.settings.creature_pct.clamp(10, 400) as f32).sqrt()).clamp(base * 0.5, base * 2.0) }
+/// How many of a kind one range feeds, scaled the same way.
+pub fn range_room(w: &World, group_max: u8) -> u32 { ((group_max.max(2) as u32 + 2) * w.settings.creature_pct.clamp(30, 300) as u32 / 100).max(2) }
 /// Loaded creatures of every species.
 pub fn creature_total(w: &World) -> u32 { let n = w.creatures.kinds.len(); w.ents.census.iter().take(n).sum() }
 
@@ -125,8 +130,8 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
     let mut rng = Rng::new(w.seed, first as u64, rng::hash_pos(0x706f, cell.0, first as i32, cell.1), 0x706f70);
     let mut pop = w.creatures.pops.remove(&cell).unwrap_or_default();
     for cat in [CAT_GRAZER, CAT_PREDATOR, CAT_DARK] {
-        // hunters hold territories: two cells in three have none
-        if cat == CAT_PREDATOR && !rng::hash_pos(w.seed ^ 0x7072, cell.0, 0, cell.1).is_multiple_of(3) { continue; }
+        // hunters hold territories: at 100 % density two cells in three have none
+        if cat == CAT_PREDATOR && rng::hash_pos(w.seed ^ 0x7072, cell.0, 0, cell.1) % 300 >= w.settings.creature_pct as u64 { continue; }
         let cap = cat_cap(w, cat);
         let mut total: u32 = pop.rows.iter().filter(|r| reg.species_ix.get(&r.species).and_then(|d| w.creatures.kinds.get(*d as usize)).is_some_and(|k| k.cat == cat)).map(|r| r.cap as u32).sum();
         let mut weights: arrayvec::ArrayVec<(u16, u32), 64> = arrayvec::ArrayVec::new();
@@ -135,7 +140,7 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
             if k.cat != cat || !habitat_fits(&d.habitat, biome) || weights.is_full() { continue; }
             // every kind has its own ranges: half the cells that would suit it are somebody else's
             // (big herds need more room: the larger the group a kind keeps, the fewer cells it holds)
-            if cat != CAT_PREDATOR && rng::hash_pos(w.seed ^ 0x7465, cell.0, i as i32, cell.1) % (4 + d.habitat.group_max.max(1) as u64) >= 4 { continue; }
+            if cat != CAT_PREDATOR && rng::hash_pos(w.seed ^ 0x7465, cell.0, i as i32, cell.1) % (4 + d.habitat.group_max.max(1) as u64) * 100 >= 4 * w.settings.creature_pct.max(25) as u64 { continue; }
             // a den's own pack is the only one of its kind around it
             if w.creatures.packs.iter().any(|p| p.species == d.key && (p.center.x - (cell.0 * 64 + 32)).abs().max((p.center.z - (cell.1 * 64 + 32)).abs()) < p.r as i32 + 128) { continue; }
             // giants and bosses are events: one cell in 48 can hold a given one, and only one of it
@@ -240,7 +245,7 @@ pub fn step(w: &mut World) {
             if dist < 32.0 || (dist < 80.0 && w.player.look().dot(to / dist.max(0.01)) > 0.4 && crate::physics::raycast(w, eye, to, dist - 1.0, false).is_none()) { continue; }
         }
         // territory: a herd or pack does not settle on top of another of its kind
-        let mut crowded = false; w.ents.for_near(at, if k.cat == CAT_PREDATOR { 96.0 } else { 56.0 }, |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { crowded = true; } });
+        let mut crowded = false; w.ents.for_near(at, spacing(w, if k.cat == CAT_PREDATOR { 96.0 } else { 56.0 }), |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { crowded = true; } });
         if crowded { continue; }
         // room left in this cell for its category
         let mut loaded = 0;

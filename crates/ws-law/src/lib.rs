@@ -1,14 +1,17 @@
 //! Divergence: deeds -> pressure -> omen -> law. Plus the History book and the hidden Director.
 //! How it fits together and how to tune it: docs/build/law.md.
 pub mod director;
+pub mod echo;
 mod book;
 mod customs;
 mod deeds;
 mod inst;
 mod ledger;
+mod page;
 mod press;
 mod sig;
 mod state;
+mod weave;
 mod whisper;
 
 use deeds::{Deed, Syms};
@@ -36,7 +39,7 @@ pub(crate) struct Compiled {
 #[derive(Clone, Default)]
 pub(crate) struct Rt {
     pub ready: bool, pub cp: Arc<Compiled>, pub source: Option<Arc<Vec<LawTemplate>>>,
-    pub matches: FxHashMap<(u16, u8, Thing), bool>, pub reg_version: u32, pub terrain_ix: FxHashMap<Sym, u32>,
+    pub matches: FxHashMap<(u16, u8, Thing), bool>, pub reg_version: u32, pub terrain_ix: FxHashMap<(Sym, RegionId), u32>,
     pub scratch: Vec<EntityInfo>, pub harvested: Vec<BlockPos>, pub planted: Vec<BlockPos>, pub witness: (u64, bool, EntityId), pub clean: bool,
     /// What the deed or minute being credited has already fed: a law index or a record key. One deed counts once per law, however many feeds lead to it.
     pub fed: Vec<(u32, Sym, Thing)>,
@@ -50,7 +53,7 @@ pub struct LawState { pub laws: Vec<Law>, pub history: Vec<HistoryEntry>, pub(cr
 #[derive(Clone, Debug, PartialEq)]
 pub struct CauseLine { pub actor: Actor, pub verb: Verb, pub what: Thing, /** 0..=7 neglect subject, 100 belief, 101 earlier law, 255 plain deed */ pub sub: u8, pub count: u32, pub pts: u32, pub share_pct: u8 }
 #[derive(Clone, Debug, PartialEq)]
-pub struct CauseDetail { pub template: Sym, pub bound: Thing, pub tier: Tier, pub group: LawGroup, pub aspect: Sym, pub lines: Vec<CauseLine>, pub first_tick: u64, pub enact_tick: u64, pub parent: Option<LawId>, pub omen: Option<EntryId>, pub sealed: bool }
+pub struct CauseDetail { pub template: Sym, pub bound: Thing, pub tier: Tier, pub group: LawGroup, pub aspect: Sym, pub lines: Vec<CauseLine>, pub first_tick: u64, pub enact_tick: u64, pub parent: Option<LawId>, /** the second law a consequence stands on */ pub parent2: Option<LawId>, pub omen: Option<EntryId>, /** when its omen first showed; None = it never had one */ pub omen_tick: Option<u64>, pub sealed: bool }
 /// What the book shows before a revert is confirmed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RevertPreview { pub reverts: Vec<String>, /** ticks until it is gone */ pub ticks: u32, pub dependents: Vec<LawId>, pub note: String }
@@ -103,7 +106,12 @@ impl LawState {
         e.title = text::clean(&e.title, limits::NAME_LEN * 2); e.text = text::clean(&e.text, limits::LORE_LEN * 2); e.weight = e.weight.min(100);
         e.cause.line = text::clean(&e.cause.line, limits::LORE_LEN); e.cause.actor = text::clean(&e.cause.actor, limits::NAME_LEN); e.cause.counts.truncate(4); e.cause.from.truncate(8);
         if let Some(b) = &mut e.believed { *b = text::clean(b, limits::LORE_LEN); }
-        self.push(e)
+        // The Director writes the entry for its own events. If the law it proposed for one is already here without a page, this is the page.
+        let orphan = if e.law.is_none() && !e.cause.line.is_empty() { self.laws.iter().position(|l| l.entry.0 == 0 && l.born + 40 >= e.tick && l.cause.line == e.cause.line && l.tags.iter().any(|t| t.as_str() == "director")) } else { None };
+        if let Some(i) = orphan { e.law = Some(self.laws[i].id); }
+        let id = self.push(e);
+        if let Some(i) = orphan { self.laws[i].entry = id; if let (Some(m), Some(h)) = (self.core.meta.get_mut(i), self.history.last()) { m.base = h.text.clone(); } }
+        id
     }
 
     /// Laws that currently apply.
@@ -131,7 +139,7 @@ impl LawState {
             if r.pts == 0 && r.held.is_none() { continue; }
             let pct = if r.held.is_some() { self.pct(r, tp.t.tier, g).min(99) } else { self.pct(r, tp.t.tier, g) };
             let top = r.contrib.iter().max_by_key(|c| c.pts);
-            let done = top.map(|c| { let named = c.what.key.is_some() && c.what == r.bind || c.sub != SUB_NONE && r.bind.key.is_some(); let p = book::phrase(c, &r.names, named, &r.quote, r.of, self.parent_name(r.parent)); if c.sub == SUB_BELIEF { inst::cap_first(&p) } else { format!("{} {p}", if c.who == Who::You { "You" } else { "The villagers" }) } }).unwrap_or_default();
+            let done = top.map(|c| { let (own, named) = book::names_for(c, r.bind); let p = book::phrase(c, own.as_ref().unwrap_or(&r.names), named, &r.quote, r.of, self.parent_name(r.parent)); if c.sub == SUB_BELIEF { inst::cap_first(&p) } else { format!("{} {p}", if c.who == Who::You { "You" } else { "The villagers" }) } }).unwrap_or_default();
             let omen = inst::omen(&tp.t, &r.names);
             let hint = if let Some(l) = r.held { format!("{done}. Blocked by a locked law: {}. Unlock that first, or leave things as they are.", self.law(l).map(|x| x.name.as_str()).unwrap_or("an older law")) }
                 else { match r.stage {
@@ -153,7 +161,7 @@ impl LawState {
         let mut frontier = vec![id];
         while i < frontier.len() && out.len() < 16 {
             let p = frontier[i]; i += 1;
-            for (l, m) in self.laws.iter().zip(&self.core.meta) { if m.parent == Some(p) && l.status == LawStatus::Active && !out.contains(&l.id) && l.id != id { out.push(l.id); frontier.push(l.id); } }
+            for (l, m) in self.laws.iter().zip(&self.core.meta) { if (m.parent == Some(p) || m.parent2 == Some(p)) && l.status == LawStatus::Active && !out.contains(&l.id) && l.id != id { out.push(l.id); frontier.push(l.id); } }
         }
         out
     }
@@ -183,7 +191,7 @@ impl LawState {
         if total > 0 { s.eco = counts.iter().map(|&(k, n)| (k, (n as u64 * 1000 / total) as u16)).filter(|e| e.1 > 0).take(sig::SIG_ECO).collect(); s.eco.sort(); }
         s.beliefs = self.core.ledger.beliefs.iter().filter(|(_, b)| b.adoption() > 0).map(|(k, b)| (k.stable_hash(), b.adoption() as u8)).take(sig::SIG_BELIEFS).collect(); s.beliefs.sort();
         for &d in Dial::ALL { let v = self.dial(d); if v != if sig::is_tint(d) { 0 } else { 100 } { s.dials.push((d, v)); } }
-        s.terrain = self.core.terrain.iter().filter(|t| t.1 != 0).map(|&(k, n)| (k.stable_hash(), n)).take(sig::SIG_TERRAIN).collect(); s.terrain.sort();
+        s.terrain = self.core.terrain.iter().filter(|t| t.2 != 0).map(|&(k, r, n)| (rng::hash2(k.stable_hash(), (r.x as u32 as u64) << 32 | r.z as u32 as u64), n)).take(sig::SIG_TERRAIN).collect(); s.terrain.sort();
         s
     }
 
@@ -225,7 +233,7 @@ impl LawState {
     pub fn cause_detail(&self, id: LawId) -> Option<CauseDetail> {
         let m = self.core.meta.iter().find(|m| m.id == id)?;
         let lines = m.cause.iter().zip(m.shares.iter().chain(std::iter::repeat(&0))).map(|(c, s)| CauseLine { actor: c.who, verb: c.verb, what: c.what, sub: c.sub, count: c.count, pts: c.pts, share_pct: *s }).collect();
-        Some(CauseDetail { template: m.tpl, bound: m.bind, tier: m.tier, group: m.group, aspect: m.aspect, lines, first_tick: m.first_tick, enact_tick: m.enact_tick, parent: m.parent, omen: m.omen_entry, sealed: m.sealed })
+        Some(CauseDetail { template: m.tpl, bound: m.bind, tier: m.tier, group: m.group, aspect: m.aspect, lines, first_tick: m.first_tick, enact_tick: m.enact_tick, parent: m.parent, parent2: m.parent2, omen: m.omen_entry, omen_tick: (m.omen_tick != 0).then_some(m.omen_tick), sealed: m.sealed })
     }
     pub fn revert_preview(&self, id: LawId, reg: &Registry) -> Option<RevertPreview> {
         let l = self.law(id)?;
@@ -236,7 +244,7 @@ impl LawState {
     /// Add a template made at run time (AI). Validated against the caps and the world's wildness. False when refused.
     pub fn add_template(&mut self, mut t: LawTemplate) -> bool {
         self.ensure();
-        if t.law.key.is_none() || t.law.key.as_str().starts_with("custom.") || t.feeds.is_empty() || self.core.custom.len() >= CUSTOM_CAP || self.rt.cp.by_key.contains_key(&t.law.key) || t.wild > wild_of(self.core.wild_pct) { return false; }
+        if t.law.key.is_none() || t.law.key.as_str().starts_with("custom.") || weave::is_weave(t.law.key) || t.feeds.is_empty() || self.core.custom.len() >= CUSTOM_CAP || self.rt.cp.by_key.contains_key(&t.law.key) || t.wild > wild_of(self.core.wild_pct) { return false; }
         clamp_template(&mut t);
         if t.law.name.is_empty() || t.omen.is_empty() { return false; }
         self.core.custom.push(t);
@@ -340,7 +348,7 @@ impl LawState {
         if !self.rt.clean { self.sanitize(); }
         let sy = Syms::default();
         let source: Vec<LawTemplate> = match &self.rt.source { Some(s) => s.as_ref().clone(), None => ws_content::content().laws.clone() };
-        let mut all: Vec<LawTemplate> = source.into_iter().chain(self.core.custom.iter().cloned()).filter(|t| t.law.key.is_some() && !t.feeds.is_empty() && !t.law.key.as_str().starts_with("custom.")).chain(customs::templates(&sy)).collect();
+        let mut all: Vec<LawTemplate> = source.into_iter().chain(self.core.custom.iter().cloned()).filter(|t| t.law.key.is_some() && !t.feeds.is_empty() && !t.law.key.as_str().starts_with("custom.") && !weave::is_weave(t.law.key)).chain(customs::templates(&sy)).chain(weave::templates(&sy)).collect();
         all.sort_by_key(|t| t.law.key); all.dedup_by(|a, b| a.law.key == b.law.key); all.truncate(4096);
         let mut cp = Compiled { by_verb: vec![Vec::new(); ledger::VERBS], sy, ..Compiled::default() };
         for (ti, mut t) in all.into_iter().enumerate() {
@@ -361,7 +369,7 @@ impl LawState {
             cp.tpl.push(Tpl { t, parametric, feed_sel, quiet, generic });
         }
         self.rt.cp = Arc::new(cp);
-        self.rt.terrain_ix = self.core.terrain.iter().enumerate().map(|(i, t)| (t.0, i as u32)).collect();
+        self.rt.terrain_ix = self.core.terrain.iter().enumerate().map(|(i, t)| ((t.0, t.1), i as u32)).collect();
         self.rt.ready = true;
     }
 
@@ -389,8 +397,9 @@ impl LawState {
         c.queue.truncate(QUEUE_CAP); c.queue.retain_mut(|q| clamp_law(&mut q.law));
         c.approved.truncate(4); c.notices.truncate(64); c.custom.truncate(CUSTOM_CAP); for t in &mut c.custom { clamp_template(t); }
         c.custom.retain(|t| t.law.key.is_some() && !t.law.name.is_empty());
-        c.sealed.truncate(SEAL_CAP); c.dlog.truncate(512); c.terrain.truncate(sig::SIG_TERRAIN); if c.terrain.is_empty() { c.terrain.push((Sym::NONE, 0)); }
-        let mut keys: Vec<Sym> = Vec::new(); c.terrain.retain(|t| { let new = !keys.contains(&t.0); if new { keys.push(t.0); } new });
+        c.sealed.truncate(SEAL_CAP); c.dlog.truncate(512); c.terrain.truncate(sig::SIG_TERRAIN); if c.terrain.is_empty() { c.terrain.push((Sym::NONE, RegionId::default(), 0)); }
+        let mut keys: Vec<(Sym, RegionId)> = Vec::new(); c.terrain.retain(|t| { let new = !keys.contains(&(t.0, t.1)); if new { keys.push((t.0, t.1)); } new });
+        for m in &mut c.meta { m.notes.truncate(NOTE_CAP); for n in &mut m.notes { *n = text::clean(n, 200); } m.base = text::clean(&m.base, PAGE_LEN); }
         c.gov.g_fb = c.gov.g_fb.clamp(40, 100); c.gov.used = c.gov.used.min(20_000); c.gov.skipped = c.gov.skipped.min(20_000); c.gov.seen = c.gov.seen.min(20_000); c.gov.bonus = c.gov.bonus.min(20_000);
         c.ledger.sanitize(); c.whisper.sanitize(); c.sig0.sanitize();
         self.rt.clean = true;
@@ -409,8 +418,8 @@ impl LawState {
         for e in events { match e.kind { EventKind::Harvested { .. } => harvested.push(e.pos), EventKind::Planted { .. } => planted.push(e.pos), _ => {} } }
         for e in events {
             match &e.kind {
-                EventKind::BlockBroken { block } => self.terrain(*block, -1), EventKind::BlockPlaced { block } => self.terrain(*block, 1),
-                EventKind::BlockChanged { from, to } => { self.terrain(*from, -1); self.terrain(*to, 1); continue; }
+                EventKind::BlockBroken { block } => self.terrain(*block, e.pos, -1), EventKind::BlockPlaced { block } => self.terrain(*block, e.pos, 1),
+                EventKind::BlockChanged { from, to } => { self.terrain(*from, e.pos, -1); self.terrain(*to, e.pos, 1); continue; }
                 EventKind::ConvictionSpread { topic, text, holders, of } => { self.belief(*topic, text, *holders, *of, e); continue; }
                 EventKind::ClaimMade { topic, text, .. } if e.actor == EntityId::PLAYER => self.belief(*topic, text, 0, 0, e),
                 _ => {}
@@ -421,11 +430,12 @@ impl LawState {
         }
         self.rt.harvested = harvested; self.rt.planted = planted;
     }
-    fn terrain(&mut self, block: Sym, delta: i32) {
+    fn terrain(&mut self, block: Sym, pos: BlockPos, delta: i32) {
         let c = &mut self.core;
-        if c.terrain.is_empty() { c.terrain.push((Sym::NONE, 0)); }
-        let i = match self.rt.terrain_ix.get(&block) { Some(i) => *i as usize, None if c.terrain.len() < sig::SIG_TERRAIN => { c.terrain.push((block, 0)); self.rt.terrain_ix.insert(block, c.terrain.len() as u32 - 1); c.terrain.len() - 1 } None => 0 };
-        if let Some(t) = c.terrain.get_mut(i) { t.1 = t.1.saturating_add(delta); }
+        if c.terrain.is_empty() { c.terrain.push((Sym::NONE, RegionId::default(), 0)); }
+        let key = (block, RegionId::of(pos));
+        let i = match self.rt.terrain_ix.get(&key) { Some(i) => *i as usize, None if c.terrain.len() < sig::SIG_TERRAIN => { c.terrain.push((key.0, key.1, 0)); self.rt.terrain_ix.insert(key, c.terrain.len() as u32 - 1); c.terrain.len() - 1 } None => 0 };
+        if let Some(t) = c.terrain.get_mut(i) { t.2 = t.2.saturating_add(delta); }
     }
     fn belief(&mut self, topic: Sym, text: &str, holders: u8, of: u8, e: &Event) {
         let led = &mut self.core.ledger;
@@ -482,7 +492,9 @@ impl LawState {
             if tp.parametric && d.what.key.is_none() { continue; }
             let bind = if tp.parametric { d.what } else { Thing::default() };
             let p = (pts * tp.t.feeds[fi as usize].pts_pct as u64 / 100 * boost / 100).min(1 << 20) as u32;
-            let c = Contrib { who: d.who, verb: d.verb, what: bind, sub: SUB_NONE, pts: p, count: d.n };
+            // A feed that asks for one named thing keeps that thing in the cause ("placed 3 scarecrows", not "placed 3 blocks").
+            let about = if !tp.parametric && tp.feed_sel[fi as usize].id.is_some() { d.what } else { bind };
+            let c = Contrib { who: d.who, verb: d.verb, what: about, sub: SUB_NONE, pts: p, count: d.n };
             self.feed(cp, ti, bind, c, d.pos, w, None);
             let seen_by = self.rt.witness.2;
             if witnessed && let Some(r) = self.record_mut(tp.t.law.key, bind) { r.witness = seen_by; }

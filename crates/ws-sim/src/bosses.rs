@@ -486,7 +486,7 @@ fn do_op(w: &mut World, f: &mut Fight, op: &ArenaOp, j: &mut Job) -> bool {
         }
         ArenaOp::Pillars { block, n, r, h } => {
             let b = w.reg.block_id(*block); let (n, h) = ((*n).clamp(1, 12) as u16, (*h).clamp(1, 6) as u16); if b.is_air() { return true; }
-            for _ in 0..3 { if j.i >= n * h || w.moves.edits_left == 0 { break; } let (pi, lv) = (j.i / h, j.i % h); j.i += 1; let mut g = rnd(pi as u64); let a = g.frange(0.0, std::f32::consts::TAU); let d = g.frange(*r as f32 * 0.35, *r as f32); let p = center + Vec3::new(a.cos(), 0.0, a.sin()) * d; if let Some(q) = cell(w, p) { let q = q.offset(0, lv as i32 - if lv > 0 && w.solid(q.down()) && w.block(q.down()) == b { 0 } else { 0 }, 0); let base = BlockPos::new(q.x, q.y, q.z); let top = (0..6).map(|k| base.offset(0, k, 0)).find(|c| w.replaceable(*c)).unwrap_or(base); if free(w, top) { moves::place_temp(w, top, b, now + 6000); } } }
+            for _ in 0..3 { if j.i >= n * h || w.moves.edits_left == 0 { break; } let (pi, lv) = (j.i / h, j.i % h); j.i += 1; let mut g = rnd(pi as u64); let a = g.frange(0.0, std::f32::consts::TAU); let d = g.frange(*r as f32 * 0.35, *r as f32); let p = center + Vec3::new(a.cos(), 0.0, a.sin()) * d; if let Some(base) = cell(w, p) { let _ = lv; let top = (0..6).map(|k| base.offset(0, k, 0)).find(|c| w.replaceable(*c)).unwrap_or(base); if free(w, top) { moves::place_temp(w, top, b, now + 6000); } } }
             j.i >= n * h
         }
         ArenaOp::Scatter { block, n, r } => {

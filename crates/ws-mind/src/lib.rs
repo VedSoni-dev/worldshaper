@@ -1,6 +1,6 @@
 //! Villager minds: needs, moods, memories, relations, beliefs, jobs, talk. Bodies live in ws-sim.
 //! How it works and how to tune it: docs/build/mind.md.
-pub mod belief; pub mod data; mod events; pub mod lex; mod life; pub mod mock; pub mod model; mod talk; mod trade; pub mod voice; pub mod works;
+pub mod belief; pub mod data; pub mod echo; mod events; pub mod lex; mod life; pub mod mock; pub mod model; mod talk; mod trade; pub mod voice; pub mod works;
 #[cfg(test)] mod tests;
 use model::*;
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,7 @@ pub struct MindState {
     roads: Vec<(i32, i32)>, links: Vec<(u8, u8)>,
     /// Shrines, torches, bars and other marks the village's beliefs leave on the world.
     pub works: works::Works,
+    pub echo: echo::Echo,
     /// Authored relations and beliefs waiting for everyone to exist.
     setup: Vec<(Vid, Vec<(Sym, i8, String)>, Vec<(Sym, u8)>)>,
     #[serde(skip)] cache: Cache,

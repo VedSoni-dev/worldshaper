@@ -429,6 +429,8 @@ pub(crate) fn attack(w: &mut World, target: EntityId) {
     let sharp = reg.props(held.thing).get(Prop::Sharp);
     let kind = if !held.is_empty() && sharp >= 30 { DamageKind::Pierce } else { DamageKind::Blunt };
     let at = w.pos_of(target).unwrap_or(w.player.pos);
+    // moves agent hook: which blow of the weapon's string this is
+    let raw = crate::moves_player::swing(w, target, raw, kind);
     w.hurt(target, raw.min(u16::MAX as u32) as u16, kind, EntityId::PLAYER);
     // what the tool is made of comes through in the blow
     let mp = if held.is_empty() { Props::EMPTY } else if held.material.is_some() && reg.item(held.material).is_some() { reg.props(Thing::item(held.material)) } else if held.material.is_some() { reg.props(Thing::block(held.material)) } else { reg.props(held.thing) };
@@ -749,6 +751,8 @@ pub fn guard(w: &World) -> u32 {
 /// Damage to the player in health points (0..=100 scale), after armour and difficulty. Returns points dealt.
 pub fn hurt(w: &mut World, amount: u16, kind: DamageKind, by: EntityId) -> u16 {
     if w.player.dead || amount == 0 || w.settings.mode == GameMode::Creative { return 0; }
+    // moves agent hook: the dodge, the guard and the parry
+    let amount = crate::moves_player::incoming(w, amount, kind, by); if amount == 0 { return 0; }
     if w.player.invuln > 0 && !matches!(kind, DamageKind::Hunger | DamageKind::Drown | DamageKind::Poison) { return 0; }
     let mut dmg = amount as u32;
     if !by.is_none() && by != EntityId::PLAYER { dmg = dmg * match w.settings.difficulty { Difficulty::Gentle => 50, Difficulty::Fair => 100, Difficulty::Hard => 150, Difficulty::Brutal => 200 } / 100; }

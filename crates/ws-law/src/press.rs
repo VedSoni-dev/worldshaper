@@ -74,6 +74,7 @@ impl LawState {
         self.core.ledger.decay();
         self.feed_quiet(&cp, w);
         self.tend_laws(&cp, w, ops);
+        self.weave_step(&cp, w, ops);
         self.account_slots();
         let g = self.ease();
         self.stages(&cp, w, g, ops);
@@ -268,29 +269,39 @@ impl LawState {
     fn player_pos(w: &dyn WorldRead) -> BlockPos { w.entity(EntityId::PLAYER).map(|i| BlockPos::from_vec(i.pos)).unwrap_or_default() }
 
     /// The omen becomes visible: rules installed, pencilled into the book, said out loud by the next villager you pass.
-    fn omen_begin(&mut self, i: usize, tp: &Tpl, w: &dyn WorldRead, ops: &mut Vec<Op>) {
+    /// The pencil entry is the page the law will be inked on; an omen that passed and returned reuses its page.
+    pub(crate) fn omen_begin(&mut self, i: usize, tp: &Tpl, w: &dyn WorldRead, ops: &mut Vec<Op>) {
         let tick = w.tick();
         let at = self.core.records[i].centroid(Self::player_pos(w));
         let cause = self.cause_of_record(i, at, vec![]);
         let omen = inst::omen(&tp.t, &self.core.records[i].names);
         let text = format!("{} The world has started to take it personally. Keep going and it becomes a law. Ease off and it passes.", cause.line);
-        let entry = self.push_entry(tick, EntryKind::Omen, omen.clone(), text, cause, None, 35);
+        let entry = match self.core.records[i].omen_entry.and_then(|e| self.entry_ix(e)) {
+            Some(ix) => { let h = &mut self.history[ix]; h.title = text::clean(&omen, limits::NAME_LEN * 2); h.text = text::clean(&text, PAGE_LEN); h.cause = cause; h.weight = 35; h.kind = EntryKind::Omen; h.id }
+            None => self.push_entry(tick, EntryKind::Omen, omen.clone(), text, cause, None, 35),
+        };
         let r = &mut self.core.records[i];
         r.stage = Stage::Looming; r.stage_tick = tick; r.murmur_due = !tp.t.murmur.is_empty(); r.omen_entry = Some(entry);
+        if r.omen_tick == 0 { r.omen_tick = tick; }
         ops.push(Op::Toast { title: "An omen".into(), text: format!("{omen}."), icon: if tp.t.law.icon.is_some() { tp.t.law.icon } else { sym("omen") } });
         ops.push(Op::Emit(Box::new(Event { tick, pos: at, actor: EntityId::NONE, kind: EventKind::Omen { text: omen } })));
         ops.push(Op::Fx { at, fx: sym("glow_motes"), color: 0, sound: sym("shiver") });
-        if !tp.t.omen_rules.is_empty() { self.core.version = self.core.version.wrapping_add(1); }
+        self.core.version = self.core.version.wrapping_add(1);
     }
-    fn omen_end(&mut self, i: usize, tp: &Tpl, tick: u64) {
+    /// The omen passes: its page says so (and is reused if it returns).
+    pub(crate) fn omen_end(&mut self, i: usize, tp: &Tpl, tick: u64) {
         let at = self.core.records[i].centroid(BlockPos::default());
-        let from = self.core.records[i].omen_entry.into_iter().collect();
-        let cause = self.cause_of_record(i, at, from);
+        let cause = self.cause_of_record(i, at, vec![]);
         let omen = inst::omen(&tp.t, &self.core.records[i].names);
-        self.push_entry(tick, EntryKind::Omen, format!("It passed: {}", inst::lower_first(&omen)), "You eased off, and the world let it go. For now.".into(), cause, None, 15);
+        if let Some(ix) = self.core.records[i].omen_entry.and_then(|e| self.entry_ix(e)) {
+            let day = self.day(tick);
+            let h = &mut self.history[ix];
+            h.title = text::clean(&format!("It passed: {}", inst::lower_first(&omen)), limits::NAME_LEN * 2);
+            h.text = text::clean(&format!("{} Day {day}: you eased off, and the world let it go. For now.", cause.line), PAGE_LEN); h.cause = cause; h.weight = 15;
+        }
         let r = &mut self.core.records[i];
         r.stage = Stage::Stirring; r.stage_tick = tick; r.forced = false; r.murmur_due = false;
-        if !tp.t.omen_rules.is_empty() { self.core.version = self.core.version.wrapping_add(1); }
+        self.core.version = self.core.version.wrapping_add(1);
     }
 
     /// Every gate of the template holds for this thing: enough recent deeds of the right kind.
@@ -314,7 +325,7 @@ impl LawState {
         for i in 0..self.core.records.len() {
             let Some(tp) = cp.by_key.get(&self.core.records[i].tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
             let held_gone = self.core.records[i].held.is_some_and(|h| self.law(h).is_none_or(|l| l.status != LawStatus::Locked));
-            let orphan = self.core.records[i].escalating && self.core.records[i].parent.and_then(|p| self.law(p)).is_none_or(|l| l.status != LawStatus::Active);
+            let orphan = self.core.records[i].escalating && self.core.records[i].weave.is_none() && self.core.records[i].parent.and_then(|p| self.law(p)).is_none_or(|l| l.status != LawStatus::Active);
             let held_cap = (self.theta(tp.t.tier, self.core.records[i].reverts, 100) * 99 / 100) as u32;
             let r = &mut self.core.records[i];
             if held_gone { r.held = None; }
@@ -447,15 +458,17 @@ impl LawState {
         let avail = self.slots_open();
         let early = avail <= 0;
         if early && (avail < 0 || gov.hold || (dc as u128) * 10 < (self.slot_dc(gov.seen as u64 + 1) as u128) * 8) { return; }
-        // Ready records by pressure; queued proposals from mind, magic and the Director count as 110 %.
-        let mut cands: Vec<(u32, Sym, Thing, usize)> = Vec::new();
+        // Ready records by pressure. Proposals from outside (the Director, magic) count as 110 % and gain a point a minute while they wait.
+        // Once three laws exist, every fourth slot belongs to the best thing from outside: a proposal or a village custom.
+        let lane = gov.used >= LANE_AFTER && gov.since_outside >= LANE_EVERY && !early;
+        let mut cands: Vec<(bool, u32, Sym, Thing, usize)> = Vec::new();
         for r in self.core.records.iter().filter(|r| r.stage == Stage::Ready && r.blocked_dc <= dc && !r.escalating) {
             let Some(tp) = cp.by_key.get(&r.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
-            cands.push((self.pct(r, tp.t.tier, g), r.tpl, r.bind, usize::MAX));
+            cands.push((lane && tp.generic, self.pct(r, tp.t.tier, g), r.tpl, r.bind, usize::MAX));
         }
-        for (qi, q) in self.core.queue.iter().enumerate() { cands.push((110, q.law.key, Thing::default(), qi)); }
-        cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        for (pct, key, bind, qi) in cands {
+        for (qi, q) in self.core.queue.iter().enumerate() { cands.push((lane, 110 + (tick.saturating_sub(q.tick) / 1200).min(60) as u32, q.law.key, Thing::default(), qi)); }
+        cands.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
+        for (_, pct, key, bind, qi) in cands {
             if early && pct < 150 { break; }
             if if qi == usize::MAX { self.propose_record(cp, key, bind, pct, How::Slot, START_STRENGTH, w, ops) } else { self.propose_queued(qi, w, ops) } { return; }
         }
@@ -568,14 +581,19 @@ impl LawState {
         // From outside: mind, magic, the Director, or the player's own truths.
         if !crate::clamp_law(&mut law) { return None; }
         if self.laws.len() >= limits::ACTIVE_LAWS && !self.prune_one() { return None; }
-        let never_refused = matches!(law.cause.kind, CauseKind::Setting | CauseKind::Origin) || (law.cause.kind == CauseKind::Magic && law.cause.actor_id == EntityId::PLAYER);
+        // Always let in: the world's founding truths, what the player says shall be so (WriteLaw), the player's own lasting magic, and rites.
+        let spoken = law.cause.kind == CauseKind::Words && law.cause.actor_id == EntityId::PLAYER;
+        let rite = law.tags.iter().any(|t| t.as_str() == "ritual");
+        let never_refused = matches!(law.cause.kind, CauseKind::Setting | CauseKind::Origin) || (law.cause.kind == CauseKind::Magic && law.cause.actor_id == EntityId::PLAYER) || spoken || rite;
         let paced = !never_refused && law.expires.is_none();
+        // They are never refused, but a spoken law or a rite still counts as the world's change for that slot when one is open.
+        let counts = paced || ((spoken || rite) && law.expires.is_none() && self.core.gov.first_law_tick.is_some() && self.slots_open() >= 1);
         if paced && !self.slot_free_now() { self.enqueue(law, tick); return None; }
         let (tier, group, aspect) = outside_class(&law);
         let bind = law.cause.thing.unwrap_or_default();
         let cand = Cand { key: law.key, aspect, bind, tier, group, rules: law.rules.len(), replaces: law.replaces.clone() };
         let key = law.key;
-        let ap = move |supersede, retire| Approved { key, tpl: Sym::NONE, bind, supersede, retire, slot: paced, how: How::Queue, tick, from: None, tier, group, aspect };
+        let ap = move |supersede, retire| Approved { key, tpl: Sym::NONE, bind, supersede, retire, slot: counts, how: How::Queue, tick, from: None, tier, group, aspect };
         match self.admit(&cand, 110) {
             Ok((supersede, retire)) => { let ap = ap(supersede, retire); self.install(law, ap, tick) }
             Err(Hold::Locked(_)) => None,
@@ -605,31 +623,44 @@ impl LawState {
         if law.strength == 0 { law.strength = START_STRENGTH; }
         let mut m = LawMeta { id, tpl: ap.tpl, bind: ap.bind, tier: ap.tier, group: ap.group, aspect: ap.aspect, applied: law.strength, ebb_dc: dc, born_dc: dc, enact_tick: tick, first_tick: tick, slot: ap.slot, stages, ..LawMeta::default() };
         let freeze = |m: &mut LawMeta, mut contrib: ArrayVec<Contrib, 4>| { contrib.sort_by_key(|c| std::cmp::Reverse(c.pts)); m.shares = book::shares(&contrib); m.cause = contrib.clone(); m.contrib = contrib; };
+        let mut omen = String::new();
         if ap.tpl.is_some() && let Ok(ri) = self.record_ix(ap.tpl, ap.bind) {
             let r = self.core.records.remove(ri);
+            if let Some(t) = self.rt.cp.by_key.get(&ap.tpl).map(|t| &self.rt.cp.tpl[*t as usize].t) { omen = inst::omen(t, &r.names); }
             m.depth = r.parent.and_then(|p| self.core.meta.iter().find(|x| x.id == p)).map(|x| x.depth + (ap.how != How::Escalation) as u8).unwrap_or(0);
-            m.names = r.names; m.first_tick = r.first_tick; m.parent = r.parent; m.quote = r.quote; m.of = r.of; m.omen_entry = r.omen_entry; m.reverts = r.reverts;
+            m.names = r.names; m.first_tick = r.first_tick; m.parent = r.parent; m.quote = r.quote; m.of = r.of; m.omen_entry = r.omen_entry; m.reverts = r.reverts; m.omen_tick = r.omen_tick;
+            if ap.how == How::Weave { m.parent2 = ap.from; }
             freeze(&mut m, r.contrib);
         }
         if ap.how == How::Queue { self.core.queue.retain(|q| q.law.key != law.key); }
         law.id = id; law.status = LawStatus::Active; law.born = tick;
-        let (d1, d2) = (book::day_of(m.first_tick, self.core.day_ticks), book::day_of(tick, self.core.day_ticks));
-        let mut text = match ap.how { How::Turning => "At the first sunset a bell rang once, and this became true. ".to_string(), How::Escalation if !grew_from.is_empty() => format!("{grew_from} grew into this. "), _ => String::new() };
-        text.push_str(&law.text);
-        if !law.cause.line.is_empty() { text.push_str(" Because "); text.push_str(&inst::lower_first(&law.cause.line)); }
-        if ap.tpl.is_some() { text.push_str(&format!(" First noticed on day {d1}, law since day {d2}.")); }
-        if law.strength < START_STRENGTH { text.push_str(" It is faint for now. It grows if you keep at it."); }
-        let weight = [60u8, 80, 100][ap.tier as usize];
-        let believed = ap.tpl.is_some().then(|| book::folk_theory(law.key.stable_hash() ^ tick));
-        law.entry = self.push_entry(tick, EntryKind::Law, law.name.clone(), text, law.cause.clone(), Some(id), weight);
-        if let Some(h) = self.history.last_mut() { h.believed = believed; }
-        let because = if law.cause.line.is_empty() { law.text.clone() } else { format!("Because {}", inst::lower_first(&law.cause.line)) };
-        self.core.notices.push(Notice::Toast { title: law.name.clone(), text: because, icon: if law.icon.is_some() { law.icon } else { sym("law") } });
+        // The page. A law the Director made is written up by the Director; a law that had an omen is inked over its pencil entry.
+        let director = law.tags.iter().any(|t| t.as_str() == "director");
+        let weight = if law.expires.is_some() { 25 } else { [60u8, 80, 100][ap.tier as usize] };
+        if director {
+            law.entry = self.adopt_page(&law);
+            if let Some(ix) = self.entry_ix(law.entry) { let h = &mut self.history[ix]; h.law = Some(id); m.base = h.text.clone(); }
+        } else {
+            m.base = self.page_base(&law, ap.how, &grew_from, m.first_tick, tick, &omen, ap.tpl.is_some());
+            let believed = ap.tpl.is_some().then(|| book::folk_theory(law.key.stable_hash() ^ tick));
+            // The pencilled omen pointed at nothing but itself; as a law its cause stands on its own.
+            law.cause.from.retain(|e| Some(*e) != m.omen_entry);
+            match m.omen_entry.and_then(|e| self.entry_ix(e)) {
+                Some(ix) => { let h = &mut self.history[ix]; h.kind = EntryKind::Law; h.tick = tick; h.title = law.name.clone(); h.text = m.base.clone(); h.cause = law.cause.clone(); h.law = Some(id); h.weight = weight; h.believed = believed; law.entry = h.id; }
+                None => { law.entry = self.push_entry(tick, EntryKind::Law, law.name.clone(), m.base.clone(), law.cause.clone(), Some(id), weight); if let Some(h) = self.history.last_mut() { h.believed = believed; } }
+            }
+            let because = if law.cause.line.is_empty() { law.text.clone() } else { format!("Because {}", inst::lower_first(&law.cause.line)) };
+            self.core.notices.push(Notice::Toast { title: law.name.clone(), text: because, icon: if law.icon.is_some() { law.icon } else { sym("law") } });
+        }
         self.core.notices.push(Notice::Fx { at: law.cause.at, fx: sym("glow_motes"), sound: sym("law"), color: LANTERN });
         if ap.how != How::Turning { self.core.notices.push(Notice::Ripple { at: law.cause.at, color: LANTERN }); }
         self.laws.push(law); self.core.meta.push(m);
         let g = &mut self.core.gov;
-        if ap.slot { g.used = g.used.saturating_add(1); g.last_enact_dc = dc; g.open_since_dc = dc; if g.first_law_tick.is_none() { g.first_law_tick = Some(tick); g.seen = g.seen.max(1); } }
+        if ap.slot {
+            g.used = g.used.saturating_add(1); g.last_enact_dc = dc; g.open_since_dc = dc;
+            if g.first_law_tick.is_none() { g.first_law_tick = Some(tick); g.seen = g.seen.max(1); }
+            if ap.how == How::Queue || ap.tpl.as_str().starts_with("custom.") { g.since_outside = 0; } else { g.since_outside = g.since_outside.saturating_add(1); }
+        }
         self.core.version = self.core.version.wrapping_add(1);
         Some(id)
     }
@@ -651,22 +682,19 @@ impl LawState {
         let Some(i) = self.laws.iter().position(|l| l.id == id) else { return };
         if !is_on(self.laws[i].status) { return; }
         self.laws[i].status = status;
-        let l = &self.laws[i];
-        let name = l.name.clone();
-        let (kind, title, text, actor, line, weight) = match why {
-            End::Superseded(new) => (EntryKind::Revert, format!("{name} gave way"), format!("{new} took its place: the world follows who you are now. You can restore the old law from this page."), "the world".to_string(), format!("{new} claimed the same ground."), 40),
-            End::Grew(new) => (EntryKind::Revert, format!("{name} grew up"), format!("It became {new}. The old law is kept here in case you want it back."), "the world".into(), "You kept feeding it until it could not stay small.".to_string(), 30),
-            End::Crowded => (EntryKind::Death, format!("{name} faded"), "The world can only hold so many laws at once. This was the weakest, so it quietly retired. You can restore it.".to_string(), "the world".into(), "There was no room left.".into(), 40),
-            End::Expired => (EntryKind::Death, format!("{name} wore off"), "It was only ever borrowed. The world has gone back to its old opinion.".into(), "time".into(), "Its time ran out.".into(), 30),
-            End::Orphaned => (EntryKind::Death, format!("{name} faded"), "The law it grew out of was undone, and it could not stand on its own.".into(), "the world".into(), "Its parent law was undone.".into(), 35),
-            End::Undone(by) => (EntryKind::Revert, format!("Undone: {name}"), format!("{by} undid this law. What it already changed stays changed; only the rule is gone. It cannot come back for a while, and next time it will take twice as much."), by.to_string(), format!("{by} chose to undo it."), 50),
-            End::LetGo(by) if by.ends_with('.') => (EntryKind::Death, format!("{name} was let go"), format!("{by} So the law has faded. It can be restored from this page."), "the villagers".to_string(), by.to_string(), 40),
-            End::LetGo(by) => (EntryKind::Death, format!("{name} was let go"), format!("{by} let this law fade. It can be restored from this page."), by.to_string(), format!("{by} let it fade."), 40),
+        let temp = self.laws[i].expires.is_some();
+        let (note, weight, chosen) = match why {
+            End::Superseded(new) => (format!("gave way to {new}: the world follows who you are now. It can be restored."), 40, false),
+            End::Grew(new) => (format!("grew into {new}."), 30, false),
+            End::Crowded => ("faded to make room: the world holds only so many laws, and this was the weakest. It can be restored.".to_string(), 40, false),
+            End::Expired => ("wore off. It was only ever borrowed.".to_string(), if temp { 15 } else { 30 }, false),
+            End::Orphaned => ("faded: a law it stood on was undone, and it could not stand on its own.".to_string(), 35, false),
+            End::Undone(by) => (format!("{} undid it. What it already changed stays changed; only the rule is gone.", if by == "You" { "you" } else { by }), 50, true),
+            End::LetGo(by) if by.ends_with('.') => (format!("{by} So it faded. It can be restored."), 40, true),
+            End::LetGo(by) => (format!("{} let it fade. It can be restored.", if by == "You" { "you" } else { by }), 40, true),
         };
-        let you = actor.eq_ignore_ascii_case("you");
-        let cause = Cause { kind: if you { CauseKind::Setting } else { l.cause.kind }, actor: if you { "you".into() } else { actor }, actor_id: if you { EntityId::PLAYER } else { EntityId::NONE }, line, at: l.cause.at, from: vec![l.entry], counts: vec![], thing: l.cause.thing };
-        self.push_entry(tick, kind, title, text, cause, Some(id), weight);
-        for (l, m) in self.laws.iter().zip(self.core.meta.iter_mut()) { if m.parent == Some(id) && l.status == LawStatus::Active && !matches!(why, End::Grew(_)) { m.fade_tick = Some(tick + 1200); } }
+        self.page_note(i, tick, &note, weight, chosen);
+        for (l, m) in self.laws.iter().zip(self.core.meta.iter_mut()) { if (m.parent == Some(id) || m.parent2 == Some(id)) && l.status == LawStatus::Active && !matches!(why, End::Grew(_)) { m.fade_tick = Some(tick + 1200); } }
         self.core.notices.push(Notice::Changed { law: id, status });
         self.core.version = self.core.version.wrapping_add(1);
     }
@@ -687,13 +715,13 @@ impl LawState {
                 if self.laws.iter().filter(|l| l.status == Locked).count() >= LOCK_CAP { return false; }
                 self.laws[i].status = Locked; self.laws[i].expires = None;
                 if let Some(m) = self.core.meta.get_mut(i) { m.fade_tick = None; }
-                self.status_entry(i, tick, &by, you, "Locked", "locked this law. Nothing can change or remove it now: not magic, not fate, not a better idea.", 45);
+                self.status_entry(i, tick, &by, you, "Locked", "locked it. Nothing can change or remove it now: not magic, not fate, not a better idea.", 70);
             }
             (Locked, Active) => {
                 if !you { return false; }
                 self.laws[i].status = Active;
                 if let Some(m) = self.core.meta.get_mut(i) { m.ebb_dc = dc; }
-                self.status_entry(i, tick, &by, you, "Unlocked", "unlocked this law. It is fair game again.", 30);
+                self.status_entry(i, tick, &by, you, "Unlocked", "unlocked it. It is fair game again.", 60);
             }
             (Active | Locked, Reverted) => {
                 if cur == Locked && !you { return false; }
@@ -719,11 +747,9 @@ impl LawState {
             Err(_) => {}
         }
     }
-    fn status_entry(&mut self, i: usize, tick: u64, by: &str, you: bool, word: &str, what: &str, weight: u8) {
-        let l = &self.laws[i];
-        let (id, status) = (l.id, l.status);
-        let cause = Cause { kind: if you { CauseKind::Setting } else { CauseKind::Magic }, actor: if you { "you".into() } else { by.to_string() }, actor_id: if you { EntityId::PLAYER } else { EntityId::NONE }, line: format!("{by} chose to."), at: l.cause.at, from: vec![l.entry], counts: vec![], thing: l.cause.thing };
-        self.push_entry(tick, if word == "Restored" { EntryKind::Law } else { EntryKind::Deed }, format!("{word}: {}", l.name), format!("{by} {what}"), cause, Some(id), weight);
+    fn status_entry(&mut self, i: usize, tick: u64, by: &str, _you: bool, _word: &str, what: &str, weight: u8) {
+        let (id, status) = (self.laws[i].id, self.laws[i].status);
+        self.page_note(i, tick, &format!("{} {what}", if by == "You" { "you" } else { by }), weight, true);
         self.core.notices.push(Notice::Changed { law: id, status });
         self.core.version = self.core.version.wrapping_add(1);
     }
@@ -739,7 +765,7 @@ impl LawState {
         let m = &mut self.core.meta[i]; m.applied = START_STRENGTH; m.fade_tick = None; m.ebb_dc = dc; m.acc = 0;
         let (tpl, bind) = (m.tpl, m.bind);
         if let Ok(ri) = self.record_ix(tpl, bind) { self.core.records.remove(ri); }
-        self.status_entry(i, tick, by, you, "Restored", "brought this law back, with its original cause, at ordinary strength.", 50);
+        self.status_entry(i, tick, by, you, "Restored", "brought it back, with its original cause, at ordinary strength.", 60);
         true
     }
     pub(crate) fn seal_inner(&mut self, id: LawId, tick: u64) -> bool {
@@ -750,7 +776,7 @@ impl LawState {
         m.sealed = true;
         let (tpl, bind) = (m.tpl, m.bind);
         if tpl.is_some() { self.core.sealed.push((tpl, bind)); if let Ok(ri) = self.record_ix(tpl, bind) { self.core.records.remove(ri); } }
-        self.status_entry(i, tick, "You", true, "Sealed", "sealed this law away. It will never form again in this world, whatever anyone does. You were quite sure.", 45);
+        self.status_entry(i, tick, "You", true, "Sealed", "sealed it away. It will never form again in this world, whatever anyone does. You were quite sure.", 45);
         true
     }
 }

@@ -75,6 +75,7 @@ pub(crate) fn hud_refresh(w: &mut World) {
     for pr in &w.pressures { h = mix(h, pr.pct as u64 ^ (pr.title.len() as u64) << 8); }
     h = mix(h, p.biome.stable_hash());
     h = mix(h, crate::gifts::wonder(w) as u64 ^ w.gifts_sig);
+    h = mix(h, w.moves.hud_sig);
     if w.settings.rules.show_coordinates { let b = BlockPos::from_vec(p.pos); h = mix(h, rng::hash_pos(2, b.x, b.y, b.z)); }
     h = mix(h, if p.hint_until > w.tick { p.hint.len() as u64 + 1 } else { 0 });
     if h == w.hud_sig && !w.hud_dirty { return; }
@@ -97,7 +98,7 @@ pub(crate) fn hud_refresh(w: &mut World) {
         crate_open, talk, laws: w.laws_view.clone(), history: w.history_arc.clone(), pressures: w.pressures.clone(), settings: w.settings_arc.clone(),
         biome: reg.biome(p.biome).map(|b| b.name.clone()).unwrap_or_default(), pos: BlockPos::from_vec(p.pos), creations,
         hint: if p.hint_until > w.tick { p.hint.clone() } else { String::new() },
-        gifts: crate::gifts::views(w), wonder: crate::gifts::wonder(w), quests: Vec::new(), clues: Vec::new(), boss: None, making: None, ideas: crate::guide::ideas(w), met: Default::default(),
+        gifts: crate::gifts::views(w), wonder: crate::gifts::wonder(w), quests: Vec::new(), clues: Vec::new(), boss: crate::bosses::view(w), making: None, ideas: crate::guide::ideas(w), met: Default::default(),
         };
     w.hud = Arc::new(hud);
 }

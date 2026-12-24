@@ -68,6 +68,8 @@ pub struct Brain {
     pub generation: u8,
     /// Pets: `PET_*`, and when the owner was last near.
     pub pet: u8, pub owner_seen: u64,
+    /// Quiet ticks spent near someone it resents, toward forgetting.
+    pub calm: u32,
 }
 impl Brain {
     #[inline] pub fn dest(&self) -> Vec3 { Vec3::from(self.dest) }

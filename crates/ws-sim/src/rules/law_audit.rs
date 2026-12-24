@@ -85,6 +85,28 @@ fn audit(law: &Law, src: &'static str) -> Row {
         }
         else if let Some((_, d)) = reg.items.iter().enumerate().find(|(i, d)| sel.matches(Kinds::ITEM, d.key, &d.tags, &reg.eff_items[*i])) { partner[j] = w.drop_item(home + Vec3::new(1.0, 0.5, 0.0), ItemStack::new(Thing::item(d.key), 1), Vec3::ZERO); }
     }
+    // conditions that can be arranged are arranged: what must be near is put near, what must be beside is put beside
+    for (j, lr) in law.rules.iter().enumerate() {
+        for c in lr.rule.conds.iter().filter(|c| !c.not) {
+            let spots: Vec<BlockPos> = cells.iter().filter(|x| x.0 == j).map(|x| x.1).chain(beasts.iter().filter(|b| b.0 == j).filter_map(|b| w.pos_of(b.1)).map(BlockPos::from_vec)).collect();
+            match &c.c {
+                Cond::Near { what, cmp: Cmp::Ge | Cmp::Gt, n, .. } => {
+                    let want = (*n as usize + 1).min(4);
+                    if let Some((_, d)) = reg.species.iter().enumerate().find(|(i, d)| what.kinds.0 & Kinds::BLOCK.0 == 0 && what.matches(Kinds::CREATURE, d.key, &d.tags, &reg.eff_species[*i])) {
+                        for p in spots.iter().take(3) { for k in 0..want { crate::spawn::spawn_creature(&mut w, d.key, p.center() + Vec3::new(1.0 + k as f32 * 0.5, 0.0, -1.0)); } }
+                    } else if let Some((i, _)) = reg.blocks.iter().enumerate().skip(1).find(|(i, d)| d.key.is_some() && what.matches(Kinds::BLOCK, d.key, &d.tags, &reg.eff_blocks[*i])) {
+                        for p in &spots { for (dx, dz) in [(1, 1), (-1, 1), (1, -1), (-1, -1)].into_iter().take(want) { if let Some(y) = w.stand_y(p.x + dx, p.z + dz) { w.set_cell(BlockPos::new(p.x + dx, y.max(p.y), p.z + dz), Cell::new(BlockId(i as u16))); } } }
+                    } else if what.kinds.0 & Kinds::PLAYER.0 != 0 && let Some(p) = spots.first() { w.player.pos = p.center() + Vec3::new(2.0, 0.5, 2.0); w.player.prev = w.player.pos; }
+                }
+                Cond::Adjacent { what, dirs } => {
+                    let f = Face::ALL.into_iter().find(|f| *dirs == 0 || dirs & 1 << *f as u8 != 0).unwrap_or(Face::PosX);
+                    let b = if what.id == Sym::new("air") { Some(BlockId::AIR) } else { reg.blocks.iter().enumerate().skip(1).find(|(i, d)| d.key.is_some() && what.matches(Kinds::BLOCK, d.key, &d.tags, &reg.eff_blocks[*i])).map(|(i, _)| BlockId(i as u16)) };
+                    if let Some(b) = b { for p in cells.iter().filter(|x| x.0 == j).map(|x| x.1).collect::<Vec<_>>() { w.set_cell(p.step(f), Cell::new(b)); } }
+                }
+                _ => {}
+            }
+        }
+    }
     for e in &mut w.ents.list { e.hp = 60_000; e.hp_max = 60_000; e.persist = true; }
     w.ents.rebuild_grid(w.player.pos);
     let others: Vec<EntityId> = w.ents.list.iter().filter(|e| e.is_being()).map(|e| e.id).collect();
@@ -99,6 +121,24 @@ fn audit(law: &Law, src: &'static str) -> Row {
             for p in [Phase::Dawn, Phase::Day, Phase::Dusk, Phase::Night, Phase::Noon, Phase::Midnight, Phase::Moonrise] { if w.time.is_phase(p) { w.events_prev.push(Event { tick: w.tick, pos: BlockPos::default(), actor: EntityId::NONE, kind: EventKind::DayPhase(p) }); } }
             w.events_prev.push(Event { tick: w.tick, pos: BlockPos::default(), actor: EntityId::NONE, kind: EventKind::WeatherStarted(w.time.weather) });
             w.carry_prev = 0;
+        }
+        // flags, levels, counters and wounds that a condition asks for come and go
+        if t % 200 == 120 || t % 200 == 190 || t == 350 {
+            let on = t % 200 == 120;
+            for (j, lr) in law.rules.iter().enumerate() {
+                for c in lr.rule.conds.iter().filter(|c| !c.not) {
+                    match &c.c {
+                        Cond::Flag { who: Who::Me, flag } if t != 350 => {
+                            for p in cells.iter().filter(|x| x.0 == j).map(|x| x.1).collect::<Vec<_>>() { let cur = w.get_cell(p); if !cur.is_air() { w.set_cell(p, cur.set_flag(*flag, on)); } }
+                            for id in beasts.iter().filter(|b| b.0 == j).map(|b| b.1) { if id == me { w.player.flags = if on { w.player.flags | *flag as u8 } else { w.player.flags & !(*flag as u8) }; } else if let Some(e) = w.ents.get_mut(id) { e.flags = if on { e.flags | *flag as u8 } else { e.flags & !(*flag as u8) }; } }
+                        }
+                        Cond::Level { who: Who::Me, cmp: Cmp::Ge | Cmp::Gt | Cmp::Eq, v } if on => for p in cells.iter().filter(|x| x.0 == j).map(|x| x.1).collect::<Vec<_>>() { let cur = w.get_cell(p); if !cur.is_air() { w.set_cell(p, cur.set_level((*v + 1).min(15))); } },
+                        Cond::Health { who: Who::Me, cmp: Cmp::Le | Cmp::Lt, pct } if t != 350 => for id in beasts.iter().filter(|b| b.0 == j).map(|b| b.1) { if let Some(e) = w.ents.get_mut(id) { e.hp = if on { ((e.hp_max as u32 * *pct as u32 / 100) as u16).saturating_sub(1).max(1) } else { e.hp_max }; } },
+                        Cond::Counter { key, cmp: Cmp::Ge | Cmp::Gt, v } if t == 350 => { let at = cells.iter().find(|x| x.0 == j).map(|x| x.1).unwrap_or(BlockPos::from_vec(w.player.pos)); w.rules.count(*key, at, v.saturating_mul(2).saturating_add(5)); }
+                        _ => {}
+                    }
+                }
+            }
         }
         if t % 7 == 0 {
             let other = |k: usize| others.get((t as usize / 7 + k) % others.len().max(1)).copied().unwrap_or(me);

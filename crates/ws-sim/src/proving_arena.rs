@@ -284,6 +284,8 @@ impl Lab {
         if self.ticks.is_multiple_of(4) { self.rescan(true); }
         let wk = self.w.time.weather; if wk != self.ctx.weather && !self.log.iter().rev().take(40).any(|o| o.seen == Seen::Weather(wk)) { self.note(Seen::Weather(wk)); }
     }
+    /// Look at the watched box right now (counts are taken from the last look).
+    pub fn rescan_now(&mut self) { self.rescan(true); }
     /// Blocks of one kind in the watched box.
     pub fn count_block(&self, b: BlockId) -> u32 { self.scan.iter().filter(|c| c.block() == b).count() as u32 }
     pub fn count_species(&self, key: Sym) -> u32 { self.w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::Creature && e.species == key && e.brain.state != crate::entity::State::Dead).count() as u32 }

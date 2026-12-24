@@ -126,6 +126,8 @@ pub struct Relation {
     /// Value lost to them, for the gift that buys forgiveness.
     pub loss: u16,
     pub confront_day: u32,
+    /// The player has owned up to what they did to this one: where forgiveness starts.
+    pub owned: bool,
 }
 
 pub const B_DISSENT: u8 = 1; pub const B_SEEN: u8 = 2; pub const B_ACTED: u8 = 4;
@@ -204,7 +206,12 @@ pub struct Promise { pub kind: PromiseKind, pub what: Term, pub due: u32, pub ma
 
 /// What the villager last asked, so a bare "yes" means something.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum Pending { #[default] None, Request, Trade, Claim(u16) }
+pub enum Pending { #[default] None, Request, Trade, Claim(u16), /** asked to borrow the famous thing */ Lend }
+
+/// How someone carries a death.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum GriefForm { #[default] None, Silence, Drink, Prayer, Revenge, Forgiveness, Work }
+impl GriefForm { pub fn key(self) -> &'static str { match self { GriefForm::None => "", GriefForm::Silence => "silence", GriefForm::Drink => "drink", GriefForm::Prayer => "prayer", GriefForm::Revenge => "revenge", GriefForm::Forgiveness => "forgiveness", GriefForm::Work => "work" } } }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct Convo {
@@ -255,6 +262,20 @@ pub struct Villager {
     pub victim: Sym,
     pub dead: bool,
     pub convo: Convo,
+    /// How they grieve, for whom, since which day.
+    pub grief: (GriefForm, Vid, u32),
+    /// How far short of the job they fall, in percent of its output: 0 for someone who has always done it.
+    pub green: u8,
+    /// Took up a dead person's work without wanting it; what they did before.
+    pub unwilling: bool, pub old_job: Sym,
+    /// What came to them from the dead: whose trade, and the stock on the shelf.
+    pub legacy: (Sym, [u8; 4]),
+    /// Who else is in on their secret (bit per villager).
+    pub secret_known: u64,
+    /// What they watched the player do while young: kills, kindnesses, makings, harms.
+    pub shaped: [u8; 4], pub growing: bool,
+    /// Put out of the village by a trial.
+    pub outcast: bool,
 }
 
 impl Villager {

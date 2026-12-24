@@ -211,7 +211,7 @@ impl GameUi {
         }
         let rx = s.x + 300.0; let rw = s.right() - rx - 18.0;
         if level == 0 { let hint = self.gift_hint(hud, Gift::Joining, "The standing stones have an altar. It is asleep. So is this."); self.v_quiet(ui, [rx, s.y + 40.0], rw, hint, true); return; }
-        if let Some(m) = self.making_shown(hud) { let c = Rect::new(rx - 8.0, s.y + 8.0, rw + 18.0, s.h - 18.0); ui.with_rot(-0.01, c.center(), |ui| ui.stuff(c, Stuff::Paper).edge(Edge::Deckle).lift(5.0).curl(0.6).seed(33).draw()); self.v_making(ui, c.inset_xy(14.0, 14.0), hud, m, true); return; }
+        if let Some(m) = self.making_shown(hud) { let c = Rect::new(rx - 8.0, s.y + 8.0, rw + 18.0, s.h - 18.0); ui.with_rot(-0.01, c.center(), |ui| ui.stuff(c, Stuff::Paper).edge(Edge::Deckle).lift(5.0).curl(0.6).seed(33).draw()); self.v_making(ui, c.inset_xy(14.0, 14.0), m, true); return; }
         if let Some(t) = self.made { self.v_made(ui, Rect::new(rx - 6.0, s.y + 10.0, rw + 14.0, s.h - 22.0), t); return; }
         let (Some(a), Some(c)) = (things[0], things[1]) else { ui.write_wrap(Rect::new(rx, s.y + 26.0, rw, 0.0), "Lay two things in the hollows. Shift-click them in your pack. The same pair always joins the same way here.", Typeface::TextItalic, 16.0, 21.0, rgba(CREAM, 0.8), 5, 1.0); return; };
         ui.carve(rx, s.y + 16.0, &tmp!("{} and {}", reg.name(a), reg.name(c).to_lowercase()), Typeface::Fell, 20.0, rgb(0x23272B), rgba(0xE4EAEE, 0.55));
@@ -240,7 +240,7 @@ impl GameUi {
         for i in 0..6 { let t = i as f32 / 6.0; let a = [q[0] + 32.0 + 18.0 * t, q[1] + 110.0 - 86.0 * t]; ui.stroke_line(&Pen::new(InkKind::Ink, 0.8, rgba(CREAM, 0.7)).seed(i), a, [a[0] - 14.0 + 4.0 * t, a[1] - 14.0]); ui.stroke_line(&Pen::new(InkKind::Ink, 0.8, rgba(CREAM, 0.7)).seed(i + 9), a, [a[0] + 12.0 - 2.0 * t, a[1] - 4.0]); }
         let a = p.inset_xy(34.0, 26.0);
         if level == 0 { let hint = self.gift_hint(hud, Gift::Imagining, "Not yet. See more of the world first. Then sleep under the oldest tree."); self.v_quiet(ui, [a.x + 20.0, a.y + 120.0], a.w - 60.0, hint, false); ui.sketch(Rect::new(a.right() - 130.0, a.y + 230.0, 110.0, 100.0), &Sketch::Tree(TreeShape::Round), &Pen::pencil(1.1).progress(0.6).color(rgba(GRAPHITE, 0.5))); return; }
-        if let Some(m) = self.making_shown(hud) { self.v_making(ui, a, hud, m, false); return; }
+        if let Some(m) = self.making_shown(hud) { self.v_making(ui, a, m, false); return; }
         if let Some(t) = self.made { self.v_made(ui, a.inset_xy(20.0, 30.0), t); return; }
         ui.write(a.x, a.y - 6.0, "Describe it", Typeface::Fell, 28.0, ink);
         let scope = match level { 1 => "A plant or a simple block, for now.", 2 => "Plants, blocks, items and tools.", _ => "Anything small enough to carry or tame." }; ui.hand(a.x + 150.0, a.y + 2.0, scope, Typeface::Note, 20.0, rgba(NOTE_INK, 0.9), 1.0, 5);

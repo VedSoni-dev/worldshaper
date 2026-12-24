@@ -144,6 +144,7 @@ pub struct Core {
     pub meta: Vec<LawMeta>, pub ledger: Ledger, pub records: Vec<Record>, pub queue: Vec<Queued>, pub approved: Vec<Approved>, pub notices: Vec<Notice>,
     pub gov: Gov, pub whisper: WhisperState, pub sig0: Signature, pub sig0_done: bool, pub dlog: Vec<(u32, u16)>,
     pub custom: Vec<LawTemplate>, pub sealed: Vec<(Sym, Thing)>,
-    /// Blocks placed minus blocks removed, per block key, in first-seen order. Slot 0 collects everything past the cap.
-    pub terrain: Vec<(Sym, i32)>,
+    /// Blocks placed minus blocks removed, per block key and 128 m region, in first-seen order. Slot 0 collects everything past the cap.
+    /// Where a world was changed is part of what it has become: two builders in different valleys do not have the same world.
+    pub terrain: Vec<(Sym, RegionId, i32)>,
 }

@@ -81,7 +81,7 @@ impl GameUi {
             _ => {
                 // A law: written across the sky as the book writes it, and underlined once in red.
                 let size = 46.0f32; let tw = ui.face_measure(&t.text, Typeface::Fell, size).min(c.w - 120.0);
-                ui.with_text_shadow(|ui| ui.write_wrap(Rect::new(cx - tw * 0.5, y, tw + 12.0, 0.0), &t.text, Typeface::Fell, size, size * 1.1, cream, 1, wr));
+                ui.with_text_shadow(|ui| { ui.write_wrap(Rect::new(cx - tw * 0.5, y, tw + 12.0, 0.0), &t.text, Typeface::Fell, size, size * 1.1, cream, 1, wr); });
                 ui.stroke_path(&Pen::new(InkKind::Wet, 3.4, rgb(0xB8372B)).seed(9).wobble(0.9).progress(later), &[[cx - tw * 0.5 - 8.0, y + 58.0], [cx - tw * 0.1, y + 61.0], [cx + tw * 0.2, y + 56.0], [cx + tw * 0.5 + 14.0, y + 59.0]]);
                 if !t.sub.is_empty() { ui.with_alpha(later, |ui| ui.with_text_shadow(|ui| ui.write_in(Rect::new(cx - 420.0, y + 68.0, 840.0, 28.0), &t.sub, Typeface::TextItalic, 19.0, rgba(CREAM, 0.95), Align::Center))); }
             }
@@ -110,7 +110,7 @@ impl GameUi {
 
     // ---------- The making sheet ----------
     /// `a`: the writing area of the page. `compact`: the small sheet on the fusing stone.
-    pub(crate) fn v_making(&mut self, ui: &mut Ui, a: Rect, hud: &HudView, m: &MakingView, compact: bool) {
+    pub(crate) fn v_making(&mut self, ui: &mut Ui, a: Rect, m: &MakingView, compact: bool) {
         let ink = rgb(INK); let ink2 = rgba(INK, 0.72); let red = rgb(RED_INK); let reg = self.reg.clone(); let note = rgba(NOTE_INK, 0.95);
         let (title, body, row) = if compact { (20.0, 14.5, 22.0) } else { (28.0, 16.5, 27.0) };
         let name = if !m.name.is_empty() { m.name.as_str() } else if m.done { "It would not be made" } else { "Something is forming" };

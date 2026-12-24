@@ -436,16 +436,16 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     let mut f = Fired::default(); let mut reacted = 0u32; let mut extra_inst = 0u32; let mut cracked = false;
     let (table, _) = reactions();
     if d.react && kind != ThingKind::Spell {
-        for r in table.iter().filter(|r| r.clash.is_some()) {
+        // A secret is the whole story of its pair: nothing else crowds in, not even a clash.
+        let stock = d.stock.clone();
+        let secret = table.iter().find(|r| r.secret && (r.kinds.is_empty() || r.kinds.contains(&kind)) && r.fits(&stock));
+        for r in table.iter().filter(|r| r.clash.is_some() && secret.is_none()) {
             let (a, b) = r.clash.unwrap(); let clash = d.raw.get(a).saturating_sub(r.floor).min(d.raw.get(b)); if clash == 0 { continue; }
             if d.raw.get(a) == d.base_props.get(a) && d.raw.get(b) == d.base_props.get(b) { continue; }
             d.raw.set(a, d.raw.get(a) - clash); d.raw.set(b, d.raw.get(b) - clash);
             d.opposition += clash as u32;
             if clash >= r.min.max(1) && r.min > 0 { fire(&mut d, r, clash, reg, &mut f); reacted += 1; extra_inst += r.inst as u32; cracked |= r.pat == Some(Pattern::Cracks); }
         }
-        let stock = d.stock.clone();
-        // A secret is the whole story of its pair: nothing else crowds in.
-        let secret = table.iter().find(|r| r.secret && (r.kinds.is_empty() || r.kinds.contains(&kind)) && r.fits(&stock));
         if let Some(r) = secret { fire(&mut d, r, 70, reg, &mut f); extra_inst += r.inst as u32; }
         let mut cands: Vec<(u16, usize)> = Vec::new();
         for (i, r) in table.iter().enumerate().filter(|(_, r)| r.clash.is_none() && !r.secret && secret.is_none()) {

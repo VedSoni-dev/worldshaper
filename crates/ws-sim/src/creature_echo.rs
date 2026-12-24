@@ -46,6 +46,17 @@ pub fn lineage(w: &World, species: Sym) -> Line {
     items.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0))); l.fear_item = items.first().map(|x| x.0).unwrap_or(Sym::NONE);
     l
 }
+/// Closure-shaped lookups, for a `MindView`-style struct in ws-law:
+/// what `creature` remembers about `about` (0 = nothing, else the latest `entity::M_*`).
+pub fn memory_of(w: &World, creature: EntityId, about: EntityId) -> u8 { w.ents.get(creature).and_then(|e| e.brain.memo.iter().filter(|m| m.who == about).max_by_key(|m| m.at).map(|m| m.what)).unwrap_or(0) }
+/// `entity::PET_*` of a tame animal (0 = with its owner or not a pet).
+pub fn pet_phase(w: &World, id: EntityId) -> u8 { w.ents.get(id).filter(|e| e.owner.0 != 0).map(|e| e.brain.pet).unwrap_or(0) }
+/// One line about a kind: (alive, how many resent `about`, how many trust `about`, bits of resisted damage kinds, the item most feared, generations).
+pub fn kind_state(w: &World, species: Sym, about: EntityId) -> (u32, u32, u32, u16, Sym, u8) {
+    let l = lineage(w, species); let (mut bad, mut good, mut bits) = (0, 0, 0u16);
+    for e in &w.ents.list { if e.alive && e.kind == EntKind::Creature && e.species == species && e.brain.state != State::Dead { if e.brain.resents(about) { bad += 1; } if e.brain.trusts(about) { good += 1; } bits |= e.brain.resist; } }
+    (l.alive, bad, good, bits, l.fear_item, l.generations)
+}
 /// Kinds wiped out somewhere and what moved in, oldest first.
 pub fn niches(w: &World) -> &[Niche] { &w.creatures.niches }
 /// Packs: (species, den, members wanted, killed by the player so far).

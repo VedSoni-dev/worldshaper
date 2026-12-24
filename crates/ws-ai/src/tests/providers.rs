@@ -15,7 +15,7 @@ fn alive(pid: i64) -> bool { unsafe { libc::kill(pid as i32, 0) == 0 } }
 
 const TAGS: &str = r#"{"models":[{"name":"llama3.2:latest","size":2019393189},{"name":"qwen2.5:1.5b","size":986061892},{"name":"qwen2.5:7b","size":4683087332},
     {"name":"qwen2.5:32b","size":19851349856},{"name":"qwen2.5-coder:14b","size":7600000000},{"name":"qwen3-embedding:8b","size":4700000000}]}"#;
-fn ollama_mock(chat: &'static str) -> Mock {
+pub(super) fn ollama_mock(chat: &'static str) -> Mock {
     mock(move |_, s| {
         let body = if s.head.starts_with("GET /api/tags") { TAGS.to_owned() } else if s.head.starts_with("POST /api/chat") { json!({ "message": { "role": "assistant", "content": chat }, "done": true, "done_reason": "stop" }).to_string() } else { r#"{"done":true}"#.to_owned() };
         Resp { status: 200, body, delay_ms: 0, headers: vec![] }

@@ -129,7 +129,7 @@ fn a_pit_grows_steps() {
     let deep = w.player.pos.y;
     assert!(deep < at.y as f32 - 3.0, "did not fall in: {deep}");
     let yaw = w.player.yaw; let mut said = false;
-    for t in 0..500 { settle(&mut w); w.advance(&[Command::Move(MoveInput { yaw, jump: t % 12 < 3, ..Default::default() })]); let n = notes(&mut w).0; if !n.is_empty() || t % 50 == 0 { eprintln!("t{t} y{} dead{} jumps{} at{:?} since{} notes{:?}", w.player.pos.y, w.player.dead, w.guide.pit_jumps, w.guide.pit_at, w.guide.pit_since, n); } if n.iter().any(|s| s.0 == "pit") { said = true; break; } }
+    for t in 0..500 { settle(&mut w); w.advance(&[Command::Move(MoveInput { yaw, jump: t % 12 < 3, ..Default::default() })]); let n = notes(&mut w).0; if !n.is_empty() || t % 10 == 0 && t < 200 { eprintln!("t{t} y{} jumps{} pit{:?} stairs{} last_note{} tick{}", w.player.pos.y, w.guide.pit_jumps, w.guide.per.iter().find(|p| p.0.as_str() == "pit").map(|p| p.1), w.guide.stairs, w.guide.last_note, w.tick); } if n.iter().any(|s| s.0 == "pit") { said = true; break; } }
     assert!(said, "nobody noticed the pit");
     run(&mut w, 3, &[]);
     // one neighbour of the hole floor is now a step with air above it

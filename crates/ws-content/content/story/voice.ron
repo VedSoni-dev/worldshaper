@@ -1,0 +1,88 @@
+// The chronicler's lines for occasions. Dry, exact, fond against their better judgement. Never mystical, never an exclamation mark.
+// `{slots}` are filled by the engine; a line whose slot is empty is still printed, so keep every line sound without them where noted.
+[
+(key: "wrong_link", lines: [
+  "Those two have never met.",
+  "I've untied that. It was holding nothing up.",
+  "No. But you tied it very neatly.",
+  "Thread is cheap. That one was still a waste of it.",
+  "If those were connected I would have written it down. I write everything down.",
+  "You may be right. I have no evidence that you are, and I have all the evidence.",
+  "That is a guess. I can tell by the knot.",
+]),
+(key: "same_link", lines: ["Already tied. Twice does not make it truer.", "That knot is still holding. Leave it be."]),
+(key: "leaf_again", lines: [
+  "You have this page already. This is the other half of the tear. It fits. I checked while you weren't looking.",
+  "The same leaf, from the other end. Somebody took care that it could be found twice. They did not trust one hiding place. They did not trust much, by then.",
+]),
+(key: "errand_dropped", lines: [
+  "Dropped. I've left it in the book with a line through it. A black one.",
+  "You have decided not to. That is also a decision, and I've dated it.",
+  "Put down. They will manage, or they won't, and either way I'll hear.",
+]),
+(key: "nemesis_name", lines: ["Old Patience", "Mother Latch", "Halfmoon", "Nobody's Dog", "Longwait", "The Bill Collector", "Second Helping", "Quiet Tuesday", "Auntie"]),
+
+// ------------------------------------------------------------------ the Hearing
+(key: "hearing_open", lines: [
+  "You came. I was not sure you would, and I am usually sure. Sit, or don't. There are three witnesses. I did not choose them. You did, over some time, without meaning to. That is how witnesses are generally chosen.",
+]),
+(key: "witness_law", lines: [
+  "The first witness is a law. It says: 'I am {law}. {text} You did not mean to make me. {cause} I have been true for {days} days. Nobody asked the things I am true about.'",
+  "The first witness is a law. It says: 'My name is {law}. {text} I am not complaining. I would only like it read into the book how I came about: {cause} That is all. I am quite a small law. I was the worst you had.'",
+]),
+(key: "witness_law_undone", lines: [
+  "The first witness is a law you unwrote. It says: 'I was {law}. {text} {cause} Then you undid me, and I stopped. What I had already changed did not. I am told you know that now. I am told somebody always has to find it out again.'",
+]),
+(key: "witness_law_none", lines: [
+  "The first witness should be a law. None has come. You have been here all this time and the valley has not had to make one rule about you. I have never had to write that before. I am not sure whether it is an alibi or a confession.",
+]),
+(key: "witness_loved", lines: [
+  "The second witness could not come. It is a long walk and there is work. {who} sent this instead: 'You gave me things {gifts} times and never once asked what for. You did {errands} of the things I asked. I would set a place for you. I think I already do.'",
+  "The second witness sent a letter, by a child, who lost the envelope. {who} writes: 'Tell them you came round {gifts} times with your hands full. Tell them I do not know your name either and it has never mattered. Tell them the chair is the right height.'",
+]),
+(key: "witness_loved_struck", lines: [
+  "The second witness could not come. {who} sent this: 'You gave me things {gifts} times. You hit me {blows}. I have thought about which to send word of, and I am sending both, because that is what you are. I'd still set you a place. I'd sit where I could see your hands.'",
+]),
+(key: "witness_nobody", lines: [
+  "The second witness should be somebody who loves you. I sent round. Nobody was sure who I meant. That is not a judgement. You have been busy. I only note that when the Founder stood here the whole valley came, and look how that went.",
+]),
+(key: "witness_made", lines: [
+  "The third witness is a thing you made. It does not speak, so I will. '{words}', you said, and there it was. There are {n} of them now. You did not ask what {things} eat, or where they go in winter, or whether they wanted to be. It has walked a long way to stand here and look at you. It does not seem to be angry. It seems to be waiting to be told what it is for.",
+]),
+(key: "witness_fate", lines: [
+  "The third witness is a kind of creature that was not in the world when you woke. Nobody drew it. It came about because of what you did to what was here before: the {things}. There are {n}. It has come to see who to thank, or who to blame. It has not decided. Neither have I.",
+]),
+(key: "witness_tamed", lines: [
+  "The third witness is one of the {things} you tamed. It came the whole way at your heel without being called. It would follow you off a cliff. I point that out because a person once made a whole valley feel like that about them, and I am what is left of the person.",
+]),
+(key: "witness_hunted", lines: [
+  "The third witness is one of the {things}. You have killed {n} of them. This one came anyway. It stands at the edge of the page, as far off as it can and still be counted present. It has nothing to say. It wanted you to have to look at one that was alive.",
+]),
+(key: "witness_none", lines: [
+  "The third witness should be the strangest thing your time here has put into the world. I have looked. There is nothing in this country that was not here before you. You have changed nothing that breathes. The Founder could not have said that. I am trying to decide whether I envy you.",
+]),
+(key: "question_knows", lines: [
+  "That is the evidence. You know who I am, and whose hands those are. So here is the question, and it is the same one I was asked: now that you know what a law is, what will you do with the pen? I answered with a red line. Tear down the red and you answer as I did. Build on the page and you take it all back, name and pen. Or go home and put the book in someone else's hands. I never thought of that one.",
+]),
+(key: "question_blind", lines: [
+  "That is the evidence. You have not asked me who I am; most people get round to it. No matter. The question does not depend on it: now that you have seen what a law is, what will you do with the pen? Tear down the red banner and you strike your own name. Build on the page and you keep writing. Or go home and put the book in someone else's hands. Take your time. The page has waited forty years and it is tile.",
+]),
+(key: "adjourned", lines: [
+  "Adjourned. You walked off in the middle of your own hearing, which is the most sensible thing anyone has done at this desk. The question will keep. It is the main thing it does.",
+]),
+
+// ------------------------------------------------------------------ after the endings: what the chronicler says when a new law lands
+(key: "struck_law", lines: [
+  "A law settled today. I have entered the cause as 'somebody'. It is restful.",
+  "Something changed, because of something somebody did. I am told that is all history ever was.",
+  "Another law. No author I can name. I find I prefer the column that way.",
+]),
+(key: "kept_law", lines: [
+  "We have made another. I say 'we'. I have checked and I still mean it.",
+  "A law of ours. I would like us to remember the receipt this time. I am keeping it here.",
+  "Ours. I counted the cost before I inked it. It came to more than last time. It always does.",
+]),
+(key: "countersign", lines: [
+  "'Fair.'", "'I'd have put it stronger.'", "'Against. But write that I was asked.'", "'Hm.'", "'Provided somebody tells the sheep.'", "'For, with a grudge.'", "'I don't understand it and I'm for it.'", "'Ask me again in winter.'", "'Mark me, we sang worse ones.'",
+]),
+]

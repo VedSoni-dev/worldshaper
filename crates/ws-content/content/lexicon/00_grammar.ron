@@ -42,7 +42,7 @@
 (w: "ten|dozen|twelve|many|lots of|dozens of|countless|several|hundred|thousand|a hundred|a thousand|numerous|a lot of|tons of", c: Num, x: 8),
 
 // ---- colours ----
-(w: "pale|pallid|wan|bleached|bone white|chalky", c: Colour, col: 0xE4E0D8),
+(w: "pale|pallid|wan|bleached|chalky", c: Colour, col: 0xE4E0D8),
 (w: "red|ruddy", c: Colour, col: 0xB0413E),
 (w: "crimson|scarlet|dark red|blood red|deep red|vermilion", c: Colour, col: 0x9E2B33),
 (w: "orange|tangerine", c: Colour, col: 0xD4803A),

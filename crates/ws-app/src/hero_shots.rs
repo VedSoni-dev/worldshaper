@@ -111,20 +111,21 @@ const fn v(x: f32, y: f32, z: f32) -> Vec3 { Vec3::new(x, y, z) }
 fn fx(at: Vec3, key: &str, color: u32, n: u8) -> Ev { Ev::Fx { at, fx: Sym::new(key), color, n } }
 fn emit(a: Vec3, b: Vec3, key: &str, color: u32, n: u8, rate: f32) -> Emit { Emit { a, b, fx: Sym::new(key), color, n, rate, from: 0.0, to: 1.0e6 } }
 
-/// Where the word stands in the Classic valley: across the meadow in front of the Waking Knoll, reading west to east and
-/// facing south. The knoll and the bell tower of Wrenfold rise behind its middle and the low sun rakes along it.
-pub const CLASSIC_TITLE: (i32, i32) = (-38, 24);
+/// Where the word stands in the Classic valley: across the meadow south of the Waking Knoll, reading west to east and
+/// facing south. The first sun comes along it from the east; the knoll and the bell tower of Wrenfold stand behind it.
+pub const CLASSIC_TITLE: (i32, i32) = (-46, 26);
 
-/// The opening: low and close at the last letters as they rise against the light, then up and round to the front
-/// until the whole word stands in frame with the land behind it.
-fn title_shot(p: &Placement, lift: &dyn Fn(Vec3) -> Vec3) -> Shot {
+/// The opening: low and close at the last letters as they rise, then up and back until the whole word stands in the
+/// right two thirds of the frame, its lit ends towards the camera. `evening` = the word faces west and is shot at sunset.
+fn title_shot(p: &Placement, evening: bool, lift: &dyn Fn(Vec3) -> Vec3) -> Shot {
     let (tc, f, r) = (p.centre(), p.front(), p.reading());
     let half = WORD_LEN as f32 * 0.5;
     let e0 = tc + r * (half + 8.0) + f * 13.0 - Vec3::Y * 1.0;
-    let mid = tc + r * (half + 5.0) + f * 36.0 + Vec3::Y * 3.5;
-    let e1 = tc + r * 6.0 + f * 54.0 + Vec3::Y * 12.5;
-    Shot::new("title", 15.0, Curve::via(lift(e0), lift(mid), lift(e1)), Curve::line(tc + r * 22.0 + Vec3::Y * 0.5, tc + r * 2.0), (52.0, 60.0), Sky::day(0.462, 0.482).cloud(0.36))
-        .frame(0.26).once()
+    let mid = tc + r * (half + 8.0) + f * 32.0 + Vec3::Y * 3.0;
+    let e1 = tc + r * (half - 8.0) + f * 50.0 + Vec3::Y * 9.0;
+    let sky = if evening { Sky::day(0.474, 0.490) } else { Sky::day(0.010, 0.028) };
+    Shot::new("title", 15.0, Curve::via(lift(e0), lift(mid), lift(e1)), Curve::line(tc + r * 22.0 + Vec3::Y * 0.5, tc - r * 4.0), (52.0, 64.0), sky.cloud(0.36))
+        .frame(0.0).once()
         .cue(1.2, Ev::Build(0))
         .cue(8.4, Ev::Ripple { at: tc - Vec3::Y * 3.0, color: GOLD })
 }
@@ -142,7 +143,7 @@ pub fn classic(g: &Generator) -> Stage {
     let mut s = Vec::new();
 
     // 0. The word assembles.
-    s.push(title_shot(&title, &|p| Vec3::new(p.x, p.y.max(top(p.x.floor() as i32, p.z.floor() as i32) + 2.2), p.z)).cast(G_VILLAGE | G_FARM | G_WILD | G_SKY).done());
+    s.push(title_shot(&title, false, &|p| Vec3::new(p.x, p.y.max(top(p.x.floor() as i32, p.z.floor() as i32) + 2.2), p.z)).cast(G_VILLAGE | G_FARM | G_WILD | G_SKY).done());
 
     // 1. Wrenfold at golden hour: a drone comes up off the river and the village opens out, the word catching the last sun.
     s.push(Shot::new("wrenfold", 14.0,
@@ -256,9 +257,10 @@ pub fn generic(g: &Generator, home: Vec3) -> Stage {
     let lift = |p: Vec3, clear: f32, a: Vec3, b: Vec3| -> Vec3 { v(p.x, p.y.max(ridge(a, b) + clear), p.z) };
     let mut s = Vec::new();
 
-    // The word stands across the view, a little ahead of home, on the flattest strip there.
-    let along = if view.x.abs() > view.z.abs() { (0, if view.x > 0.0 { 1 } else { -1 }) } else { (if view.z > 0.0 { -1 } else { 1 }, 0) };
-    let back = if view.x.abs() > view.z.abs() { (if view.x > 0.0 { 1 } else { -1 }, 0) } else { (0, if view.z > 0.0 { 1 } else { -1 }) };
+    // The word stands across the view, a little ahead of home, on the flattest strip there. It never faces north
+    // (the sun never gets there): looking south it is turned to face east or west instead.
+    let (along, back) = if view.z < 0.0 && view.z.abs() >= view.x.abs() { ((1, 0), (0, -1)) } else if view.x >= 0.0 { ((0, 1), (1, 0)) } else { ((0, -1), (-1, 0)) };
+    let evening = back == (1, 0);
     let mut spot = (i32::MAX, hx, hz);
     for d in [26, 34, 42, 52] { for sidle in [-16, 0, 16] {
         let (cx, cz) = (hx + back.0 * d + along.0 * sidle, hz + back.1 * d + along.1 * sidle);
@@ -274,7 +276,7 @@ pub fn generic(g: &Generator, home: Vec3) -> Stage {
     let title = Placement { origin: BlockPos::new(spot.1, tbase, spot.2), along, back };
 
     // 0. The word assembles.
-    s.push(title_shot(&title, &|p| lift(p, 2.5, p, p)).done());
+    s.push(title_shot(&title, evening, &|p| lift(p, 2.5, p, p)).done());
 
     // 1. Crane: from the grass at home up to the view.
     let (a, b) = (centre - view * 16.0 + side * 5.0, centre - view * 30.0 + side * 12.0 + Vec3::Y * 22.0);

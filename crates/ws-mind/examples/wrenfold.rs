@@ -99,6 +99,16 @@ fn main() {
                 row.push_str(&format!("{} {:?}@{} | ", p.first, p.activity, whereabouts));
             }
             if !quiet || hr as u32 % 3 == 0 { println!("day {} {:02}h  {}", day + 1, hr as u32, row.trim_end_matches(" | ")); }
+            if std::env::var("WREN_DEBUG").is_ok() && matches!(hr as u32, 1 | 22) {
+                for key in ["hesk", "odra"] {
+                    let Some(p) = w.mind.people.iter().find(|p| p.key.as_str() == key) else { continue; };
+                    let Some(e) = w.ents.get(p.id) else { continue; };
+                    let b = BlockPos::from_vec(e.pos);
+                    let mut around = String::new();
+                    for dy in [1, 0, -1] { for dz in -2..=2 { for dx in -2..=2 { let c = b.offset(dx, dy, dz); around.push_str(&format!("{}{} ", if dx == 0 && dz == 0 { "*" } else { "" }, w.def_at(c).key.as_str().chars().take(6).collect::<String>())); } around.push_str("/ "); } around.push_str("|| "); }
+                    println!("   DEBUG {key}: pos {:?} goal {:?} at {:?} body_goal_at {:?} mind_goal {:?} {:?} journey {:?} bars {:?}\n      {around}", e.pos, e.goal, e.goal_at, e.brain.state, p.goal, p.goal_at, p.journey, w.mind.works.bars);
+                }
+            }
         }
     }
     println!("\nWHO DID WHAT over {days} days (hours counted on the half hour)");

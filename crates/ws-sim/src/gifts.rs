@@ -66,7 +66,11 @@ pub fn offer(w: &mut World, c: &Creation, offered: &[ItemStack]) -> Result<(), S
 /// take the Wonder and say why on the page. Returns how many copies to form. Err = refused, with the line.
 /// Describing with nothing offered puts what the player holds on the table (never a tool, weapon or armour);
 /// those stacks are taken here. Fusion inputs stay the caller's to take.
-pub fn settle(w: &mut World, made: &mut ws_create::Made, fused: bool, offered: &[ItemStack]) -> Result<u16, String> {
+pub fn settle(w: &mut World, made: &mut ws_create::Made, fused: bool, offered: &[ItemStack]) -> Result<u16, String> { settle_parts(w, made, &mut [], fused, offered) }
+/// `settle` for a sentence that invents other things on the way (`ws_create::describe_parts`). The parts are
+/// priced with the main thing and may come back marked down; register them as they come back. Without this, a
+/// rule that hands out a thing the world does not hold yet is simply left out.
+pub fn settle_parts(w: &mut World, made: &mut ws_create::Made, parts: &mut [Creation], fused: bool, offered: &[ItemStack]) -> Result<u16, String> {
     if free(w) { return Ok(copies(&made.creation)); }
     let reg = w.reg.clone(); let mut p = pile(offered); let mut held: Option<(u8, u16)> = None;
     if !fused && p.is_empty() && let Some(st) = w.inv.get(w.player.selected) {
@@ -75,7 +79,7 @@ pub fn settle(w: &mut World, made: &mut ws_create::Made, fused: bool, offered: &
         if plain && one.total > 0 { let n = (want.total.div_ceil(one.total)).max(want.value.div_ceil(one.value.max(1))).clamp(1, st.count as u32) as u16; held = Some((w.player.selected, n)); p.push((st.thing, n)); }
     }
     let o = Offer { things: &p, wonder: w.gifts.wonder, fused, known: reg.exists(made.creation.thing()), max_count: copies(&made.creation) };
-    let q = worth::settle(&mut made.creation, &o, &reg)?;
+    let q = worth::settle_with(&mut made.creation, parts, &o, &reg)?;
     spend(w, q.wonder);
     if let Some((slot, n)) = held { w.inv.take_slot(slot, n); w.hud_dirty = true; }
     if let Some(first) = q.notes.first() { w.render.push(RenderEvent::Toast { title: if q.pct < 100 { "Not quite".into() } else { made.creation.name().to_string() }, text: first.clone(), icon: sym!("stars"), entry: EntryId(0) }); }

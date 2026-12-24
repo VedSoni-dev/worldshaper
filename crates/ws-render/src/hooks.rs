@@ -165,6 +165,9 @@ pub struct Shared {
     pub(crate) mat_layout: wgpu::BindGroupLayout,
     pub(crate) mat_bind: wgpu::BindGroup,
     pub(crate) lights_buf: wgpu::Buffer,
+    pub(crate) mist_buf: wgpu::Buffer,
+    pub(crate) mist_layout: wgpu::BindGroupLayout,
+    pub(crate) mist_bind: wgpu::BindGroup,
     pub(crate) shadow_layers: [wgpu::TextureView; 2],
 }
 impl Shared {

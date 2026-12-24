@@ -102,3 +102,53 @@ const BOX: vec3<f32> = vec3<f32>(36.0, 28.0, 36.0);
     a *= (1.0 - G.post.w) * (1.0 - fog_amount(v.rel) * 0.7);
     return vec4<f32>(c * a, a);
 }
+
+// Mist at the foot of waterfalls. The falls are found in the water meshes on upload; each one here is a foot position,
+// the width of the fall and its height. Soft puffs rise and drift from the foot, a few hang in the lower fall as spray.
+struct Mist { count: vec4<f32>, e: array<vec4<f32>, 48> };
+@group(2) @binding(1) var<uniform> MIST: Mist;
+@group(3) @binding(0) var mist_depth: texture_depth_2d;
+const MIST_PARTS: u32 = 40u;
+struct MOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) rel: vec3<f32>, @location(2) @interpolate(flat) fade: f32 };
+
+@vertex fn vs_mist(@builtin(vertex_index) vi: u32) -> MOut {
+    var o: MOut;
+    let id = vi / 6u;
+    let c = (3492u >> (2u * (vi % 6u))) & 3u;
+    let corner = vec2<f32>(f32(c & 1u), f32(c >> 1u)) - 0.5;
+    let e = id / MIST_PARTS;
+    let a = MIST.e[e * 2u];
+    let b = MIST.e[e * 2u + 1u];
+    let fi = f32(id) * 0.6180339 + b.y;
+    let r = vec3<f32>(hash11(fi + 0.13), hash11(fi * 1.31 + 4.7), hash11(fi * 0.77 + 9.1));
+    let t = G.cam_frac.w;
+    let life = fract(t * (0.16 + 0.12 * r.x) + r.y);
+    let tall = clamp(b.x / 20.0, 0.25, 1.5);
+    let spray = step(0.72, r.z);                       // about a quarter of them ride the falling water
+    let ang = r.y * 6.2831853;
+    let out_dir = vec2<f32>(cos(ang), sin(ang));
+    var p = a.xyz + vec3<f32>(out_dir.x * (0.8 + a.w * 0.8) * r.x, 0.15, out_dir.y * (0.8 + a.w * 0.8) * r.x);
+    // rise and spread from the foot, pushed a little by the wind
+    p += vec3<f32>(out_dir.x * 1.6 + G.wind.x * 0.5, 1.2 + 2.6 * tall, out_dir.y * 1.6 + G.wind.y * 0.5) * (life * (1.0 - 0.45 * life));
+    // spray starts some way up the fall and comes down with it
+    p = mix(p, a.xyz + vec3<f32>(out_dir.x * a.w * 0.35, min(b.x, 14.0) * r.x * (1.0 - life), out_dir.y * a.w * 0.35), spray);
+    let size = mix((1.1 + 3.0 * life) * (0.7 + 0.5 * tall), 0.5 + 0.7 * life, spray);
+    let rel = p + (G.cam_right.xyz * corner.x + G.cam_up.xyz * corner.y) * size;
+    o.rel = rel;
+    o.uv = corner * 2.0;
+    o.fade = sin(life * 3.14159265) * mix(0.27, 0.30, spray) * (1.0 - smoothstep(70.0, 110.0, length(p))) * smoothstep(0.6, 2.0, length(p));
+    o.clip = G.main_view_proj * vec4<f32>(rel, 1.0);
+    if (f32(e) >= MIST.count.x) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+    return o;
+}
+@fragment fn fs_mist(v: MOut) -> @location(0) vec4<f32> {
+    let r2 = dot(v.uv, v.uv);
+    if (r2 >= 1.0) { discard; }
+    // soft where the puff meets the ground or the rock behind it
+    let scene = linear_depth(textureLoad(mist_depth, vec2<i32>(v.clip.xy), 0));
+    let here = dot(v.rel, G.cam_fwd.xyz);
+    let soft = clamp((scene - here) / 1.2, 0.0, 1.0);
+    let a = (1.0 - r2) * (1.0 - r2) * v.fade * soft;
+    let light = G.ambient_sky.rgb * 1.5 + G.key_color.rgb * 0.42 * G.key_dir.w * cloud_shadow(v.rel) + vec3<f32>(0.5, 0.65, 1.0) * G.ambient_ground.w * 2.0 + dynamic_light(v.rel, vec3<f32>(0.0, 1.0, 0.0)) * 0.6;
+    return vec4<f32>(apply_fog(light, v.rel) * a, a);
+}

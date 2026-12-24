@@ -395,6 +395,8 @@ impl Hero {
     }
     #[cfg(test)]
     pub fn shots(&self) -> usize { self.stage.as_ref().map_or(0, |s| s.shots.len()) }
+    #[cfg(test)]
+    pub fn secs(&self, shot: usize) -> f32 { self.stage.as_ref().and_then(|s| s.shots.get(shot)).map_or(0.0, |s| s.secs) }
     /// Change shots without recompiling while looking for a framing: "shot key numbers; ...". Keys: time, fx, fov, secs, cloud, fog,
     /// eye and look (3, 6, 9 or 12 numbers: hold, line, via, bezier), teye / tlook (the same relative to the word:
     /// along, front, up).

@@ -193,7 +193,8 @@ fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) 
     for &p in AiProvider::ALL {
         let (ok, status) = data.ai_row(p);
         let sel = app.ai_provider == p;
-        let in_use = data.ai_in_use == p || (p == AiProvider::Off && !data.ai_live() && sel);
+        // What is answering right now. Automatic is a preference, never the thing in use; with nothing live, built-in is.
+        let in_use = (data.ai_live() && data.ai_in_use == p) || (p == AiProvider::Off && !data.ai_live());
         // One line each, so the chosen one's own fields and "Try it" stay in sight; what a choice means is written under it once chosen.
         let r = ui.alloc(ui.avail().w, 38.0);
         let mut clicked = false;

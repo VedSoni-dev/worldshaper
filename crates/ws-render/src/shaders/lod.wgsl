@@ -28,7 +28,8 @@ struct LOut {
     let water = (w0 >> 30u) & 1u;
     let canopy = w0 >> 31u;
     let mat = w1 & 0x1FFFu;
-    let drop = f32((w1 >> 13u) & 511u);
+    // skirts reach 3 m further down than asked, so lowered crown corners (below) never open a gap under a neighbour
+    let drop = f32((w1 >> 13u) & 511u) + 3.0;
     let rev = face == 0u || face == 2u || face == 5u;
     let row = select(3492u, 1944u, rev);
     let c = (row >> (2u * i)) & 3u;
@@ -38,6 +39,12 @@ struct LOut {
     if (face == 2u) { local = vec3<f32>(2.0 * (x + cu * w), y, 2.0 * (z + cv * h)); n = vec3<f32>(0.0, 1.0, 0.0); }
     else if (face < 2u) { local = vec3<f32>(2.0 * x, y - (1.0 - cv) * drop, 2.0 * (z + cu * w)); n = vec3<f32>(select(-1.0, 1.0, face == 0u), 0.0, 0.0); }
     else { local = vec3<f32>(2.0 * (x + cu * w), y - (1.0 - cv) * drop, 2.0 * z); n = vec3<f32>(0.0, 0.0, select(-1.0, 1.0, face == 4u)); }
+    if (canopy == 1u && (face == 2u || cv > 0.5)) {
+        // Tree tops arrive as flat-topped boxes. Every top corner sinks by its own amount (the same for each quad that
+        // shares it, so nothing tears): crowns become uneven, sloping facets instead of slabs.
+        let hh = hash31(vec3<f32>(f32(tile.origin.x & 1023) + local.x, local.y, f32(tile.origin.y & 1023) + local.z));
+        local.y -= 0.3 + 2.7 * hh;
+    }
     let rel = vec3<f32>(f32(tile.origin.x - G.cam_block.x) + local.x, local.y + tile.y_off - f32(G.cam_block.y), f32(tile.origin.y - G.cam_block.z) + local.z) - G.cam_frac.xyz;
     o.rel = rel;
     o.wp = local + vec3<f32>(f32(tile.origin.x & 255), 0.0, f32(tile.origin.y & 255));
@@ -47,12 +54,13 @@ struct LOut {
     if (face == 2u && m.color_top.w > 0.5) { a = m.color_top.rgb; }
     var col = mix(a, m.color_b.rgb, 0.42 * m.color_b.w);
     col = mix(col, col * G.grass_tint.rgb, m.params2.y * G.grass_tint.w);
-    // the tile does not say which tree: settle on a middling forest green so pale and dark woods are both close
-    if (canopy == 1u) { col = mix(col, vec3<f32>(0.11, 0.20, 0.12), 0.5) * 0.66; }
+    // a crown seen whole is darker than one lit leaf: it shades itself
+    if (canopy == 1u) { col *= 0.74; }
     o.albedo = col;
     o.misc = vec3<f32>(clamp((G.cam_frac.w - tile.fade_t0) / FADE_TIME, 0.0, 1.0), f32(water), f32(canopy));
     // skirts darken towards their foot, standing in for the occlusion full detail would have
     o.shade = select(1.0, 0.62 + 0.38 * cv, face != 2u);
+    if (canopy == 1u && face != 2u) { o.shade = 0.38 + 0.62 * smoothstep(0.55, 1.0, cv); }
     o.clip = G.view_proj * vec4<f32>(rel, 1.0);
     return o;
 }
@@ -81,7 +89,11 @@ fn lod_color(v: LOut) -> vec3<f32> {
         li.shadow = cloud_shadow(v.rel);
         // tree tops are bumpy: soften the top face of canopy so it does not read as a flat slab
         var n = v.n;
-        if (v.misc.z > 0.5) { n = normalize(n + vec3<f32>(wash.x - 0.5, 0.35, wash.y - 0.5) * 0.8); }
+        if (v.misc.z > 0.5) {
+            // light each sloping facet of a crown by its own tilt
+            if (v.n.y > 0.5) { let f = cross(dpdy(v.rel), dpdx(v.rel)); let fl = length(f); if (fl > 1e-9) { n = f / fl; if (n.y < 0.0) { n = -n; } } }
+            n = normalize(n + vec3<f32>(wash.x - 0.5, 0.35, wash.y - 0.5) * 0.6);
+        }
         c = light_surface(s, n, vdir, li);
     }
     c += law_ripple(v.rel);

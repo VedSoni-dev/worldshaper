@@ -19,6 +19,7 @@ pub(crate) struct Pipes {
     pub clouds: wgpu::RenderPipeline,
     pub target: wgpu::RenderPipeline,
     pub weather: wgpu::RenderPipeline,
+    pub mist: wgpu::RenderPipeline,
     pub bloom_first: wgpu::RenderPipeline,
     pub bloom_down: wgpu::RenderPipeline,
     pub bloom_up: wgpu::RenderPipeline,
@@ -66,6 +67,7 @@ impl Pipes {
         let l_lod = layout("lod", &[g, s, Some(lod)]);
         let l_scene = layout("scene", &[g, s]);
         let l_weather = layout("weather", &[g, s, Some(&shared.rain_layout)]);
+        let l_mist = layout("mist", &[g, s, Some(&shared.mist_layout), Some(&post.depth)]);
         let l_clouds = layout("clouds", &[g, s, Some(&post.depth)]);
         let l_post = layout("post", &[g, Some(&post.post)]);
 
@@ -99,6 +101,7 @@ impl Pipes {
             clouds: make(gpu, Desc { label: "clouds", layout: &l_clouds, module: &sky, vs: "vs_clouds", fs: Some("fs_clouds"), target: hdr_blend.clone(), depth: Some(wgpu::DepthStencilState { depth_compare: Some(wgpu::CompareFunction::Always), ..gpu.depth_state(false) }), cull: None }),
             target: make(gpu, Desc { label: "target block", layout: &l_scene, module: &fx, vs: "vs_target", fs: Some("fs_target"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: back }),
             weather: make(gpu, Desc { label: "weather", layout: &l_weather, module: &fx, vs: "vs_weather", fs: Some("fs_weather"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: None }),
+            mist: make(gpu, Desc { label: "mist", layout: &l_mist, module: &fx, vs: "vs_mist", fs: Some("fs_mist"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: None }),
             bloom_first: post_pipe("bloom first", "fs_bloom_first", plain(gpu.hdr_format)),
             bloom_down: post_pipe("bloom down", "fs_down", plain(gpu.hdr_format)),
             bloom_up: post_pipe("bloom up", "fs_up", Some(wgpu::ColorTargetState { format: gpu.hdr_format, blend: Some(additive), write_mask: wgpu::ColorWrites::ALL })),

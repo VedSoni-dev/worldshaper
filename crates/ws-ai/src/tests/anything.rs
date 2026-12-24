@@ -370,3 +370,51 @@ fn an_ollama_server_left_by_a_killed_game_is_stopped_at_the_next_start_and_nothi
         drop(ai);
     }
 }
+
+// ---------- by hand, against the real things on this Mac ----------
+
+fn real_env(k: &str) -> Option<String> { if k == crate::KEY_ENV || k == crate::SERVER_KEY_ENV { None } else { std::env::var(k).ok() } }
+
+/// scripts/cargo-lock.sh test --release -p ws-ai -- --ignored --nocapture --exact tests::anything::real_agent_from_the_detected_list
+/// Detects the agents on this Mac, picks Claude Code's command from the list as a player would, and presses "Try it" once.
+#[test]
+#[ignore]
+fn real_agent_from_the_detected_list() {
+    let d = tmp("real-agent");
+    let ai = Ai::start_cfg(Config { store: Box::new(MemStore::default()), ..Config::from_env(AiProvider::Off, "", "", d.to_path_buf(), &real_env) });
+    until("a look", || !ai.detect_agents().is_empty());
+    for a in ai.detect_agents() { eprintln!("detected: {a:?}"); }
+    let claude = ai.detect_agents().into_iter().find(|a| a.name == "Claude Code").expect("Claude Code is installed here");
+    let t = Instant::now();
+    ai.set_provider_target(AiProvider::Agent, "haiku", &claude.command);
+    ai.test_provider();
+    let waited = Instant::now();
+    while !matches!(ai.test_result(), ProviderTest::Done { .. }) { assert!(waited.elapsed() < Duration::from_secs(240)); std::thread::sleep(Duration::from_millis(50)); }
+    eprintln!("measured: pick to answer {:?}; {:?}; row {:?}", t.elapsed(), ai.test_result(), row(&ai, AiProvider::Agent));
+    assert!(matches!(ai.test_result(), ProviderTest::Done { ok: true, .. }));
+}
+
+/// scripts/cargo-lock.sh test --release -p ws-ai -- --ignored --nocapture --exact tests::anything::real_server_is_ollamas_openai_endpoint
+/// A real OpenAI-compatible server: Ollama's /v1, started here and stopped again. Run it alone.
+#[test]
+#[ignore]
+fn real_server_is_ollamas_openai_endpoint() {
+    let bin = provider::discover(&provider::search_dirs(&real_env)).ollama.expect("ollama is installed here");
+    let mut serve = std::process::Command::new(bin).arg("serve").env("OLLAMA_HOST", "127.0.0.1:11434").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).process_group(0).spawn().unwrap();
+    let d = tmp("real-server");
+    let ai = Ai::start_cfg(Config { store: Box::new(MemStore::default()), ..Config::from_env(AiProvider::Server, "qwen2.5:1.5b", "http://localhost:11434", d.to_path_buf(), &real_env) });
+    let t = Instant::now();
+    while ai.status() != AiStatus::Ready { assert!(t.elapsed() < Duration::from_secs(30), "{:?}", row(&ai, AiProvider::Server)); let _ = ai.available(); std::thread::sleep(Duration::from_millis(100)); }
+    eprintln!("row: {:?}", row(&ai, AiProvider::Server));
+    for _ in 0..2 { ai.test_provider(); eprintln!("measured: {:?}", tested(&ai)); }
+    let mut ok = 0;
+    for (i, w) in ["a wolf made of embers", "a glass fish that sings at dusk", "moss that glows when it rains"].iter().enumerate() {
+        ai.request(enrich_req(i as u32, w));
+        let r = wait(&ai);
+        if let AiReply::Enriched { creation, .. } = &r { ok += 1; eprintln!("  enrich: {:?} / {:?}", creation.name(), species(creation).lore); } else { eprintln!("  enrich failed: {:?}", ai.last_error()); }
+    }
+    eprintln!("measured: {ok}/3 valid through /v1/chat/completions; schema level {}", lock_level(&ai));
+    drop(ai);
+    unsafe { libc::killpg(serve.id() as i32, libc::SIGTERM); }
+    let _ = serve.wait();
+}

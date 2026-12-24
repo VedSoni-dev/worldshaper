@@ -554,6 +554,14 @@ impl Renderer {
             let c = if e.tint & 0xFF_FFFF != 0 { let t = material::srgb_to_linear(e.tint); let m = t[0].max(t[1]).max(t[2]).max(0.05); [t[0] / m, t[1] / m, t[2] / m] } else { [1.0, 0.72, 0.42] };
             self.lights.add(at, c.map(|v| v * (0.4 + 1.1 * k)), 2.0 + 9.0 * k, 0.0);
         }
+        // mist at the feet of the waterfalls in view
+        let mist_n = if q.particles > 0.0 { self.sections.lists.falls.len().min(crate::sections::MAX_MIST) as u32 } else { 0 };
+        if mist_n > 0 {
+            let mut m = [[0.0f32; 4]; 49];
+            m[0][0] = mist_n as f32;
+            for (k, fl) in self.sections.lists.falls.iter().take(mist_n as usize).enumerate() { m[1 + k * 2] = [fl[0], fl[1], fl[2], fl[3]]; m[2 + k * 2] = [fl[4], fl[5], 0.0, 0.0]; }
+            self.gpu.queue.write_buffer(&self.shared.mist_buf, 0, bytemuck::cast_slice(&m));
+        }
         let light_bytes = self.lights.build(cam.pos, f.dt);
         self.gpu.queue.write_buffer(&self.shared.lights_buf, 0, light_bytes);
         let gpu = &self.gpu;
@@ -661,6 +669,12 @@ impl Renderer {
                 draw_list(&mut rp, &secs.lists.translucent);
             }
             if clouds_on && !clouds_first { draw_clouds(&mut rp); }
+            if mist_n > 0 {
+                rp.set_pipeline(&pipes.mist);
+                rp.set_bind_group(2, &self.shared.mist_bind, &[]);
+                rp.set_bind_group(3, &t.bg_depth, &[]);
+                rp.draw(0..mist_n * 40 * 6, 0..1);
+            }
             let n = self.globals.misc[1] as u32;
             if n > 0 { rp.set_pipeline(&pipes.weather); rp.set_bind_group(2, &self.shared.rain_bind, &[]); rp.draw(0..n * 6, 0..1); }
             if stage_mask & STAGE_TRANSLUCENT != 0 { for p in &mut self.passes { if p.stages() & STAGE_TRANSLUCENT != 0 { p.draw(Stage::Translucent, &mut rp, &ctx); } } }

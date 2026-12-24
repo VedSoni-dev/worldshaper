@@ -77,7 +77,7 @@ impl Default for MusicCtl { fn default() -> Self { MusicCtl { time: 0.2, night: 
 struct Pluck { on: bool, sting: bool, delay: i32, ph: f32, mph: f32, ph2: f32, w: f32, ratio: f32, idx: f32, idx_k: f32, g2: f32, env: f32, att: f32, rising: bool, k: f32, gl: f32, gr: f32, send: f32 }
 /// Sustained voice: chord pads, and the flute and bowed leads (those have a gate length and some feedback for edge).
 #[derive(Clone, Copy, Default)]
-struct Pad { on: bool, gate: bool, chord: bool, sting: bool, gate_left: i32, pa: f32, pb: f32, pc: f32, w: f32, env: f32, att: f32, rel: f32, gain: f32, gl: f32, gr: f32, bright: f32, fb: f32, last: f32, vph: f32, vw: f32, vd: f32, tph: f32, tw: f32, td: f32, send: f32 }
+struct Pad { on: bool, gate: bool, chord: bool, sting: bool, gate_left: i32, pa: f32, pb: f32, pc: f32, w: f32, env: f32, att: f32, rel: f32, gain: f32, gl: f32, gr: f32, bright: f32, fb: f32, last: f32, hl: f32, hr: f32, vph: f32, vw: f32, vd: f32, tph: f32, tw: f32, td: f32, send: f32 }
 #[derive(Clone, Copy, Default)]
 struct Thump { on: bool, ph: f32, w: f32, wmin: f32, env: f32, g: f32 }
 #[derive(Clone, Copy, Default)]
@@ -159,7 +159,7 @@ impl Music {
         let ph = self.rng.f();
         let chord = gate < 0.0;
         self.pads[slot] = Pad { on: true, gate: true, chord, sting, gate_left: if chord { -1 } else { (gate * sr) as i32 }, pa: ph, pb: ph + 0.37, pc: ph + 0.71, w: f / sr, env: 0.0, att: tc(att, sr), rel: tc(rel, sr),
-            gain: gain * MUSIC_G * if chord { PAD_G } else { 0.6 }, gl: (1.0 - 0.6 * pan).sqrt(), gr: (1.0 + 0.6 * pan).sqrt(), bright, fb, last: 0.0,
+            gain: gain * MUSIC_G * if chord { PAD_G } else { 0.6 }, gl: (1.0 - 0.6 * pan).sqrt(), gr: (1.0 + 0.6 * pan).sqrt(), bright, fb, last: 0.0, hl: 0.0, hr: 0.0,
             vph: self.rng.f(), vw: if chord { self.rng.range(0.18, 0.33) } else { 5.2 } / sr, vd: vib + 0.012 * c.strange + 0.008 * c.strain, tph: 0.0, tw: 6.3 / sr, td: trem, send: if chord { 0.12 } else { 0.3 } };
     }
     fn chord_off(&mut self) { for p in &mut self.pads { if p.chord { p.gate = false; } } }
@@ -487,6 +487,21 @@ impl Music {
                     let xl = (sa * 0.75 + sb * 0.25) * e * gl; let xr = (sa * 0.25 + sb * 0.75) * e * gr;
                     l[i] += xl; r[i] += xr; sl[i] += xl * send; sr_[i] += xr * send;
                 }
+            } else if n.is_multiple_of(2) {
+                // chord tones are slow, low sines: computed at half rate and joined with straight lines
+                let (mut pa, mut pb, mut pc) = (p.pa, p.pb, p.pc);
+                let (mut hl, mut hr) = (p.hl, p.hr);
+                for i in (0..n).step_by(2) {
+                    let e = e0 + de * (i + 1) as f32;
+                    let sa = fsin(pa); let sb = fsin(pb); let sc = fsin(pc) * br;
+                    pa += wa * 2.0; pb += wb * 2.0; pc += wc * 2.0;
+                    let xl = (sa * 0.75 + sb * 0.25 + sc) * e * gl; let xr = (sa * 0.25 + sb * 0.75 + sc) * e * gr;
+                    let (ml, mr) = (0.5 * (hl + xl), 0.5 * (hr + xr));
+                    l[i] += ml; r[i] += mr; sl[i] += ml * send; sr_[i] += mr * send;
+                    l[i + 1] += xl; r[i + 1] += xr; sl[i + 1] += xl * send; sr_[i + 1] += xr * send;
+                    hl = xl; hr = xr;
+                }
+                p.pa = pa; p.pb = pb; p.pc = pc; p.hl = hl; p.hr = hr;
             } else {
                 let (mut pa, mut pb, mut pc) = (p.pa, p.pb, p.pc);
                 for i in 0..n {

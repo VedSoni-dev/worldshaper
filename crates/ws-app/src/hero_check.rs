@@ -173,6 +173,36 @@ fn stills() {
     }
 }
 
+/// Frames across one cut (`HERO_CUT=shot`, default 1): the mist closing in, the cover, the next shot clearing.
+#[test]
+#[ignore = "renders frames on the GPU: run through scripts/game-lock.sh"]
+fn cut() {
+    let mut rig = Rig::new();
+    rig.scrim = env_or("HERO_SCRIM", 1) != 0;
+    let dir = out_dir();
+    let mut frames = 0;
+    while !rig.hero.running() && frames < 3000 { rig.frame(1.0 / 30.0); frames += 1; std::thread::sleep(std::time::Duration::from_millis(2)); }
+    rig.settle(1500);
+    if let Ok(t) = std::env::var("HERO_TUNE") { rig.hero.tune(&t); }
+    let shot: usize = env_or("HERO_CUT", 1);
+    let secs = rig.hero.secs(shot);
+    rig.hero.seek(shot, secs - 4.0);
+    rig.settle(1500);
+    rig.play(4.0 - MIST_OUT - 0.1);
+    let mut n = 0;
+    let mut cut_ms = 0.0f32;
+    // 3.6 s around the cut, a still every 0.3 s; meshing gets real time, as in the app.
+    for k in 0..108 {
+        let t = std::time::Instant::now();
+        rig.frame(1.0 / 30.0);
+        let ms = t.elapsed().as_secs_f32() * 1000.0;
+        if rig.last.is_some_and(|o| o.cut) { cut_ms = ms; }
+        if ms < 33.3 { std::thread::sleep(std::time::Duration::from_secs_f32((33.3 - ms) / 1000.0)); }
+        if k % 9 == 4 { let (name, t) = rig.hero.shot(); rig.png(&dir.join(format!("cut_{n:02}_{name}_{t:04.1}.png"))); n += 1; }
+    }
+    eprintln!("hero cut: {n} stills in {}, the frame of the cut took {cut_ms:.1} ms", dir.display());
+}
+
 #[test]
 #[ignore = "renders frames on the GPU: run through scripts/game-lock.sh"]
 fn timing() {

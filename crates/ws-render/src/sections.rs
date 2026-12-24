@@ -19,6 +19,9 @@ const RUN_GAP: u32 = 256;
 const SHADOW_RUN_GAP: u32 = 8192;
 /// Foliage shells are drawn for sections with geometry this close, metres.
 pub const SHELL_RANGE: f32 = 52.0;
+/// Waterfall feet remembered per section, and mist emitters drawn at once.
+const MAX_FALLS: usize = 3;
+pub const MAX_MIST: usize = 24;
 const WIN: i32 = 32;
 const WIN_Y: i32 = 8;
 const CELLS: usize = (WIN * WIN * WIN_Y) as usize;
@@ -46,6 +49,9 @@ struct Slot {
     seen: u64,
     /// Has geometry, so its column counts as covered by full detail.
     counted: bool,
+    /// Feet of waterfalls in this section (section-local position, width, height), for mist.
+    falls: [[f32; 5]; MAX_FALLS],
+    n_falls: u8,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -64,11 +70,13 @@ pub struct DrawLists {
     pub shells: Vec<Draw>,
     /// See-through ranges again, for the pass that draws the leaves among them solid.
     pub leaves: Vec<Draw>,
+    /// Waterfall feet near the camera: render-space position, width, height, seed.
+    pub falls: Vec<[f32; 6]>,
     pub quads: u32,
     pub sections: u32,
 }
 impl DrawLists {
-    fn clear(&mut self) { self.opaque.clear(); self.fading.clear(); self.cutout.clear(); self.water.clear(); self.translucent.clear(); self.shells.clear(); self.leaves.clear(); self.quads = 0; self.sections = 0; }
+    fn clear(&mut self) { self.opaque.clear(); self.fading.clear(); self.cutout.clear(); self.water.clear(); self.translucent.clear(); self.shells.clear(); self.leaves.clear(); self.falls.clear(); self.quads = 0; self.sections = 0; }
     pub fn draws(&self) -> u32 { (self.opaque.len() + self.fading.len() + self.cutout.len() + self.water.len() + self.translucent.len()) as u32 }
 }
 
@@ -122,7 +130,7 @@ impl Sections {
             slots: vec![Slot::default(); MAX_SLOTS], free_slots: (0..MAX_SLOTS as u32).rev().collect(), map: FxHashMap::default(), cols: FxHashMap::default(),
             grid: vec![NONE; CELLS], pending: Vec::with_capacity(256), frame: 1,
             mark: vec![0; CELLS], entered: vec![0; CELLS], queue: Vec::with_capacity(CELLS * 6), vis: Vec::with_capacity(MAX_SLOTS), sort: Vec::with_capacity(1024),
-            lists: DrawLists { opaque: Vec::with_capacity(4096), fading: Vec::with_capacity(1024), cutout: Vec::with_capacity(2048), water: Vec::with_capacity(1024), translucent: Vec::with_capacity(1024), shells: Vec::with_capacity(256), leaves: Vec::with_capacity(1024), quads: 0, sections: 0 },
+            lists: DrawLists { opaque: Vec::with_capacity(4096), fading: Vec::with_capacity(1024), cutout: Vec::with_capacity(2048), water: Vec::with_capacity(1024), translucent: Vec::with_capacity(1024), shells: Vec::with_capacity(256), leaves: Vec::with_capacity(1024), falls: Vec::with_capacity(256), quads: 0, sections: 0 },
             shadow: [Vec::with_capacity(2048), Vec::with_capacity(4096), Vec::with_capacity(512)], shadow_leaf: [Vec::with_capacity(512), Vec::with_capacity(1024), Vec::with_capacity(256)], shadow_dirty: true, rain_dirty: true, resync: Vec::with_capacity(512), uploaded_bytes: 0,
         }
     }
@@ -244,8 +252,23 @@ impl Sections {
         let water = put(&m.water);
         let translucent = put(&m.translucent);
         let empty = m.aabb_max == [0; 3];
+        // Falling water shows as tall side faces in the water stream. The foot of each is where mist belongs.
+        // (A face that starts on the section floor may be the middle of a longer fall, so it is not taken for a foot.)
+        let mut falls = [[0.0f32; 5]; MAX_FALLS];
+        let mut n_falls = 0usize;
+        for q in &m.water {
+            let c = q.unpack_cube();
+            if c.face == 2 || c.face == 3 || c.h < 3 || c.y == 0 { continue; }
+            let (u, n) = (c.w as f32 * 0.5, if c.face & 1 == 0 { 1.3 } else { -0.3 });
+            let at = if c.face < 2 { [c.x as f32 + n, c.y as f32, c.z as f32 + u] } else { [c.x as f32 + u, c.y as f32, c.z as f32 + n] };
+            let cand = [at[0], at[1], at[2], c.w as f32, c.h as f32];
+            // one emitter per fall: faces of the same column of water merge into the tallest
+            if let Some(f) = falls[..n_falls].iter_mut().find(|f| (f[0] - at[0]).abs() < 3.0 && (f[2] - at[2]).abs() < 3.0 && (f[1] - at[1]).abs() < 3.0) { if cand[4] > f[4] { *f = cand; } }
+            else if n_falls < MAX_FALLS { falls[n_falls] = cand; n_falls += 1; }
+            else if let Some(f) = falls.iter_mut().min_by(|a, b| a[4].total_cmp(&b[4])) && cand[4] > f[4] { *f = cand; }
+        }
         let s = Slot { pos: m.pos, used: true, off, len: total, face, cutout, water, translucent, conn: m.connectivity & ALL_CONNECTED,
-            aabb_min: if empty { [0; 3] } else { m.aabb_min }, aabb_max: if empty { [32; 3] } else { m.aabb_max }, fade_t0, seen: self.slots[i as usize].seen, counted };
+            aabb_min: if empty { [0; 3] } else { m.aabb_min }, aabb_max: if empty { [32; 3] } else { m.aabb_max }, fade_t0, seen: self.slots[i as usize].seen, counted, falls, n_falls: n_falls as u8 };
         self.slots[i as usize] = s;
         if old.is_none() { self.map.insert(m.pos, i); }
         let o = m.pos.origin();
@@ -371,6 +394,10 @@ impl Sections {
                 // nearest point of the bounds within reach of the foliage shells
                 if mn.max(Vec3::ZERO).min(mx).length_squared() < SHELL_RANGE * SHELL_RANGE && !fading { self.lists.shells.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); }
             }
+            for f in &s.falls[..s.n_falls as usize] {
+                let p = base + Vec3::new(f[0], f[1], f[2]);
+                if p.length_squared() < 120.0 * 120.0 && self.lists.falls.len() < 256 { self.lists.falls.push([p.x, p.y, p.z, f[3], f[4], (s.pos.x * 31 + s.pos.z * 17 + s.pos.y) as f32 + f[0]]); }
+            }
             if s.water.1 > 0 || s.translucent.1 > 0 {
                 let c = (mn + mx) * 0.5;
                 if s.water.1 > 0 { self.sort.push((c.length_squared(), Draw { first: s.water.0, count: s.water.1, slot: i })); self.lists.quads += s.water.1; }
@@ -385,6 +412,9 @@ impl Sections {
         // water has positive keys, glass negative: one sort, far to near within each kind
         self.sort.sort_unstable_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
         for (k, d) in &self.sort { if *k >= 0.0 { self.lists.water.push(*d); } else { self.lists.translucent.push(*d); } }
+        // nearest falls first; the mist pass draws at most MAX_MIST of them
+        self.lists.falls.sort_unstable_by(|a, b| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).total_cmp(&(b[0] * b[0] + b[1] * b[1] + b[2] * b[2])));
+        self.lists.falls.truncate(MAX_MIST);
     }
 
     /// Casters for one cascade: every loaded section whose bounds reach the cascade's light-space disc.

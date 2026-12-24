@@ -8,7 +8,7 @@ from lore import LORE
 repo = sys.argv[1]; cmd = sys.argv[2] if len(sys.argv) > 2 else 'check'
 lib.load_blocks(repo + '/crates/ws-content/content/blocks/base.ron')
 PARTS = {}
-for name in ('part_a', 'part_b', 'part_c', 'part_d', 'part_e', 'part_f'):
+for name in ('part_a', 'part_b', 'part_c', 'part_d', 'part_e', 'part_f', 'part_g', 'part_h'):
     try: m = importlib.import_module(name)
     except ModuleNotFoundError as e:
         if e.name != name: raise
@@ -66,6 +66,7 @@ if cmd == 'check':
         crates = sum(1 for lay in s_.g for r in lay for b in r if b and lib.BLOCKS.get(b, {}).get('role') == 'Crate')
         tb = table_of(s_)
         if crates and tb in (None, 'find'): print("loot: %s has %d crates and only the table %s" % (s_.key, crates, tb))
+        if 'leaf' in s_.tags and sum(1 for lay in s_.g for r in lay for b in r if b == 'strongbox') != 1: print("story: %s needs exactly one strongbox" % s_.key)
         if 'dungeon' in s_.tags and (s_.key + '_relic' not in loot.T or not crates): print("loot: dungeon %s has no relic or no crate" % s_.key)
 elif cmd == 'sheet':
     part = sys.argv[3]; items = PARTS[part] if part in PARTS else [x for x in ALL if x[0].key in part.split(',')]
@@ -97,7 +98,7 @@ elif cmd == 'write':
          "// y_min / y_max = ground height (0 = any), or the floor depth range when underground. Sea level is 96.", "["]
     for s, sp, f in ALL:
         if sp.get('skip'): continue
-        sp['biomes'] = widen(sp['biomes'])
+        if not sp.get('unique'): sp['biomes'] = widen(sp['biomes'])
         e = '(structure: "%s"' % s.key
         if sp['biomes']: e += ', biomes: [%s]' % ", ".join('"%s"' % b for b in sp['biomes'])
         e += ', spacing: %d, chance_pct: %d' % (sp['spacing'], sp['chance'])

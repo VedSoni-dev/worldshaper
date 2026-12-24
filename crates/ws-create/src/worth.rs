@@ -147,12 +147,14 @@ pub fn tame(c: &mut Creation, reg: &Registry) -> Vec<String> {
         let mut cut: Vec<String> = Vec::new();
         for r in rules.iter_mut() {
             let once = r.effects.iter().any(|e| matches!(e, Effect::Consume)) || matches!(r.on, Trigger::Died { .. } | Trigger::Broken { .. } | Trigger::Eaten);
-            r.effects.retain(|e| match product(e, reg) { Some((t, _)) if !(common(t, reg) || (once && !multiplies)) => { cut.push(reg.name(t).to_lowercase()); false } _ => true });
+            // a thing this world does not hold yet cannot be priced, so it cannot be handed out either (see `settle_with`)
+            r.effects.retain(|e| match product(e, reg) { Some((t, _)) if !reg.exists(t) || !(common(t, reg) || (once && !multiplies)) => { cut.push(if reg.exists(t) { reg.name(t).to_lowercase() } else { t.key.as_str().replace('_', " ") }); false } _ => true });
         }
         rules.retain(|r| !r.effects.is_empty());
         cut.sort(); cut.dedup();
         if !cut.is_empty() { notes.push(format!("{name} would have gone on giving {} for ever. Nothing gives for ever: that part was left out.", cut.join(" and "))); }
     }
+    if let Creation::Block(BlockDef { drops, .. }) | Creation::Species(SpeciesDef { drops, .. }) = c { drops.retain(|x| reg.exists(x.item)); }
     if multiplies {
         let fine = cap(c, P::Value, COMMON_VALUE) | cap(c, P::Hard, COMMON_HARD);
         let drops = match c { Creation::Block(d) => Some(&mut d.drops), Creation::Species(d) => Some(&mut d.drops), _ => None };
@@ -259,6 +261,25 @@ pub fn settle(c: &mut Creation, o: &Offer, reg: &Registry) -> Result<Quote, Stri
         Creation::Spell(_) => format!("A spell is the dearest kind of nothing. {} wants {more} more Wonder than your jar holds; even a pretend one will not come for {}.", c.name(), pile_words(o.things, reg)),
         _ => format!("Even a pretend {name} has to be made of something. You offered {}. Hold anything at all and try again: a stick will do.", pile_words(o.things, reg)),
     })
+}
+/// `settle` for a sentence that invents other things on the way ("a tree that grows gold apples" also makes the
+/// gold apple). The parts are priced as if they were already in the world, and a part that would be handed out
+/// again and again is marked down to common stuff first. Register the parts as they come back.
+pub fn settle_with(c: &mut Creation, parts: &mut [Creation], o: &Offer, reg: &Registry) -> Result<Quote, String> {
+    if parts.is_empty() { return settle(c, o, reg); }
+    let multiplies = replicates(c); let mut marked: Vec<String> = Vec::new();
+    for p in parts.iter_mut() {
+        let t = p.thing();
+        let again = multiplies || make::rules(c).iter().any(|r| !(r.effects.iter().any(|e| matches!(e, Effect::Consume)) || matches!(r.on, Trigger::Died { .. } | Trigger::Broken { .. } | Trigger::Eaten)) && r.effects.iter().any(|e| product(e, reg).is_some_and(|x| x.0 == t)));
+        if again && (cap(p, P::Value, COMMON_VALUE) | cap(p, P::Hard, COMMON_HARD)) { marked.push(p.name().to_lowercase()); }
+    }
+    let mut with = reg.clone();
+    for p in parts.iter() { with.insert(p.clone(), true); }
+    with.rebuild(&[]);
+    for p in parts.iter_mut() { let _ = tame(p, &with); }
+    let mut q = settle(c, o, &with)?;
+    if !marked.is_empty() { q.notes.push(format!("What it gives without end ({}) is marked down to common stuff: pretty, and worth what grass is worth.", marked.join(", "))); }
+    Ok(q)
 }
 /// `settle` without changing the draft: what it would cost and how it would come out.
 pub fn quote(c: &Creation, o: &Offer, reg: &Registry) -> Result<Quote, String> { settle(&mut c.clone(), o, reg) }
@@ -423,6 +444,28 @@ mod tests {
             } }
         }
         assert!(n > 100, "only {n} describes priced");
+    }
+
+    #[test]
+    fn things_a_sentence_invents_on_the_way_are_priced_too() {
+        let r = reg(); let mut n = 0;
+        for words in ["a tree that grows gold apples", "a wolf that drops diamonds", "a chicken that lays golden eggs", "a stone that spawns ruby beetles", "a flower that drops silver coins when eaten"] {
+            let Ok((m, parts)) = crate::describe_parts(words, &r) else { continue };
+            let mut parts: Vec<Creation> = parts.into_iter().map(|p| p.creation).collect(); if parts.is_empty() { continue; }
+            // alone: whatever the world cannot price yet is not handed out
+            let mut alone = m.creation.clone(); let _ = settle(&mut alone, &Offer { things: &[], wonder: 500, fused: false, known: false, max_count: 1 }, &r).unwrap();
+            for rule in make::rules(&alone) { for e in &rule.effects { if let Some((t, _)) = product(e, &r) { assert!(r.exists(t), "\"{words}\" hands out unpriced {t:?}"); } } }
+            // together: priced as a whole, and nothing fine is given without end
+            let mut c = m.creation.clone(); let pile = [(item("stick"), 2)];
+            let q = settle_with(&mut c, &mut parts, &Offer { things: &pile, wonder: 500, fused: false, known: false, max_count: 1 }, &r).unwrap();
+            let mut with = r.clone(); for p in &parts { with.insert(p.clone(), true); } with.rebuild(&[]);
+            let out = of_creation(&c, &with); let w = (q.wonder - FEE_DESCRIBE) as u32; let have = of_pile(&pile, &r);
+            assert!(out.within(Worth { total: have.total + w * MOTES_PER_WONDER, value: have.value + w * MOTES_PER_WONDER, hard: have.hard.max(FREE_HARD) + w * HARD_PER_WONDER }), "\"{words}\": {out:?} for {} Wonder", q.wonder);
+            for rule in make::rules(&c) { let once = rule.effects.iter().any(|e| matches!(e, Effect::Consume)) || matches!(rule.on, Trigger::Died { .. } | Trigger::Broken { .. } | Trigger::Eaten);
+                for e in &rule.effects { if let Some((t, _)) = product(e, &with) { assert!(common(t, &with) || (once && !replicates(&c)), "\"{words}\" gives {t:?} for ever: {:?}", of_thing(t, &with)); } } }
+            n += 1;
+        }
+        println!("{n} sentences with invented parts priced");
     }
 
     #[test]

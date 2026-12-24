@@ -53,7 +53,7 @@ fn trace(name: &str, creature_pct: u16, ticks: u64, walk: bool) {
         let (ch0, ev0, en0, pf0) = (w.changes.len(), w.events.len(), w.ents.len(), w.creatures.scratch.pf.expanded_total);
         let mut t = [0.0; 16]; traced_step(&mut w, &mut t);
         let total: f64 = t.iter().sum();
-        for i in 0..16 { sum[i] += t[i]; if t[i] > max[i] { max[i] = t[i]; } if t[i] > 2.0 { over[i] += 1; } }
+        for i in 0..16 { sum[i] += t[i]; max[i] = max[i].max(t[i]); over[i] += (t[i] > 2.0) as u32; }
         if total > 8.0 { slow_ticks += 1; }
         if worst.len() < 12 || total > worst.last().map(|x| x.0).unwrap_or(0.0) {
             let note = format!("cols {}->{} staged {} (pump {:.1} ms outside the tick) edits {} changes {}->{} events {}->{} ents {}->{} path nodes {} regrow {} law_sig {}", cols0, w.cols.len(), w.cols.staged.len(), pump, w.edits_this_tick, ch0, w.changes.len(), ev0, w.events.len(), en0, w.ents.len(), w.creatures.scratch.pf.expanded_total - pf0, (w.tick / 10).is_multiple_of(60) && w.tick.is_multiple_of(10), w.law_sig);

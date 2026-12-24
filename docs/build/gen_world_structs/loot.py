@@ -33,6 +33,9 @@ t('shore', 2, 3, "smoked_fish 1-3 w25; pearl; shell_grit 2-4 w20; fish_bait 2-5 
 t('bath', 1, 3, "mendwort_salve w15; kettle_tea 1-2 w20; cloth 1-3 w25; pearl w5; dye_white; moss_slippers w6; brookmint_tea w12; honeycomb w12")
 t('inn', 2, 4, "small_mead 1-3 w25; stew w20; bread 1-2 w20; barm_loaf w15; tangle_cordial w12; map_shard w15; chart w3; reed_pipe w6; travel_cake 1-3 w20; hunters_pot w8; @tall_tale w3; @round_of_soup w3")
 
+t('leaf', 1, 2, "map_shard 1-2 w20; lumen_dust 1-3 w20; history_book w6; chart w5; essence w8; focus_stone w4; amber")
+t('clue', 1, 2, "map_shard w30; cloth w15; cord w15; honeycomb; lumen_dust; history_book w3")
+t('arena', 1, 3, "poultice 1-2 w20; mendwort_salve w12; arrow 4-8 w15; travel_cake 1-2 w15; salt_pinch 2-4 w15; lumen_flash 1-2 w8; map_shard")
 # ------------------------------------------------------------ Wrenfold (modest: these belong to somebody)
 t('wren_longhouse_cellar', 2, 3, "knobroot 3-6 w30; gourd 1-3 w20; small_mead 1-2 w12; honeycomb w12; salt_pinch 2-4 w15; jerky 1-3 w15; hullgrain 3-6 w25; tangle_jam w8")
 t('wren_bakery', 2, 3, "bread 2-4 w40; hullgrain 3-6 w25; barm 1-2 w15; barm_loaf w12; seed_crackers 1-2 w12; honeycomb w8; rush_flour 1-3")

@@ -413,7 +413,8 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
         let side = rot(dir, ((me.0 % 7) as f32 - 3.0) * 0.16);
         let edge = c + side * (pk.r as f32 * 0.82);
         if hdist(edge, pos) > 6.0 { if let Some(q) = path::settle(w, BlockPos::from_vec(Vec3::new(edge.x, pos.y + 2.0, edge.z)), &Caps::BEAST).or_else(|| w.stand_y(edge.x.floor() as i32, edge.z.floor() as i32).map(|y| BlockPos::new(edge.x.floor() as i32, y, edge.z.floor() as i32))) { e.brain.go(State::Wander); e.brain.set_dest(Vec3::new(q.x as f32 + 0.5, q.y as f32, q.z as f32 + 0.5)); return; } }
-        else { if st0 != State::Idle { e.brain.go(State::Idle); } if e.tier == 0 && rng.below(40) == 0 { w.sound(pos, k.voice, 1.0, 0.9); } return; }
+        else { if st0 != State::Idle { e.brain.go(State::Idle); }
+            if e.tier == 0 && rng.below(40) == 0 { w.sound(pos, k.voice, 1.0, 0.9); } return; }
     }
     // 11. herd
     let social = p.get(Prop::Social);

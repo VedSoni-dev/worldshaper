@@ -1,11 +1,19 @@
 name: Windows smoke test
-on: { workflow_dispatch: { inputs: { tag: { description: release tag, required: true } } } }
-permissions: { contents: read }
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: release tag
+        required: true
+        type: string
+permissions:
+  contents: read
 jobs:
   run:
     runs-on: windows-latest
     timeout-minutes: 20
-    env: { GH_TOKEN: "${{ github.token }}", WORLDSHAPER_HOME: "${{ github.workspace }}\\home" }
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Fetch build
@@ -31,4 +39,11 @@ jobs:
           "exit $($p.ExitCode)"; Get-Content b.out,b.err -Tail 80; Get-ChildItem shots -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: windows-smoke, path: "shots\n*.json\n*.out\n*.err", if-no-files-found: ignore }
+        with:
+          name: windows-smoke
+          if-no-files-found: ignore
+          path: |
+            shots
+            *.json
+            *.out
+            *.err

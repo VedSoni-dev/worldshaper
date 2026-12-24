@@ -1175,7 +1175,7 @@ fn laws_that_hold_in_one_place_change_the_physics_there() {
         local(2, "stone_runs_like_sand", vec![m("soft", Loose, Math::Set, 80)]),
         local(3, "glass_is_hot", vec![m("glass", Heat, Math::Set, 90)]),
         local(4, "wire_is_dead", vec![m("wire", Conductive, Math::Set, 0)]),
-        local(5, "water_is_thick", vec![m("water", Fluid, Math::Set, 14)]),
+        local(5, "water_is_thick", vec![m("water", Fluid, Math::Set, 5)]),
         local(6, "ferns_need_no_sun", vec![m("fern", Sunfed, Math::Set, 0)]),
     ]);
     assert_eq!(w.reg.bprops(w.id("log")).get(Flammable), 100, "a local law leaves the registry alone");
@@ -1187,7 +1187,7 @@ fn laws_that_hold_in_one_place_change_the_physics_there() {
         w.put(bp(20 + dx, 10, 14), c(&w, "glass")); w.put(bp(21 + dx, 10, 14), c(&w, "ice"));
         w.put(bp(10 + dx, 10, 20), c(&w, "cell")); for x in 11..15 { w.put(bp(x + dx, 10, 20), c(&w, "wire")); }
         w.put(bp(20 + dx, 10, 22), Cell::new(w.id("water")));
-        w.put(bp(14 + dx, 10, 24), c(&w, "fern"));
+        w.put(bp(12 + dx, 10, 23), c(&w, "fern"));
     }
     w.dark_below = 64;
     let mut e = std::mem::take(&mut w.engine);
@@ -1201,7 +1201,7 @@ fn laws_that_hold_in_one_place_change_the_physics_there() {
     w.run(30_000);
     assert!((10..16).all(|x| is(&w, bp(x, 10, 10), "log")) && is(&w, bp(55, 10, 10), "ash"), "fire spreads only outside");
     assert!(is(&w, bp(21, 10, 14), "water") && is(&w, bp(61, 10, 14), "ice"), "glass melts ice only where it is hot");
-    assert!(is(&w, bp(14, 10, 24), "fern") && w.cell(bp(54, 10, 24)).is_air(), "in the dark only the fern inside lives");
+    assert!(is(&w, bp(12, 10, 23), "fern") && w.cell(bp(52, 10, 23)).is_air(), "in the dark only the fern inside lives");
     // the laws end: the physics goes back
     w.rebuild(None, vec![]);
     w.put(bp(12, 14, 15), c(&w, "soft"));
@@ -1338,23 +1338,3 @@ fn water_runs_to_the_nearest_drop() {
     assert!(w.cell(bp(7, 11, 43)) == s && w.cell(bp(7, 10, 43)) == s, "the pool closes over the hole");
 }
 
-#[test]
-fn zz_debug_reload() {
-    let (mut a, mut b) = (busy_world(21), busy_world(21));
-    let water = a.id("water");
-    for t in 0..3000u64 {
-        if matches!(t, 51 | 60 | 401 | 405 | 901 | 903) || t % 500 == 250 { b.reload_engine(); }
-        for w in [&mut a, &mut b] {
-            match t { 50 => { let mut e = std::mem::take(&mut w.engine); e.ignite(w, bp(20, 13, 20), EntityId::NONE); w.engine = e; } 400 => w.put(bp(8, 11, 50), Cell::new(water)), 900 => { let mut e = std::mem::take(&mut w.engine); e.ignite(w, bp(30, 14, 30), EntityId::NONE); w.engine = e; } _ => {} }
-            if t % 97 == 0 { let ids: Vec<EntityId> = w.ents.iter().map(|e| e.id).collect(); if let Some(id) = ids.get((t / 97) as usize % ids.len().max(1)) { w.hurt(*id, 1, DamageKind::Blunt, EntityId::NONE); fire_ev!(w, Ev::cell(Trig::Touched, bp(15, 10, 50)).by(Subject::Ent(*id))); } }
-        }
-        a.step(); b.step();
-        let (qa, qb) = (a.engine.queues(), b.engine.queues());
-        if qa != qb || a.engine.sv != b.engine.sv || a.hash() != b.hash() {
-            println!("diverged at t {t}: sv {} events {} sweeps {} wheels {:?} every {} booms {} matured {} scan {} catch {} rt {} secs {} flags {}", a.engine.sv == b.engine.sv, qa.events == qb.events, qa.sweeps == qb.sweeps, (0..6).map(|i| qa.wheels.get(i) == qb.wheels.get(i)).collect::<Vec<_>>(), qa.every == qb.every, qa.booms == qb.booms, qa.matured == qb.matured, qa.scan_q == qb.scan_q, qa.catch_q == qb.catch_q, qa.rt_cursor == qb.rt_cursor, qa.secs == qb.secs, (qa.stale, qa.rescan, qb.stale, qb.rescan) == (false, false, false, false));
-            for (x, y) in qa.secs.iter().zip(&qb.secs) { if x != y { println!("  sec {x:?}\n      {y:?}"); break; } }
-            println!("  census {} burning {} {}", a.engine.census == b.engine.census, a.engine.stats.burning, b.engine.stats.burning);
-            panic!("diverged");
-        }
-    }
-}

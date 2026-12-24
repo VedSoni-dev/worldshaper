@@ -255,7 +255,7 @@ pub struct World {
     /// True until the first tick of a new or loaded world: provided columns go straight in (stream.rs).
     pub booting: bool,
     /// Columns put in place while booting; their hooks run at the next tick, in sorted order.
-    pub(crate) boot_new: Vec<ColumnPos>,
+    pub(crate) boot_new: Vec<ColumnPos>, pub(crate) boot_restoring: bool,
     // ---- things that move
     pub ents: Entities, pub player: Player, pub inv: Inventory,
     // ---- facts of this tick and the last

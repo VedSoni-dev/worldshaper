@@ -5,6 +5,10 @@ use std::sync::Arc;
 use ws_types::*;
 use ws_voxel::{LightEngine, LightScratch, LightSection, LightTable, LightWorld, Section};
 
+/// Light operations per tick. `limits::LIGHT_NODES_PER_TICK` (60 000) costs 4 to 5 ms when a big change uses
+/// all of it; a third of that keeps the light step near 1.5 ms and a darkened area fills in over a few more ticks.
+pub const TICK_BUDGET: usize = if limits::LIGHT_NODES_PER_TICK < 20_000 { limits::LIGHT_NODES_PER_TICK } else { 20_000 };
+
 pub struct Light {
     pub engine: LightEngine,
     pub table: LightTable,
@@ -49,7 +53,7 @@ pub fn step(w: &mut World) {
         w.cols.any_mesh_dirty = true;
     }
     let l = &mut w.lightq;
-    l.last_nodes = l.engine.run(&mut w.cols, &l.table, limits::LIGHT_NODES_PER_TICK) as u32;
+    l.last_nodes = l.engine.run(&mut w.cols, &l.table, TICK_BUDGET) as u32;
 }
 
 /// The registry was rebuilt. If any block now passes or gives light differently, relight what is loaded.

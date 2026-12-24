@@ -833,6 +833,10 @@ impl Engine {
                 if m & BIT_LOOSE != 0 { self.fall.push(now, 2, q, 0, WATER_ACTIVE_CAP); }
             }
         }
+        if ch.old.has(Flag::Burning) != ch.new.has(Flag::Burning) {
+            let r = self.burning_in.entry(RegionId::of(pos)).or_default();
+            if ch.new.has(Flag::Burning) { self.burning += 1; *r += 1; } else { self.burning = self.burning.saturating_sub(1); *r = r.saturating_sub(1); }
+        }
         if nb.is_air() { return; }
         if block_changed {
             if nm & (1 << T_EVERY) != 0 { self.enrol_every(ix, pos, nb); }
@@ -842,10 +846,6 @@ impl Engine {
         if nm & BIT_LOOSE != 0 { self.fall.push(now, 2, pos, 0, WATER_ACTIVE_CAP); }
         let (of, nf) = (if block_changed { 0 } else { ch.old.flags() }, ch.new.flags());
         let (gained, lost) = (nf & !of, of & !nf);
-        if ch.old.has(Flag::Burning) != ch.new.has(Flag::Burning) {
-            let r = self.burning_in.entry(RegionId::of(pos)).or_default();
-            if ch.new.has(Flag::Burning) { self.burning += 1; *r += 1; } else { self.burning = self.burning.saturating_sub(1); *r = r.saturating_sub(1); }
-        }
         if gained & Flag::Burning as u8 != 0 { let d = self.fire_delay(pos); self.fire.push(now, d, pos, 0, usize::MAX); }
         if gained & Flag::Charged as u8 != 0 { self.hop.push(now, 1, pos, 0, WATER_ACTIVE_CAP); self.chk.push(now, CHARGE_CHECK, pos, 0, WATER_ACTIVE_CAP); }
         if gained & (Flag::Burning as u8 | Flag::Charged as u8) != 0 && np.has(Prop::Explosive) {

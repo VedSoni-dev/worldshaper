@@ -5,6 +5,9 @@ use std::sync::Arc;
 use ws_types::{limits::*, *};
 use ws_voxel::{Column, Section};
 
+/// Columns whose arrival is announced to the rule engine and the creatures per tick after a boot or a jump.
+const BOOT_HOOKS_PER_TICK: usize = 48;
+
 #[inline] fn cheb(a: ColumnPos, b: ColumnPos) -> i32 { (a.x - b.x).abs().max((a.z - b.z).abs()) }
 
 impl World {
@@ -109,16 +112,21 @@ pub(crate) fn jumped(w: &mut World) {
 pub(crate) fn step(w: &mut World) {
     let pc = w.player_column();
     if w.booting {
-        // the columns are already in place; tell the other systems in sorted order, as any later tick would
+        // the columns are already in place; the other systems hear of them in sorted order, a batch per tick
         w.booting = false;
         let must = std::mem::take(&mut w.must_have);
-        w.restoring = !must.is_empty();
-        let mut new = std::mem::take(&mut w.boot_new); new.sort(); new.dedup();
-        for c in &new { if w.cols.has(*c) { crate::rules::on_column(w, *c, true); crate::spawn::on_column(w, *c, true); } }
-        new.clear(); w.boot_new = new;
+        w.boot_restoring = !must.is_empty();
+        w.boot_new.sort_by(|a, b| b.cmp(a)); w.boot_new.dedup();
         // a new or loaded world has its light finished before anything reads it; after a jump the rest is budgeted
-        if w.restoring || w.tick <= 1 { crate::light::settle(w); }
+        if w.boot_restoring || w.tick <= 1 { crate::light::settle(w); }
+    }
+    if !w.boot_new.is_empty() {
+        w.restoring = w.boot_restoring;
+        // a loaded save tells everyone at once (it must continue exactly as it was); otherwise 48 columns a tick
+        let n = if w.boot_restoring { usize::MAX } else { BOOT_HOOKS_PER_TICK };
+        for _ in 0..n { let Some(c) = w.boot_new.pop() else { break }; if w.cols.has(c) { crate::rules::on_column(w, c, true); crate::spawn::on_column(w, c, true); } }
         w.restoring = false;
+        if w.boot_new.is_empty() { w.boot_restoring = false; }
     }
     // ---- unload beyond R_UNLOAD (all at once: the set must not depend on how fast we got here)
     let mut far = std::mem::take(&mut w.scratch_cols); far.clear();
@@ -169,8 +177,10 @@ fn place(w: &mut World, mut col: Column) {
 
 fn deactivate(w: &mut World, pos: ColumnPos) {
     if !w.cols.has(pos) { return; }
-    crate::rules::on_column(w, pos, false);
-    crate::spawn::on_column(w, pos, false);
+    // a column nobody was told about yet leaves as quietly as it came
+    let unannounced = w.boot_new.iter().position(|c| *c == pos);
+    if let Some(i) = unannounced { w.boot_new.remove(i); }
+    else { crate::rules::on_column(w, pos, false); crate::spawn::on_column(w, pos, false); }
     // nothing may live in unloaded space, except things that must never vanish (they freeze in place)
     for e in &mut w.ents.list { if e.alive && !e.persist && BlockPos::from_vec(e.pos).column() == pos { e.alive = false; } }
     let Some(mut l) = w.cols.remove(pos) else { return };

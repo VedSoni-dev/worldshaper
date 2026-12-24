@@ -469,7 +469,7 @@ pub(super) fn player_tab(ui: &mut Ui, tab: usize, p: &mut PlayerProfile) {
                             });
                             if resp.clicked { p.kit = i as u8; }
                         }
-                        ui.label("Creative worlds ignore the kit.", TextStyle::Caption, th.ink3);
+                        ui.label("Creative worlds ignore the kit.", TextStyle::Caption, th.ink2);
                     }
                 }
 }

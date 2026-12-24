@@ -44,7 +44,7 @@ fn bot_script(w: f32, h: f32) -> String {
     let o = sheet_rects(canvas, false).outer;
     let (lp, rp) = journal_pages(o);
     let mut s = String::new();
-    let mut click = |s: &mut String, p: [f32; 2], wait: f32, shot: &str| { let _ = writeln!(s, "cursor {:.0} {:.0}\nclick\nwait {wait}", p[0] * k, p[1] * k); if !shot.is_empty() { let _ = writeln!(s, "shot {shot}"); } };
+    let click = |s: &mut String, p: [f32; 2], wait: f32, shot: &str| { let _ = writeln!(s, "cursor {:.0} {:.0}\nclick\nwait {wait}", p[0] * k, p[1] * k); if !shot.is_empty() { let _ = writeln!(s, "shot {shot}"); } };
     let _ = writeln!(s, "# every menu screen and tab at {w}x{h}; made by `home_shots --bot {w} {h}`\nsize {w} {h}\nworld home\nwait 6\nshot 00_home");
     // New World: six pages, then the three starts, then typed words.
     click(&mut s, boards[1].center(), 1.2, "10_new_basics");
@@ -52,7 +52,7 @@ fn bot_script(w: f32, h: f32) -> String {
     let pages = ["Basics", "World", "Nature", "People", "Change", "Rules"];
     let n = words_rects(&mut ui, Rect::new(rp.x - 8.0, rp.y, rp.w + 12.0, 28.0), &pages, TextStyle::BookCaption, &mut cells);
     for i in 1..n { click(&mut s, cells[i].center(), 0.6, &format!("1{i}_new_{}", pages[i].to_lowercase())); }
-    let _ = writeln!(s, "scroll -6\nwait 0.4\nshot 16_new_rules_more");
+    let _ = writeln!(s, "cursor {:.0} {:.0}\nscroll 8\nwait 0.4\nshot 16_new_rules_more", (rp.x + 100.0) * k, (rp.y + 200.0) * k);
     click(&mut s, cells[0].center(), 0.5, "");
     click(&mut s, [lp.x + 120.0, lp.y + 70.0 + 62.0 + 27.0], 0.6, "17_new_truth");
     click(&mut s, [lp.x + 120.0, lp.y + 70.0 + 124.0 + 27.0], 0.6, "");
@@ -70,7 +70,7 @@ fn bot_script(w: f32, h: f32) -> String {
     click(&mut s, boards[5].center(), 1.2, "60_settings_graphics");
     for (i, t) in ["performance", "controls", "audio", "accessibility", "imagination", "general"].iter().enumerate() {
         click(&mut s, [lp.x + 30.0, lp.y + 78.0 + (i + 1) as f32 * 38.0 + 15.0], 0.6, &format!("6{}_settings_{t}", i + 1));
-        if *t == "controls" || *t == "imagination" { let _ = writeln!(s, "cursor {:.0} {:.0}\nscroll -8\nwait 0.4\nshot 6{}_settings_{t}_more", (rp.x + 100.0) * k, (rp.y + 200.0) * k, i + 1); }
+        if *t == "controls" || *t == "imagination" { let _ = writeln!(s, "cursor {:.0} {:.0}\nscroll 8\nwait 0.4\nshot 6{}_settings_{t}_more", (rp.x + 100.0) * k, (rp.y + 200.0) * k, i + 1); }
     }
     let _ = writeln!(s, "tap Esc\nwait 1.0\nshot 70_home_again\nquit");
     ui.end_frame();
@@ -112,7 +112,7 @@ fn main() {
             let k = ui_scale_for([size[0] as f32, size[1] as f32], 1.0);
             let input = UiInput { size: [size[0] as f32, size[1] as f32], scale: 1.0, dt: 1.0 / 60.0, mouse: [mouse[0] * k, mouse[1] * k], ..Default::default() };
             let lv = LoadingView { name: "Hollow Vale", thumb: data.worlds.first().map_or(0, |w| w.thumb), line: "The paleleaf woods fear axes. I did warn them.", progress: 0.62 };
-            let mut draw = |ui: &mut Ui, home: &mut HomeUi, app: &mut AppSettings| { if scene == "loading" { loading(ui, &lv); } else { home.frame(ui, &data, app); } };
+            let draw = |ui: &mut Ui, home: &mut HomeUi, app: &mut AppSettings| { if scene == "loading" { loading(ui, &lv); } else { home.frame(ui, &data, app); } };
             for _ in 0..90 { ui.begin_frame(&input, &A11y::from_settings(&app)); draw(&mut ui, &mut home, &mut app); ui.end_frame(); }
             ui.begin_frame(&input, &A11y::from_settings(&app)); draw(&mut ui, &mut home, &mut app);
             let out = ui.end_frame();

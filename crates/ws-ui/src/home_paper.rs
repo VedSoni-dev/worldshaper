@@ -78,9 +78,10 @@ fn signpost_body(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings
                 }
             } else {
                 // Cut in and painted, so it reads from across the valley: cream on the dark and weathered boards, umber on the pale.
-                let (paint, cut) = if wood == Wood::Fresh { (rgb(LETTER_UMBER), rgba(0xFFF3D6, 0.35)) } else { (rgb(LETTER_CREAM), rgba(0x1A0F06, 0.75)) };
+                // (On the pale boards the cut is the same umber, so the strokes read heavier.)
+                let (paint, cut) = if wood == Wood::Fresh { (rgb(LETTER_UMBER), rgba(LETTER_UMBER, 0.85)) } else { (rgb(LETTER_CREAM), rgba(0x1A0F06, 0.75)) };
                 let x = (signpost_post(c).right() + 16.0).max(r.x + 14.0);
-                painted(ui, Rect::new(x, r.y, r.right() - x - 10.0, r.h), label, if i == 6 { TextStyle::BookEm } else { TextStyle::BookTitle }, if hot { paint } else { fade(paint, 0.94) }, cut, Align::Left);
+                painted(ui, Rect::new(x, r.y, r.right() - x - 10.0, r.h), label, if i == 6 { TextStyle::BookEm } else { TextStyle::BookTitle }, paint, cut, Align::Left);
             }
             });
             if resp.hovered { ui.cursor = Cursor::Pointer; }
@@ -304,7 +305,7 @@ fn truth_block(nw: &mut NewWorld, ui: &mut Ui) {
     let (sh, field) = r.split_right(92.0);
     if ui.put(Rect::new(field.x, field.y, field.w - 10.0, field.h)).text_field("own_truth", &mut nw.own_truth, "Or write your own", 120, false).changed { changed = true; }
     if tag(ui, "Shuffle", sh.inset_xy(0.0, 2.0), Tag::Plain).clicked { nw.deal = nw.deal.wrapping_add(1); nw.pick = None; changed = true; }
-    ui.label("It becomes the first entry in this world's History. You can strike it out there.", TextStyle::BookCaption, th.ink3);
+    ui.label("It becomes the first entry in this world's History. You can strike it out there.", TextStyle::BookCaption, th.ink2);
     if changed { nw.sync_truth(); }
 }
 
@@ -341,7 +342,7 @@ fn describe_block(nw: &mut NewWorld, ui: &mut Ui, data: &HomeData) {
         x += w + gap;
     }
     if let Some(i) = hit { nw.chips[i].on = !nw.chips[i].on; nw.rebuild_from_chips(); ui.sound("click"); }
-    ui.paragraph(if data.ai_live() && nw.settings.ai_enabled { "Understood so far. Click a note to strike it out. The AI adds to this while the world forms." } else { "Understood so far. Click a note to strike it out." }, TextStyle::BookCaption, th.ink3);
+    ui.paragraph(if data.ai_live() && nw.settings.ai_enabled { "Understood so far. Click a note to strike it out. The AI adds to this while the world forms." } else { "Understood so far. Click a note to strike it out." }, TextStyle::BookCaption, th.ink2);
 }
 
 // ------------------------------------------------------------------ Settings: the same journal, plain and quick
@@ -403,8 +404,8 @@ pub(super) fn player(h: &mut HomeUi, ui: &mut Ui, app: &mut AppSettings, open: b
         let mx = ui.mouse()[0];
         ui.set_value(Id(id.0 ^ 7), mx); ui.set_value(id, yaw);
         if resp.hovered { ui.cursor = Cursor::Grab; }
-        plank(ui, Rect::new(stage.x + 60.0, stage.bottom() - 62.0, stage.w - 120.0, 16.0), Wood::Fresh, 77);
-        ui.person(Rect::new(stage.x, stage.y + 10.0, stage.w, stage.h - 62.0), &p.look, yaw);
+        plank(ui, Rect::new(stage.x + 60.0, stage.bottom() - 84.0, stage.w - 120.0, 16.0), Wood::Fresh, 77);
+        ui.person(Rect::new(stage.x, stage.y + 10.0, stage.w, stage.h - 64.0), &p.look, yaw);
         let name = safe(&p.name, 24);
         ui.with_text_shadow(|ui| hand_in(ui, Rect::new(stage.x, stage.bottom() - 36.0, stage.w, 26.0), if name.is_empty() { "drag to turn" } else { &name }, rgba(0xF6F1E4, 0.95), Align::Center));
 

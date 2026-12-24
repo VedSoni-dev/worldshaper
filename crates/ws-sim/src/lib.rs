@@ -33,7 +33,7 @@ impl World {
         player.pos = pos; player.prev = pos; player.spawn = pos; player.yaw = yaw; player.spawn_yaw = yaw; player.input.yaw = yaw;
         let mut w = World {
             seed: settings.seed, profile: profile.clone(), tick: 0, creations: Vec::new(), ids: world::Ids::default(), generator,
-            cols: world::ColumnMap::default(), changes: Vec::new(), edits_this_tick: 0, lightq: light::Light::new(&reg), parked: BTreeMap::new(), must_have: Vec::new(), restoring: false, booting: true, boot_new: Vec::new(),
+            cols: world::ColumnMap::default(), changes: Vec::new(), edits_this_tick: 0, lightq: light::Light::new(&reg), parked: BTreeMap::new(), must_have: Vec::new(), restoring: false, booting: true, boot_new: Vec::new(), boot_restoring: false,
             ents: world::Entities::default(), player, inv: inventory::Inventory::default(),
             events: Vec::new(), events_prev: Vec::new(), carry: 0, carry_prev: 0, think_mark: 0, ops: Vec::new(), render: Vec::new(),
             time: time::TimeState::default(),

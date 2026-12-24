@@ -154,7 +154,7 @@ fn controls(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSett
     flag(ui, "Sprint stays on", &mut app.toggle_sprint, "Press once to sprint instead of holding");
     flag(ui, "Crouch stays on", &mut app.toggle_crouch, "Press once to crouch instead of holding");
     ui.section("Keys");
-    ui.label("Click a key, then press the new one. Esc leaves it as it was.", TextStyle::Caption, th.ink3);
+    ui.label("Click a key, then press the new one. Esc leaves it as it was.", TextStyle::Caption, th.ink2);
     let key_of = |a: Action| data.bindings.iter().find(|b| b.0 == a).map(|b| b.1.as_str()).filter(|s| !s.is_empty());
     for &a in Action::ALL {
         let key = key_of(a);

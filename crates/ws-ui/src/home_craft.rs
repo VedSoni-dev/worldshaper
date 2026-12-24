@@ -250,7 +250,7 @@ pub fn slip(ui: &mut Ui, key: &str, title: &str, open: bool, f: impl FnOnce(&mut
 
 /// Lettering cut into a board and then painted in: the paint is what you read, the cut gives it an edge.
 pub fn painted(ui: &mut Ui, r: Rect, s: &str, style: TextStyle, paint: Color, cut: Color, align: Align) {
-    ui.text_in(r.offset(0.7, 1.1), s, style, cut, align);
+    ui.text_in(r.offset(0.6, 0.9), s, style, cut, align);
     ui.text_in(r, s, style, paint, align);
 }
 

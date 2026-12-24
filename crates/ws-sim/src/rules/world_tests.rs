@@ -188,8 +188,10 @@ fn real_world_sand_falls_as_bodies() {
     let mut w = quiet_world();
     let sand = w.reg.block_id(Sym::new("sand"));
     let (px, pz) = (w.player.pos.x as i32, w.player.pos.z as i32);
-    let ground = w.stand_y(px + 4, pz).unwrap();
-    for dy in 0..40 { w.set_cell(BlockPos::new(px + 4, ground + dy, pz), Cell::AIR); }
+    let (ground, stone) = (w.stand_y(px + 4, pz).unwrap() + 2, w.reg.block_id(Sym::new("stone")));
+    // a level stone pad to land on, clear air above it
+    let pad = |w: &mut World, x: i32, y: i32| for dx in -1..=1 { for dz in -1..=1 { w.set_cell(BlockPos::new(x + dx, y - 1, pz + dz), Cell::new(stone)); for dy in 0..40 { w.set_cell(BlockPos::new(x + dx, y + dy, pz + dz), Cell::AIR); } } };
+    pad(&mut w, px + 4, ground);
     let top = BlockPos::new(px + 4, ground + 20, pz);
     w.set_cell(top, Cell::new(sand));
     let mut flight = 0;
@@ -202,11 +204,13 @@ fn real_world_sand_falls_as_bodies() {
     // 20 m under gravity is about 2 s: it was seen in the air for most of that, and it did not teleport
     assert!((20..70).contains(&flight), "in flight for {flight} ticks");
     // far from the player the same block still falls, cell by cell, without a body
-    let far = BlockPos::new(px + 80, w.stand_y(px + 80, pz).unwrap() + 15, pz);
+    let far_ground = w.stand_y(px + 80, pz).unwrap() + 2;
+    pad(&mut w, px + 80, far_ground);
+    let far = BlockPos::new(px + 80, far_ground + 15, pz);
     w.set_cell(far, Cell::new(sand));
     let mut bodies = 0;
     for _ in 0..80 { settle(&mut w); w.advance(&[]); bodies += w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::FallingBlock && e.block_pos().x == px + 80).count(); }
     assert_eq!(bodies, 0);
-    assert!(w.get_cell(far).is_air() && w.block(BlockPos::new(px + 80, w.stand_y(px + 80, pz).unwrap() - 1, pz)) == sand);
+    assert!(w.get_cell(far).is_air() && w.block(BlockPos::new(px + 80, far_ground, pz)) == sand);
     println!("real world: sand was a body in flight for {flight} ticks over 20 m, and fell cell by cell 80 m away");
 }

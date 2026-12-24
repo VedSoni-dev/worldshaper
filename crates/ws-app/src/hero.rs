@@ -75,7 +75,7 @@ pub struct Hero {
     snap: Snapshot, draws: Vec<Draw>,
     cover: f32, cut_cover: f32, cover_rgb: [[u8; 3]; 2], sampled: bool,
     par: Vec2, lift: f32, flash: f32, tint: (Vec3, Vec3, f32, f32), seed: u64,
-    cam: Camera, fx_shock: Sym, fx_spark: Sym, fx_motes: Sym,
+    cam: Camera, fx_shock: Sym, fx_spark: Sym, fx_motes: Sym, people_sent: bool,
 }
 
 impl Default for Hero { fn default() -> Self { Self::new() } }
@@ -91,7 +91,7 @@ impl Hero {
             snap: Snapshot::default(), draws: Vec::with_capacity(4), cover: 1.0, cut_cover: 0.0, cover_rgb: [INK; 2], sampled: false,
             par: Vec2::ZERO, lift: 0.0, flash: 0.0, tint: (Vec3::ONE, Vec3::ONE, 1.0, 1.0), seed: 0x5EED,
             cam: Camera { pos: Vec3::new(0.0, 120.0, 0.0), yaw: 0.0, pitch: 0.0, fov_deg: 50.0, third_person: false },
-            fx_shock: Sym::new("shock"), fx_spark: Sym::new("spark"), fx_motes: Sym::new("glow_motes") }
+            fx_shock: Sym::new("shock"), fx_spark: Sym::new("spark"), fx_motes: Sym::new("glow_motes"), people_sent: false }
     }
 
     /// The hero's own view of the world: its sky and its cast. Give this to the renderer instead of the session's.
@@ -154,6 +154,7 @@ impl Hero {
     }
 
     fn enter(&mut self, i: &HeroIn) {
+        self.people_sent = false;
         self.phase = Phase::Loading; self.load_t = 0.0; self.fade = 0.0; self.cover = 1.0; self.cut_cover = 0.0; self.came_by_cut = false;
         self.t = 0.0; self.cue_at = 0; self.site_at = 0; self.lift = 0.0; self.par = Vec2::ZERO; self.flash = 0.0;
         let base = if i.snap.sky.grass_tint & 0xFF_FFFF == 0 { Vec3::ONE } else { rgb_vec(i.snap.sky.grass_tint) };
@@ -355,15 +356,20 @@ impl Hero {
         s.player = PlayerView { target: None, target_entity: EntityId::NONE, dig: 0.0, hurt_flash: 0.0, swing: 0, ..i.snap.player };
         if !Arc::ptr_eq(&s.hud, &i.snap.hud) { s.hud = i.snap.hud.clone(); }
         s.ents.clear();
-        if self.cast.len() > 0 {
+        if !self.cast.is_empty() {
+            if !self.people_sent { self.people_sent = true; renderer.people(self.cast.looks.clone()); }
             let g = i.generator;
+            let solid = |x: i32, y: i32, z: i32| meshes.cell(BlockPos::new(x, y, z)).map(|c| !c.is_air() && reg.bprops(c.block()).get(Prop::Solid) > 0);
             let ground = |x: f32, z: f32, near: f32| -> f32 {
                 let (bx, bz) = (x.floor() as i32, z.floor() as i32);
-                let top = if near.is_finite() { near.floor() as i32 + 2 } else { g.ground_y(bx, bz) + 5 };
-                for y in (top - 9..=top).rev() {
-                    match meshes.cell(BlockPos::new(bx, y, bz)) { Some(c) if !c.is_air() && reg.bprops(c.block()).get(Prop::Solid) > 0 => return y as f32 + 1.0, Some(_) => {}, None => break }
-                }
-                g.ground_y(bx, bz) as f32 + 1.0
+                let gy = g.ground_y(bx, bz);
+                // The first solid block at or below `top`. Known feet stay on their level (a bridge deck, a floor);
+                // new feet start from the terrain, and from a deck above it when the terrain there is under water.
+                let scan = |top: i32| -> Option<i32> { for y in (top - 9..=top).rev() { match solid(bx, y, bz) { Some(true) => return Some(y), Some(false) => {}, None => return None } } None };
+                let found = if near.is_finite() { scan(near.floor() as i32 + 1) } else {
+                    match scan(gy + 2) { Some(y) if meshes.cell(BlockPos::new(bx, y + 1, bz)).is_some_and(|c| !c.is_air() && reg.bprops(c.block()).get(Prop::Solid) == 0 && reg.bprops(c.block()).get(Prop::Opaque) == 0) => scan(gy + 7).or(Some(y)), other => other }
+                };
+                found.unwrap_or(gy) as f32 + 1.0
             };
             self.cast.stage(self.clock, if running { dt } else { 0.0 }, shot.cast, &ground, &mut s.ents);
         } else {

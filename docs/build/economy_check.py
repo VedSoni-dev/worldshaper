@@ -6,7 +6,8 @@ It plays a bot through the world the content describes:
   the world holds  biome surfaces and plants, trees of those biomes, ores, structure palettes, whatever those blocks
                    turn into (forms) or put down by rule, and anything the bot places;
   the bot gets     what a world block drops when its Hard <= the bite of the best material held (hand = 30),
-                   what creatures drop, what any rule `Drop`s, bucket fills, and every recipe whose inputs, station
+                   what creatures drop, what any rule `Drop`s, bucket fills, what the crates of reachable structures hold
+                   (content/loot), and every recipe whose inputs, station
                    and material it holds.
 Hard failures (exit 1): a broken reference in a recipe, the base ladder out of order, a base station nobody can build,
 a canonical item missing, a recipe loop, or anything listed under UNREACHABLE.
@@ -89,7 +90,7 @@ BLOCKS, ITEMS, CREATURES, RECIPES, OWNER = {}, {}, {}, [], {}
 errs, notes = [], []
 for f, r in folder("blocks"):
     k = first(r'key: "(\w+)"', r); p = props(r); d, b, s = rule_makes(r)
-    BLOCKS[k] = dict(file=f, props=p, tags=tags(r), tool=first(r"\btool: (\w+)", top(r), "None"), station=first(r"\bstation: (\w+)", top(r)),
+    BLOCKS[k] = dict(file=f, props=p, tags=tags(r), tool=first(r"\btool: (\w+)", top(r), "None"), station=first(r"\bstation: (\w+)", top(r)), role=first(r"\brole: (\w+)", top(r), "None"),
                      forms=re.findall(r'\(\w+, "(\w+)"\)', first(r"forms: \[(.*?)\]", r, "")), drops=drop_list(top(r)), no_drop="no_drop: true" in r,
                      rule_drops=d, rule_blocks=b, rule_spawns=s)
     OWNER["b:" + k] = f
@@ -114,6 +115,15 @@ ORES = [(first(r'block: "(\w+)"', r), int(first(r"y_max: (\d+)", r, "255")), re.
 STRUCTS = {first(r'key: "(\w+)"', r): (f, re.findall(r'"(\w+)"', first(r"palette: \[(.*?)\]", r, ""))) for f, r in folder("structures")}
 STRUCT_TAGS = {first(r'key: "(\w+)"', r): set(tags(r)) for f, r in folder("structures")}
 SPAWNED = {first(r'structure: "(\w+)"', r) for _, r in folder("structure_spawns")}
+# Loot (content/loot): a crate rolls the table named like its structure, else the one named like a tag of the structure
+# (last tag first); `<structure>_relic` is handed over whole by the structure's chief crate. Spell picks are pages, not things.
+STRUCT_TAG_LIST = {first(r'key: "(\w+)"', r): tags(r) for f, r in folder("structures")}
+LOOT = {first(r'key: "(\w+)"', r): [(kind, key) for kind, key in re.findall(r'thing: \(kind: (\w+), key: "(\w+)"\)', r) if kind in ("Item", "Block")] for _, r in folder("loot")}
+CRATES = {k for k, b in BLOCKS.items() if b.get("role") == "Crate"}
+def loot_of(sk):
+    """Everything the crates of structure `sk` can hold."""
+    table = sk if sk in LOOT else next((t for t in reversed(STRUCT_TAG_LIST.get(sk, [])) if t in LOOT), None)
+    return (LOOT.get(table, []) if table else []) + LOOT.get(sk + "_relic", [])
 LAW_TEXT = "".join(r for _, r in folder("laws"))
 
 def exists(k): return (k[2:] in BLOCKS) if k.startswith("b:") else k in ITEMS
@@ -185,6 +195,9 @@ def play(tier, log=None):
     for sk, (f, pal) in STRUCTS.items():
         if (sk in SPAWNED or f.endswith("valley.ron")) and tier["structure"](sk, f):
             for b in pal: put(b, f"structure {sk}")
+            # Crates are luck, so they do not count toward what a tier can make; they do count for "can it be had at all".
+            if tier["stations"] is None and CRATES & set(pal):
+                for kind, key in loot_of(sk): got(("b:" if kind == "Block" else "") + key, f"crate of structure {sk}")
     put("water", "sea level")
     alive = {k for k, c in CREATURES.items() if c["weight"] > 0 and tier["creature"](k, c)}
     def host_rules(d, why):

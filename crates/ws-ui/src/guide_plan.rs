@@ -278,10 +278,17 @@ mod tests {
     }
     #[test]
     fn a_station_recipe_asks_for_the_station() {
-        let s = slots(&[(b("plank"), 4)]); let p = plan(reg(), Have { slots: &s, stations: &[StationKind::Hand], known: &[] }, i("char"), 1);
-        assert!(p.steps.iter().any(|s| matches!(s, Step::Station { kind: StationKind::Hearth, here: false, .. })), "{:?}", p.steps);
-        let p = plan(reg(), Have { slots: &s, stations: &[StationKind::Hand, StationKind::Hearth], known: &[] }, i("char"), 1);
-        assert!(p.steps.iter().any(|s| matches!(s, Step::Station { kind: StationKind::Hearth, here: true, .. })));
+        // something only a kiln makes
+        let r = reg(); let out = r.recipes.iter().find(|x| x.station == StationKind::Kiln && r.recipes.iter().filter(|y| y.output.0 == x.output.0).all(|y| y.station == StationKind::Kiln)).expect("a kiln-only thing").output.0;
+        let s = slots(&[]); let p = plan(r, Have { slots: &s, stations: &[StationKind::Hand], known: &[] }, out, 1);
+        assert!(p.steps.iter().any(|s| matches!(s, Step::Station { kind: StationKind::Kiln, here: false, .. })), "{:?}", p.steps);
+        assert!(!p.all_here && !p.can_now);
+        // the kiln itself is planned before it is stood at
+        let kiln = p.steps.iter().position(|s| matches!(s, Step::Make { out, .. } if *out == b("kiln"))).expect("make a kiln");
+        let stand = p.steps.iter().position(|s| matches!(s, Step::Station { kind: StationKind::Kiln, .. })).unwrap();
+        assert!(kiln < stand, "{:?}", p.steps);
+        let p = plan(r, Have { slots: &s, stations: &[StationKind::Hand, StationKind::Kiln], known: &[] }, out, 1);
+        assert!(p.steps.iter().any(|s| matches!(s, Step::Station { kind: StationKind::Kiln, here: true, .. })));
     }
     #[test]
     fn every_shipped_thing_plans_without_looping() {

@@ -90,7 +90,8 @@ pub(crate) fn refresh_ids(w: &mut World) {
     let reg = &w.reg;
     w.ids.cairn = reg.blocks.iter().position(|b| b.role == BlockRole::Cairn).map(|i| BlockId(i as u16)).unwrap_or(BlockId::AIR);
     w.ids.shape = physics::shape_lut(reg);
-    w.all_spells = reg.spells.iter().map(|d| { let mut d = d.clone(); ws_create::magic::compile(&mut d); d }).collect();
+    // the Creative spell book: compiled again only when the list of spells changed
+    if w.all_spells.len() != reg.spells.len() || w.all_spells.last().map(|s| s.key) != reg.spells.last().map(|s| s.key) { w.all_spells = reg.spells.iter().map(|d| { let mut d = d.clone(); ws_create::magic::compile(&mut d); d }).collect(); }
 }
 
 fn is_core(reg: &Registry, t: Thing) -> bool {

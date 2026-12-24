@@ -47,8 +47,11 @@ impl GameUi {
             let a = -self.yaw; let n = [a.sin(), -a.cos()]; ui.stroke_line(&Pen::new(InkKind::Ink, 2.2, rgb(RED_INK)).wobble(0.0), c, [c[0] + n[0] * 10.5, c[1] + n[1] * 10.5]); ui.stroke_line(&Pen::new(InkKind::Ink, 2.0, rgb(0x3A2E1C)).wobble(0.0), c, [c[0] - n[0] * 8.5, c[1] - n[1] * 8.5]); ui.seal(c, 2.2, rgb(0x6B5220), 1, 0.0);
             let t = snap.sky.time.rem_euclid(1.0); let sa = t * std::f32::consts::TAU; let sp = [c[0] - sa.cos() * 16.5, c[1] - sa.sin() * 16.5];
             if t < 0.5 { ui.light(Rect::new(sp[0] - 7.0, sp[1] - 7.0, 14.0, 14.0), rgba(0xFFE6A0, 0.7), 0.9, 1); ui.blot(Rect::new(sp[0] - 3.0, sp[1] - 3.0, 6.0, 6.0), rgb(0xFFF1C2), 0.3, 1); } else { ui.blot(Rect::new(sp[0] - 3.0, sp[1] - 3.0, 6.0, 6.0), rgb(0xE8ECF4), 0.25, 2); }
-            let mut x = c[0] + 26.0; x += Self::over_world(ui, x, c[1] - 13.0, &tmp!("Day {}", snap.sky.day + 1), Typeface::Fell, 19.0, if quiet { 0.7 } else { 1.0 });
-            if hud.settings.rules.show_coordinates { Self::over_world(ui, c[0] + 26.0, c[1] + 9.0, &tmp!("{}, {}, {}  {}", hud.pos.x, hud.pos.y, hud.pos.z, hud.biome), Typeface::Hand, 14.0, 0.9); }
+            // The day, on a slip tucked under the compass: ink on paper reads against any sky.
+            let day = tmp!("Day {}", snap.sky.day + 1); let dw = ui.face_measure(&day, Typeface::Fell, 18.0); let tag = Rect::new(c[0] + 16.0, c[1] - 13.0, dw + 30.0, 26.0);
+            ui.with_alpha(if quiet { 0.8 } else { 1.0 }, |ui| ui.with_rot(-0.03, [tag.x, tag.center()[1]], |ui| { ui.stuff(tag, Stuff::Paper).edge(Edge::Torn).sides(SIDE_RIGHT).lift(2.0).seed(41).tint(rgb(0xF4ECDA)).draw(); ui.write(tag.x + 18.0, tag.y + 2.0, &day, Typeface::Fell, 18.0, rgb(INK)); }));
+            let x = tag.right();
+            if hud.settings.rules.show_coordinates { Self::over_world(ui, c[0] + 26.0, c[1] + 17.0, &tmp!("{}, {}, {}  {}", hud.pos.x, hud.pos.y, hud.pos.z, hud.biome), Typeface::Hand, 14.0, 0.9); }
             let _ = x;
         }
         // Something forming: a pencil drawing that keeps starting over, and a line in a hand.

@@ -3,8 +3,8 @@
 Files: `crates/ws-content/content/blocks/machines.ron` (72 blocks), `items/machines.ron` (4 items), `recipes/machines.ron` (53 recipes).
 
 Two proofs, both pass today:
-- **In the real engine:** `scripts/cargo-lock.sh test --release -p ws-sim --test machines -- --nocapture`. 16 tests build every machine of sections 6 and 7 that can be built with cell edits inside the real `World` (generated Classic valley, shipped content, real rule engine) and step it. Numbers marked *engine* below are what they print.
-- **In a model:** `python3 docs/build/machines_check.py` is my own model of the charge, edit and budget code, run against the shipped RON. It is faster to read, counts budget units exactly and covers the two machines the engine tests do not (knock-knock door, truth seat). It reports `ALL MACHINES WORK`.
+- **In the real engine:** `scripts/cargo-lock.sh test --release -p ws-sim --test machines -- --nocapture`. 19 tests build every machine of sections 6 and 7 inside the real `World` (generated Classic valley, shipped content, real rule engine) and step it. Numbers marked *engine* below are what they print.
+- **In a model:** `python3 docs/build/machines_check.py` is my own model of the charge, edit and budget code, run against the shipped RON. It is faster to read, counts budget units exactly and counts every scenario's cost. It reports `ALL MACHINES WORK`.
 
 `scripts/cargo-lock.sh test --release -p ws-content`: no content errors from these files (one law test fails for a missing `is_poison` law, not mine). `economy_check.py`: 0 errors and nothing unreachable in machines; it exits 1 only for the 22 relics of `items/relics.ron`.
 
@@ -50,7 +50,7 @@ Pairs are rest / awake. "Unit" = one unit of rule budget.
 | `spark_wire` | Conductive 100. A pulse started on it reaches 14 more cells; a source feeds 15. Non-solid, Hard 4: water washes it away. |
 | `pulse_riser` | On a rising edge charges the block above (1 unit): repeater, one-way valve, level-to-pulse. |
 | `echo_coil` | On the falling edge charges the block two above (1 unit). A pulse leaves 8 ticks after it arrived; a level gives one pulse when it drops. |
-| `toss_coil` | A riser that fires half the time (`chance: 5000`). The only dice in the box. *Engine: 48 of 100.* |
+| `toss_coil` | A riser that fires half the time (`chance: 5000`). The only dice in the box: lotteries, fair turns, unfair turns. *Engine: 48 of 100.* |
 | `fuse_cord` | Flammable 100, Fuel 8. Fire runs along it: *engine 24.8 ticks a cell.* One-shot. |
 
 | Sources | Wakes when | Cost |
@@ -65,7 +65,7 @@ Pairs are rest / awake. "Unit" = one unit of rule budget.
 | `fang_ward` / `_roused` | a creature with Aggressive >= 50 within 8 m (polled every 20 ticks) | 1 per change |
 | `folk_knocker` / `_up` | a villager or the player within 3 m | 1 per change |
 | `tally_tray` / `_laden` | a dropped item of the taught kind lies in it. The block beside it teaches: soil = food, wood = fuel, metal = metal, cloth = fiber, sand = seed, glass = treasure | 1 per change |
-| `listening_shell` | hears `bell_rung` or `chime`; on soil also `herd_panic`, `deer_bolt`, `crag_alarm`, `ox_ring` | 1 per sound |
+| `listening_shell` | hears `bell_rung` or `chime`; on soil also `herd_panic`, `deer_bolt`, `crag_alarm`, `ox_ring`; on wood only `lied` (a villager knowingly lying, from ws-mind) | 1 per sound |
 | `keening_fork` | sparked: signal 16 m. Hears it: pulses. Channel by seat: stone, wood, glass | 1 to send, 1 per receiver |
 | `beat_post` | every 100 ticks; metal seat 40, wood 200, glass 600 | 1 per beat |
 
@@ -220,8 +220,8 @@ Ten more, written so the in-game book can show them: what it is, what you need, 
 *Waters itself, warms itself, cuts itself, sows itself and tells the tuskers to go away.*
 **Needs:** the farm of 6.3, plus 1 mist head, 5 sulk springs, 4 hot beds, 4 tread plates, 1 drover horn, sparkwire.
 **Build:** 1. Build the farm. 2. Swap each corner's soil for a sulk spring and stand a hot bed on it. 3. Somewhere within 4 cells of every soil cell, a sulk spring with a mist head on it. 4. Tread plates on the paths in, wired to a drover horn beside the plot.
-**Expect:** idle sulk springs wake their parts by themselves, so the mist and the beds need no wire. Thirsty soil within 4 cells of the mist never dries; the eight crops beside a hot bed ripen in 2.2 days instead of 3.1 (Fertile 100 against 60). Anything that steps on a plate sets off the horn, and every grazer in 12 m leaves (*engine: a woolback ran from 4 m to 19 m*). Steady cost 2 units a minute for the clock.
-**Not engine-tested:** the watering and the growth gain rest on the native `Wet` and `Fertile` properties, not on a test of mine.
+**Expect:** idle sulk springs wake their parts by themselves, so the mist and the beds need no wire. Soil within 4 cells of the mist never dries and the crops beside a hot bed ripen a third sooner (Fertile 100 against 60). Anything that steps on a plate sets off the horn, and every grazer in 12 m leaves. Steady cost 2 units a minute for the clock.
+*Engine, twenty plants each way:* hullgrain beside a hot bed ripened in 1.45 days, without one in 2.13; all misted soil still tilled after 3 days while a dry plot lost 25 of 25 cells to loam; a woolback put on the border plate set off the horn and ran.
 
 ### 7.4 The lift
 *Wrenfold's first way up that is not a ladder, and its best way to lose a hat.*
@@ -231,11 +231,11 @@ Ten more, written so the in-game book can show them: what it is, what you need, 
 **Why a sulk spring:** a twitch spring would be live while the lift runs, and you would be standing on it (rule 3).
 
 ### 7.5 The truth seat
-*Wrenfold's lie detector. It does not detect lies. It is right about half the time, which the elder calls a fair hearing.*
-**Needs:** 1 folk knocker, 2 sparkwire, 1 toss coil, 1 dawdle spring, 1 kick plate, 1 clapper bell.
-**Build:** 1. Toss coil at (2,0,0), a wire beside it at (2,0,1), the folk knocker at (3,0,1). 2. A wire on the coil's head (2,1,0). 3. Dawdle spring at (3,1,0) with the kick plate on it (3,2,0): that is the seat. 4. Clapper bell at (2,2,0).
-**Expect:** as someone walks up, the coil tosses. Heads: nothing. Tails: the bell rings, the seat cocks for 7 to 11 seconds and throws whoever sits on it 3 m up, once a second. *Model: 20 of 40 sitters condemned, one ring each, 5.5 units a sitter.*
-**Why it cannot be honest:** nothing a block rule can read says a villager lied (see 9).
+*Wrenfold's lie detector. It used to toss a coin. Now it listens.*
+**Needs:** 1 plank, 1 listening shell, 1 dawdle spring, 1 kick plate, 1 clapper bell.
+**Build:** 1. Listening shell on a plank: on wood it hears nothing but a lie. 2. Dawdle spring beside the shell, kick plate on the spring: that is the seat. 3. Clapper bell on top of the shell.
+**Expect:** when a villager within 16 m says something they know is not so, ws-mind fires the signal `lied`; the shell sparks, the bell rings once and the seat cocks for 5 to 10 seconds, throwing whoever is on it 3 m up about once a second. Bells, chimes and frightened herds do not set it off. *Engine: cocked 3 ticks after the lie, one ring, sitter thrown 3.0 m, seat cocked 136 ticks, refused 0; `bell_rung`, `herd_panic` and `feud_open` did nothing.* 7 units a lie.
+**Mind:** it throws whoever is sitting, not whoever lied. Wrenfold considers this a fair hearing. The engine test fires the signal itself; ws-mind raising it is on the integration list.
 
 ### 7.6 The storm harvester
 *Calls the storm at midnight, bottles it, and runs the village on it all next day.*
@@ -255,7 +255,7 @@ riser's wire (5,3,1) (5,3,2) (5,3,3) - twitch (5,3,4), gap (5,4,4), pin (5,5,4) 
 gap 2's wire (6,4,4) (7,4,4) - twitch (8,4,4) with two bar grates on it          the door itself
 stone D (0,2,2) - wire (1,2,0..4) (1,3..5,4) (2..4,5,4)                          touches both pins
 ```
-**Expect:** A then B opens. B alone does nothing: its riser is shut by the slack grate. D forgets everything and shuts the door. *Model, ten knock orders:* AB open, B shut, BA shut, BAB open, ADB shut, ABD shut, ABDB shut, ABDAB open. Wait a second and a half between knocks. About 8 units to open. Each further stone in the code is one more cell, valve and riser.
+**Expect:** A then B opens. B alone does nothing: its riser is shut by the slack grate. D forgets everything and shuts the door. *Engine, thirteen knocks in a row:* B shut, A shut, B open, D shut, B shut, A shut, D shut, B shut, A shut, A shut, B open, B open, D shut; refused 0. Wait a second and a half between knocks. About 8 units to open. Each further stone in the code is one more cell, valve and riser.
 
 ### 7.8 The shepherd's bedtime
 *Every dusk the horn says the one thing a woolback fears and the pen happens to be the other way.*
@@ -293,7 +293,7 @@ stone D (0,2,2) - wire (1,2,0..4) (1,3..5,4) (2..4,5,4)                         
 4. **Pitch on `Fx`** would give the music machine a scale.
 5. **Cooldowns of cell rules per cell** would let seed drills drop their one-in-four chance.
 6. **A per-section refused counter** would spare the tests their second world.
-7. **Lies:** ws-mind keeps `lied` as a belief; no flag, property or signal reaches block rules. A `Hexed` flag on a villager for a few seconds after an insincere claim would make 7.5 honest with one rule changed.
+7. **Lies:** the truth seat listens for `SignalFired { signal: "lied" }`; ws-mind still has to raise it when a villager knowingly lies.
 8. The seed drill names the three base field crops; a new crop needs a rule here.
 9. Villagers do not know these blocks exist. The clapper bell does emit the village's own `bell_rung`.
 

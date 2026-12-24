@@ -564,20 +564,17 @@ def new_parts():
         for _ in range(30): s.tick(); seen |= s.on((3, 2, 0))
         n += seen
     print('   toss coil: %d of 200 sparks passed' % n); check(70 <= n <= 130, 'toss coil passes about half')
-    # truth seat: folk knocker -> wire -> toss coil -> wire on its head -> dawdle spring under a kick plate, bell on the wire
-    s = Sim(D); folk = [False]; s.near = lambda pos, sel, r: int(folk[0]) if sel.get('kinds') == 12 else 0
-    s.put((3, 0, 1), 'folk_knocker'); s.put((2, 0, 1), 'spark_wire'); s.put((2, 0, 0), 'toss_coil'); s.put((2, 1, 0), 'spark_wire')
-    s.put((3, 1, 0), 'dawdle_spring', phase=17); s.put((3, 2, 0), 'kick_plate'); s.put((2, 2, 0), 'clapper_bell')
-    s.run(50); liar = 0; holds = []
-    for visit in range(40):
-        folk[0] = True; t0 = s.now; s.run(60); cocked = s.cell((3, 2, 0)).b == 'kick_plate_cocked'; liar += cocked
-        folk[0] = False
-        if cocked: ev = changes(s, 400, lambda s: s.cell((3, 2, 0)).b); holds.append(ev[-1][0] - t0)
+    # truth seat: a listening shell on wood hears the mind's `lied` signal; dawdle spring under a kick plate beside it, bell on top
+    s = Sim(D); s.put((0, 0, 0), 'plank'); s.put((0, 1, 0), 'listening_shell'); s.put((1, 1, 0), 'dawdle_spring', phase=17); s.put((1, 2, 0), 'kick_plate'); s.put((0, 2, 0), 'clapper_bell')
+    s.run(50); holds = []
+    for said in ('bell_rung', 'lied', 'herd_panic', 'lied'):
+        s.log.clear(); s.incoming.append(('Signal', None, (5, 1, 3), said, 16)); t0 = s.now; s.run(30)
+        cocked = s.cell((1, 2, 0)).b == 'kick_plate_cocked'; bells = sum(1 for t, p, k, v in s.log if k == 'fx' and v == 'bell')
+        check(cocked == (said == 'lied') and bells == int(cocked), 'truth seat answers %s' % said)
+        if cocked: ev = changes(s, 400, lambda s: s.cell((1, 2, 0)).b); holds.append(ev[-1][0] - t0)
         else: s.run(400)
-        check(s.cell((3, 2, 0)).b == 'kick_plate', 'truth seat uncocks after each verdict')
-    bells = sum(1 for t, p, k, v in s.log if k == 'fx' and v == 'bell')
-    print('   truth seat: 40 sitters, %d called liars (bell rang %d times); the plate stays cocked %d to %d ticks; %.1f units a sitter' % (liar, bells, min(holds), max(holds), sum(s.spent.values()) / 40))
-    check(10 <= liar <= 30 and bells == liar, 'truth seat condemns about half and rings for each')
+        check(s.cell((1, 2, 0)).b == 'kick_plate', 'truth seat uncocks')
+    print('   truth seat: cocks and rings on `lied`, not on `bell_rung` or `herd_panic`; stays cocked %d to %d ticks; cost %d units for two verdicts' % (min(holds), max(holds), sum(s.spent.values())))
     # pantry alarm: tray (food beside soil) -> wire -> sulk + gap -> wire -> bell
     s = Sim(D); here = [True]; s.near = lambda pos, sel, r: int(here[0]) if sel.get('kinds') == 16 else 0
     s.put((1, 1, 1), 'tally_tray'); s.put((1, 1, 0), 'loam'); line(s, (2, 1, 1), (3, 1, 1)); s.put((4, 1, 1), 'sulk_spring'); s.put((4, 2, 1), 'spark_gap'); line(s, (5, 2, 1), (6, 2, 1)); s.put((7, 2, 1), 'clapper_bell')

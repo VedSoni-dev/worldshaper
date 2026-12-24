@@ -116,7 +116,7 @@ impl ApplicationHandler<UserEvent> for App {
                 game.input(InputEvent::Key { code: MOUSE + n, down: state == ElementState::Pressed, repeat: false });
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                let (dx, dy) = match delta { MouseScrollDelta::LineDelta(x, y) => (x, y), MouseScrollDelta::PixelDelta(p) => { let s = window.scale_factor(); ((p.x / s / 16.0) as f32, (p.y / s / 16.0) as f32) } };
+                let (dx, dy) = match delta { MouseScrollDelta::LineDelta(x, y) => (x, y), MouseScrollDelta::PixelDelta(p) => { let s = window.scale_factor(); ((p.x / s / 40.0) as f32, (p.y / s / 40.0) as f32) } };
                 game.input(InputEvent::Scroll { dx, dy });
             }
             WindowEvent::DroppedFile(p) => game.open_file(p),

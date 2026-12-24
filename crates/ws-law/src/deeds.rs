@@ -50,10 +50,12 @@ fn who_of(w: &dyn WorldRead, actor: EntityId) -> Option<Who> {
 pub fn classify(e: &Event, cx: &Ctx, led: &mut Ledger) -> Option<Deed> {
     use EventKind::*;
     // Cheap reject before asking the world who the actor is.
-    if matches!(e.kind, BlockChanged { .. } | Exploded { .. } | Born { .. } | Respawned | ConvictionSpread { .. } | BellRung | VillagerMood { .. } | CreationStage { .. } | Omen { .. } | LawBorn { .. } | LawChanged { .. } | DayPhase(_) | WeatherStarted(_) | SeasonStarted(_) | SignalFired { .. } | Recorded { .. }) { return None; }
+    if matches!(e.kind, BlockChanged { .. } | Exploded { .. } | Born { .. } | Respawned | ConvictionSpread { .. } | BellRung | VillagerMood { .. } | CreationStage { .. } | Omen { .. } | LawBorn { .. } | LawChanged { .. } | DayPhase(_) | WeatherStarted(_) | SeasonStarted(_) | SignalFired { .. }) { return None; }
     let who = if matches!(e.kind, PlayerDied { .. }) { Who::You } else { who_of(cx.w, e.actor)? };
     let (reg, sy) = (cx.w.registry(), cx.sy);
     let tagged = |block: Sym, tags: &[Sym]| reg.block_by_key(block).is_some_and(|d| d.tags.iter().any(|t| tags.contains(t)));
+    // The sim names a villager by their own key ("maren"), which is no species.
+    let folk = |species: Sym| species == sy.villager || (species.is_some() && !reg.species_ix.contains_key(&species));
     let mut d = Deed { who, verb: Verb::Dig, what: Thing::default(), n: 1, pos: e.pos, extra: 100, other: EntityId::NONE };
     match &e.kind {
         BlockBroken { block } => {
@@ -78,13 +80,13 @@ pub fn classify(e: &Event, cx: &Ctx, led: &mut Ledger) -> Option<Deed> {
         }
         Ignited { block } => { d.verb = Verb::Burn; d.what = Thing::block(*block); }
         Hurt { who: victim, species, .. } => {
-            if *victim == EntityId::PLAYER || !(*species == sy.villager || cx.w.entity(*victim).is_some_and(|i| i.kind == Kinds::VILLAGER)) { return None; }
+            if *victim == EntityId::PLAYER || !(folk(*species) || cx.w.entity(*victim).is_some_and(|i| i.kind == Kinds::VILLAGER)) { return None; }
             d.verb = Verb::Hurt; d.what = Thing::creature(sy.villager); d.other = *victim;
         }
         Killed { who: victim, species } => {
             if *victim == EntityId::PLAYER { return None; }
             d.other = *victim;
-            if *species == sy.villager { d.verb = Verb::Hurt; d.what = Thing::creature(sy.villager); d.n = 10; } else { d.verb = Verb::Kill; d.what = Thing::creature(*species); }
+            if folk(*species) || cx.w.entity(*victim).is_some_and(|i| i.kind == Kinds::VILLAGER) { d.verb = Verb::Hurt; d.what = Thing::creature(sy.villager); d.n = 10; } else { d.verb = Verb::Kill; d.what = Thing::creature(*species); }
         }
         Tamed { who: pet, species } => { d.verb = Verb::Tame; d.what = Thing::creature(*species); d.other = *pet; }
         Fed { who: pet, species, .. } => { d.verb = Verb::Feed; d.what = Thing::creature(*species); d.other = *pet; }
@@ -123,6 +125,11 @@ pub fn classify(e: &Event, cx: &Ctx, led: &mut Ledger) -> Option<Deed> {
         Cast { spell, .. } => { d.verb = Verb::Cast; d.what = Thing::spell(*spell); }
         Miscast { spell, .. } => { d.verb = Verb::Miscast; d.what = Thing::spell(*spell); }
         BaseFound { .. } => d.verb = Verb::Build,
+        // Deeds the sim reports by name: eight metres swum, a light set down, a night spent awake under the sky.
+        Recorded { kind } => {
+            if who != Who::You { return None; }
+            d.verb = match kind.as_str() { "swim" => Verb::Swim, "light" => Verb::Light, "night_awake" => { d.what = Thing { kind: ThingKind::Building, key: *kind }; d.n = 12; Verb::Light } _ => return None };
+        }
         _ => return None,
     }
     Some(d)

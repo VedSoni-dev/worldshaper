@@ -594,7 +594,10 @@ fn building_from(p: &Parsed, head: Option<(&'static Lex, &str)>, mods: &[(&'stat
         else { notes.push(format!("\"{}\" does not change a building.", u.e.word())); continue; }
         label = Some(u.e.word().to_string());
     }
-    for (m, surf) in mods { if lx.kind_of(m) == ThingKind::Creature { s.figure = match make::archetype(m, lx, reg) { Creation::Species(sp) => sp.body.plan, _ => BodyPlan::Person }; if tpl == Tpl::Statue { label = Some(typed(m, surf, lx).unwrap_or_else(|| m.word().to_string())); } continue; }
+    // "with a bed and a hearth", "and a fence": furnishings named as plain nouns are parts, not what the walls are made of.
+    let fitting = |e: &'static Lex| -> Option<PartKind> { let c = make::archetype(e, lx, reg); Some(match c.thing().key.as_str() { "fence" => PartKind::Fence, "bedroll" => PartKind::Bed, "hearth" => PartKind::Hearth, "crate" => PartKind::Crate, "lantern" | "torch" | "candle" | "brazier" => PartKind::Light, "bell" => PartKind::Bell, "door" => PartKind::Door, "ladder" => return None, _ => return None }) };
+    for (m, surf) in mods { if let Some(part) = fitting(m) { s.with.push(part); if part == PartKind::Hearth { s.with.push(PartKind::Chimney); } continue; }
+        if lx.kind_of(m) == ThingKind::Creature { s.figure = match make::archetype(m, lx, reg) { Creation::Species(sp) => sp.body.plan, _ => BodyPlan::Person }; if tpl == Tpl::Statue { label = Some(typed(m, surf, lx).unwrap_or_else(|| m.word().to_string())); } continue; }
         if let Some(b) = block_of(m, &mut notes) { s.wall = Some(b); mat_word = Some(typed(m, surf, lx).unwrap_or_else(|| m.word().to_string())); } }
     if s.wall.is_none() && let Some(c) = p.head.colours.first() && let Some(b) = building::nearest_by_colour(*c, reg) { s.wall = Some(b); notes.push(format!("{} is the closest building block to that colour.", reg.name(Thing::block(b)))); mat_word = p.toks.iter().find(|t| t.lex.is_some_and(|e| e.c == Class::Colour)).map(|t| t.text.clone()); }
     for pu in &p.parts {

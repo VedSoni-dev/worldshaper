@@ -54,6 +54,11 @@ pub const NEGLECT_GRACE: [u64; 8] = [5, 8, 10, 20, 0, 60, 15, 30];
 pub const NEGLECT_RATE: [u32; 8] = [150, 150, 120, 150, 900, 60, 120, 100];
 /// Omens showing at once: still forming, and in all (forming plus waiting for a slot).
 pub const OMEN_CAP: usize = 6;
+/// After the first three laws, one slot in four is kept for the best proposal from outside.
+pub const LANE_AFTER: u16 = 3;
+pub const LANE_EVERY: u8 = 3;
+pub const NOTE_CAP: usize = 6;
+pub const PAGE_LEN: usize = 480;
 
 /// One line of a cause: who did what to what, how often, and how much it weighed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -72,6 +77,10 @@ pub struct Record {
     pub parent: Option<LawId>, pub witness: EntityId, pub murmur_due: bool, pub quote: String, pub of: (u8, u8),
     /// This record is an existing law growing into its `next`: it shows its omen for a minute, then replaces the law without a slot.
     pub escalating: bool,
+    /// Two laws that touch the same thing are producing a consequence: this record is it, fed while both hold.
+    pub weave: Option<(LawId, LawId)>,
+    /// When its omen first showed (0 = never).
+    pub omen_tick: u64,
 }
 impl Record {
     pub fn centroid(&self, fallback: BlockPos) -> BlockPos {
@@ -94,10 +103,15 @@ pub struct LawMeta {
     pub first_tick: u64, pub enact_tick: u64, pub fade_tick: Option<u64>, pub slot: bool, pub omen_entry: Option<EntryId>, pub quote: String, pub of: (u8, u8),
     /// Templates this law grew out of. Deeds that fed those now feed this law instead of starting the old stage again.
     pub stages: ArrayVec<Sym, 4>,
+    /// The second law a consequence stands on (the first is `parent`).
+    pub parent2: Option<LawId>,
+    pub omen_tick: u64,
+    /// The law's page in the book: what it said when it became law, and what has happened to it since (newest last).
+    pub base: String, pub notes: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum How { #[default] Slot, Turning, Forced, Escalation, Queue }
+pub enum How { #[default] Slot, Turning, Forced, Escalation, Queue, Weave }
 
 /// A proposal this crate sent as `Op::ProposeLaw` and expects back through `enact` in the same tick.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -115,9 +129,11 @@ pub enum Notice { Toast { title: String, text: String, icon: Sym }, Fx { at: Blo
 pub struct Gov {
     pub used: u16, pub skipped: u16, pub seen: u16, pub bonus: u16, pub last_enact_dc: u64, pub open_since_dc: u64, pub was_open: bool,
     pub g_fb: u8, pub last_bonus_dc: u64, pub hold: bool, pub first_law_tick: Option<u64>, pub forming_shown: bool, pub last_escalation_dc: u64, pub d_now: u16, pub retry_dc: u64,
+    /// Slot laws from the player's own deeds since the last one from outside (Director, magic, a village custom).
+    pub since_outside: u8, pub last_weave_dc: u64,
 }
 impl Default for Gov {
-    fn default() -> Self { Gov { used: 0, skipped: 0, seen: 0, bonus: 0, last_enact_dc: 0, open_since_dc: 0, was_open: false, g_fb: 100, last_bonus_dc: 0, hold: false, first_law_tick: None, forming_shown: false, last_escalation_dc: 0, d_now: 0, retry_dc: 0 } }
+    fn default() -> Self { Gov { used: 0, skipped: 0, seen: 0, bonus: 0, last_enact_dc: 0, open_since_dc: 0, was_open: false, g_fb: 100, last_bonus_dc: 0, hold: false, first_law_tick: None, forming_shown: false, last_escalation_dc: 0, d_now: 0, retry_dc: 0, since_outside: 0, last_weave_dc: 0 } }
 }
 
 /// Everything saved besides `laws` and `history`.

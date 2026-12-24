@@ -74,19 +74,22 @@ pub struct GameUi {
     pub(crate) death_line: String,
     // valley style and gifts
     pub(crate) book_page: usize, pub(crate) page_cool: f32, pub(crate) gifts_seen: [u8; 9], pub(crate) gifts_init: bool, pub(crate) bloom: Option<(Gift, u8, f32)>, pub(crate) wonder_seen: u16, pub(crate) wonder_age: f32,
-    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) style_want: Option<crate::valley::UiStyle>,
+    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) title: Option<crate::valley_story::TitleCard>,
+    /// Help for beginners: margin notes, "What can I do?", the recipe helper (guide.rs; docs/build/ui-api.md, "Guide").
+    pub guide: crate::guide::Guide,
 }
 impl Default for GameUi { fn default() -> Self { Self::new() } }
 
 impl GameUi {
     pub fn new() -> GameUi {
         GameUi {
+            guide: crate::guide::Guide::new(),
             reg: Arc::new(ws_content::content().registry.clone()), look: Appearance::default(), overlay: Overlay::None, hud_hidden: false, yaw: 0.0, eye: glam::Vec3::ZERO,
             banners: VecDeque::new(), whispers: Vec::new(), captions: Vec::new(), forming: Vec::new(), sel_seen: 255, sel_age: 9.0, hp_seen: 0, hp_flash: 0.0, food_seen: 0, food_flash: 0.0, pinned: None, talk_seen: EntityId::NONE,
             held: None, inspect: 255, craft_search: String::new(), craft_sel: Sym::NONE, craft_n: 1, craft_can: false, craft_material: 255, fuse: [255; 3], made_seen: usize::MAX, made: None, waiting: 0.0,
             describe: String::new(), describe_kind: 0, describe_words: Vec::new(), describe_for: String::new(), spell_sel: 0, spell_tab: 0, comp: [0, 0, 0], comp_power: 40.0, comp_name: String::new(),
             say: String::new(), talk_mode: 0, book_tab: 0, book_sel: EntryId(0), book_law: LawId(0), book_search: String::new(), book_filter: 0, book_rows: Vec::new(), book_key: (usize::MAX, 0, 0, 0), confirm: None, also: 0, pressure_sel: 0,
-            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, style_want: None,
+            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None,
         }
     }
     /// Call on `RenderEvent::Registry`.
@@ -106,7 +109,7 @@ impl GameUi {
     pub fn open(&mut self, o: Overlay) { if self.overlay != o { self.held = None; } self.overlay = o; }
     pub fn close(&mut self) { self.overlay = Overlay::None; self.held = None; }
     /// The pointer should be free (not steering the camera).
-    pub fn wants_cursor(&self) -> bool { self.overlay != Overlay::None }
+    pub fn wants_cursor(&self) -> bool { self.overlay != Overlay::None || self.guide.is_open() }
     /// Single player: the sim should hold still under this overlay. Talk, the workbench and the book keep the world alive.
     pub fn pauses_sim(&self) -> bool { matches!(self.overlay, Overlay::Pause | Overlay::Options | Overlay::Settings | Overlay::Map) }
     pub fn hud_hidden(&self) -> bool { self.hud_hidden }
@@ -115,6 +118,7 @@ impl GameUi {
 
     /// Discrete things from the sim: law banners and whispers, captions, forming jobs.
     pub fn event(&mut self, e: &RenderEvent) {
+        if self.guide.event(e) { return; }
         match e {
             RenderEvent::Toast { title, text, icon, entry } => {
                 let kind = cause_from_icon(*icon);
@@ -137,7 +141,8 @@ impl GameUi {
 
     pub fn frame(&mut self, ui: &mut Ui, snap: &Snapshot, app: &AppSettings) -> Vec<UiAction> {
         let hud = snap.hud.clone(); let dt = ui.dt();
-        if let Some(s) = self.style_want.take() { ui.set_style(s); }
+        // The Plain style is a setting; switching swaps the whole atlas, so it happens before anything is drawn.
+        let want = if app.plain_ui { crate::valley::UiStyle::Plain } else { crate::valley::UiStyle::Valley }; if ui.style() != want { ui.set_style(want); }
         self.eye = snap.player.pos + glam::Vec3::new(0.0, snap.player.eye, 0.0);
         if self.look != app.profile.look { self.look = app.profile.look.clone(); }
         self.tick(dt, &hud, snap);
@@ -151,6 +156,8 @@ impl GameUi {
         self.settings(ui, app);
         self.pause(ui, snap, &hud, app);
         self.death(ui, snap, &hud);
+        { let ctx = crate::guide::GuideCtx { overlay: self.overlay != Overlay::None, pack: self.overlay.is_bench(), book: self.overlay == Overlay::History, map: self.overlay == Overlay::Map, talk: self.overlay == Overlay::Talk, quiet: (self.hud_hidden && self.overlay == Overlay::None) || matches!(self.overlay, Overlay::Pause | Overlay::Death | Overlay::Options | Overlay::Settings) };
+            let reg = self.reg.clone(); if self.guide.frame(ui, snap, app, &reg, ctx) { self.close(); } }
         if ui.valley() { self.v_bloom(ui, &hud); } else if let Some((g, _, age)) = self.bloom && age < 0.02 { self.whisper(&format!("A gift: {}", g.label()), None); }
         ui.take_actions()
     }
@@ -181,6 +188,7 @@ impl GameUi {
     }
 
     fn keys(&mut self, ui: &mut Ui, hud: &HudView) {
+        if self.guide.keys(ui) { return; }
         if ui.typing() { return; }
         let toggle = |s: &mut GameUi, o: Overlay| { if s.overlay == o { s.close() } else if s.overlay == Overlay::None || (s.overlay.is_bench() && o.is_bench()) { s.open(o) } };
         if ui.key(UiKey::Action(Action::Inventory)) { if self.overlay.is_bench() { self.close() } else if self.overlay == Overlay::None { self.open(Overlay::Pack) } }

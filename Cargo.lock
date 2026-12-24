@@ -3526,10 +3526,12 @@ dependencies = [
 name = "ws-create"
 version = "0.1.0"
 dependencies = [
+ "png",
  "postcard",
  "rustc-hash 2.1.5",
  "serde",
  "ws-content",
+ "ws-gen",
  "ws-types",
 ]
 

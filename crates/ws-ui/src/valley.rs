@@ -151,6 +151,8 @@ impl Ui {
     /// A patch of warm light (added, not blended): a candle, the crack between two things being fused.
     pub fn light(&mut self, r: Rect, color: Color, soft: f32, seed: u32) { if self.alpha > 0.003 { let d = Draw::Blot { r, rot: 0.0, color: self.ca(color), soft, seed, add: true, clip: self.xclip() }; self.push(d); } }
     pub fn seal(&mut self, c: [f32; 2], radius: f32, color: Color, seed: u32, press: f32) { if self.alpha > 0.003 { let d = Draw::Seal { c, radius, color: self.ca(color), seed, press, clip: self.xclip() }; self.push(d); } }
+    /// A vignette about any rect: clear inside `inner`, `color` beyond `outer` (fractions of the half size). An eye, a porthole.
+    pub fn vignette_in(&mut self, r: Rect, color: Color, inner: f32, outer: f32) { let d = Draw::Vignette { r, color: self.ca(color), inner, outer, clip: self.xclip() }; self.push(d); }
     pub fn vignette(&mut self, color: Color, inner: f32, outer: f32) { let r = self.canvas(); let d = Draw::Vignette { r, color: self.ca(color), inner, outer, clip: self.xclip() }; self.push(d); }
 
     // ---------- ink ----------

@@ -378,6 +378,7 @@
 (
   law: (key: "moon_is_listening", name: "The Moon Is Listening", icon: "moon", tags: ["prophet"], strength: 60,
     text: "The village prays to the moon, and the moon has started turning up for it. It rises half again as large and lingers, moth orchids open where you walk at night, and people stand in the square at moonrise with their hats off.",
+    mods: [(sel: (kinds: 1, tag: "flower"), prop: Glow, op: Add, v: 15), (sel: (kinds: 1, tag: "natural"), prop: Glow, op: Add, v: 4)],
     dials: [(dial: MoonSize, v: 150), (dial: NightLength, v: 115), (dial: DarkRate, v: 90)],
     rules: [
       (host: (kinds: 4), rule: (on: DayPhase(Moonrise), do: [Goal(who: Me, goal: Worship, toward: Target, dur: 600), Fx(fx: "glow_motes", sound: "hum")])),

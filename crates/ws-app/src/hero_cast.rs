@@ -3,6 +3,7 @@
 //! snapshot as an `EntView`. Nothing here exists in the simulation.
 use glam::Vec3;
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
 use ws_types::*;
 
 pub const G_VILLAGE: u32 = 1;
@@ -32,40 +33,47 @@ struct Actor {
     yaw: f32, pos: Vec3, seen: bool,
 }
 
-pub struct Cast { actors: Vec<Actor> }
+pub struct Cast { actors: Vec<Actor>, /** The people table the villagers' `look` rows point into. */ pub looks: Arc<Vec<Appearance>> }
 
 fn h01(a: u64, b: u64) -> f32 { (rng::hash2(a, b) >> 40) as f32 / (1u64 << 24) as f32 }
 
 impl Cast {
-    pub fn empty() -> Cast { Cast { actors: Vec::new() } }
+    pub fn empty() -> Cast { Cast { actors: Vec::new(), looks: Arc::new(Vec::new()) } }
     pub fn len(&self) -> usize { self.actors.len() }
+    pub fn is_empty(&self) -> bool { self.actors.is_empty() }
 
-    /// The Wrenfold cast. Species the registry lacks are left out.
+    /// The Wrenfold cast: the authored villagers with their own faces, so the people behind the menu are the people
+    /// you meet. Species the registry lacks are left out.
     pub fn classic(reg: &Registry) -> Cast {
         let mut a: Vec<Actor> = Vec::with_capacity(48);
+        let authored = &ws_content::content().villagers;
+        let mut looks: Vec<Appearance> = authored.iter().map(|v| v.look.clone()).collect();
+        // The magician is nobody's neighbour: an old man in a tall hat.
+        looks.push(Appearance { height_pct: 97, build_pct: 84, skin: 0xC98E68, hair: 0xD8D4CC, eyes: 0x3E5C52, top: 0x4B3A6E, bottom: 0x2E2A3A, accent: 0xC9A24A, shoes: 0x2A2320, face: 5, hair_style: 6, beard: 4, outfit: 6, hat: 5, cloak: 3 });
+        let magician = (looks.len() - 1) as u16;
+        let row = |key: &str| authored.iter().position(|v| v.key.as_str() == key).unwrap_or(0) as u16;
+        let tall = |look: u16| looks.get(look as usize).map_or(1.0, |l| l.height_pct.clamp(60, 130) as f32 / 100.0);
         let person = |look: u16, group: u32, route: &[(f32, f32)], closed: bool, speed: f32, pause: f32, rest: Anim| Actor {
-            kind: EntKind::Villager, def: 0, look, scale: 1.0, group, route: route.to_vec(), closed, speed, pause, rest, moving: Anim::Walk, mood: Mood::Content,
+            kind: EntKind::Villager, def: 0, look, scale: tall(look), group, route: route.to_vec(), closed, speed, pause, rest, moving: Anim::Walk, mood: Mood::Content,
             offset: look as f32 * 7.3, fly: 0.0, head_pitch: 0.0, face: 0.0, yaw: 0.0, pos: Vec3::ZERO, seen: false };
         // The green: errands between doors, the well, the stall and the bakery.
-        a.push(person(0, G_VILLAGE, &[(-14.5, -96.0), (-9.0, -92.0), (-1.6, -79.6), (4.0, -74.0), (5.6, -72.4)], false, 1.25, 5.0, Anim::Talk));
-        a.push(person(2, G_VILLAGE, &[(-14.5, -82.0), (-10.0, -76.0), (-12.0, -66.0), (-19.5, -62.0)], false, 1.3, 6.0, Anim::Work));
-        a.push(Actor { face: -PI * 0.5, ..person(5, G_VILLAGE, &[(8.5, -72.5)], false, 0.0, 1.0, Anim::Work) });
-        a.push(person(6, G_VILLAGE, &[(0.5, -100.0), (9.0, -95.0), (10.5, -80.0), (9.5, -66.0), (0.0, -63.5), (-10.0, -66.5), (-10.5, -82.0), (-8.5, -95.0)], true, 1.15, 0.0, Anim::Idle));
-        a.push(person(7, G_VILLAGE, &[(14.5, -85.0), (12.5, -74.0), (15.0, -63.5), (19.5, -61.5)], false, 1.3, 7.0, Anim::Talk));
-        a.push(person(10, G_VILLAGE, &[(4.2, -84.0)], false, 0.0, 1.0, Anim::Talk));
-        a.push(Actor { face: PI, ..person(9, G_VILLAGE, &[(4.6, -85.9)], false, 0.0, 1.0, Anim::Talk) });
-        a.push(person(8, G_VILLAGE, &[(-0.5, -62.0), (-0.5, -46.0), (-0.5, -27.5), (3.0, -29.0), (7.2, -31.0)], false, 1.2, 9.0, Anim::Idle));
-        // Children tearing round the well.
-        for (i, look) in [1u16, 11].into_iter().enumerate() {
-            let ring: Vec<(f32, f32)> = (0..10).map(|k| { let t = k as f32 * TAU / 10.0; (0.5 + t.cos() * (5.5 + i as f32), -78.0 + (t * 2.0).sin() * 3.4 + t.sin() * 2.0) }).collect();
-            a.push(Actor { scale: 0.72, moving: Anim::Run, mood: Mood::Joy, offset: i as f32 * 1.4, ..person(look, G_VILLAGE, &ring, true, 3.3, 0.0, Anim::Idle) });
-        }
-        // The Low Field and the pen.
-        a.push(person(3, G_FARM, &[(-32.0, -29.0), (-17.5, -29.0), (-17.5, -25.0), (-32.0, -25.0), (-32.0, -21.0), (-17.5, -21.0)], false, 0.9, 4.0, Anim::Work));
-        a.push(Actor { face: -PI * 0.5, ..person(12, G_FARM, &[(-6.6, -10.0)], false, 0.0, 1.0, Anim::Idle) });
-        a.push(Actor { face: -0.4, rest: Anim::Sit, ..person(4, G_VILLAGE, &[(8.5, -31.5)], false, 0.0, 1.0, Anim::Sit) });
+        a.push(person(row("odra"), G_VILLAGE, &[(-14.5, -96.0), (-9.0, -92.0), (-1.6, -79.6), (4.0, -74.0), (5.6, -72.4)], false, 1.25, 5.0, Anim::Talk));
+        a.push(person(row("brannoc"), G_VILLAGE, &[(-14.5, -82.0), (-10.0, -76.0), (-12.0, -66.0), (-19.5, -62.0)], false, 1.3, 6.0, Anim::Work));
+        a.push(Actor { face: -PI * 0.5, ..person(row("wessa"), G_VILLAGE, &[(8.5, -72.5)], false, 0.0, 1.0, Anim::Work) });
+        a.push(person(row("tam"), G_VILLAGE, &[(0.5, -100.0), (9.0, -95.0), (10.5, -80.0), (9.5, -66.0), (0.0, -63.5), (-10.0, -66.5), (-10.5, -82.0), (-8.5, -95.0)], true, 1.15, 0.0, Anim::Idle));
+        a.push(person(row("hesk"), G_VILLAGE, &[(14.5, -85.0), (12.5, -74.0), (15.0, -63.5), (19.5, -61.5)], false, 1.3, 7.0, Anim::Talk));
+        a.push(person(row("sela"), G_VILLAGE, &[(4.2, -84.0)], false, 0.0, 1.0, Anim::Talk));
+        a.push(Actor { face: PI, ..person(row("ilka"), G_VILLAGE, &[(4.6, -85.9)], false, 0.0, 1.0, Anim::Talk) });
+        a.push(person(row("kessa"), G_VILLAGE, &[(-0.5, -62.0), (-0.5, -46.0), (-0.5, -27.5), (3.0, -29.0), (6.0, -30.0)], false, 1.2, 9.0, Anim::Idle));
+        // Pip tearing round the well.
+        let ring: Vec<(f32, f32)> = (0..10).map(|k| { let t = k as f32 * TAU / 10.0; (0.5 + t.cos() * 5.5, -78.0 + (t * 2.0).sin() * 3.4 + t.sin() * 2.0) }).collect();
+        a.push(Actor { moving: Anim::Run, mood: Mood::Joy, ..person(row("pip"), G_VILLAGE, &ring, true, 3.3, 0.0, Anim::Idle) });
+        // The Low Field, the pen, the fisher's rock.
+        a.push(person(row("maro"), G_FARM, &[(-32.0, -29.0), (-17.5, -29.0), (-17.5, -25.0), (-32.0, -25.0), (-32.0, -21.0), (-17.5, -21.0)], false, 0.9, 4.0, Anim::Work));
+        a.push(Actor { face: -PI * 0.5, ..person(row("dov"), G_FARM, &[(-6.6, -10.0)], false, 0.0, 1.0, Anim::Idle) });
+        a.push(Actor { face: -0.4, ..person(row("jun"), G_VILLAGE, &[(8.5, -31.5)], false, 0.0, 1.0, Anim::Sit) });
         // The magician outside the hut.
-        a.push(Actor { mood: Mood::Awe, ..person(13, G_HUT, &[(-62.0, -111.6), (-60.2, -110.4), (-63.6, -110.8)], true, 0.8, 3.2, Anim::Worship) });
+        a.push(Actor { mood: Mood::Awe, ..person(magician, G_HUT, &[(-62.0, -110.6), (-60.4, -109.6), (-63.8, -109.8)], true, 0.8, 3.2, Anim::Worship) });
 
         let mut beast = |key: &str, group: u32, n: usize, centre: (f32, f32), half: (f32, f32), speed: f32, pause: f32, rest: Anim, scale: f32| {
             let Some(&def) = reg.species_ix.get(&Sym::new(key)) else { return };
@@ -93,11 +101,12 @@ impl Cast {
         if let Some(&def) = reg.species_ix.get(&Sym::new("wolf")) {
             let wolf = |at: (f32, f32), face: f32, rest: Anim, pitch: f32, scale: f32| Actor { kind: EntKind::Creature, def, look: 0, scale, group: G_WOLVES, route: vec![at], closed: false, speed: 0.0, pause: 1.0, rest, moving: Anim::Walk, mood: Mood::Content,
                 offset: 0.0, fly: 0.0, head_pitch: pitch, face, yaw: face, pos: Vec3::ZERO, seen: false };
-            a.push(wolf((-0.6, 0.4), 0.35, Anim::Talk, 0.95, 1.12));
-            a.push(wolf((-2.6, 1.9), 0.9, Anim::Sit, 0.25, 1.0));
-            a.push(wolf((1.4, -1.3), -0.2, Anim::Idle, 0.1, 0.95));
+            // Side on to a camera in the pen looking east-south-east, where the moon comes up.
+            a.push(wolf((-1.23, -2.40), 0.4, Anim::Talk, 1.0, 1.15));
+            a.push(wolf((-2.01, -0.35), 3.5, Anim::Sit, 0.3, 1.0));
+            a.push(wolf((-1.91, 1.62), 0.2, Anim::Idle, 0.15, 0.95));
         }
-        Cast { actors: a }
+        Cast { actors: a, looks: Arc::new(looks) }
     }
 
     /// Write the actors of the groups on stage into `out`. `ground(x, z, near_y)` is the y a foot stands on there.

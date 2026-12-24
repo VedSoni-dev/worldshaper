@@ -26,7 +26,7 @@ fn valley() -> Rig { rig_in(UiStyle::Valley) }
 fn rig_in(style: UiStyle) -> Rig {
     let reg = Arc::new(ws_content::content().registry.clone()); let (hud, mut snap) = demo::world(&reg); snap.hud = Arc::new(hud);
     let mut g = GameUi::new(); g.set_registry(reg); let mut ui = Ui::new(); ui.set_style(style);
-    Rig { ui, g, snap, app: AppSettings { last_world: "Hollow Vale".into(), ..Default::default() }, actions: Vec::new() }
+    Rig { ui, g, snap, app: AppSettings { last_world: "Hollow Vale".into(), plain_ui: style == UiStyle::Plain, ..Default::default() }, actions: Vec::new() }
 }
 const STYLES: [UiStyle; 2] = [UiStyle::Plain, UiStyle::Valley];
 fn input(mouse: [f32; 2], down: bool, pressed: bool, released: bool, keys: &[UiKey], text: &str) -> UiInput {
@@ -202,8 +202,8 @@ fn plain_is_the_old_vocabulary_and_the_valley_is_made_of_things() {
         assert!(ink <= INK_FRAME_CURVES);
     }
     // Switching while playing swaps the atlas whole.
-    let mut r = valley(); r.g.open(Overlay::History); r.idle(10); r.ui.set_style(UiStyle::Plain); r.idle(2); assert!(!r.ui.draw_list().items.iter().any(is_material));
-    r.ui.set_style(UiStyle::Valley); r.idle(2); assert!(r.ui.draw_list().items.iter().any(is_material));
+    let mut r = valley(); r.g.open(Overlay::History); r.idle(10); r.app.plain_ui = true; r.idle(2); assert!(!r.ui.draw_list().items.iter().any(is_material));
+    r.app.plain_ui = false; r.idle(2); assert!(r.ui.draw_list().items.iter().any(is_material));
 }
 
 #[test]

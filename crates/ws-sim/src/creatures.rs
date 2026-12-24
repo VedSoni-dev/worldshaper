@@ -324,8 +324,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
         let trusts = e.brain.trusts(EntityId::PLAYER);
         if foe == EntityId::PLAYER { s.foe_seen = true; nearer(&mut s.threat, pd, EntityId::PLAYER); }
         // it knows this one hurt it, or carries the thing that nearly killed it or its line
-        else if !trusts && owner != EntityId::PLAYER && (e.brain.resents(EntityId::PLAYER) || (e.brain.fear_item.is_some() && e.brain.fear_item == pl.held)) && fear + 20 > aggr { nearer(&mut s.threat, pd, EntityId::PLAYER); }
-        else if dread > aggr && dread as f32 / 8.0 >= pd { nearer(&mut s.threat, pd, EntityId::PLAYER); }
+        else if (!trusts && owner != EntityId::PLAYER && (e.brain.resents(EntityId::PLAYER) || (e.brain.fear_item.is_some() && e.brain.fear_item == pl.held)) && fear + 20 > aggr) || (dread > aggr && dread as f32 / 8.0 >= pd) { nearer(&mut s.threat, pd, EntityId::PLAYER); }
         if enraged && pl.prey && aggr > dread && owner != EntityId::PLAYER && !trusts { nearer(&mut s.enemy, pd, EntityId::PLAYER); }
     }
     // rule triggers ride on this pass
@@ -1333,6 +1332,122 @@ pub(crate) mod tests {
             println!("fair spawns in {biome}: {total} appeared, {hostile} of them dangerous");
             assert!(total >= 8 && (hostile >= 1 || biome != "paleleaf_wood"), "{biome}: {total} spawned, {hostile} dangerous");
         }
+    }
+
+    #[test] fn young_inherit_their_parents_and_what_they_survived() {
+        let mut w = flat_world("home_valley", 0, 3);
+        let def = w.reg.species_ix[&sym!("woolback")]; let base = w.reg.eff_species[def as usize];
+        let a = spawn::make(&mut w, def, Vec3::new(6.5, 64.0, 6.5), false, false).unwrap();
+        let b = spawn::make(&mut w, def, Vec3::new(7.5, 64.0, 6.5), false, false).unwrap();
+        for id in [a, b] { let e = w.ents.get_mut(id).unwrap(); e.props.set(Prop::Speed, 90); e.props.set(Prop::Armor, 30); e.brain.resist = 1 << DamageKind::Pierce as u16; e.brain.fear_item = sym!("blade"); e.brain.breed_at = 0; e.born = 0; }
+        let mut child = None;
+        for _ in 0..30_000 {
+            for id in [a, b] { if let Some(e) = w.ents.get_mut(id) { e.brain.food = 9000; e.born = w.tick; } }
+            tick(&mut w);
+            child = w.ents.list.iter().find(|e| e.kind == EntKind::Creature && e.id != a && e.id != b).map(|e| e.id);
+            if child.is_some() { break; }
+        }
+        let c = w.ents.get(child.expect("no young was born")).unwrap();
+        let (sp, ar) = (c.props.get(Prop::Speed) as i32, c.props.get(Prop::Armor) as i32);
+        assert!(sp > base.get(Prop::Speed) as i32 + 10 && sp <= base.get(Prop::Speed) as i32 + INHERIT_REACH, "speed {sp} is not the parents' (90, kind {})", base.get(Prop::Speed));
+        assert!(ar > base.get(Prop::Armor) as i32 + 10 && ar <= base.get(Prop::Armor) as i32 + INHERIT_REACH, "armor {ar}");
+        assert_eq!(c.brain.generation, 1);
+        // resistance works: the same blow hurts a resistant animal a quarter less
+        let plain = spawn::make(&mut w, def, Vec3::new(-12.5, 64.0, 2.5), false, false).unwrap();
+        tick(&mut w);
+        let d0 = w.hurt(plain, 20, DamageKind::Pierce, EntityId::NONE); let d1 = w.hurt(a, 20, DamageKind::Pierce, EntityId::NONE);
+        assert!(d1 < d0, "resistant {d1} vs plain {d0}");
+        let l = crate::creature_echo::lineage(&w, sym!("woolback"));
+        assert!(l.alive >= 3 && l.resistant[DamageKind::Pierce as usize] >= 2 && l.fear_item == sym!("blade") && l.generations >= 1, "{l:?}");
+    }
+
+    #[test] fn a_spared_wolf_remembers_and_stands_in_the_way() {
+        let mut w = flat_world("home_valley", 0, 3);
+        let def = w.reg.species_ix[&sym!("wolf")];
+        let spared = spawn::make(&mut w, def, Vec3::new(5.5, 64.0, 0.5), false, false).unwrap();
+        tick(&mut w);
+        let hp = w.ents.get(spared).unwrap().hp_max;
+        w.ents.get_mut(spared).unwrap().hp = hp * 2 / 5;
+        w.hurt(spared, 3, DamageKind::Blunt, EntityId::PLAYER);
+        assert!(w.ents.get(spared).unwrap().brain.resents(EntityId::PLAYER));
+        assert!(w.ents.get(spared).unwrap().hp * 100 < hp * 35, "not beaten low: {} of {hp}", w.ents.get(spared).unwrap().hp);
+        w.settings.mode = GameMode::Peaceful;
+        let mut noted = false;
+        for _ in 0..600 { tick(&mut w); noted |= w.events.iter().any(|e| matches!(e.kind, EventKind::Recorded { kind } if kind == sym!("animal_spared"))); if let Some(e) = w.ents.get_mut(spared) { e.brain.food = 9000; } }
+        let e = w.ents.get(spared).expect("the spared wolf is gone");
+        assert!(noted && e.brain.trusts(EntityId::PLAYER) && e.brain.recalls(EntityId::PLAYER, M_SPARED).is_some(), "not remembered as spared: {:?}", e.brain.memo);
+        assert!(crate::creature_echo::spared_by(&w, EntityId::PLAYER).any(|x| x == spared));
+        // another wolf goes for the player: the spared one puts itself between, and the hunt breaks off
+        w.settings.mode = GameMode::Survival;
+        { let e = w.ents.get_mut(spared).unwrap(); e.pos = Vec3::new(4.5, 64.0, 2.5); e.hp = e.hp_max; }
+        let other = spawn::make(&mut w, def, Vec3::new(14.5, 64.0, 0.5), false, false).unwrap();
+        tick(&mut w);
+        set_goal(&mut w, other, GoalKind::Attack, EntityId::PLAYER, BlockPos::default(), 600, 100);
+        let hp_p = w.player.hp; let (mut shielded, mut broke) = (false, false);
+        for _ in 0..400 {
+            tick(&mut w);
+            if w.ents.get(spared).is_some_and(|e| e.brain.has(bit::SHIELD)) { shielded = true; }
+            if shielded && w.ents.get(other).is_some_and(|e| e.target != EntityId::PLAYER) { broke = true; break; }
+        }
+        assert!(shielded, "the spared wolf did not step in");
+        assert!(broke, "the hunt went on through it");
+        assert!(w.player.hp >= hp_p - 30_000, "the player was mauled anyway");
+    }
+
+    #[test] fn a_pet_waits_searches_mourns_and_is_glad_again() {
+        let mut w = flat_world("home_valley", 0, 4);
+        let def = w.reg.species_ix[&sym!("woolback")];
+        let pet = spawn::make(&mut w, def, Vec3::new(3.5, 64.0, 2.5), false, false).unwrap();
+        { let e = w.ents.get_mut(pet).unwrap(); e.owner = EntityId::PLAYER; e.persist = true; e.brain.food = 9500; }
+        for _ in 0..40 { tick(&mut w); }
+        let phase = |w: &World| w.ents.get(pet).unwrap().brain.pet;
+        assert_eq!(phase(&w), PET_WITH);
+        w.player.pos = Vec3::new(90.5, 64.0, 2.5);
+        for _ in 0..60 { tick(&mut w); w.ents.get_mut(pet).unwrap().brain.food = 9500; }
+        assert_eq!(phase(&w), PET_WAITS, "left behind, it should wait");
+        let waited_at = w.ents.get(pet).unwrap().brain.home;
+        assert!(hdist(waited_at.center(), Vec3::new(3.5, 0.0, 2.5)) < 12.0, "it waits where it was left: {waited_at:?}");
+        w.ents.get_mut(pet).unwrap().brain.owner_seen = 1; w.tick += w.settings.ticks_per_day() + 10;
+        for _ in 0..40 { tick(&mut w); w.ents.get_mut(pet).unwrap().brain.food = 9500; }
+        assert_eq!(phase(&w), PET_SEARCHES, "after a day it should search");
+        w.player.dead = true;
+        let mut mourned = false;
+        for _ in 0..1200 { tick(&mut w); w.ents.get_mut(pet).unwrap().brain.food = 9500; mourned |= w.events.iter().any(|e| matches!(e.kind, EventKind::Recorded { kind } if kind == sym!("pet_mourns"))); }
+        let e = w.ents.get(pet).unwrap();
+        assert!(mourned && e.brain.pet == PET_MOURNS && e.mood == Mood::Sorrow, "no mourning");
+        assert!(hdist(e.pos, w.player.pos) < 6.0, "it should lie where the owner fell, not at {:?}", e.pos);
+        let mut out = Vec::new(); crate::creature_echo::pets(&w, true, &mut out); assert_eq!(out.len(), 1);
+        w.player.dead = false;
+        let mut glad = false;
+        for _ in 0..40 { tick(&mut w); glad |= w.events.iter().any(|e| matches!(e.kind, EventKind::Recorded { kind } if kind == sym!("pet_reunited"))); }
+        assert!(glad && phase(&w) == PET_WITH);
+    }
+
+    #[test] fn the_curious_carry_off_what_is_dropped_and_an_emptied_niche_is_filled() {
+        let mut w = flat_world("home_valley", 0, 3);
+        let reg = w.reg.clone();
+        let item = reg.items.iter().find(|d| { let p = &d.props; !p.has(Prop::Edible) && p.get(Prop::Value) as u32 + p.get(Prop::Magic) as u32 + p.get(Prop::Sharp) as u32 + p.get(Prop::Glow) as u32 + p.get(Prop::Charm) as u32 >= 20 }).expect("no interesting item in content");
+        let def = reg.species_ix[&sym!("woolback")];
+        let thief = spawn::make(&mut w, def, Vec3::new(12.5, 64.0, 12.5), false, false).unwrap();
+        { let e = w.ents.get_mut(thief).unwrap(); e.props.set(Prop::Curious, 90); e.props.set(Prop::Smart, 40); e.brain.food = 9500; }
+        w.drop_item(Vec3::new(15.5, 64.2, 12.5), ItemStack::new(Thing::item(item.key), 1), Vec3::ZERO);
+        let mut took = false;
+        for _ in 0..800 { tick(&mut w); if let Some(e) = w.ents.get_mut(thief) { e.brain.food = 9500; if !e.stack.is_empty() { took = true; break; } } }
+        assert!(took, "{} was left lying", item.key);
+        assert_eq!(crate::creature_echo::holder_of(&w, Thing::item(item.key)), Some(thief));
+        // killed, it gives the thing back
+        combat::kill(&mut w, thief, EntityId::PLAYER);
+        assert!(w.ents.list.iter().any(|e| e.kind == EntKind::Item && e.stack.thing == Thing::item(item.key)), "the hoard did not drop");
+        // a kind wiped out in a cell: two days later another has the room
+        let day = w.settings.ticks_per_day();
+        w.creatures.pops.insert((0, 0), spawn::CellPop { rows: vec![spawn::PopRow { species: sym!("woolback"), n: 0, cap: 5, empty_since: 0 }], species_seen: reg.species.len() as u16 });
+        for e in &mut w.ents.list { if e.kind == EntKind::Creature { e.alive = false; } }
+        w.tick = 600 * 10 - 1; tick(&mut w);
+        assert_ne!(w.creatures.pops[&(0, 0)].rows[0].empty_since, 0, "emptiness not noticed");
+        w.tick = (2 * day / 600 + 12) * 600 - 1; tick(&mut w);
+        let n = crate::creature_echo::niches(&w);
+        assert_eq!(n.len(), 1, "nothing moved in: {:?}", w.creatures.pops[&(0, 0)]);
+        assert!(n[0].lost == sym!("woolback") && n[0].filled != sym!("woolback") && w.creatures.pops[&(0, 0)].rows[0].species == n[0].filled, "{n:?}");
     }
 
     /// 600 creatures of every shipped species around the player: the creature phase must stay under 2.5 ms.

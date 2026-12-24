@@ -533,8 +533,12 @@ impl Ui {
     /// The standard sheet of ui.md section 4: scrim, thick glass, header with title and close, hairlines, your content.
     pub fn sheet(&mut self, key: &str, title: &str, open: bool, sidebar: bool, f: impl FnOnce(&mut Ui, &SheetRects)) -> SheetResponse {
         let rects = sheet_rects(self.canvas(), sidebar); let mut x = false;
-        let mut resp = self.overlay(key, rects.outer, Material::Thick, open, 0.35, |ui, _| {
+        let journal = self.valley();
+        let mut resp = self.overlay(key, rects.outer, if journal { Material::None } else { Material::Thick }, open, 0.35, |ui, _| {
             let (ink, hair) = (ui.th.ink1, ui.th.hairline);
+            if journal { ui.vp_journal(&rects, sidebar); ui.write_max(rects.header.x + 26.0, rects.header.y + 12.0, title, crate::scribe::Typeface::Fell, 30.0, ink, rects.header.w - 110.0);
+                if ui.put(Rect::new(rects.header.right() - 46.0, rects.header.y + 14.0, 28.0, 28.0)).icon_button(Icon::Close, "Close").clicked { x = true; }
+                f(ui, &rects); return; }
             ui.text_in(Rect::new(rects.header.x + 24.0, rects.header.y + 4.0, rects.header.w - 96.0, rects.header.h - 4.0), title, TextStyle::Title1, ink, Align::Left);
             if ui.put(Rect::new(rects.header.right() - 48.0, rects.header.y + 12.0, 32.0, 32.0)).icon_button(Icon::Close, "Close").clicked { x = true; }
             ui.hline(rects.outer.x, rects.header.bottom(), rects.outer.w, hair); ui.hline(rects.outer.x, rects.footer.y, rects.outer.w, hair);

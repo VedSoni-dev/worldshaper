@@ -180,7 +180,9 @@ impl Vfx {
             i += 1;
             if age < 0.0 { continue; }
             let k = age / f.life;
-            let head = if f.head <= 0.0 { 1.0 } else { ease_out(k / f.head) };
+            // marks that count down (telegraphs) and anything with a negative `head` fill at an even pace
+            let even = f.head < 0.0 || (f.decal && f.kind <= D_LANE);
+            let head = if f.head == 0.0 { 1.0 } else if even { (k / f.head.abs()).min(1.0) } else { ease_out(k / f.head) };
             let tail = if k <= f.tail[0] { 0.0 } else { smooth((k - f.tail[0]) / (f.tail[1] - f.tail[0])) };
             let g = f.grow[0] + (f.grow[1] - f.grow[0]) * ease_out(k);
             let dry = if k > f.fade { (k - f.fade) / (1.0 - f.fade).max(1e-3) } else { 0.0 };
@@ -194,7 +196,10 @@ impl Vfx {
             if f.decal {
                 if self.decals.len() >= MAX_DECALS { continue; }
                 let a = tp(org);
-                self.decals.push(VfxInst { a: [a.x, a.y, a.z, f.w[0]], b: (f.b * g).extend(0.0).into(), c: (f.c * g).extend(head).into(), p: f.p, q: [tail, dry, f.spin * age, k], col, col2, k: kk, pad: 0 });
+                let mut p = f.p;
+                // a telegraph burns white in its last moments
+                if f.kind <= D_LANE { let h = f.head.abs().max(1e-3); p[1] = ((k - h * 0.82) / (h * 0.18)).clamp(0.0, 1.0) * (0.6 + 0.4 * ((now * 38.0).sin() * 0.5 + 0.5)); }
+                self.decals.push(VfxInst { a: [a.x, a.y, a.z, f.w[0]], b: (f.b * g).extend(0.0).into(), c: (f.c * g).extend(head).into(), p, q: [tail, dry, f.spin * age, k], col, col2, k: kk, pad: 0 });
                 continue;
             }
             match f.kind {
@@ -212,7 +217,7 @@ impl Vfx {
                         if s1 > tail && s0 < head && self.strokes.len() < MAX_STROKES {
                             let ds = s1 - s0; let span = (head - tail).max(1e-3);
                             // taper along the whole stroke, not per piece: q.w = place of this piece's start, p.w = how much it spans
-                            self.strokes.push(VfxInst { a: prev.extend(f.w[0]).into(), b: next.extend(f.w[1]).into(), c: [0.0, 0.0, 0.0, ((head - s0) / ds).min(1.0)], p: [if calm { 0.0 } else { f.w[1] * 0.0 }, 0.0, 0.0, ds / span],
+                            self.strokes.push(VfxInst { a: prev.extend(f.w[0]).into(), b: next.extend(f.w[1]).into(), c: [0.0, 0.0, 0.0, ((head - s0) / ds).min(1.0)], p: [0.0, 0.0, 0.0, ds / span],
                                 q: [((tail - s0) / ds).max(0.0), dry, u, (s0 - tail) / span], col, col2, k: [RIBBON, f.flags & ADD, f.seed, 0], pad: 0 });
                         }
                         u += len * 2.0; prev = next;

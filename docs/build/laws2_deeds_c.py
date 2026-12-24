@@ -338,3 +338,54 @@ law("the_dead_know_you", "The Dead Have Heard of You",
     omen="A barrowwight at the edge of the trees raised one hand to you, like a neighbour over a hedge.",
     omen_rules=[R(blk("cairn"), dayphase("Dusk"), [fx("glow_motes", "hum")])],
     murmur="Something knocked at my door last night and asked for you by name. Politely. I said try next door.")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The dabbler: for the player who does a bit of everything and so is nobody's specialist. Three stages, grown in place.
+DABBLE = [deed("Fell", None, 25), deed("Dig", None, 50), deed("Place", None, 50), deed("Craft", None, 20), deed("Plant", None, 20), deed("Harvest", None, 25), deed("Walk", None, 10)]
+DABBLE_GATES = [G("Fell", None, 4), G("Dig", None, 8), G("Place", None, 8), G("Craft", None, 2)]
+def second_job(host, item, chance, sound="chirp"): return R(host, broken(P), [drop(item), fx("glow_motes", sound)], chance=chance, cap=4, regen=2)
+
+law("cannot_place_you", "The Valley Cannot Decide What You Are",
+    "You felled, dug, built and tinkered all before lunch, and the valley cannot tell what you are. So it hedges. A felled trunk may give a pinch of salt, dug stone a seed, turned soil a tuft of wool, and everything here is worth a touch more.",
+    "Self_", "Minor", 1, "dabbler", "hand", ["builder", "miner", "lumberjack", "farmer"],
+    feeds=DABBLE, gates=DABBLE_GATES,
+    mods=[M(NATURAL, "Value", "Add", 8), M(BUILT, "Value", "Add", 8)],
+    rules=[second_job(TRUNK, "salt_pinch", 1200), second_job(STONE, "hullgrain_seed", 600), second_job(SOIL, "wool_tuft", 600)],
+    omen="You split a log and something glittered in the grain, like salt. The log seemed as surprised as you.",
+    omen_rules=[R(TRUNK, broken(P), [fx("glow_motes", "chirp")], chance=1500)],
+    murmur="Woodcutter, are you? Or the mason. Or the one with the seeds. Hesk has you down as three different people.",
+    next="second_jobs")
+
+law("second_jobs", "Everything Here Has a Second Job",
+    "Nothing in the valley is only one thing now. Trees give salt, stone gives seed and soil gives wool, bluebells come up beside whatever you build, villagers swap trades at noon, and all of it is worth more than it was.",
+    "Self_", "Major", 1, "dabbler", "hand", ["builder", "miner", "lumberjack", "farmer"],
+    feeds=[active("cannot_place_you", 100)] + DABBLE, gates=DABBLE_GATES,
+    mods=[M(NATURAL, "Value", "Add", 15), M(BUILT, "Value", "Add", 15), M(NATURAL, "Charm", "Add", 10), M(BUILT, "Charm", "Add", 10)],
+    dials=[D("GrowthRate", 110), D("VillagerJoy", 108)],
+    rules=[
+        second_job(TRUNK, "salt_pinch", 2000), second_job(STONE, "hullgrain_seed", 1000), second_job(SOIL, "wool_tuft", 1000),
+        R(BUILT, "Placed", [setblock(rnear(2, GRASS), to("bluebell")), fx("petals", "chirp")], when=[near(blk("bluebell"), 4, "Lt", 3)], chance=2000, cap=4, regen=2),
+        R(V, dayphase("Noon"), [goal("Work", "Me", 600), say("trying_another_trade")], chance=4000),
+    ],
+    omen="The smith is weeding. The weeder is at the forge, looking pleased and slightly on fire.",
+    omen_rules=[R(V, dayphase("Noon"), [say("trying_another_trade")], chance=2500)],
+    murmur="I'm a baker mornings and a roofer after noon now. Your idea, apparently. Nobody asked the roof.",
+    next="valley_of_all_trades", replaces=["cannot_place_you"])
+
+law("valley_of_all_trades", "The Valley Does a Bit of Everything",
+    "The whole valley has taken up dabbling. Trees, stone and soil pay out in each other's goods, a cut crop may leave an egg, bluebells follow your building, everything grows quicker, and villagers change trades daily and love it.",
+    "Self_", "Epochal", 1, "dabbler", "hand", ["builder", "miner", "lumberjack", "farmer"],
+    feeds=[active("second_jobs", 100)] + DABBLE, gates=DABBLE_GATES,
+    mods=[M(NATURAL, "Value", "Add", 25), M(BUILT, "Value", "Add", 25), M(NATURAL, "Charm", "Add", 20), M(BUILT, "Charm", "Add", 20)],
+    dials=[D("GrowthRate", 125), D("VillagerJoy", 118), D("BuildCopy", 125), D("XpWonder", 120)],
+    rules=[
+        second_job(TRUNK, "salt_pinch", 2500), second_job(STONE, "hullgrain_seed", 1500), second_job(SOIL, "wool_tuft", 1500), second_job(CROP, "egg", 1500),
+        R(BUILT, "Placed", [setblock(rnear(2, GRASS), to("bluebell")), fx("petals", "chirp")], when=[near(blk("bluebell"), 4, "Lt", 4)], chance=2500, cap=6, regen=3),
+        R(V, dayphase("Noon"), [goal("Work", "Me", 600), say("trying_another_trade"), feel("Here", "Joy", 3)]),
+        R(V, sees(P), [say("what_are_you_today")], chance=1200, cd=2400),
+    ],
+    omen="A hen laid a pebble, looked at it, and seemed to decide that this was fine.",
+    omen_rules=[R(V, sees(P), [say("what_are_you_today")], chance=800, cd=3600)],
+    murmur="We've no butcher and four of everything else, and tomorrow it'll be different. Best the village has ever run.",
+    replaces=["second_jobs", "cannot_place_you"])

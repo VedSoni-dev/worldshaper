@@ -136,3 +136,41 @@ graze thresholds (60 / 90). `spawn.rs`: `CELL_CAPS`, `SPAWN_MIN/MAX`, `DESPAWN`,
 - **For the lead**: `e.brain.look_at` is the value for `EntView::look_at`. Projectile hits now raise `Strikes` on
   `Host::Item { holder: shooter, item: ammo }`. Player props are read from `player.eff`.
 - Touch damage from sharp blocks now starts at Sharp 20 (the same line steering avoids); heavy animals no longer sink.
+
+## Round 3
+- **Tick spikes**: none are real. `crates/ws-sim/src/tick_trace.rs` (`trace_tick_spikes`, ignored) times every phase of the tick
+  single-threaded; numbers are in docs/INTEGRATION.md.
+- **Packs** (`spawn::Pack`, `CreatureState::packs`): at world start every landmark `<species>_den` becomes a pack of that species
+  (4..7), with `<species>_wood` as its territory if there is one. Members exist from tick 0, are never folded by distance, hunt and
+  wander inside the territory, gather at the village-side edge at dusk, and breed back one per day (slower by one day per member the
+  player killed). Prey is kept stocked in the territory from its cells' tables.
+- **Village**: centre and radius of villager homes, refreshed every 200 ticks. Wild hunters do not wander, chase or follow curiosity
+  into it.
+- **Start of the world**: five woolbacks on grass ahead of the player, three fenhens beside the nearest water, two branchdeer under
+  the nearest treeline. Skipped where the species or the place does not exist, and at 0 % creature density.
+- **Limits by food and territory**: a pair breeds only when both are fed (55 %, hunters 70 %) and fewer than `group_max + 2` of
+  their kind are within 26 m (hunters 56 m; packs: their `want`). A kind holds `4 / (4 + group_max)` of the cells that suit it; a
+  group never materialises within 56 m (hunters 96 m) of another of its kind; hunters hold one cell in three.
+- **Overhunting** (`combat::mourn`): when the player kills one of a social kind, the others near (the whole pack) gain Fearful, from
+  the second loss run from people, from the third turn nocturnal, stealthier and darker (`tint`), and remember the player.
+
+## Echoes (docs/ECHOES.md): what animals carry forward
+| Mechanic | How it works | Where |
+|---|---|---|
+| Inheritance | Young get each of `creatures::INHERITED` as the mean of both parents +-3, within +-25 of the species. | `creatures::breed` |
+| Survived harm | An animal that took half its health from the player in one kind of damage and lived resists that kind (x 3/4) and fears the item that did it (`brain.fear_item`: it runs from whoever holds one). Each passes to young 2 times in 3. | `combat::hurt_ent`, `breed` |
+| Memory of individuals | `brain.memo`: up to 4 of (who, hurt / fed / spared / killed kin, when). Hurt: flees or resents on sight. Fed or spared later than hurt: trusts (no flight, no attack, more curious). | `Brain::remember / trusts / resents` |
+| Spared | Beaten under 35 % and then left alone for 20 s: it remembers who let it live. If its own kind later goes for that one, it stands between (`bit::SHIELD`), and each attacker that sees it gives up with chance Social % (at least 40). | `creatures::update`, `think` |
+| Orphans | Young within 20 m of a killed adult of their kind stay by that place (`home`), remember the killer for good, and grow up bolder (hunters) or warier (the hunted). | `combat::die`, `needs` |
+| Pets | Owner out of reach: waits where it was left (`PET_WAITS`), after a day searches around that place (`PET_SEARCHES`), and if the owner is dead or gone lies where they fell or at their door and mourns (`PET_MOURNS`, mood Sorrow). Back within 40 m: joy. `e.owner` may be a villager too. | `think` |
+| Things | The curious (Curious >= 50) carry off dropped things worth noticing (Value + Magic + Sharp + Glow + Charm >= 20). With Smart >= 30 they use them: Sharp/10 + Strength/5 more damage, its Armor, and its own `Strikes` rules. It drops when they die. | `think`, `strike`, `combat` |
+| Empty niche | A kind with none left in a cell for two days is replaced in that cell's table by another that fits: of hunters the fiercest (Aggressive + Dread + damage). Wiped-out kinds walk back in only rarely before that. | `spawn::regrow`, `CreatureState::niches` |
+
+**Moments** arrive as `EventKind::Recorded { kind }` with `actor` = the creature and `pos` = where:
+`animal_spared`, `animal_shielded`, `animal_orphaned`, `orphan_grown`, `born_marked` (born with an inherited resistance or fear),
+`pet_waits`, `pet_searches`, `pet_mourns`, `pet_reunited`, `animal_took_item`, `niche_filled` (actor NONE, pos = cell centre).
+
+**Queries** (`ws_sim::creature_echo`, all read-only; ws-law cannot call ws-sim, so the lead has to pass results or the world through):
+`remembering(w, about, &mut out)`, `spared_by(w, about)`, `orphans_of(w, about)`, `pets(w, away_only, &mut out)`,
+`holders(w)`, `holder_of(w, thing)`, `lineage(w, species) -> Line` (alive, resistant per damage kind, feared item, generations,
+drift of Fearful / Aggressive), `niches(w)`, `packs(w)`.

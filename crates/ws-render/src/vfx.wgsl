@@ -280,13 +280,15 @@ struct Paint { rgb: vec3<f32>, a: f32, add: f32 };
         // ---- ribbon ----
         let s = i.uv.x; var v = i.uv.y;
         if (s > head || s < tail) { discard; }
-        let k = (s - tail) / max(head - tail, 1e-3);
+        // place along the whole stroke (a path is many ribbons end to end): 0 at the tail, 1 at the head
+        let k = clamp(i.q.w + s * i.p.w, 0.0, 1.0);
         let len = i.t.y;
         let su = i.q.z + s * len * 2.0;
         if (i.p.x > 0.0) { v += (vnoise(vec2<f32>(su * 0.9, seed * 40.0 + floor(u.cam_right.w * 24.0) * 7.0)) - 0.5) * i.p.x * 2.0; }
         if (i.p.y > 0.0) { v += sin(su * 0.7 + u.cam_right.w * 6.0 + seed * 20.0) * i.p.y; }
         // taper both ends of the whole stroke when it stands alone
-        let tip = mix(1.0, smoothstep(0.0, 0.16, k) * (1.0 - 0.75 * smoothstep(0.75, 1.0, k) * i.p.w), 1.0);
+        // thin where the brush lifts off, full behind the head, a rounded nose
+        let tip = pow(smoothstep(0.0, 0.55, k), 0.7) * (1.0 - 0.55 * smoothstep(0.88, 1.0, k));
         v = v / max(tip, 0.05);
         if (abs(v) > 1.0) { discard; }
         let b = brush(su, v, mix(k, 1.0, i.p.z), dry, seed);

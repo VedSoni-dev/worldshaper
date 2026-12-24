@@ -100,3 +100,18 @@ Look at it: `scripts/cargo-lock.sh run --release -p ws-ui --example shots -- <ou
 - History export is "copy as text" to the clipboard (`UiOutput::copy`); there is no file export action.
 - The key shown in hints is the default binding (`key_label`), not `AppSettings::keys`.
 - Hit targets follow the mouse sizes (28 pt rows); the 44 pt pad sizes are not applied.
+
+## Guide: help for beginners (guide agent; details in docs/build/guide.md)
+`GameUi::guide: ws_ui::guide::Guide` draws by itself; five lines in `game.rs` hook it in (keep them when editing):
+```rust
+if self.guide.event(e) { return; }                 // first in GameUi::event: guide toasts are not whispers
+if self.guide.keys(ui) { return; }                 // first in GameUi::keys: the help page has the keyboard
+if self.guide.frame(ui, snap, app, &reg, ctx) { self.close(); }   // after death(): margin note, pinned scrap, help page
+self.overlay != Overlay::None || self.guide.is_open()             // wants_cursor
+```
+For your screens:
+- `ws_ui::guide::key_of(app, Action) -> &'static str`: the label of the player's **real** binding. Use it instead of `key_label` wherever a key is named (closes the "hints show the default binding" gap).
+- `ui.rich(x, y, max_w, &guide::runs("Hold {Dig} to..."), &Set, app, usize::MAX, true)`: text with key caps (and the mouse drawn as a mouse) inline, wrapped. `pub(crate)`.
+- Pack marks: `self.guide.pinned() -> Option<Thing>`, `self.guide.wanted(thing) -> Option<(have, need)>` for a pocket's thing, `self.guide.lacking()` for things not carried at all (ghost pockets). `self.guide.pin(Some(thing))` from a recipe card pins it.
+- Settings: `self.guide.notes()` / `set_notes(Notes::All | Few | Off)` (the off switch), `self.guide.forget()` ("teach me again"). `self.guide.open(GuidePage::Ideas | Recipes | Keys)` from a pause board.
+- ws-app: `UiHost::help_key()` on `?`, `UiHost::help_hold(held, dt)` every frame for the History key.

@@ -1,0 +1,293 @@
+//! Echoes: decisions that come back (docs/ECHOES.md, notes in docs/build/echoes.md).
+//! A weighty deed plants a Seed. A seed lives in carriers that really exist (a person, a creature, a thing, a place,
+//! a tale); it grows when the world's own events touch those carriers, shows a few quiet signs, and blooms when the
+//! situation fits. Steps and bloom shapes are data; everything they name is drawn from the live graph.
+//! The book says nothing until a bloom has been answered; then the whole thread is written back to its first day.
+#[path = "echo_defs.rs"] pub mod defs;
+#[path = "echo_graph.rs"] pub mod graph;
+#[path = "echo_run.rs"] mod run;
+#[cfg(test)] #[path = "echo_tests.rs"] mod tests;
+
+use defs::*;
+use serde::{Deserialize, Serialize};
+use ws_types::*;
+
+pub const BEAT: u64 = 100;
+/// Nothing blooms before the first evening.
+pub const FIRST: u64 = 12_000;
+/// About one big bloom per two to three hours of play; small ones between.
+pub const BIG_GAP: u64 = 150_000;
+pub const SMALL_GAP: u64 = 21_600;
+const ENTITY: u64 = 0xEC;
+const MAX_SEEDS: usize = 40;
+
+/// What the engine may ask about minds and the pack. ws-sim fills it from ws-mind, the inventory and `ws_create::worth`;
+/// every field has a harmless default, so the engine also runs on events alone.
+pub struct MindView<'a> {
+    /// How a villager feels about the player, -100..=100.
+    pub affinity: &'a dyn Fn(EntityId) -> i8, pub grudge: &'a dyn Fn(EntityId) -> u8,
+    /// Names of people the authored villager list does not know.
+    pub name: &'a dyn Fn(EntityId) -> Option<String>,
+    /// The thing in the player's hand, how many of a thing the pack holds, and what a thing is worth (`ws_create::worth::of_thing(..).total`).
+    pub held: Thing, pub pack: &'a dyn Fn(Thing) -> u16, pub worth: &'a dyn Fn(Thing) -> u32,
+}
+impl MindView<'static> { pub fn none() -> Self { MindView { affinity: &|_| 0, grudge: &|_| 0, name: &|_| None, held: Thing { kind: ThingKind::Item, key: Sym::NONE }, pack: &|_| 1, worth: &|_| 0 } } }
+
+/// A carrier, or anything else a line can point at.
+#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Ref { pub id: EntityId, pub key: Sym, pub at: BlockPos, pub alive: bool }
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum SeedState { #[default] Growing, Blooming, Done, Dead }
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Line { pub tick: u64, pub text: String }
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Seed {
+    pub id: u32, pub tick: u64, pub deed: Deed, pub good: bool, pub secret: bool, pub weight: u8, pub at: BlockPos, pub subject: Ref,
+    pub witnesses: ArrayVec<EntityId, 4>, pub carriers: ArrayVec<(Slot, Ref), 12>,
+    pub ripe: u8, pub signs: u8, pub last_sign: u64, pub last_meet: u64, pub aged: u8, pub away_since: u64, pub was_away: bool,
+    pub done: ArrayVec<(Sym, u8), 24>, pub state: SeedState, pub count: u32, pub from: u32,
+    /// The deed in a sentence, then every sign, the bloom and how it ended. Private until the end.
+    pub line: String, pub thread: Vec<Line>, pub bloom: Sym, pub out: Sym, pub written: bool,
+}
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Run { pub seed: u32, pub bloom: Sym, pub start: u64, pub at: BlockPos, pub n: [u32; 6], pub bits: u8 }
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Holder { #[default] Player, Villager(EntityId), Ground, Water, Gone }
+/// A made thing the world has noticed. Kept per kind of thing: ws-sim has no identity per stack yet.
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct ItemRow { pub thing: Thing, pub made: u64, pub worth: u32, pub strong: bool, pub uses: u16, pub seen: u16, pub notoriety: u8, pub name: String, pub holder: Holder, pub at: BlockPos, pub last_use: u64, pub prey: Sym }
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Person { pub key: Sym, pub id: EntityId, pub name: String, pub at: BlockPos, pub alive: bool, pub gifts: u16, pub said: u16, pub hurt_day: u64, pub promise: u64, pub affinity: i8 }
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Pet { pub id: EntityId, pub species: Sym, pub at: BlockPos, pub alive: bool, pub seen: u64, pub fed: u16, pub left: bool, pub made: bool }
+/// Something the world did this beat that a seed might grow on.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Trig { pub when: When, pub who: EntityId, pub key: Sym, pub at: BlockPos }
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct EchoState {
+    pub seeds: Vec<Seed>, pub run: Option<Run>, pub items: ArrayVec<ItemRow, 12>, pub people: Vec<Person>, pub pets: ArrayVec<Pet, 12>,
+    /// Shapes already used in this life: a second seed of the same kind blooms another way.
+    pub used: Vec<Sym>, pub next: u32, pub last_big: u64, pub last_small: u64, pub good_n: u16, pub bad_n: u16,
+    pub player: BlockPos, pub phase: u8, pub weather: WeatherKind, pub title: String,
+    /// Echoes of made things are off in Creative unless this is set.
+    pub creative: bool,
+    trigs: ArrayVec<Trig, 24>, claimed: ArrayVec<Sym, 12>, fires: ArrayVec<(BlockPos, u16, u64), 4>, mended: ArrayVec<(u32, u16), 6>,
+    low: ArrayVec<(EntityId, Sym, u64, BlockPos), 4>, defended: ArrayVec<(EntityId, EntityId, u64), 4>, parents: ArrayVec<(Sym, u64), 8>, home: BlockPos,
+    #[serde(skip)] scratch: Vec<EntityInfo>,
+}
+
+pub(crate) fn flat2(a: BlockPos, b: BlockPos) -> i64 { let (x, z) = ((a.x - b.x) as i64, (a.z - b.z) as i64); x * x + z * z }
+pub(crate) fn place_name(w: &dyn WorldRead, at: BlockPos) -> String { crate::director::grammar::place_name(crate::director::defs::library(), w, RegionId::of(at)) }
+fn has(tags: &[Sym], t: &str) -> bool { tags.iter().any(|x| x.as_str() == t) }
+
+impl EchoState {
+    pub fn new(_s: &WorldSettings) -> Self { EchoState { next: 1, ..Default::default() } }
+    /// After loading: drop what the shipped content no longer knows.
+    pub fn sanitize(&mut self) { let lib = library(); if let Some(r) = &self.run && !lib.blooms.iter().any(|b| b.id == r.bloom) { self.run = None; } self.seeds.truncate(MAX_SEEDS * 2); self.people.truncate(96); }
+    pub fn state_hash(&self) -> u64 { postcard::to_allocvec(self).map(|b| b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, x| (h ^ *x as u64).wrapping_mul(0x100_0000_01b3))).unwrap_or(0) }
+    /// Every echo of this life, oldest first: the deed, its carriers, what was shown and how it ended.
+    pub fn stories(&self) -> &[Seed] { &self.seeds }
+    /// The bloom the player is standing in, if any: (shape, seed).
+    pub fn blooming(&self) -> Option<(&'static Bloom, &Seed)> { let r = self.run.as_ref()?; Some((library().blooms.iter().find(|b| b.id == r.bloom)?, self.seeds.iter().find(|s| s.id == r.seed)?)) }
+
+    /// Once per tick, after the Director. Reads the world, asks for changes through ops.
+    pub fn step(&mut self, w: &dyn WorldRead, _law: &crate::LawState, mind: &MindView, events: &[Event], ops: &mut Vec<Op>) {
+        for ev in events { self.observe(w, mind, ev); }
+        match w.tick() % BEAT { 30 => self.sense(w, mind), 50 => self.grow(w, ops), 70 => self.bloom_beat(w, mind, ops), _ => {} }
+    }
+
+    // ---------- people, pets, things: the registers seeds point into ----------
+    fn person(&mut self, id: EntityId, key: Sym, at: BlockPos) -> Option<&mut Person> {
+        if id.is_none() || id == EntityId::PLAYER { return None; }
+        let i = match self.people.iter().position(|p| p.id == id) { Some(i) => i, None => { if self.people.len() >= 96 { return None; } self.people.push(Person { key, id, at, alive: true, ..Default::default() }); self.people.len() - 1 } };
+        let p = &mut self.people[i]; if key.is_some() && p.key.is_none() { p.key = key; } Some(p)
+    }
+    fn is_person(&self, w: &dyn WorldRead, id: EntityId, species: Sym) -> bool { self.people.iter().any(|p| p.id == id) || graph::villager(species).is_some() || species.as_str() == "villager" || !w.registry().species_ix.contains_key(&species) }
+    /// Villagers within sight of a spot, nearest first, never the one it happened to.
+    fn witnesses(&mut self, w: &dyn WorldRead, at: BlockPos, not: EntityId) -> ArrayVec<EntityId, 4> {
+        let mut out = ArrayVec::new(); self.scratch.clear(); w.near(at.center(), 24.0, 24, &mut self.scratch);
+        for e in &self.scratch { if e.kind == Kinds::VILLAGER && e.id != not && !out.is_full() { out.push(e.id); } }
+        for i in 0..self.scratch.len() { let e = self.scratch[i]; if e.kind == Kinds::VILLAGER { self.person(e.id, e.species, BlockPos::from_vec(e.pos)); } }
+        out
+    }
+    fn trig(&mut self, when: When, who: EntityId, key: Sym, at: BlockPos) { if !self.trigs.is_full() { self.trigs.push(Trig { when, who, key, at }); } }
+
+    /// Plant a seed. The same deed done to the same one is one seed, heavier.
+    fn plant(&mut self, w: &dyn WorldRead, deed: Deed, good: bool, weight: u8, subject: Ref, at: BlockPos, witnesses: ArrayVec<EntityId, 4>, carriers: &[(Slot, Ref)], from: u32) -> Option<u32> {
+        if let Some(s) = self.seeds.iter_mut().find(|s| s.deed == deed && s.subject.key == subject.key && s.subject.id == subject.id && matches!(s.state, SeedState::Growing | SeedState::Blooming)) { s.weight = s.weight.saturating_add(weight / 4).min(100); s.count += 1; s.ripe = s.ripe.saturating_add(5).min(100); return None; }
+        if self.seeds.len() >= MAX_SEEDS { let i = self.seeds.iter().position(|s| matches!(s.state, SeedState::Done | SeedState::Dead) && s.written).or_else(|| self.seeds.iter().enumerate().filter(|(_, s)| s.state == SeedState::Growing).min_by_key(|(_, s)| (s.weight, s.ripe)).map(|(i, _)| i))?; self.seeds.remove(i); }
+        let id = self.next.max(1); self.next = id + 1; let tick = w.tick();
+        let mut s = Seed { id, tick, deed, good, secret: witnesses.is_empty(), weight, at, subject, witnesses, count: 1, from, ripe: (weight / 5).min(25), ..Default::default() };
+        s.carriers.push((Slot::Subject, subject));
+        for id in &s.witnesses { if let Some(p) = self.people.iter().find(|p| p.id == *id) && !s.carriers.is_full() { s.carriers.push((Slot::Witness, Ref { id: p.id, key: p.key, at: p.at, alive: true })); } }
+        for c in carriers { if !s.carriers.is_full() { s.carriers.push(*c); } }
+        s.line = self.fill(w, &s, run::deed_line(deed, s.secret, good));
+        s.thread.push(Line { tick, text: s.line.clone() });
+        self.seeds.push(s); Some(id)
+    }
+
+    // ---------- every tick: what the player did ----------
+    fn observe(&mut self, w: &dyn WorldRead, mind: &MindView, ev: &Event) {
+        use EventKind::*;
+        let me = ev.actor == EntityId::PLAYER; let reg = w.registry(); let (at, tick) = (ev.pos, ev.tick); let day = w.settings().ticks_per_day().max(1);
+        self.answer(w, mind, ev);
+        match &ev.kind {
+            Killed { who, species } => {
+                let person = self.is_person(w, *who, *species);
+                if let Some(p) = self.people.iter_mut().find(|p| p.id == *who) { p.alive = false; }
+                if let Some(p) = self.pets.iter_mut().find(|p| p.id == *who) { p.alive = false; }
+                self.trig(if me { When::Kill } else { When::Death }, *who, *species, at);
+                if !me { return; }
+                self.used_thing(w, mind, at, *species, true);
+                if person {
+                    let key = self.people.iter().find(|p| p.id == *who).map(|p| p.key).unwrap_or(*species);
+                    let wit = self.witnesses(w, at, *who);
+                    self.plant(w, Deed::KilledPerson, false, 100, Ref { id: *who, key, at, alive: false }, at, wit, &[(Slot::Grave, Ref { at, alive: true, ..Default::default() })], 0);
+                } else if let Some(d) = reg.species(*species) {
+                    if has(&d.tags, "giant") { let wit = self.witnesses(w, at, *who); self.plant(w, Deed::SlewGiant, true, 70, Ref { id: *who, key: *species, at, alive: false }, at, wit, &[], 0); return; }
+                    // It was at someone's throat: that someone was saved.
+                    if let Some(i) = self.defended.iter().position(|d| d.0 == *who) { let (_, v, _) = self.defended.remove(i); if let Some(p) = self.people.iter().find(|p| p.id == v && p.alive) { let r = Ref { id: v, key: p.key, at: p.at, alive: true }; let wit = self.witnesses(w, at, v); self.plant(w, Deed::SavedPerson, true, 80, r, at, wit, &[(Slot::Pack, Ref { key: *species, at, alive: true, ..Default::default() })], 0); } return; }
+                    // One of its own was standing by: a parent, a mate, a packmate. Once per kind and day.
+                    if self.parents.iter().any(|p| p.0 == *species && tick.saturating_sub(p.1) < day) { return; }
+                    self.scratch.clear(); w.near(at.center(), 12.0, 12, &mut self.scratch);
+                    if let Some(y) = self.scratch.iter().find(|e| e.kind == Kinds::CREATURE && e.species == *species && e.id != *who).copied() {
+                        if self.parents.is_full() { self.parents.remove(0); } self.parents.push((*species, tick));
+                        let wit = self.witnesses(w, at, *who);
+                        self.plant(w, Deed::KilledParent, false, 55, Ref { id: *who, key: *species, at, alive: false }, at, wit, &[(Slot::Young, Ref { id: y.id, key: *species, at: BlockPos::from_vec(y.pos), alive: true }), (Slot::Pack, Ref { key: *species, at, alive: true, ..Default::default() })], 0);
+                    }
+                }
+            }
+            Hurt { who, species, .. } if me && *who != EntityId::PLAYER => {
+                self.trig(When::Hurt, *who, *species, at);
+                if self.is_person(w, *who, *species) {
+                    let key = self.people.iter().find(|p| p.id == *who).map(|p| p.key).unwrap_or(*species);
+                    let fresh = self.person(*who, key, at).map(|p| { let f = tick.saturating_sub(p.hurt_day) >= day || p.hurt_day == 0; p.hurt_day = tick.max(1); f }).unwrap_or(false);
+                    if fresh { let wit = self.witnesses(w, at, *who); self.plant(w, Deed::HurtPerson, false, 45, Ref { id: *who, key, at, alive: true }, at, wit, &[], 0); }
+                } else if let Some(e) = w.entity(*who) {
+                    // Was it on someone? Remember whom it had, for the moment it dies.
+                    if e.goal == GoalKind::Attack && self.people.iter().any(|p| p.id == e.target) && !self.defended.iter().any(|d| d.0 == *who) { if self.defended.is_full() { self.defended.remove(0); } self.defended.push((*who, e.target, tick)); }
+                    // Hurt to the edge and then left alone: that is mercy, if it lasts.
+                    if e.hp_pct <= 40 && !self.low.iter().any(|l| l.0 == *who) { if self.low.is_full() { self.low.remove(0); } self.low.push((*who, *species, tick, at)); }
+                }
+            }
+            Stole { from, thing } if me => {
+                self.trig(When::Theft, *from, thing.key, at);
+                if let Some(p) = self.people.iter().find(|p| p.id == *from) { let r = Ref { id: *from, key: p.key, at: p.at, alive: true }; let wit = self.witnesses(w, at, *from); self.plant(w, Deed::Robbed, false, 55, r, at, wit, &[], 0); }
+            }
+            Gave { to, thing, .. } if me => {
+                self.trig(When::Gift, *to, thing.key, at);
+                let Some(p) = self.person(*to, Sym::NONE, at) else { return }; p.gifts = p.gifts.saturating_add(1);
+                let (gifts, key, promise) = (p.gifts, p.key, p.promise); let r = Ref { id: *to, key, at, alive: true };
+                if promise != 0 { if let Some(p) = self.people.iter_mut().find(|p| p.id == *to) { p.promise = 0; } let wit = self.witnesses(w, at, *to); self.plant(w, Deed::PromiseKept, true, 55, r, at, wit, &[], 0); }
+                else if gifts == 5 { let wit = self.witnesses(w, at, *to); self.plant(w, Deed::Gifted, true, 45, r, at, wit, &[], 0); }
+                if let Some(i) = self.items.iter().position(|i| i.thing == *thing && i.strong) { self.items[i].holder = Holder::Villager(*to); self.items[i].at = at; let wit = self.witnesses(w, at, *to); self.plant(w, Deed::GavePower, true, 70, Ref { key: thing.key, at, alive: true, ..Default::default() }, at, wit, &[(Slot::Item, Ref { key: thing.key, at, alive: true, ..Default::default() }), (Slot::Holder, r)], 0); }
+            }
+            Traded { with, thing } if me => self.trig(When::Trade, *with, thing.key, at),
+            Said { to, words } if me && !to.is_none() => {
+                self.trig(When::Talk, *to, Sym::NONE, at);
+                let Some(p) = self.person(*to, Sym::NONE, at) else { return }; p.said = p.said.saturating_add(1);
+                let (said, key) = (p.said, p.key);
+                if run::says(words, &["i promise", "i swear", "you have my word"]) && p.promise == 0 { p.promise = tick + 2 * day; }
+                // Five things said to a child is a lesson, whatever was meant.
+                if said == 5 && graph::villager(key).is_some_and(|v| v.age < 14) { let wit = self.witnesses(w, at, *to); self.plant(w, Deed::Taught, true, 55, Ref { id: *to, key, at, alive: true }, at, wit, &[(Slot::Child, Ref { id: *to, key, at, alive: true })], 0); }
+            }
+            ClaimMade { topic, .. } if me => {
+                if !self.claimed.contains(topic) { if self.claimed.is_full() { self.claimed.remove(0); } self.claimed.push(*topic); }
+                // An accusation against someone living. Whether it is true is not the engine's to know; the village's answer is the echo.
+                let Some((pred, subj)) = topic.as_str().split_once(':') else { return };
+                if !["stole", "killed", "lied", "is_cursed", "is_dangerous", "is_enemy", "is_poison", "is_forbidden"].contains(&pred) { return; }
+                let Some(p) = self.people.iter().find(|p| p.key.as_str() == subj && p.alive) else { return };
+                let r = Ref { id: p.id, key: p.key, at: p.at, alive: true }; let wit = self.witnesses(w, at, p.id);
+                self.plant(w, Deed::Slandered, false, 60, r, at, wit, &[(Slot::Tale, Ref { key: *topic, at, alive: true, ..Default::default() })], 0);
+            }
+            ConvictionSpread { topic, holders, of, .. } => {
+                if self.claimed.contains(topic) && *holders as u32 * 2 >= (*of).max(1) as u32 && *holders >= 4 { let t = Ref { key: *topic, at, alive: true, ..Default::default() }; self.plant(w, Deed::BeliefBegan, true, 60, t, at, ArrayVec::new(), &[(Slot::Tale, t)], 0); }
+                for s in &mut self.seeds { for c in &mut s.carriers { if c.0 == Slot::Tale && c.1.key == *topic { c.1.alive = *holders > 0; } } }
+            }
+            Tamed { who, species } if me => { self.trig(When::Tame, *who, *species, at); if !self.pets.iter().any(|p| p.id == *who) { if self.pets.is_full() { self.pets.remove(0); } self.pets.push(Pet { id: *who, species: *species, at, alive: true, seen: tick, ..Default::default() }); } }
+            Fed { who, species, .. } if me => { self.trig(When::Feed, *who, *species, at); if let Some(p) = self.pets.iter_mut().find(|p| p.id == *who) { p.fed = p.fed.saturating_add(1); p.seen = tick; } }
+            Born { who, species } => self.trig(When::Birth, *who, *species, at),
+            Created { thing, .. } if me => {
+                if w.settings().mode == GameMode::Creative && !self.creative { return; }
+                let worth = (mind.worth)(*thing); let p = reg.props(*thing);
+                // Strong by what it is: far more worth than a forged blade, or one property at the top of its scale.
+                let blade = (mind.worth)(Thing::item(sym!("blade"))).max(1);
+                let strong = worth >= blade * 4 || [Prop::Sharp, Prop::Strength, Prop::Magic, Prop::Explosive, Prop::Heat, Prop::Dread, Prop::Charged, Prop::Toxic].iter().any(|x| p.get(*x) >= 85);
+                if self.items.iter().any(|i| i.thing == *thing) { return; }
+                if self.items.is_full() { let i = self.items.iter().position(|i| !i.strong).unwrap_or(0); self.items.remove(i); }
+                self.items.push(ItemRow { thing: *thing, made: tick, worth, strong, at, ..Default::default() });
+                if thing.kind == ThingKind::Creature && !self.pets.is_full() { self.pets.push(Pet { id: EntityId::NONE, species: thing.key, at, alive: true, seen: tick, made: true, ..Default::default() }); }
+                if strong { let r = Ref { key: thing.key, at, alive: true, ..Default::default() }; self.plant(w, Deed::MadePower, true, 60, r, at, ArrayVec::new(), &[(Slot::Item, r)], 0); }
+            }
+            Ignited { .. } if me => {
+                self.trig(When::Fire, EntityId::NONE, Sym::NONE, at);
+                let i = match self.fires.iter().position(|f| flat2(f.0, at) <= 48 * 48 && tick.saturating_sub(f.2) < 2400) { Some(i) => i, None => { if self.fires.is_full() { self.fires.remove(0); } self.fires.push((at, 0, tick)); self.fires.len() - 1 } };
+                self.fires[i].1 += 1;
+                // Fire among homes: where people live, or where the player does.
+                let homes = self.people.iter().filter(|p| p.alive && flat2(p.at, at) <= 48 * 48).count() >= 2 || w.bases().iter().any(|b| flat2(b.0, at) <= 32 * 32);
+                if self.fires[i].1 == 4 && homes { let wit = self.witnesses(w, at, EntityId::NONE); self.plant(w, Deed::Burned, false, 90, Ref { at, alive: true, ..Default::default() }, at, wit, &[(Slot::Place, Ref { at, alive: true, ..Default::default() })], 0); }
+            }
+            Planted { .. } | BlockPlaced { .. } if me => {
+                self.trig(if matches!(ev.kind, Planted { .. }) { When::Plant } else { When::Build }, EntityId::NONE, Sym::NONE, at);
+                // Work done on ground the player ruined: after twenty, the place has been restored.
+                let Some(id) = self.seeds.iter().find(|s| s.deed == Deed::Burned && flat2(s.at, at) <= 48 * 48).map(|s| s.id) else { return };
+                let i = match self.mended.iter().position(|m| m.0 == id) { Some(i) => i, None => { if self.mended.is_full() { self.mended.remove(0); } self.mended.push((id, 0)); self.mended.len() - 1 } };
+                self.mended[i].1 += 1;
+                if self.mended[i].1 == 20 { let spot = self.seeds.iter().find(|s| s.id == id).map(|s| s.at).unwrap_or(at); let wit = self.witnesses(w, at, EntityId::NONE); self.plant(w, Deed::Restored, true, 70, Ref { at: spot, alive: true, ..Default::default() }, spot, wit, &[(Slot::Place, Ref { at: spot, alive: true, ..Default::default() })], id); }
+            }
+            Slept => self.trig(When::Sleep, EntityId::NONE, Sym::NONE, at), PlayerDied { .. } => self.trig(When::Died, EntityId::NONE, Sym::NONE, at),
+            LawBorn { key, .. } => self.trig(When::Law, EntityId::NONE, *key, at), Cast { spell, .. } if me => self.trig(When::Cast, EntityId::NONE, *spell, at),
+            _ => {}
+        }
+    }
+    /// A blow struck with a made thing in hand: notoriety comes from use before witnesses, not from what the thing is.
+    fn used_thing(&mut self, w: &dyn WorldRead, mind: &MindView, at: BlockPos, prey: Sym, killed: bool) {
+        let Some(i) = self.items.iter().position(|i| i.thing == mind.held && i.strong) else { return };
+        let seen = !self.witnesses(w, at, EntityId::NONE).is_empty(); let tick = w.tick();
+        let it = &mut self.items[i]; it.uses = it.uses.saturating_add(1); it.last_use = tick; if killed { it.prey = prey; }
+        if seen { it.seen = it.seen.saturating_add(1); it.notoriety = it.notoriety.saturating_add(if killed { 6 } else { 2 }).min(100); } else { it.notoriety = it.notoriety.saturating_add(1).min(100); }
+        let key = it.thing.key; let first = it.uses == 3;
+        self.trig(When::Use, EntityId::NONE, key, at);
+        if first { let wit = self.witnesses(w, at, EntityId::NONE); let r = Ref { key, at, alive: true, ..Default::default() }; self.plant(w, Deed::UsedPower, true, 65, r, at, wit, &[(Slot::Item, r), (Slot::Pack, Ref { key: prey, at, alive: true, ..Default::default() })], 0); }
+    }
+
+    // ---------- beat: where everyone is, what time it is, what has been left behind ----------
+    fn sense(&mut self, w: &dyn WorldRead, mind: &MindView) {
+        let tick = w.tick(); let day = w.settings().ticks_per_day().max(1);
+        let Some(p) = w.entity(EntityId::PLAYER) else { return }; self.player = BlockPos::from_vec(p.pos);
+        self.scratch.clear(); w.near(p.pos, 64.0, 96, &mut self.scratch);
+        for i in 0..self.scratch.len() {
+            let e = self.scratch[i]; let at = BlockPos::from_vec(e.pos);
+            if e.kind == Kinds::VILLAGER { let aff = (mind.affinity)(e.id); let name = if graph::villager(e.species).is_none() { (mind.name)(e.id) } else { None }; if let Some(p) = self.person(e.id, e.species, at) { p.at = at; p.alive = true; p.affinity = aff; if p.name.is_empty() && let Some(n) = name { p.name = n; } } }
+            else if e.kind == Kinds::CREATURE { if let Some(p) = self.pets.iter_mut().find(|p| p.id == e.id || (p.made && p.id.is_none() && p.species == e.species)) { p.id = e.id; p.at = at; if at.dist2(self.player) <= 32 * 32 { p.seen = tick; p.left = false; } } }
+        }
+        // Carriers move and die with what they are.
+        for s in &mut self.seeds { for c in &mut s.carriers { if c.1.id.is_none() { if let Some(p) = self.people.iter().find(|p| p.key == c.1.key && c.0 == Slot::Stranger && c.1.key.is_some()) { c.1.id = p.id; } continue; } if let Some(p) = self.people.iter().find(|p| p.id == c.1.id) { c.1.at = p.at; c.1.alive = p.alive; } else if let Some(e) = self.scratch.iter().find(|e| e.id == c.1.id) { c.1.at = BlockPos::from_vec(e.pos); } } }
+        // Time and weather, as the world's own occasions.
+        let t = w.time_of_day(); let phase = if t >= 0.55 { 2 } else if t >= 0.45 { 1 } else { 0 };
+        if phase != self.phase { self.phase = phase; self.trig([When::Dawn, When::Dusk, When::Night][phase as usize], EntityId::NONE, Sym::NONE, self.player); }
+        let wx = w.weather(); if wx != self.weather { self.weather = wx; match wx { WeatherKind::Rain => self.trig(When::Rain, EntityId::NONE, Sym::NONE, self.player), WeatherKind::Storm => self.trig(When::Storm, EntityId::NONE, Sym::NONE, self.player), _ => {} } }
+        // A promise has two days.
+        for i in 0..self.people.len() { if self.people[i].promise != 0 && tick >= self.people[i].promise && self.people[i].alive { self.people[i].promise = 0; let p = &self.people[i]; let r = Ref { id: p.id, key: p.key, at: p.at, alive: true }; self.plant(w, Deed::PromiseBroken, false, 55, r, r.at, ArrayVec::new(), &[], 0); } }
+        // Mercy that lasted: hurt badly, left alone, still alive ten minutes on.
+        let mut i = 0;
+        while i < self.low.len() { let (id, species, t0, at) = self.low[i]; if tick.saturating_sub(t0) < 1200 { i += 1; continue; } self.low.remove(i); if w.entity(id).is_some() && flat2(at, self.player) > 24 * 24 { let r = Ref { id, key: species, at, alive: true }; self.plant(w, Deed::Spared, true, 55, r, at, ArrayVec::new(), &[(Slot::Beast, r), (Slot::Pack, Ref { key: species, at, alive: true, ..Default::default() })], 0); } }
+        self.defended.retain(|d| tick.saturating_sub(d.2) < 2400);
+        // An animal tamed, or a creature made, and then not come back to for three days.
+        for i in 0..self.pets.len() { let p = &self.pets[i]; if p.alive && !p.left && tick.saturating_sub(p.seen) >= 3 * day { let r = Ref { id: p.id, key: p.species, at: p.at, alive: true }; let made = p.made; self.pets[i].left = true; self.plant(w, if made { Deed::AbandonedMake } else { Deed::AbandonedPet }, false, 55, r, r.at, ArrayVec::new(), &[(Slot::Beast, r)], 0); } }
+        // A strong thing that has left the pack went somewhere: to the ground, to the water, or to nobody knows.
+        for i in 0..self.items.len() {
+            let it = &self.items[i]; if !it.strong || it.thing.kind == ThingKind::Creature { continue; }
+            let n = (mind.pack)(it.thing);
+            if n == 0 && it.holder == Holder::Player && it.made + 200 < tick {
+                let at = self.player; let wet = (-2..=1).any(|dy| (-3..=3).any(|d| { let reg = w.registry(); reg.bprops(w.cell(at.offset(d, dy, 0)).block()).has(Prop::Fluid) || reg.bprops(w.cell(at.offset(0, dy, d)).block()).has(Prop::Fluid) }));
+                self.items[i].holder = if wet { Holder::Water } else { Holder::Ground }; self.items[i].at = at; let key = self.items[i].thing.key;
+                self.trig(When::Drop, EntityId::NONE, key, at);
+                let r = Ref { key, at, alive: true, ..Default::default() }; let wit = self.witnesses(w, at, EntityId::NONE);
+                self.plant(w, Deed::CastAway, true, 65, r, at, wit, &[(Slot::Item, r), (Slot::Place, Ref { at, alive: true, ..Default::default() })], 0);
+            } else if n > 0 && it.holder != Holder::Player { self.items[i].holder = Holder::Player; }
+        }
+        if let Some(b) = w.bases().iter().min_by_key(|b| (flat2(b.0, self.player), b.0)) { self.home = b.0; }
+    }
+}

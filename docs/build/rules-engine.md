@@ -30,8 +30,8 @@ only place that touches lead or creature code.
   `Touched{by}` itself for creatures and villagers (every 4 ticks: the cell they stand in, else the one under
   their feet), and `FlagSet/FlagCleared` on entities whose flag it changed. Everything else must be fired by
   whoever knows: `Placed`, `Broken{by}` (**before** the block is removed), `Hit`, `Used`, `Eaten`, `Ate`,
-  `Strikes`, `Touched` by the player, `Born`, `Hurt`, `Died`, `Killed`, `Sees`, `Hears` (`Fire::flag` is
-  compared with the rule's `min_r`: pass the loudness radius). `Born` and `Died` run at most once per entity
+  `Strikes`, `Touched` by the player, `Born`, `Hurt`, `Died`, `Killed`, `Sees` of other beings by creatures,
+  `Hears` (`Fire::flag` = distance to the sound's source in metres; a rule's `min_r` is the least distance). `Born` and `Died` run at most once per entity
   however often they are reported. A host that is gone when its trigger runs (broken block, dead creature)
   is still found: `fire` remembers what it was.
 - Before raising a frequent trigger, ask `w.rules.wants_block(block, Trigger::X.index())` /
@@ -115,9 +115,10 @@ Constants at the top of `rules/engine.rs` (`PROBES_PER_TICK`, `SWEEP_SECTIONS_PE
 Growth speed is only ever tuned through properties: a cell gets a random tick about once per 2048 ticks.
 
 ## Tests
-`scripts/cargo-lock.sh test --release -p ws-sim rules::` runs the ten tests of properties.md section 10
-(`t01`..`t10`), one test per native, and two in the real world (`real_world_*`: full load timing; fire,
-water and a sapling on generated terrain). They print their measured numbers with `-- --nocapture`.
+`scripts/cargo-lock.sh test --release -p ws-sim --lib rules::` runs the ten tests of properties.md section 10
+(`t01`..`t10`), one test per native, the round-two tests, and four in the real world (`real_world_*`: full
+load timing; fire, water and a sapling on generated terrain; sand as bodies; save equals never saved).
+`--test machines` is the machines agent's suite on the real engine. Numbers print with `-- --nocapture`.
 
 ## Measured (release, M-series Mac mini, other builds running)
 | | |
@@ -130,12 +131,63 @@ water and a sapling on generated terrain). They print their measured numbers wit
 | Fuzz, 100 000 mutated definitions | 8406 accepted, 775 looping signal rules dropped at compile, no panic |
 | Saved rule state | under 4 KB in the tests |
 
+## Round two: what changed
+- **Charge re-hops.** A charged cell that is fed (a source or a stronger charged neighbour) hops again whenever
+  an uncharged conductor stands beside it, so a wire joined to a live wire goes live and a cut wire can be
+  closed again. A one-off charge is still a pulse: nothing unfed ever re-hops.
+- **Cooldowns of cell rules are per cell** (per visitor when a creature or thing is the `Other`), no longer
+  per section. Up to 65 536 run at once.
+- **`Touched` on cells** is raised for creatures, villagers and dropped things (also dropped blocks), so
+  plates, vents and trays work for everything that stands or lies on them. `Push` moves all of them.
+- **`Push(Me, ...)`**: when the host pushes itself, `Toward` and `Away` mean toward and away from `Other`
+  (else from its target).
+- **A `Broken` rule runs after the break** with the broken block still standing in for `Me`, its forms and
+  its properties: `SetBlock(Here, Form(Withered))`, `SetBlock(Here, Me)` and `SetBlock(Here, Id(..))` land in
+  the empty cell.
+- **`Ate(what: ..)`** also tests the item a feeder handed over (`Fire::item`, or this tick's `Fed` fact).
+- **`Sees`** beyond what creatures.rs reports (other beings): a host whose rule names blocks looks at 24
+  cells around it twice a second and sees the first match as `Other` (a cell: `Break(at: Other)`,
+  `Goal(toward: Other)` work); villagers and the player see up to four beings or things within 10 m; a
+  **block** with a `Sees` rule sees beings within 5 m (8 sampled cells per being per half second, 32 for the
+  player: a lone watching block notices the player within a few seconds, a bed of them at once).
+  `ws_types::validate::rule` still refuses `Sees` on block hosts: see the contract requests.
+- **Villagers and the player as hosts.** A law's host selector is matched against them with key and tag
+  `villager` / `player` and their real properties (`villager_body::base_props()`, the player's current ones),
+  whatever its `kinds` (4, 8, 14 or none). `DayPhase`, `Weather`, `Counter`, `Signal`, `Every`, `RandomTick`
+  reach them like any creature.
+- **Air** matches a selector that names it: `Adjacent(what: (id: "air"), dirs: 8)` = nothing underneath.
+- **Signals are facts** (`EventKind::SignalFired`), and `SignalFired` from outside the rules is heard as a
+  `Signal` trigger within 16 m. `signal_loops(rules)` is the pub cycle check (`ws_sim::rules::signal_loops`,
+  it only needs `ws_types::Rule`, so it can be lifted into ws-types as it is).
+- **Water looks for the nearest drop** within four cells before it spreads (a breadth-first walk over at
+  most 81 floor cells) and goes only that way: along a dug channel, down a stair, over an edge. With no drop
+  in sight it spreads every way. Pools close over a hole (two sources beside a resting cell make a third).
+  The search is skipped while more than 16 384 cells are waiting.
+- **Loose blocks fall as bodies** (`EntKind::FallingBlock`) when they start to fall within 48 m of the
+  player, at most 96 at once; gravity, then a block again in the first open cell where they stop, with the
+  same landing rules (damage Mass / 5, brittle things shatter). Everything else still falls cell by cell.
+- **Laws that hold in one place** (Region / Sphere PropMods) are honoured by every native and every
+  condition: properties are read through `Engine::props(ix, w, at, block)`, which asks `World::scoped_mods`
+  only for positions inside one of the (at most 32) local scopes. Masks follow (`Engine::mask`), so stone
+  made loose in a sphere falls there and wire made dead carries nothing there.
+- **Everything under way is saved**: queued triggers, sweeps, the six wheels with their tags, `Every`
+  cells, pending explosions, matured cells, scan and catch-up queues, each section's budget lanes and tick
+  flags, cooldowns. `real_world_load_equals_never_having_saved` saves four times with logs burning, water
+  running and sand in flight and compares every saved blob and every voxel with a twin that was never saved.
+  (That test found a real leak: burning cells that became air were never taken off the burning count.)
+- **Random-tick natives never starve**, triggers get 6000 of the 8000 evaluations.
+
+## Law audit
+`scripts/cargo-lock.sh test --release -p ws-sim --lib law_audit -- --ignored --nocapture` enacts every law
+template of `content/laws` (bound to the thing under which most of its rules find a host) and every
+Director law body alone in a fresh real World, puts its hosts in front of it (patches of every host block,
+pairs of every host species, the player, held items), raises its triggers every 7 ticks, lets the hour and
+the weather go round, and counts per rule: triggers that matched, firings, effects that did something.
+`LAW=<part of a key>` audits only matching laws. Results of the last run: see the end of this file.
+
 ## Known gaps
-- Fluids spread evenly; they do not seek the nearest drop. A source displaced by a sinking block stays a source.
-- Loose blocks move cell by cell (10 m/s), there is no falling-block entity.
+- A source displaced by a sinking block stays a source.
 - Per-region fire cap (4096) is checked against the count at the start of the fire step.
-- `Feel` maps to `Op::SetMood`, `Remember` to `EventKind::Recorded` (ws-mind has no direct entry for them).
-- Scoped (Region/Sphere) PropMods reach the ticking block's own natives, flammability and rule conditions,
-  not every neighbour test (melting, freezing, falling read world-wide properties).
-- Wheels and the trigger queue are not saved: after a load, burning, charged and flowing cells are found
-  again by scanning each column as it becomes active; triggers queued in the last tick are lost.
+- `Hears` and beings seen by creatures come from creatures.rs; villagers and the player do not hear.
+- Worn and held items have no `Every`, `Touched` or flags (they are not entities); dropped ones do.
+- A falling body that leaves the loaded world waits at the edge; one in a column that is dropped is lost.

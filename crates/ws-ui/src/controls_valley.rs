@@ -110,6 +110,20 @@ impl Ui {
     /// The backing of a floating list (dropdown, colour mixer): a slip of paper.
     pub(crate) fn vp_popup(&mut self, r: Rect, seed: u32) { self.stuff(r.inset(-2.0), Stuff::Paper).edge(Edge::Torn).sides(SIDE_TOP | SIDE_BOTTOM).lift(7.0).curl(0.3).seed(seed).draw(); }
     /// A sheet of the journal: what `Material` surfaces become in the valley.
+    /// A sheet in the valley style is a journal lying open: leather boards, a narrow index leaf and the page being written on.
+    pub(crate) fn vp_journal(&mut self, s: &SheetRects, sidebar: bool) {
+        let o = s.outer; let pencil = Pen::new(InkKind::Pencil, 0.9, rgba(INK, 0.3)).wobble(0.25);
+        // A ribbon marker hangs out below the pages.
+        self.stuff(Rect::new(o.right() - 132.0, o.bottom() - 14.0, 15.0, 46.0), Stuff::Cloth).edge(Edge::Notched).tint(rgb(0x8E2F2A)).lift(2.0).seed(5).draw();
+        self.stuff(o.inset(-9.0), Stuff::Leather).edge(Edge::Stitched).radius(7.0).tint(rgb(0xB9C39A)).lift(12.0).thick(5.0).seed(91).draw();
+        for i in (1..=3).rev() { let d = i as f32; self.stuff(Rect::new(o.x + 3.0 + d * 1.4, o.y + 3.0 + d * 1.1, o.w - 6.0, o.h - 6.0), Stuff::Paper).radius(2.0).tint(rgb(0xD9CDB4)).seed(40 + i).draw(); }
+        let gut = if sidebar { s.sidebar.right() } else { o.x + 3.0 };
+        if sidebar { self.stuff(Rect::new(o.x + 3.0, o.y + 3.0, gut - o.x - 3.0, o.h - 6.0), Stuff::Paper).radius(2.0).tint(rgb(0xF0E7D3)).seed(7).curl(0.15).lift(1.0).draw(); }
+        self.stuff(Rect::new(gut, o.y + 3.0, o.right() - 3.0 - gut, o.h - 6.0), Stuff::Paper).radius(2.0).seed(8).curl(0.5).lift(1.0).draw();
+        if sidebar { self.blot(Rect::new(gut - 22.0, o.y - 24.0, 44.0, o.h + 48.0), rgba(0x2A1C10, 0.18), 1.0, 3); self.blot(Rect::new(gut - 8.0, o.y - 24.0, 16.0, o.h + 48.0), rgba(0x2A1C10, 0.15), 1.0, 4); self.stroke_line(&Pen::ink(0.8).color(rgba(INK, 0.4)).wobble(0.0), [gut, o.y + 5.0], [gut, o.bottom() - 5.0]); }
+        // Ruled in pencil under the heading and above the foot of the page.
+        self.stroke_line(&pencil.seed(1), [gut + 22.0, s.header.bottom() - 1.0], [o.right() - 26.0, s.header.bottom()]); self.stroke_line(&pencil.seed(2), [gut + 22.0, s.footer.y], [o.right() - 26.0, s.footer.y + 1.0]);
+    }
     pub(crate) fn vp_surface(&mut self, r: Rect, m: Material) {
         let seed = (r.w as u32).wrapping_mul(31) ^ (r.h as u32);
         match m {

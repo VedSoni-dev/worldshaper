@@ -31,6 +31,8 @@ fn main() {
     let mut pace = 8u64;
     // --no-hooks leaves out the entity, particle and UI passes
     let mut hooks = true;
+    // --lights N: that many moving lights in the benchmark; --quality: the same two views at every quality step
+    let (mut bench_lights, mut quality) = (0u32, false);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -40,6 +42,8 @@ fn main() {
             "--only" => { i += 1; only = Some(args[i].clone()); }
             "--pace" => { i += 1; pace = args[i].parse().expect("ms"); }
             "--no-hooks" => hooks = false,
+            "--lights" => { i += 1; bench_lights = args[i].parse().expect("lights"); }
+            "--quality" => quality = true,
             s => out_dir = s.into(),
         }
         i += 1;
@@ -171,11 +175,34 @@ fn main() {
         println!("{:<20} draws {:>5} quads {:>8} sections {:>4} cpu {:.2} ms gpu {:.2} ms  -> {}", s.name, st.draws, st.quads, st.sections, st.cpu_ms, st.gpu_ms, path.display());
     }
 
+    if quality {
+        // What each step looks like and costs: two views, uncapped so the GPU runs at full clock, 150 frames each so the
+        // smoothed GPU time has settled. Render size, GPU time, draw calls, quads, then the passes.
+        for (view, vi) in [(1usize, "valley"), (3usize, "ground")] {
+            let s = &shots[view];
+            for step in 0..=5u8 {
+                r.quality_step(step);
+                let st = run(&mut r, &mut snap, s, 150, &mut clock);
+                let q = r.quality();
+                let px = r.capture(w, h);
+                let path = out_dir.join(format!("q{step}_{vi}.png"));
+                save(&path, w, h, &px);
+                let passes: Vec<String> = r.pass_stats().iter().map(|p| format!("{} {:.2}", p.name, p.gpu_ms)).collect();
+                println!("quality {step} {vi:<7} scale {:.2} ({}x{}) shadows {}/{} bloom {} far {:.0} m: gpu {:.2} ms, draws {}, quads {}, draws by kind {:?}\n    {}",
+                    q.render_scale, (w as f32 * q.render_scale) as u32, (h as f32 * q.render_scale) as u32, q.shadows, q.far_shadows, q.bloom, q.far, st.gpu_ms, st.draws, st.quads, r.draw_split(), passes.join(", "));
+            }
+        }
+        r.quality_step(0);
+    }
+
     if bench > 0 {
         // fly a slow circle over the valley so culling and shadow updates are exercised
         let mut cpu = Vec::with_capacity(bench);
         let mut sum = ws_render::CpuSplit::default();
         let mut worst = (0.0f32, ws_render::CpuSplit::default(), 0u32);
+        // every frame's split, to see afterwards what the slow ones had in common
+        let mut all: Vec<(usize, f32, ws_render::CpuSplit, f32)> = Vec::with_capacity(bench);
+        let mut prev_end = Instant::now();
         let mut gpu_ms = 0.0;
         let mut last = ws_render::FrameStats::default();
         snap.sky = SkyState { time: 0.2, cloud: 0.35, wind: [0.9, 0.35], ..SkyState::default() };
@@ -185,11 +212,24 @@ fn main() {
             let a = k as f32 / bench as f32 * std::f32::consts::TAU;
             let e = sp + Vec3::new(a.cos() * 40.0, 14.0, a.sin() * 40.0 - 40.0);
             let cam = cam_at(e, sp + Vec3::new(0.0, 4.0, -60.0), 75.0);
+            // lights wandering over the ground in front of the camera
+            for i in 0..bench_lights {
+                let b = i as f32 * 2.399 + clock * (0.3 + (i % 5) as f32 * 0.07);
+                let rad = 5.0 + (i % 7) as f32 * 4.0;
+                let (x, z) = (sp.x + b.cos() * rad, sp.z - 50.0 + b.sin() * rad);
+                let col = [[2.4, 0.5, 0.3], [0.3, 1.2, 2.6], [0.5, 2.2, 0.7], [2.2, 1.6, 0.4], [1.6, 0.4, 2.2]][i as usize % 5];
+                r.add_light(Vec3::new(x, gy(x as i32, z as i32) + 1.5, z), col, 5.0 + (i % 4) as f32 * 1.5, 0.0);
+            }
             last = r.frame(&FrameInput { snap: &snap, alpha: 1.0, cam, time: clock, dt: 1.0 / 60.0, ui: None, atlas: &[], hide_hand: true });
             cpu.push(last.cpu_ms);
+            let slept = Instant::now();
             if pace > 0 { std::thread::sleep(std::time::Duration::from_millis(pace)); }
+            // how much longer than asked the sleep took: a busy machine shows up here first
+            let late = slept.elapsed().as_secs_f32() * 1000.0 - pace as f32;
             let sp = r.cpu_split();
-            sum.upload += sp.upload; sum.cull += sp.cull; sum.shadow_lists += sp.shadow_lists; sum.hooks += sp.hooks; sum.encode += sp.encode; sum.submit += sp.submit;
+            all.push((k, last.cpu_ms, sp, late));
+            let _ = prev_end; prev_end = Instant::now();
+            sum.upload += sp.upload; sum.cull += sp.cull; sum.shadow_lists += sp.shadow_lists; sum.hooks += sp.hooks; sum.encode += sp.encode; sum.finish += sp.finish; sum.submit += sp.submit; sum.poll += sp.poll;
             if last.cpu_ms > worst.0 { worst = (last.cpu_ms, sp, last.draws); }
             gpu_ms = last.gpu_ms;
         }
@@ -199,8 +239,18 @@ fn main() {
         println!("bench {bench} frames at {w}x{h}: cpu median {:.2} ms, p99 {:.2} ms; gpu {:.2} ms (timestamp EMA); wall {:.2} ms/frame; draws {}, quads {}, sections {}, gpu mem {:.0} MB",
             cpu[cpu.len() / 2], cpu[(cpu.len() * 99 / 100).min(cpu.len() - 1)], gpu_ms, total / bench as f32, last.draws, last.quads, last.sections, last.gpu_mb);
         let n = bench as f32;
-        println!("  cpu mean: upload {:.3} cull {:.3} shadow lists {:.3} hooks {:.3} encode {:.3} submit {:.3}", sum.upload / n, sum.cull / n, sum.shadow_lists / n, sum.hooks / n, sum.encode / n, sum.submit / n);
+        println!("  cpu mean: poll {:.3} upload {:.3} cull {:.3} shadow lists {:.3} hooks {:.3} encode {:.3} finish {:.3} submit {:.3}", sum.poll / n, sum.upload / n, sum.cull / n, sum.shadow_lists / n, sum.hooks / n, sum.encode / n, sum.finish / n, sum.submit / n);
         println!("  worst frame {:.2} ms with {} draws: {:?}", worst.0, worst.2, worst.1);
+        // the slowest frames, and how often the far cascade was redrawn on slow and on ordinary frames
+        let median = cpu[cpu.len() / 2];
+        let (mut slow, mut slow_far, mut far) = (0, 0, 0);
+        for a in &all { if a.2.what & 1 != 0 { far += 1; } if a.1 > median * 3.0 + 1.0 { slow += 1; if a.2.what & 1 != 0 { slow_far += 1; } } }
+        println!("  {slow} frames over {:.2} ms; far cascade redrawn on {slow_far} of them and on {far} of all {bench}; {} lights", median * 3.0 + 1.0, bench_lights);
+        all.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (k, ms, sp, late) in all.iter().take(8) {
+            println!("    frame {k:>5}: {ms:>6.2} ms = poll {:.2} upload {:.2} cull {:.2} lists {:.2} hooks {:.2} encode {:.2} finish {:.2} submit {:.2}; gpu {:.2} ms; flags {:04b}; sleep ran {late:.2} ms over",
+                sp.poll, sp.upload, sp.cull, sp.shadow_lists, sp.hooks, sp.encode, sp.finish, sp.submit, sp.gpu_last, sp.what);
+        }
         println!("  draws [opaque, cutout, water+glass, lod, shadow near, shadow far]: {:?}", r.draw_split());
         for p in r.pass_stats() { println!("  {:<14} {:.3} ms", p.name, p.gpu_ms); }
     }

@@ -13,6 +13,7 @@ use crate::draw::*;
 use crate::game::tmp;
 use crate::guide_plan as plan;
 use crate::scribe::Typeface;
+use crate::text::TextStyle;
 use crate::sketch::Sketch;
 use crate::valley::*;
 use crate::widgets::*;
@@ -101,7 +102,7 @@ pub(crate) struct Set { pub face: Typeface, pub size: f32, pub line: f32, pub co
 impl Ui {
     fn g_measure(&mut self, s: &str, set: &Set) -> f32 { if self.valley() { self.face_measure(s, set.face, set.size) } else { self.measure(s, set.plain) } }
     fn g_write(&mut self, x: f32, y: f32, s: &str, set: &Set, seed: u32) -> f32 {
-        if !self.valley() { return self.text(x, y + (set.line - self.line_h(set.plain)) * 0.5, s, set.plain, set.color); }
+        if !self.valley() { let lh = self.line_h(set.plain); return self.text(x, y + (set.line - lh) * 0.5, s, set.plain, set.color); }
         if set.hand { self.hand(x, y, s, set.face, set.size, set.color, 0.6, seed) } else { self.write(x, y, s, set.face, set.size, set.color) }
     }
     /// A mouse with one button inked in (0 left, 1 right, 2 middle; 3 = none: "move the mouse").
@@ -164,7 +165,7 @@ pub struct Guide {
     pub(crate) search: String, pub(crate) results: Vec<Thing>, pub(crate) results_for: Option<String>, pub(crate) sel: Option<Thing>, pub(crate) plan: Option<plan::Plan>, pub(crate) plan_lines: Vec<(Vec<Run>, u8, String)>, pub(crate) plan_sig: u64,
     // the pin
     pub(crate) pin_rows: Vec<PinRow>, pub(crate) pin_next: Vec<Run>, pub(crate) pin_sig: u64, pub(crate) pin_name: String, pub(crate) pin_ready: bool,
-    hold: f32, hold_fired: bool, want_close: bool, saw: [bool; 3],
+    hold: f32, hold_fired: bool, want_close: bool, saw: [bool; 3], /** the page last open: drawn while it folds away */ pub(crate) shown: GuidePage,
     s_guide: Sym, s_done: Sym,
 }
 impl Default for Guide { fn default() -> Self { Self::new() } }
@@ -187,7 +188,7 @@ impl Guide {
     pub fn new() -> Guide {
         Guide { profile: Profile::default(), loaded: false, dirty: 0.0, note: None, page: GuidePage::Closed, asked: false, ask_age: 0.0, ideas: Vec::new(), ideas_src: Vec::new(),
             search: String::new(), results: Vec::new(), results_for: None, sel: None, plan: None, plan_lines: Vec::new(), plan_sig: 0,
-            pin_rows: Vec::new(), pin_next: Vec::new(), pin_sig: 0, pin_name: String::new(), pin_ready: false, hold: 0.0, hold_fired: false, want_close: false, saw: [false; 3], s_guide: Sym::new("guide"), s_done: Sym::new("guide_done") }
+            pin_rows: Vec::new(), pin_next: Vec::new(), pin_sig: 0, pin_name: String::new(), pin_ready: false, hold: 0.0, hold_fired: false, want_close: false, saw: [false; 3], shown: GuidePage::Ideas, s_guide: Sym::new("guide"), s_done: Sym::new("guide_done") }
     }
     fn load(&mut self) {
         self.loaded = true;

@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use ws_ai::{Ai, AiStatus};
-use ws_audio::{Audio, Scene};
+use ws_audio::Audio;
 use ws_gen::Generator;
 use ws_render::{FrameInput, FrameStats, Renderer};
 use ws_save::{Thumb, THUMB_H, THUMB_W};
@@ -85,7 +85,7 @@ pub struct FrameReport {
 
 pub struct Game {
     pub opts: GameOpts, pub settings: AppSettings, applied: AppSettings, save_settings_at: Option<f64>,
-    pub renderer: Renderer, audio: Audio, ai: Option<Ai>, pub pool: Arc<Pool>, pub ui: UiHost, shelf: Shelf,
+    pub renderer: Renderer, audio: Audio, pub sound: crate::soundscape::Soundscape, ai: Option<Ai>, pub pool: Arc<Pool>, pub ui: UiHost, shelf: Shelf,
     session: Option<Session>, pub mode: Mode, /** loading step 2: (since, last time meshing was busy) */ settling: Option<(f64, f64)>, pub hero: crate::hero::Hero, hero_on: bool, live_view_failed: bool, pending_create: Option<PendingCreate>, next_ai_id: u32, /** creations waiting for a world to be played: (world id, "" = whichever is next) */ pending_bring: Vec<(String, Creation)>,
     pub meshes: MeshDirector, pub lod: LodDirector, preview: PreviewDirector, pub governor: Governor, decision: Decision,
     bindings: Bindings, held: [bool; ACTIONS], pressed: Vec<Action>, listening: Option<Action>,
@@ -118,7 +118,7 @@ impl Game {
         governor.locked = opts.lock_quality;
         let bindings = Bindings::from_settings(&settings);
         let mut g = Game {
-            applied: settings.clone(), settings, save_settings_at: None, renderer, audio, ai, pool, ui: UiHost::new(), shelf: Shelf::new(),
+            applied: settings.clone(), settings, save_settings_at: None, renderer, audio, sound: crate::soundscape::Soundscape::new(), ai, pool, ui: UiHost::new(), shelf: Shelf::new(),
             session: None, mode: Mode::Home, settling: None, hero: crate::hero::Hero::new(), hero_on: false, live_view_failed: false, pending_create: None, next_ai_id: 0x4000_0000, pending_bring: Vec::new(),
             meshes: MeshDirector::new(), lod: LodDirector::new(), preview: PreviewDirector::new(), governor, decision: Decision { level: 0, fps_cap: 60, saver: false, stop_render: false },
             bindings, held: [false; ACTIONS], pressed: Vec::with_capacity(16), listening: None,
@@ -168,7 +168,8 @@ impl Game {
             InputEvent::Mods { shift, cmd, ctrl } => { self.mods = (shift, cmd, ctrl); self.ui_in.shift = shift; self.ui_in.cmd = cmd; }
             InputEvent::Cursor { x, y } => self.ui_in.mouse = [x, y],
             InputEvent::Motion { dx, dy } => if self.captured { self.look.mouse(dx, dy, &self.settings); },
-            InputEvent::Scroll { dx, dy } => { if self.captured { self.scroll_acc += dy; } else { self.ui_in.scroll[0] += dx; self.ui_in.scroll[1] += dy; } }
+            // One wheel line is a hotbar slot in the world and 40 points in the menus.
+            InputEvent::Scroll { dx, dy } => { if self.captured { self.scroll_acc += dy; } else { self.ui_in.scroll[0] += dx * 40.0; self.ui_in.scroll[1] += dy * 40.0; } }
             InputEvent::Text(t) => { if !self.captured { for c in t.chars() { if !c.is_control() && self.ui_in.text.len() < 256 { self.ui_in.text.push(c); } } } }
             InputEvent::Key { code, down, repeat } => self.key(code, down, repeat),
         }
@@ -192,6 +193,8 @@ impl Game {
             }
         } else if down && let Some(k) = input::ui_key(code, self.mods.1) && self.ui_in.keys.len() < 32 { self.ui_in.keys.push(k); }
         if down && !repeat && code == vk::F3 { self.show_debug = !self.show_debug; }
+        // `?` (the / key) in the world asks the chronicler for ideas; so does holding the History key
+        if down && !repeat && code == 44 && self.captured { self.ui.help_key(); }
         if down && !repeat && code == vk::F11 { self.settings.fullscreen = !self.settings.fullscreen; self.settings_changed(); }
         let mut n = 0;
         let mut acts = [Action::Forward; 4];
@@ -233,7 +236,7 @@ impl Game {
             s.sim.stop(thumb, 5.0);
         }
         self.hero.leave(&mut self.meshes); self.hero.world_closed(); self.hero_on = false;
-        self.renderer.clear_world(); self.meshes.clear(); self.lod.clear(); self.preview.clear();
+        self.renderer.clear_world(); self.meshes.clear(); self.lod.clear(); self.preview.clear(); self.sound.reset();
         self.last_thumb = None; self.thumb_pending = false; self.next_thumb_at = f64::MAX; self.captured = false;
     }
     fn new_world(&mut self, name: String, mut settings: Box<WorldSettings>, persist: bool, play: bool) {
@@ -377,11 +380,13 @@ impl Game {
         {
             let snap = match &self.session { Some(s) => s.snap.get(), None => &self.idle_snap };
             let name = self.session.as_ref().map(|s| s.name.as_str()).unwrap_or("");
-            let mode = match self.mode { Mode::Home => UiMode::Home, Mode::Loading { .. } => UiMode::Loading { name, progress }, Mode::Playing => UiMode::Playing };
+            let (thumb, line) = match &self.session { Some(s) => (if self.thumbs_have.contains(&s.id) { thumb_id(&s.id) } else { 0 }, snap.hud.history.last().map(|h| h.title.as_str()).unwrap_or("")), None => (0, "") };
+            let mode = match self.mode { Mode::Home => UiMode::Home, Mode::Loading { .. } => UiMode::Loading { name, progress, thumb, line }, Mode::Playing => UiMode::Playing };
             // Never a blank screen behind the menu: the sky shows at once and terrain fills in. So the backdrop's
             // opaque launch cover (its last draw while `cover() > 0`) is left out; its dissolves between shots stay.
             let under: &[ws_ui::Draw] = if self.hero_on { let d = self.hero.draws(); if self.hero.cover() > 0.003 && !d.is_empty() { &d[..d.len() - 1] } else { d } } else { &[] };
             let view = UiView { mode, snap, yaw: self.look.yaw, pitch: self.look.pitch, debug: self.show_debug.then_some(self.debug.as_str()), under };
+            self.ui.help_hold(matches!(self.mode, Mode::Playing) && self.held[Action::History as usize], self.ui_in.dt);
             self.ui_out = self.ui.frame(&self.ui_in, &view, &mut self.settings, &mut self.actions);
         }
         self.ui_in.mouse = real_mouse;
@@ -415,18 +420,10 @@ impl Game {
         }
 
         // ---- sound ----
-        // ws-audio's own yaw turns the other way; a direction vector cannot be misread.
-        self.audio.listener_facing(cam.pos, crate::camera::forward(cam.yaw, cam.pitch));
         {
-            let snap = match &self.session { Some(s) => s.snap.get(), None => &self.idle_snap };
-            let sky = &snap.sky;
-            let wet = matches!(sky.weather, WeatherKind::Rain | WeatherKind::Storm);
-            let night = if sky.time > 0.5 { ((sky.time - 0.5) * std::f32::consts::TAU).sin().clamp(0.0, 1.0) } else { 0.0 };
-            let hud = &snap.hud;
-            let danger = if hud.hp_max > 0 && self.mode == Mode::Playing { (1.0 - hud.hp as f32 / hud.hp_max as f32).clamp(0.0, 1.0) * 0.6 + snap.player.hurt_flash.clamp(0.0, 1.0) * 0.4 } else { 0.0 };
-            let (mood, biome) = self.session.as_ref().map(|s| (s.music_mood, s.biome)).unwrap_or((100.0, Sym::NONE));
-            self.audio.scene(Scene { time: sky.time, rain: if wet { sky.weather_strength } else { 0.0 }, wind: (sky.wind[0] * sky.wind[0] + sky.wind[1] * sky.wind[1]).sqrt(), water_near: if snap.player.in_water { 1.0 } else { sky.wetness * 0.2 },
-                cave: sky.in_cave, night, tension: danger, mood, biome, menu: self.mode != Mode::Playing, paused: pause && self.mode == Mode::Playing, underwater: sky.underwater });
+            let (snap, reg, mood, biome) = match &self.session { Some(s) => (s.snap.get(), s.registry.as_deref(), s.music_mood, s.biome), None => (&self.idle_snap, None, 100.0, Sym::NONE) };
+            let meshes = &self.meshes;
+            self.sound.frame(&mut self.audio, &crate::soundscape::FrameIn { snap, reg, cam_pos: cam.pos, cam_forward: crate::camera::forward(cam.yaw, cam.pitch), dt, menu: self.mode != Mode::Playing, paused: pause && self.mode == Mode::Playing, mood, biome }, &|p| meshes.cell(p));
         }
 
         // ---- draw ----
@@ -568,8 +565,10 @@ impl Game {
                 MainMsg::Voxel(VoxelEvent::Section { pos, blocks, light, version, urgent }) => { self.hero.on_section(pos, &blocks, &light, version); self.meshes.on_section(pos, blocks, light, version, urgent, t) }
                 MainMsg::Voxel(VoxelEvent::ColumnGone(c)) => self.meshes.on_column_gone(c, &mut self.renderer),
                 MainMsg::Render(e) => {
+                    // Every event goes to the soundscape: it voices creatures, speech, blows and spells, not only `Sound`.
+                    { let meshes = &self.meshes; self.sound.event(&mut self.audio, &e, s.snap.get(), s.registry.as_deref(), &|p| meshes.cell(p)); }
                     match &e {
-                        RenderEvent::Sound { at, sound, gain, pitch } => { self.audio.play(Some(*at), *sound, *gain, *pitch); self.ui.event(&e); }
+                        RenderEvent::Sound { .. } => self.ui.event(&e),
                         RenderEvent::Registry(r) => { s.registry = Some(r.clone()); self.renderer.registry(r.clone()); self.ui.set_registry(r.clone()); }
                         RenderEvent::People(p) => self.renderer.people(p.clone()),
                         RenderEvent::Ai(req) => {
@@ -778,7 +777,7 @@ impl Game {
             UiAction::Resume => { self.ui.enter_game(); }
             UiAction::SaveAndQuit => self.to_home(),
             UiAction::QuitApp => self.quit = true,
-            UiAction::Sound(k) => self.audio.play(None, k, 1.0, 1.0),
+            UiAction::Sound(k) => self.sound.ui(&mut self.audio, k),
             UiAction::Rebind(a) => { self.listening = Some(a); self.ui.set_bindings(&self.bindings, Some(a)); }
             UiAction::Screenshot => self.want_screenshot = true,
         }

@@ -11,5 +11,10 @@ rustc-hash.workspace = true
 serde.workspace = true
 postcard.workspace = true
 
+# examples/raise.rs stamps described buildings on generated terrain and draws them
+[dev-dependencies]
+ws-gen.workspace = true
+png.workspace = true
+
 [lints]
 workspace = true

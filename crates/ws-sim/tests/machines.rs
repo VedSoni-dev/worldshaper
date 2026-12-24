@@ -77,6 +77,14 @@ impl Lab {
         }
         self.denied().saturating_sub(c.denied())
     }
+    /// Stand the player on top of the block at `p` without changing it.
+    fn stand_on(&mut self, p: P) {
+        let b = self.at(p); let to = Vec3::new(b.x as f32 + 0.5, b.y as f32 + 1.0, b.z as f32 + 0.5);
+        self.journal.push((self.now(), Act::Player(to)));
+        let pl = &mut self.w.player; pl.pos = to; pl.prev = to; pl.vel = Vec3::ZERO;
+    }
+    /// What ws-mind or the Director does: a named signal heard 16 m around `p`.
+    fn signal(&mut self, p: P, name: &str) { let at = self.at(p); self.w.emit(at, EntityId::NONE, EventKind::SignalFired { signal: Sym::new(name) }); }
     fn weather(&mut self, kind: WeatherKind, ticks: u32) { self.journal.push((self.now(), Act::Weather(kind, ticks))); ws_sim::time::set_weather(&mut self.w, kind, ticks); }
     fn now(&self) -> u64 { self.w.tick }
     /// Stand the player on a small stone pad at `p` (feet on top of it), or send them home.
@@ -486,4 +494,98 @@ fn background_refusals_of_a_quiet_valley() {
     for (bi, d) in reg.blocks.iter().enumerate().skip(1) { for j in 0..d.rules.len() { let uid = rng::hash2(rng::hash2(1, d.key.stable_hash()), j as u64); if let Some(b) = l.w.rules.0.bucket(uid) && (b.fatigue > 0 || b.runaway) { tired.push(format!("{} rule {j} fatigue {}{}", d.key, b.fatigue, if b.runaway { " RUNAWAY" } else { "" })); } let _ = bi; } }
     tired.truncate(12);
     println!("quiet valley, 30 000 ticks, no machine: refused by rule bucket {}, by section lane {}, by global {}; runaways {}; tired rules: {tired:?}", s.denied_rule - s0.denied_rule, s.denied_region - s0.denied_region, s.denied_global - s0.denied_global, s.runaways);
+}
+
+#[test]
+fn truth_seat_throws_whoever_sat_through_a_lie() {
+    let mut l = Lab::new();
+    // listening shell on wood (hears only `lied`), dawdle spring beside it under the kick plate, clapper bell on the shell
+    l.put((0, 0, 0), "plank"); l.put((0, 1, 0), "listening_shell"); l.put((1, 1, 0), "dawdle_spring"); l.put((1, 2, 0), "kick_plate"); l.put((0, 2, 0), "clapper_bell");
+    l.run(30);
+    l.stand_on((1, 2, 0));
+    let floor = l.w.player.pos.y;
+    // the truth, a village bell and a frightened herd: the seat does nothing
+    for said in ["bell_rung", "herd_panic", "feud_open"] {
+        l.signal((4, 1, 3), said);
+        for _ in 0..60 { l.tick(); assert!(l.is((1, 2, 0), "kick_plate") && l.w.player.pos.y - floor < 0.3, "the seat moved at `{said}`"); }
+    }
+    assert!(!l.sounds.iter().any(|s| s.1 == Sym::new("bell")), "the bell rang with nobody lying");
+    l.signal((4, 1, 3), "lied");
+    let cocked = l.until(20, "the seat cocks", |l| l.is((1, 2, 0), "kick_plate_cocked"));
+    let (mut apex, mut held) = (0.0f32, 0u64);
+    for n in 1..=400u64 { l.tick(); apex = apex.max(l.w.player.pos.y - floor); if l.is((1, 2, 0), "kick_plate_cocked") { held = n; } }
+    let rings = l.sounds.iter().filter(|s| s.1 == Sym::new("bell")).count();
+    let hp = l.w.player.hp;
+    l.player_to(None);
+    let refused = l.refused();
+    println!("truth seat: cocked {cocked} ticks after the lie, bell rang {rings} time(s), sitter thrown {apex:.1} m, seat cocked for {held} ticks; refused {refused}");
+    assert_eq!(rings, 1, "one lie, one ring");
+    assert!(apex >= 2.5, "the liar should leave the seat: {apex:.1} m");
+    assert!((100..=260).contains(&held), "the dawdle spring holds the seat 5 to 10 s and lets go: {held}");
+    assert!(l.is((1, 2, 0), "kick_plate") && hp > 0);
+    assert_eq!(refused, 0, "the machine must stay inside its budgets");
+}
+
+#[test]
+fn knock_knock_door_wants_the_right_order() {
+    let mut l = Lab::new();
+    l.put((0, 0, 0), "knock_stone"); l.put((1, 0, 0), "spark_wire");                                          // A
+    l.put((2, 0, 0), "twitch_spring"); l.put((2, 1, 0), "spark_gap"); l.put((2, 2, 0), "latch_pin");           // cell 1
+    l.wire((3, 1, 0), (4, 1, 0)); l.put((5, 1, 0), "twitch_spring"); l.put((5, 2, 0), "bar_grate");            // valve
+    l.put((5, 2, 1), "pulse_riser"); l.put((6, 2, 1), "spark_wire"); l.put((7, 2, 1), "knock_stone");          // B
+    l.wire((5, 3, 1), (5, 3, 3)); l.put((5, 3, 4), "twitch_spring"); l.put((5, 4, 4), "spark_gap"); l.put((5, 5, 4), "latch_pin"); // cell 2
+    l.wire((6, 4, 4), (7, 4, 4)); l.put((8, 4, 4), "twitch_spring"); l.put((8, 5, 4), "bar_grate"); l.put((8, 6, 4), "bar_grate"); // the door
+    l.wire((1, 2, 0), (1, 2, 4)); l.wire((1, 3, 4), (1, 5, 4)); l.wire((2, 5, 4), (4, 5, 4)); l.put((0, 2, 2), "knock_stone"); // D touches both pins
+    let (a, b, d) = ((0, 0, 0), (7, 2, 1), (0, 2, 2));
+    let open = |l: &Lab| l.is((8, 5, 4), "bar_grate_drawn") && l.is((8, 6, 4), "bar_grate_drawn");
+    let shut = |l: &Lab| l.is((8, 5, 4), "bar_grate") && l.is((8, 6, 4), "bar_grate");
+    l.run(250);
+    let mut log = String::new();
+    // each step: knock, wait three seconds, the door must be as stated and stay so
+    for (knock, name, want) in [(b, "B", false), (a, "A", false), (b, "B", true), (d, "D", false), (b, "B", false), (a, "A", false), (d, "D", false), (b, "B", false), (a, "A", false), (a, "A", false), (b, "B", true), (b, "B", true), (d, "D", false)] {
+        l.use_block(knock); l.run(60);
+        log += &format!("{name}:{} ", if open(&l) { "open" } else { "shut" });
+        assert!(if want { open(&l) } else { shut(&l) }, "after knocks {log}the door should be {}", if want { "open" } else { "shut" });
+    }
+    let refused = l.refused();
+    println!("knock-knock door: {log}; refused {refused}");
+    assert_eq!(refused, 0, "the machine must stay inside its budgets");
+}
+
+#[test]
+fn garden_waters_warms_and_guards() {
+    let mut l = Lab::new();
+    // two rows of twenty hullgrain on tilled soil, misted; the first row has a hot bed on a sulk spring beside every plant
+    for x in 0..20 {
+        for z in [2, 10] { l.put((x, 4, z), "tilled_soil"); l.put((x, 5, z), "hullgrain_crop"); }
+        l.put((x, 4, 3), "sulk_spring"); l.put((x, 5, 3), "hot_bed");
+    }
+    for x in [2, 8, 14, 19] { for z in [1, 11] { l.put((x, 3, z), "sulk_spring"); l.put((x, 4, z), "mist_head"); } }
+    // a dry plot with no water in reach
+    for x in 0..5 { for z in 16..21 { l.put((x, 4, z), "tilled_soil"); } }
+    l.until(300, "idle sulk springs start every bed and mist head", |l| (0..20).all(|x| l.is((x, 5, 3), "hot_bed_warm")) && [2, 8, 14, 19].iter().all(|&x| l.is((x, 4, 1), "mist_head_wet") && l.is((x, 4, 11), "mist_head_wet")));
+    let t0 = l.now();
+    let (mut bed, mut plain) = (vec![0u64; 20], vec![0u64; 20]);
+    while (bed.iter().chain(&plain).any(|t| *t == 0)) && l.now() - t0 < 200_000 {
+        l.tick();
+        if l.now() % 20 == 0 { for x in 0..20 { if bed[x] == 0 && l.is((x as i32, 5, 2), "hullgrain_ripe") { bed[x] = l.now() - t0; } if plain[x] == 0 && l.is((x as i32, 5, 10), "hullgrain_ripe") { plain[x] = l.now() - t0; } } }
+    }
+    assert!(bed.iter().chain(&plain).all(|t| *t > 0), "every head should ripen inside eight days");
+    let day = l.w.settings.ticks_per_day() as f64;
+    let mean = |v: &[u64]| v.iter().sum::<u64>() as f64 / v.len() as f64 / day;
+    let soil = (0..20).filter(|x| l.is((*x, 4, 2), "tilled_soil") && l.is((*x, 4, 10), "tilled_soil")).count();
+    let dry = (0..5).flat_map(|x| (16..21).map(move |z| (x, 4, z))).filter(|p| l.is(*p, "tilled_soil")).count();
+    // the guard: a woolback stepping on the border plate sets off the horn
+    l.line((0, 12, 14), (16, 12, 20), "stone");
+    l.put((4, 13, 17), "tread_plate"); l.wire((5, 13, 17), (6, 13, 17)); l.put((7, 13, 17), "drover_horn");
+    let a = l.at((4, 13, 17)); let plate = Vec3::new(a.x as f32 + 0.5, a.y as f32, a.z as f32 + 0.5);
+    let sheep = ws_sim::spawn::spawn_creature(&mut l.w, Sym::new("woolback"), plate).expect("woolback");
+    let mut far = 0.0f32;
+    for _ in 0..160 { l.tick(); if let Some(e) = l.w.ents.get(sheep) { far = far.max(e.pos.distance(plate)); } }
+    let horn = l.sounds.iter().filter(|s| s.1 == Sym::new("voice_low")).count();
+    println!("garden: hullgrain beside a hot bed ripened in {:.2} days, without in {:.2}; misted soil still tilled {soil} of 20 pairs, dry plot {dry} of 25 after {:.1} days; a woolback on the border plate ran {far:.1} m (horn sounded {horn} times)", mean(&bed), mean(&plain), (l.now() - t0) as f64 / day);
+    assert!(mean(&bed) < 0.92 * mean(&plain), "hot beds should bring the harvest forward");
+    assert_eq!(soil, 20, "misted soil must stay tilled");
+    assert!(dry <= 8, "a dry plot should mostly go back to loam, {dry} of 25 left");
+    assert!(horn >= 1 && far >= 4.0, "the border plate should sound the horn and the woolback should leave: {far:.1} m");
 }

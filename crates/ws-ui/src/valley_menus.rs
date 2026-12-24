@@ -38,8 +38,8 @@ impl GameUi {
         ui.layer(Layer::Sheet, |ui| ui.with_alpha(p, |ui| {
             let c = ui.canvas();
             // Eyes half closed.
-            ui.vignette(rgba(0x0C0806, 0.9), 0.18, 0.95); let lid = c.h * (0.5 + 0.34 * p);
-            for s in 0..2u32 { ui.blot(Rect::new(-c.w * 0.25, -lid * 1.72, c.w * 1.5, lid * 2.0), rgba(0x080504, 0.96), 0.16, 3 + s); ui.blot(Rect::new(-c.w * 0.25, c.h - lid * 0.24, c.w * 1.5, lid * 2.0), rgba(0x080504, 0.96), 0.16, 7 + s); }
+            // Two lids: the view narrows to an eye. Smooth, no grain.
+            let open_h = c.h * (1.9 - 0.86 * p); ui.vignette_in(Rect::new(-c.w * 0.26, (c.h - open_h) * 0.5, c.w * 1.52, open_h), rgba(0x080504, 0.95), 0.6, 0.9); ui.vignette(rgba(0x0C0806, 0.55), 0.3, 1.1);
             let cx = (c.w * 0.5).round(); let bw = 330.0; let x = cx - bw * 0.5; let drop = (1.0 - p) * -26.0; let top = (c.h * 0.5 - 196.0).max(96.0) + drop;
             // The beam they hang from, and where you are.
             let beam = Rect::new(x - 46.0, top, bw + 92.0, 30.0); ui.stuff(beam, Stuff::Wood).radius(4.0).lift(8.0).thick(6.0).seed(91).tint(rgb(0xCDBFA8)).draw();

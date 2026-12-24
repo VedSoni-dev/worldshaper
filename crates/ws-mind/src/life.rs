@@ -408,7 +408,10 @@ impl MindState {
         for _ in 0..n {
             let nxt = prev[cur]; if nxt == 255 { break; }
             let here = d(self.roads[cur], f);
-            if here < 5.0 || d(self.roads[nxt as usize], f) < d(self.roads[cur], self.roads[nxt as usize]) { cur = nxt as usize; } else { break; }
+            // Already at this point, or already on the stretch beyond it (and not across water from the next one).
+            let nx = self.roads[nxt as usize];
+            let on_stretch = d(nx, f) < d(self.roads[cur], nx) && d(self.roads[cur], f) < 8.0 && !self.crosses_river(from, BlockPos::new(nx.0, 0, nx.1));
+            if here < 5.0 || on_stretch { cur = nxt as usize; } else { break; }
         }
         if cur == b && d(self.roads[b], f) < 5.0 { return None; }
         Some(BlockPos::new(self.roads[cur].0, 0, self.roads[cur].1))

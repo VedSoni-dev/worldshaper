@@ -551,6 +551,7 @@
 (
   law: (key: "stirred_earth", name: "The Ground Likes Being Dug", icon: "hand", tags: ["miner", "farmer"], strength: 60,
     text: "Turned soil wakes up. Fowl come running to your spade, knobroots surface in the spoil, and any crop beside a fresh hole jumps a size.",
+    mods: [(sel: (kinds: 1, tag: "soil"), prop: Fertile, op: Add, v: 12)],
     rules: [
       (host: (kinds: 1, tag: "soil"), rule: (on: Broken(by: (kinds: 8)), do: [Emit(signal: "fresh_earth", r: 12), Fx(fx: "dust", sound: "chirp")], chance: 1500, budget: (cap: 8, regen: 6))),
       (host: (kinds: 2, tag: "bird"), rule: (on: Signal("fresh_earth"), do: [Goal(who: Me, goal: Seek, toward: Other, dur: 300)])),
@@ -880,6 +881,7 @@
 (
   law: (key: "sky_notices_towers", name: "The Sky Has Noticed Your Building", icon: "bolt", tags: ["builder"], strength: 60,
     text: "Build enough and the weather takes it personally. Storms come oftener and go for whatever you raised above the hills: stone crackles, timber catches, and skyrays roost on what is left.",
+    mods: [(sel: (kinds: 1, tag: "built"), prop: Loud, op: Add, v: 10)],
     dials: [(dial: StormRate, v: 130)],
     rules: [
       (host: (kinds: 1, tag: "built"), rule: (on: RandomTick, when: [(c: Weather(Storm)), (c: Height(cmp: Ge, y: 140))], do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "shock", sound: "thunder")], chance: 1500, budget: (cap: 12, regen: 6))),
@@ -1156,6 +1158,7 @@
 (
   law: (key: "builders_fashion", name: "Builders Take Notes", icon: "hammer", tags: ["builder"], strength: 60,
     text: "Set a block down within earshot and somebody walks over to study it. Some of what the village builds next will look familiar.",
+    mods: [(sel: (kinds: 1, tag: "built"), prop: Charm, op: Add, v: 8)],
     dials: [(dial: BuildCopy, v: 130)],
     rules: [
       (host: (kinds: 1), rule: (on: Placed, when: [(c: Near(what: (kinds: 4), r: 8, cmp: Ge, n: 1))], do: [Emit(signal: "look_at_this", r: 12), Fx(fx: "dust", sound: "place_wood")], chance: 2500, cooldown: 400, budget: (cap: 6, regen: 4))),
@@ -1177,7 +1180,7 @@
   law: (key: "village_copies_you", name: "The Village Dresses Like Your House", icon: "hammer", tags: ["builder"], strength: 60,
     text: "Whatever you build with, the village builds with. New walls go up in your favourite block and to your height, people come to stand and admire your work, and every block you set draws an audience.",
     replaces: ["builders_fashion"],
-    mods: [(sel: (kinds: 1, tag: "built"), prop: Charm, op: Add, v: 12)],
+    mods: [(sel: (kinds: 1, tag: "built"), prop: Charm, op: Add, v: 20), (sel: (kinds: 1, tag: "built"), prop: Value, op: Add, v: 10)],
     dials: [(dial: BuildCopy, v: 170)],
     rules: [
       (host: (kinds: 1), rule: (on: Placed, when: [(c: Near(what: (kinds: 4), r: 8, cmp: Ge, n: 1))], do: [Emit(signal: "look_at_this", r: 12), Fx(fx: "dust", sound: "place_wood")], chance: 2500, cooldown: 400, budget: (cap: 6, regen: 4))),

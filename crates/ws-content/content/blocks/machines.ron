@@ -202,17 +202,18 @@
   (on: Every(ticks: 40), when: [(not: true, c: Near(what: (kinds: 16), r: 1, cmp: Ge, n: 1))], do: [SetBlock(at: Here, to: Id("tally_tray"))], budget: (cap: 16, regen: 12)),
  ]),
 
-(key: "listening_shell", name: "Listening shell", lore: "Hold it to your ear and you hear the sea. Wire it up and it hears bells and chimes for you. Set on bare soil it also hears a herd take fright.",
+(key: "listening_shell", name: "Listening shell", lore: "Hold it to your ear and you hear the sea. Wire it up and it hears bells and chimes for you. Set on bare soil it also hears a herd take fright, and set on wood it hears nothing but a villager saying what they know is not so.",
  tags: ["built", "machine", "natural"],
  props: {Solid: 100, Hard: 18, Mass: 10, Conductive: 80, Brittle: 20, Value: 14, Charm: 10},
  shape: Lump, tool: Mine, sound: "step_stone", look: (base: 0xE6D9CC, accent: 0xC9A08E, pattern: Swirl, contrast: 40),
  rules: [
-  (on: Signal("bell_rung"), do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "ripple", sound: "shiver")], cooldown: 40, budget: (cap: 16, regen: 12)),
-  (on: Signal("chime"), do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "ripple", sound: "shiver")], cooldown: 40, budget: (cap: 16, regen: 12)),
+  (on: Signal("bell_rung"), when: [(not: true, c: Adjacent(what: (kinds: 1, tag: "wood"), dirs: 8))], do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "ripple", sound: "shiver")], cooldown: 40, budget: (cap: 16, regen: 12)),
+  (on: Signal("chime"), when: [(not: true, c: Adjacent(what: (kinds: 1, tag: "wood"), dirs: 8))], do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "ripple", sound: "shiver")], cooldown: 40, budget: (cap: 16, regen: 12)),
   (on: Signal("herd_panic"), when: [(c: Adjacent(what: (kinds: 1, tag: "soil"), dirs: 8))], do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "ripple", sound: "shiver")], cooldown: 40, budget: (cap: 16, regen: 12)),
   (on: Signal("deer_bolt"), when: [(c: Adjacent(what: (kinds: 1, tag: "soil"), dirs: 8))], do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "ripple", sound: "shiver")], cooldown: 40, budget: (cap: 16, regen: 12)),
   (on: Signal("crag_alarm"), when: [(c: Adjacent(what: (kinds: 1, tag: "soil"), dirs: 8))], do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "ripple", sound: "shiver")], cooldown: 40, budget: (cap: 16, regen: 12)),
   (on: Signal("ox_ring"), when: [(c: Adjacent(what: (kinds: 1, tag: "soil"), dirs: 8))], do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "ripple", sound: "shiver")], cooldown: 40, budget: (cap: 16, regen: 12)),
+  (on: Signal("lied"), when: [(c: Adjacent(what: (kinds: 1, tag: "wood"), dirs: 8))], do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "ripple", sound: "shiver")], cooldown: 40, budget: (cap: 16, regen: 12)),
  ]),
 
 (key: "keening_fork", name: "Keening fork", lore: "Two tines of keening that hum when sparked, and every fork within sixteen paces on the same footing hums back. Stone, wood and glass footings do not speak to one another.",

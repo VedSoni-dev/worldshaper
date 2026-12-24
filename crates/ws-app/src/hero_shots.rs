@@ -145,48 +145,53 @@ pub fn classic(g: &Generator) -> Stage {
     // 0. The word assembles.
     s.push(title_shot(&title, false, &|p| Vec3::new(p.x, p.y.max(top(p.x.floor() as i32, p.z.floor() as i32) + 2.2), p.z)).cast(G_VILLAGE | G_FARM | G_WILD | G_SKY).done());
 
-    // 1. Wrenfold at golden hour: a drone comes up off the river and the village opens out, the word catching the last sun.
+    // 1. Wrenfold at golden hour: a drone comes up off the river and the village opens out under its smoke.
     s.push(Shot::new("wrenfold", 14.0,
-            Curve::via(v(34.0, 103.0, -18.0), v(31.0, 108.0, -30.0), v(27.0, 117.0, -44.0)).shifted(Vec3::Y * dy as f32),
-            Curve::line(v(2.0, 106.0, -78.0), v(0.0, 106.0, -84.0)).shifted(Vec3::Y * dy as f32), (50.0, 46.0), Sky::day(0.470, 0.492).cloud(0.4).weather(WeatherKind::Fog, 0.10))
+            Curve::via(v(38.0, 103.5, -14.0), v(35.0, 110.0, -27.0), v(31.0, 121.0, -39.0)).shifted(Vec3::Y * dy as f32),
+            Curve::line(v(1.0, 105.0, -80.0), v(-2.0, 105.0, -86.0)).shifted(Vec3::Y * dy as f32), (50.0, 46.0), Sky::day(0.470, 0.492).cloud(0.4).weather(WeatherKind::Fog, 0.10))
         .cast(G_VILLAGE | G_FARM | G_WILD | G_SKY)
         .emit(emit(v(-50.0, 96.6, -46.0), v(40.0, 96.6, -30.0), "steam", 0, 10, 26.0))
         .emit(emit(v(20.0, 109.0, -57.0), v(20.0, 109.0, -57.0), "smoke", 0, 6, 1.6))
         .emit(emit(v(-20.0, 109.0, -57.0), v(-20.0, 109.0, -57.0), "smoke", 0, 6, 1.6))
         .done());
 
-    // 2. First light on the river: skimming the water towards the bridge, mist rising, the sun coming up ahead.
+    // 2. First light on the river: skimming the water towards the bridge, the sun coming up ahead.
     s.push(Shot::new("river", 13.0,
-            Curve::via(v(-58.0, 98.6, -48.6), v(-30.0, 98.3, -42.5), v(-10.0, 98.9, -38.6)).shifted(Vec3::Y * dy as f32),
-            Curve::line(v(-20.0, 98.5, -40.0), v(30.0, 99.0, -31.0)).shifted(Vec3::Y * dy as f32), (52.0, 48.0), Sky::day(0.008, 0.030).cloud(0.3).weather(WeatherKind::Fog, 0.22))
+            Curve::via(v(-58.0, 98.6, -47.2), v(-30.0, 98.3, -41.4), v(-10.0, 98.9, -37.6)).shifted(Vec3::Y * dy as f32),
+            Curve::line(v(-20.0, 98.5, -39.6), v(30.0, 99.0, -31.0)).shifted(Vec3::Y * dy as f32), (52.0, 48.0), Sky::day(0.008, 0.030).cloud(0.3).weather(WeatherKind::Fog, 0.22))
         .frame(0.18).cast(G_VILLAGE | G_WILD | G_FARM)
         .emit(emit(v(-60.0, 96.6, -48.0), v(40.0, 96.6, -30.0), "steam", 0, 12, 40.0))
         .done());
 
-    // 3. The dive past Founder's Oak: down through its crown and out over the green.
+    // 3. The dive past Founder's Oak: down along its crown and out over the green.
     s.push(Shot::new("oak", 12.0,
-            Curve([v(40.0, 138.0, -150.0), v(30.0, 132.0, -132.0), v(24.0, 110.0, -112.0), v(9.0, 105.5, -96.0)]).shifted(Vec3::Y * dy as f32),
-            Curve([v(16.0, 118.0, -114.0), v(14.0, 112.0, -108.0), v(4.0, 104.0, -86.0), v(0.0, 103.0, -72.0)]).shifted(Vec3::Y * dy as f32), (54.0, 50.0), Sky::day(0.44, 0.46).cloud(0.3))
+            Curve([v(46.0, 141.0, -138.0), v(40.0, 129.0, -118.0), v(31.0, 108.0, -100.0), v(13.0, 104.5, -89.0)]).shifted(Vec3::Y * dy as f32),
+            Curve([v(16.0, 122.0, -114.0), v(12.0, 112.0, -106.0), v(2.0, 104.0, -86.0), v(-3.0, 103.0, -76.0)]).shifted(Vec3::Y * dy as f32), (54.0, 50.0), Sky::day(0.44, 0.46).cloud(0.3))
         .frame(0.2).cast(G_VILLAGE | G_SKY)
         .emit(emit(v(13.0, 116.0, -116.0), v(19.0, 119.0, -112.0), "leaves", 0x9DB86A, 4, 2.2))
         .done());
 
-    // 4. The whole valley from the air while an afternoon runs down to dusk, and a law goes out from the bell tower.
+    // 4. The whole valley from the air while an afternoon runs down to dusk, and a law goes out from the bell tower:
+    //    a ring crosses the ground and every living green turns to gold behind it.
     s.push(Shot::new("law", 16.0,
-            Curve::via(v(-52.0, 168.0, 78.0), v(-30.0, 160.0, 62.0), v(-6.0, 150.0, 46.0)).shifted(Vec3::Y * dy as f32),
-            Curve::line(v(0.0, 100.0, -62.0), v(4.0, 100.0, -70.0)).shifted(Vec3::Y * dy as f32), (50.0, 50.0), Sky::day(0.36, 0.497).cloud(0.45).wind(3.2, 1.1))
+            Curve::via(v(-58.0, 172.0, 104.0), v(-34.0, 164.0, 90.0), v(-10.0, 156.0, 76.0)).shifted(Vec3::Y * dy as f32),
+            Curve::line(v(0.0, 100.0, -40.0), v(2.0, 100.0, -50.0)).shifted(Vec3::Y * dy as f32), (50.0, 50.0), Sky::day(0.36, 0.497).cloud(0.45).wind(3.2, 1.1))
         .frame(0.16).cast(G_VILLAGE | G_FARM | G_WILD | G_SKY)
         .cue(6.0, Ev::Ripple { at: v(0.5, 101.2 + dy as f32, -89.5), color: GOLD })
         .cue(6.0, fx(v(0.5, 116.0 + dy as f32, -89.5), "stars", GOLD, 16))
         .cue(6.4, Ev::Tint { grass: 0xF0C060, secs: 5.0 })
         .done());
 
-    // 5. Wolves on the knoll under a rising moon.
+    // 5. Wolves on the knoll, the moon coming up behind the one that sings. The camera stands in the pen on the line
+    //    from the moon through the wolf (the moon rises at yaw 112, 25 degrees up, at this hour) and creeps in along it.
     let kt = top(0, 0) + 1.0;
+    let singer = v(-1.23, kt + 0.9, -2.40);
+    let line = v(0.934, 0.0, 0.358);
+    let stand = |d: f32| { let p = singer - line * d; v(p.x, top(p.x.floor() as i32, p.z.floor() as i32) + 2.6, p.z) };
     s.push(Shot::new("wolves", 12.0,
-            Curve::line(v(-27.0, top(-27, -11) + 2.3, -11.0), v(-24.5, top(-24, -8) + 2.6, -8.5)),
-            Curve::line(v(-0.5, kt + 1.2, 0.2), v(-0.5, kt + 1.6, 0.2)), (27.0, 24.0), Sky::day(0.518, 0.532).cloud(0.12).moon(0.5, 3.4).wind(0.3, 0.1))
-        .frame(0.22).cast(G_WOLVES)
+            Curve::line(stand(21.0), stand(17.5)),
+            Curve::hold(singer + Vec3::Y * 0.5), (25.0, 22.0), Sky::day(0.531, 0.538).cloud(0.12).moon(0.49, 2.1).wind(0.3, 0.1))
+        .frame(0.2).cast(G_WOLVES)
         .emit(emit(v(-12.0, kt - 4.0, -4.0), v(4.0, kt - 2.0, 4.0), "glow_motes", 0xBFD0FF, 2, 1.2))
         .done());
 
@@ -198,36 +203,38 @@ pub fn classic(g: &Generator) -> Stage {
         .emit(emit(v(14.0, 93.0, 150.0), v(22.0, 96.0, 158.0), "glow_motes", 0x8FE6C8, 3, 3.0))
         .done());
 
-    // 7. The magician's hut at dusk: a making that goes wrong.
+    // 7. The magician's hut at dusk: two makings that go wrong.
     let hut = v(-62.5, 127.5 + dy as f32, -116.5);
-    let over = hut + v(1.0, 8.5, 6.0);
+    let over = hut + v(0.2, 1.4, 5.6);
     s.push(Shot::new("hut", 13.0,
-            Curve::via(v(-42.0, 129.5, -98.0), v(-46.0, 131.0, -103.0), v(-52.0, 131.5, -104.0)).shifted(Vec3::Y * dy as f32),
-            Curve::line(hut + v(0.0, 2.0, 2.0), hut + v(0.0, 3.0, 2.0)), (48.0, 44.0), Sky::day(0.497, 0.512).cloud(0.2).moon(0.5, 1.6))
+            Curve::via(v(-73.0, 128.6, -98.0), v(-69.5, 129.2, -96.0), v(-65.5, 129.8, -95.0)).shifted(Vec3::Y * dy as f32),
+            Curve::line(hut + v(0.0, 1.6, 3.0), hut + v(0.0, 2.0, 3.0)), (48.0, 44.0), Sky::day(0.497, 0.512).cloud(0.2).moon(0.49, 1.6))
         .frame(0.2).cast(G_HUT)
-        .cue(1.2, Ev::Form { at: over, size: 3.2, secs: 3.6, color: 0x6FC7B5, kind: ThingKind::Spell })
+        .cue(1.2, Ev::Form { at: over, size: 2.6, secs: 3.6, color: 0x6FC7B5, kind: ThingKind::Spell })
         .cue(4.3, fx(over, "fizzle", 0, 8))
         .cue(4.75, fx(over, "shock", 0xB8A0FF, 14))
         .cue(4.8, fx(over, "confetti", 0, 12))
         .cue(4.8, Ev::Shake { at: over, power: 0.5 })
-        .cue(5.0, fx(over - Vec3::Y * 1.5, "smoke", 0, 14))
-        .cue(7.4, Ev::Form { at: over + v(-1.5, -0.5, 0.5), size: 2.2, secs: 2.4, color: 0xF0B45C, kind: ThingKind::Creature })
-        .cue(9.6, fx(over + v(-1.5, -0.5, 0.5), "fizzle", 0, 8))
-        .cue(9.9, fx(over + v(-1.5, -0.5, 0.5), "stars", 0xF4D26A, 14))
+        .cue(5.0, fx(over - Vec3::Y * 0.8, "smoke", 0, 14))
+        .cue(7.4, Ev::Form { at: over + v(-1.5, -0.3, 0.5), size: 1.8, secs: 2.4, color: 0xF0B45C, kind: ThingKind::Creature })
+        .cue(9.6, fx(over + v(-1.5, -0.3, 0.5), "fizzle", 0, 8))
+        .cue(9.9, fx(over + v(-1.5, -0.3, 0.5), "stars", 0xF4D26A, 14))
         .emit(emit(hut + v(2.0, 4.6, -1.0), hut + v(2.0, 4.6, -1.0), "smoke", 0, 5, 1.4))
         .emit(emit(over, over, "spark", 0, 3, 0.8))
         .done());
 
-    // 8. Storm over The Count.
+    // 8. Storm over The Count at the end of the day: the stones stand dark until the sky answers.
     let altar = v(70.5, 129.0 + dy as f32, -109.5);
     s.push(Shot::new("storm", 13.0,
             Curve::via(altar + v(-19.0, 2.6, 13.0), altar + v(-22.0, 3.4, 2.0), altar + v(-18.0, 4.6, -10.0)),
-            Curve::line(altar + v(0.0, 2.5, 0.0), altar + v(0.0, 3.0, 0.0)), (50.0, 46.0), Sky::day(0.455, 0.47).weather(WeatherKind::Storm, 1.0).cloud(0.9).wind(2.6, 1.4).wet(0.8))
+            Curve::line(altar + v(0.0, 2.5, 0.0), altar + v(0.0, 3.0, 0.0)), (50.0, 46.0), Sky::day(0.484, 0.493).weather(WeatherKind::Storm, 1.0).cloud(0.9).wind(2.6, 1.4).wet(0.8))
         .frame(0.22)
-        .cue(3.4, Ev::Bolt { at: altar + v(6.0, 4.5, 0.0) })
-        .cue(7.9, Ev::Bolt { at: altar + v(-1.0, 5.0, -6.0) })
-        .cue(8.25, Ev::Bolt { at: altar + v(0.0, 1.5, 0.0) })
-        .cue(8.3, Ev::Ripple { at: altar, color: 0x9FB8FF })
+        .cue(2.6, Ev::Bolt { at: altar + v(6.0, 4.5, 0.0) })
+        .cue(2.9, Ev::Bolt { at: altar + v(6.0, 4.5, 0.0) })
+        .cue(6.9, Ev::Bolt { at: altar + v(-1.0, 5.0, -6.0) })
+        .cue(8.0, Ev::Bolt { at: altar + v(0.0, 1.5, 0.0) })
+        .cue(8.1, Ev::Ripple { at: altar, color: 0x9FB8FF })
+        .cue(8.3, Ev::Bolt { at: altar + v(-5.0, 4.0, 3.0) })
         .done());
 
     Stage { shots: s, title: Some(title), tower: None }
@@ -305,12 +312,12 @@ pub fn generic(g: &Generator, home: Vec3) -> Stage {
     let moon = v(0.93, 0.0, 0.36).normalize();
     let (n0, n1) = (centre - moon * 34.0 + Vec3::Y * 4.0, centre - moon * 30.0 + moon.cross(Vec3::Y) * 5.0 + Vec3::Y * 5.0);
     s.push(Shot::new("moon", 12.0, Curve::line(lift(n0, 3.0, n0, n1), lift(n1, 3.0, n0, n1)),
-            Curve::line(centre + Vec3::Y * 6.0, centre + Vec3::Y * 7.0), (34.0, 31.0), Sky::day(0.518, 0.532).cloud(0.12).moon(0.5, 3.0).wind(0.3, 0.1)).frame(0.2).done());
+            Curve::line(centre + Vec3::Y * 6.0, centre + Vec3::Y * 7.0), (34.0, 31.0), Sky::day(0.531, 0.538).cloud(0.12).moon(0.49, 2.1).wind(0.3, 0.1)).frame(0.2).done());
 
     // 6. Storm from above the trees.
     let (s0, s1) = (centre + side * 26.0 - view * 14.0 + Vec3::Y * 9.0, centre + side * 18.0 - view * 24.0 + Vec3::Y * 12.0);
     s.push(Shot::new("storm", 13.0, Curve::line(lift(s0, 5.0, s0, s1), lift(s1, 5.0, s0, s1)),
-            Curve::hold(centre + view * 24.0 + Vec3::Y * 3.0), (50.0, 46.0), Sky::day(0.455, 0.47).weather(WeatherKind::Storm, 1.0).cloud(0.9).wind(2.6, 1.4).wet(0.8))
+            Curve::hold(centre + view * 24.0 + Vec3::Y * 3.0), (50.0, 46.0), Sky::day(0.484, 0.493).weather(WeatherKind::Storm, 1.0).cloud(0.9).wind(2.6, 1.4).wet(0.8))
         .frame(0.2).cue(3.4, Ev::Bolt { at: centre + view * 40.0 + Vec3::Y * 8.0 }).cue(8.0, Ev::Bolt { at: centre + view * 30.0 - side * 14.0 + Vec3::Y * 8.0 }).done());
 
     Stage { shots: s, title: Some(title), tower: None }

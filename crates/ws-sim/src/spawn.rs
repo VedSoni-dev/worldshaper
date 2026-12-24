@@ -285,7 +285,7 @@ fn regrow(w: &mut World) {
                     if best.is_none_or(|b| score > b.0) { best = Some((score, i)); }
                 }
                 if let Some((_, i)) = best {
-                    let lost = r.species; r.species = reg.species[i].key; r.n = r.cap.max(2).min(4); r.cap = r.cap.max(2); r.empty_since = 0;
+                    let lost = r.species; r.species = reg.species[i].key; r.n = r.cap.clamp(2, 4); r.cap = r.cap.max(2); r.empty_since = 0;
                     w.creatures.niches.push(Niche { cell: *cell, lost, filled: r.species, tick: w.tick }); if w.creatures.niches.len() > 64 { w.creatures.niches.remove(0); }
                     w.events.push(Event { tick: w.tick, pos: BlockPos::new(cell.0 * 64 + 32, 0, cell.1 * 64 + 32), actor: EntityId::NONE, kind: EventKind::Recorded { kind: sym!("niche_filled") } });
                     continue;

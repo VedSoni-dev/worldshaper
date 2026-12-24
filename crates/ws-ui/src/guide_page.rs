@@ -5,6 +5,7 @@ use crate::draw::*;
 use crate::guide::{runs, Cap, Guide, GuidePage, Notes, Run, Set};
 use crate::guide_plan as plan;
 use crate::scribe::Typeface;
+use crate::text::TextStyle;
 use crate::valley::*;
 use crate::widgets::*;
 use ws_types::*;

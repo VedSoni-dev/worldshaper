@@ -272,6 +272,7 @@ law("moon_is_listening", "The Moon Is Listening",
     "The village prays to the moon, and the moon has started turning up for it. It rises half again as large and lingers, moth orchids open where you walk at night, and people stand in the square at moonrise with their hats off.",
     "Sky", "Minor", 1, "moonfaith", "moon", ["prophet"],
     feeds=about("is_god", "moon") + about("is_sacred", "moon") + about("is_lucky", "moon", pct=60) + about("is_wise", "moon", pct=60),
+    mods=[M(FLOWER, "Glow", "Add", 15), M(NATURAL, "Glow", "Add", 4)],
     dials=[D("MoonSize", 150), D("NightLength", 115), D("DarkRate", 90)],
     rules=[
         R(V, dayphase("Moonrise"), [goal("Worship", "Target", 600), fx("glow_motes", "hum")]),

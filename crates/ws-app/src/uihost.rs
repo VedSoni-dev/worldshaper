@@ -7,10 +7,10 @@ use ws_save::WorldMeta;
 use ws_types::*;
 use ws_ui::home::{AgentChoice, AiTest, CreationCard, HomeData, HomeUi, ImportView, StepState, TestState, WorldCard};
 use ws_ui::game::GameUi;
-use ws_ui::{rgba, A11y, Align, Cursor, DrawList, Rect, TextStyle, ToastKind, Ui, UiAction, UiInput};
+use ws_ui::{rgba, A11y, Cursor, DrawList, Rect, TextStyle, ToastKind, Ui, UiAction, UiInput};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum UiMode<'a> { Home, Loading { name: &'a str, progress: f32 }, Playing }
+pub enum UiMode<'a> { Home, Loading { name: &'a str, progress: f32, /** image id of the world's picture, 0 = none */ thumb: u64, /** newest History title */ line: &'a str }, Playing }
 pub struct UiView<'a> { pub mode: UiMode<'a>, pub snap: &'a Snapshot, pub yaw: f32, pub pitch: f32, pub debug: Option<&'a str>, /** full-screen colour washes drawn before anything else (Home backdrop covers) */ pub under: &'a [ws_ui::Draw] }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UiFrameOut { pub wants_pointer: bool, pub wants_keys: bool, pub pause: bool, pub text_cursor: bool, pub hud_hidden: bool }
@@ -34,7 +34,10 @@ impl UiHost {
         if ok { log::info!("{text}") } else { log::warn!("{text}") }
         if self.notes.len() < 4 { self.notes.push((text::clean(text, 160), if ok { ToastKind::Good } else { ToastKind::Bad })); }
     }
-    pub fn go_home(&mut self) { self.game.close(); }
+    /// Help for beginners: `?` pressed in the world, and whether the History key is being held (ws-ui guide.rs).
+    pub fn help_key(&mut self) { self.game.guide.press_help(); }
+    pub fn help_hold(&mut self, held: bool, dt: f32) { self.game.guide.hold_help(held, dt); }
+    pub fn go_home(&mut self) { self.game.close(); self.game.guide.close(); }
     pub fn enter_game(&mut self) { self.game.close(); self.home.close_all(); }
     /// A sheet (New World, My Worlds, Settings...) covers most of the Home backdrop.
     pub fn sheet_open(&self) -> bool { self.home.screen().is_some() }
@@ -54,17 +57,10 @@ impl UiHost {
                 out.wants_pointer = true;
                 self.load_shown = 0.0;
             }
-            UiMode::Loading { name, progress } => {
-                // Quiet loading card: the world's name and one thin line. Late world shows as fog, never a freeze.
-                let c = self.ui.canvas();
+            UiMode::Loading { name, progress, thumb, line } => {
+                // The card never runs backwards, whatever the scheduler reports frame to frame.
                 self.load_shown = self.load_shown.max(progress).min(1.0);
-                self.ui.fill(c, 0.0, rgba(0x0E1114, 0.55));
-                let ink = self.ui.th.ink1; let ink2 = self.ui.th.ink2; let accent = self.ui.th.accent;
-                self.ui.text_in(Rect::new(c.w * 0.5 - 320.0, c.h * 0.5 - 44.0, 640.0, 40.0), if name.is_empty() { "Worldshaper" } else { name }, TextStyle::Title1, ink, Align::Center);
-                self.ui.text_in(Rect::new(c.w * 0.5 - 320.0, c.h * 0.5 + 2.0, 640.0, 20.0), if self.load_shown < 0.02 { "Waking the valley" } else { "Shaping the land" }, TextStyle::Callout, ink2, Align::Center);
-                let bar = Rect::new(c.w * 0.5 - 160.0, c.h * 0.5 + 36.0, 320.0, 3.0);
-                self.ui.fill(bar, 1.5, rgba(0xFFFFFF, 0.16));
-                self.ui.fill(Rect { w: bar.w * self.load_shown.clamp(0.02, 1.0), ..bar }, 1.5, accent);
+                ws_ui::home::loading(&mut self.ui, &ws_ui::home::LoadingView { name: if name.is_empty() { "Worldshaper" } else { name }, thumb, line, progress: self.load_shown });
                 out.wants_pointer = true;
             }
             UiMode::Playing => {

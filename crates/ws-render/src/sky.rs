@@ -81,7 +81,16 @@ fn shift(target: Vec3, reference: u32, gain: f32, dark: f32) -> Vec3 {
     let l = (LUMA.dot(a) / LUMA.dot(b)).max(1e-3);
     let bend = |x: f32| (0.95 * ((x / l).ln() * gain / 0.95).tanh()).exp();
     let r = a / b;
-    Vec3::new(bend(r.x), bend(r.y), bend(r.z)) * l.powf(dark).clamp(0.03, 2.0)
+    Vec3::new(bend(r.x), bend(r.y), bend(r.z)) * brightness(a, b).powf(dark).clamp(0.03, 2.0)
+}
+/// How bright `a` is beside `b`. A strong colour looks brighter than its luminance says, so the largest channel counts too.
+fn brightness(a: Vec3, b: Vec3) -> f32 { ((LUMA.dot(a) / LUMA.dot(b)) * (a.max_element() / b.max_element())).max(1e-6).sqrt() }
+/// 0 = the target is a neighbour of the reference (a biome's own blue), 1 = it is another colour altogether (a law's red sky).
+fn strangeness(target: Vec3, reference: u32) -> f32 {
+    let (a, b) = (target.max(Vec3::splat(1e-4)), hex(reference));
+    let l = (LUMA.dot(a) / LUMA.dot(b)).max(1e-3);
+    let r = a / b / l;
+    sstep(0.30, 1.0, r.x.ln().abs().max(r.y.ln().abs()).max(r.z.ln().abs()))
 }
 /// Darker or more coloured haze than the valley's means thicker air: 1 = the valley, up to about 2.6.
 fn thickness(fog: Vec3) -> f32 {
@@ -172,8 +181,16 @@ pub fn env_mood(sky: &SkyState, m: &Mood) -> Env {
     let fog_k = shift(m.fog, REF_FOG, 2.5, 1.0);
     let haze_k = sky_k.lerp(fog_k, 0.6);
     let grass_k = shift(m.grass, REF_GRASS, 1.2, 1.0).clamp(Vec3::splat(0.25), Vec3::splat(3.0));
-    zenith *= sky_k; horizon *= haze_k; glow *= haze_k.lerp(Vec3::ONE, 0.5);
-    amb_sky *= sky_k.lerp(Vec3::ONE, 0.35);
+    // A sky tint far from the valley's blue (a law's red sky) cannot be reached by nudging blue: there the sky becomes
+    // the asked colour itself, deeper overhead and paler at the horizon, at the brightness the hour gives.
+    let strange = strangeness(m.sky, REF_SKY);
+    let hue = { let a = m.sky.max(Vec3::splat(1e-4)); a / LUMA.dot(a) };
+    let deep = { let d = hue * hue; d / LUMA.dot(d) };
+    let bright = brightness(m.sky, hex(REF_SKY)).powf(1.5).clamp(0.03, 2.0);
+    zenith = (zenith * sky_k).lerp(deep * (LUMA.dot(zenith) * bright), strange);
+    horizon = (horizon * haze_k).lerp(hue.lerp(Vec3::ONE, 0.3) * (LUMA.dot(horizon) * bright), strange * 0.85);
+    glow *= haze_k.lerp(Vec3::ONE, 0.5);
+    amb_sky *= sky_k.lerp(Vec3::ONE, 0.35 - 0.2 * strange);
     amb_ground *= grass_k.lerp(Vec3::ONE, 0.65) * haze_k.lerp(Vec3::ONE, 0.6);
     sun_col *= sky_k.lerp(Vec3::ONE, 0.6);
 
@@ -190,7 +207,9 @@ pub fn env_mood(sky: &SkyState, m: &Mood) -> Env {
     key_dir = quantize(key_dir);
 
     let night = 1.0 - day;
-    let stars = night * m.stars.min(1.6) * (1.0 - overcast);
+    // a sky that a law has made near black shows its stars by day
+    let void = sstep(0.30, 0.06, bright);
+    let stars = night.max(void) * m.stars.min(1.6) * (1.0 - overcast);
     let cave = sky.in_cave.clamp(0.0, 1.0);
     // Haze is the horizon's colour (which already leans to the biome's fog), a touch bluer and deeper.
     let mut fog_tint = (fog_k / haze_k).clamp(Vec3::splat(0.5), Vec3::splat(2.0)) * Vec3::new(0.84, 0.92, 1.0) * 0.94;
@@ -266,6 +285,67 @@ mod tests {
             assert!((e.exposure - prev.exposure).abs() < 0.004, "exposure jump at {t}");
             prev = e;
         }
+    }
+    #[test]
+    fn the_home_valley_tints_change_nothing() {
+        for time in [0.02f32, 0.25, 0.5, 0.75] {
+            let plain = env(&SkyState { time, ..SkyState::default() });
+            let home = env(&SkyState { time, sky_tint: REF_SKY, fog_tint: REF_FOG, grass_tint: REF_GRASS, ..SkyState::default() });
+            assert!((plain.zenith - home.zenith).abs().max_element() < 1e-4 && (plain.horizon - home.horizon).abs().max_element() < 1e-4);
+            assert!((plain.key_color - home.key_color).abs().max_element() < 1e-4 && (plain.fog_density - home.fog_density).abs() < 1e-6);
+            assert!((home.grass - Vec3::ONE).abs().max_element() < 1e-4, "{:?}", home.grass);
+        }
+    }
+    #[test]
+    fn tints_move_the_sky_the_way_they_say_and_stay_bounded() {
+        let noon = |sky_tint: u32, fog_tint: u32, grass_tint: u32| env(&SkyState { time: 0.25, sky_tint, fog_tint, grass_tint, ..SkyState::default() });
+        let plain = noon(0, 0, 0);
+        // a redder target reddens zenith and light, a darker one darkens them
+        let red = noon(0xC8402C, 0, 0);
+        assert!(red.zenith.x > red.zenith.z * 3.0 && red.zenith.x > red.zenith.y * 3.0, "{:?}", red.zenith);
+        assert!(red.key_color.x / red.key_color.z > plain.key_color.x / plain.key_color.z * 1.3);
+        let dark = noon(0x55636C, 0, 0);
+        assert!(dark.zenith.max_element() < plain.zenith.max_element() * 0.4 && dark.key_color.max_element() < plain.key_color.max_element());
+        // a small authored difference is exaggerated but keeps its direction: pinehold's sky is a little darker and bluer
+        let pine = noon(0x9DB9CC, 0xC5D2CE, 0x6C8A66);
+        assert!(pine.zenith.z / pine.zenith.x > plain.zenith.z / plain.zenith.x * 1.02 && pine.zenith.z < plain.zenith.z);
+        assert!(pine.grass.y < 1.0 && pine.grass.y > 0.5);
+        // dark or coloured haze is thick air; pale haze is the valley's air
+        assert!(noon(0, 0xA9B4AC, 0).fog_density > plain.fog_density * 1.6 && noon(0, 0x8FC0B4, 0).fog_density > plain.fog_density * 1.6);
+        assert!((noon(0, 0xEFE8DE, 0).fog_density - plain.fog_density).abs() < plain.fog_density * 0.2);
+        // nothing a law can write breaks the light
+        for c in [0x000001u32, 0x010101, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x101018] { for time in [0.0f32, 0.25, 0.5, 0.75] {
+            let e = env(&SkyState { time, sky_tint: c, fog_tint: c, grass_tint: c, water_tint: c, moon_size: 99.0, moons: 200, stars: 1.0e9, fog: f32::NAN, ..SkyState::default() });
+            for v in [e.zenith, e.horizon, e.key_color, e.ambient_sky, e.ambient_ground, e.fog_tint, e.grass, e.glow] { assert!(v.is_finite() && v.min_element() >= 0.0 && v.max_element() < 40.0, "{c:06X} at {time}: {v:?}"); }
+            assert!(e.fog_density.is_finite() && e.exposure.is_finite() && e.moons <= 5.0 && e.moon_size <= 6.0 && e.star_density <= 4.0);
+        } }
+    }
+    #[test]
+    fn a_cave_is_dark_unless_its_fog_glows() {
+        let cave = |fog_tint: u32| { let e = env(&SkyState { time: 0.25, in_cave: 1.0, fog_tint, ..SkyState::default() }); e.fog_tint * e.horizon };
+        let (plain, grotto) = (cave(0), cave(0x9FD8C4));
+        assert!(plain.max_element() < 0.12, "{plain:?}");
+        assert!(grotto.y > plain.y * 1.5 && grotto.y > grotto.x * 1.5, "a lumen grotto fills the dark with its green: {grotto:?} against {plain:?}");
+    }
+    #[test]
+    fn moods_arrive_smoothly_and_moons_add_light() {
+        let from = Mood::of(&SkyState::default());
+        let to = Mood::of(&SkyState { sky_tint: 0xC8402C, grass_tint: 0x9A60D0, moons: 5, moon_size: 3.0, stars: 4.0, fog: 3.0, ..SkyState::default() });
+        let mut m = from;
+        let k = 1.0 - (-(1.0f32 / 60.0) / MOOD_TIME).exp();
+        let mut prev = m;
+        for frame in 0..(60.0 * MOOD_TIME * 6.0) as usize {
+            m.approach(&to, k);
+            assert!((m.sky - prev.sky).abs().max_element() < 0.012 && (m.moons - prev.moons).abs() < 0.03, "a step too big to be smooth at frame {frame}");
+            prev = m;
+        }
+        assert!((m.sky - to.sky).abs().max_element() < 0.01 && (m.moons - 5.0).abs() < 0.02 && (m.stars - 4.0).abs() < 0.02);
+        let mut cut = from; cut.approach(&to, 1.0);
+        assert_eq!(cut, to);
+        let night = |moons: u8| env(&SkyState { time: 0.75, moons, moon_phase: 0.5, ..SkyState::default() }).key_color.max_element();
+        assert!(night(0) < night(1) * 0.4 && night(0) > 0.0 && night(5) > night(1) * 1.5 && night(5) < night(1) * 3.0);
+        let e = env(&SkyState { time: 0.75, moons: 5, ..SkyState::default() });
+        for m in e.more_moons { assert!((Vec3::new(m[0], m[1], m[2]).length() - 1.0).abs() < 1e-3 && m[3] > 0.2 && m[3] < 1.0); }
     }
     #[test]
     fn storms_dim_the_sun() {

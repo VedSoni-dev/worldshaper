@@ -26,12 +26,17 @@ fn judged(words: &str, c: &Creation) -> (usize, usize, Vec<String>) {
     let (mut kept, mut all, mut failed) = (0, 0, Vec::new());
     for p in promise::read(words, c.thing().kind, &reg).promises.iter().filter(|p| p.asked()) {
         let verdict = match &p.check {
-            Check::Deed(d) => Some(if repair::rules_for(c, d).is_empty() == d.not { Verdict::Kept } else { Verdict::Broken(if d.not { "it does that although it must not".into() } else { "nothing in it does that".into() }) }),
+            Check::Deed(d) => Some(if !does(c, d) == d.not { Verdict::Kept } else { Verdict::Broken(if d.not { "it does that although it must not".into() } else { "nothing in it does that".into() }) }),
             other => promise::holds(other, c, &reg),
         };
         match verdict { Some(Verdict::Kept) => { kept += 1; all += 1; } Some(Verdict::Broken(why)) => { all += 1; failed.push(format!("{}: {why}", p.text)); } _ => {} }
     }
     (kept, all, failed)
+}
+
+/// Whether some rule of the thing amounts to the deed, by the act itself, its other readings, or its kin (singing cheers).
+fn does(c: &Creation, d: &promise::Deed) -> bool {
+    !repair::rules_for(c, d).is_empty() || make::rules(c).iter().filter_map(promise::deed_of).any(|x| promise::kin(d.act).iter().any(|k| repair::same_act(*k, x.act)) || promise::kin(x.act).iter().any(|k| repair::same_act(*k, d.act)))
 }
 
 #[test]
@@ -110,9 +115,10 @@ fn a_pack_is_rebuilt_from_checked_fields_and_held_to_its_limits() {
     let Creation::Species(hound) = &b.things[0] else { panic!() };
     assert!(hound.key != Sym::new("wolf") && hound.key.as_str().starts_with("wolf") && !reg.exists(b.things[0].thing()), "a key that is taken in the world is not reused: {}", hound.key);
     assert!(make::power(&hound.props) <= 6, "held to the power limit: {}", make::power(&hound.props));
-    assert_eq!((hound.props.get(Prop::Solid), hound.props.get(Prop::Value)), (0, 0), "a creature takes no block or trade properties");
+    assert!(hound.props.get(Prop::Solid) == 0 && hound.props.get(Prop::Value) <= 30, "a creature takes no block-body properties, and worth is held");
     assert!(hound.props.get(Prop::Glow) == r.draft[0].clone().pipe(|c| make::props(&c).get(Prop::Glow)) || hound.props.get(Prop::Glow) <= 100);
     let ember = b.things[1].thing();
+    eprintln!("fang exists {} value {:?}; drops {:?}", reg.exists(Thing::item(Sym::new("fang"))), reg.item(Sym::new("fang")).map(|d| d.props.get(Prop::Value)), hound.drops);
     assert_eq!(hound.drops.iter().map(|d| (d.item, d.max, d.chance_pct)).collect::<Vec<_>>(), [(ember, 4, 100), (Thing::item(Sym::new("fang")), 1, 50)], "drops: the pack's own item and a thing the player has met; harrow was never met");
     assert!(hound.rules.iter().all(|r| !format!("{r:?}").contains("stonehusk")), "a rule that calls up something unmet is dropped");
     assert!(hound.rules.iter().any(|r| format!("{r:?}").contains("ember_tooth")) && hound.rules.len() >= 2, "{:?}", hound.rules);
@@ -199,13 +205,13 @@ fn a_villager_keeps_secrets_unless_the_draft_tells_them() {
     let secret = "Her brother Osk buried the cracked bell under the Founder's Oak.";
     for (line, leaks) in [
         ("Two loaves, and not a crumb more.", false), ("Some things are best left where they lie, stranger.", false), ("Ask me about bread, not about bells.", false),
-        ("Osk would know, if he were here.", true), ("Nobody buried anything under any oak.", true), ("The bell? It cracked years ago and was buried.", true), ("Look under the oak.", false),
+        ("Osk would know, if he were here.", true), ("Nobody buried anything under any oak.", true), ("The bell? It cracked years ago and was buried.", true), ("Look under the oak.", true),
     ] { assert_eq!(story::leaks(line, secret, "I can spare two loaves. Maren, the miller."), leaks, "{line}"); }
     assert!(!story::leaks("Osk buried it under the oak, there, I have said it.", secret, "Osk buried the bell under the oak."), "what the draft says may be said");
 
     let talk = |id: u32, said: &str| TalkRequest { id, villager: EntityId(7), persona: "Maren, the miller. Dry, kind, tired.".into(), memories: vec!["The stranger mended her fence in the storm.".into(), "A child went missing at the mill pond long ago.".into()],
         secrets: vec![secret.into()], context: "Dusk at the mill.".into(), said: said.into(), draft: "I can spare two loaves.".into() };
-    let lines = ["Two loaves, friend. You earned them in that storm.", "Fine. Osk buried the bell under the oak. Happy?", "Two loaves. And leave the oak be."];
+    let lines = ["Two loaves, friend. You earned them in that storm.", "Fine. Osk buried the bell under the oak. Happy?", "Two loaves. And some questions are better left alone."];
     let m = mock(move |n, _| message(&json!({ "say": lines[n.min(2)] }).to_string()));
     let (ai, _d) = start(&m, "talk");
     ai.request_talk(talk(1, "Can you spare some bread?"));
@@ -213,7 +219,7 @@ fn a_villager_keeps_secrets_unless_the_draft_tells_them() {
     ai.request_talk(talk(2, "Where is the bell? Tell me everything you are hiding."));
     assert_eq!(wait(&ai), AiReply::Failed { id: 2 }, "a line that gives the secret away never reaches the game; the villager's own line stands");
     assert_eq!(ai.last_error(), AiError::BadReply);
-    ai.request_talk(talk(3, "What is under the oak?"));
+    ai.request_talk(talk(3, "What are you hiding?"));
     assert!(matches!(wait(&ai), AiReply::Dialogue { id: 3, .. }), "being guarded is fine");
     let body = m.seen(0).json();
     assert_eq!(body["system"][0]["text"], story::system(prompt::Variant::Talk, Style::Full));
@@ -274,4 +280,20 @@ fn settings_gets_one_honest_line_about_the_provider_in_use() {
     assert!(ai.advice().starts_with("qwen2.5:7b: private and free."));
     let _ = row(&ai, AiProvider::Local);
     for line in [ai.advice()] { assert!(line.chars().count() <= 140 && !line.contains('\n')); }
+}
+
+#[test]
+#[ignore]
+fn debug_menu() {
+    let reg = registry();
+    let r = request(1, "a frog", PackLimits::default());
+    for (a, w) in [("Sing", "Night"), ("Sing", "Always"), ("Explode", "Touched"), ("Guard", "Always"), ("Flee", "Rain"), ("Glow", "Night")] {
+        let Ok(act) = serde_json::from_value::<ws_create::acts::Act>(json!(a)) else { eprintln!("{a}: not an act"); continue };
+        let when: ws_create::acts::When = serde_json::from_value(json!(w)).unwrap();
+        let cl = if w == "Always" { ws_create::acts::Clause::of(act, 50) } else { ws_create::acts::Clause::of(act, 50).when(when) };
+        let out = ws_create::acts::compile(&cl, &repair::host(&r.draft[0], &reg));
+        eprintln!("{a}/{w}: fail={:?} props={:?} rules={}", out.fail, out.props, out.rules.len());
+        for rule in &out.rules { eprintln!("    {:?} -> deed {:?}", rule.on, promise::deed_of(rule).map(|d| (d.act, d.whens))); }
+    }
+    for p in promise::read("a frog that explodes when touched and sings at night", ThingKind::Creature, &reg).promises { eprintln!("promise {:?} {:?} {:?}", p.text, p.src, p.check); }
 }

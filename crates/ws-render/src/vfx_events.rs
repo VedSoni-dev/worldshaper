@@ -76,7 +76,7 @@ impl Vfx {
     }
 
     /// Small pleasures that arrive as plain `Fx` keys. Particles for the same key are spawned by the caller as before.
-    pub fn fx_key(&mut self, at: Vec3, key: &str, color: u32, n: u8, now: f32, ents: &mut Entities, parts: &mut Particles) {
+    pub fn fx_key(&mut self, at: Vec3, key: &str, color: u32, n: u8, now: f32, _ents: &mut Entities, parts: &mut Particles) {
         let col = if color & 0xFF_FFFF != 0 { color } else { 0xA89F8C };
         if key.starts_with("place") {
             // the block arrives squashed and springs to size; a ring of dust skips out from under it
@@ -113,8 +113,7 @@ impl Vfx {
             // a nuzzle: two glad little brackets either side of the head
             let (r, u) = (self.ev.basis.1, self.ev.basis.2);
             for s in [-1.0f32, 1.0] { self.add(Fx::arc(at + r * s * 0.32 + u * 0.1, r * s * 0.22, u * 0.22, -0.7, 0.7, 0.3).col(0xF0707E, 0xFFD6DA).life(0.5).head(0.3).tail(0.5, 1.0).at(now + 0.05)); }
-            // whoever is close gives a happy little bounce
-            let _ = ents;
+            parts.fx_str(at + Vec3::Y * 0.15, "glow_motes", 0xFFD6DA, 2);
         } else if key == "explode" || key.contains("blast") {
             self.blast(at, 1.0, 0xF2A03A, 0xD9472B, now, parts);
         } else if key == "splash" {
@@ -140,7 +139,7 @@ impl Vfx {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn impact_event(&mut self, at: Vec3, dir: Vec3, power: u8, kind: DamageKind, who: EntityId, by: EntityId, kill: bool, now: f32, ents: &mut Entities, parts: &mut Particles) {
+    fn impact_event(&mut self, at: Vec3, dir: Vec3, power: u8, kind: DamageKind, who: EntityId, by: EntityId, kill: bool, now: f32, ents: &mut Entities, _parts: &mut Particles) {
         self.ev.impacts += 1;
         let p = (power as f32 / 100.0).clamp(0.0, 1.0);
         let dir = dir.normalize_or(Vec3::X);

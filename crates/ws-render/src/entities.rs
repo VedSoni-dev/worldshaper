@@ -10,6 +10,7 @@ use ws_ui::{Draw, Rect};
 
 #[path = "entities/body.rs"] pub mod body;
 #[path = "entities/items.rs"] pub mod items;
+#[path = "entities/monsters.rs"] pub mod monsters;
 #[path = "entities/person.rs"] pub mod person;
 
 /// Hard cap on parts per frame (renderer.md 5).
@@ -289,9 +290,12 @@ pub struct Builder<'a> {
     pub reveal: f32,
     /// Extra flags on every part.
     pub flags: u32,
+    /// Face rules for the body being built: mouth kind (`BodyDef::mouth`), eye shine 0..1 (darkness), and where the face is
+    /// (frame, eye height, face plane z, half eye gap, eye radius), noted by `body::eyes` for the trims that hang off a head.
+    pub mouth: u8, pub shine: f32, pub face: Option<(Xf, [f32; 4])>,
 }
 impl<'a> Builder<'a> {
-    pub fn new(out: &'a mut Vec<PartInst>, cap: usize, root: Xf, scale: f32) -> Self { let base = out.len(); Builder { out, cap, st: [Xf::ID; 32], top: 0, base, root, scl: Vec3::splat(scale), lod: 0, sky: 255, block: 0, fade: 255, flash: 0, tint: 0, glow: 0, reveal: f32::MAX, flags: 0 } }
+    pub fn new(out: &'a mut Vec<PartInst>, cap: usize, root: Xf, scale: f32) -> Self { let base = out.len(); Builder { out, cap, st: [Xf::ID; 32], top: 0, base, root, scl: Vec3::splat(scale), lod: 0, sky: 255, block: 0, fade: 255, flash: 0, tint: 0, glow: 0, reveal: f32::MAX, flags: 0, mouth: 0, shine: 0.0, face: None } }
     pub fn count(&self) -> usize { self.out.len() - self.base }
     /// Run `f` inside a child frame.
     #[inline] pub fn at(&mut self, t: Vec3, q: Quat, f: impl FnOnce(&mut Self)) { self.at_s(t, q, 1.0, f) }
@@ -338,6 +342,8 @@ pub struct Pose {
     /// 0 open .. 1 closed.
     pub blink: f32,
     pub head_pitch: f32, pub head_yaw: f32, pub seed: u32,
+    /// A move being telegraphed or just released (`RenderEvent::Telegraph`), and how dark it is around the body.
+    pub mv: monsters::Tell,
     /// Weapon arm and off arm of a person when something drives them (a weapon string, a gesture): shoulder pitch, spread, elbow, weight 0..1.
     pub arm: [f32; 4], pub off: [f32; 4],
     /// Strike pulse set by a weapon string: -0.3 rearing back .. 1 at contact. Below -1 = none, the old pulse runs.
@@ -347,7 +353,7 @@ impl Pose {
     #[inline] pub fn a(&self, a: Anim) -> f32 { self.w[a as usize] }
     #[inline] pub fn m(&self, m: Mood) -> f32 { if self.mood == m { self.mood_k } else { 0.0 } }
     /// Standing still, eyes open: icons and previews.
-    pub fn still(seed: u32, t: f32) -> Pose { let mut w = [0.0; ANIMS]; w[0] = 1.0; Pose { t, phase: 0.0, stride: 0.0, w, mood: Mood::Content, mood_k: 0.0, blink: 0.0, head_pitch: 0.0, head_yaw: 0.0, seed, arm: [0.0; 4], off: [0.0; 4], atk: -9.0 } }
+    pub fn still(seed: u32, t: f32) -> Pose { let mut w = [0.0; ANIMS]; w[0] = 1.0; Pose { mv: monsters::Tell::default(), t, phase: 0.0, stride: 0.0, w, mood: Mood::Content, mood_k: 0.0, blink: 0.0, head_pitch: 0.0, head_yaw: 0.0, seed, arm: [0.0; 4], off: [0.0; 4], atk: -9.0 } }
     pub fn with(mut self, a: Anim) -> Pose { self.w = [0.0; ANIMS]; self.w[a as usize] = 1.0; if matches!(a, Anim::Walk | Anim::Run | Anim::Swim | Anim::Fly) { self.stride = if a == Anim::Walk { 0.55 } else { 1.0 }; } self }
     pub fn feel(mut self, m: Mood, k: f32) -> Pose { self.mood = m; self.mood_k = k; self }
     /// Attack pulse 0..1: quick strike, slow recover.
@@ -402,7 +408,7 @@ pub struct EntityFrame<'a> {
     pub detail: f32,
 }
 /// CPU side: animation state per entity and the part lists of this frame.
-pub struct Entities { pub parts: Vec<PartInst>, pub blobs: Vec<PartInst>, st: FxHashMap<u32, St>, frame: u32, sil: FxHashMap<Sym, items::Sil>, sites: Vec<(Vec3, f32)>, /** entities drawn last frame */ pub drawn: u32, swing_at: f32, swing_last: u8, hand_item: Thing, hand_swap: f32,
+pub struct Entities { tells: FxHashMap<u32, (u8, f32, f32)>, pub parts: Vec<PartInst>, pub blobs: Vec<PartInst>, st: FxHashMap<u32, St>, frame: u32, sil: FxHashMap<Sym, items::Sil>, sites: Vec<(Vec3, f32)>, /** entities drawn last frame */ pub drawn: u32, swing_at: f32, swing_last: u8, hand_item: Thing, hand_swap: f32,
     /// Bodies struck down since the last drain: `shattered[run.start..][..run.len]` are their parts in world space.
     pub shattered: Vec<PartInst>, pub shatter_runs: Vec<Shatter>,
     /// Blows the player started by hand since the last drain, and dig strokes that landed (world position of the block face).
@@ -412,7 +418,7 @@ pub struct Entities { pub parts: Vec<PartInst>, pub blobs: Vec<PartInst>, st: Fx
 struct HandState { t0: f32, class: u8, step: u8, pause: f32, stop_until: f32, /** the sim sends Slash for the player: stop guessing from the swing counter */ told: bool, dig_t0: f32, dig_n: u32, kick: f32 }
 impl Default for Entities { fn default() -> Self { Self::new() } }
 impl Entities {
-    pub fn new() -> Self { Entities { parts: Vec::with_capacity(MAX_PARTS), blobs: Vec::with_capacity(MAX_BLOBS), st: FxHashMap::default(), frame: 0, sil: FxHashMap::default(), sites: Vec::with_capacity(16), drawn: 0, swing_at: -10.0, swing_last: 0, hand_item: Thing::default(), hand_swap: 1.0,
+    pub fn new() -> Self { Entities { tells: FxHashMap::default(), parts: Vec::with_capacity(MAX_PARTS), blobs: Vec::with_capacity(MAX_BLOBS), st: FxHashMap::default(), frame: 0, sil: FxHashMap::default(), sites: Vec::with_capacity(16), drawn: 0, swing_at: -10.0, swing_last: 0, hand_item: Thing::default(), hand_swap: 1.0,
         shattered: Vec::with_capacity(2048), shatter_runs: Vec::with_capacity(32), swings: Vec::with_capacity(8), dig_hits: Vec::with_capacity(8), last_cam: Vec3::ZERO,
         hand: HandState { t0: -9.0, class: 0, step: 0, pause: 0.0, stop_until: -1.0, told: false, dig_t0: 0.0, dig_n: 0, kick: 0.0 } } }
     /// Forget all animation state (world closed).
@@ -454,6 +460,8 @@ impl Entities {
         if by == EntityId::PLAYER { self.hand.told = true; self.hand.t0 = now - self.hand.pause; self.hand.class = class; self.hand.step = step % 3; }
     }
     /// A soft squash kick: the law ripple passing, a block set down beside it, a nuzzle.
+    /// A move is coming (`RenderEvent::Telegraph`): the body winds up for `ticks`, then releases. `mv` is the `MoveKind` name.
+    pub fn telegraph(&mut self, id: EntityId, mv: &str, ticks: u16, now: f32) { if self.tells.len() > 256 { self.tells.clear(); } self.tells.insert(id.0, (monsters::move_index(mv), now, (ticks as f32 / TPS as f32).max(0.1))); }
     pub fn pop(&mut self, id: EntityId, k: f32) { if let Some(s) = self.st.get_mut(&id.0) { s.squash_v += 5.0 * k; } }
     /// Take what `hit` and the hand have queued. The buffers keep their capacity.
     pub fn drained(&mut self) { self.shattered.clear(); self.shatter_runs.clear(); self.swings.clear(); self.dig_hits.clear(); }
@@ -534,7 +542,7 @@ impl Entities {
             st.turn += (dy * TPS as f32 - st.turn) * k;
             if f.time > st.blink_at + 0.16 { st.blink_at = f.time + 2.0 + hash01(seed ^ (f.time * 10.0) as u32) * 4.0; }
             let blink = if f.time >= st.blink_at { 1.0 } else { 0.0 };
-            let mut pose = Pose { t: f.time - st.fx.pause + hash01(seed ^ 5) * 20.0, phase: st.phase, stride, w: st.w, mood: e.mood, mood_k: st.mood_k.min(1.0), blink, head_pitch: e.head_pitch, head_yaw: 0.0, seed, arm: [0.0; 4], off: [0.0; 4], atk: -9.0 };
+            let mut pose = Pose { mv: monsters::Tell::default(), t: f.time - st.fx.pause + hash01(seed ^ 5) * 20.0, phase: st.phase, stride, w: st.w, mood: e.mood, mood_k: st.mood_k.min(1.0), blink, head_pitch: e.head_pitch, head_yaw: 0.0, seed, arm: [0.0; 4], off: [0.0; 4], atk: -9.0 };
             // a running weapon string drives the arms, the strike pulse, a twist and a step in
             let blow = crate::vfx_swing::body_pose(st.fx.sw_class, st.fx.sw_step, f.time - st.fx.pause - st.fx.sw_t0);
             if let Some(bp) = blow { pose.arm = bp.arm; pose.off = bp.off; pose.atk = bp.atk; }
@@ -543,18 +551,24 @@ impl Entities {
             let target = if e.look_at == EntityId::PLAYER { Some(f.snap.player.pos + Vec3::Y * f.snap.player.eye) } else if e.look_at.is_none() { None } else { f.snap.ents.iter().find(|o| o.id == e.look_at).map(|o| o.pos + Vec3::Y * 0.8) };
             let want = match target { Some(t) if t.distance_squared(pos) > 0.04 => { let d = t - pos; let h = yaw - d.x.atan2(-d.z); let h = (h + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI; pose.head_pitch += (((d.y - 1.0 * scale) / d.length().max(0.5)).clamp(-0.6, 0.6) - pose.head_pitch) * 0.6; h.clamp(-1.2, 1.2) } _ => (st.turn * 0.25).clamp(-0.9, 0.9) };
             st.head += (want - st.head) * (1.0 - (-f.dt * 7.0).exp()); pose.head_yaw = st.head;
+            // the move it is winding up for, and how dark it is where it stands (eye shine)
+            let dark = (darkness().max(1.0 - sky as f32 / 15.0) * (1.0 - blk as f32 / 15.0 * 0.7)).clamp(0.0, 1.0);
+            pose.mv = match self.tells.get(&e.id.0) { Some(&(k, t0, dur)) if f.time - t0 < dur + 1.2 => { let x = (f.time - t0) / dur; monsters::Tell { kind: k, wind: if x < 1.0 { x * x * (3.0 - 2.0 * x) } else { (1.0 - (x - 1.0) * dur * 5.0).max(0.0) }, act: if x < 1.0 { 0.0 } else { (-(f.time - t0 - dur) * 5.0).exp() }, dark } } _ => monsters::Tell { dark, ..Default::default() } };
+            let (tq, tp, ts, tfade) = monsters::tell_root(&pose.mv, pose.t);
             let st = *st;
             // mood tells at the root (renderer.md 11)
             let (fear, anger, joy) = (pose.m(Mood::Fear), pose.m(Mood::Anger), pose.m(Mood::Joy));
             let sq = st.squash;
             let mut scl = Vec3::new(1.0 - sq * 0.5, 1.0 + sq, 1.0 - sq * 0.5) * scale * (1.0 + 0.08 * anger); scl.y *= 1.0 - 0.13 * fear;
             let mut p = pos - f.cam;
+            scl *= ts; p += yaw_quat(yaw) * (tp * scale);
             let (mut yaw, lean) = (yaw, st.fx.lean);
             if let Some(bp) = blow { yaw += bp.twist; p += yaw_forward(yaw) * bp.lunge * scale; }
             p.x += (pose.t * 75.0).sin() * 0.01 * fear; p.y += (pose.t * 7.0).sin().abs() * 0.09 * joy * scale * (1.0 - pose.a(Anim::Sleep));
             let n0 = self.parts.len();
             let lean_q = if lean.abs() > 1e-3 || blow.is_some() { Quat::from_axis_angle(Vec3::Y.cross(st.fx.dir).normalize_or(Vec3::X), lean) * Quat::from_axis_angle(Vec3::Y.cross(yaw_forward(yaw)).normalize_or(Vec3::X), blow.map(|b| b.lean).unwrap_or(0.0)) } else { Quat::IDENTITY };
-            let mut b = Builder::new(&mut self.parts, cap, Xf::new(lean_q * yaw_quat(yaw), p), 1.0);
+            let mut b = Builder::new(&mut self.parts, cap, Xf::new(lean_q * yaw_quat(yaw) * tq, p), 1.0);
+            b.shine = dark; b.fade = tfade;
             b.scl = scl; b.lod = lod; b.sky = st.sky as u8; b.block = st.blk as u8; b.tint = e.tint;
             b.flash = if stopped { if soft { 90 } else { 255 } } else if e.hurt < 6 { 255 - e.hurt * 42 } else { 0 };
             if st.assemble >= 0.0 { b.reveal = (f.time - st.assemble) / 0.07; } else if f.time - st.born < 0.25 { b.fade = (((f.time - st.born) / 0.25) * 255.0) as u8; }
@@ -629,7 +643,7 @@ impl Entities {
         st.phase = (st.phase + pv.speed / 1.5 * adt * std::f32::consts::TAU).rem_euclid(std::f32::consts::TAU * 64.0);
         if f.time > st.blink_at + 0.16 { st.blink_at = f.time + 2.0 + hash01((f.time * 10.0) as u32) * 4.0; }
         st.seen = self.frame; w = st.w; st.top = pos + Vec3::Y * (person::height(look) + 0.25);
-        let mut pose = Pose { t: f.time - st.fx.pause, phase: st.phase, stride: (0.55 * w[Anim::Walk as usize] + w[Anim::Run as usize] + 0.7 * w[Anim::Swim as usize]).min(1.0), w, mood: Mood::Content, mood_k: 0.0, blink: (f.time >= st.blink_at) as u8 as f32, head_pitch: pitch, head_yaw: 0.0, seed: 1, arm: [0.0; 4], off: [0.0; 4], atk: -9.0 };
+        let mut pose = Pose { mv: monsters::Tell::default(), t: f.time - st.fx.pause, phase: st.phase, stride: (0.55 * w[Anim::Walk as usize] + w[Anim::Run as usize] + 0.7 * w[Anim::Swim as usize]).min(1.0), w, mood: Mood::Content, mood_k: 0.0, blink: (f.time >= st.blink_at) as u8 as f32, head_pitch: pitch, head_yaw: 0.0, seed: 1, arm: [0.0; 4], off: [0.0; 4], atk: -9.0 };
         let blow = crate::vfx_swing::body_pose(st.fx.sw_class, st.fx.sw_step, f.time - st.fx.pause - st.fx.sw_t0);
         let (mut yaw, mut root) = (yaw, pos - f.cam);
         if let Some(bp) = blow { pose.arm = bp.arm; pose.off = bp.off; pose.atk = bp.atk; yaw += bp.twist; root += yaw_forward(yaw) * bp.lunge; }
@@ -721,6 +735,11 @@ impl Default for LightGrid { fn default() -> Self { Self::new() } }
 static LIGHT_GRID: parking_lot::Mutex<LightGrid> = parking_lot::Mutex::new(LightGrid::new());
 /// The process-wide grid read by the entity pass each frame.
 pub fn light_grid() -> &'static parking_lot::Mutex<LightGrid> { &LIGHT_GRID }
+
+static DARK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// How much of the sky's light is gone, 0 noon .. 1 night. Set once a frame; eyes shine by it.
+pub fn set_darkness(d: f32) { DARK.store(d.clamp(0.0, 1.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
+pub fn darkness() -> f32 { f32::from_bits(DARK.load(std::sync::atomic::Ordering::Relaxed)) }
 
 static PLAYER_LOOK: parking_lot::Mutex<Option<Appearance>> = parking_lot::Mutex::new(None);
 /// The player's own look (`AppSettings::profile.look`), used for the third-person body and the first-person arm.

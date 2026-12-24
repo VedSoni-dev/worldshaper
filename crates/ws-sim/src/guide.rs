@@ -482,7 +482,8 @@ fn rescue(w: &mut World, st: &mut GuideState, d: &Data) {
     let quiet = tick.saturating_sub(st.novelty_at);
     if quiet < LOST { if quiet < 100 { st.rescue_stage = 0; } return; }
     if w.player.dead || w.player.sleeping || !w.player.talk.is_none() || w.settings.mode == GameMode::Creative || st.helper.is_some() { return; }
-    if st.rescues_today >= RESCUES_PER_DAY || (st.rescue_at != 0 && tick - st.rescue_at < RESCUE_GAP) || tick - st.last_note < 60 { return; }
+    // each offer that is not taken up makes the next one wait longer: a watcher is not nagged
+    if st.rescues_today >= RESCUES_PER_DAY || (st.rescue_at != 0 && tick - st.rescue_at < RESCUE_GAP * (1 + st.rescues_today as u64)) || tick - st.last_note < 60 { return; }
     let goal = somewhere(w);
     let mut stage = st.rescue_stage;
     let mut said = false;
@@ -669,16 +670,19 @@ fn ideas_now(w: &World, st: &GuideState, d: &Data) -> Vec<String> {
 mod tests {
     use super::*;
     #[test]
-    fn dbg_pit() {
+    fn a_hole_is_a_pit_and_gets_a_stair() {
         let mut w = World::new(WorldSettings { villager_count: 0, creature_pct: 0, ..Default::default() }, &PlayerProfile::default());
         while !w.ready() { w.pump_sync(); } w.advance(&[]);
         let at = BlockPos::from_vec(w.player.pos);
         for dy in 1..=4 { w.set_block(at.offset(0, -dy, 0), BlockId::AIR); }
         for _ in 0..40 { w.advance(&[]); }
-        let start = BlockPos::from_vec(w.player.pos + Vec3::new(0.0, 0.2, 0.0));
-        eprintln!("pos {:?} start {:?} boxed {}", w.player.pos, start, boxed_in(&w));
-        for f in Face::SIDES { let n = start.step(f); eprintln!("{:?}: {:?}", f, (-3..=3).map(|dy| (dy, w.def_at(n.offset(0, dy, 0)).key.as_str(), w.solid(n.offset(0, dy, 0)))).collect::<Vec<_>>()); }
-        let mut st = GuideState::default(); let d = data(); eprintln!("stair {}", root_stair(&mut w, &mut st, d));
+        assert!(boxed_in(&w), "four blocks down a one-block hole is a pit");
+        let mut st = GuideState::default(); let d = data();
+        assert!(root_stair(&mut w, &mut st, d) && !w.ops.is_empty());
+        // open ground is not a pit
+        let mut w = World::new(WorldSettings { villager_count: 0, creature_pct: 0, ..Default::default() }, &PlayerProfile::default());
+        while !w.ready() { w.pump_sync(); } w.advance(&[]);
+        assert!(!boxed_in(&w));
     }
     #[test]
     fn the_hints_file_is_sound() {

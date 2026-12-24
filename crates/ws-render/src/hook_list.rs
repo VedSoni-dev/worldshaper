@@ -51,6 +51,7 @@ impl Pass for Extras {
             RenderEvent::Forming { at, size, kind, ticks, color } => self.forming.start(*at, *size, *kind, *ticks, *color, now),
             RenderEvent::Ripple { at, color } => { self.forming.ripple(*at, *color, &mut self.particles); self.vfx.event(e, now, &self.reg, &mut self.ents, &mut self.particles); }
             RenderEvent::Bubble { who, text, mood } => self.bubbles.say(*who, text, *mood),
+            RenderEvent::Telegraph { by, mv, ticks, .. } => self.ents.telegraph(*by, mv.as_str(), *ticks, now),
             // blows, weapon strokes, telegraphs, spells, titles, falling trees
             _ => self.vfx.event(e, now, &self.reg, &mut self.ents, &mut self.particles),
         }
@@ -70,6 +71,7 @@ impl Pass for Extras {
         self.forming_gpu.upload(q, &self.forming.ghosts);
         // entities. Until the snapshot carries voxel light, sky light comes from how deep in a cave the camera is.
         let sky = (15.0 * (1.0 - 0.9 * ctx.sky.in_cave.clamp(0.0, 1.0))) as u8; let detail = ctx.quality.detail_distance;
+        entities::set_darkness(1.0 - ctx.globals.ambient_sky[3]);
         let grid = entities::light_grid().lock();
         let light = |p: Vec3| grid.sample(p).unwrap_or((sky, 0u8));
         let visible = |p: Vec3, r: f32| ctx.sphere_visible(p, r) && ctx.section_visible(p);

@@ -55,7 +55,8 @@ pub fn data_errors() -> Vec<String> {
     for r in &make::reactions().0 {
         if r.thing.is_some() && !any_thing(r.thing) { out.push(format!("reaction {}: there is no \"{}\" in the shipped world", r.id, r.thing)); }
         if let Some((a, b)) = r.pair { for k in [a, b] { if !any_thing(k) && !tagged(k) && !matches!(k.as_str(), "creature" | "block" | "item" | "spell" | "building") { out.push(format!("reaction {}: nothing is or is tagged \"{k}\"", r.id)); } } }
-        if let Some(sel) = &r.on { if sel.id.is_some() && !any_thing(sel.id) { out.push(format!("reaction {}: acts on unknown \"{}\"", r.id, sel.id)); } if sel.tag.is_some() && !tagged(sel.tag) { out.push(format!("reaction {}: acts on unknown tag \"{}\"", r.id, sel.tag)); } }
+        if let Some(sel) = &r.on { if sel.id.is_some() && !any_thing(sel.id) { out.push(format!("reaction {}: acts on unknown \"{}\"", r.id, sel.id)); }
+            if sel.tag.is_some() && !tagged(sel.tag) { out.push(format!("reaction {}: acts on unknown tag \"{}\"", r.id, sel.tag)); } }
         if matches!(r.act, Some(acts::Act::Drop | acts::Act::Spawn | acts::Act::Trail | acts::Act::Transform)) && r.thing.is_none() { out.push(format!("reaction {}: {:?} needs a `thing`", r.id, r.act)); }
     }
     out

@@ -110,7 +110,8 @@ fn revert_is_exact_then_blocked_then_dearer_and_seal_is_for_good() {
     assert!(run.law.set_status(id, LawStatus::Reverted, "you", run.w.tick));
     run.tick();
     assert_eq!(run.world_hash(), before, "undoing a law puts every property, dial and rule back exactly");
-    assert!(run.law.history.iter().any(|h| h.kind == EntryKind::Revert && h.title.starts_with("Undone:") && h.text.contains("stays changed")));
+    let page = run.law.history.iter().find(|h| h.law == Some(id)).unwrap();
+    assert!(page.kind == EntryKind::Revert && page.title == run.law.law(id).unwrap().name && page.text.contains("Day 1: you undid it. What it already changed stays changed"), "{}", page.text);
     // Restore brings back the enacted world.
     assert!(run.law.set_status(id, LawStatus::Active, "you", run.w.tick));
     run.tick();
@@ -163,7 +164,7 @@ fn a_locked_law_holds_its_ground() {
     run.run_to(80 * 1200);
     let (gift, doors) = (law_by_tpl(&run, "gift_circle").unwrap(), law_by_tpl(&run, "doors_close").expect("doors close"));
     assert_eq!(run.law.law(gift).unwrap().status, LawStatus::Reverted);
-    assert!(run.law.history.iter().any(|h| h.title == "Wrenfold Gives Back gave way" && h.law == Some(gift)));
+    assert!(run.law.history.iter().any(|h| h.law == Some(gift) && h.kind == EntryKind::Revert && h.text.contains("gave way to Wrenfold Locks Its Doors")));
     assert!(!run.law.set_status(gift, LawStatus::Active, "you", run.w.tick), "its ground is taken");
     assert!(run.law.set_status(doors, LawStatus::Reverted, "you", run.w.tick) && run.law.set_status(gift, LawStatus::Active, "you", run.w.tick), "free the ground and it can come back");
     // Twelve locks at most.
@@ -191,7 +192,7 @@ fn laws_from_outside_share_the_pacing() {
     assert!(run.law.pressures().iter().any(|p| p.title == "Outside fate_law"), "it shows on the Forming page while it waits");
     run.run_to(2_400);
     assert_eq!(run.law.law(bend).unwrap().status, LawStatus::Expired);
-    assert!(run.law.history.iter().any(|h| h.title == "Outside magician_bend wore off"));
+    assert!(run.law.history.iter().any(|h| h.law == Some(bend) && h.kind == EntryKind::Death && h.text.ends_with("Day 1: wore off. It was only ever borrowed.")));
     assert_eq!(run.law.law(truth).unwrap().status, LawStatus::Active);
     run.run_to(60_000);
     let fate = run.law.laws.iter().find(|l| l.key == s("fate_law")).expect("the queued law was enacted when its slot came");
@@ -218,7 +219,7 @@ fn a_belief_no_template_covers_still_becomes_a_custom() {
     // ws-mind lets a custom go when the village stops believing it.
     let id = lucky.id;
     assert!(run.law.set_status(id, LawStatus::Expired, "Fewer than a quarter of Wrenfold still believe it.", run.w.tick));
-    assert!(run.law.history.last().unwrap().text.starts_with("Fewer than a quarter of Wrenfold still believe it. So the law has faded."));
+    assert!(run.law.history.iter().any(|h| h.law == Some(id) && h.text.contains("Fewer than a quarter of Wrenfold still believe it. So it faded.")));
     // A belief about a real thing changes the thing.
     let mut run = Run::new(style("gossip", vec![h(Act::Claim("is_sacred:woolback", "woolbacks are holy"), 1.0, Spot::Village)]), WorldSettings::default(), 5);
     run.run_to(40 * 1200);

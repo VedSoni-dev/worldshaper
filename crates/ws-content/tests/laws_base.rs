@@ -280,3 +280,25 @@ fn as_text(t: &LawTemplate) -> String { ron::to_string(t).unwrap_or_default() }
     // Every law changes the world's numbers, not only how things act: at least one mod, dial or costed rule.
     for t in &v { assert!(!t.law.mods.is_empty() || !t.law.dials.is_empty() || t.law.rules.iter().any(|r| cost(&r.rule) > 0), "{}: only cosmetic", t.law.key); }
 }
+
+/// Two players of one style who pick different targets must not get the same world: every style that has a target
+/// (a prey, a tree, a rock, a crop, a block, a fuel, a creed) has laws that bind to it, with a second act, and a bound
+/// law says in its name or sentence which thing it is about.
+#[test] fn different_targets_make_different_worlds() {
+    let v = laws();
+    let is_bound = |t: &LawTemplate| as_text(t).contains("\"bind");
+    for a in "hunter lumberjack miner builder farmer prophet liar arsonist tamer wizard".split_whitespace() {
+        let mine: Vec<&LawTemplate> = v.iter().filter(|t| t.law.tags.contains(&s(a)) && is_bound(t)).collect();
+        assert!(mine.len() >= 2, "{a}: {} laws bind to the player's target", mine.len());
+        assert!(mine.iter().any(|t| t.tier >= Tier::Major), "{a}: no bound law beyond Minor");
+        // The bound laws alone must move the signature by a visible amount between two such players (ws-law: 35 * x / (x + 1200),
+        // x = both players' tier weights at full strength for the best three stages they can hold on one thing).
+        let mut w: Vec<u32> = mine.iter().map(|t| match t.tier { Tier::Minor => 100, Tier::Major => 300, Tier::Epochal => 800 }).collect();
+        w.sort_unstable_by(|x, y| y.cmp(x)); let x = 2 * w.iter().take(3).sum::<u32>();
+        assert!(35 * x / (x + 1200) >= 14, "{a}: bound laws are too light to tell two players apart ({x})");
+    }
+    for t in v.iter().filter(|t| is_bound(t)) {
+        let named = |x: &str| ["{s}", "{ss}", "{S}", "{Ss}", "{q}", "{Q}", "{claim}"].iter().any(|h| x.contains(h));
+        assert!(named(&t.law.name) || named(&t.law.text), "{}: a bound law must say what it is bound to", t.law.key);
+    }
+}

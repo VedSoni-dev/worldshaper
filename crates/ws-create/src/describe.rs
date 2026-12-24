@@ -298,7 +298,7 @@ fn run_clean(w: &[String], name: Option<String>, reg0: &Registry, deep: bool, to
         let noun = p.head.surf[0].clone(); let used = made_words(reg0);
         if let Some((tw, sentence)) = hear::twist(&noun, t.kind, rng::hash_str(&noun), &|s| used.contains(&s)) {
             let (mut m, parts) = run_clean(&tokens(&sentence, 8), None, reg0, deep, false)?;
-            m.notes.insert(0, format!("Just \"{noun}\"? The world has {} already, so this one came out its own way: {tw}. Say more and it will listen.", make::plural(&reg0.name(t)).to_lowercase()));
+            m.notes.insert(0, format!("Just \"{noun}\"? The world has {} already, so this one came out its own way: {tw}. Say more and it will listen.", make::plural(reg0.name(t)).to_lowercase()));
             return Ok((m, parts));
         }
     }

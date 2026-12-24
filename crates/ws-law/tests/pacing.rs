@@ -27,7 +27,7 @@ fn check_causes(run: &Run, tpls: &[LawTemplate], out: &mut String) {
         assert!(!law.cause.line.contains('{') && !law.name.contains('{') && !law.text.contains('{'), "{who}: no unfilled placeholder");
         assert_eq!(d.enact_tick, seen.tick);
         // Customs made straight from a belief have a built-in template; their only cause line is the belief itself.
-        let custom = d.template.as_str().starts_with("custom.");
+        let custom = d.template.as_str().starts_with("custom.") || d.template.as_str().starts_with("weave.");
         let tpl = tpls.iter().find(|t| t.law.key == d.template);
         assert!(custom || tpl.is_some(), "{who}: template {} exists", d.template);
         for line in &d.lines {
@@ -50,11 +50,14 @@ fn check_causes(run: &Run, tpls: &[LawTemplate], out: &mut String) {
         let (mut cur, mut depth) = (d.clone(), 0);
         while cur.lines[0].sub == 101 { cur = run.law.cause_detail(cur.parent.unwrap()).unwrap(); depth += 1; assert!(depth <= 4, "{who}: chain too deep"); }
         // Legibility: an omen the player could have seen, at least a minute before.
-        let omen = d.omen.and_then(|e| run.law.history.iter().find(|h| h.id == e)).unwrap_or_else(|| panic!("{who}: no omen before the law"));
-        assert!(omen.kind == EntryKind::Omen && omen.tick + 1200 <= seen.tick, "{who}: omen at {} but law at {}", omen.tick, seen.tick);
-        assert!(law.cause.from.contains(&omen.id), "{who}: the cause links back to its omen");
-        let entry = run.law.history.iter().find(|h| h.id == law.entry).expect("law entry");
-        assert!(entry.kind == EntryKind::Law && entry.law == Some(seen.id) && entry.text.contains("Because") && entry.believed.is_some());
+        let omen_tick = d.omen_tick.unwrap_or_else(|| panic!("{who}: no omen before the law"));
+        assert!(omen_tick + 1200 <= seen.tick, "{who}: omen at {omen_tick} but law at {}", seen.tick);
+        // One page per law: the omen's pencil entry became the law's page, and everything since is written on it.
+        let pages: Vec<&HistoryEntry> = run.law.history.iter().filter(|h| h.law == Some(seen.id)).collect();
+        assert!(pages.len() == 1 && pages[0].id == law.entry && d.omen == Some(law.entry), "{who}: {} book entries for one law", pages.len());
+        let entry = pages[0];
+        assert!(entry.title == law.name && entry.text.contains("Because") && entry.believed.is_some() && !law.cause.from.contains(&entry.id), "{who}: {entry:?}");
+        assert_eq!(entry.kind, match law.status { LawStatus::Reverted => EntryKind::Revert, LawStatus::Expired => EntryKind::Death, _ => EntryKind::Law }, "{who}: the page shows the law's state");
         let _ = writeln!(out, "    cause ok  {:<44} {}", law.name, d.lines.iter().map(|l| format!("{:?} x{} ({} %)", l.verb, l.count, l.share_pct)).collect::<Vec<_>>().join(", "));
     }
 }

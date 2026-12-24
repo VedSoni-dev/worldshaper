@@ -9,17 +9,17 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// Colours of one species, derived from its `Look` and effective props.
 #[derive(Clone, Copy, Debug)]
-pub struct Pal { pub body: u32, pub top: u32, pub belly: u32, pub accent: u32, pub dark: u32, pub bone: u32, pub eye: u32, pub pat: Pattern, pub contrast: u8, pub glow: u8, pub fur: bool, pub cute: bool, pub glow_col: u32 }
+pub struct Pal { pub body: u32, pub top: u32, pub belly: u32, pub accent: u32, pub dark: u32, pub bone: u32, pub eye: u32, pub pat: Pattern, pub contrast: u8, pub glow: u8, pub fur: bool, pub cute: bool, pub glow_col: u32, /** 0..1 from the Dread prop: above a half the face is drawn wrong on purpose */ pub dread: f32 }
 impl Pal {
     pub fn of(d: &SpeciesDef, props: &Props) -> Pal { Pal::from_look(&d.look, props) }
     pub fn from_look(l: &Look, props: &Props) -> Pal {
         let glow = props.get(Prop::Glow);
         Pal { body: l.base, top: if l.top & 0xFFFFFF != 0 { l.top } else { l.base }, belly: lighten(l.base, 0.38), accent: l.accent, dark: darken(l.base, 0.6), bone: 0xEFE6D2, eye: 0x1D1A24, pat: l.pattern, contrast: l.contrast,
-            glow: (glow as u32 * 2).min(255) as u8, fur: matches!(l.pattern, Pattern::Fur | Pattern::Moss | Pattern::Leaves), cute: props.get(Prop::Aggressive) < 45 && props.get(Prop::Dread) < 30, glow_col: if glow > 0 { lighten(l.accent, 0.4) } else { 0xFFE39A } }
+            glow: (glow as u32 * 2).min(255) as u8, fur: matches!(l.pattern, Pattern::Fur | Pattern::Moss | Pattern::Leaves), cute: props.get(Prop::Aggressive) < 45 && props.get(Prop::Dread) < 30, glow_col: if glow > 0 { lighten(l.accent, 0.4) } else { 0xFFE39A }, dread: props.get(Prop::Dread) as f32 / 100.0 }
     }
-    fn skin(&self, p: P) -> P { let p = p.pat(self.pat, self.accent, self.contrast); if self.fur { p.fl(F_FUR) } else { p } }
+    pub(super) fn skin(&self, p: P) -> P { let p = p.pat(self.pat, self.accent, self.contrast); if self.fur { p.fl(F_FUR) } else { p } }
 }
-#[inline] fn pc(v: u8) -> f32 { v as f32 / 100.0 }
+#[inline] pub(super) fn pc(v: u8) -> f32 { v as f32 / 100.0 }
 
 /// Height of the sim's hit box per metre of `EntView::scale` (mirrors ws-sim `entity::kind_from`). Models are fitted to it,
 /// so a species' Size prop means the same thing to the eye as to the physics.
@@ -45,7 +45,7 @@ fn measured(d: &BodyDef) -> (f32, Vec3) {
     for p in out.iter().filter(|p| p.flags & 255 == 0 && p.half[0].max(p.half[2]) > 0.03) { let (c, h) = (Vec3::from(p.pos), Vec3::from(p.half)); lo = lo.min(c - h); hi = hi.max(c + h); }
     let size = if hi.x > lo.x { v3(hi.x - lo.x, hi.y.max(0.05), hi.z - lo.z) } else { raw_dims(d) };
     // long flat things are sized by their physics width, upright ones by their height
-    let fit = match d.plan { BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug | BodyPlan::Ray | BodyPlan::Crab => 1.0, _ => (sim_height(d) / size.y).clamp(0.3, 2.5) };
+    let fit = match d.plan { BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug | BodyPlan::Ray | BodyPlan::Crab | BodyPlan::Centipede | BodyPlan::Worm | BodyPlan::Spider | BodyPlan::Swarm | BodyPlan::Jelly | BodyPlan::Mask => 1.0, _ => (sim_height(d) / size.y).clamp(0.3, 2.5) };
     let v = (fit, size * fit);
     FITS.lock().get_or_insert_with(Default::default).insert(k, v);
     v
@@ -73,24 +73,51 @@ fn raw_dims(d: &BodyDef) -> Vec3 {
     }
 }
 
-pub fn creature(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) { b.at_s(Vec3::ZERO, Quat::IDENTITY, fit(d), |b| raw(b, d, pal, p)); }
+pub fn creature(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
+    let (k, size) = measured(d);
+    // twitch: time runs in jerks, so every motion of the body stutters, and now and then the whole thing snaps a little
+    let mut p = *p;
+    if d.twitch > 0 { let tw = d.twitch as f32 / 100.0; let hz = 30.0 - 24.0 * tw; let held = (p.t * hz).floor() / hz; p.t = p.t + (held - p.t) * tw.min(1.0); p.phase = { let q = 6.2832 / (4.0 + 12.0 * (1.0 - tw)); p.phase + ((p.phase / q).floor() * q - p.phase) * tw };
+        let snap = hash01((p.t * 1.7) as u32 ^ p.seed); if snap > 1.0 - 0.25 * tw { p.head_yaw += (hash01(p.seed ^ (p.t * 1.7) as u32 ^ 91) - 0.5) * 1.6 * tw; } }
+    b.mouth = d.mouth; b.face = None;
+    let lift = d.hover as f32 * 0.1 * (1.0 - p.a(Anim::Dead)) + if d.hover > 0 { (p.t * 1.3).sin() * 0.04 } else { 0.0 };
+    b.at_s(v3(0.0, lift, 0.0), Quat::IDENTITY, k, |b| { raw(b, d, pal, &p); super::monsters::trims(b, d, pal, &p, size / k); });
+    b.mouth = 0;
+}
 fn raw(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     match d.plan {
         BodyPlan::Quadruped => quadruped(b, d, pal, p), BodyPlan::Biped => biped(b, d, pal, p), BodyPlan::Bird => bird(b, d, pal, p), BodyPlan::Fish => fish(b, d, pal, p),
         BodyPlan::Serpent => serpent(b, d, pal, p), BodyPlan::Bug => bug(b, d, pal, p), BodyPlan::Blob => blob(b, d, pal, p), BodyPlan::Ray => ray(b, d, pal, p),
         BodyPlan::Crab => crab(b, d, pal, p), BodyPlan::Giant => giant(b, d, pal, p), BodyPlan::Wisp => wisp(b, d, pal, p),
         BodyPlan::Person => { let look = Appearance { skin: pal.body, hair: pal.dark, top: pal.accent, bottom: pal.dark, ..Appearance::default() }; super::person::person(b, &look, p, None, &Registry::default()) }
-        x => raw(b, &BodyDef { plan: x.base(), ..*d }, pal, p),
+        _ => super::monsters::build(b, d, pal, p),
     }
 }
 
 // ---------- shared pieces ----------
 /// Eyes on the +Z face at z, centred on (0, y). `r` = eye radius, `gap` = half distance between the pair.
 pub fn eyes(b: &mut Builder, d: &BodyDef, pal: &Pal, f: &Face, y: f32, z: f32, gap: f32, r: f32) {
+    b.face = Some((b.frame(), [y, z, gap, r]));
     let n = d.eyes;
     if n == 0 { return; }
-    let (col, em) = if d.glow_eyes { (pal.glow_col, 190) } else { (pal.eye, 0) };
+    // in the dark every eye throws a little light back; glowing eyes always do
+    let shine = if d.glow_eyes { 1.0 } else { b.shine * 0.8 };
+    let wrong = pal.dread > 0.5 && !pal.cute;
+    let (col, em) = if d.glow_eyes { (pal.glow_col, 190) } else if shine > 0.15 { (mix(pal.eye, if wrong { 0xE8E4D8 } else { 0xD8E8A8 }, shine), (shine * 150.0) as u8) } else { (pal.eye, 0) };
+    if b.lod >= 1 {
+        // too far for a face: two points of light are all that is left, and all that is needed
+        if shine > 0.3 { for s in [-1.0f32, 1.0] { if n == 1 && s > 0.0 { break; } b.put(bx([if n == 1 { 0.0 } else { s * gap }, y, z], [r * 1.5, r * 1.5, 0.02], col).r(1.0).em(em.max(120)).fl(F_NO_SHADOW)); } }
+        return;
+    }
+    let style = (d.head_pct as u32 + d.girth_pct as u32 + d.leg_pct as u32) % 3;
     let one = |b: &mut Builder, x: f32, y: f32, r: f32, side: f32| {
+        if wrong {
+            // never blinks, never looks away, and nothing is alive in it
+            let r = r * if style == 2 { if side < 0.0 { 1.45 } else { 0.7 } } else { 1.0 };
+            if style == 1 { b.put(dc([x, y, z], r * 1.3, r * 1.45, SH_DISC, 0x07060A)); b.put(dc([x, y, z + 0.001], r * 0.16, r * 0.16, SH_DISC, col).em(em.max(40))); }
+            else { b.put(dc([x, y, z], r * 1.15, r * 1.2, SH_DISC, if em > 0 { col } else { 0xE9E3D6 }).em(em)); b.put(dc([x, y, z + 0.001], r * 0.2, r * 0.22, SH_DISC, 0x07060A)); }
+            return;
+        }
         match f.closed {
             1 => b.put(dc([x, y - r * 0.2, z], r * 1.05, r * 0.6, SH_ARC, col).pr(0.9, 0.05, 0.0, 0.0).em(em)),
             2 => b.put(dc([x, y, z], r * 1.05, r * 0.6, SH_ARC, col).pr(-1.0, 0.08, 0.0, 0.0).em(em)),
@@ -101,14 +128,25 @@ pub fn eyes(b: &mut Builder, d: &BodyDef, pal: &Pal, f: &Face, y: f32, z: f32, g
     one(b, -gap, y, r, -1.0); one(b, gap, y, r, 1.0);
     for i in 2..n.min(8) { let k = (i - 2) / 2; let s = if i % 2 == 0 { -1.0 } else { 1.0 }; one(b, s * gap * (0.55 + 0.75 * k as f32), y + r * (1.7 + 0.5 * k as f32), r * 0.5, s); }
 }
-/// Mouth decal: a line that smiles or frowns, opening into a mouth with a tongue.
+/// Mouth decal: a line that smiles or frowns, opening into a mouth with a tongue. `BodyDef::mouth` (in `b.mouth`) bends the rule:
+/// 1 small, 2 wide, 3 far too wide (a fixed grin of teeth that no mood changes), 4 a vertical slit, 5 none here (it is on the belly).
 pub fn mouth(b: &mut Builder, f: &Face, c: [f32; 3], w: f32, col: u32) {
-    if f.open > 0.25 { b.put(dc(c, w * (0.75 + 0.25 * f.open), w * (0.35 + 0.5 * f.open), SH_MOUTH, 0x4A2028).c2(0xE08A8A).pr(if f.smile.abs() < 0.15 && f.open > 0.7 { 0.0 } else if f.smile >= 0.0 { 1.0 } else { -1.0 }, 0.0, 0.0, 0.0)); }
-    else { b.put(dc(c, w, w * 0.5, SH_ARC, col).pr(f.smile, 0.02, 0.0, 0.0)); }
+    match b.mouth {
+        5 => return,
+        3 | 4 => { let up = b.mouth == 4; let (len, gape) = (w * if up { 3.4 } else { 5.2 }, w * (0.45 + 0.9 * f.open)); let n = if up { 5 } else { 9 };
+            b.put(bx(c, if up { [gape, len, 0.006] } else { [len, gape, 0.006] }, 0x120A0E).r(0.6).fl(F_NO_SHADOW).det());
+            for i in 0..n { let k = (i as f32 + 0.5) / n as f32 - 0.5; for s in [-1.0f32, 1.0] { let (x, y) = if up { (s * gape * 0.42, k * len * 0.9) } else { (k * len * 0.92, s * gape * 0.42) };
+                b.put(bx([c[0] + x, c[1] + y, c[2] + 0.004], if up { [gape * 0.5, len / n as f32 * 0.6, 0.004] } else { [len / n as f32 * 0.6, gape * 0.55, 0.004] }, 0xE9E1CC).r(0.3).tp(0.15, if up { AX_X } else { AX_Y }).rot(if up { if s > 0.0 { ry(PI) } else { Quat::IDENTITY } } else if s > 0.0 { rz(PI) } else { Quat::IDENTITY }).fl(F_NO_SHADOW).det()); } }
+            return; }
+        _ => {}
+    }
+    let w = w * match b.mouth { 1 => 0.6, 2 => 1.9, _ => 1.0 };
+    if f.open > 0.25 { b.put(dc(c, w * (0.75 + 0.25 * f.open), w * (0.35 + 0.5 * f.open) / if b.mouth == 2 { 1.6 } else { 1.0 }, SH_MOUTH, 0x4A2028).c2(0xE08A8A).pr(if f.smile.abs() < 0.15 && f.open > 0.7 { 0.0 } else if f.smile >= 0.0 { 1.0 } else { -1.0 }, 0.0, 0.0, 0.0)); }
+    else { b.put(dc(c, w, w * 0.5 / if b.mouth == 2 { 1.8 } else { 1.0 }, SH_ARC, col).pr(f.smile, 0.02, 0.0, 0.0)); }
 }
-fn blush(b: &mut Builder, pal: &Pal, skin: u32, y: f32, z: f32, gap: f32, r: f32) { if pal.cute { for s in [-1.0, 1.0] { b.put(dc([s * gap, y, z], r * 1.2, r * 0.8, SH_BLUSH, 0xF29C96).c2(skin)); } } }
+pub(super) fn blush(b: &mut Builder, pal: &Pal, skin: u32, y: f32, z: f32, gap: f32, r: f32) { if pal.cute { for s in [-1.0, 1.0] { b.put(dc([s * gap, y, z], r * 1.2, r * 0.8, SH_BLUSH, 0xF29C96).c2(skin)); } } }
 /// Two-segment leg hanging from the current frame. `swing` rotates at the hip (+ = backwards), `knee` bends the shin.
-fn leg(b: &mut Builder, hip: Vec3, len: f32, th: f32, swing: f32, knee: f32, col: u32, foot: u32, splay: f32) {
+pub(super) fn leg(b: &mut Builder, hip: Vec3, len: f32, th: f32, swing: f32, knee: f32, col: u32, foot: u32, splay: f32) {
     b.at(hip, rz(splay) * rx(swing), |b| {
         b.put(bx([0.0, -len * 0.27, 0.0], [th, len * 0.58, th], col).r(0.45));
         b.at(v3(0.0, -len * 0.5, 0.0), rx(knee), |b| {
@@ -118,7 +156,7 @@ fn leg(b: &mut Builder, hip: Vec3, len: f32, th: f32, swing: f32, knee: f32, col
     });
 }
 /// Segmented tail pointing -Z from the current frame; wags and follows the body.
-fn tail(b: &mut Builder, len: f32, th: f32, segs: u32, lift: f32, wag: f32, col: u32, tip: u32, pal: &Pal) {
+pub(super) fn tail(b: &mut Builder, len: f32, th: f32, segs: u32, lift: f32, wag: f32, col: u32, tip: u32, pal: &Pal) {
     if len < 0.02 { return; }
     let sl = len / segs as f32;
     fn seg(b: &mut Builder, i: u32, segs: u32, sl: f32, th: f32, lift: f32, wag: f32, col: u32, tip: u32, pal: &Pal) {
@@ -131,7 +169,7 @@ fn tail(b: &mut Builder, len: f32, th: f32, segs: u32, lift: f32, wag: f32, col:
     seg(b, 0, segs, sl, th, lift, wag, col, tip, pal);
 }
 /// A wing hinged at the current frame, spreading along +X * side. `fold` 0 = spread, 1 = tucked; `flap` in radians.
-fn wing(b: &mut Builder, side: f32, span: f32, chord: f32, fold: f32, flap: f32, col: u32, tip: u32) {
+pub(super) fn wing(b: &mut Builder, side: f32, span: f32, chord: f32, fold: f32, flap: f32, col: u32, tip: u32) {
     let open = 1.0 - fold; let sp = span * (1.0 - 0.3 * fold);
     b.at(Vec3::ZERO, ry(side * fold * 1.42) * rz(side * (flap * open - fold * 0.12)) * rx(fold * 0.25), |b| {
         b.put(bx([side * sp * 0.25, 0.0, -chord * 0.1 * open], [sp * 0.5, 0.035, chord * (1.0 - 0.35 * fold)], col).r(0.6));
@@ -141,7 +179,7 @@ fn wing(b: &mut Builder, side: f32, span: f32, chord: f32, fold: f32, flap: f32,
         });
     });
 }
-fn horns(b: &mut Builder, d: &BodyDef, pal: &Pal, hs: f32, top: f32) {
+pub(super) fn horns(b: &mut Builder, d: &BodyDef, pal: &Pal, hs: f32, top: f32) {
     let n = d.horns;
     if n == 0 { return; }
     let t = hs * 0.16;
@@ -161,7 +199,7 @@ fn horns(b: &mut Builder, d: &BodyDef, pal: &Pal, hs: f32, top: f32) {
         });
     }
 }
-fn ears(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, hs: f32, top: f32) {
+pub(super) fn ears(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, hs: f32, top: f32) {
     if d.ears == 0 { return; }
     let len = hs * match d.ears { 1 => 0.22, 2 => 0.38, 3 => 0.5, _ => 0.95 };
     let w = hs * if d.ears == 3 { 0.4 } else { 0.24 };

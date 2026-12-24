@@ -5,9 +5,9 @@
 [
 // ---------------------------------------------------------------- the gentle first path
 // Only the first unfinished step that fits the moment is ever offered, and only after `after` ticks with nothing new.
-(key: "p_look", kind: Path, after: 60, shows: 3, gap: 400, pri: 85, done: (Moved, 1), icon: "eye", short: "look, walk",
+(key: "p_look", kind: Path, after: 60, shows: 2, gap: 700, pri: 85, done: (Moved, 1), icon: "eye", short: "look, walk",
   text: "{Look} turns your head, {Move} your feet. Nothing here bites before noon."),
-(key: "p_wood", kind: Path, when: [Day], after: 500, shows: 3, gap: 900, done: (Wood, 1), icon: "tree", short: "hit a tree",
+(key: "p_wood", kind: Path, when: [Day, Did(Moved)], after: 500, shows: 2, gap: 1500, done: (Wood, 1), icon: "tree", short: "hit a tree",
   text: "Trees are made of wood. Walk up to one and hold {Dig} until it gives up."),
 (key: "p_tools", kind: Path, when: [Did(Wood)], after: 500, shows: 3, gap: 900, done: (Tool, 1), icon: "item:axe", short: "ask {Help}",
   text: "Wood wants to become something. Press {Help} and I'll say what, from what you carry."),
@@ -81,9 +81,9 @@
   text: "Lost your bearings? {Map} is a map of where you have been."),
 
 // ---------------------------------------------------------------- notes: the world answering
-(key: "book", when: [Forming(30)], after: 80, shows: 2, gap: 2400, pri: 64, icon: "book", short: "{History} the book",
+(key: "book", when: [Forming(30), Age(1800), Did(Moved)], after: 80, shows: 2, gap: 2400, pri: 64, icon: "book", short: "{History} the book",
   text: "The valley is keeping count of you. {History} shows what is forming."),
-(key: "help", when: [Idle(800), Age(1500), Not(Asked)], shows: 3, gap: 1500, pri: 63, done: (Asked, 1), icon: "book", short: "{Help} for ideas",
+(key: "help", when: [Idle(800), Age(1500), Not(Asked), Did(Moved)], shows: 2, gap: 2400, pri: 63, done: (Asked, 1), icon: "book", short: "{Help} for ideas",
   text: "Out of ideas? Press {Help} and I'll give you three."),
 
 // ---------------------------------------------------------------- praise, rarely

@@ -47,7 +47,8 @@ impl Bits {
             let vel = out * speed * 0.7 + run.dir * (1.5 + 4.5 * run.power) * (0.5 + self.rnd() * 0.7) + Vec3::Y * (2.2 + self.rnd() * 2.6) + r * 0.6;
             let ang = self.dir() * (4.0 + self.rnd() * 10.0) * (0.06 / size.max(0.03)).clamp(0.5, 2.0);
             let mut part = *p; part.flags &= !(0xFF << 17);
-            self.debris.push(Debris { part, vel, ang, release: run.release, life: 0.55 + self.rnd() * 0.6 + size.min(0.4), floor: run.origin.y, ink: true });
+            let life = 0.55 + self.rnd() * 0.6 + size.min(0.4);
+            self.debris.push(Debris { part, vel, ang, release: run.release, life, floor: run.origin.y, ink: true });
         }
     }
     /// Shards of a broken block.
@@ -58,7 +59,8 @@ impl Bits {
             let c = if i % 3 == 0 { col2 } else { col };
             let q = Quat::from_axis_angle(self.dir(), self.rnd() * 3.0);
             let part = PartInst { pos: (at + d * 0.3).into(), tr: 4096 | (9000 << 16), quat: q.into(), half: [s, s * (0.5 + self.rnd() * 0.5), s * (0.6 + self.rnd() * 0.4)], params: 0, color: crate::entities::rgb(c), color2: crate::entities::rgb(c) & 0xFF_FFFF, flags: 0, light: 0xFF00_00FF };
-            self.debris.push(Debris { part, vel: Vec3::new(d.x * 2.2, 2.4 + self.rnd() * 2.2, d.z * 2.2), ang: self.dir() * (6.0 + self.rnd() * 9.0), release: now, life: 0.5 + self.rnd() * 0.35, floor: at.y - 0.5, ink: false });
+            let vel = Vec3::new(d.x * 2.2, 2.4 + self.rnd() * 2.2, d.z * 2.2); let ang = self.dir() * (6.0 + self.rnd() * 9.0); let life = 0.5 + self.rnd() * 0.35;
+            self.debris.push(Debris { part, vel, ang, release: now, life, floor: at.y - 0.5, ink: false });
         }
     }
     /// A tree comes down: trunk of `height` blocks and its crown, as one piece.

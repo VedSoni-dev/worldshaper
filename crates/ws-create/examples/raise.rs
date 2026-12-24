@@ -53,7 +53,8 @@ fn iso(p: &Plot, reg: &Registry, u: i32, cut: Option<i32>) -> (usize, usize, Vec
             let hh = if matches!(def.shape, Shape::Slab | Shape::Liquid | Shape::Lump | Shape::Carpet) { u / 2 } else { u };
             let (t, so, ea) = (open(x, y + 1, z), open(x, y, z + 1), open(x + 1, y, z));
             if !(t || so || ea) { continue; }
-            for i in 0..u { if thin && !(u / 3 <= i && i < u - u / 3 + 1) { continue; } for j in 0..hh { if so { put(ox - u + i, oy - hh + j + i / 2 + u / 2, side, 0.72 * glow); } if ea { put(ox + i, oy - hh + j + (u - 1 - i) / 2 + u / 2, side, 0.86 * glow); } } }
+            for i in 0..u { if thin && !(u / 3 <= i && i < u - u / 3 + 1) { continue; } for j in 0..hh { if so { put(ox - u + i, oy - hh + j + i / 2 + u / 2, side, 0.72 * glow); }
+                if ea { put(ox + i, oy - hh + j + (u - 1 - i) / 2 + u / 2, side, 0.86 * glow); } } }
             if t { for i in -u..u { let k = ((u as f32 - (i as f32 + 0.5).abs()) / 2.0) as i32; for j in -k..=k { if thin && (i.abs() > u / 3 || j.abs() > u / 4) { continue; } put(ox + i, oy - hh + u / 2 + j, top, 1.04 * glow); } } }
         }
     } }
@@ -73,8 +74,10 @@ fn walk_in(p: &Plot, reg: &Registry, lo: (i32, i32, i32), hi: (i32, i32, i32)) -
     while let Some((x, y, z)) = q.pop_front() {
         if roofed(x, y, z) { inside += 1; }
         let mut go = |nx: i32, ny: i32, nz: i32, q: &mut VecDeque<(i32, i32, i32)>| { if stand(nx, ny, nz) { let i = p.ix(nx, ny, nz).unwrap(); if !seen[i] { seen[i] = true; q.push_back((nx, ny, nz)); } } };
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { for dy in [0, 1, -1, -2, -3] { if dy == 1 && !free(x, y + 2, z) { continue; } if dy < 0 && !(free(x + dx, y, z + dz) && free(x + dx, y + 1, z + dz)) { continue; } go(x + dx, y + dy, z + dz, &mut q); } }
-        if ladder(x, y, z) || ladder(x, y + 1, z) { go(x, y + 1, z, &mut q); } if ladder(x, y - 1, z) { go(x, y - 1, z, &mut q); }
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { for dy in [0, 1, -1, -2, -3] { if dy == 1 && !free(x, y + 2, z) { continue; }
+            if dy < 0 && !(free(x + dx, y, z + dz) && free(x + dx, y + 1, z + dz)) { continue; } go(x + dx, y + dy, z + dz, &mut q); } }
+        if ladder(x, y, z) || ladder(x, y + 1, z) { go(x, y + 1, z, &mut q); }
+            if ladder(x, y - 1, z) { go(x, y - 1, z, &mut q); }
     }
     (inside, total)
 }
@@ -121,7 +124,7 @@ fn main() {
         let (lo, hi) = ((m - 1, 5, m - 1), (m + bx, 5 + by - 1, m + bz));
         let (inside, total) = walk_in(&p, &reg, lo, hi);
         // Built blocks hanging over nothing at the bottom of the building.
-        let mut floating = 0; for z in 0..bz { for x in 0..bx { if let Some(y) = (0..by).find(|y| p.ix(m + x, 5 + y, m + z).is_some_and(|i| p.built[i] && solid(&reg, p.cells[i]))) { if y <= def.sink as i32 + 1 && !solid(&reg, p.get(m + x, 5 + y - 1, m + z)) && p.get(m + x, 5 + y - 1, m + z).is_air() { floating += 1; } } } }
+        let mut floating = 0; for z in 0..bz { for x in 0..bx { if let Some(y) = (0..by).find(|y| p.ix(m + x, 5 + y, m + z).is_some_and(|i| p.built[i] && solid(&reg, p.cells[i]))) && y <= def.sink as i32 + 1 && p.get(m + x, 5 + y - 1, m + z).is_air() { floating += 1; } } }
         let verdict = if total == 0 { "open to the sky".to_string() } else if inside > 0 { entered += 1; interiors += 1; format!("walk in: yes ({inside} of {total} roofed cells)") } else { interiors += 1; format!("walk in: NO (0 of {total})") };
         if floating > 0 { floaters += 1; }
         println!("{:2}. \"{words}\"\n    {} {}x{}x{} sink {} at {ax},{ay},{az} slope {slope}: {verdict}; floating {floating}{}", n + 1, def.name, bx, by, bz, def.sink, if missing > 0 { format!("; {missing} cells of unknown blocks") } else { String::new() });

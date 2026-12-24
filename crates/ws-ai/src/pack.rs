@@ -316,6 +316,8 @@ fn compose(r: &PackRequest, text: &str, draft_ix: usize) -> Option<Built> {
             for x in t.props.iter().take(16) { if let (Some(k), Ok(v)) = (Prop::from_name(x.prop.trim()), u8::try_from(x.value)) && v <= 100 && make::legal(kind, k) { p.set(k, v); } }
         }
         if let Some(rules) = make::rules_mut(&mut c) && i > 0 { rules.clear(); }
+        // Held to its worth before anything else looks at it: what drops it is judged by what it is really worth.
+        hold(&mut c, power, r.limits.value);
         world.insert(c.clone(), true);
         things.push(c);
     }

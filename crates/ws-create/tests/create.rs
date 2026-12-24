@@ -145,7 +145,7 @@ fn a_binder_steadies_and_volatile_things_revert() {
     let r = reg();
     let stable = r.blocks.iter().find(|d| d.tags.contains(&Sym::new("stable"))).map(|d| Thing::block(d.key));
     let mut seen_volatile = false;
-    for (a, b) in [("b:shrine", "c:gloamer"), ("b:ice", "b:emberflow"), ("c:wolf", "b:emberflow")] {
+    for (a, b) in [("b:altar", "c:gloamer"), ("b:shrine", "c:barrowwight"), ("b:altar", "c:barrowwight"), ("b:shrine", "c:rimeghast"), ("b:altar", "c:knellghast"), ("b:ice", "b:emberflow"), ("c:wolf", "b:emberflow"), ("c:slagling", "b:ice"), ("c:rimeghast", "b:emberflow")] {
         let plain = fuse(t(a), t(b), None, r).unwrap();
         if let Some(s) = stable { let bound = fuse(t(a), t(b), Some(s), r).unwrap(); assert!(bound.instability < plain.instability || plain.instability == 0, "{a}+{b}: {} vs {}", bound.instability, plain.instability); }
         if plain.instability >= 50 && plain.creation.thing().key.as_str() != "dross" { seen_volatile = true; assert!(plain.notes.iter().any(|n| n.contains("three days")), "{:?}", plain.notes); }

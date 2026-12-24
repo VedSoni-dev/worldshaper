@@ -141,7 +141,7 @@ pub(crate) fn spawn_villager(w: &mut World, v: &AuthoredVillager) -> Option<Enti
     let row = w.people.len() as u16;
     w.people.push(v.look.clone());
     match crate::villager_body::spawn_villager(w, v, row) {
-        Some(id) => { w.mind.add(id, v); if !v.name.is_empty() { w.magic.set_name(id, &v.name); } w.people_dirty = true; Some(id) }
+        Some(id) => { if v.key.is_some() { w.villager_keys.insert(id.0, v.key); } w.mind.add(id, v); if !v.name.is_empty() { w.magic.set_name(id, &v.name); } w.people_dirty = true; Some(id) }
         None => { w.people.truncate(row as usize); None }
     }
 }
@@ -249,7 +249,7 @@ fn apply(w: &mut World, op: Op) {
 // ------------------------------------------------------------------ creations
 
 /// Fusion or description accepted: the thing forms in front of the player for a few seconds (fusion.md 8).
-pub(crate) fn begin_forming(w: &mut World, made: ws_create::Made, how: Verb, words: String, inputs: Vec<ItemStack>, parents: Vec<Thing>) {
+pub(crate) fn begin_forming(w: &mut World, made: ws_create::Made, how: Verb, words: String, inputs: Vec<ItemStack>, parents: Vec<Thing>, parts: Vec<Creation>) {
     if w.forming.len() >= 4 { for s in inputs { w.give_stack(s); } inventory::deny(w, "Too many things are forming already."); return; }
     let mut c = made.creation;
     set_origin(&mut c, Origin::Player { parents, words: words.clone() });
@@ -266,7 +266,7 @@ pub(crate) fn begin_forming(w: &mut World, made: ws_create::Made, how: Verb, wor
     w.render.push(RenderEvent::Forming { at: at.center(), size: 1.0, kind: thing.kind, ticks: ticks as u16, color: made.color });
     w.sound(at.center(), sym!("forming_start"), 0.9, 1.0);
     if ai { w.render.push(RenderEvent::Ai(Box::new(AiRequest::Enrich { id, words: words.clone(), draft: Box::new(c.clone()) }))); }
-    w.forming.push(FormingJob { id, creation: c, at, done_at: w.tick + ticks, deadline: w.tick + 8 + 120 + 27, how, words, color: made.color, instability: made.instability, waiting_ai: ai, count, inputs, from: w.player.pos, started: w.tick, known });
+    w.forming.push(FormingJob { id, creation: c, at, done_at: w.tick + ticks, deadline: w.tick + 8 + 120 + 27, how, words, color: made.color, instability: made.instability, waiting_ai: ai, count, inputs, from: w.player.pos, started: w.tick, known, parts });
     w.hud_dirty = true;
 }
 
@@ -305,6 +305,8 @@ fn finish_forming(w: &mut World, j: FormingJob) {
     let name = j.creation.name().to_string();
     let draft_thing = j.creation.thing();
     let spell = if let Creation::Spell(d) = &j.creation { Some(d.clone()) } else { None };
+    // what the sentence invented on the way goes in first, or the rule that names it would be dropped
+    if !j.known { for part in j.parts { if !w.reg.exists(part.thing()) { register(w, part, origin.clone()); } } }
     let thing = if j.known { Some(draft_thing) } else { register(w, j.creation, origin) };
     let Some(thing) = thing else { for s in j.inputs { w.give_stack(s); } inventory::deny(w, "It would not hold together."); w.fx(j.at.center(), sym!("fizzle"), j.color, 10); return };
     match thing.kind {

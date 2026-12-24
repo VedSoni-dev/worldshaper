@@ -95,12 +95,17 @@ pub struct Voice {
     pub active: bool, pub patch: Patch, st: [LayerSt; MAXL], seed: u32, rng: Xs,
     pub pos: Option<[f32; 3]>, pub gain: f32, pub gl: f32, pub gr: f32, pub lp_l: f32, pub lp_r: f32, pub send: f32,
     pub age: u32, pub max_age: u32, pub killing: bool, pub fresh: bool,
+    /// 0 open air .. 1 behind solid walls.
+    pub occ: f32,
+    /// Sounds of one family share a tag so they can be thinned out.
+    pub tag: u16, pub peak: f32,
 }
 impl Voice {
     pub fn idle() -> Voice {
-        Voice { active: false, patch: Patch::new(Bus::World, 0, 0.0), st: [LayerSt::default(); MAXL], seed: 0, rng: Xs::new(1), pos: None, gain: 0.0, gl: 0.0, gr: 0.0, lp_l: 0.0, lp_r: 0.0, send: 0.0, age: 0, max_age: 0, killing: false, fresh: false }
+        Voice { active: false, patch: Patch::new(Bus::World, 0, 0.0), st: [LayerSt::default(); MAXL], seed: 0, rng: Xs::new(1), pos: None, gain: 0.0, gl: 0.0, gr: 0.0, lp_l: 0.0, lp_r: 0.0, send: 0.0, age: 0, max_age: 0, killing: false, fresh: false, occ: 0.0, tag: 0, peak: 0.0 }
     }
-    pub fn start(&mut self, patch: &Patch, pos: Option<[f32; 3]>, gain: f32, seed: u32, sr: f32) {
+    pub fn start(&mut self, patch: &Patch, pos: Option<[f32; 3]>, gain: f32, seed: u32, sr: f32, occ: f32, tag: u16) {
+        self.occ = occ.clamp(0.0, 1.0); self.tag = tag; self.peak = 0.0;
         self.active = true; self.patch = *patch; self.seed = seed; self.rng = Xs::new(seed); self.pos = pos; self.gain = gain;
         self.gl = 0.0; self.gr = 0.0; self.lp_l = 0.0; self.lp_r = 0.0; self.send = 0.0; self.age = 0; self.max_age = ((patch.dur() + 0.5) * sr) as u32; self.killing = false; self.fresh = true;
         for i in 0..MAXL {

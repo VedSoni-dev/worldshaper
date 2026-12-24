@@ -26,6 +26,7 @@ fn pct8(ui: &mut Ui, label: &str, v: &mut u8, lo: f32, hi: f32, step: f32, fmt: 
 impl GameUi {
     // ---------- Talk ----------
     pub(crate) fn talk(&mut self, ui: &mut Ui, hud: &HudView) {
+        if ui.valley() { return self.v_talk(ui, hud); }
         let Some(t) = hud.talk.as_ref() else { return }; let open = self.overlay == Overlay::Talk; let r = layout::talk(ui.canvas());
         let resp = ui.overlay("talk", r, Material::Regular, open, 0.0, |ui, r| {
             let th = ui.th; let inner = r.inset_xy(20.0, 16.0);

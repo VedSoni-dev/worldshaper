@@ -84,4 +84,6 @@
 (key: "faith_adj_other", words: ["New", "Odd", "Small", "Late"]),
 (key: "faith_noun_other", words: ["Way", "Table", "Company", "Thing"]),
 (key: "doubter_names", words: ["The Plain Sky", "The Empty Hands", "The Show-Me Table", "The Unconvinced"]),
+(key: "village_a", words: ["Ash", "Brin", "Cold", "Dun", "Elder", "Fen", "Grey", "Hart", "Long", "Marl", "Nether", "Otter", "Reed", "Salt", "Thistle", "Wren"]),
+(key: "village_b", words: ["fold", "ford", "wick", "mere", "stead", "combe", "holt", "garth", "stow", "bridge", "well", "hollow"]),
 ]

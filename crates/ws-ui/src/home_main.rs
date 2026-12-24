@@ -123,6 +123,9 @@ pub struct NewWorld {
     pub(super) read_words: String,
     pub(super) chips: Vec<Chip>,
     pub(super) names: u64,
+    /// Naming a bundle of notes to keep (the save-preset slip).
+    pub(super) naming: bool,
+    pub(super) bundle_name: String,
 }
 
 pub struct PlayerEd { pub(super) tab: usize, pub(super) rolls: u64 }
@@ -143,6 +146,8 @@ pub struct HomeUi {
     pub(super) last_app: Option<AppSettings>,
     pub(super) last_import: String,
     pub(super) buf: String,
+    /// The first-run moment has been answered (or skipped) in this run.
+    pub(super) met: bool,
 }
 
 impl Default for HomeUi { fn default() -> Self { Self::new() } }
@@ -158,8 +163,8 @@ impl HomeUi {
         let biomes = ws_content::content().registry.biomes.iter().map(|b| if b.name.is_empty() { b.key.as_str().replace('_', " ") } else { b.name.clone() }).collect();
         let mut s = HomeUi {
             stack: Vec::with_capacity(4), alive: [false; 6], entropy,
-            nw: NewWorld { start: Start::Classic, name: String::new(), settings: WorldSettings::default(), editor: OptionEditor::default(), deal: 0, pick: None, own_truth: String::new(), words: String::new(), read_words: String::new(), chips: Vec::new(), names: 0 },
-            player: PlayerEd { tab: 0, rolls: 0 }, lib: Library::default(), set: SettingsEd::default(), biomes, summary: String::new(), summary_for: None, last_app: None, last_import: String::new(), buf: String::new(),
+            nw: NewWorld { start: Start::Classic, name: String::new(), settings: WorldSettings::default(), editor: OptionEditor::default(), deal: 0, pick: None, own_truth: String::new(), words: String::new(), read_words: String::new(), chips: Vec::new(), names: 0, naming: false, bundle_name: String::new() },
+            player: PlayerEd { tab: 0, rolls: 0 }, lib: Library::default(), set: SettingsEd::default(), biomes, summary: String::new(), summary_for: None, last_app: None, last_import: String::new(), buf: String::new(), met: false,
         };
         s.reset_new_world();
         s
@@ -188,6 +193,9 @@ impl HomeUi {
         let (name, arg) = scene.split_once(':').unwrap_or((scene, ""));
         let n: usize = arg.parse().unwrap_or(0);
         match name {
+            "first" => { self.met = false; }
+            "new_bundle" => { self.open(Screen::NewWorld); self.nw.name = "Far Crossing".into(); self.nw.settings.gravity_pct = 60; self.nw.settings.day_minutes = 40; self.nw.naming = true; self.nw.bundle_name = "Slow moon".into(); }
+            "creations_bring" => { self.open(Screen::Creations); self.lib.bring = true; }
             "new" => { self.open(Screen::NewWorld); self.nw.name = "Hollow Vale".into(); }
             "new_truth" => { self.open(Screen::NewWorld); self.nw.name = "Lantern Fen".into(); self.nw.pick = Some(1); self.nw.set_start(Start::Truth); }
             "new_describe" => { self.open(Screen::NewWorld); self.nw.name = "Salt Reach".into(); self.nw.words = "a drowned world of storms where villagers worship lighthouses".into(); self.nw.set_start(Start::Describe); self.nw.reread(); }
@@ -208,7 +216,7 @@ impl HomeUi {
         n.names += 1;
         n.start = Start::Classic; n.settings = WorldSettings::default(); n.name = world_name(self.entropy ^ n.names);
         n.editor = OptionEditor::default(); n.editor.entropy = self.entropy;
-        n.pick = None; n.own_truth.clear(); n.words.clear(); n.read_words.clear(); n.chips.clear();
+        n.naming = false; n.bundle_name.clear(); n.pick = None; n.own_truth.clear(); n.words.clear(); n.read_words.clear(); n.chips.clear();
     }
 
     /// Draw the menus. `app` is edited in place; every change is also sent as `UiAction::Settings`.
@@ -221,7 +229,11 @@ impl HomeUi {
         }
         // `UiStyle::Plain` (Accessibility) keeps the v1 sheets; the valley style is the default.
         let plain = ui.style() == UiStyle::Plain;
-        if !data.in_game { if plain { self.home(ui, data, app); } else { super::paper::signpost(self, ui, data, app); } }
+        if !data.in_game {
+            if plain { self.home(ui, data, app); }
+            else if data.first_run && !self.met && self.stack.is_empty() { super::paper::first_run(self, ui, data, app); }
+            else { super::paper::signpost(self, ui, data, app); }
+        }
         for s in Screen::ALL {
             let open = self.screen() == Some(s);
             let i = s as usize;

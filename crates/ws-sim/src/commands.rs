@@ -48,7 +48,10 @@ fn one(w: &mut World, c: &Command) {
             let words = ws_types::text::clean(words, limits::DESCRIBE_LEN); if words.is_empty() { return; }
             let reg = w.reg.clone();
             if crate::gifts::level(w, Gift::Imagining) < 1 { ops::refuse(w, Gift::Imagining, 1); return; }
-            match ws_create::describe(&words, &reg) { Ok(made) => { if ops::may_make(w, &made.creation, false, &[]) { ops::begin_forming(w, made, Verb::Describe, words, Vec::new(), Vec::new()); } } Err(e) => inventory::deny(w, &e) }
+            match ws_create::describe_parts(&words, &reg) {
+                Ok((made, parts)) => { if ops::may_make(w, &made.creation, false, &[]) { let parts = parts.into_iter().take(4).map(|p| p.creation).collect(); ops::begin_forming(w, made, Verb::Describe, words, Vec::new(), Vec::new(), parts); } }
+                Err(e) => inventory::deny(w, &e),
+            }
         },
         Command::CreativeGive { thing, count } => {
             if w.settings.mode != GameMode::Creative || !w.reg.exists(*thing) { return; }
@@ -154,7 +157,7 @@ fn fuse(w: &mut World, a: u8, b: u8, binder: u8) {
             let mut inputs = Vec::new();
             if w.settings.mode != GameMode::Creative { inputs.push(w.inv.take_slot(a, 1)); inputs.push(w.inv.take_slot(b, 1)); if bind.is_some() { inputs.push(w.inv.take_slot(binder, 1)); } }
             let words = format!("{} + {}", reg.name(sa.thing), reg.name(sb.thing));
-            ops::begin_forming(w, made, Verb::Fuse, words, inputs, vec![sa.thing, sb.thing]);
+            ops::begin_forming(w, made, Verb::Fuse, words, inputs, vec![sa.thing, sb.thing], Vec::new());
         }
         Err(e) => inventory::deny(w, &e),
     }

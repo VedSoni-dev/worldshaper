@@ -76,7 +76,7 @@ fn row(ui: &mut Ui, ed: &mut OptionEditor, s: &mut WorldSettings, d: &OptDef, cx
     if d.id == Opt::ClassicValley && cx.in_game { return false; }
     if d.id == Opt::Powers && s.mode == GameMode::Creative {
         // Creative has no unlocking at all: say so instead of offering a choice that does nothing.
-        ui.disabled(WHY_CREATIVE, |ui| { let mut all = 1usize; ui.segmented(d.label, &mut all, &["", "Everything unlocked", ""]); });
+        ui.setting_row(d.label, |ui, r| { let c = ui.th.ink1; ui.text_in(r, "Everything unlocked", TextStyle::BodyEm, c, Align::Right); });
         note(ui, WHY_CREATIVE);
         return false;
     }

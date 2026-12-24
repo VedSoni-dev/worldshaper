@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 use ws_types::*;
 
-mod ambience; mod biome; mod device; mod dsp; mod engine; mod music; mod patch; mod ring; mod sounds;
+mod ambience; mod biome; mod device; mod dsp; mod engine; mod extra; mod music; mod patch; mod ring; mod sounds;
 
 pub use sounds::{Call, KEYS as SOUND_KEYS};
 use engine::{Cmd, Engine, SceneCmd};

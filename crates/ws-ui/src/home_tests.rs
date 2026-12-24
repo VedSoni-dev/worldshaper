@@ -250,3 +250,67 @@ fn valley_create_and_delete_flows_send_the_same_actions() {
     r.data.worlds.remove(0); r.idle(40); r.home.stage("worlds_delete"); r.idle(50); r.key(UiKey::Escape); r.idle(40);
     assert!(r.take().is_empty()); assert_eq!(r.home.screen(), Some(Screen::MyWorlds));
 }
+
+#[test]
+fn signpost_lettering_reads_at_four_and_a_half_to_one_and_fits_its_board() {
+    use craft::*;
+    let dark = tinted(WOOD_BASE, WOOD_TINT_DARK); let old = tinted(WOOD_BASE, WOOD_TINT_OLD);
+    for (what, paint, board) in [("cream on dark", LETTER_CREAM, dark), ("cream on weathered", LETTER_CREAM, old), ("umber on fresh", LETTER_UMBER, WOOD_BASE), ("green on paint", PAINT_INK, PAINT)] {
+        assert!(contrast(paint, board) >= 4.5, "{what}: {:.2}", contrast(paint, board));
+    }
+    // Every word has room on its board to the right of the post, at the sizes it is set in (no ellipsis).
+    let mut ui = Ui::new();
+    for size in [[1280.0, 720.0], [1920.0, 1080.0], [1024.0, 640.0]] {
+        ui.begin_frame(&UiInput { size, scale: 1.0, dt: 0.016, ..Default::default() }, &A11y::default());
+        let c = ui.canvas(); let (b, post) = (paper::signpost_boards(c), paper::signpost_post(c));
+        for (i, label) in ["New World", "My Worlds", "Import World", "Creations", "Settings", "Quit"].iter().enumerate() {
+            let r = b[i + 1]; let x = (post.right() + 16.0).max(r.x + 14.0);
+            let w = ui.measure(label, if i == 5 { TextStyle::BookEm } else { TextStyle::BookTitle });
+            assert!(w <= r.right() - x - 10.0, "{label} at {size:?}: {w} in {}", r.right() - x - 10.0);
+        }
+        ui.end_frame();
+    }
+}
+
+#[test]
+fn first_run_asks_one_thing_and_plays() {
+    let mut r = Rig::valley([1280.0, 720.0]);
+    r.data.first_run = true; r.data.worlds.clear(); r.app.profile.name.clear();
+    r.idle(3);
+    assert_eq!(r.home.screen(), None);
+    // Enter in the name field with nothing typed still goes: the default name is filled in.
+    let c = [640.0 - 10.0 + 60.0, 360.0 - 150.0 + 34.0 + 74.0 + 20.0];
+    r.click(c); r.frame(c, false, false, false, &[], "Vesper"); r.key(UiKey::Enter); r.idle(2);
+    let a = r.take();
+    assert!(a.iter().any(|x| matches!(x, UiAction::Play)), "{a:?}");
+    assert!(a.iter().any(|x| matches!(x, UiAction::Settings(s) if s.profile.name == "Vesper")), "{a:?}");
+    // Asked once: afterwards Home is the signpost even while the flag is still set.
+    let b = paper::signpost_boards(Rect::new(0.0, 0.0, 1280.0, 720.0));
+    r.click(b[5].center()); assert_eq!(r.home.screen(), Some(Screen::Settings));
+}
+
+#[test]
+fn creations_ask_which_world_and_bundles_can_be_kept() {
+    let mut r = Rig::valley([1280.0, 720.0]);
+    r.home.stage("creations_bring"); r.idle(50);
+    // Clicking a row of the slip sends that world's id, once.
+    let mut y = 250.0;
+    while y < 420.0 && r.out.is_empty() { r.click([560.0, y]); y += 8.0; }
+    let a = r.take();
+    assert!(matches!(a.as_slice(), [UiAction::BringCreationTo { world, .. }] if r.data.worlds.iter().any(|w| &w.id == world)), "{a:?}");
+    // A saved bundle shows with the built-in ones and applies its rules but not its land.
+    let saved = WorldSettings { day_minutes: 60, gravity_pct: 40, sea_level: 150, classic_valley: false, ..Default::default() };
+    let mut s = WorldSettings::default(); apply_saved(&mut s, &saved);
+    assert!(s.classic_valley && s.sea_level == WorldSettings::default().sea_level && s.day_minutes == 60 && s.gravity_pct == 40);
+    assert_eq!(saved_of(&s, &[("Slow moon".into(), saved)]), Some(0));
+    assert_eq!(saved_of(&WorldSettings::default(), &[]), None);
+    // The naming slip sends SavePreset with a clean name and legal settings.
+    r.home.stage("new_bundle"); r.idle(50); r.key(UiKey::Enter); r.idle(3);
+    let a = r.take();
+    if !a.iter().any(|x| matches!(x, UiAction::SavePreset(n, s) if n == "Slow moon" && s.gravity_pct == 60)) {
+        // The field was not focused: press the stamp.
+        let mut y = 300.0; while y < 470.0 && !r.out.iter().any(|x| matches!(x, UiAction::SavePreset(..))) { r.click([760.0, y]); y += 8.0; }
+        let a = r.take();
+        assert!(a.iter().any(|x| matches!(x, UiAction::SavePreset(n, s) if n == "Slow moon" && s.gravity_pct == 60)), "{a:?}");
+    }
+}

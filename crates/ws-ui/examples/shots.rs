@@ -71,9 +71,11 @@ fn main() {
         sc("10_spells_compose", open(Overlay::Spells), vec![wait(20), click(670.0, 200.0), at(670.0, 200.0), wait(20)]),
         sc("11_talk", open(Overlay::Talk), vec![wait(30)]),
         sc("12_book", open(Overlay::History), vec![wait(30)]),
-        sc("13_book_laws", open(Overlay::History), vec![wait(20), click(376.0, 178.0), at(376.0, 178.0), wait(4), click(400.0, 300.0), at(400.0, 300.0), wait(20)]),
-        sc("14_book_forming", open(Overlay::History), vec![wait(20), click(480.0, 178.0), at(480.0, 178.0), wait(20)]),
-        sc("15_book_revert", open(Overlay::History), vec![wait(20), click(376.0, 178.0), at(376.0, 178.0), wait(4), click(400.0, 250.0), at(400.0, 250.0), wait(6), click(712.0, 580.0), at(712.0, 580.0), wait(30)]),
+        sc("13_book_laws", open(Overlay::History), vec![wait(20), click(1108.0, 174.0), at(1108.0, 174.0), wait(4), click(397.0, 328.0), at(397.0, 328.0), wait(40)]),
+        sc("14_book_forming", open(Overlay::History), vec![wait(20), click(1107.0, 210.0), at(1107.0, 210.0), wait(30)]),
+        sc("14_book_gifts", open(Overlay::History), vec![wait(20), click(1109.0, 282.0), at(1109.0, 282.0), wait(30)]),
+        sc("13_book_struck", open(Overlay::History), vec![wait(20), click(1108.0, 174.0), at(1108.0, 174.0), wait(4), click(397.0, 381.0), at(397.0, 381.0), wait(60)]),
+        sc("15_book_revert", open(Overlay::History), vec![wait(20), click(1108.0, 174.0), at(1108.0, 174.0), wait(4), click(397.0, 222.0), at(397.0, 222.0), wait(6), click(736.0, 575.0), at(736.0, 575.0), wait(30)]),
         sc("16_map", open(Overlay::Map), vec![wait(30)]),
         sc("17_options", open(Overlay::Options), vec![wait(20), click(200.0, 196.0), at(200.0, 196.0), wait(20)]),
         sc("18_settings", open(Overlay::Settings), vec![wait(30)]),
@@ -83,6 +85,7 @@ fn main() {
         Scene { name: "22_hud_high_contrast", night: false, bright: true, setup: Box::new(move |g, h, _, a| { h.talk = None; a.high_contrast = true; a.reduce_motion = true; banner(g); }), steps: vec![wait(20)] },
     ];
     scenes.insert(0, Scene { name: "00_materials", night: false, bright: false, setup: Box::new(|_, _, _, _| {}), steps: vec![wait(3)] });
+    scenes.insert(1, Scene { name: "00_scraps", night: false, bright: false, setup: Box::new(|_, _, _, _| {}), steps: vec![wait(3)] });
     scenes.push(Scene { name: "23_widgets", night: false, bright: false, setup: Box::new(|_, _, _, _| {}), steps: vec![wait(20), click(610.0, 331.0), at(610.0, 331.0), wait(20)] });
     let (cw, ch) = (1280.0f32, 720.0f32);
     for scn in scenes {
@@ -95,7 +98,7 @@ fn main() {
             let pressed = (st.click || st.right) && f == 0; let released = (st.click || st.right) && f == 1;
             let input = UiInput { size: [cw, ch], scale, dt: 1.0 / 60.0, mouse: st.mouse, down: [st.click && f == 0, st.right && f == 0, false], pressed: [st.click && pressed, st.right && pressed, false], released: [st.click && released, st.right && released, false], scroll: [0.0; 2], text: if f == 0 { st.text.into() } else { String::new() }, keys: if f == 0 { st.keys.clone() } else { vec![] }, shift: st.shift, cmd: false };
             ui.begin_frame(&input, &A11y::from_settings(&app));
-            if scn.name == "23_widgets" { gallery.frame(&mut ui); } else if scn.name == "00_materials" { materials(&mut ui, &reg); } else { actions.extend(g.frame(&mut ui, &snap, &app)); }
+            if scn.name == "23_widgets" { gallery.frame(&mut ui); } else if scn.name == "00_materials" { materials(&mut ui, &reg); } else if scn.name == "00_scraps" { scraps(&mut ui); } else { actions.extend(g.frame(&mut ui, &snap, &app)); }
             ui.end_frame(); frames += 1;
         } }
         let ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
@@ -179,4 +182,24 @@ fn materials(ui: &mut Ui, reg: &Registry) {
     let slate = Rect::new(990.0, 480.0, 250.0, 90.0); ui.stuff(slate, Stuff::Stone).edge(Edge::Chipped).radius(4.0).lift(5.0).thick(6.0).seed(5).draw(); ui.carve(slate.x + 20.0, slate.y + 26.0, "Warm Hands", Typeface::Fell, 26.0, rgb(0x2A2E33), rgba(0xDDE3E8, 0.5));
     let roll = Rect::new(660.0, 590.0, 580.0, 100.0); ui.stuff(roll, Stuff::Canvas).edge(Edge::Stitched).radius(4.0).lift(5.0).thick(4.0).seed(13).draw();
     for i in 0..6 { let pr = Rect::new(roll.x + 20.0 + i as f32 * 92.0, roll.y + 22.0, 80.0, 62.0); ui.stuff(pr, Stuff::Canvas).edge(Edge::Stitched).sides(SIDE_LEFT | SIDE_RIGHT | SIDE_BOTTOM).tint(rgb(0xE9E0CC)).seed(40 + i).lift(1.0).draw(); }
+}
+
+/// Speech in the world: every mood and kind, near and far, over the villagers of the backdrop.
+fn scraps(ui: &mut Ui) {
+    let mk = |text: &'static str, mood: Mood, kind: ScrapKind, distance: f32, progress: f32, age: f32, seed: u32| Scrap { text, mood, progress, distance, seed, kind, age, alpha: 1.0 };
+    let list = [
+        (mk("You were out past the stones again. The wolves are louder this week.", Mood::Content, ScrapKind::Said, 3.0, 1.0, 5.0, 3), [250.0, 300.0]),
+        (mk("That was MY bread. Give it back!", Mood::Anger, ScrapKind::Said, 3.0, 1.0, 0.2, 7), [560.0, 250.0]),
+        (mk("Something is moving in the paleleaf wood.", Mood::Fear, ScrapKind::Said, 3.0, 1.0, 5.0, 12), [840.0, 280.0]),
+        (mk("He did not come back from the fen.", Mood::Sorrow, ScrapKind::Said, 3.0, 1.0, 5.0, 5), [1100.0, 250.0]),
+        (mk("The fenhens laid twelve eggs today!", Mood::Joy, ScrapKind::Said, 3.0, 1.0, 0.4, 9), [250.0, 520.0]),
+        (mk("The moon is a god. It watches the valley.", Mood::Awe, ScrapKind::Said, 3.0, 1.0, 5.0, 21), [560.0, 500.0]),
+        (mk("Warm hands, bright stone, turn", Mood::Curiosity, ScrapKind::Spell, 3.0, 1.0, 0.45, 14), [850.0, 520.0]),
+        (mk("I drew a wolf", Mood::Joy, ScrapKind::Child, 3.0, 1.0, 5.0, 2), [1100.0, 500.0]),
+        (mk("they say Osk's fire called them", Mood::Content, ScrapKind::Overheard, 8.0, 1.0, 5.0, 6), [250.0, 680.0]),
+        (mk("Then I will bake tonight. Osk will laugh at me", Mood::Content, ScrapKind::Said, 3.0, 0.55, 1.0, 8), [560.0, 680.0]),
+        (mk("You were out past the stones again, the wolves", Mood::Content, ScrapKind::Said, 11.0, 1.0, 5.0, 3), [860.0, 680.0]),
+        (mk("You were out past the stones again", Mood::Content, ScrapKind::Said, 20.0, 1.0, 5.0, 3), [1120.0, 680.0]),
+    ];
+    for (s, mouth) in list { ui.speech_scrap(&s, mouth); ui.fill(Rect::new(mouth[0] - 2.0, mouth[1] - 2.0, 4.0, 4.0), 2.0, rgba(0xFFFFFF, 0.5)); }
 }

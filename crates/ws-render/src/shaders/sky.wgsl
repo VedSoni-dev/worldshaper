@@ -75,18 +75,50 @@ fn stars(d: vec3<f32>) -> f32 {
 
 // Cut-paper clouds on a plane, drawn over whatever is farther away than the layer.
 @vertex fn vs_clouds(@builtin(vertex_index) vi: u32) -> FsTri { return fullscreen(vi); }
-@fragment fn fs_clouds(v: FsTri) -> @location(0) vec4<f32> {
-    let d = view_ray(v.uv);
+// A lightning bolt as seen along view ray `d`: a thin jagged line from the cloud base to the ground with one fork, and a glow.
+fn bolt(d: vec3<f32>) -> f32 {
+    let strength = G.bolt.w;
+    if (strength <= 0.02) { return 0.0; }
+    let hl = length(d.xz);
+    if (hl < 1e-3) { return 0.0; }
+    let dh = d.xz / hl;
+    let to = G.bolt.xy;
+    if (dot(dh, to) < 0.6) { return 0.0; }
+    let el = d.y / hl;                       // tangent of the elevation
+    if (el < -0.03 || el > 0.8) { return 0.0; }
+    let side = dh.x * to.y - dh.y * to.x;    // sine of the angle off the bolt's bearing
+    let seed = G.bolt.z;
+    let y = el * 7.0;
+    let n1 = textureSampleLevel(noise_tex, repeat_samp, vec2<f32>(y * 0.13 + seed, seed * 0.37), 0.0).r - 0.5;
+    let n2 = textureSampleLevel(noise_tex, repeat_samp, vec2<f32>(y * 0.61 + seed * 1.7, 0.21), 0.0).g - 0.5;
+    let n3 = textureSampleLevel(noise_tex, repeat_samp, vec2<f32>(y * 2.3 + seed * 2.9, 0.63), 0.0).a - 0.5;
+    let down = 0.8 - el;                     // the path wanders more the further it has come
+    let path = (n1 * 0.20 + n2 * 0.07 + n3 * 0.02) * (0.25 + down);
+    let x = side - path;
+    var b = exp(-abs(x) * 520.0) + exp(-abs(x) * 42.0) * 0.14;
+    // a fork leaves the trunk part way down and dies out
+    let fork_at = 0.38 + 0.2 * fract(seed * 7.3);
+    if (el < fork_at) {
+        let fd = fork_at - el;
+        let fx = side - path - fd * (0.35 + 0.3 * fract(seed * 3.1)) * sign(fract(seed * 5.7) - 0.5) - n3 * 0.05 * fd;
+        b += (exp(-abs(fx) * 700.0) * 0.6 + exp(-abs(fx) * 60.0) * 0.05) * smoothstep(0.34, 0.0, fd);
+    }
+    return b * strength * smoothstep(0.8, 0.6, el);
+}
+
+struct CloudHit { color: vec3<f32>, alpha: f32 };
+fn cloud_layer(d: vec3<f32>, scene: f32) -> CloudHit {
+    var o: CloudHit;
+    o.color = vec3<f32>(0.0); o.alpha = 0.0;
     let hgt = G.extra.w;
-    if (abs(d.y) < 0.004 || hgt * d.y <= 0.0) { discard; }
+    if (G.sky_horizon.w <= 0.01 || abs(d.y) < 0.004 || hgt * d.y <= 0.0) { return o; }
     let t = hgt / d.y;
     let fwd = dot(d, G.cam_fwd.xyz);
-    let scene = linear_depth(textureLoad(scene_depth, vec2<i32>(v.pos.xy), 0));
     var over = 1.0;
     if (t * fwd > scene) {
         // Terrain is in front of the cloud. Show the cloud through it only as far as that terrain has dissolved into the distance.
         over = smoothstep(G.fog_params.z, G.fog_params.w, length(d.xz) * scene / max(fwd, 1e-3));
-        if (over <= 0.0) { discard; }
+        if (over <= 0.0) { return o; }
     }
     let xz = d.xz * t;
     let detail = G.quality.y;
@@ -97,7 +129,7 @@ fn stars(d: vec3<f32>) -> f32 {
         let fine = textureSampleLevel(noise_tex, repeat_samp, (xz + G.wind.zw) / 192.0, 0.0).b;
         edge = smoothstep(0.25, 0.62, cov + (fine - 0.5) * 0.55 * (1.0 - abs(cov * 2.0 - 1.0) * 0.4));
     }
-    if (edge < 0.004) { discard; }
+    if (edge < 0.004) { return o; }
     // thickness towards the light: two flat tones, like layered paper
     let l = G.key_dir.xyz;
     let toward = cloud_cover_at(xz + l.xz / max(l.y, 0.25) * 34.0 * sign(hgt));
@@ -115,7 +147,17 @@ fn stars(d: vec3<f32>) -> f32 {
     c *= 1.0 + G.weather.w * 3.0;
     let dist = length(d.xz * t);
     let haze = 1.0 - exp(-dist * dist * 0.0000022);
-    c = mix(c, sky_base(d) * G.fog_color.rgb, clamp(haze, 0.0, 1.0));
-    let a = edge * (1.0 - smoothstep(1500.0, 3200.0, dist)) * 0.96 * over;
-    return vec4<f32>(c * a, a);
+    o.color = mix(c, sky_base(d) * G.fog_color.rgb, clamp(haze, 0.0, 1.0));
+    o.alpha = edge * (1.0 - smoothstep(1500.0, 3200.0, dist)) * 0.96 * over;
+    return o;
+}
+
+@fragment fn fs_clouds(v: FsTri) -> @location(0) vec4<f32> {
+    let d = view_ray(v.uv);
+    let scene = linear_depth(textureLoad(scene_depth, vec2<i32>(v.pos.xy), 0));
+    let cloud = cloud_layer(d, scene);
+    // lightning strikes far off: in front of the clouds, behind anything nearer than the storm
+    let flash = bolt(d) * step(350.0, scene);
+    if (cloud.alpha < 0.004 && flash < 0.002) { discard; }
+    return vec4<f32>(cloud.color * cloud.alpha + vec3<f32>(0.75, 0.82, 1.0) * flash * 40.0, cloud.alpha);
 }

@@ -79,14 +79,14 @@ Top views, vertical cuts (village, Yawn, hut, knoll-to-Gap), cave slices, all 12
 | `home_fennick_bed` | -15 | 101 | -109 |
 | `home_fennick_door` | -13 | 101 | -103 |
 | `home_fennick_in` | -13 | 101 | -107 |
-| `shrine` (Shrine) | 0 | 101 | -106 |
+| `shrine` (Shrine) | 0 | 101 | -105 |
 | `shrine_door` | 0 | 101 | -101 |
 | `shrine_shrine` | 0 | 102 | -108 |
 | `shrine_kneel` | 0 | 101 | -106 |
 | `shrine_roof` | 2 | 105 | -103 |
 | `bell` (Bell tower) | 0 | 101 | -90 |
-| `bell_bell` | 0 | 114 | -90 |
-| `bell_ringer` | 0 | 112 | -90 |
+| `bell_bell` | 0 | 113 | -90 |
+| `bell_ringer` | 0 | 112 | -89 |
 | `bell_door` | 0 | 101 | -87 |
 | `bell_top` | 0 | 116 | -90 |
 | `well` (Well) | 0 | 101 | -78 |
@@ -98,22 +98,52 @@ Top views, vertical cuts (village, Yawn, hut, knoll-to-Gap), cave slices, all 12
 | `barn_door` | -40 | 101 | -28 |
 | `barn_in` | -44 | 101 | -28 |
 | `barn_work` | -44 | 101 | -28 |
-| `hut` (Magician's hut) | -63 | 126 | -117 |
+| `hut` (Magician's hut) | -62 | 126 | -116 |
 | `hut_door` | -63 | 126 | -113 |
 | `hut_bed` | -65 | 126 | -119 |
 | `hut_work` | -62 | 126 | -116 |
-| `hut_rock` | -63 | 137 | -117 |
+| `hut_rock` | -63 | 140 | -117 |
 | `hut_in` | -63 | 126 | -117 |
 
-Natural landmarks (y = ground + 1, ask `place(key)`): `knoll` (0,0) spawn 0,109,0 facing north; `first_alder` (5,-3); `copse` (14,10);
+Natural landmarks (y = ground + 1, ask `place(key)`): `knoll` (0,0) spawn 0,109,0 facing north; `first_alder` (7,-6); `copse` (14,10);
 `pen` (-14,-10), gate on its east side; `farm` (-24,-24) field x -34..-15, z -31..-18, scarecrow at the centre; `fisher_rock` (8,-32) stand at y98;
-`bridge` (0,-36) deck y98, x -1..0, z -43..-29; `village` (0,-78); `green` (0,-70), green is x -12..12, z -99..-63; `oak` Founder's Oak (16,-114);
-`grove` old grove (-43,-104), 5 elders; `boundary` 4 boundary stones at z -15, x -40/-35/-30/-25 (field to the north, pasture to the south);
+`bridge` (0,-36) deck y98, x -1..0, z -43..-29; `village` (0,-78); `green` (0,-70), green is x -12..12, z -99..-63; `oak` Founder's Oak (-9,-71), in the green;
+`grove` old grove (-82,-86), 5 elders; `boundary` 4 boundary stones at z -15, x -40/-35/-30/-25 (field to the north, pasture to the south);
 `stones` The Count (70,-110) y129, 7 stones + altar; `old_arch` (58,-20) deck y98 with a 2 block gap at z -20..-19; `lake` (120,36), islet (128,40);
 `wolf_wood` (-130,30) r55 (biome pinehold); `wolf_den` (-146,41); `cave` The Yawn mouth (18,79) y104; `yawn_chamber` (18,91,154);
-`stepping` (-60,-48), stones x -61..-60, z -55..-41; `gap` (10,-200); `spring` (-176,-88); `sink` (292,-8).
+`stepping` (-60,-48), stones x -61..-60, z -55..-41; `gap` (10,-200); `spring` (-176,-88); `sink` (292,-8); `falls` Glasswater Falls (117,64): a brook on the cliff top drops 32 blocks into a cove of the lake.
 Who lives where: Venn = Odra + Pip, Tull = Brannoc + Sela, Karsh = Dov, Quill = Wessa, Orrel = Tam, Hesk, Ilka, Dell = Maro + Kessa (cellar), Fennick = Jun.
 The bakery has the root cellar (`bakery_cellar`); Dov's log pile is `forge_pile`; the stall's hidden weight crate is `stall_weight`; Tam's roof is `shrine_roof`.
+
+
+## Round 3: the look
+- Chert: the valley removes the nodules the biome scatters and keeps or adds them only on scree and at the feet of cliffs (1 block in 13 there) and on the river's gravel (1 in 40). Outside the valley the biome files still decide (`content/biomes`, weight of `chert`).
+- Hills: The Count and the crag are sums of lobes (`HILLS`: summit, foot, shoulder, spur, knob) plus ridged noise, ragged contours and rock steps; boulders of stone and cobble sit on their flanks. Everything eases off near paths, so the ways up stay walkable.
+- South cliff: gullies notch its line, a ledge of changing width splits the face, pines root on the ledges. Glasswater Falls: a brook pond on the cliff top at (117,84), a two-block channel to the lip at z 71, and a column of flowing water (level 1) down to a cove of the lake. The pond and channel are source water at y 127.
+- Wrenfold: every house has its own recipe in `gen_structs.py` (footprint, wall height, ridge direction, thatch / reed / shingles / tile, plaster colours, chimneys, porches, lean-tos, flower boxes). Roof courses are stair blocks turned by the stamper. Three market stalls with coloured awnings, a roofed well, gardens, washing line, cart, lamp posts, Founder's Oak in the green, a bell hanging in an open belfry.
+- Paths have their own widths (`PATHS`) and worn, uneven edges (`on_path`).
+- The magician's hut leans east floor by floor, its hat bends back west and droops, the chimney changes its mind twice, a door opens on thin air, a bay hangs off one beam, and three rocks float over it.
+
+## Round 3: what moved (for ws-mind and anyone holding coordinates)
+No door, bed, cellar or workplace of Wrenfold moved. Changed:
+- `bell_bell` is now y 113 (was 114) and `bell_ringer` is (0,112,-89) (was (0,112,-90)): the ringer stands beside the bell, which hangs in an open belfry.
+- `oak` Founder's Oak moved from (16,-114) into the green at (-9,-71). Odra waters it there.
+- `grove` (Jun's old grove) moved from (-43,-104) to (-82,-86), west of the fork, so it no longer hides the hut from the knoll.
+- `first_alder` moved from (5,-3) to (7,-6). The fingerpost is one `signpost` block at (-3,-2).
+- `hut_rock` is (-63,140,-117). The hut keeps its door, bed and work spots.
+- Beds are `bed` blocks (role Bed) except Hesk's, which is a `bedroll`. Doors are `pine_door`, `elder_door`, `willow_door`, `paleleaf_door` (all role Door).
+- New: two more market stalls on the green (6..9,-68..-64 and -11..-8,-92..-88), Ilka's herb garden (25..30,-76..-70), the Tull kitchen garden (-31..-26,-100..-94), a washing line, a cart, lamp posts at the green's corners.
+
+## Biomes inside the valley (`Column::biomes`)
+Real biome ids, each border bent by noise, all inside the authored ground:
+| biome | where | size |
+|---|---|---|
+| `pinehold` | Wolf Wood: within about 55 m of (-130,30), ragged edge; nearest edge to the knoll about (-78,18) | about 9,500 m2, wolves' habitat from the first day |
+| `pinehold` | the top behind the south cliff (z beyond about 104 at x 18, bending north to the sides) and the piney parts of the north ridge | large |
+| `highcrag` | the south cliff band and the mouth of The Yawn (about z 76..104), the magician's crag within about 17 m of (-64,-118) and its north-west ridge | |
+| `fen` | the reedy ring around Glasswater, Wren Spring within 13 m of (-176,-88), The Sink within 15 m of (292,-8) | |
+| `paleleaf_wood` | Knoll Copse within 11 m of (14,10), the old grove within 16 m of (-82,-86), leafy parts of the north ridge | |
+| `home_valley` | everything else | |
 
 ## Caves (`caves.rs`)
 Tunnels (worms, 0-3 per column, radius 1.9-4, up to 110 blocks, one in ten is a shaft), caverns on a 96 m grid (65%; a third are

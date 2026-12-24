@@ -116,7 +116,8 @@ impl Bot {
                 self.shot_names.push(a1.to_string());
             }
             "expect" => self.expect(c)?,
-            "log" => { let g = &self.off.game; let s = g.snapshot(); self.log.push(format!("{} | tick {} pos {:.1} {:.1} {:.1} target {:?} hp {} mode {:?}", rest(c, 1), s.tick, s.player.pos.x, s.player.pos.y, s.player.pos.z, s.hud.target_name, s.hud.hp, g.mode)); }
+            "log" => { let g = &self.off.game; let s = g.snapshot(); let count = |k: EntKind| s.ents.iter().filter(|e| e.kind == k).count();
+                self.log.push(format!("{} | tick {} pos {:.1} {:.1} {:.1} target {:?} hp {} mode {:?} creatures {} villagers {} items {} time {:.3} biome {:?} laws {}", rest(c, 1), s.tick, s.player.pos.x, s.player.pos.y, s.player.pos.z, s.hud.target_name, s.hud.hp, g.mode, count(EntKind::Creature), count(EntKind::Villager), count(EntKind::Item), s.sky.time, s.hud.biome, s.hud.laws.len())); }
             "quit" => return Ok(false),
             other => return Err(format!("unknown command {other:?}")),
         }

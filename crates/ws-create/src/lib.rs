@@ -12,9 +12,10 @@ pub mod naming;
 pub mod tools;
 pub mod truth;
 pub mod world;
+pub mod worth;
 use ws_types::*;
 
-pub struct Made { pub creation: Creation, /** 0..=100 */ pub instability: u8, /** colour for the forming effect */ pub color: u32, /** why it came out like this, plain sentences */ pub notes: Vec<String>, /** words understood / ignored, for highlighting */ pub words: Vec<(String, bool)> }
+pub struct Made { pub creation: Creation, /** 0..=100 */ pub instability: u8, /** colour for the forming effect */ pub color: u32, /** why it came out like this, plain sentences */ pub notes: Vec<String>, /** words understood / ignored, for highlighting */ pub words: Vec<(String, bool)>, /** reactions it came through, by id: first-time discoveries are worth Wonder */ pub found: Vec<Sym> }
 
 /// Commutative. Same inputs give the same result in every world.
 pub fn fuse(a: Thing, b: Thing, binder: Option<Thing>, reg: &Registry) -> Result<Made, String> { fusion::fuse(a, b, binder, reg) }

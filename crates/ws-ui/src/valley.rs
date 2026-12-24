@@ -109,6 +109,7 @@ impl SheetB<'_> {
     pub fn draw(self) { let ui = self.ui; if ui.alpha <= 0.003 { return; } let d = Draw::Sheet { r: self.r, rot: self.rot, radius: self.radius, stuff: self.stuff, edge: self.edge, sides: self.sides, seed: self.seed, tint: ui.ca(self.tint), lift: self.lift, thick: self.thick, curl: self.curl, clip: ui.xclip() }; ui.push(d); }
 }
 
+pub(crate) fn compose(a: &[f32; 6], b: &[f32; 6]) -> [f32; 6] { mat_mul(a, b) }
 fn mat_mul(a: &[f32; 6], b: &[f32; 6]) -> [f32; 6] { [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]] }
 fn mat_inv(m: &[f32; 6]) -> [f32; 6] { let det = m[0] * m[3] - m[1] * m[2]; let i = if det.abs() < 1e-9 { 0.0 } else { 1.0 / det }; [m[3] * i, -m[1] * i, -m[2] * i, m[0] * i, (m[2] * m[5] - m[3] * m[4]) * i, (m[1] * m[4] - m[0] * m[5]) * i] }
 fn mat_pt(m: &[f32; 6], p: [f32; 2]) -> [f32; 2] { [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]] }

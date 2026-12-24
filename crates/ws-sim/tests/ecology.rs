@@ -111,3 +111,49 @@ fn check(r: &Report) {
     assert!(r.peak >= 450, "only {} creatures loaded", r.peak);
     assert!(r.mean_tick_ms < 2.5, "whole tick mean {:.3} ms", r.mean_tick_ms);
 }
+
+/// The promise of the first hour: a pack lives in Wolf Wood from the first tick, hunts there, keeps out of the
+/// village, shows itself at dusk, and is changed by being hunted. And there is life in view when the game opens.
+#[test] #[ignore] fn wolf_wood_from_tick_zero() {
+    let mut w = World::new(WorldSettings { mode: GameMode::Peaceful, ai_enabled: false, ..Default::default() }, &PlayerProfile::default());
+    for _ in 0..60 { step(&mut w, &[]); }
+    let pack = w.creatures.packs.first().cloned().expect("no den landmark became a pack");
+    let wolves = |w: &World| -> Vec<(EntityId, Vec3)> { w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::Creature && e.brain.pack == 1 && e.brain.state != State::Dead).map(|e| (e.id, e.pos)).collect() };
+    let near = |w: &World, key: &str, r: f32| w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::Creature && e.species == Sym::new(key) && e.pos.distance(w.player.pos) < r).count();
+    let n0 = wolves(&w).len();
+    println!("tick {}: pack of {} {} at {:?} (territory r {}), {} loaded; in view of spawn: woolback {} (40 m), fenhen {} (80 m), branchdeer {} (90 m)", w.tick, pack.want, pack.species, pack.den, pack.r, n0, near(&w, "woolback", 40.0), near(&w, "fenhen", 80.0), near(&w, "branchdeer", 90.0));
+    assert!((4..=7).contains(&n0), "pack has {n0} wolves at the start");
+    assert!(near(&w, "woolback", 40.0) >= 3, "no woolbacks grazing near the start");
+    assert!(near(&w, "fenhen", 80.0) >= 1, "no fenhens by the water");
+    assert!(near(&w, "branchdeer", 90.0) >= 1, "no branchdeer at the treeline");
+    let per_day = w.settings.ticks_per_day(); let c = Vec3::new(pack.center.x as f32, 0.0, pack.center.z as f32);
+    let (mut min_village, mut dusk_edge, mut min_pack, mut max_pack) = (f32::MAX, 0usize, usize::MAX, 0usize);
+    for t in 0..3 * per_day {
+        step(&mut w, &[]);
+        if t % 100 == 0 {
+            let ws = wolves(&w); min_pack = min_pack.min(ws.len()); max_pack = max_pack.max(ws.len());
+            let v = Vec3::from(w.creatures.village);
+            for (_, p) in &ws { if w.creatures.village_r > 0.0 { min_village = min_village.min((Vec3::new(p.x, 0.0, p.z) - Vec3::new(v.x, 0.0, v.z)).length() - w.creatures.village_r); } }
+            if w.time.phase == Phase::Dusk { let toward = (Vec3::new(v.x, 0.0, v.z) - c).normalize_or_zero(); dusk_edge = dusk_edge.max(ws.iter().filter(|(_, p)| { let d = Vec3::new(p.x, 0.0, p.z) - c; d.length() > pack.r as f32 * 0.55 && d.normalize_or_zero().dot(toward) > 0.5 }).count()); }
+        }
+        if t % per_day == per_day - 1 { let prey = w.ents.list.iter().filter(|e| e.kind == EntKind::Creature && e.props.get(Prop::Edible) >= 30 && (Vec3::new(e.pos.x, 0.0, e.pos.z) - c).length() < pack.r as f32).count(); println!("day {}: pack {} loaded (+{} away), prey in the wood {}, kills by animals so far {}", t / per_day + 1, wolves(&w).len(), w.creatures.packs[0].virt, prey, w.creatures.kills_by_creatures); }
+    }
+    println!("three days: pack between {min_pack} and {max_pack}; closest a wolf came to the village edge {min_village:.0} m; most wolves at the village-side edge at dusk {dusk_edge}; village r {:.0}", w.creatures.village_r);
+    assert!(min_pack >= 3 && max_pack <= 8, "pack not stable: {min_pack}..{max_pack}");
+    assert!(w.creatures.kills_by_creatures >= 2, "nothing was hunted");
+    assert!(min_village > 5.0, "a wolf came into the village ({min_village:.0} m)");
+    assert!(dusk_edge >= 2, "the pack did not show at the wood's edge at dusk");
+    // overhunting: kill three; the rest change
+    let before: Vec<(u8, u8)> = wolves(&w).iter().filter_map(|(id, _)| w.ents.get(*id)).map(|e| (e.props.get(Prop::Fearful), e.props.get(Prop::Aggressive))).collect();
+    let victims: Vec<EntityId> = wolves(&w).iter().take(3).map(|x| x.0).collect();
+    for v in &victims { for _ in 0..12 { if w.ents.get(*v).is_none_or(|e| e.brain.state == State::Dead) { break; } w.hurt(*v, 400, DamageKind::Pierce, EntityId::PLAYER); for _ in 0..11 { step(&mut w, &[]); } } }
+    for _ in 0..40 { step(&mut w, &[]); }
+    let left: Vec<_> = wolves(&w).iter().filter_map(|(id, _)| w.ents.get(*id)).map(|e| (e.props.get(Prop::Fearful), e.props.get(Prop::Aggressive), e.props.get(Prop::Nocturnal), e.tint)).collect();
+    println!("before the hunt (Fearful, Aggressive): {before:?}\nsurvivors (Fearful, Aggressive, Nocturnal, tint): {left:x?}; losses {}", w.creatures.packs[0].losses);
+    assert_eq!(w.creatures.packs[0].losses, 3);
+    assert!(!left.is_empty() && left.iter().all(|s| s.0 > s.1 && s.2 >= 80 && s.3 != 0), "survivors did not change: {left:?}");
+    for _ in 0..per_day { step(&mut w, &[]); }
+    let after = wolves(&w).len() + w.creatures.packs[0].virt as usize;
+    println!("a day later the pack is {after}");
+    assert!(after < pack.want as usize, "a hunted pack must come back slowly");
+}

@@ -99,10 +99,14 @@ impl GameUi {
     }
     /// One clickable inventory slot: click picks up or puts down, right click splits or places one, shift click sends it where it belongs.
     pub(crate) fn slot_live(&mut self, ui: &mut Ui, hud: &HudView, i: u8, r: Rect, view: SlotView) {
-        let resp = ui.put(r).slot(&tmp!("slot{i}"), &view); let stack = hud.slots.get(i as usize).filter(|s| !s.is_empty());
-        if resp.hovered && stack.is_some() { self.inspect = i; }
+        let resp = ui.put(r).slot(&tmp!("slot{i}"), &view); if resp.hovered && hud.slots.get(i as usize).is_some_and(|s| !s.is_empty()) { self.inspect = i; }
+        self.slot_click(ui, hud, i, resp.clicked, resp.secondary);
+    }
+    /// What a click on inventory slot `i` does, however the slot was drawn.
+    pub(crate) fn slot_click(&mut self, ui: &mut Ui, hud: &HudView, i: u8, clicked: bool, secondary: bool) {
+        let stack = hud.slots.get(i as usize).filter(|s| !s.is_empty());
         let emit = |ui: &mut Ui, c: Command| ui.emit(UiAction::Command(c));
-        if resp.clicked {
+        if clicked {
             match self.held {
                 Some((from, n)) => { if from != i { emit(ui, Command::MoveStack { from, to: i, count: n }); ui.sound("place_wood"); } self.held = None; }
                 None => if let Some(s) = stack {
@@ -114,7 +118,7 @@ impl GameUi {
                 },
             }
         }
-        if resp.secondary {
+        if secondary {
             match self.held {
                 Some((from, n)) => if from != i { emit(ui, Command::MoveStack { from, to: i, count: 1 }); self.held = if n > 1 { Some((from, n - 1)) } else { None }; },
                 None => if let Some(s) = stack { self.held = Some((i, s.count.div_ceil(2))); },

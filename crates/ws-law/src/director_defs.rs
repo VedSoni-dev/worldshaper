@@ -35,7 +35,7 @@ impl EvKind {
 /// Per tier: drama cost, minimum gap, live cap, minimum warned ticks, unlock tick.
 pub const TIER_COST: [u32; 4] = [0, 15, 50, 120];
 /// The design's 600 for Whispers read as chatter in five-hour stories (a book entry every 30 s); 1800 keeps them welcome.
-pub const TIER_GAP: [u64; 4] = [1800, 1200, 4800, 14_400];
+pub const TIER_GAP: [u64; 4] = [3000, 2400, 4800, 14_400];
 pub const TIER_LIVE: [usize; 4] = [6, 4, 2, 1];
 pub const TIER_OMEN: [u32; 4] = [0, 200, 1200, 3600];
 pub const TIER_UNLOCK: [u64; 4] = [600, 2400, 7200, 24_000];
@@ -244,7 +244,8 @@ fn check(lib: &Library, e: &mut Vec<String>) {
         for b in &t.binds { if !slot_ok(b.0) { e.push(format!("{w}: unknown slot {}", b.0)); }
         if let Selector::TopDeeds(_, s, _) = &b.1 && !slot_ok(*s) { e.push(format!("{w}: unknown slot {s}")); } }
         if let Some(Avert::Deed(_, _, n, s)) = &t.avert && (*n == 0 || (s.is_some() && !slot_ok(*s))) { e.push(format!("{w}: bad avert")); }
-        if let Some(fd) = &t.feud { if t.kind != EvKind::Feud { e.push(format!("{w}: feud levers on something that is not a feud")); } for part in ["mended.t", "mended.x"] { if fd.mend.is_some() && !lib.has(&format!("{}.{part}", t.id)) { e.push(format!("{w}: grammar symbol {}.{part} is missing", t.id)); } } if fd.worsen.is_some() && !lib.has(&format!("{}.worse.x", t.id)) { e.push(format!("{w}: grammar symbol {}.worse.x is missing", t.id)); } if fd.profit.is_some() && !lib.has(&format!("{}.profit.x", t.id)) { e.push(format!("{w}: grammar symbol {}.profit.x is missing", t.id)); } }
+        if let Some(fd) = &t.feud { if t.kind != EvKind::Feud { e.push(format!("{w}: feud levers on something that is not a feud")); } for part in ["mended.t", "mended.x"] { if fd.mend.is_some() && !lib.has(&format!("{}.{part}", t.id)) { e.push(format!("{w}: grammar symbol {}.{part} is missing", t.id)); } } if fd.worsen.is_some() && !lib.has(&format!("{}.worse.x", t.id)) { e.push(format!("{w}: grammar symbol {}.worse.x is missing", t.id)); }
+        if fd.profit.is_some() && !lib.has(&format!("{}.profit.x", t.id)) { e.push(format!("{w}: grammar symbol {}.profit.x is missing", t.id)); } }
         for f in t.effects.iter().chain(&t.aftermath).chain(t.feud.iter().flat_map(|f| &f.reward)) { match f {
             EffectDef::TempLaw { law, ticks, .. } => { if lib.law(*law).is_none() { e.push(format!("{w}: unknown law {law}")); }
             if *ticks == 0 { e.push(format!("{w}: temp law without ticks")); } }

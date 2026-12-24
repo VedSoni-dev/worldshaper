@@ -42,7 +42,8 @@ impl World {
         if self.booting && (cheb(c.pos, pc) <= R_BLOCK || self.must_have.contains(&c.pos)) {
             self.boot_new.push(c.pos);
             place(self, c);
-            let l = &mut self.lightq; l.engine.run(&mut self.cols, &l.table, LIGHT_NODES_PER_TICK);
+            // outside any tick, so generous: the tick that follows should find the light all but settled
+            let l = &mut self.lightq; l.engine.run(&mut self.cols, &l.table, LIGHT_NODES_PER_TICK * 4);
             return;
         }
         if self.cols.staged.len() >= MAX_COLUMNS { return; }

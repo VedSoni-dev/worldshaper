@@ -10,25 +10,25 @@ pub fn step(w: &mut World) { with(w, |e, w| e.step_growth(w)) }
 
 impl Engine {
     /// Fertile of the richest cell under or beside `pos` (things grow better on or next to it).
-    fn fertile<W: Sim>(ix: &RuleIndex, w: &W, pos: BlockPos) -> u64 {
-        [Face::NegY, Face::PosX, Face::NegX, Face::PosZ, Face::NegZ].iter().map(|f| ix.bprops(w.cell(pos.step(*f)).block()).get(Prop::Fertile)).max().unwrap_or(0) as u64
+    fn fertile<W: Sim>(&self, ix: &RuleIndex, w: &W, pos: BlockPos) -> u64 {
+        [Face::NegY, Face::PosX, Face::NegX, Face::PosZ, Face::NegZ].iter().map(|f| { let q = pos.step(*f); self.props(ix, w, q, w.cell(q).block()).get(Prop::Fertile) }).max().unwrap_or(0) as u64
     }
     /// Roll `h` against a chance in 1/10000 that fertile ground multiplies by (1 + v/50). Reads the ground only when it could matter.
-    fn fertile_roll<W: Sim>(ix: &RuleIndex, w: &W, pos: BlockPos, chance: u64, h: u64) -> bool {
+    fn fertile_roll<W: Sim>(&self, ix: &RuleIndex, w: &W, pos: BlockPos, chance: u64, h: u64) -> bool {
         let r = h % 10_000;
-        r < chance * 3 && r < chance * (50 + Self::fertile(ix, w, pos)) / 50
+        r < chance * 3 && r < chance * (50 + self.fertile(ix, w, pos)) / 50
     }
     pub(crate) fn grow<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos, c: Cell, p: &Props, h: u64) {
         if !self.env.plants_grow || c.has(Flag::Charged) || ix.oriented(c.block()) { return; }
         let chance = p.get(Prop::Growth) as u64 * self.env.growth.min(400) as u64;
-        if !Self::fertile_roll(ix, w, pos, chance, h) { return; }
+        if !self.fertile_roll(ix, w, pos, chance, h) { return; }
         if c.level() >= 15 { if self.matured.len() < 256 { self.matured.push(pos); } } else { self.edit(w, pos, EditOp::Level(1), Subject::None); }
     }
     pub(crate) fn spread<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos, c: Cell, p: &Props, h: u64) {
         let b = c.block();
         if !self.env.plants_grow || (b.0 >= FIRST_RUNTIME_BLOCK && !self.env.creations_spread) { return; }
         let chance = p.get(Prop::Spread) as u64 * self.env.growth.min(400) as u64;
-        if !Self::fertile_roll(ix, w, pos, chance, h) { return; }
+        if !self.fertile_roll(ix, w, pos, chance, h) { return; }
         // one of the four sides, a step down, level or a step up
         let k = (h >> 16) % 12;
         let q = pos.step(Face::SIDES[(k % 4) as usize]).offset(0, (k / 4) as i32 - 1, 0);
@@ -36,12 +36,12 @@ impl Engine {
         let t = w.cell(q);
         let ok = if p.get(Prop::Solid) >= 50 {
             // creeps over fertile ground that is not alive and has light above
-            let tp = ix.bprops(t.block());
-            !t.is_air() && t.block() != b && tp.get(Prop::Fertile) >= 20 && !tp.has(Prop::Alive) && tp.get(Prop::Hard) < 100 && ix.bprops(w.cell(q.up()).block()).get(Prop::Opaque) < 50
+            let tp = self.props(ix, w, q, t.block());
+            !t.is_air() && t.block() != b && tp.get(Prop::Fertile) >= 20 && !tp.has(Prop::Alive) && tp.get(Prop::Hard) < 100 && self.props(ix, w, q.up(), w.cell(q.up()).block()).get(Prop::Opaque) < 50
         } else {
             // takes an open cell that rests on fertile solid ground
             let under = w.cell(q.down());
-            let up = ix.bprops(under.block());
+            let up = self.props(ix, w, q.down(), under.block());
             t.is_air() && !under.is_air() && up.get(Prop::Solid) >= 50 && up.get(Prop::Fertile) >= 20
         };
         if !ok { return; }
@@ -67,9 +67,10 @@ impl Engine {
         self.stats.probes += 243;
         let (mut last, mut last_wet) = (0, false);
         for dy in [0, -1, 1] { for dz in -4..=4 { for dx in -4..=4 {
-            let n = w.cell(pos.offset(dx, dy, dz));
+            let q = pos.offset(dx, dy, dz);
+            let n = w.cell(q);
             if n.is_air() { continue; }
-            if n.0 != last { last = n.0; last_wet = is_wet(n, ix.bprops(n.block())); }
+            if n.0 != last || !self.scopes.is_empty() { last = n.0; last_wet = is_wet(n, &self.props(ix, w, q, n.block())); }
             if last_wet { return true; }
         } } }
         false
@@ -87,7 +88,7 @@ impl Engine {
     fn mature<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos) {
         let c = w.cell(pos);
         let b = c.block();
-        if b.is_air() || c.level() != 15 || c.has(Flag::Burning) || !ix.bprops(b).has(Prop::Growth) { return; }
+        if b.is_air() || c.level() != 15 || c.has(Flag::Burning) || !self.props(ix, w, pos, b).has(Prop::Growth) { return; }
         if let Some(tree) = ix.sapling_tree(b) { self.grow_tree(ix, w, pos, tree); return; }
         let grown = ix.reg.form(b, Form::Grown);
         if grown != b { self.write(w, pos, Cell::new(grown)); }
@@ -116,7 +117,7 @@ impl Engine {
     /// times the chance, rounded by one seeded roll. Growth, decay and sunlight only; no rules, no spread.
     fn catch_up<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, s: SectionPos, ticks: u64) {
         let Some(sec) = self.sec(s) else { return };
-        if sec.mask & BIT_NATIVE == 0 { return; }
+        if sec.mask & BIT_NATIVE == 0 && self.scopes.is_empty() { return; }
         let mut buf = std::mem::take(&mut self.buf);
         if buf.len() != SECTION_VOLUME { buf.resize(SECTION_VOLUME, Cell::AIR); }
         if w.section_unpack(s, &mut buf) {
@@ -124,11 +125,12 @@ impl Engine {
             let visits = ticks.min(24_000) * l::RANDOM_TICKS_PER_SECTION as u64 * 10_000 / SECTION_VOLUME as u64;
             let origin = s.origin();
             for (i, &c) in buf.iter().enumerate() {
-                if c.is_air() || ix.mask_block(c.block()) & BIT_NATIVE == 0 || c.has(Flag::Burning) { continue; }
-                if self.edits_full() { break; }
-                let p = *ix.bprops(c.block());
+                if c.is_air() || c.has(Flag::Burning) { continue; }
                 let (x, y, z) = local_from_index(i);
                 let pos = origin.offset(x as i32, y as i32, z as i32);
+                if (if self.scopes.is_empty() { ix.mask_block(c.block()) } else { self.mask(ix, w, pos, c.block()) }) & BIT_NATIVE == 0 { continue; }
+                if self.edits_full() { break; }
+                let p = *self.props(ix, w, pos, c.block());
                 let h = roll(self.env.seed, self.env.now, cell_key(pos), 0xCA7C);
                 let b = c.block();
                 if p.has(Prop::Decay) && mix(h ^ 1) % 100_000_000 < visits * p.get(Prop::Decay) as u64 * 10 * self.env.decay.min(400) as u64 / 100 {

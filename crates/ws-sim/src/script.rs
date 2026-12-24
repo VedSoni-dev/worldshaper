@@ -46,7 +46,11 @@ pub struct Wanderer { pub heading: f32, stuck: u32, blocked: u32, pause_until: u
 pub fn wander(w: &World, m: &mut Wanderer, out: &mut Vec<Command>) {
     out.clear();
     let t = w.tick + 1; let p = &w.player;
-    if p.dead { if !m.was_dead { m.was_dead = true; m.deaths += 1; } if t.is_multiple_of(40) { out.push(Command::Respawn); } return; }
+    if p.dead {
+        if !m.was_dead { m.was_dead = true; m.deaths += 1; }
+        if t.is_multiple_of(40) { out.push(Command::Respawn); }
+        return;
+    }
     m.was_dead = false;
     // a new leg every three minutes, mostly onward
     if t % 3600 == 1 { let mut r = Rng::new(w.seed, t, 0x77A2, 1); m.heading += r.frange(-0.9, 0.9); m.turns += 1; }
@@ -57,25 +61,25 @@ pub fn wander(w: &World, m: &mut Wanderer, out: &mut Vec<Command>) {
     if t.is_multiple_of(60) {
         let d = ((p.pos.x - m.anchor[0]).powi(2) + (p.pos.z - m.anchor[1]).powi(2)).sqrt();
         m.anchor = [p.pos.x, p.pos.z]; m.walked += d.min(20.0);
-        if moving && d < 1.5 { m.blocked += 1; m.heading += if m.blocked % 2 == 0 { 1.3 } else { -0.8 }; if m.blocked % 8 == 7 { m.tower_until = t + 120; } else if m.blocked % 4 == 3 { m.dig_until = t + 90; } } else if d > 6.0 { m.blocked = 0; }
+        if moving && d < 1.5 { m.blocked += 1; m.heading += if m.blocked.is_multiple_of(2) { 1.3 } else { -0.8 }; if m.blocked % 8 == 7 { m.tower_until = t + 120; } else if m.blocked % 4 == 3 { m.dig_until = t + 90; } } else if d > 6.0 { m.blocked = 0; }
     }
     let digging = t < m.dig_until;
     // in a pit: stack blocks under the feet until it is a pit no more
     let tower = t < m.tower_until;
     if t + 1 == m.dig_until { out.push(Command::Dig(false)); }
     let night = w.time.is_night();
-    out.push(Command::Move(MoveInput { dir: [0.0, if moving && !tower { 1.0 } else { 0.0 }], yaw: m.heading, pitch: if tower { -1.5 } else if digging { -0.15 } else if moving { -0.3 } else { -0.7 }, jump: tower || (moving && !digging && (m.stuck > 2 || p.in_water || t % 97 == 0)), sprint: moving && (t / 1200) % 3 == 0, crouch: false, rise: 0.0 }));
+    out.push(Command::Move(MoveInput { dir: [0.0, if moving && !tower { 1.0 } else { 0.0 }], yaw: m.heading, pitch: if tower { -1.5 } else if digging { -0.15 } else if moving { -0.3 } else { -0.7 }, jump: tower || (moving && !digging && (m.stuck > 2 || p.in_water || t.is_multiple_of(97))), sprint: moving && (t / 1200).is_multiple_of(3), crouch: false, rise: 0.0 }));
     if digging && t % 30 == 1 { out.push(Command::SelectSlot(0)); out.push(Command::Dig(true)); }
-    if tower && t % 10 == 3 { if let Some(slot) = (0..HOTBAR as u8).find(|s| w.inv.get(*s).is_some_and(|x| x.thing.kind == ThingKind::Block && w.reg.bprops(w.reg.block_id(x.thing.key)).get(Prop::Solid) >= 50)) { out.push(Command::SelectSlot(slot)); out.push(Command::Place); } }
+    if tower && t % 10 == 3 && let Some(slot) = (0..HOTBAR as u8).find(|s| w.inv.get(*s).is_some_and(|x| x.thing.kind == ThingKind::Block && w.reg.bprops(w.reg.block_id(x.thing.key)).get(Prop::Solid) >= 50)) { out.push(Command::SelectSlot(slot)); out.push(Command::Place); }
     // a stop every five minutes
-    if t % 6000 == 0 { m.pause_until = t + 260; }
+    if t.is_multiple_of(6000) { m.pause_until = t + 260; }
     let since = t % 6000;
     match since {
         10 => { out.push(Command::SelectSlot(0)); out.push(Command::Dig(true)); }
         45 => out.push(Command::Dig(false)),
         160 => { if let Some(slot) = (0..HOTBAR as u8).find(|s| w.inv.get(*s).is_some_and(|x| x.thing.kind == ThingKind::Block)) { out.push(Command::SelectSlot(slot)); } }
         170 | 180 | 190 => out.push(Command::Place),
-        200 => out.push(Command::Say { to: EntityId::NONE, words: if (t / 6000) % 2 == 0 { "Rain follows whoever sings to the river.".into() } else { "The stones on the hill are older than the valley.".into() } }),
+        200 => out.push(Command::Say { to: EntityId::NONE, words: if (t / 6000).is_multiple_of(2) { "Rain follows whoever sings to the river.".into() } else { "The stones on the hill are older than the valley.".into() } }),
         210 => { if let Some(s) = p.spells.get(((t / 6000) as usize) % p.spells.len().max(1)) { out.push(Command::Cast { spell: s.key }); } }
         _ => {}
     }

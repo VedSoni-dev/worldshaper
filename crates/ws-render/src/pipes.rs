@@ -7,6 +7,7 @@ pub(crate) struct Pipes {
     pub opaque: wgpu::RenderPipeline,
     pub fade: wgpu::RenderPipeline,
     pub cutout: wgpu::RenderPipeline,
+    pub shell: wgpu::RenderPipeline,
     pub shadow: wgpu::RenderPipeline,
     pub water: wgpu::RenderPipeline,
     pub translucent: wgpu::RenderPipeline,
@@ -61,6 +62,7 @@ impl Pipes {
         let l_shadow = layout("terrain shadow", &[g, None, Some(sections)]);
         let l_lod = layout("lod", &[g, s, Some(lod)]);
         let l_scene = layout("scene", &[g, s]);
+        let l_weather = layout("weather", &[g, s, Some(&shared.rain_layout)]);
         let l_clouds = layout("clouds", &[g, s, Some(&post.depth)]);
         let l_post = layout("post", &[g, Some(&post.post)]);
 
@@ -82,6 +84,7 @@ impl Pipes {
             opaque: make(gpu, Desc { label: "terrain opaque", layout: &l_terrain, module: &terrain, vs: "vs_main", fs: Some("fs_main"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: back }),
             fade: make(gpu, Desc { label: "terrain fade", layout: &l_terrain, module: &terrain, vs: "vs_main", fs: Some("fs_cutout"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: back }),
             cutout: make(gpu, Desc { label: "terrain cutout", layout: &l_terrain, module: &terrain, vs: "vs_cutout", fs: Some("fs_cutout"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: None }),
+            shell: make(gpu, Desc { label: "foliage shell", layout: &l_terrain, module: &terrain, vs: "vs_shell", fs: Some("fs_shell"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: back }),
             shadow: make(gpu, Desc { label: "terrain shadow", layout: &l_shadow, module: &terrain, vs: "vs_shadow", fs: None, target: None, depth: Some(gpu.shadow_depth_state()), cull: None }),
             water: make(gpu, Desc { label: "water", layout: &l_water, module: &terrain, vs: "vs_water", fs: Some("fs_water"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: None }),
             translucent: make(gpu, Desc { label: "translucent", layout: &l_terrain, module: &terrain, vs: "vs_cutout", fs: Some("fs_translucent"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: None }),
@@ -90,7 +93,7 @@ impl Pipes {
             sky: make(gpu, Desc { label: "sky", layout: &l_scene, module: &sky, vs: "vs_sky", fs: Some("fs_sky"), target: hdr.clone(), depth: Some(sky_depth), cull: None }),
             clouds: make(gpu, Desc { label: "clouds", layout: &l_clouds, module: &sky, vs: "vs_clouds", fs: Some("fs_clouds"), target: hdr_blend.clone(), depth: Some(wgpu::DepthStencilState { depth_compare: Some(wgpu::CompareFunction::Always), ..gpu.depth_state(false) }), cull: None }),
             target: make(gpu, Desc { label: "target block", layout: &l_scene, module: &fx, vs: "vs_target", fs: Some("fs_target"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: back }),
-            weather: make(gpu, Desc { label: "weather", layout: &l_scene, module: &fx, vs: "vs_weather", fs: Some("fs_weather"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: None }),
+            weather: make(gpu, Desc { label: "weather", layout: &l_weather, module: &fx, vs: "vs_weather", fs: Some("fs_weather"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: None }),
             bloom_first: post_pipe("bloom first", "fs_bloom_first", plain(gpu.hdr_format)),
             bloom_down: post_pipe("bloom down", "fs_down", plain(gpu.hdr_format)),
             bloom_up: post_pipe("bloom up", "fs_up", Some(wgpu::ColorTargetState { format: gpu.hdr_format, blend: Some(additive), write_mask: wgpu::ColorWrites::ALL })),

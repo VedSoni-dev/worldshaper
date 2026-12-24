@@ -256,7 +256,6 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
     let cs = &data.creations;
     lib.prep_creations(data);
     let sel = lib.cselected.and_then(|t| cs.iter().find(|c| c.thing == t));
-    let last_world = data.worlds.iter().find(|w| w.id == app.last_world).or_else(|| data.worlds.iter().max_by_key(|w| w.last_played));
     let r = object_rect(ui);
     let resp = ui.overlay("specimens", r, Material::None, open, 0.46, |ui, r| {
         // The board: undyed cloth stretched in a plain wooden frame.
@@ -341,18 +340,13 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
                 if !c.limits.is_empty() { heading(ui, "Limits"); for s in c.limits.iter().take(4) { let s = safe(s, 120); hand_par(ui, &s, th.warn); } }
             });
             let bring = Rect::new(foot.right() - 166.0, foot.y - 6.0, 166.0, 44.0);
-            on_paper(ui, |ui| match last_world {
-                Some(w) if !data.in_game => {
-                    if tag(ui, "Bring into World", bring, Tag::Stamp).clicked {
-                        ui.emit(UiAction::BringCreation(c.thing));
-                        let mut s = String::from("Waiting for you in "); s.push_str(&safe(&w.name, 28)); s.push('.');
-                        ui.toast(&s, ToastKind::Good);
-                    }
-                    let mut s = String::from("It will be in your pack the next time you play "); s.push_str(&safe(&w.name, 28));
-                    ui.tooltip(&s);
+            on_paper(ui, |ui| {
+                if data.in_game { if tag(ui, "Bring into World", bring, Tag::Stamp).clicked { ui.emit(UiAction::BringCreation(c.thing)); } }
+                else if data.worlds.is_empty() { ui.disabled("Make a world first", |ui| { tag(ui, "Bring into World", bring, Tag::Stamp); }); }
+                else if tag(ui, "Bring into World", bring, Tag::Stamp).clicked {
+                    // One world: it can only mean that one. More: ask which.
+                    if let [w] = data.worlds.as_slice() { bring_to(ui, c, w); } else { lib.bring = true; }
                 }
-                _ if data.in_game => { if tag(ui, "Bring into World", bring, Tag::Stamp).clicked { ui.emit(UiAction::BringCreation(c.thing)); } }
-                _ => ui.disabled("Make a world first", |ui| { tag(ui, "Bring into World", bring, Tag::Stamp); }),
             });
             if tag(ui, "Export", Rect::new(foot.x - 10.0, foot.y, 62.0, 36.0), Tag::Quiet).clicked { ui.emit(UiAction::ExportCreation(c.thing)); }
             if tag(ui, "Unpin", Rect::new(foot.x + 52.0, foot.y, 54.0, 36.0), Tag::Quiet).clicked { lib.confirm_cdelete = true; }
@@ -373,6 +367,44 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         });
         if yes { ui.emit(UiAction::DeleteCreation(c.thing)); lib.cselected = None; }
         if yes || no || m.close { lib.confirm_cdelete = false; }
+        // Which world gets it: the six played most recently, newest first.
+        let mut title = String::with_capacity(64);
+        title.push_str("Where should \u{201C}"); title.push_str(&safe(&c.name, 24)); title.push_str("\u{201D} go?");
+        let mut to = None;
+        let mut order: [usize; 6] = [usize::MAX; 6];
+        let mut n = 0;
+        for _ in 0..6.min(data.worlds.len()) {
+            let best = (0..data.worlds.len()).filter(|i| !order[..n].contains(i)).max_by_key(|&i| (data.worlds[i].id == app.last_world, data.worlds[i].last_played));
+            if let Some(i) = best { order[n] = i; n += 1; }
+        }
+        let mut never = false;
+        let m = slip(ui, "bring_where", &title, lib.bring && open, |ui| {
+            let th = ui.th;
+            for &i in &order[..n] {
+                let w = &data.worlds[i];
+                let r = ui.alloc(0.0, 34.0);
+                let name = safe(&w.name, 32);
+                ui.push_id(("to", w.id.as_str()), |ui| {
+                    let id = ui.id("w"); let resp = ui.interact_r(id, r, 6.0);
+                    hand_in(ui, Rect::new(r.x + 8.0, r.y, r.w * 0.6, r.h), &name, th.ink1, Align::Left);
+                    lib.buf.clear(); world_line(w, &mut lib.buf);
+                    ui.text_in(Rect::new(r.x + r.w * 0.5, r.y, r.w * 0.5 - 6.0, r.h), &lib.buf, TextStyle::BookCaption, th.ink3, Align::Right);
+                    if resp.hovered || resp.focused { ink_ring(ui, r.inset_xy(0.0, 2.0), INK, 0.9); ui.cursor = Cursor::Pointer; } else { rule(ui, r.x + 6.0, r.bottom() - 1.0, r.w - 12.0); }
+                    if resp.clicked { to = Some(i); }
+                });
+            }
+            hand_label(ui, "It will be in your pack the next time you play there.", th.ink2);
+            let r = ui.alloc(0.0, 38.0);
+            never = tag(ui, "Never mind", Rect::new(r.right() - 112.0, r.y, 112.0, 36.0), Tag::Quiet).clicked;
+        });
+        if let Some(i) = to { bring_to(ui, c, &data.worlds[i]); }
+        if to.is_some() || never || m.close { lib.bring = false; }
     }
-    SheetResponse { visible: resp.visible, close: (resp.close && !h.lib.confirm_cdelete) || done }
+    SheetResponse { visible: resp.visible, close: (resp.close && !h.lib.confirm_cdelete && !h.lib.bring) || done }
+}
+
+fn bring_to(ui: &mut Ui, c: &CreationCard, w: &WorldCard) {
+    ui.emit(UiAction::BringCreationTo { thing: c.thing, world: w.id.clone() });
+    let mut s = String::from("Waiting for you in "); s.push_str(&safe(&w.name, 28)); s.push('.');
+    ui.toast(&s, ToastKind::Good);
 }

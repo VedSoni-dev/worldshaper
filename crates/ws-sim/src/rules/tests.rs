@@ -1118,3 +1118,221 @@ fn shipped_content_compiles_and_runs() {
     assert!(worst <= l::RULE_EVALS_PER_TICK);
     println!("content: {} blocks, {} species, {} rules ({} from {} law templates), {} rejected; busiest tick {worst} evaluations", w.reg.blocks.len(), w.reg.species.len(), w.engine.ix.rules.len(), w.engine.ix.law_rules, c.laws.len(), w.engine.ix.rejected.len());
 }
+
+// ---------------------------------------------------------------- round two
+
+#[test]
+fn a_saved_engine_continues_exactly() {
+    // one run straight through, one saved and loaded in the middle of fire, flowing water and falling sand
+    let straight = busy_run(21, 3000);
+    let mut w = busy_world(21);
+    let water = w.id("water");
+    let cmds = |w: &mut TestWorld, t: u64| {
+        match t {
+            50 => { let mut e = std::mem::take(&mut w.engine); e.ignite(w, bp(20, 13, 20), EntityId::NONE); w.engine = e; }
+            400 => w.put(bp(8, 11, 50), Cell::new(water)),
+            900 => { let mut e = std::mem::take(&mut w.engine); e.ignite(w, bp(30, 14, 30), EntityId::NONE); w.engine = e; }
+            _ => {}
+        }
+        if t % 97 == 0 { let ids: Vec<EntityId> = w.ents.iter().map(|e| e.id).collect(); if let Some(id) = ids.get((t / 97) as usize % ids.len().max(1)) { w.hurt(*id, 1, DamageKind::Blunt, EntityId::NONE); fire_ev!(w, Ev::cell(Trig::Touched, bp(15, 10, 50)).by(Subject::Ent(*id))); } }
+    };
+    let mut reloads = 0;
+    for t in 0..3000 {
+        // at awkward moments: fire just lit, water just poured, the pods about to go, and every 500 ticks
+        if matches!(t, 51 | 60 | 401 | 405 | 901 | 903) || t % 500 == 250 {
+            let q = w.engine.queues();
+            if t == 405 { assert!(q.wheels[0].iter().any(|s| !s.is_empty()), "water should be on its wheel when saved"); }
+            if t == 60 { assert!(q.wheels[1].iter().any(|s| !s.is_empty()), "fire should be on its wheel when saved"); }
+            w.reload_engine();
+            reloads += 1;
+        }
+        cmds(&mut w, t);
+        w.step();
+    }
+    assert_eq!((w.hash(), reloads), (straight.0, 12), "a loaded engine must go on as if it had never been saved");
+    // hostile queue data is clamped, never trusted
+    let mut q = Queues { rt_cursor: u32::MAX, wheels: vec![vec![vec![(bp(1, 1, 1), 9); 3]; 64], vec![vec![]; 7]], ..Default::default() };
+    q.events = vec![Ev::cell(Trig::Hit, bp(0, 0, 0)).slot(u32::MAX - 1).oslot(77_777).thing(12_345); 20_000];
+    q.booms = vec![Boom { pos: bp(0, 300, 0), r: 200, power: 255, depth: 9, by: EntityId(7), paid: false, tries: 0 }; 1000];
+    let e = Engine::from_saved(Saved::default(), q);
+    let mut w = floor_world(nature(), 1);
+    w.engine = e;
+    w.engine.compile(w.reg.clone(), &[]);
+    w.load_all();
+    w.run(100);
+}
+
+#[test]
+fn laws_that_hold_in_one_place_change_the_physics_there() {
+    use Prop::*;
+    let mut w = floor_world(nature(), 2);
+    w.load_all();
+    let here = LawScope::Sphere { center: bp(16, 10, 16), r: 10 };
+    let local = |id: u32, name: &str, mods: Vec<PropMod>| Law { scope: here, ..law(id, name, vec![], mods) };
+    let m = |key: &str, prop: Prop, op: Math, v: u8| PropMod { sel: Sel::key(sym(key)), prop, op, v };
+    w.rebuild(None, vec![
+        local(1, "wood_will_not_burn", vec![m("log", Flammable, Math::Set, 0), m("log", Fuel, Math::Set, 0)]),
+        local(2, "stone_runs_like_sand", vec![m("soft", Loose, Math::Set, 80)]),
+        local(3, "glass_is_hot", vec![m("glass", Heat, Math::Set, 90)]),
+        local(4, "wire_is_dead", vec![m("wire", Conductive, Math::Set, 0)]),
+        local(5, "water_is_thick", vec![m("water", Fluid, Math::Set, 14)]),
+        local(6, "ferns_need_no_sun", vec![m("fern", Sunfed, Math::Set, 0)]),
+    ]);
+    assert_eq!(w.reg.bprops(w.id("log")).get(Flammable), 100, "a local law leaves the registry alone");
+    let c = |w: &TestWorld, n: &str| cell(w, n);
+    // inside the sphere / outside it (x + 40)
+    for dx in [0, 40] {
+        for x in 10..16 { w.put(bp(x + dx, 10, 10), c(&w, "log")); }
+        w.put(bp(12 + dx, 20, 14), c(&w, "soft"));
+        w.put(bp(20 + dx, 10, 14), c(&w, "glass")); w.put(bp(21 + dx, 10, 14), c(&w, "ice"));
+        w.put(bp(10 + dx, 10, 20), c(&w, "cell")); for x in 11..15 { w.put(bp(x + dx, 10, 20), c(&w, "wire")); }
+        w.put(bp(20 + dx, 10, 22), Cell::new(w.id("water")));
+        w.put(bp(14 + dx, 10, 24), c(&w, "fern"));
+    }
+    w.dark_below = 64;
+    let mut e = std::mem::take(&mut w.engine);
+    assert!(!e.ignite(&mut w, bp(10, 10, 10), EntityId::NONE), "wood inside the sphere cannot be lit");
+    assert!(e.ignite(&mut w, bp(50, 10, 10), EntityId::NONE));
+    w.engine = e;
+    w.run(100);
+    assert!(is(&w, bp(12, 10, 14), "soft") && is(&w, bp(52, 20, 14), "soft"), "stone falls where the law makes it loose, and only there");
+    assert!(w.cell(bp(11, 10, 20)).flags() == 0 && w.cell(bp(51, 10, 20)).has(Flag::Charged), "the wire is dead inside the sphere");
+    assert!(w.cell(bp(22, 10, 22)).is_air() && is(&w, bp(22, 10, 22).offset(40, 0, 0), "water"), "thick water reaches one cell, ordinary water further");
+    w.run(30_000);
+    assert!((10..16).all(|x| is(&w, bp(x, 10, 10), "log")) && is(&w, bp(55, 10, 10), "ash"), "fire spreads only outside");
+    assert!(is(&w, bp(21, 10, 14), "water") && is(&w, bp(61, 10, 14), "ice"), "glass melts ice only where it is hot");
+    assert!(is(&w, bp(14, 10, 24), "fern") && w.cell(bp(54, 10, 24)).is_air(), "in the dark only the fern inside lives");
+    // the laws end: the physics goes back
+    w.rebuild(None, vec![]);
+    w.put(bp(12, 20, 15), c(&w, "soft"));
+    w.run(100);
+    assert!(is(&w, bp(12, 20, 15), "soft"));
+}
+
+#[test]
+fn machines_rehop_per_cell_cooldowns_touch_and_broken() {
+    use Prop::*;
+    let blocks = vec![
+        bdef("wire", &[(Solid, 100), (Conductive, 50)]), bdef("cell", &[(Solid, 100), (Charged, 80)]),
+        // a seed drill: every drill has its own cooldown
+        with_rules(bdef("drill", &[(Solid, 100)]), vec![Rule::new(Trigger::Used, &[], &[Effect::Count { key: key("c_drilled"), delta: 1 }]).cooldown(100)]),
+        with_rules(bdef("kick_plate", &[(Solid, 100)]), vec![Rule::new(Trigger::Touched { by: Sel::default() }, &[], &[Effect::Push { who: Who::Other, dir: PushDir::Up, force: 100 }, Effect::Count { key: key("c_kicks"), delta: 1 }]).cooldown(8)]),
+        with_rules(bdef("tally_tray", &[(Solid, 100)]), vec![Rule::new(Trigger::Touched { by: Sel::kind(Kinds::ITEM).needs(Value, Cmp::Ge, 10) }, &[], &[Effect::Count { key: key("c_tallied"), delta: 1 }]).cooldown(200)]),
+        // marrowstone: what is taken leaves a root, which grows back
+        with_forms(with_rules(bdef("marrowstone", &[(Solid, 100), (Hard, 30)]), vec![Rule::new(Trigger::Broken { by: Sel::default() }, &[], &[Effect::SetBlock { at: Where::Here, to: BlockRef::Form(Form::Withered) }])]), &[(Form::Withered, "marrow_root")]),
+        with_rules(bdef("marrow_root", &[(Solid, 100), (Hard, 30)]), vec![Rule::new(Trigger::Broken { by: Sel::default() }, &[], &[Effect::Count { key: key("c_ended"), delta: 1 }])]),
+        with_rules(bdef("stubborn", &[(Solid, 100)]), vec![Rule::new(Trigger::Broken { by: Sel::default() }, &[], &[Effect::SetBlock { at: Where::Here, to: BlockRef::Me }])]),
+    ];
+    let bear = species(sdef("bear", &[(Alive, 60)]), vec![
+        Rule::new(Trigger::Ate { what: Sel::key(sym("honeycomb")) }, &[], &[Effect::Count { key: key("c_honey"), delta: 1 }]),
+        Rule::new(Trigger::Ate { what: Sel::key(sym("trout")) }, &[], &[Effect::Count { key: key("c_fish"), delta: 1 }]),
+        Rule::new(Trigger::Hurt, &[], &[Effect::Push { who: Who::Me, dir: PushDir::Toward, force: 50 }]),
+        Rule::new(Trigger::Hears { min_r: 6 }, &[], &[Effect::Push { who: Who::Me, dir: PushDir::Away, force: 50 }]),
+    ]);
+    let mut w = rule_world(blocks, vec![bear, sdef("trout", &[(Alive, 5)])], vec![idef("honeycomb", &[(Edible, 30)]), idef("coin", &[(Value, 40)]), idef("pebble", &[])]);
+    let c = |w: &TestWorld, n: &str| cell(w, n);
+    // re-hop: a wire joined to a live wire later is charged, and goes dead with it
+    w.put(bp(4, 10, 4), c(&w, "cell"));
+    for x in 5..8 { w.put(bp(x, 10, 4), c(&w, "wire")); }
+    w.run(30);
+    for x in 8..12 { w.put(bp(x, 10, 4), c(&w, "wire")); }
+    w.put(bp(6, 10, 5), c(&w, "wire")); w.put(bp(6, 10, 6), c(&w, "wire"));
+    w.run(30);
+    assert!((5..12).all(|x| w.cell(bp(x, 10, 4)).has(Flag::Charged)) && w.cell(bp(6, 10, 6)).has(Flag::Charged), "the joined wires should be live");
+    assert_eq!(w.cell(bp(11, 10, 4)).level(), 10 - 6, "range runs down from the source: 50 / 5 = 10 at the first wire");
+    w.put(bp(7, 10, 4), Cell::AIR); // a switch: cut the wire
+    w.run(60);
+    assert!((8..12).all(|x| w.cell(bp(x, 10, 4)).flags() == 0) && w.cell(bp(6, 10, 4)).has(Flag::Charged), "beyond the cut the wire is dead");
+    w.put(bp(7, 10, 4), c(&w, "wire"));
+    w.run(30);
+    assert!(w.cell(bp(11, 10, 4)).has(Flag::Charged), "closing the switch brings it back");
+    // a pulse still dies out: nothing re-hops without a feed
+    w.put(bp(20, 10, 4), c(&w, "wire").set_flag(Flag::Charged, true).set_level(10));
+    for x in 21..26 { w.put(bp(x, 10, 4), c(&w, "wire")); }
+    w.run(80);
+    assert!((20..26).all(|x| w.cell(bp(x, 10, 4)).flags() == 0));
+    // cooldowns of cell rules are per cell
+    w.put(bp(4, 10, 12), c(&w, "drill")); w.put(bp(6, 10, 12), c(&w, "drill"));
+    for _ in 0..3 { fire_ev!(w, Ev::cell(Trig::Used, bp(4, 10, 12))); fire_ev!(w, Ev::cell(Trig::Used, bp(6, 10, 12))); w.step(); }
+    w.step();
+    assert_eq!(counter(&w, "c_drilled"), 2, "each drill fires once in its own cooldown");
+    // launchers move creatures and things that lie on them; a tray tells coins from pebbles
+    w.put(bp(12, 9, 12), c(&w, "kick_plate")); w.put(bp(16, 9, 12), c(&w, "tally_tray"));
+    let on = |x: i32| Vec3::new(x as f32 + 0.5, 10.0, 12.5);
+    let (b, coin, pebble) = (w.add_ent(Kinds::CREATURE, "bear", on(12)), w.add_ent(Kinds::ITEM, "coin", on(12)), w.add_ent(Kinds::ITEM, "pebble", on(16)));
+    w.run(12);
+    assert!(w.e(b).unwrap().vel.y >= 100.0 && w.e(coin).unwrap().vel.y >= 100.0 && counter(&w, "c_kicks") >= 2, "the plate kicks the bear and the coin");
+    assert_eq!(counter(&w, "c_tallied"), 0, "a pebble is worth nothing");
+    w.e_mut(coin).unwrap().pos = on(16);
+    w.run(12);
+    assert_eq!(counter(&w, "c_tallied"), 1);
+    // SetBlock Here in a Broken rule lands after the break: the block that was broken decides what is left
+    for (x, name) in [(20, "marrowstone"), (22, "stubborn")] {
+        let p = bp(x, 10, 12);
+        w.put(p, c(&w, name));
+        // as the player code does it: raise Broken for what stands there, then take the block away
+        fire_ev!(w, Ev::cell(Trig::Broken, p).slot(w.id(name).0 as u32));
+        w.put(p, Cell::AIR);
+    }
+    w.run(3);
+    assert!(is(&w, bp(20, 10, 12), "marrow_root") && is(&w, bp(22, 10, 12), "stubborn"));
+    fire_ev!(w, Ev::cell(Trig::Broken, bp(20, 10, 12)).slot(w.id("marrow_root").0 as u32));
+    w.put(bp(20, 10, 12), Cell::AIR);
+    w.run(3);
+    assert!(w.cell(bp(20, 10, 12)).is_air() && counter(&w, "c_ended") == 1, "breaking the root is the end of the matter");
+    // Ate names the food even when a feeder hands it over
+    let player = w.add_ent(Kinds::PLAYER, "", on(26));
+    let honey = w.engine.ix.slot_item(w.reg.item_ix[&sym("honeycomb")]);
+    w.e_mut(b).unwrap().pos = on(24);
+    fire_ev!(w, Ev::on(Trig::Ate, Subject::Ent(b), bp(24, 10, 12)).by(Subject::Ent(player)).thing(honey));
+    let fish = w.add_ent(Kinds::CREATURE, "trout", on(25));
+    fire_ev!(w, Ev::on(Trig::Ate, Subject::Ent(b), bp(24, 10, 12)).by(Subject::Ent(fish)));
+    w.run(2);
+    assert_eq!((counter(&w, "c_honey"), counter(&w, "c_fish")), (1, 1));
+    // Push(Me, Toward) goes toward the other one, Away from it
+    w.e_mut(b).unwrap().vel = Vec3::ZERO;
+    w.hurt(b, 1, DamageKind::Blunt, player);
+    w.run(2);
+    assert!(w.e(b).unwrap().vel.x > 30.0, "hurt, the bear lunges toward who hurt it: {:?}", w.e(b).unwrap().vel);
+    w.e_mut(b).unwrap().vel = Vec3::ZERO;
+    fire_ev!(w, Ev::on(Trig::Hears(3), Subject::Ent(b), bp(24, 10, 12)).by(Subject::Ent(player)));
+    w.run(2);
+    assert_eq!(w.e(b).unwrap().vel, Vec3::ZERO, "a sound 3 m away is nearer than the rule's 6");
+    fire_ev!(w, Ev::on(Trig::Hears(9), Subject::Ent(b), bp(24, 10, 12)).by(Subject::Ent(player)));
+    w.run(2);
+    assert!(w.e(b).unwrap().vel.x < -30.0);
+    // the loop check that validation calls
+    let ping = |a: &str, b: &str| Rule::new(Trigger::Signal(sym(a)), &[], &[Effect::Emit { signal: sym(b), r: 4 }]);
+    let rules = [ping("a", "b"), ping("b", "c"), ping("c", "a"), ping("c", "d"), ping("x", "x"), Rule::new(Trigger::Used, &[], &[Effect::Emit { signal: sym("a"), r: 4 }])];
+    assert_eq!(signal_loops(rules.iter()), [0, 1, 2, 4]);
+}
+
+#[test]
+fn water_runs_to_the_nearest_drop() {
+    let mut w = floor_world(nature(), 2);
+    // a ditch 3 cells east of where the water is poured, running north-south
+    w.fill(bp(23, 8, 0), bp(23, 9, 63), Cell::AIR);
+    w.load_all();
+    let s = source(&w);
+    w.put(bp(20, 10, 20), s);
+    w.run(300);
+    assert!(is(&w, bp(22, 10, 20), "water") && is(&w, bp(23, 8, 20), "water"), "water reaches the ditch and falls in");
+    assert!(w.cell(bp(19, 10, 20)).is_air() && w.cell(bp(20, 10, 19)).is_air() && w.cell(bp(20, 10, 21)).is_air(), "it does not sheet out the other ways");
+    assert!(w.cell(bp(24, 10, 20)).is_air(), "and it does not jump the ditch");
+    // in the ditch it runs along the bottom both ways, as far as water reaches
+    assert!(is(&w, bp(23, 8, 26), "water") && is(&w, bp(23, 8, 14), "water") && w.cell(bp(23, 9, 26)).is_air());
+    assert_eq!(w.engine.stats.water_active, 0, "and then it is still");
+    // a slope of steps: the water takes every step down in turn
+    for k in 0..6 { w.fill(bp(40 + k, 10, 40), bp(40 + k, 20 - k, 42), cell(&w, "stone")); }
+    w.put(bp(40, 21, 41), s);
+    w.run(400);
+    assert!((1..6).all(|k| is(&w, bp(40 + k, 21 - k, 41), "water")), "water steps down the stair");
+    assert!(w.cell(bp(40, 21, 40)).is_air() || is(&w, bp(40, 21, 40), "water"));
+    // a dammed pool does not drain: sources close over a dug hole
+    w.fill(bp(4, 10, 40), bp(10, 11, 46), cell(&w, "stone"));
+    w.fill(bp(5, 10, 41), bp(9, 11, 45), s);
+    w.run(20);
+    w.put(bp(7, 11, 43), Cell::AIR); w.put(bp(7, 10, 43), Cell::AIR);
+    w.run(200);
+    assert!(w.cell(bp(7, 11, 43)) == s && w.cell(bp(7, 10, 43)) == s, "the pool closes over the hole");
+}

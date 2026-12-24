@@ -13,14 +13,14 @@ struct Core {
     forming: Vec<FormingJob>, forming_serial: u32, stamps: Vec<StampJob>, chests: BTreeMap<BlockPos, Chest>, people: Vec<Appearance>,
     active: Vec<ColumnPos>, bases: Vec<(BlockPos, u16, u32)>,
     events: Vec<Event>, events_prev: Vec<Event>, carry: u32, carry_prev: u32, think_mark: u32, changes: Vec<CellChange>,
-    retired: Vec<Thing>, skip: u32, packs: BTreeMap<u32, (BlockPos, Chest)>, signs: BTreeMap<BlockPos, String>,
+    retired: Vec<Thing>, skip: u32, packs: BTreeMap<u32, (BlockPos, Chest)>, signs: BTreeMap<BlockPos, String>, villager_keys: BTreeMap<u32, Sym>, looted: std::collections::BTreeSet<BlockPos>,
 }
 
 fn core_of(w: &World) -> Core {
     Core { v: VERSION, profile: w.profile.clone(), player: w.player.clone(), inv: w.inv.clone(), time: w.time.clone(), next_entity: w.ents.next_id,
         forming: w.forming.clone(), forming_serial: w.forming_serial, stamps: w.stamps.clone(), chests: w.chests.clone(), people: w.people.clone(),
         active: w.cols.order.clone(), bases: w.bases.clone(), events: w.events.clone(), events_prev: w.events_prev.clone(), carry: w.carry as u32, carry_prev: w.carry_prev as u32, think_mark: w.think_mark as u32,
-        changes: w.changes.clone(), retired: w.retired.clone(), skip: w.skip, packs: w.packs.clone(), signs: w.signs.clone() }
+        changes: w.changes.clone(), retired: w.retired.clone(), skip: w.skip, packs: w.packs.clone(), signs: w.signs.clone(), villager_keys: w.villager_keys.clone(), looted: w.looted.clone() }
 }
 
 fn enc<T: Serialize>(v: &T) -> Vec<u8> { postcard::to_allocvec(v).unwrap_or_default() }
@@ -42,8 +42,10 @@ fn finite(v: glam::Vec3) -> bool { v.is_finite() && v.x.abs() < WORLD_LIMIT as f
 /// Positions from a file must be inside the world before any arithmetic touches them.
 fn ok_pos(p: &BlockPos) -> bool { p.x.unsigned_abs() < WORLD_LIMIT as u32 && p.z.unsigned_abs() < WORLD_LIMIT as u32 && (-64..=512).contains(&p.y) }
 
-fn clean_stack(reg: &Registry, s: &mut ItemStack) {
-    if s.count == 0 || !reg.exists(s.thing) || !matches!(s.thing.kind, ThingKind::Block | ThingKind::Item) { *s = ItemStack::default(); return; }
+fn clean_stack(reg: &Registry, s: &mut ItemStack) { clean_stack_in(reg, s, false) }
+/// `page`: a spell page may lie here (crates), never in the pack.
+fn clean_stack_in(reg: &Registry, s: &mut ItemStack, page: bool) {
+    if s.count == 0 || !reg.exists(s.thing) || !(matches!(s.thing.kind, ThingKind::Block | ThingKind::Item) || (page && s.thing.kind == ThingKind::Spell)) { *s = ItemStack::default(); return; }
     s.count = s.count.min(999);
     for t in &mut s.tuned { t.1 = t.1.min(100); }
 }
@@ -104,11 +106,11 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         c.inv.slots.resize(SLOTS, ItemStack::default()); for s in &mut c.inv.slots { clean_stack(&reg, s); }
         c.inv.held.truncate(4096); c.inv.held.sort(); c.inv.held.dedup(); c.inv.jobs.truncate(crate::inventory::JOB_QUEUE); c.inv.jobs.retain(|j| reg.recipe(j.recipe).is_some() && j.left > 0 && j.total > 0);
         let t = &mut c.time; t.day_half = t.day_half.clamp(600, 400_000); t.night_half = t.night_half.clamp(600, 400_000); t.clock %= t.day_half + t.night_half; t.sky_light = t.sky_light.clamp(3, 15); t.weather_strength = t.weather_strength.min(100); t.wetness = t.wetness.min(1000); t.snow = t.snow.min(1000); t.season &= 3; t.warmth = t.warmth.min(100); t.lapse = t.lapse.clamp(1, 600); t.cloud = t.cloud.min(100); t.cave = t.cave.min(1000); t.lightning = t.lightning.min(6);
-        c.forming.truncate(4); c.forming.retain_mut(|j| { for s in &mut j.inputs { clean_stack(&reg, s); } j.inputs.truncate(4); j.words = ws_types::text::clean(&j.words, limits::DESCRIBE_LEN); j.from.is_finite() && ok_pos(&j.at) && validate::creation(&mut j.creation, &reg).is_ok() });
+        c.forming.truncate(4); c.forming.retain_mut(|j| { for s in &mut j.inputs { clean_stack(&reg, s); } j.inputs.truncate(4); j.words = ws_types::text::clean(&j.words, limits::DESCRIBE_LEN); j.parts.truncate(4); j.parts.retain_mut(|c| validate::creation(c, &reg).is_ok()); j.from.is_finite() && ok_pos(&j.at) && validate::creation(&mut j.creation, &reg).is_ok() });
         c.stamps.truncate(16); c.stamps.retain(|s| reg.structure(s.structure).is_some() && ok_pos(&s.at));
         c.chests.retain(|k, _| ok_pos(k));
         while c.chests.len() > 4096 { c.chests.pop_last(); }
-        for ch in c.chests.values_mut() { ch.slots.truncate(64); for s in &mut ch.slots { clean_stack(&reg, s); } }
+        for ch in c.chests.values_mut() { ch.slots.truncate(64); for s in &mut ch.slots { clean_stack_in(&reg, s, true); } }
         c.people.truncate(4096); c.bases.truncate(16); c.bases.retain(|b| ok_pos(&b.0)); c.changes.retain(|ch| ok_pos(&ch.pos)); for e in c.events.iter_mut().chain(c.events_prev.iter_mut()) { if !ok_pos(&e.pos) { e.pos = BlockPos::default(); } } c.retired.truncate(4096); c.retired.sort(); c.retired.dedup();
         c.events.truncate(limits::EVENTS_PER_TICK); c.events_prev.truncate(limits::EVENTS_PER_TICK); c.changes.truncate(limits::EDITS_PER_TICK * 4);
         let pc = BlockPos::from_vec(c.player.pos).column();
@@ -120,7 +122,9 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         for (_, ch) in c.packs.values_mut() { ch.slots.resize(crate::inventory::PACK_SLOTS, ItemStack::default()); for s in &mut ch.slots { clean_stack(&reg, s); } }
         c.signs.retain(|k, _| ok_pos(k)); while c.signs.len() > 4096 { c.signs.pop_last(); }
         for t in c.signs.values_mut() { *t = ws_types::text::clean(t, 120); }
-        w.packs = c.packs; w.signs = c.signs;
+        while c.villager_keys.len() > 4096 { c.villager_keys.pop_last(); }
+        c.looted.retain(ok_pos); while c.looted.len() > 8192 { c.looted.pop_last(); }
+        w.packs = c.packs; w.signs = c.signs; w.villager_keys = c.villager_keys; w.looted = c.looted;
         w.changes = c.changes; w.retired = c.retired; w.skip = c.skip.min(200_000);
     } else {
         // no usable player record: wake at the start with whatever the world remembers

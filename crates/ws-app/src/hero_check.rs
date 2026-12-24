@@ -83,8 +83,9 @@ impl Rig {
         self.list.items.extend_from_slice(self.hero.draws());
         if self.scrim {
             // The Home scrim as ws-ui draws it (`Ui::scrim_left(520)`), so stills show the real composition.
-            let (w, n) = (520.0f32, 24);
-            for k in 0..n { let f = k as f32 / n as f32; let a = 0.45 * (1.0 - f).powf(1.6); self.list.items.push(Draw::Box { r: Rect::new(f * w, 0.0, w / n as f32 + 0.5, size[1]), radius: 0.0, fill: [0, 0, 0, (a * 255.0) as u8], fill2: [0, 0, 0, (a * 255.0) as u8], border: [0; 4], border_w: 0.0, clip: Rect::EVERYTHING }); }
+            let (w, n) = (520.0f32, 26);
+            for k in 0..n { let (x0, x1) = ((k as f32 * w / n as f32).round(), ((k + 1) as f32 * w / n as f32).round()); let f = (k as f32 + 0.5) / n as f32; let a = ((0.45 * (1.0 - f).powf(1.6)) * 255.0) as u8;
+                self.list.items.push(Draw::Box { r: Rect::new(x0, 0.0, x1 - x0, size[1]), radius: 0.0, fill: [0, 0, 0, a], fill2: [0, 0, 0, a], border: [0; 4], border_w: 0.0, clip: Rect::EVERYTHING }); }
         }
         let f = FrameInput { snap: self.hero.snapshot(), alpha: 1.0, cam: out.cam, time: self.time, dt, ui: Some(&self.list), atlas: &[], hide_hand: true };
         self.r.frame(&f)

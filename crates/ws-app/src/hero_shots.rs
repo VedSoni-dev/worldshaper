@@ -111,21 +111,22 @@ const fn v(x: f32, y: f32, z: f32) -> Vec3 { Vec3::new(x, y, z) }
 fn fx(at: Vec3, key: &str, color: u32, n: u8) -> Ev { Ev::Fx { at, fx: Sym::new(key), color, n } }
 fn emit(a: Vec3, b: Vec3, key: &str, color: u32, n: u8, rate: f32) -> Emit { Emit { a, b, fx: Sym::new(key), color, n, rate, from: 0.0, to: 1.0e6 } }
 
-/// Where the word stands in the Classic valley: on the open meadow south-west of the knoll, reading west to east and
-/// facing south, so the low sun rakes across it from the left and the valley lies behind it.
-pub const CLASSIC_TITLE: (i32, i32) = (-72, 14);
+/// Where the word stands in the Classic valley: across the meadow in front of the Waking Knoll, reading west to east and
+/// facing south. The knoll and the bell tower of Wrenfold rise behind its middle and the low sun rakes along it.
+pub const CLASSIC_TITLE: (i32, i32) = (-38, 24);
 
-/// The opening: low and close at the last letters as they rise, then up and back until the whole word stands in frame.
+/// The opening: low and close at the last letters as they rise against the light, then up and round to the front
+/// until the whole word stands in frame with the land behind it.
 fn title_shot(p: &Placement, lift: &dyn Fn(Vec3) -> Vec3) -> Shot {
     let (tc, f, r) = (p.centre(), p.front(), p.reading());
     let half = WORD_LEN as f32 * 0.5;
-    let e0 = tc + r * (half + 7.0) + f * 15.0 - Vec3::Y * 1.2;
-    let e1 = tc + r * 5.0 + f * 66.0 + Vec3::Y * 13.0;
-    let mid = tc + r * (half + 2.0) + f * 44.0 + Vec3::Y * 4.0;
-    Shot::new("title", 15.0, Curve::via(lift(e0), lift(mid), lift(e1)), Curve::line(tc + r * 12.0 + Vec3::Y * 0.5, tc + r * 1.0), (50.0, 54.0), Sky::day(0.405, 0.44).cloud(0.36))
+    let e0 = tc + r * (half + 8.0) + f * 13.0 - Vec3::Y * 1.0;
+    let mid = tc + r * (half + 5.0) + f * 36.0 + Vec3::Y * 3.5;
+    let e1 = tc + r * 6.0 + f * 54.0 + Vec3::Y * 12.5;
+    Shot::new("title", 15.0, Curve::via(lift(e0), lift(mid), lift(e1)), Curve::line(tc + r * 22.0 + Vec3::Y * 0.5, tc + r * 2.0), (52.0, 60.0), Sky::day(0.462, 0.482).cloud(0.36))
         .frame(0.26).once()
         .cue(1.2, Ev::Build(0))
-        .cue(8.2, Ev::Ripple { at: tc - Vec3::Y * 3.0, color: GOLD })
+        .cue(8.4, Ev::Ripple { at: tc - Vec3::Y * 3.0, color: GOLD })
 }
 
 /// The Classic valley, staged. Heights assume sea level 96; `dy` moves everything with the world's sea level.
@@ -144,7 +145,7 @@ pub fn classic(g: &Generator) -> Stage {
     // 1. Wrenfold at golden hour: a drone comes up off the river and the village opens out, the word catching the last sun.
     s.push(Shot::new("wrenfold", 14.0,
             Curve::via(v(34.0, 103.0, -18.0), v(31.0, 108.0, -30.0), v(27.0, 117.0, -44.0)).shifted(Vec3::Y * dy as f32),
-            Curve::line(v(2.0, 106.0, -78.0), v(0.0, 106.0, -84.0)).shifted(Vec3::Y * dy as f32), (50.0, 46.0), Sky::day(0.425, 0.462).cloud(0.4).weather(WeatherKind::Fog, 0.10))
+            Curve::line(v(2.0, 106.0, -78.0), v(0.0, 106.0, -84.0)).shifted(Vec3::Y * dy as f32), (50.0, 46.0), Sky::day(0.470, 0.492).cloud(0.4).weather(WeatherKind::Fog, 0.10))
         .cast(G_VILLAGE | G_FARM | G_WILD | G_SKY)
         .emit(emit(v(-50.0, 96.6, -46.0), v(40.0, 96.6, -30.0), "steam", 0, 10, 26.0))
         .emit(emit(v(20.0, 109.0, -57.0), v(20.0, 109.0, -57.0), "smoke", 0, 6, 1.6))
@@ -154,7 +155,7 @@ pub fn classic(g: &Generator) -> Stage {
     // 2. First light on the river: skimming the water towards the bridge, mist rising, the sun coming up ahead.
     s.push(Shot::new("river", 13.0,
             Curve::via(v(-58.0, 98.6, -48.6), v(-30.0, 98.3, -42.5), v(-10.0, 98.9, -38.6)).shifted(Vec3::Y * dy as f32),
-            Curve::line(v(-20.0, 98.5, -40.0), v(30.0, 99.0, -31.0)).shifted(Vec3::Y * dy as f32), (52.0, 48.0), Sky::day(0.012, 0.050).cloud(0.3).weather(WeatherKind::Fog, 0.22))
+            Curve::line(v(-20.0, 98.5, -40.0), v(30.0, 99.0, -31.0)).shifted(Vec3::Y * dy as f32), (52.0, 48.0), Sky::day(0.008, 0.030).cloud(0.3).weather(WeatherKind::Fog, 0.22))
         .frame(0.18).cast(G_VILLAGE | G_WILD | G_FARM)
         .emit(emit(v(-60.0, 96.6, -48.0), v(40.0, 96.6, -30.0), "steam", 0, 12, 40.0))
         .done());
@@ -162,7 +163,7 @@ pub fn classic(g: &Generator) -> Stage {
     // 3. The dive past Founder's Oak: down through its crown and out over the green.
     s.push(Shot::new("oak", 12.0,
             Curve([v(40.0, 138.0, -150.0), v(30.0, 132.0, -132.0), v(24.0, 110.0, -112.0), v(9.0, 105.5, -96.0)]).shifted(Vec3::Y * dy as f32),
-            Curve([v(16.0, 118.0, -114.0), v(14.0, 112.0, -108.0), v(4.0, 104.0, -86.0), v(0.0, 103.0, -72.0)]).shifted(Vec3::Y * dy as f32), (54.0, 50.0), Sky::day(0.385, 0.41).cloud(0.3))
+            Curve([v(16.0, 118.0, -114.0), v(14.0, 112.0, -108.0), v(4.0, 104.0, -86.0), v(0.0, 103.0, -72.0)]).shifted(Vec3::Y * dy as f32), (54.0, 50.0), Sky::day(0.44, 0.46).cloud(0.3))
         .frame(0.2).cast(G_VILLAGE | G_SKY)
         .emit(emit(v(13.0, 116.0, -116.0), v(19.0, 119.0, -112.0), "leaves", 0x9DB86A, 4, 2.2))
         .done());
@@ -170,7 +171,7 @@ pub fn classic(g: &Generator) -> Stage {
     // 4. The whole valley from the air while an afternoon runs down to dusk, and a law goes out from the bell tower.
     s.push(Shot::new("law", 16.0,
             Curve::via(v(-52.0, 168.0, 78.0), v(-30.0, 160.0, 62.0), v(-6.0, 150.0, 46.0)).shifted(Vec3::Y * dy as f32),
-            Curve::line(v(0.0, 100.0, -62.0), v(4.0, 100.0, -70.0)).shifted(Vec3::Y * dy as f32), (50.0, 50.0), Sky::day(0.30, 0.475).cloud(0.45).wind(3.2, 1.1))
+            Curve::line(v(0.0, 100.0, -62.0), v(4.0, 100.0, -70.0)).shifted(Vec3::Y * dy as f32), (50.0, 50.0), Sky::day(0.36, 0.497).cloud(0.45).wind(3.2, 1.1))
         .frame(0.16).cast(G_VILLAGE | G_FARM | G_WILD | G_SKY)
         .cue(6.0, Ev::Ripple { at: v(0.5, 101.2 + dy as f32, -89.5), color: GOLD })
         .cue(6.0, fx(v(0.5, 116.0 + dy as f32, -89.5), "stars", GOLD, 16))
@@ -199,7 +200,7 @@ pub fn classic(g: &Generator) -> Stage {
     let over = hut + v(1.0, 8.5, 6.0);
     s.push(Shot::new("hut", 13.0,
             Curve::via(v(-42.0, 129.5, -98.0), v(-46.0, 131.0, -103.0), v(-52.0, 131.5, -104.0)).shifted(Vec3::Y * dy as f32),
-            Curve::line(hut + v(0.0, 2.0, 2.0), hut + v(0.0, 3.0, 2.0)), (48.0, 44.0), Sky::day(0.492, 0.512).cloud(0.2).moon(0.5, 1.6))
+            Curve::line(hut + v(0.0, 2.0, 2.0), hut + v(0.0, 3.0, 2.0)), (48.0, 44.0), Sky::day(0.497, 0.512).cloud(0.2).moon(0.5, 1.6))
         .frame(0.2).cast(G_HUT)
         .cue(1.2, Ev::Form { at: over, size: 3.2, secs: 3.6, color: 0x6FC7B5, kind: ThingKind::Spell })
         .cue(4.3, fx(over, "fizzle", 0, 8))
@@ -276,25 +277,25 @@ pub fn generic(g: &Generator, home: Vec3) -> Stage {
     // 1. Crane: from the grass at home up to the view.
     let (a, b) = (centre - view * 16.0 + side * 5.0, centre - view * 30.0 + side * 12.0 + Vec3::Y * 22.0);
     s.push(Shot::new("crane", 14.0, Curve::via(lift(a + Vec3::Y, 2.5, a, a), lift((a + b) * 0.5 + Vec3::Y * 4.0, 4.0, a, b), lift(b, 6.0, a, b)),
-            Curve::line(centre + view * 20.0, centre + view * 70.0 - Vec3::Y * 4.0), (52.0, 48.0), Sky::day(0.425, 0.462).cloud(0.4).weather(WeatherKind::Fog, 0.10)).frame(0.2).done());
+            Curve::line(centre + view * 20.0, centre + view * 70.0 - Vec3::Y * 4.0), (52.0, 48.0), Sky::day(0.470, 0.492).cloud(0.4).weather(WeatherKind::Fog, 0.10)).frame(0.2).done());
 
     // 2. Orbit of home at first light.
     let orbit = |ang: f32, r: f32, h: f32| centre + v(ang.sin() * r, h, -ang.cos() * r);
     let a0 = best.1 + 2.4;
     let (o0, o1, o2) = (orbit(a0, 30.0, 9.0), orbit(a0 + 0.35, 30.0, 10.0), orbit(a0 + 0.7, 30.0, 11.0));
     s.push(Shot::new("orbit", 14.0, Curve::via(lift(o0, 5.0, o0, o1), lift(o1, 5.0, o0, o2), lift(o2, 5.0, o1, o2)),
-            Curve::hold(centre + Vec3::Y), (50.0, 48.0), Sky::day(0.015, 0.055).cloud(0.3).weather(WeatherKind::Fog, 0.2)).frame(0.18).done());
+            Curve::hold(centre + Vec3::Y), (50.0, 48.0), Sky::day(0.008, 0.030).cloud(0.3).weather(WeatherKind::Fog, 0.2)).frame(0.18).done());
 
     // 3. High drone over the land while the afternoon runs down; the law ripple goes out from home.
     let (d0, d1) = (centre - view * 90.0 - side * 30.0 + Vec3::Y * 58.0, centre - view * 40.0 - side * 12.0 + Vec3::Y * 48.0);
     s.push(Shot::new("law", 16.0, Curve::line(lift(d0, 22.0, d0, d1), lift(d1, 22.0, d0, d1)),
-            Curve::line(centre + view * 30.0, centre + view * 44.0), (50.0, 50.0), Sky::day(0.30, 0.475).cloud(0.45).wind(3.2, 1.1))
+            Curve::line(centre + view * 30.0, centre + view * 44.0), (50.0, 50.0), Sky::day(0.36, 0.497).cloud(0.45).wind(3.2, 1.1))
         .frame(0.16).cue(6.0, Ev::Ripple { at: v(home.x, hy + 0.3, home.z), color: GOLD }).cue(6.4, Ev::Tint { grass: 0xF0C060, secs: 5.0 }).done());
 
     // 4. Low glide across the view.
     let (g0, g1) = (centre + view * 24.0 - side * 34.0, centre + view * 30.0 + side * 10.0);
     s.push(Shot::new("glide", 13.0, Curve::line(lift(g0 + Vec3::Y * 2.0, 3.0, g0, g1), lift(g1 + Vec3::Y * 2.0, 3.0, g0, g1)),
-            Curve::line(centre + view * 60.0 + side * 10.0, centre + view * 70.0 + side * 40.0), (54.0, 50.0), Sky::day(0.36, 0.40).cloud(0.3)).frame(0.15).done());
+            Curve::line(centre + view * 60.0 + side * 10.0, centre + view * 70.0 + side * 40.0), (54.0, 50.0), Sky::day(0.44, 0.46).cloud(0.3)).frame(0.15).done());
 
     // 5. Night: the moon over home.
     let moon = v(0.93, 0.0, 0.36).normalize();

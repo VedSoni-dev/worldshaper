@@ -25,6 +25,8 @@ const C1_RANGE: f32 = 108.0;
 const C1_SNAP: f64 = 16.0;
 const LIGHT_DIST: f32 = 300.0;
 const MAX_PASSES: usize = 24;
+/// Half size of the rain cover map in metres; it is centred on a 4 m grid so it survives small moves.
+const RAIN_HALF: f32 = 24.0;
 const THUMB: (u32, u32) = (480, 270);
 /// Rows of a texture-to-buffer copy must be a multiple of 256 bytes.
 const THUMB_ROW: u32 = (THUMB.0 * 4).div_ceil(256) * 256;
@@ -151,6 +153,12 @@ pub struct Renderer {
     stats: FrameStats,
     split: CpuSplit,
     needs_configure: bool,
+    rain_center: DVec3,
+    rain_valid: bool,
+    rain_age: u32,
+    bolt: [f32; 3],
+    bolt_prev: f32,
+    hook_error: Option<String>,
 }
 
 fn quality_of(s: &AppSettings, step: u8) -> QualityState {
@@ -180,7 +188,28 @@ fn snap_to_light(p: DVec3, light: Vec3, step: f64) -> DVec3 {
     p + right * ((x / step).round() * step - x) + upv * ((y / step).round() * step - y)
 }
 
+/// Run `f`, turning a wgpu validation error or a panic inside it into an error message instead of taking the process down.
+fn guarded<T>(gpu: &Gpu, f: impl FnOnce() -> T) -> Result<T, String> {
+    let scope = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    let err = pollster::block_on(scope.pop());
+    match (out, err) {
+        (Ok(v), None) => Ok(v),
+        (Ok(_), Some(e)) => Err(e.to_string()),
+        (Err(p), e) => {
+            let what = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "panic".into());
+            Err(match e { Some(e) => format!("{what}; {e}"), None => what })
+        }
+    }
+}
+fn report_hook_failure(when: &str, e: &str) {
+    log::error!("ws-render: {when} the entity/particle/UI passes failed; running without them: {e}");
+    eprintln!("ws-render: {when} the entity/particle/UI passes failed; running without them: {e}");
+}
+
 impl Renderer {
+    /// Why the entity, particle and UI passes are missing, when they failed to build. The world still renders.
+    pub fn hook_error(&self) -> Option<&str> { self.hook_error.as_deref() }
     /// `window` None = offscreen (bots, bench, thumbnails).
     pub fn new(window: Option<Arc<winit::window::Window>>, w: u32, h: u32, s: &AppSettings) -> crate::anyhow_lite::Result<Renderer> { Self::build(window, w, h, s, true) }
     /// Offscreen renderer with terrain, sky, water and post only: no entities, particles or UI passes.
@@ -199,9 +228,14 @@ impl Renderer {
         let quality = quality_of(s, 0);
         let out_size = (w.max(1), h.max(1));
         let targets = Targets::new(&gpu, &lay, &shared, out_size, quality.render_scale, offscreen);
-        let mut passes = if hooks { crate::hook_list::install(&gpu, &shared) } else { Vec::new() };
         let tv = TargetViews { depth: &targets.depth_view, ui_blur: &targets.ui_blur, render_size: targets.render, out_size };
-        for p in &mut passes { p.resize(&gpu, &shared, &tv); }
+        // A pass that fails to build (a shader that does not compile, a bad layout) must not take the world renderer with it.
+        let (passes, hook_error) = if !hooks { (Vec::new(), None) } else {
+            match guarded(&gpu, || { let mut p = crate::hook_list::install(&gpu, &shared); for x in &mut p { x.resize(&gpu, &shared, &tv); } p }) {
+                Ok(p) => (p, None),
+                Err(e) => { report_hook_failure("building", &e); (Vec::new(), Some(e)) }
+            }
+        };
         let timer = GpuTimer::new(&gpu);
         let ttex = gpu.texture("thumb", THUMB.0, THUMB.1, 1, 1, LDR_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
         let thumb = Thumb { view: ttex.create_view(&Default::default()), tex: ttex, buf: gpu.buffer("thumb read", (THUMB_ROW * THUMB.1) as u64, wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ), requested: false, state: Arc::new(AtomicU8::new(0)), ready: None };
@@ -211,13 +245,19 @@ impl Renderer {
         log::info!("renderer: {} ({:?}), hdr {:?}, out {:?}, timestamps {}", gpu.info.name, gpu.info.backend, gpu.hdr_format, gpu.out_format, gpu.timestamps);
         Ok(Renderer { gpu, surface: init.surface, config: init.config, shared, lay, pipes, targets, sections, lod, passes, settings: s.clone(), q_step: 0, quality, registry: None, materials,
             globals: bytemuck::Zeroable::zeroed(), frame_no: 0, out_size, c1_center: DVec3::ZERO, c1_light: Vec3::Y, c1_valid: false, c1_age: 0, light_prev: Vec3::Y, shake: 0.0, ripple: None, cloud_off: [0.0; 2],
-            last: None, timer, thumb, stats: FrameStats::default(), split: CpuSplit::default(), needs_configure: false })
+            last: None, timer, thumb, stats: FrameStats::default(), split: CpuSplit::default(), needs_configure: false,
+            rain_center: DVec3::ZERO, rain_valid: false, rain_age: 0, bolt: [0.0, -1.0, 0.0], bolt_prev: 0.0, hook_error })
     }
 
     fn rebuild_targets(&mut self) {
         self.targets = Targets::new(&self.gpu, &self.lay, &self.shared, self.out_size, self.quality.render_scale, self.surface.is_none());
         let tv = TargetViews { depth: &self.targets.depth_view, ui_blur: &self.targets.ui_blur, render_size: self.targets.render, out_size: self.out_size };
-        for p in &mut self.passes { p.resize(&self.gpu, &self.shared, &tv); }
+        let (gpu, shared, passes) = (&self.gpu, &self.shared, &mut self.passes);
+        if let Err(e) = guarded(gpu, || for p in passes.iter_mut() { p.resize(gpu, shared, &tv); }) {
+            report_hook_failure("resizing", &e);
+            self.passes.clear();
+            self.hook_error = Some(e);
+        }
     }
     pub fn resize(&mut self, w: u32, h: u32) {
         let size = (w.max(1), h.max(1));
@@ -387,7 +427,7 @@ impl Renderer {
         split.upload = ms(ta);
         let ta = Instant::now();
         let radius = (self.settings.view_chunks.max(2) as i32 * 16 + 31) / 32 + 1;
-        self.sections.cull(cam_block, cam_frac, &frustum, radius, now, true);
+        self.sections.cull(&self.gpu, cam_block, cam_frac, &frustum, radius, now, true);
         self.lod.update(&self.gpu, &self.sections, cam_block, cam_frac, &frustum, q.far, now, 6);
         split.cull = ms(ta);
         let ta = Instant::now();
@@ -420,12 +460,57 @@ impl Renderer {
             }
         }
         self.light_prev = light;
+        // what is overhead near the camera, so rain and snow stop at roofs and crowns
+        let sky = &f.snap.sky;
+        let raining = matches!(sky.weather, WeatherKind::Rain | WeatherKind::Storm | WeatherKind::Snow | WeatherKind::Ash) && sky.weather_strength > 0.0 && q.particles > 0.0 && !sky.underwater;
+        let mut rain = [0.0f32; 4];
+        let mut rain_vp: Option<Mat4> = None;
+        if raining {
+            self.rain_age += 1;
+            let want = DVec3::new((cam_world.x / 4.0).round() * 4.0, (cam_world.y / 8.0).round() * 8.0, (cam_world.z / 4.0).round() * 4.0);
+            if !self.rain_valid || want != self.rain_center || (self.sections.rain_dirty && self.rain_age >= 8) {
+                self.rain_center = want; self.rain_valid = true; self.rain_age = 0;
+                let rel = (want - cam_world).as_vec3();
+                self.sections.shadow_casters(2, cam_block, cam_frac, rel, RAIN_HALF, Vec3::Y);
+                self.sections.rain_dirty = false;
+                rain_vp = Some(cascade_matrix(rel, Vec3::Y, RAIN_HALF));
+            }
+            let rel = (self.rain_center - cam_world).as_vec3();
+            rain = [rel.x, rel.z, RAIN_HALF, rel.y + LIGHT_DIST];
+        } else { self.rain_valid = false; }
         split.shadow_lists = ms(ta);
 
         let wind = f.snap.sky.wind;
         for i in 0..2 { self.cloud_off[i] = (self.cloud_off[i] + wind[i] as f64 * f.dt as f64 * 6.0).rem_euclid(1536.0); }
         self.fill_globals(f, &cam, cam_block, cam_frac, view_proj, shadow_vp, &env, sea);
+        self.globals.rain = rain;
+        // the light the player carries, at chest height a little ahead of the eye
+        let pl = &f.snap.player;
+        self.globals.held_light = [0.0; 4];
+        if pl.glow > 0 && !pl.dead {
+            let at = pl.prev.lerp(pl.pos, f.alpha.clamp(0.0, 1.0)) + Vec3::new(0.0, pl.eye * 0.8, 0.0) + Vec3::new(fwd.x, 0.0, fwd.z) * 0.3 - cam.pos;
+            self.globals.held_light = [at.x, at.y, at.z, 2.5 + pl.glow.min(15) as f32 * 0.85];
+        }
+        // a new bolt each time the flash rises; it stays in view of the player, off to one side
+        let flash = sky.lightning.clamp(0.0, 1.0);
+        if flash >= 0.25 && self.bolt_prev < 0.25 {
+            let r = ((self.frame_no as f32 * 0.618 + now * 0.37).fract() + 1.0).fract();
+            let a = cam.yaw + (r - 0.5) * 1.5;
+            self.bolt = [a.sin(), -a.cos(), r * 37.0];
+        }
+        self.bolt_prev = flash;
+        self.globals.bolt = [self.bolt[0], self.bolt[1], self.bolt[2], flash * if self.settings.reduce_flashes { 0.3 } else { 1.0 }];
+        // where the sun is on screen, for the shafts at dawn and dusk
+        self.globals.sun_screen = [0.5, 0.5, 0.0, 0.0];
+        let sc = view_proj * env.sun_dir.extend(0.0);
+        if q.bloom && sc.w > 0.02 {
+            let ndc = Vec3::new(sc.x / sc.w, sc.y / sc.w, 0.0);
+            let low = { let e = env.sun_dir.y; let up = ((e + 0.06) / 0.09).clamp(0.0, 1.0); let dn = 1.0 - ((e - 0.12) / 0.30).clamp(0.0, 1.0); up * dn };
+            let on = 1.0 - ((ndc.x.abs().max(ndc.y.abs()) - 1.0) / 0.8).clamp(0.0, 1.0);
+            self.globals.sun_screen = [0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y, 0.9 * low * on * env.key_vis, 0.0];
+        }
         self.gpu.queue.write_buffer(&self.shared.globals_buf[0], 0, bytemuck::bytes_of(&self.globals));
+        if let Some(vp) = rain_vp { let mut g = self.globals; g.view_proj = vp.to_cols_array_2d(); self.gpu.queue.write_buffer(&self.shared.globals_buf[3], 0, bytemuck::bytes_of(&g)); }
         for c in 0..2 {
             if draw_c[c] { let mut g = self.globals; g.view_proj = shadow_vp[c].to_cols_array_2d(); self.gpu.queue.write_buffer(&self.shared.globals_buf[c + 1], 0, bytemuck::bytes_of(&g)); }
         }
@@ -462,6 +547,16 @@ impl Renderer {
         let draw_list = |rp: &mut wgpu::RenderPass<'_>, list: &[Draw]| { for d in list { rp.draw(d.first * 6..(d.first + d.count) * 6, d.slot..d.slot + 1); } };
         let mut draws = 0u32;
 
+        if rain_vp.is_some() {
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("rain map"), color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.shared.rain_view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }),
+                timestamp_writes: self.timer.pass("rain map"), occlusion_query_set: None, multiview_mask: None });
+            rp.set_pipeline(&pipes.shadow);
+            rp.set_bind_group(0, &self.shared.globals_rain, &[]);
+            rp.set_bind_group(2, &secs.bind, &[]);
+            draw_list(&mut rp, &secs.shadow[2]);
+            draws += secs.shadow[2].len() as u32;
+        }
         // shadows
         for c in 0..2 {
             if !draw_c[c] { continue; }
@@ -490,6 +585,12 @@ impl Renderer {
             if !secs.lists.opaque.is_empty() { rp.set_pipeline(&pipes.opaque); draw_list(&mut rp, &secs.lists.opaque); }
             if !secs.lists.fading.is_empty() { rp.set_pipeline(&pipes.fade); draw_list(&mut rp, &secs.lists.fading); }
             if !secs.lists.cutout.is_empty() { rp.set_pipeline(&pipes.cutout); draw_list(&mut rp, &secs.lists.cutout); }
+            if q.step <= 2 && !secs.lists.shells.is_empty() {
+                // near crowns again, twice, lifted off the blocks: slot in the low bits of the instance, layer above
+                rp.set_pipeline(&pipes.shell);
+                for d in &secs.lists.shells { for k in 1..=2u32 { let i = d.slot | k << 16; rp.draw(d.first * 6..(d.first + d.count) * 6, i..i + 1); } }
+                draws += secs.lists.shells.len() as u32 * 2;
+            }
             if !self.lod.solid.is_empty() || !self.lod.fading.is_empty() {
                 rp.set_bind_group(2, &self.lod.bind, &[]);
                 if !self.lod.solid.is_empty() { rp.set_pipeline(&pipes.lod); draw_list(&mut rp, &self.lod.solid); }
@@ -511,6 +612,12 @@ impl Renderer {
                 timestamp_writes: self.timer.pass("translucent"), occlusion_query_set: None, multiview_mask: None });
             rp.set_bind_group(0, &self.shared.globals_main, &[]);
             rp.set_bind_group(1, &self.shared.scene, &[]);
+            // Clouds only know the opaque scene's depth. Seen from below they are behind everything else that is see-through
+            // (water, glass, thin leaves), so they go first; from above the layer they are in front and go last.
+            let clouds_on = q.clouds && (self.globals.sky_horizon[3] > 0.01 || self.globals.bolt[3] > 0.02);
+            let clouds_first = self.globals.extra[3] >= 0.0;
+            let draw_clouds = |rp: &mut wgpu::RenderPass<'_>| { rp.set_pipeline(&pipes.clouds); rp.set_bind_group(2, &t.bg_depth, &[]); rp.draw(0..3, 0..1); };
+            if clouds_on && clouds_first { draw_clouds(&mut rp); }
             if self.globals.target_block[3] >= 0.0 { rp.set_pipeline(&pipes.target); rp.draw(0..36, 0..1); }
             if !secs.lists.water.is_empty() {
                 rp.set_pipeline(&pipes.water);
@@ -523,13 +630,9 @@ impl Renderer {
                 rp.set_bind_group(2, &secs.bind, &[]);
                 draw_list(&mut rp, &secs.lists.translucent);
             }
-            if q.clouds && self.globals.sky_horizon[3] > 0.01 {
-                rp.set_pipeline(&pipes.clouds);
-                rp.set_bind_group(2, &t.bg_depth, &[]);
-                rp.draw(0..3, 0..1);
-            }
+            if clouds_on && !clouds_first { draw_clouds(&mut rp); }
             let n = self.globals.misc[1] as u32;
-            if n > 0 { rp.set_pipeline(&pipes.weather); rp.draw(0..n * 6, 0..1); }
+            if n > 0 { rp.set_pipeline(&pipes.weather); rp.set_bind_group(2, &self.shared.rain_bind, &[]); rp.draw(0..n * 6, 0..1); }
             if stage_mask & STAGE_TRANSLUCENT != 0 { for p in &mut self.passes { if p.stages() & STAGE_TRANSLUCENT != 0 { p.draw(Stage::Translucent, &mut rp, &ctx); } } }
         }
         draws += secs.lists.draws() + 4;
@@ -587,7 +690,7 @@ impl Renderer {
         self.split = split;
 
         let mut hook = PassCounts::default();
-        let mut bytes = self.targets.bytes + self.sections.gpu_bytes() + self.lod.gpu_bytes() + (2 * SHADOW_RES * SHADOW_RES * 2) as u64 + (material::MAX_MATERIALS * std::mem::size_of::<MaterialGpu>()) as u64 + (25 * 128 * 128 * 4 / 3) as u64;
+        let mut bytes = self.targets.bytes + self.sections.gpu_bytes() + self.lod.gpu_bytes() + (2 * SHADOW_RES * SHADOW_RES * 2) as u64 + (material::MAX_MATERIALS * std::mem::size_of::<MaterialGpu>()) as u64 + (25 * 256 * 256 * 4 / 3) as u64 + (crate::targets::RAIN_RES * crate::targets::RAIN_RES * 2) as u64;
         for p in &self.passes { let c = p.counts(); hook.draws += c.draws; hook.ents += c.ents; bytes += p.gpu_bytes(); }
         self.stats = FrameStats { cpu_ms: t0.elapsed().as_secs_f32() * 1000.0, gpu_ms: self.timer.total_ms, draws: draws + hook.draws, quads: self.sections.lists.quads + self.lod.quads, sections: self.sections.lists.sections, ents: hook.ents, gpu_mb: bytes as f32 / (1024.0 * 1024.0) };
         self.stats

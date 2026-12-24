@@ -6,10 +6,10 @@ use ws_types::{BodyPlan, Mood};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Mat { Grass, Soil, Stone, Wood, Sand, Snow, Water, Leaf, Metal, Glass, Cloth, Mud, Ice, Gravel, Crystal, Plant }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Act { Step, Dig, Break, Place }
+pub enum Act { Step, Dig, Break, Place, Hit, Land, Slide }
 /// What a creature is saying.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub enum Call { #[default] Idle, Alert, Hurt, Attack, Death }
+pub enum Call { #[default] Idle, Alert, Hurt, Attack, Death, /** A cub or chick: higher and shorter. */ Young, /** Slow breath, a snore on big bodies. */ Sleep }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Snd {
@@ -17,6 +17,11 @@ pub enum Snd {
     Cast, Miscast, Thunder, Rain, Wind, Fire, Explode, Craft, Pickup, Levelup, Voice(u8), Growl, Squeak, Flap,
     Whisper, Omen, Drip, Land, Swim, Death, Heal, Pop, Ignite, Fizz, DoorOpen, DoorClose, Twang, Thunk, Equip, Drop, Heartbeat,
     Cry(BodyPlan, Call), Bleat, Cluck, Moo, Buzz, Hiss, Roar, Purr, Croak, Caw, Hoot, Blip,
+    Swing, SwingHeavy, Throw, BowDraw, Armor, Chain, Coin, EatCrunch, EatSoft, EatMeat, Drink, CrateOpen, CrateClose, /** Crafting at a station, `StationKind as u8`. */ Station(u8),
+    Dive, Surface, Breath, Gasp, Stomp, Rockfall, Echo, Gust, Leaves, MachineClick, MachineThunk, Lever, Gear, Piston, Spring, Spark, MachineHum,
+    Hammer, Anvil, Saw, Sweep, Oven, Laughter, Song, Quill, Seal, SignCreak, Paper, BookOpen, BookClose, Gift, SleepIn, Wake,
+    /// verb, element, stage (indices into `extra::VERBS`, `extra::ELEMS`; stage 0 cast, 1 travel, 2 impact)
+    Spell(u8, u8, u8),
 }
 
 /// Every key with its own recipe. Material keys also accept any other suffix (`dig_deepstone`).
@@ -29,6 +34,14 @@ pub const KEYS: &[&str] = &[
     "cast", "miscast", "thunder", "rain", "wind", "fire", "explode", "craft", "pickup", "levelup", "voice_low", "voice_mid", "voice_high", "growl", "squeak", "flap",
     "whisper", "omen", "drip", "land", "swim", "death", "heal", "pop", "ignite", "fizz", "door_open", "door_close", "twang", "thunk", "equip", "drop", "heartbeat",
     "bleat", "cluck", "moo", "buzz", "hiss", "roar", "purr", "croak", "caw", "hoot",
+    "hit_grass", "hit_soil", "hit_stone", "hit_wood", "hit_sand", "hit_snow", "hit_water", "hit_leaf", "hit_metal", "hit_glass", "hit_cloth", "hit_mud", "hit_ice", "hit_gravel", "hit_crystal", "hit_plant",
+    "land_grass", "land_soil", "land_stone", "land_wood", "land_sand", "land_snow", "land_water", "land_leaf", "land_metal", "land_glass", "land_cloth", "land_mud", "land_ice", "land_gravel", "land_crystal", "land_plant",
+    "slide_grass", "slide_soil", "slide_stone", "slide_wood", "slide_sand", "slide_snow", "slide_water", "slide_leaf", "slide_metal", "slide_glass", "slide_cloth", "slide_mud", "slide_ice", "slide_gravel", "slide_crystal", "slide_plant",
+    "swing", "swing_heavy", "throw", "bow_draw", "armor", "chain", "coin", "eat_crunch", "eat_soft", "eat_meat", "drink", "crate_open", "crate_close",
+    "craft_hand", "craft_bench", "craft_hearth", "craft_kiln", "craft_forge", "craft_loom", "craft_resonator",
+    "dive", "surface", "breath", "gasp", "stomp", "rockfall", "echo", "gust", "leaves", "machine_click", "machine_thunk", "lever", "gear", "piston", "spring", "spark", "machine_hum",
+    "hammer", "anvil", "saw", "sweep", "oven", "laughter", "song", "quill", "seal", "sign_creak", "paper", "book_open", "book_close", "gift", "sleep", "wake",
+    "spell_raise", "spell_lower", "spell_give", "spell_steal", "spell_swap", "spell_fix", "spell_call", "spell_send", "spell_turn", "spell_reveal", "spell_bind", "spell_unbind",
     "cry_quadruped", "cry_biped", "cry_bird", "cry_fish", "cry_serpent", "cry_bug", "cry_blob", "cry_ray", "cry_crab", "cry_giant", "cry_person", "cry_wisp",
 ];
 
@@ -54,10 +67,22 @@ fn body_of(s: &str) -> BodyPlan {
 
 /// Unknown keys fall back by prefix: `bell_small` is a bell, `dig_anything` digs soil, the rest is a soft blip.
 pub fn parse(key: &str) -> Snd {
-    for (p, a) in [("step_", Act::Step), ("dig_", Act::Dig), ("break_", Act::Break), ("place_", Act::Place)] { if let Some(m) = key.strip_prefix(p) { return Snd::Impact(a, mat_of(m)); } }
+    for (p, a) in [("step_", Act::Step), ("dig_", Act::Dig), ("break_", Act::Break), ("place_", Act::Place), ("hit_", Act::Hit), ("land_", Act::Land), ("slide_", Act::Slide)] { if let Some(m) = key.strip_prefix(p) { return Snd::Impact(a, mat_of(m)); } }
     if let Some(b) = key.strip_prefix("cry_") {
-        let (b, c) = match b.rsplit_once('_') { Some((b, "alert")) => (b, Call::Alert), Some((b, "hurt")) => (b, Call::Hurt), Some((b, "attack")) => (b, Call::Attack), Some((b, "death")) => (b, Call::Death), _ => (b, Call::Idle) };
+        let (b, c) = match b.rsplit_once('_') { Some((b, "young")) => (b, Call::Young), Some((b, "sleep")) => (b, Call::Sleep), Some((b, "alert")) => (b, Call::Alert), Some((b, "hurt")) => (b, Call::Hurt), Some((b, "attack")) => (b, Call::Attack), Some((b, "death")) => (b, Call::Death), _ => (b, Call::Idle) };
         return Snd::Cry(body_of(b), c);
+    }
+    if let Some(rest) = key.strip_prefix("spell_") {
+        let mut it = rest.split('_');
+        let verb = it.next().unwrap_or("");
+        if let Some(v) = crate::extra::VERBS.iter().position(|x| x.label().eq_ignore_ascii_case(verb)) {
+            let (mut e, mut st) = (10u8, 0u8);
+            for w in it {
+                match w { "travel" => st = 1, "impact" => st = 2, "cast" => st = 0,
+                    _ => if let Some(i) = ["fire", "frost", "water", "earth", "life", "mind", "light", "storm", "rot", "air", "arcane"].iter().position(|x| *x == w) { e = i as u8; } }
+            }
+            return Snd::Spell(v as u8, e, st);
+        }
     }
     let mut k = key;
     loop {
@@ -71,6 +96,13 @@ pub fn parse(key: &str) -> Snd {
             "whisper" => Snd::Whisper, "omen" => Snd::Omen, "drip" => Snd::Drip, "land" => Snd::Land, "swim" => Snd::Swim, "death" => Snd::Death, "heal" => Snd::Heal, "pop" => Snd::Pop, "ignite" => Snd::Ignite,
             "fizz" | "fizzle" => Snd::Fizz, "door_open" => Snd::DoorOpen, "door_close" => Snd::DoorClose, "twang" => Snd::Twang, "thunk" => Snd::Thunk, "equip" => Snd::Equip, "drop" => Snd::Drop, "heartbeat" => Snd::Heartbeat,
             "bleat" => Snd::Bleat, "cluck" => Snd::Cluck, "moo" => Snd::Moo, "buzz" => Snd::Buzz, "hiss" => Snd::Hiss, "roar" => Snd::Roar, "purr" => Snd::Purr, "croak" => Snd::Croak, "caw" => Snd::Caw, "hoot" => Snd::Hoot,
+            "swing" => Snd::Swing, "swing_heavy" => Snd::SwingHeavy, "throw" => Snd::Throw, "bow_draw" => Snd::BowDraw, "armor" | "armour" => Snd::Armor, "chain" => Snd::Chain, "coin" => Snd::Coin,
+            "eat_crunch" => Snd::EatCrunch, "eat_soft" => Snd::EatSoft, "eat_meat" => Snd::EatMeat, "drink" => Snd::Drink, "crate_open" => Snd::CrateOpen, "crate_close" => Snd::CrateClose,
+            "craft_hand" => Snd::Station(0), "craft_bench" => Snd::Station(1), "craft_hearth" => Snd::Station(2), "craft_kiln" => Snd::Station(3), "craft_forge" => Snd::Station(4), "craft_loom" => Snd::Station(5), "craft_resonator" => Snd::Station(6),
+            "dive" => Snd::Dive, "surface" => Snd::Surface, "breath" => Snd::Breath, "gasp" => Snd::Gasp, "stomp" => Snd::Stomp, "rockfall" => Snd::Rockfall, "echo" => Snd::Echo, "gust" => Snd::Gust, "leaves" => Snd::Leaves,
+            "machine_click" => Snd::MachineClick, "machine_thunk" | "machine" => Snd::MachineThunk, "lever" => Snd::Lever, "gear" => Snd::Gear, "piston" => Snd::Piston, "spring" => Snd::Spring, "spark" => Snd::Spark, "machine_hum" => Snd::MachineHum,
+            "hammer" => Snd::Hammer, "anvil" => Snd::Anvil, "saw" => Snd::Saw, "sweep" => Snd::Sweep, "oven" => Snd::Oven, "laughter" | "laugh" => Snd::Laughter, "song" => Snd::Song,
+            "quill" => Snd::Quill, "seal" => Snd::Seal, "sign_creak" | "sign" => Snd::SignCreak, "paper" | "scrap" => Snd::Paper, "book_open" => Snd::BookOpen, "book_close" => Snd::BookClose, "gift" => Snd::Gift, "sleep" => Snd::SleepIn, "wake" => Snd::Wake,
             _ => Snd::Blip,
         };
         if s != Snd::Blip { return s; }
@@ -81,6 +113,9 @@ pub fn parse(key: &str) -> Snd {
 /// Line for sound captions; "" = never captioned.
 pub fn caption(s: Snd) -> &'static str {
     match s {
+        Snd::Impact(Act::Hit, _) => "Tool strikes", Snd::Impact(Act::Land, _) | Snd::Stomp => "Heavy landing", Snd::Spell(_, _, 2) => "Spell lands", Snd::Spell(..) => "Spell cast",
+        Snd::MachineClick | Snd::MachineThunk | Snd::Lever | Snd::Gear | Snd::Piston | Snd::Spring | Snd::Spark | Snd::MachineHum => "Machinery", Snd::Hammer | Snd::Anvil | Snd::Saw => "Someone at work", Snd::Laughter => "Laughter", Snd::Song => "Someone hums",
+        Snd::Rockfall => "Rocks fall", Snd::Echo => "A distant echo", Snd::Gift => "A gift wakes", Snd::Dive | Snd::Surface => "Splash", Snd::CrateOpen | Snd::CrateClose => "Crate lid", Snd::BowDraw => "Bow drawn",
         Snd::Impact(Act::Step, _) => "Footsteps", Snd::Impact(Act::Dig, _) => "Digging", Snd::Impact(Act::Break, _) => "Something breaks", Snd::Impact(Act::Place, _) => "Block placed",
         Snd::Hit => "A blow lands", Snd::Hurt => "Cry of pain", Snd::Eat => "Eating", Snd::Splash | Snd::Swim => "Splash", Snd::Bell => "Bell tolls", Snd::Howl => "Howl", Snd::Bird | Snd::Chirp => "Birdsong", Snd::Hum | Snd::Buzz => "Humming",
         Snd::Shiver => "The air shivers", Snd::Ripple => "A ripple passes", Snd::FormingStart => "Something is forming", Snd::FormingEnd => "It has formed", Snd::Law => "A law settles", Snd::Cast => "Spell cast", Snd::Miscast => "Spell goes wrong",
@@ -121,17 +156,17 @@ fn mat(m: Mat) -> MatSpec {
 fn impact(act: Act, m: Mat, var: u32, r: &mut Xs, pitch: f32) -> Patch {
     let ms = mat(m);
     // gain, length, pitch, thump weight
-    let (ag, alen, ap, at) = match act { Act::Step => (0.25, 0.8, 1.0, 0.55), Act::Dig => (0.42, 1.0, 1.08, 0.6), Act::Break => (0.62, 1.7, 0.86, 1.0), Act::Place => (0.42, 0.85, 1.18, 0.9) };
+    let (ag, alen, ap, at) = match act { Act::Step => (0.25, 0.8, 1.0, 0.55), Act::Dig => (0.42, 1.0, 1.08, 0.6), Act::Break => (0.62, 1.7, 0.86, 1.0), Act::Place => (0.42, 0.85, 1.18, 0.9), Act::Hit => (0.36, 0.7, 1.3, 0.45), Act::Land => (0.5, 1.25, 0.8, 1.4), Act::Slide => (0.2, 1.0, 1.0, 0.0) };
     let v = var as usize % 4;
     let p = pitch * ap * V4[v] * r.jit(0.035);
     let ps = p.sqrt();
-    let prio = match act { Act::Step => 80, Act::Dig => 150, Act::Break => 170, Act::Place => 160 };
+    let prio = match act { Act::Step => 80, Act::Dig | Act::Hit | Act::Land => 150, Act::Break => 170, Act::Place => 160, Act::Slide => 70 };
     let mut pa = Patch::new(Bus::World, prio, ag);
     pa.radius(match act { Act::Step => 16.0, Act::Break => 32.0, _ => 24.0 });
     let (t0, t1, td, tg) = ms.thump;
     if tg > 0.0 { pa.add(Layer::tone(t0 * ps, td * alen, tg * at).to(t1 * ps, td * 0.6).a(0.0012)); }
     let (nf, nc, nq, nd, ng) = ms.nz;
-    let grains = match act { Act::Break => ms.grains.0 * 2 + 2, Act::Place => 1, Act::Step => ms.grains.0 + (v as u8 & 1), Act::Dig => ms.grains.0 + (v as u8 >> 1) };
+    let grains = match act { Act::Break => ms.grains.0 * 2 + 2, Act::Place => 1, Act::Step => ms.grains.0 + (v as u8 & 1), Act::Dig => ms.grains.0 + (v as u8 >> 1), Act::Hit | Act::Slide => 1, Act::Land => ms.grains.0 + 1 };
     pa.add(Layer::noise(nf, nc * p, nq, nd * alen, ng).reps(grains, ms.grains.1 * r.jit(0.15), ms.grains.2).rg(if act == Act::Break { 0.84 } else { 0.72 }).cj(0.25).gj(0.35));
     for (j, &(f, d, g)) in ms.modes.iter().enumerate() {
         if g > 0.0 { pa.add(Layer::tone(f * p * V4[(v + j) % 4] * r.jit(0.02), d * alen, g * if act == Act::Step { 0.6 } else { 1.0 }).a(0.0007)); }
@@ -141,6 +176,8 @@ fn impact(act: Act, m: Mat, var: u32, r: &mut Xs, pitch: f32) -> Patch {
         // the spade drags through
         pa.add(Layer::noise(Bp, nc * 0.7 * p, 1.0, 0.05, ng * 0.5).env(0.03, 0.02, 0.035).sweep(nc * 1.6 * p, 0.05).at(0.02));
     }
+    if act == Act::Slide { pa.add(Layer::noise(nf, nc * p, nq.max(1.0), 0.08, ng).env(0.05, 0.14, 0.08).sweep(nc * p * 0.7, 0.15).trem(23.0, 0.3)); }
+    if act == Act::Land { pa.add(Layer::tone(92.0 * ps, 0.09, 0.9).to(46.0, 0.05).a(0.002)); }
     if act == Act::Break {
         pa.add(Layer::noise(nf, nc * 0.7 * p, nq, nd * 3.0, ng * 0.4).a(0.008).at(0.05).reps(4, 0.05, 0.8).rg(0.7).cj(0.4).gj(0.5));
         pa.add(Layer::tone(t0.max(120.0) * 1.5 * ps, 0.05, 0.5).to(t0.max(120.0) * 0.6 * ps, 0.03).a(0.001));
@@ -189,6 +226,13 @@ pub fn babble(pitch: f32, fs: f32, syll: u8, mood: Mood, question: bool, loud: b
 
 /// Creature voice from its body plan and size (1 = the plan's normal size).
 pub fn cry(body: BodyPlan, call: Call, size: f32, r: &mut Xs) -> Patch {
+    if call == Call::Sleep { return crate::extra::sleep_breath(size, r); }
+    if call == Call::Young {
+        let mut p = cry(body, Call::Idle, size * 0.45, r);
+        for l in &mut p.layers[..p.n as usize] { l.hold *= 0.6; l.decay *= 0.75; }
+        p.pitch(1.1); p.gain *= 0.8;
+        return p;
+    }
     let s = size.clamp(0.15, 8.0);
     let pm = s.powf(-0.6).clamp(0.3, 3.2) * r.jit(0.05);
     let dm = s.powf(0.3).clamp(0.6, 2.0);
@@ -203,7 +247,7 @@ pub fn cry(body: BodyPlan, call: Call, size: f32, r: &mut Xs) -> Patch {
             let f = 215.0 * pm * low;
             let (f1, f2) = (680.0 * fm * low, 1550.0 * fm);
             match call {
-                Call::Idle => {
+                Call::Idle | Call::Young | Call::Sleep => {
                     // a bleat when small, a lowing groan when large
                     let v = voiced(f * 1.08, f, 0.05, 0.3 * dm, 0.1 * dm, 1.0).vib(6.5, 0.03).trem(if s < 1.3 { 11.0 } else { 0.0 }, if s < 1.3 { 0.45 } else { 0.0 }).bend(0.25 * dm, -0.35);
                     pa.add(v.filt(Bp, f1, 3.5)); pa.add(Layer { gain: 0.6, ..v }.filt(Bp, f2, 5.0)); pa.add(Layer { gain: 0.3, ..v }.filt(Lp, 300.0, 0.8));
@@ -231,7 +275,7 @@ pub fn cry(body: BodyPlan, call: Call, size: f32, r: &mut Xs) -> Patch {
         BodyPlan::Bird => {
             let f = 1500.0 * pm;
             match call {
-                Call::Idle => { pa.add(Layer::tone(f * 1.25, 0.035, 1.0).to(f, 0.02).fm(2.0, 0.8, 0.03).a(0.006).reps(3, 0.12, 0.35).pj(0.14)); pa.add(Layer::noise(Bp, f * 1.6, 2.0, 0.01, 0.15).reps(3, 0.12, 0.35)); }
+                Call::Idle | Call::Young | Call::Sleep => { pa.add(Layer::tone(f * 1.25, 0.035, 1.0).to(f, 0.02).fm(2.0, 0.8, 0.03).a(0.006).reps(3, 0.12, 0.35).pj(0.14)); pa.add(Layer::noise(Bp, f * 1.6, 2.0, 0.01, 0.15).reps(3, 0.12, 0.35)); }
                 Call::Alert => { pa.add(Layer::osc(Wave::Saw, f * 0.9, 0.03, 0.9).a(0.004).filt(Bp, f * 1.7, 2.5).reps(4, 0.085, 0.15).rg(0.92)); pa.add(Layer::noise(Bp, f * 2.0, 1.5, 0.02, 0.3).reps(4, 0.085, 0.15)); }
                 Call::Hurt => { pa.add(Layer::osc(Wave::Saw, f * 0.8, 0.08, 1.0).to(f * 0.55, 0.08).env(0.005, 0.08, 0.06).trem(47.0, 0.6).filt(Bp, f * 1.5, 2.5)); }
                 Call::Attack => { pa.add(Layer::osc(Wave::Saw, f * 0.75, 0.1, 1.0).env(0.01, 0.2, 0.08).trem(41.0, 0.7).filt(Bp, f * 1.6, 2.0)); pa.add(Layer::noise(Bp, f * 2.2, 1.2, 0.1, 0.3).env(0.01, 0.18, 0.08)); }
@@ -284,7 +328,7 @@ pub fn cry(body: BodyPlan, call: Call, size: f32, r: &mut Xs) -> Patch {
             pa.add(Layer::tone(f * 0.75, 0.7, 0.7).env(0.2, 0.7, 0.35)); pa.add(Layer::noise(Lp, 300.0 * fm, 0.8, 0.5, 0.3).env(0.2, 0.8, 0.3).trem(13.0, 0.5));
             if call == Call::Attack { pa.add(Layer::noise(Bp, 900.0, 1.0, 0.3, 0.4).env(0.05, 0.5, 0.3).trem(26.0, 0.6)); }
         }
-        BodyPlan::Person => { return babble(150.0 * pm, fm, if call == Call::Idle { 3 } else { 1 }, match call { Call::Hurt | Call::Death => Mood::Fear, Call::Attack => Mood::Anger, Call::Alert => Mood::Curiosity, Call::Idle => Mood::Content }, false, call != Call::Idle, r); }
+        BodyPlan::Person => { return babble(150.0 * pm, fm, if call == Call::Idle { 3 } else { 1 }, match call { Call::Hurt | Call::Death => Mood::Fear, Call::Attack => Mood::Anger, Call::Alert => Mood::Curiosity, _ => Mood::Content }, false, call != Call::Idle, r); }
         BodyPlan::Wisp => {
             pa.send(0.45); pa.gain = 0.17;
             let f = 1320.0 * pm;
@@ -294,7 +338,28 @@ pub fn cry(body: BodyPlan, call: Call, size: f32, r: &mut Xs) -> Patch {
             pa.add(Layer::tone(f * 2.01, 0.35, 0.22).env(a, h, 0.35).bend(0.1, b)); pa.add(Layer::noise(Hp, 7000.0, 0.7, 0.3, 0.05).env(a, h, 0.3));
         }
     }
+    if body == BodyPlan::Giant || s > 2.8 {
+        // felt more than heard
+        pa.add(Layer::tone(33.0, 0.4, 0.7).env(0.06, 0.35 * dm, 0.4).trem(9.0, 0.35));
+        pa.add(Layer::noise(Lp, 130.0, 0.8, 0.3, 0.6).env(0.03, 0.2, 0.3));
+        pa.radius(pa.radius.max(120.0));
+    }
     pa
+}
+
+/// A species' voice: its `voice` key colours calm and warning calls, the body decides the rest.
+pub fn species_cry(body: BodyPlan, size: f32, voice: Snd, call: Call, var: u32, r: &mut Xs) -> Patch {
+    let own = matches!(voice, Snd::Squeak | Snd::Growl | Snd::Howl | Snd::Bird | Snd::Chirp | Snd::Hum | Snd::Buzz | Snd::Croak | Snd::Caw | Snd::Hoot | Snd::Purr | Snd::Hiss | Snd::Flap | Snd::Bleat | Snd::Moo | Snd::Cluck | Snd::Roar);
+    if own && matches!(call, Call::Idle | Call::Young | Call::Alert) && !(voice == Snd::Howl && call != Call::Idle) {
+        let s = size.clamp(0.15, 8.0);
+        let pitch = s.powf(-0.45) * match call { Call::Young => 1.5, Call::Alert => 1.15, _ => 1.0 };
+        let mut p = build(voice, var, r, pitch.clamp(0.3, 3.0));
+        if call == Call::Alert { p.gain *= 1.25; p.prio = 130; }
+        if call == Call::Young { p.gain *= 0.75; }
+        if s > 2.8 { p.add(Layer::tone(33.0, 0.4, 0.5).env(0.06, 0.3, 0.4).trem(9.0, 0.35)); p.radius(p.radius.max(120.0)); }
+        return p;
+    }
+    cry(body, call, size, r)
 }
 
 /// Build the patch for a sound. `var` picks one of `VARIATIONS` shapes, `r` adds small jitter, `pitch` is the caller's multiplier.
@@ -410,7 +475,9 @@ pub fn build(s: Snd, var: u32, r: &mut Xs, pitch: f32) -> Patch {
         Snd::Twang => { let mut p = world(150, 0.26); let f = 196.0 * vp; p.add(Layer::tone(f * 1.2, 0.12, 1.0).to(f, 0.02).fm(2.0, 1.5, 0.04).a(0.001).vib(31.0, 0.02)); p.add(Layer::tone(f * 3.0, 0.05, 0.3).a(0.001)); p.add(Layer::noise(Bp, 3000.0, 1.0, 0.05, 0.35).env(0.004, 0.0, 0.05).sweep(900.0, 0.04)); p }
         Snd::Thunk => { let mut p = world(150, 0.36); p.add(Layer::tone(300.0 * vp, 0.04, 1.0).to(170.0, 0.02).a(0.0008)); p.add(Layer::tone(620.0 * vp, 0.03, 0.4).a(0.0008)); p.add(Layer::noise(Bp, 1400.0, 1.0, 0.012, 0.5)); p.add(Layer::tone(95.0, 0.09, 0.3).vib(38.0, 0.05).at(0.01)); p }
         Snd::Heartbeat => { let mut p = Patch::new(Bus::Ui, 200, 0.4); p.add(Layer::tone(80.0, 0.07, 1.0).to(45.0, 0.04).a(0.004)); p.add(Layer::tone(72.0, 0.06, 0.75).to(42.0, 0.04).a(0.004).at(0.27)); p.add(Layer::noise(Lp, 180.0, 0.8, 0.03, 0.4).reps(2, 0.27, 0.0)); p }
+        Snd::Spell(vb, el, st) => return crate::extra::spell(crate::extra::VERBS[vb as usize % 12], ws_types::SpellForm::Bolt, crate::extra::ELEMS[el as usize % 11], [crate::extra::Stage::Cast, crate::extra::Stage::Travel, crate::extra::Stage::Impact][st as usize % 3], 0.5, var, r),
         Snd::Blip => { let mut p = world(60, 0.1); p.add(Layer::tone(660.0 * vp, 0.04, 1.0).a(0.004)); p.add(Layer::tone(1320.0 * vp, 0.02, 0.2).a(0.004)); p }
+        other => return crate::extra::build(other, var, r, pitch),
     };
     pa.pitch(pitch);
     pa

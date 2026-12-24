@@ -72,7 +72,7 @@ pub fn sheet_shape(edge: Edge, q: [f32; 2], h: [f32; 2], radius: f32, sides: u8,
         Edge::Jagged => d0 + 4.5 * (2.0 * ((us * 0.09 + vnoise(us * 0.05, 0.0, seed)).fract() - 0.5).abs() - 0.5) + 1.5 * (2.0 * vnoise(us * 0.6, 0.0, seed ^ 2) - 1.0),
         Edge::Chipped => d0 + (12.0 * (vnoise(us * 0.11, 0.0, seed) - 0.62)).max(0.0),
         Edge::Notched => if side == SIDE_BOTTOM || q[1] > 0.0 { let depth = 1.2 * h[0]; let cut = q[1] - (h[1] - depth * (1.0 - q[0].abs() / h[0].max(0.01))); d0.max(cut / (1.0 + (depth / h[0].max(0.01)).powi(2)).sqrt()) } else { d0 },
-        Edge::Dotted => { let uk = ((u / 4.5).floor() + 0.5) * 4.5; d0.max(1.1 - (u - uk).hypot(inside)) }
+        Edge::Dotted => { let uk = ((u / 5.0).floor() + 0.5) * 5.0; d0.max(1.7 - (u - uk).hypot(inside)) }
     };
     (d0, d)
 }
@@ -120,7 +120,7 @@ fn sheet(fb: &mut Canvas, scale: f32, m: &M, r: Rect, rot: f32, radius: f32, stu
             let e = 0.5; let gx = sd_round_box([q[0] + e, q[1]], h, radius) - sd_round_box([q[0] - e, q[1]], h, radius); let gy = sd_round_box([q[0], q[1] + e], h, radius) - sd_round_box([q[0], q[1] - e], h, radius); let gl = gx.hypot(gy).max(1e-4);
             let n = [(gx * cs - gy * sn) / gl, (gx * sn + gy * cs) / gl]; let kk = sat(1.0 + d0 / bw); col = mul3(col, 1.0 + gain * (n[0] * LIGHT[0] + n[1] * LIGHT[1]) * kk * kk);
             if curl > 0.0 { col = mul3(col, 1.0 + 0.06 * curl * (2.0 * fbm(q[0] * 0.012 + seed as f32 * 0.01, q[1] * 0.012, seed ^ 31) - 1.0)); col = mul3(col, 1.0 + 0.10 * curl * (corner * (1.0 - corner) * 4.0 - corner * corner * 0.6)); }
-            if stuff == Stuff::Paper && h[0] > 40.0 { let fx = q[0] - fold_x; col = mul3(col, 1.0 - 0.05 * (-fx * fx / 1.44).exp() + 0.03 * (-(fx + 1.6) * (fx + 1.6) / 2.0).exp()); }
+            if stuff == Stuff::Paper && h[0] > 40.0 { let fx = q[0] - fold_x; col = mul3(col, 1.0 - 0.022 * (-fx * fx / 3.0).exp() + 0.012 * (-(fx + 2.4) * (fx + 2.4) / 5.0).exp()); }
             if edge == Edge::Stitched {
                 let st = |q: [f32; 2]| -> (f32, f32) { let (_, u, inside) = side_of(q, h); let t = (inside - 4.5) / 0.65; let dash = (u / 7.0).rem_euclid(1.0); (sat((1.0 - t.abs()) * 0.65 * k + 0.5) * sat((0.5 - (dash - 2.0 / 7.0).abs() * 7.0 / 4.0) * 4.0 * k / 2.0 + 0.5).min(1.0) * if dash < 4.0 / 7.0 { 1.0 } else { 0.0 }, t) };
                 let (cov, t) = st(q); let (sh, _) = st([q[0] - 0.4, q[1] - 0.7]);
@@ -190,7 +190,7 @@ fn blot(fb: &mut Canvas, scale: f32, m: &M, r: Rect, rot: f32, color: [u8; 4], s
     let h = [r.w * 0.5, r.h * 0.5]; let c = r.center(); let (sn, cs) = rot.sin_cos(); let (col, ca) = col8(color); let reach = h[0].max(h[1]) * 1.3 + 2.0;
     paint(fb, scale, m, clip, Rect::new(c[0] - reach, c[1] - reach, reach * 2.0, reach * 2.0), |p, _| {
         let d = [p[0] - c[0], p[1] - c[1]]; let q = [d[0] * cs + d[1] * sn, -d[0] * sn + d[1] * cs]; let mut e = (q[0] / h[0].max(0.01)).hypot(q[1] / h[1].max(0.01));
-        e += 0.18 * (2.0 * fbm(q[0] * 0.08 + seed as f32 * 0.37, q[1] * 0.08, seed) - 1.0); let soft = soft.clamp(0.02, 1.0);
+        let soft = soft.clamp(0.02, 1.0); e += 0.18 * (1.0 - 0.8 * soft) * (2.0 * fbm(q[0] * 0.08 + seed as f32 * 0.37, q[1] * 0.08, seed) - 1.0);
         let mut a = ca * (1.0 - smooth(1.0 - soft, 1.0, e)) * (0.85 + 0.3 * (fbm(q[0] * 0.2, q[1] * 0.2 + seed as f32 * 0.11, seed ^ 3) - 0.5) * 2.0 * 0.5);
         if soft < 0.3 && e > 0.92 - soft && e < 1.0 { a = (a * 1.2).max(ca * 0.2 * (1.0 - smooth(0.97, 1.0, e))); }
         (col, a, add)

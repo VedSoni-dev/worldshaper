@@ -297,7 +297,8 @@ impl MindState {
     fn pair_talk(&mut self, v: Vid, w: &dyn WorldRead, ops: &mut Vec<Op>) {
         let now = self.now; let p = &self.people[v as usize];
         let eager = p.eager != NO_CLAIM;
-        let reach = if eager { 12 * 12 } else { 4 * 4 };
+        // At a gathering everyone is in earshot of everyone.
+        let reach = if eager { 12 * 12 } else if p.activity == Activity::Gather { 9 * 9 } else { 4 * 4 };
         let mut best: Option<(i64, Vid)> = None;
         for (i, o) in self.people.iter().enumerate() {
             let o_id = i as Vid;
@@ -332,6 +333,19 @@ impl MindState {
             return;
         }
         let cid = self.pick_gossip(v, o);
+        // Nothing new to pass on (or only the old certainties): they pass the time of day instead, out loud if you are near.
+        if (cid == NO_CLAIM || self.claims[cid as usize].old) && self.people[v as usize].near_player && self.people[v as usize].loaded && self.now >= self.bark_tick.saturating_add(70) && hash2(self.seed ^ now as u64, 0x63 ^ v as u64).is_multiple_of(2) {
+            let h = self.hour;
+            let why = if matches!(self.weather, WeatherKind::Rain | WeatherKind::Storm) { "rain" } else if self.ledger.lean { "lean" } else if !(5.0..20.0).contains(&h) { "night" } else if h < 10.0 { "morning" } else if h >= 17.0 { "evening" } else { "day" };
+            let extra = [("them", self.first_name(o).to_string())];
+            let s = Slots { who: self.vid_term(o), to: o, extra: &extra, ..Default::default() }; let tick = w.tick();
+            if let Some(said) = self.say(v, "chat", why, &s, tick, 0x63, false).filter(|x| !x.repeat) {
+                self.remember_line(v, &said); self.utter(v, said.text, false, ops); self.bark_tick = self.now;
+                let extra = [("them", self.first_name(v).to_string())];
+                let s = Slots { who: self.vid_term(v), to: v, extra: &extra, ..Default::default() };
+                if let Some(back) = self.say(o, "chat", "reply", &s, tick, 0x64, false).filter(|x| !x.repeat) { self.remember_line(o, &back); self.utter(o, back.text, false, ops); }
+            }
+        }
         if cid == NO_CLAIM { return; }
         let rec = self.claims[cid as usize];
         let visible = self.visible(rec.claim.subj);

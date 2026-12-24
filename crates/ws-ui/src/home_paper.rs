@@ -102,6 +102,78 @@ fn signpost_body(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings
     ui.with_text_shadow(|ui| hand_in(ui, Rect::new(c.w - 28.0 - w, c.h - 46.0, w, 24.0), buf, rgba(0xF6F1E4, 0.9), Align::Left));
 }
 
+// ------------------------------------------------------------------ First run: a name, a look, and in
+
+/// The very first launch: who are you, what do you look like, go. Everything else can wait for the signpost.
+pub(super) fn first_run(h: &mut HomeUi, ui: &mut Ui, _data: &HomeData, app: &mut AppSettings) {
+    let c = ui.canvas();
+    let p = &mut app.profile;
+    // You, standing in the valley. Drag to turn.
+    let stage = Rect::new(c.w * 0.5 - 380.0, c.h * 0.5 - 250.0, 320.0, 500.0);
+    let id = ui.id("first_turn");
+    let resp = ui.interact_r(id, stage, 12.0);
+    let mut yaw = ui.value(id, 0.5);
+    let last_x = ui.value(Id(id.0 ^ 7), ui.mouse()[0]);
+    if resp.held { yaw += (ui.mouse()[0] - last_x) * 0.012; }
+    let mx = ui.mouse()[0];
+    ui.set_value(Id(id.0 ^ 7), mx); ui.set_value(id, yaw);
+    if resp.hovered { ui.cursor = Cursor::Grab; }
+    ui.person(stage, &p.look, yaw);
+    // One scrap of paper with one question.
+    let note = Rect::new(c.w * 0.5 - 10.0, c.h * 0.5 - 150.0, 400.0, 300.0);
+    ui.with_rot(0.012, note.center(), |ui| {
+        paper(ui, note, 91);
+        pin(ui, note.x + note.w * 0.5, note.y + 12.0);
+        on_paper(ui, |ui| {
+            let th = ui.th;
+            let b = note.inset_xy(32.0, 34.0);
+            ui.text(b.x, b.y, "Who goes there?", TextStyle::BookTitle, th.ink1);
+            hand_in(ui, Rect::new(b.x, b.y + 40.0, b.w, 24.0), "A name the valley can call you by.", th.ink2, Align::Left);
+            let f = ui.put(Rect::new(b.x, b.y + 74.0, b.w, 40.0)).text_field("first_name", &mut p.name, "Your name", 24, false);
+            if tag(ui, "Roll the dice", Rect::new(b.x, b.y + 132.0, 150.0, 36.0), Tag::Plain).clicked { h.player.rolls += 1; p.look = random_look(h.entropy ^ h.player.rolls.wrapping_mul(0x9E37)); }
+            hand_in(ui, Rect::new(b.x + 162.0, b.y + 132.0, b.w - 162.0, 36.0), "until it looks like you", th.ink2, Align::Left);
+            let go = tag(ui, "Into the valley", Rect::new(b.right() - 196.0, b.bottom() - 44.0, 196.0, 46.0), Tag::Stamp).clicked || f.submitted;
+            if tag(ui, "Other roads", Rect::new(b.x - 8.0, b.bottom() - 40.0, 112.0, 36.0), Tag::Quiet).clicked { h.met = true; }
+            ui.tooltip("New worlds, settings and the rest: the signpost");
+            if go {
+                if ws_types::text::clean(&p.name, 24).is_empty() { p.name = PlayerProfile::default().name; }
+                h.met = true; ui.emit(UiAction::Play); ui.sound("open");
+            }
+        });
+    });
+}
+
+// ------------------------------------------------------------------ Loading: the world as a painting
+
+/// What the loading card shows. ws-app fills it from the world's summary.
+pub struct LoadingView<'a> { pub name: &'a str, /** `Draw::Image` id, 0 = none yet */ pub thumb: u64, /** the newest History title, "" for a new world */ pub line: &'a str, /** 0..1 */ pub progress: f32 }
+
+/// The loading card: the world's last picture in a frame, its name on a scrap, and the chronicler's latest line.
+/// A thread is drawn across as the land arrives. Call instead of drawing a card of your own.
+pub fn loading(ui: &mut Ui, v: &LoadingView) {
+    let c = ui.canvas();
+    ui.fill(c, 0.0, rgba(0x0B0D10, 0.5));
+    let (pw, ph) = (400.0, 225.0);
+    let pic = Rect::new(((c.w - pw) * 0.5).round(), (c.h * 0.5 - ph * 0.5 - 56.0).round(), pw, ph);
+    ui.with_rot(-0.014, [pic.x + pw * 0.5, pic.bottom()], |ui| {
+        frame(ui, pic, 3, 0.4);
+        if v.thumb != 0 { ui.image(pic, v.thumb, 0.0); }
+        else { ui.stuff(pic, Stuff::Paper).seed(5).draw(); hand_in(ui, pic, "not painted yet", rgba(INK, 0.55), Align::Center); }
+    });
+    let name = safe(if v.name.is_empty() { "The valley" } else { v.name }, 32);
+    let lw = (hand_w(ui, &name) + 30.0).min(pw);
+    let lr = Rect::new(c.w * 0.5 - lw * 0.5, pic.bottom() + 22.0, lw, 28.0);
+    ui.with_rot(0.02, lr.center(), |ui| { scrap(ui, lr, 9, 2.0); hand_in(ui, lr.inset_xy(8.0, 0.0), &name, rgb(INK), Align::Center); });
+    // The chronicler, in the margin hand.
+    let line = safe(if v.line.is_empty() { "Nothing written yet. That will not last." } else { v.line }, 96);
+    ui.with_text_shadow(|ui| ui.write_in(Rect::new(c.w * 0.5 - 360.0, lr.bottom() + 18.0, 720.0, 34.0), &line, Typeface::Note, 27.0, rgba(0xF6F1E4, 0.96), Align::Center));
+    // The land arriving: a thread pulled across.
+    let (x0, x1, y) = (c.w * 0.5 - 150.0, c.w * 0.5 + 150.0, lr.bottom() + 74.0);
+    ui.stroke_line(&Pen::pencil(1.2).color(rgba(0xF6F1E4, 0.35)).wobble(0.0), [x0, y], [x1, y]);
+    let p = v.progress.clamp(0.0, 1.0);
+    if p > 0.01 { ui.stroke_line(&Pen::new(InkKind::Thread, 3.0, rgb(0xE9DFC8)).wobble(0.0), [x0, y], [x0 + (x1 - x0) * p, y]); }
+}
+
 // ------------------------------------------------------------------ New World: the traveller's journal
 
 const PAGES: [&str; 6] = ["Basics", "World", "Nature", "People", "Change", "Rules"];
@@ -166,11 +238,20 @@ pub(super) fn new_world(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
                 // Presets: bundles of notes someone tied up earlier.
                 ui.section("Bundles of notes");
                 let now = preset_of(&nw.settings);
-                let mut pick = now.map_or(255u8, |i| i as u8);
-                let mut names: [&str; 8] = [""; 8];
+                let mine = if now.is_none() { saved_of(&nw.settings, &data.presets) } else { None };
+                let built = PRESETS.len().min(8);
+                let mut pick = now.map(|i| i as u8).or(mine.map(|j| (built + j) as u8)).unwrap_or(255);
+                let mut names: [&str; 16] = [""; 16];
                 for (i, p) in PRESETS.iter().enumerate().take(8) { names[i] = p.name; }
-                if pick_grid(ui, "preset", &mut pick, &names[..PRESETS.len().min(8)], 4) { apply_preset(&mut nw.settings, pick as usize); }
-                hand_label(ui, now.and_then(|i| PRESETS.get(i)).map_or("Your own mix.", |p| p.blurb), th.ink2);
+                let kept = data.presets.len().min(8);
+                for (j, p) in data.presets.iter().take(8).enumerate() { names[built + j] = p.0.as_str(); }
+                if pick_grid(ui, "preset", &mut pick, &names[..built + kept], 4) {
+                    if (pick as usize) < built { apply_preset(&mut nw.settings, pick as usize); } else if let Some(p) = data.presets.get(pick as usize - built) { apply_saved(&mut nw.settings, &p.1); }
+                }
+                let r = ui.alloc(0.0, 24.0);
+                hand_in(ui, Rect::new(r.x, r.y, r.w - 170.0, r.h), now.and_then(|i| PRESETS.get(i)).map_or(if mine.is_some() { "A bundle of your own." } else { "Your own mix." }, |p| p.blurb), th.ink2, Align::Left);
+                // Only a mix that is not already a bundle can be tied up.
+                if now.is_none() && mine.is_none() && kept < 8 && tag(ui, "Tie up as a bundle", Rect::new(r.right() - 168.0, r.y - 6.0, 168.0, 34.0), Tag::Quiet).clicked { nw.naming = true; nw.bundle_name.clear(); }
                 ui.space(6.0);
                 option_rows(ui, &mut nw.editor, &mut nw.settings, &cx, false, 0);
             } else {
@@ -182,9 +263,30 @@ pub(super) fn new_world(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         create = tag(ui, "Create World", Rect::new(rp.right() - 176.0, fy - 4.0, 176.0, 44.0), Tag::Stamp).clicked;
         cancel = tag(ui, "Cancel", Rect::new(rp.right() - 176.0 - 100.0, fy, 88.0, 36.0), Tag::Quiet).clicked;
     });
+    // Naming a bundle: one line on a slip.
+    let nw = &mut h.nw;
+    let (mut keep, mut no) = (false, false);
+    let m = slip(ui, "name_bundle", "Tie these notes into a bundle", nw.naming && open, |ui| {
+        let th = ui.th;
+        ui.paragraph("It keeps the rules, not the land or the seed, and waits with the other bundles for your next world.", TextStyle::Book, th.ink2);
+        let f = ui.text_field("bundle_name", &mut nw.bundle_name, "What is it called?", 24, false);
+        ui.space(4.0);
+        let r = ui.alloc(0.0, 44.0);
+        let ready = !ws_types::text::clean(&nw.bundle_name, 24).is_empty();
+        ui.enabled_if(ready, "Give it a name first", |ui| { keep = tag(ui, "Tie it up", Rect::new(r.right() - 150.0, r.y, 150.0, 42.0), Tag::Stamp).clicked; });
+        keep = (keep || f.submitted) && ready;
+        no = tag(ui, "Never mind", Rect::new(r.right() - 150.0 - 122.0, r.y + 3.0, 112.0, 36.0), Tag::Quiet).clicked;
+    });
+    if keep {
+        let mut s = nw.settings.clone(); s.sanitize();
+        ui.emit(UiAction::SavePreset(ws_types::text::clean(&nw.bundle_name, 24), Box::new(s)));
+        ui.toast("Tied up. It is with your bundles now.", ToastKind::Good);
+    }
+    if keep || no || m.close { nw.naming = false; }
+    let naming = h.nw.naming;
     if create { let a = h.nw.create(entropy); ui.emit(a); ui.sound("open"); h.close_all(); }
     if go_player { h.open(Screen::Player); }
-    SheetResponse { visible: resp.visible, close: resp.close || cancel }
+    SheetResponse { visible: resp.visible, close: (resp.close && !naming) || cancel }
 }
 
 fn truth_block(nw: &mut NewWorld, ui: &mut Ui) {

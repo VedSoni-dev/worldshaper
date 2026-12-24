@@ -4,6 +4,8 @@ use crate::hooks::Shared;
 use crate::{material, patterns};
 
 pub const BLOOM_LEVELS: usize = 5;
+/// Side of the rain cover map in texels.
+pub const RAIN_RES: u32 = 256;
 
 pub(crate) struct Targets {
     pub render: (u32, u32),
@@ -98,10 +100,16 @@ pub(crate) fn make_shared(gpu: &Gpu) -> Shared {
     let globals_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("globals"), entries: &[uniform_entry(0, all)] });
     let gsize = std::mem::size_of::<crate::hooks::GlobalsData>() as u64;
     let gbuf = |n: &str| gpu.buffer(n, gsize, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-    let globals_buf = [gbuf("globals main"), gbuf("globals shadow 0"), gbuf("globals shadow 1")];
+    let globals_buf = [gbuf("globals main"), gbuf("globals shadow 0"), gbuf("globals shadow 1"), gbuf("globals rain")];
     let gbind = |b: &wgpu::Buffer| d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("globals"), layout: &globals_layout, entries: &[bind_buf(0, b)] });
     let globals_main = gbind(&globals_buf[0]);
     let globals_shadow = [gbind(&globals_buf[1]), gbind(&globals_buf[2])];
+    let globals_rain = gbind(&globals_buf[3]);
+    // top-down depth of what is overhead near the camera, read by the weather particles
+    let rain_tex = gpu.texture("rain map", RAIN_RES, RAIN_RES, 1, 1, SHADOW_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+    let rain_view = rain_tex.create_view(&wgpu::TextureViewDescriptor::default());
+    let rain_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rain map"), entries: &[tex_entry(0, wgpu::ShaderStages::VERTEX, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth)] });
+    let rain_bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("rain map"), layout: &rain_layout, entries: &[bind_tex(0, &rain_view)] });
 
     let sampler = |label: &str, addr: wgpu::AddressMode, filter: wgpu::FilterMode, mip: wgpu::MipmapFilterMode, aniso: u16, cmp: Option<wgpu::CompareFunction>| d.create_sampler(&wgpu::SamplerDescriptor {
         label: Some(label), address_mode_u: addr, address_mode_v: addr, address_mode_w: addr, mag_filter: filter, min_filter: filter, mipmap_filter: mip, lod_min_clamp: 0.0, lod_max_clamp: 32.0, compare: cmp, anisotropy_clamp: aniso, border_color: None });
@@ -142,7 +150,7 @@ pub(crate) fn make_shared(gpu: &Gpu) -> Shared {
     ] });
     let scene = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("scene"), layout: &scene_layout, entries: &[
         bind_tex(0, &shadow_view), bind_samp(1, &shadow_sampler), bind_tex(2, &pview), bind_samp(3, &linear_repeat), bind_tex(4, &nview), bind_buf(5, &material_buffer)] });
-    Shared { globals_layout, globals_main, globals_shadow, scene_layout, scene, linear_clamp, linear_repeat, nearest_clamp, shadow_sampler, shadow_view, material_buffer, globals_buf,
+    Shared { globals_layout, globals_main, globals_shadow, scene_layout, scene, linear_clamp, linear_repeat, nearest_clamp, shadow_sampler, shadow_view, material_buffer, globals_buf, globals_rain, rain_view, rain_layout, rain_bind,
         shadow_layers: [layer_view(&shadow_tex, 0), layer_view(&shadow_tex, 1)] }
 }
 

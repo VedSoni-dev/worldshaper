@@ -285,6 +285,10 @@ fn ground_at(w: &World, x: i32, z: i32) -> Option<Vec3> {
     let y = w.stand_y(x, z)?; let p = BlockPos::new(x, y, z);
     (w.flags(p) & (P_SOLID | P_FLUID | P_HARM) == 0 && w.flags(p.down()) & P_HARM == 0).then(|| Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5))
 }
+/// Grass to stand on near height `y0` (under roofs and leaves too, never on top of them).
+fn grass_at(w: &World, x: i32, z: i32, y0: i32) -> Option<Vec3> {
+    (y0 - 10..=y0 + 8).map(|y| BlockPos::new(x, y, z)).find(|p| w.flags(p.down()) & crate::path::P_FOOD != 0 && w.flags(p.down()) & P_SOLID != 0 && w.flags(*p) & (P_SOLID | P_FLUID | P_HARM) == 0 && w.flags(p.up()) & P_SOLID == 0).map(|p| Vec3::new(x as f32 + 0.5, p.y as f32, z as f32 + 0.5))
+}
 
 /// Once, when the world starts: dens become packs, and there is life in view of where the player stands.
 fn seed(w: &mut World) {
@@ -304,11 +308,12 @@ fn seed(w: &mut World) {
     for p in &packs { for (c, pop) in w.creatures.pops.iter_mut() { if (p.center.x - (c.0 * 64 + 32)).abs().max((p.center.z - (c.1 * 64 + 32)).abs()) < p.r as i32 + 128 { pop.rows.retain(|r| r.species != p.species); } } }
     // life in view at the first moment: a herd grazing close by, hens at the water, a deer at the trees.
     // Each is skipped where the world has no such animal or no such place.
-    let f = crate::entity::dir_of(w.player.yaw); let mut rng = Rng::new(w.seed, 0, 0x73656564, 1);
+    if w.settings.creature_pct == 0 { return; }
+    let f = crate::entity::dir_of(w.player.yaw); let mut rng = Rng::new(w.seed, 0, 0x73656564, 1); let y0 = pp.y.floor() as i32;
     if let Some(&def) = w.reg.species_ix.get(&sym!("woolback")) {
-        'herd: for a in [0.0f32, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 3.1] { let c = pp + crate::entity::rot(f, a) * 19.0; let mut n = 0;
-            for _ in 0..12 { if let Some(p) = ground_at(w, c.x as i32 + rng.range(-5, 5), c.z as i32 + rng.range(-5, 5)) && (p.y - pp.y).abs() < 6.0 && make(w, def, p, false, false).is_some() { n += 1; if n >= 5 { break 'herd; } } }
-            if n > 0 { break; } }
+        'herd: for dist in [17.0f32, 23.0, 29.0, 36.0] { for a in [0.0f32, 0.45, -0.45, 0.9, -0.9, 1.5, -1.5, 2.3, -2.3, 3.1] { let c = pp + crate::entity::rot(f, a) * dist; let mut n = 0;
+            for _ in 0..14 { if let Some(p) = grass_at(w, c.x as i32 + rng.range(-5, 5), c.z as i32 + rng.range(-5, 5), y0) && w.sees_sky(BlockPos::from_vec(p)) && make(w, def, p, false, false).is_some() { n += 1; if n >= 5 { break 'herd; } } }
+            if n >= 2 { break 'herd; } } }
     }
     if let Some(&def) = w.reg.species_ix.get(&sym!("fenhen")) {
         'water: for ring in [10, 16, 22, 30, 40, 52, 64] { for i in 0..16 { let a = (i as f32 * 2.4 + ring as f32) * 0.39; let (x, z) = (px + (a.cos() * ring as f32) as i32, pz + (a.sin() * ring as f32) as i32);
@@ -319,12 +324,12 @@ fn seed(w: &mut World) {
             if n > 0 { break 'water; } } }
     }
     if let Some(&def) = w.reg.species_ix.get(&sym!("branchdeer")) {
-        'trees: for ring in [26, 34, 42, 52, 64, 78] { for i in 0..20 { let a = (i as f32 + ring as f32 * 0.37) * 0.314; let (x, z) = (px + (a.cos() * ring as f32) as i32, pz + (a.sin() * ring as f32) as i32);
-            let Some(p) = ground_at(w, x, z) else { continue }; let b = BlockPos::from_vec(p);
+        'trees: for ring in [22, 28, 34, 42, 52, 64, 78, 90] { for i in 0..24 { let a = (i as f32 + ring as f32 * 0.37) * 0.262; let (x, z) = (px + (a.cos() * ring as f32) as i32, pz + (a.sin() * ring as f32) as i32);
+            let Some(p) = grass_at(w, x, z, y0) else { continue }; let b = BlockPos::from_vec(p);
             // under leaves, with open sky a few steps toward the player: the treeline
-            let toward = (pp - p).normalize_or_zero() * 4.0; let o = BlockPos::from_vec(p + toward);
-            if w.sees_sky(b) || !w.stand_y(o.x, o.z).is_some_and(|y| w.sees_sky(BlockPos::new(o.x, y, o.z))) { continue; }
-            if make(w, def, p, false, false).is_some() { if let Some(q) = ground_at(w, x + 2, z + 1) { make(w, def, q, false, false); } break 'trees; } } }
+            let o = p + (pp - p).normalize_or_zero() * 5.0;
+            if w.sees_sky(b) || !grass_at(w, o.x.floor() as i32, o.z.floor() as i32, b.y).is_some_and(|q| w.sees_sky(BlockPos::from_vec(q))) { continue; }
+            if make(w, def, p, false, false).is_some() { if let Some(q) = grass_at(w, x + 2, z + 1, b.y) { make(w, def, q, false, false); } break 'trees; } } }
     }
 }
 
@@ -340,11 +345,14 @@ fn packs_step(w: &mut World, round: u64) {
         if !w.is_loaded(pk.den) || !w.is_loaded(pk.center) { continue; }
         if pk.virt > 0 && (w.tick < 40 || crate::entity::hdist(den, pp) > 40.0) {
             let mut rng = w.rng(0x7061 + i as u64, pk.virt as u64);
-            let (x, z) = (pk.den.x + rng.range(-5, 5), pk.den.z + rng.range(-5, 5));
-            let at = crate::path::settle(w, BlockPos::new(x, pk.den.y + 1, z), &crate::path::Caps::BEAST).map(|q| Vec3::new(q.x as f32 + 0.5, q.y as f32, q.z as f32 + 0.5)).or_else(|| ground_at(w, x, z));
-            if let Some(at) = at && let Some(id) = make(w, def, at, false, true) {
-                w.creatures.packs[i].virt -= 1;
-                if let Some(e) = w.ents.get_mut(id) { e.brain.pack = i as u8 + 1; e.brain.home = pk.center; e.brain.food = e.brain.food.max(3500); }
+            for _ in 0..if w.tick < 40 { 12 } else { 1 } {
+                if w.creatures.packs[i].virt == 0 { break; }
+                let (x, z) = (pk.den.x + rng.range(-7, 7), pk.den.z + rng.range(-7, 7));
+                let at = crate::path::settle(w, BlockPos::new(x, pk.den.y + 1, z), &crate::path::Caps::BEAST).map(|q| Vec3::new(q.x as f32 + 0.5, q.y as f32, q.z as f32 + 0.5)).or_else(|| ground_at(w, x, z));
+                if let Some(at) = at && let Some(id) = make(w, def, at, false, false) {
+                    w.creatures.packs[i].virt -= 1;
+                    if let Some(e) = w.ents.get_mut(id) { e.brain.pack = i as u8 + 1; e.brain.home = pk.center; e.brain.food = e.brain.food.max(3500); }
+                }
             }
         }
         if round.is_multiple_of(20) {

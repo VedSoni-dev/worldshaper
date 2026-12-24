@@ -94,6 +94,9 @@ fn main() {
         w.elevation(&out.join("village_from_south.png"), true, -48, 96, -46, 80, 96, 124, 10);
         w.elevation(&out.join("green_from_south.png"), true, -13, 27, -63, 50, 98, 120, 16);
         w.elevation(&out.join("west_row_from_green.png"), false, -104, 56, -13, 12, 98, 112, 16);
+        w.elevation(&out.join("hut_from_south.png"), true, -80, 36, -100, 30, 118, 148, 14);
+        w.elevation(&out.join("east_row_from_green.png"), true, -40, 70, -62, 12, 98, 114, 14);
+        w.elevation(&out.join("falls_from_north.png"), true, 90, 60, 40, 45, 90, 140, 8);
         w.elevation(&out.join("knoll_view_north.png"), true, -110, 220, -6, 240, 92, 150, 5);
     }
     if want("sections") {

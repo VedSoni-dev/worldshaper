@@ -9,8 +9,8 @@ const CAVE_DRONE: f32 = 0.02; const CAVE_RUMBLE: f32 = 0.1; const CAVE_MOAN: f32
 const CRICKET_G: f32 = 0.045; const KATYDID_G: f32 = 0.05; const FROG_G: f32 = 0.05; const BIRD_G: f32 = 0.085; const UNDERWATER_G: f32 = 0.9; const STRANGE_G: f32 = 0.02;
 
 #[derive(Clone, Copy, Debug)]
-pub struct AmbCtl { pub time: f32, pub rain: f32, pub wind: f32, pub water: f32, /** -1 left .. 1 right: where the nearest running water is */ pub water_pan: f32, pub cave: f32, pub night: f32, pub underwater: f32, pub strange: f32, pub strain: f32, pub prof: BiomeProfile }
-impl Default for AmbCtl { fn default() -> Self { AmbCtl { time: 0.2, rain: 0.0, wind: 0.2, water: 0.0, water_pan: 0.0, cave: 0.0, night: 0.0, underwater: 0.0, strange: 0.0, strain: 0.0, prof: BiomeProfile::default() } } }
+pub struct AmbCtl { pub time: f32, pub rain: f32, pub wind: f32, pub water: f32, /** -1 left .. 1 right: where the nearest running water is */ pub water_pan: f32, pub cave: f32, pub night: f32, pub underwater: f32, pub strange: f32, pub strain: f32, /** 0 open sky .. 1 under a roof */ pub indoor: f32, /** 0 valley floor .. 1 high ridge */ pub height: f32, /** 0..1 snowfall instead of rain */ pub snow: f32, pub prof: BiomeProfile }
+impl Default for AmbCtl { fn default() -> Self { AmbCtl { time: 0.2, rain: 0.0, wind: 0.2, water: 0.0, water_pan: 0.0, cave: 0.0, night: 0.0, underwater: 0.0, strange: 0.0, strain: 0.0, indoor: 0.0, height: 0.0, snow: 0.0, prof: BiomeProfile::default() } } }
 
 /// How much the birds sing at a time of day (0 = sunrise, 0.5 = sunset): a dawn chorus, a quiet day, a short dusk burst.
 pub fn bird_activity(time: f32, night: f32) -> f32 {
@@ -97,7 +97,7 @@ impl Ambience {
         let a = 1.0 - (-(n as f32) / (0.45 * self.sr)).exp();
         let (c, t) = (&mut self.c, &self.tgt);
         macro_rules! s { ($($f:ident),*) => { $( c.$f += (t.$f - c.$f) * a; )* } }
-        s!(rain, wind, water, water_pan, cave, night, underwater, strange, strain);
+        s!(rain, wind, water, water_pan, cave, night, underwater, strange, strain, indoor, height, snow);
         macro_rules! sp { ($($f:ident),*) => { $( c.prof.$f += (t.prof.$f - c.prof.$f) * a; )* } }
         sp!(birds, insects, frogs, leaves, whistle, surf);
         c.time = t.time;
@@ -128,8 +128,8 @@ impl Ambience {
         let sr = self.sr; let dt = n as f32 / sr; let isr = 1.0 / sr;
         self.smooth(n);
         let c = self.c;
-        let open = 1.0 - c.cave; let dry = 1.0 - c.underwater;
-        let out = (1.0 - 0.85 * c.cave) * dry;
+        let open = 1.0 - c.cave.max(0.75 * c.indoor); let dry = 1.0 - c.underwater;
+        let out = (1.0 - 0.85 * c.cave.max(0.65 * c.indoor)) * dry;
         self.slow += dt * 0.07; self.slow -= self.slow.floor();
         self.warp = c.strain * 0.035 * fsin(self.slow * 4.3) + c.strange * 0.012 * fsin(self.slow * 2.3);
         let warp = 1.0 + self.warp;
@@ -142,7 +142,7 @@ impl Ambience {
         for i in 0..n { nl[i] = self.rng.white(); nr[i] = self.rng.white(); }
 
         // --- air and wind
-        let wind_eff = (0.1 + 0.9 * c.wind) * out;
+        let wind_eff = (0.1 + 0.9 * c.wind) * out * (1.0 + 0.9 * c.height);
         if wind_eff > 1e-4 {
             let fc = 250.0 + 520.0 * g + 220.0 * c.wind;
             self.wind[0].set(fc, 1.1, sr); self.wind[1].set(fc * 1.13, 1.1, sr);
@@ -154,7 +154,7 @@ impl Ambience {
                 l[i] += a + 0.3 * b + ra; r[i] += b + 0.3 * a + rb;
             }
         }
-        let wh = WHISTLE_G * (c.prof.whistle * open * c.wind + c.cave * 0.35 * c.wind.max(0.3)) * dry * g * g * g;
+        let wh = WHISTLE_G * ((c.prof.whistle + 0.6 * c.height).min(1.2) * open * c.wind + c.cave * 0.35 * c.wind.max(0.3) + c.indoor * 0.25 * c.wind) * dry * g * g * g;
         if wh > 1e-4 {
             let fc = lerp(1250.0, 420.0, c.cave) * (1.0 + 0.22 * fsin(self.slow * 9.0) + 0.1 * g) * warp;
             self.whistle.set(fc, 14.0, sr);
@@ -180,12 +180,13 @@ impl Ambience {
         }
 
         // --- rain
-        let rain = c.rain * (1.0 - 0.93 * c.cave) * (1.0 - 0.7 * c.underwater);
+        let rain = c.rain * (1.0 - 0.93 * c.cave) * (1.0 - 0.5 * c.indoor) * (1.0 - 0.7 * c.underwater);
         if rain > 1e-3 {
-            let gh = RAIN_HISS * rain.powf(1.2) * (1.0 - 0.6 * c.cave);
-            let p_drop = rain * 520.0 * isr;
+            // snow falls as a soft hush with almost no patter; a roof turns rain into a low drumming
+            let gh = RAIN_HISS * rain.powf(1.2) * (1.0 - 0.6 * c.cave) * (1.0 - 0.45 * c.snow) * (1.0 - 0.5 * c.indoor);
+            let p_drop = rain * 520.0 * isr * (1.0 - 0.92 * c.snow);
             let gp = RAIN_PAT * (0.5 + 0.5 * rain);
-            let gl = RAIN_LOW * rain * rain; let a = lp_coef(420.0, sr);
+            let gl = RAIN_LOW * rain * rain * (1.0 + 2.5 * c.indoor) * (1.0 - c.snow); let a = lp_coef(420.0, sr);
             for i in 0..n {
                 let dl = if self.rng.f() < p_drop { self.rng.range(0.3, 1.0) } else { 0.0 };
                 let dr = if self.rng.f() < p_drop { self.rng.range(0.3, 1.0) } else { 0.0 };

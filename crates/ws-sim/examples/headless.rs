@@ -11,13 +11,13 @@ fn main() {
     let ticks = minutes * 60 * TPS as u64;
     let t0 = Instant::now();
     let mut w = World::new(WorldSettings { powers: Powers::Given, ..Default::default() }, &PlayerProfile::default());
-    let mut cmds = Vec::new(); let mut vox = Vec::new(); let mut ren = Vec::new(); let mut snap = Snapshot::default();
+    let mut cmds = Vec::new(); let mut vox = Vec::new(); let mut ren = Vec::new(); let mut want = Vec::new(); let mut snap = Snapshot::default();
     let mut times: Vec<u32> = Vec::with_capacity(ticks as usize);
     let (mut gen_ns, mut columns, mut sections, mut effects) = (0u128, 0usize, 0usize, 0usize);
     println!("world made in {:.1} ms; running {ticks} ticks ({minutes} min of play)", t0.elapsed().as_secs_f64() * 1e3);
     for _ in 0..ticks {
         let g = Instant::now();
-        while !w.ready() { let before = w.cols.staged.len(); w.pump_sync(); columns += w.cols.staged.len() - before; }
+        while !w.ready() { w.wanted(&mut want); columns += want.len(); w.pump_sync(); }
         gen_ns += g.elapsed().as_nanos();
         script::scripted(&w, &mut cmds);
         let t = Instant::now();

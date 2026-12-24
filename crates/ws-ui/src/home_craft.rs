@@ -110,19 +110,25 @@ pub fn word(ui: &mut Ui, key: &str, r: Rect, label: &str, chosen: bool, style: T
 
 /// A row of words, one ringed. Returns true when the choice changed. Widths follow the words.
 pub fn words_row(ui: &mut Ui, key: &str, r: Rect, labels: &[&str], sel: &mut usize, style: TextStyle) -> bool {
-    let n = labels.len().max(1) as f32;
-    let mut text_w = 0.0; for l in labels { text_w += ui.measure(l, style); }
-    // Room round each word for its ring; tighter when the row is full.
-    let pad = ((r.w - text_w - 4.0 * (n - 1.0)) / n).clamp(12.0, 26.0);
-    let mut x = r.x; let mut changed = false;
+    let mut changed = false;
+    let mut cells = [Rect::ZERO; 12];
+    let n = words_rects(ui, r, labels, style, &mut cells);
     ui.push_id(key, |ui| {
-        for (i, l) in labels.iter().enumerate() {
-            let w = (ui.measure(l, style) + pad).ceil();
-            if word(ui, l, Rect::new(x, r.y, w, r.h), l, *sel == i, style).clicked && *sel != i { *sel = i; changed = true; }
-            x += w + 4.0;
+        for (i, l) in labels.iter().enumerate().take(n) {
+            if word(ui, l, cells[i], l, *sel == i, style).clicked && *sel != i { *sel = i; changed = true; }
         }
     });
     changed
+}
+/// Where each word of a `words_row` sits (up to 12). Returns how many.
+pub fn words_rects(ui: &mut Ui, r: Rect, labels: &[&str], style: TextStyle, out: &mut [Rect; 12]) -> usize {
+    let n = labels.len().min(12);
+    let mut text_w = 0.0; for l in &labels[..n] { text_w += ui.measure(l, style); }
+    // Room round each word for its ring; tighter when the row is full.
+    let pad = ((r.w - text_w - 4.0 * (n as f32 - 1.0)) / n.max(1) as f32).clamp(12.0, 26.0);
+    let mut x = r.x;
+    for (i, l) in labels[..n].iter().enumerate() { let w = (ui.measure(l, style) + pad).ceil(); out[i] = Rect::new(x, r.y, w, r.h); x += w + 4.0; }
+    n
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -163,6 +169,14 @@ pub fn tag(ui: &mut Ui, label: &str, r: Rect, kind: Tag) -> Response {
     resp
 }
 
+/// The writable part of the left and right page of a journal filling `r`. Pure: the bot script and tests use it too.
+pub fn journal_pages(r: Rect) -> (Rect, Rect) {
+    let b = r.inset_xy(15.0, 13.0);
+    let mid = (b.x + b.w * 0.5).round();
+    let (lp, rp) = (Rect::new(b.x, b.y, mid - b.x, b.h), Rect::new(mid, b.y, b.right() - mid, b.h));
+    (Rect::new(lp.x + 30.0, lp.y + 24.0, lp.w - 30.0 - 32.0, lp.h - 44.0), Rect::new(rp.x + 32.0, rp.y + 24.0, rp.w - 32.0 - 30.0, rp.h - 44.0))
+}
+
 /// An open leather-bound journal filling `r`. Returns the writable part of the left and right page.
 pub fn journal(ui: &mut Ui, r: Rect) -> (Rect, Rect) {
     // Boards: leather showing round the page block, stitched along the edge.
@@ -182,7 +196,7 @@ pub fn journal(ui: &mut Ui, r: Rect) -> (Rect, Rect) {
         ui.fill(Rect::new(mid + i as f32 * px, b.y, px, b.h), 0.0, rgba(0x3A2C1A, a));
         ui.fill(Rect::new(mid - (i + 1) as f32 * px, b.y, px, b.h), 0.0, rgba(0x3A2C1A, a * 0.8));
     }
-    (Rect::new(lp.x + 30.0, lp.y + 24.0, lp.w - 30.0 - 32.0, lp.h - 44.0), Rect::new(rp.x + 32.0, rp.y + 24.0, rp.w - 32.0 - 30.0, rp.h - 44.0))
+    journal_pages(r)
 }
 
 /// A ribbon bookmark hanging out of the top of the book at `x`.

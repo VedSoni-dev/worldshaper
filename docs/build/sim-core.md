@@ -57,8 +57,19 @@ Worn and selected items run their `Every` rules; dropped items react to being st
 - 518 columns generated in 1.0 s outside the tick (1.9 ms each, single thread).
 - `scripts/cargo-lock.sh test --release -p ws-sim --test sim`: 15 tests, about 20 s.
 
+## Round two
+- **Shapes** (`physics.rs`): boxes in sixteenths copied from ws-voxel `mesh_shapes.rs`; `w.ids.shape` holds per block id whether it collides, is a plain cube, a fluid, an opaque wall. Plain cubes take the fast path. Fences are 1.5 m to a body and 1 m to the crosshair. The crosshair picks shaped blocks by their drawn boxes; a ray that passes beside a torch goes on to what is behind it.
+- **First tick and jumps** (`stream.rs`): while `booting` (new world, loaded save, the tick after a respawn or teleport) `provide` puts a column straight into the world and joins its light (one budget slice per column), outside any tick. The next tick only runs the `on_column` hooks in sorted order. Measured: first tick 3.6 ms (was 13 to 15), worst tick with four deaths and respawns in an hour 5.2 ms.
+- **Morning**: a new world starts 4.5 % into the day (54 s after sunrise at the default day), with full sky light.
+- **Gifts**: see `sim-internals.md`. Creative: forming takes 2 ticks and never waits for AI, every registry spell is in the HUD book, flight, `SetTime`, `SetWeather` and `WriteLaw` are always allowed. Survival: each gated command asks `gifts::level` and refuses with a toast (at most one per 5 s) and the HUD hint.
+- **`WriteLaw { words }`**: `ws_create::truth_to_law`, cause kind Words, actor "you", line "Your word: ...", then the ordinary `Op::ProposeLaw` path (ws-law may queue it for a slot).
+- **Lessons and hiring**: `Command::Trade` with a spell as the thing wanted (see docs/INTEGRATION.md).
+- **Signs**: `World::set_sign(at, text)` stores up to 120 cleaned characters per Sign-role block (saved, removed with the block, shown as the target note). No command reaches it yet. Proposed smallest ws-types addition: `Command::Write { at: BlockPos, text: String }`, and `RenderEvent::Sign { at: BlockPos, text: String }` (empty = wiped) if the renderer is to draw the words.
+- **Pack animals**: 16 slots per tame `pack`-tagged animal, addressed by the UI as a crate at `inventory::pack_addr(id)` (y = -4096), so `CrateMove` and `HudView::crate_open` work unchanged.
+- **Long run**: `scripts/cargo-lock.sh run --release -p ws-sim --example longrun -- 5` (hours; `--log-minutes N`, `--no-save`). `script::wander` keeps a heading for minutes, goes round or digs through what stops it, towers out of pits, eats, digs, builds, talks, casts, describes, fuses, dies and respawns.
+
 ## Known gaps
-- Collision treats every solid cell as a full cube, except lower slabs (half) and open doors (none). Stairs are walked by stepping, upper slabs are full cubes.
+- Collision boxes are axis-aligned copies of the drawn boxes; a leaning torch and crystal spikes are one box each. Body-against-body collision does not exist.
 - Scoped law PropMods never reach block physics (see `sim-internals.md`).
 - If a save is taken within a tick or two of a column border crossing, the loaded world has its light already settled while the original was still stitching; a rule reading light at that border could differ for those ticks.
 - Sleeping speeds up the clock and stations, not random ticks (the rule engine can read `time.lapse`).
@@ -66,4 +77,3 @@ Worn and selected items run their `Every` rules; dropped items react to being st
 - Trading gives one of the wanted thing per command at the villager's price (`MindState::price`) x TradePrice dial.
 - `PlayerView` has no light value, so a glowing hat cannot light the scene from the snapshot alone; the renderer can read `Glow` of the held and worn stacks from `HudView::slots`.
 - Law rules of kind `Every` attached to items by a law (not by the item's own definition) do not run for worn items.
-- The first tick of a new or loaded world takes 13 to 15 ms (over the 8 ms budget, once).

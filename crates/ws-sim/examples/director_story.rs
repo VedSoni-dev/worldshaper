@@ -42,7 +42,9 @@ impl Bot {
     }
     fn aim(w: &World, at: Vec3) -> (f32, f32) { let d = at - w.player.eye_pos(); let l = d.length().max(0.001); ((d.x).atan2(-d.z), (d.y / l).asin()) }
     fn look(out: &mut Vec<Command>, yaw: f32, pitch: f32, forward: f32) { out.push(Command::Move(MoveInput { dir: [0.0, forward], yaw, pitch, jump: false, sprint: false, crouch: false, rise: 0.0 })); }
-    fn go(w: &World, out: &mut Vec<Command>, x: f32, z: f32) { let y = w.stand_y(x.floor() as i32, z.floor() as i32).map(|y| y as f32 + 0.05).unwrap_or(w.player.pos.y + 2.0); out.push(Command::Teleport { x, y, z }); }
+    /// Real ground under a spot: below any canopy, so the player never arrives on top of a tree.
+    fn ground(w: &World, x: i32, z: i32) -> Option<i32> { let mut y = w.height_at(x, z)?; while y > 1 { let d = w.def_at(BlockPos::new(x, y - 1, z)); if w.solid(BlockPos::new(x, y - 1, z)) && !d.tags.contains(&sym!("leaf")) && !d.tags.contains(&sym!("trunk")) { break; } y -= 1; } Some(y) }
+    fn go(w: &World, out: &mut Vec<Command>, x: f32, z: f32) { let y = Self::ground(w, x.floor() as i32, z.floor() as i32).map(|y| y as f32 + 0.05).unwrap_or(w.player.pos.y + 2.0); out.push(Command::Teleport { x, y, z }); }
     fn note(&mut self, what: &'static str) { *self.counts.entry(what).or_default() += 1; }
     /// Nearest block within r that passes the test, searched in rings so the nearest wins.
     fn find_block(w: &World, r: i32, ok: impl Fn(&BlockDef) -> bool) -> Option<BlockPos> {
@@ -92,7 +94,7 @@ impl Bot {
                 let q = self.target.unwrap(); let (yaw, pitch) = Self::aim(w, q.center());
                 out.push(Command::SelectSlot(if fell { SLOT_AXE } else if farm { SLOT_BLADE } else { SLOT_PICK })); Self::look(out, yaw, pitch, 0.0); out.push(Command::Dig(true));
             }
-            Do::Replant => { if s.is_multiple_of(20) { self.yaw += 0.9; out.push(Command::SelectSlot(SLOT_SAPLING)); Self::look(out, self.yaw, -0.6, 1.0); out.push(Command::Place); } }
+            Do::Replant => { if s.is_multiple_of(20) { self.yaw += 0.9; out.push(Command::SelectSlot(SLOT_SAPLING)); Self::look(out, self.yaw, -0.6, 0.0); out.push(Command::Place); } }
             Do::Build => { if s.is_multiple_of(6) { self.yaw += 0.21; out.push(Command::SelectSlot(SLOT_BLOCK)); Self::look(out, self.yaw, -0.55 + ((s / 180) % 3) as f32 * 0.25, 0.0); out.push(Command::Place); } }
             Do::Hunt => {
                 if w.ents.get(self.prey).is_none() { self.prey = Self::nearest(w, 56.0, |e| e.kind == EntKind::Creature && e.owner.is_none()).unwrap_or(EntityId::NONE); if self.prey.is_none() { if s.is_multiple_of(100) { Self::go(w, out, p.x - 45.0, p.z + 20.0); } return; } }
@@ -135,7 +137,7 @@ fn play(style: Style, hours: u64, seed: u64, kind: DirectorKind, quiet: bool) ->
         if i % 600 == 1 { bot.kit(&mut w); }
         bot.play(&w, &mut cmds);
         let t = std::time::Instant::now(); w.advance(&cmds); worst = worst.max(t.elapsed().as_micros());
-        for e in w.events_this_tick() { if e.actor == EntityId::PLAYER || matches!(e.kind, EventKind::LawBorn { .. } | EventKind::LawChanged { .. } | EventKind::ConvictionSpread { .. } | EventKind::PlayerDied { .. }) { let name = format!("{:?}", e.kind); let name = name.split([' ', '(', '{']).next().unwrap_or("").to_string(); *seen.entry(name).or_default() += 1; } }
+        for e in w.events_this_tick() { if e.actor == EntityId::PLAYER || matches!(e.kind, EventKind::LawBorn { .. } | EventKind::LawChanged { .. } | EventKind::ConvictionSpread { .. } | EventKind::PlayerDied { .. }) { let name = format!("{:?}", e.kind); let name = name.split([' ', '(', '{']).next().unwrap_or("").to_string(); *seen.entry(name).or_default() += 1;  if let EventKind::PlayerDied { kind } = &e.kind { *seen.entry(format!("died of {kind:?} while {:?}", bot.doing)).or_default() += 1; } } }
         if !quiet && w.tick.is_multiple_of(36_000) { eprintln!("   {:?} {:>3} min: {} entries, {} laws, {} live events, tension {}, {:.0} s", style, w.tick / 1200, w.law.history.len(), w.law.laws.len(), w.director.instances.len(), w.director.tension(), t0.elapsed().as_secs_f64()); }
     }
     eprintln!("{style:?}: {ticks} ticks in {:.0} s, worst tick {:.1} ms", t0.elapsed().as_secs_f64(), worst as f64 / 1000.0);
@@ -160,6 +162,11 @@ fn report(r: &Run) {
     println!("-- Director seeded {total} events {by:?} (kind: events, distinct templates); legends {} %", by.get("Legend").map(|v| v.0 * 100 / total.max(1)).unwrap_or(0));
     println!("-- templates: {}", fired.join(", "));
     println!("-- laws: {} ({} from the Director, {} live), species made {}, feuds live {}, title {:?}, book {} entries", w.law.laws.len(), w.law.laws.iter().filter(|l| l.tags.contains(&sym!("director"))).count(), w.law.laws.iter().filter(|l| l.tags.contains(&sym!("director")) && matches!(l.status, LawStatus::Active | LawStatus::Locked)).count(), d.species_made, d.feuds().len(), d.player_title(), w.law.history.len());
+    // The Director names the authored villagers by the order they were born in. Check that against where each one lives.
+    let people = &ws_content::content().villagers; let first = d.first_villager;
+    let (mut right, mut all) = (0, 0);
+    for e in w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::Villager) { if let Some(v) = people.get(e.id.0.wrapping_sub(first) as usize) { all += 1; if e.brain.home == BlockPos::new(v.home.0, v.home.1, v.home.2) { right += 1; } } }
+    println!("-- villager names by birth order: {right} of {all} authored villagers match their homes; strangers brought {}", d.strangers);
     let _ = &r.ops;
 }
 

@@ -40,7 +40,7 @@ impl World {
             law: ws_law::LawState::new(&settings), mind: ws_mind::MindState::new(&settings), magic: ws_create::magic::MagicState::new(&settings), director: ws_law::director::Director::new(&settings),
             rules: Default::default(), creatures: Default::default(), gifts: Default::default(),
             dials: [100; Dial::ALL.len()], laws_view: Vec::new(), law_sig: 0, gifts_sig: 0, all_spells: Vec::new(), has_scoped: false, bases: Vec::new(),
-            forming: Vec::new(), forming_serial: 0, stamps: Vec::new(), chests: BTreeMap::new(), packs: BTreeMap::new(), signs: BTreeMap::new(), retired: Vec::new(), skip: 0,
+            forming: Vec::new(), forming_serial: 0, stamps: Vec::new(), chests: BTreeMap::new(), packs: BTreeMap::new(), signs: BTreeMap::new(), villager_keys: BTreeMap::new(), looted: Default::default(), retired: Vec::new(), skip: 0,
             stations: vec![StationKind::Hand], pressures: Vec::new(), pressures_at: 0, pressures_sig: 0, settings_ver: 1, settings_arc: Arc::new(settings.clone()),
             history_arc: Arc::new(Vec::new()), history_len: 0, history_sig: 0,
             people: Vec::new(), people_dirty: true, hud: Arc::new(HudView::default()), hud_dirty: true, hud_sig: 0, registry_dirty: false, paused: false,
@@ -127,6 +127,7 @@ impl World {
 
         spawn::step(self);
         self.ents.sweep();
+        if self.tick.is_multiple_of(1200) && !self.villager_keys.is_empty() { let ents = &self.ents; self.villager_keys.retain(|id, _| ents.get(EntityId(*id)).is_some()); }
         // nobody is draining the render queue (headless): keep only the newest
         if self.render.len() > 8192 { let cut = self.render.len() - 4096; self.render.drain(..cut); }
         time::step(self);

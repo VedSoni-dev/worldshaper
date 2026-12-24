@@ -20,6 +20,8 @@ pub struct Library {
     pub(super) confirm_cdelete: bool,
     pub(super) corder: Vec<usize>,
     pub(super) csig: Option<(usize, usize, u64)>,
+    /// Choosing which world a creation goes to.
+    pub(super) bring: bool,
     /// The ink drawing chosen for each creation (by index in `HomeData::creations`), worked out once.
     pub(super) csketch: Vec<Option<crate::Sketch<'static>>>,
     pub(super) buf: String,

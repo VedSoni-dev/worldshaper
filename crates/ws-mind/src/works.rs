@@ -121,8 +121,8 @@ impl MindState {
             let subj = c.claim.subj;
             match c.claim.pred {
                 Pred::IsCursed if !c.old && !matches!(subj.kind, TermKind::Player | TermKind::Person | TermKind::Village) && self.place_of(subj).is_some() => { let _ = shun.try_push(subj); }
-                Pred::IsDangerous | Pred::IsEnemy if subj.kind == TermKind::Creature => { if !ward.contains(&subj) { let _ = ward.try_push(subj); } }
-                Pred::IsFriend | Pred::IsSafe if subj.kind == TermKind::Creature && !c.old => { if !truce.contains(&subj) { let _ = truce.try_push(subj); } }
+                Pred::IsDangerous | Pred::IsEnemy if subj.kind == TermKind::Creature && !ward.contains(&subj) => { let _ = ward.try_push(subj); }
+                Pred::IsFriend | Pred::IsSafe if subj.kind == TermKind::Creature && !truce.contains(&subj) => { let _ = truce.try_push(subj); }
                 _ => {}
             }
         }
@@ -163,7 +163,7 @@ impl MindState {
                 let site = f.shrine; let Some(&cid) = f.tenets.first() else { continue; };
                 let subj = self.claims[cid as usize].claim.subj;
                 let mut givers: ArrayVec<Vid, 3> = ArrayVec::new();
-                for v in 0..self.people.len() as Vid { let p = &self.people[v as usize]; if p.faith == fi as u8 && p.loaded && !p.dead && !matches!(p.activity, Activity::Errand | Activity::Flee | Activity::Hide) && rng::hash2(self.seed ^ self.day as u64, v as u64 ^ 0x0ff) % 3 != 0 && givers.try_push(v).is_err() { break; } }
+                for v in 0..self.people.len() as Vid { let p = &self.people[v as usize]; if p.faith == fi as u8 && p.loaded && !p.dead && !matches!(p.activity, Activity::Errand | Activity::Flee | Activity::Hide) && !rng::hash2(self.seed ^ self.day as u64, v as u64 ^ 0x0ff).is_multiple_of(3) && givers.try_push(v).is_err() { break; } }
                 let flowers = ["daisy", "poppy", "bluebell"];
                 for (n, &v) in givers.iter().enumerate() {
                     let p = &mut self.people[v as usize]; p.activity = Activity::Errand; p.act_until = now + 800; p.errand = (site.offset(n as i32 - 1, 0, 3), GoalKind::Worship);

@@ -16,16 +16,18 @@ pub(crate) mod index;
 #[cfg(test)] pub(crate) mod testworld;
 #[cfg(test)] mod tests;
 #[cfg(test)] mod world_tests;
-pub use engine::{Bucket, Change, Engine, EntRef, Ev, Saved, Sim, Stats, Subject, Trig};
-pub use index::{scaled_mods, CRule, RuleIndex, SharedIndex};
+pub use engine::{Boom, Bucket, Change, Engine, EntRef, Ev, Queues, Saved, Sim, Stats, Subject, Trig};
+pub use index::{scaled_mods, signal_loops, CRule, RuleIndex, SharedIndex};
 
-/// Everything the rule engine keeps. Only `Saved` (budgets, fatigue, cooldowns, counters, learned rules,
-/// personal property changes) is written to the save and hashed; indices, queues and wheels are rebuilt.
+/// Everything the rule engine keeps. Written to the save and hashed: `Saved` (budgets, fatigue, cooldowns,
+/// counters, learned rules, personal property changes) and `Queues` (queued triggers, sweeps, the wheels of
+/// cells to revisit, pending explosions, each section's budget lanes), so that a loaded world goes on exactly
+/// as if it had never been saved. Indices, census and scratch are rebuilt.
 #[derive(Clone, Default)]
 pub struct RuleState(pub Engine);
-impl Serialize for RuleState { fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> { self.0.sv.serialize(s) } }
+impl Serialize for RuleState { fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> { (&self.0.sv, &self.0.queues()).serialize(s) } }
 impl<'de> Deserialize<'de> for RuleState {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> { let mut e = Engine::new(); e.sv = Saved::deserialize(d)?; e.sanitize(); Ok(RuleState(e)) }
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> { let (sv, q) = <(Saved, Queues)>::deserialize(d)?; Ok(RuleState(Engine::from_saved(sv, q))) }
 }
 impl RuleState {
     pub fn stats(&self) -> &Stats { &self.0.stats }
@@ -46,12 +48,14 @@ impl RuleState {
 pub enum Host { Cell(BlockPos), Entity(EntityId), /** item held (or dropped) by `holder` */ Item { holder: EntityId, item: Sym }, Spell { caster: EntityId, spell: Sym } }
 /// One trigger raised from outside the rule engine. `trig` = `Trigger::index()` of the trigger kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Fire { pub trig: u8, pub host: Host, /** trigger counterpart (Who::Other) */ pub other: EntityId, pub at: BlockPos, /** what the player or spell aims at (Who::Target / Where::Target) */ pub target: EntityId, pub target_at: BlockPos, /** `Flag` bit for FlagSet/FlagCleared, radius for Hears */ pub flag: u8 }
+pub struct Fire { pub trig: u8, pub host: Host, /** trigger counterpart (Who::Other) */ pub other: EntityId, pub at: BlockPos, /** what the player or spell aims at (Who::Target / Where::Target) */ pub target: EntityId, pub target_at: BlockPos, /** `Flag` bit for FlagSet/FlagCleared; for Hears the distance to the sound's source in metres */ pub flag: u8, /** what was eaten, for `Ate(what: ..)` (an item or block key) */ pub item: Sym }
 impl Fire {
     pub fn new(trig: &Trigger, host: Host, at: BlockPos) -> Fire {
         let flag = match trig { Trigger::FlagSet(f) | Trigger::FlagCleared(f) => *f as u8, Trigger::Hears { min_r } => *min_r, _ => 0 };
-        Fire { trig: trig.index() as u8, host, other: EntityId::NONE, at, target: EntityId::NONE, target_at: at, flag }
+        Fire { trig: trig.index() as u8, host, other: EntityId::NONE, at, target: EntityId::NONE, target_at: at, flag, item: Sym::NONE }
     }
+    /// Name the thing that was eaten (`Ate`), so that a rule can test its key.
+    pub fn item(mut self, item: Sym) -> Fire { self.item = item; self }
     pub fn by(mut self, other: EntityId) -> Fire { self.other = other; self }
     pub fn aim(mut self, target: EntityId, at: BlockPos) -> Fire { self.target = target; self.target_at = at; self }
 }
@@ -77,8 +81,8 @@ fn to_ev(w: &World, f: &Fire) -> Option<Ev> {
     let ix = &w.rules.0.ix;
     let trig = Trig::from_index(f.trig, f.flag)?;
     let (host, slot) = match f.host {
-        // the block or creature may be gone by the time the trigger runs (Broken, Died): remember what it was
-        Host::Cell(p) => { let b = w.get_cell(p).block(); if b.is_air() { return None; } (Subject::Cell(p), b.0 as u32) }
+        // a broken block is gone by the time its trigger runs: remember what it was
+        Host::Cell(p) => { let b = w.get_cell(p).block(); if b.is_air() { return None; } (Subject::Cell(p), if matches!(trig, Trig::Broken) { b.0 as u32 } else { u32::MAX }) }
         Host::Entity(id) => (Subject::Ent(id), slot_of(w, id)),
         Host::Item { holder, item } => (Subject::Held { holder, item: *ix.reg.item_ix.get(&item)? }, u32::MAX),
         Host::Spell { caster, spell } => (Subject::Spell { caster, spell: ix.reg.spell_ix.get(&spell).copied().unwrap_or(u16::MAX) }, u32::MAX),
@@ -86,7 +90,47 @@ fn to_ev(w: &World, f: &Fire) -> Option<Ev> {
     let other = if f.other.is_none() { Subject::None } else { Subject::Ent(f.other) };
     let target = if !f.target.is_none() { Subject::Ent(f.target) } else if f.target_at != f.at { Subject::Cell(f.target_at) } else { Subject::None };
     let oslot = if f.other.is_none() { u32::MAX } else { slot_of(w, f.other) };
-    Some(Ev::on(trig, host, f.at).by(other).aim(target).slot(slot).oslot(oslot))
+    // what was eaten: named by the caller, or the item this tick's `Fed` fact names, or what the feeder holds
+    let mut food = f.item;
+    if food.is_none() && matches!(trig, Trig::Ate) && let Host::Entity(me) = f.host {
+        food = w.events.iter().rev().take(16).find_map(|e| match &e.kind { EventKind::Fed { who, item, .. } if *who == me && e.tick == w.tick => Some(*item), _ => None }).unwrap_or(Sym::NONE);
+        if food.is_none() && let Some(o) = w.ent(f.other) { food = o.holding.key; }
+    }
+    let thing = match (ix.reg.item_ix.get(&food), ix.reg.block_ix.get(&food)) { _ if food.is_none() => u32::MAX, (Some(i), _) => ix.slot_item(*i), (None, Some(b)) => b.0 as u32, _ => u32::MAX };
+    Some(Ev::on(trig, host, f.at).by(other).aim(target).slot(slot).oslot(oslot).thing(thing))
+}
+
+/// Loose blocks in flight: bodies the player can watch (`EntKind::FallingBlock`). They are made by
+/// `Sim::fall_entity` when a loose block starts to fall near the player, fall under gravity, and become a
+/// block again where they come to rest. `cool[0]` holds the cell, `cool[1]` the height it started from,
+/// `cool[2]` is 1 for a block that rises (Levity over 50).
+pub(crate) fn falling_bodies(w: &mut World) {
+    if !w.ents.list.iter().any(|e| e.alive && e.kind == EntKind::FallingBlock) { return; }
+    let g = crate::physics::gravity(w);
+    let open = |w: &World, p: BlockPos| p.in_height() && w.is_loaded(p) && { let c = w.get_cell(p); c.is_air() || { let pr = w.reg.bprops(c.block()); pr.get(Prop::Solid) < 50 && !pr.has(Prop::Fluid) && pr.get(Prop::Hard) <= 10 } };
+    for i in 0..w.ents.list.len() {
+        let e = &w.ents.list[i];
+        if !e.alive || e.kind != EntKind::FallingBlock { continue; }
+        let (pos, mut vel, cell, from, up) = (e.pos, e.vel, Cell(e.cool[0]), e.cool[1] as i32, e.cool[2] != 0);
+        let at = BlockPos::from_vec(pos);
+        if cell.is_air() || cell.block().0 as usize >= w.reg.blocks.len() || pos.y < -8.0 || pos.y > WORLD_HEIGHT as f32 + 8.0 { w.ents.list[i].alive = false; continue; }
+        if !w.is_loaded(at) { let e = &mut w.ents.list[i]; e.prev = e.pos; continue; } // waits at the edge of the loaded world
+        vel = Vec3::new(0.0, (vel.y + if up { g * 0.5 } else { -g } * TICK_DT).clamp(-40.0, 40.0), 0.0);
+        let ny = pos.y + vel.y * TICK_DT;
+        // cell by cell from where it is to where it would be: the first closed cell stops it
+        let (mut cy, goal, step) = (at.y, ny.floor() as i32, if up { 1 } else { -1 });
+        let mut rest = None;
+        while cy != goal { if open(w, BlockPos::new(at.x, cy + step, at.z)) { cy += step; } else { rest = Some(cy); break; } }
+        if rest.is_none() && !open(w, BlockPos::new(at.x, cy + step, at.z)) && (if up { ny >= cy as f32 } else { ny <= cy as f32 }) { rest = Some(cy); }
+        let Some(y) = rest else { let e = &mut w.ents.list[i]; e.prev = pos; e.pos.y = ny; e.vel = vel; continue; };
+        w.ents.list[i].alive = false;
+        // it becomes a block again in the first open cell at or behind where it stopped; if there is none it is loot
+        let Some(place) = (0..4).map(|k| BlockPos::new(at.x, y - k * step, at.z)).find(|p| open(w, *p)) else { let key = w.reg.block(cell.block()).key; Sim::drop_item(w, pos, Thing::block(key), 1); continue; };
+        if World::set_cell(w, place, cell).is_some() {
+            let fell = (from - place.y).unsigned_abs().min(200) as u8;
+            with(w, |e, w| { let ix = e.ix.clone(); e.sync(w); e.landed(&ix, w, place, cell, fell.max(1)); });
+        }
+    }
 }
 
 /// Called by the lead: the registry or the law set changed (also once after new/load). Recompile indices.
@@ -139,7 +183,22 @@ impl Sim for World {
     fn biome(&self, x: i32, z: i32) -> Sym { self.biome_at(x, z) }
     fn light(&self, p: BlockPos) -> u8 { self.light_at(p) }
     fn light_raw(&self, p: BlockPos) -> u8 { World::light_raw(self, p) }
-    fn has_scoped(&self) -> bool { self.has_scoped }
+    fn scopes(&self, out: &mut Vec<LawScope>) {
+        if !self.has_scoped { return; }
+        out.extend(self.laws_view.iter().filter(|l| l.scope != LawScope::World && !l.mods.is_empty() && matches!(l.status, LawStatus::Active | LawStatus::Locked)).map(|l| l.scope));
+    }
+    fn fall_entity(&mut self, at: BlockPos, c: Cell, up: bool) -> bool {
+        // only where the player can see it: within 48 m
+        if at.center().distance_squared(self.player.pos) > 48.0 * 48.0 || !self.reg.block_ix.contains_key(&self.reg.block(c.block()).key) { return false; }
+        let mut e = crate::world::Entity::new(EntKind::FallingBlock, Vec3::new(at.x as f32 + 0.5, at.y as f32, at.z as f32 + 0.5));
+        e.half_w = 0.5; e.height = 1.0; e.born = self.tick; e.flags = c.flags();
+        e.stack = ItemStack::new(Thing::block(self.reg.block(c.block()).key), 1);
+        (e.cool[0], e.cool[1], e.cool[2]) = (c.0, at.y as u32, up as u32);
+        if self.ents.spawn(e).is_none() { return false; }
+        World::set_cell(self, at, Cell::AIR);
+        true
+    }
+    fn falling_bodies(&self) -> u32 { self.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::FallingBlock).count() as u32 }
     fn scoped_props(&self, at: BlockPos, b: BlockId, props: &mut Props) { let d = self.reg.block(b); self.scoped_mods(at, Kinds::BLOCK, d.key, &d.tags, props); }
 
     fn cell(&self, p: BlockPos) -> Cell { self.get_cell(p) }
@@ -188,9 +247,9 @@ impl Sim for World {
         if !self.player.dead { out.push((EntityId::PLAYER, Kinds::PLAYER, 0)); }
         for e in &self.ents.list {
             if !e.alive { continue; }
-            let kind = e.kinds();
-            if kind == Kinds::ITEM { if e.stack.thing.kind == ThingKind::Item && let Some(i) = self.reg.item_ix.get(&e.stack.thing.key) { out.push((e.id, kind, *i)); } }
-            else if e.is_being() { out.push((e.id, kind, e.def)); }
+            // a dropped block has no item definition (def u16::MAX: no rules of its own), but it still touches what it lies on
+            if e.kind == EntKind::Item { out.push((e.id, Kinds::ITEM, if e.stack.thing.kind == ThingKind::Item { self.reg.item_ix.get(&e.stack.thing.key).copied().unwrap_or(u16::MAX) } else { u16::MAX })); }
+            else if e.is_being() { out.push((e.id, e.kinds(), e.def)); }
         }
     }
     fn near(&self, at: Vec3, r: f32, max: usize, out: &mut Vec<EntityId>) {
@@ -271,12 +330,27 @@ impl Sim for World {
     }
     fn take_held(&mut self, holder: EntityId, item: Sym) -> bool { holder == EntityId::PLAYER && self.settings.mode != GameMode::Creative && self.inv.take(Thing::item(item), 1) > 0 }
 
+    // Feel and Remember go out as facts that ws-mind reads (the contract is in docs/build/sim-internals.md):
+    // `Recorded { kind: "feel:<mood>:<p|m><amount>" }` and `Recorded { kind: "remember:<fact>[:<subject>]" }`,
+    // actor = who feels or remembers, pos = where (for Remember: where the subject is).
     fn feel(&mut self, who: EntityId, mood: Mood, delta: i8) {
-        // a negative delta calms: it sets the opposite of what it names
-        let mood = if delta >= 0 { mood } else { Mood::Content };
-        self.ops.push(Op::SetMood { who, mood, strength: delta.unsigned_abs().saturating_mul(4).min(100) });
+        let name = match mood { Mood::Content => "content", Mood::Joy => "joy", Mood::Anger => "anger", Mood::Fear => "fear", Mood::Sorrow => "sorrow", Mood::Awe => "awe", Mood::Disgust => "disgust", Mood::Curiosity => "curiosity" };
+        let Some(at) = self.pos_of(who).map(BlockPos::from_vec) else { return };
+        if let Some(kind) = Sym::try_new(&format!("feel:{name}:{}{}", if delta < 0 { 'm' } else { 'p' }, delta.unsigned_abs())) { World::emit(self, at, who, EventKind::Recorded { kind }); }
+        // animals have no mind to read it: their face changes at once
+        if self.ents.get(who).is_some_and(|e| e.kind == EntKind::Creature) { self.ops.push(Op::SetMood { who, mood: if delta >= 0 { mood } else { Mood::Content }, strength: delta.unsigned_abs().saturating_mul(4).min(100) }); }
     }
-    fn remember(&mut self, who: EntityId, fact: Sym, _about: Subject, at: BlockPos) { self.emit(at, who, EventKind::Recorded { kind: fact }); }
+    fn remember(&mut self, who: EntityId, fact: Sym, about: Subject, at: BlockPos) {
+        let subject = match about {
+            Subject::Ent(EntityId::PLAYER) => sym!("you"),
+            Subject::Ent(id) => self.ents.get(id).map(|e| match e.kind { EntKind::Villager => sym!("villager"), EntKind::Item => e.stack.thing.key, _ => e.species }).unwrap_or(Sym::NONE),
+            Subject::Cell(p) => { let c = self.get_cell(p); if c.is_air() { Sym::NONE } else { self.reg.block(c.block()).key } }
+            Subject::Held { item, .. } => self.reg.items.get(item as usize).map(|d| d.key).unwrap_or(Sym::NONE),
+            _ => Sym::NONE,
+        };
+        let kind = if subject.is_some() { Sym::try_new(&format!("remember:{fact}:{subject}")) } else { None }.or_else(|| Sym::try_new(&format!("remember:{fact}")));
+        if let Some(kind) = kind { World::emit(self, at, who, EventKind::Recorded { kind }); }
+    }
     fn set_weather(&mut self, kind: WeatherKind, ticks: u16) { crate::time::set_weather(self, kind, ticks as u32); }
     fn fx(&mut self, at: BlockPos, fx: Sym, sound: Sym) {
         let c = at.center();

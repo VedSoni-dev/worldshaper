@@ -216,7 +216,7 @@ impl Entities {
 
 /// A creation that is still forming in the world (fusion.md 8).
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct FormingJob { pub id: u32, pub creation: Creation, pub at: BlockPos, pub done_at: u64, pub deadline: u64, pub how: Verb, pub words: String, pub color: u32, pub instability: u8, pub waiting_ai: bool, pub count: u16, /** given back if it is cancelled */ pub inputs: Vec<ItemStack>, pub from: Vec3, pub started: u64, /** the result already exists in this world */ pub known: bool }
+pub struct FormingJob { pub id: u32, pub creation: Creation, pub at: BlockPos, pub done_at: u64, pub deadline: u64, pub how: Verb, pub words: String, pub color: u32, pub instability: u8, pub waiting_ai: bool, pub count: u16, /** given back if it is cancelled */ pub inputs: Vec<ItemStack>, pub from: Vec3, pub started: u64, /** the result already exists in this world */ pub known: bool, /** things the sentence invented on the way; registered before the creation itself */ pub parts: Vec<Creation> }
 /// A structure being stamped a few blocks per tick.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StampJob { pub structure: Sym, pub at: BlockPos, pub turn: u8, pub rate: u16, pub next: u32, pub by: EntityId }
@@ -283,6 +283,10 @@ pub struct World {
     pub chests: BTreeMap<BlockPos, Chest>,
     /// Saddlebags of tame pack animals by entity id, with where the animal last stood.
     pub packs: BTreeMap<u32, (BlockPos, Chest)>,
+    /// Authored key of each villager body (`EntityInfo::species` for villagers), by entity id.
+    pub villager_keys: BTreeMap<u32, Sym>,
+    /// Crates of generated structures that have paid out their loot.
+    pub looted: std::collections::BTreeSet<BlockPos>,
     /// What is written on signs.
     pub signs: BTreeMap<BlockPos, String>,
     /// Creations the player retired: still defined, no longer offered or spreading.
@@ -410,9 +414,15 @@ impl World {
     pub fn near_infos(&self, p: Vec3, r: f32, max: usize, out: &mut Vec<EntityInfo>) {
         out.clear();
         if !self.player.dead && self.player.pos.distance_squared(p) <= r * r { out.push(self.player_info()); }
-        self.ents.for_near(p, r, |_, e| out.push(e.info()));
+        self.ents.for_near(p, r, |_, e| out.push(self.info_of(e)));
         out.sort_by(|a, b| a.pos.distance_squared(p).total_cmp(&b.pos.distance_squared(p)).then(a.id.cmp(&b.id)));
         out.truncate(max);
+    }
+    /// `Entity::info`, with a villager's own key as its species (who it is, not what it is).
+    pub fn info_of(&self, e: &Entity) -> EntityInfo {
+        let mut i = e.info();
+        if e.kind == EntKind::Villager && let Some(k) = self.villager_keys.get(&e.id.0) { i.species = *k; }
+        i
     }
     pub fn player_info(&self) -> EntityInfo {
         let pl = &self.player;

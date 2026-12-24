@@ -66,18 +66,18 @@ const PADS: [Pad; 15] = [
 ];
 /// Trodden paths: half width, then the line. Edges are worn unevenly (see `on_path`).
 const PATHS: [(f32, &[(f32, f32)]); 14] = [
-    (1.5, &[(-0.5, -4.0), (-0.5, -28.0)]),                                              // knoll to the bridge
+    (1.0, &[(-0.5, -5.0), (-0.5, -28.0)]),                                              // knoll to the bridge
     (1.5, &[(-0.5, -44.0), (-0.5, -62.0)]),                                             // bridge to the green
     (1.0, &[(-13.5, -100.5), (13.5, -100.5), (13.5, -61.5), (-13.5, -61.5), (-13.5, -100.5)]),  // around the green
     (0.9, &[(-24.0, -61.5), (24.0, -61.5)]),                                            // forge to bakery
-    (0.9, &[(14.0, -79.5), (26.0, -79.5), (42.0, -92.0), (58.0, -104.0), (65.0, -108.0)]),  // green to The Count
+    (0.9, &[(14.0, -79.5), (26.0, -79.5), (40.0, -88.0), (51.0, -103.0), (60.0, -99.0), (66.0, -107.0)]),  // green to The Count
     (0.9, &[(-14.0, -74.5), (-28.0, -74.5), (-46.0, -84.0)]),                           // green to the west fork
     (0.7, &[(-46.0, -84.0), (-54.0, -100.0), (-60.0, -109.0), (-63.0, -112.5)]),        // fork to the hut
     (0.7, &[(-60.5, -56.0), (-56.0, -66.0), (-46.0, -84.0)]),                           // stepping stones to the fork
-    (0.8, &[(-1.0, -4.0), (-8.0, -13.0), (-13.0, -17.5), (-13.5, -22.0)]),              // knoll to Low Field
+    (0.7, &[(-2.0, -5.0), (-8.0, -13.0), (-13.0, -17.5), (-13.5, -22.0)]),              // knoll to Low Field
     (0.7, &[(-40.0, -27.5), (-52.0, -34.0), (-60.5, -40.5)]),                           // barn to the stepping stones
-    (0.7, &[(1.5, 4.0), (10.0, 40.0), (17.5, 74.0)]),                                   // knoll to The Yawn
-    (0.7, &[(4.0, 2.0), (40.0, 14.0), (84.0, 26.0)]),                                   // knoll to Glasswater
+    (0.6, &[(1.5, 5.0), (10.0, 40.0), (17.5, 74.0)]),                                   // knoll to The Yawn
+    (0.6, &[(5.0, 3.0), (40.0, 14.0), (84.0, 26.0)]),                                   // knoll to Glasswater
     (1.0, &[(9.5, -101.0), (9.5, -150.0), (10.0, -200.0), (10.0, -232.0)]),             // green to The Gap
     (0.6, &[(-78.0, -86.0), (-60.0, -86.0), (-46.0, -84.0)]),                           // fork to the old grove
 ];
@@ -194,10 +194,10 @@ impl Valley {
         if hill > 0.4 {
             let m = (hill / 18.0).min(1.0);
             let easy = smoothstep(2.5, 8.0, path_d(x, z));
-            let crag = if x < 0.0 { 1.5 } else { 1.0 };
-            hill += m * (5.0 * ridged2(self.seed ^ 0x70, x as f64 / 36.0, z as f64 / 36.0, 2) - 2.2) * crag * (0.35 + 0.65 * easy)
+            let crag = if x < 0.0 { 1.5 } else { 1.25 };
+            hill += m * (5.5 * ridged2(self.seed ^ 0x70, x as f64 / 36.0, z as f64 / 36.0, 2) - 2.2) * crag * (0.35 + 0.65 * easy)
                 + m * 1.2 * fbm2(self.seed ^ 0x72, x as f64 / 8.0, z as f64 / 8.0, 2)
-                + m * easy * crag * 3.2 * smoothstep(0.22, 0.3, noise2(self.seed ^ 0x73, x as f64 / 12.0, z as f64 / 12.0));
+                + m * easy * crag * 3.2 * smoothstep(0.14, 0.22, noise2(self.seed ^ 0x73, x as f64 / 12.0, z as f64 / 12.0));
         }
         bumps += hill;
         // The heights never stand on the water.
@@ -332,9 +332,11 @@ impl Valley {
                 if lumpy || here.is_air() || soft(Cell::new(here)) {
                     let h = hash2(self.seed ^ 0xC7, x, z);
                     let slope = |r: i32| { let mut s = 0; for (dx, dz) in [(r, 0), (-r, 0), (0, r), (0, -r)] { let (nx, nz) = ((lx as i32 + dx).clamp(0, 31) as usize, (lz as i32 + dz).clamp(0, 31) as usize); s = s.max((buf.ground[nx | nz << 5] as i32 - gy).abs()); } s };
-                    let rough = wy <= gy && (slope(1) >= 2 || slope(2) >= 4);
-                    let bank = wy <= gy && (lumpy || h % 16 == 0) && { let d = river_d(x as f32, z as f32); d > 4.5 && d < 8.5 };
-                    let want = (rough && h % 9 == 0) || (bank && h % 5 < 2);
+                    // One in 13 on scree and at the feet of cliffs, one in 40 on the river's gravel; the banks are not scree.
+                    let want = wy <= gy && (lumpy || h % 13 == 0 || h % 40 == 0) && {
+                        let d = river_d(x as f32, z as f32);
+                        if d < 12.0 { h % 40 == 0 && d > 4.5 && d < 8.5 } else { h % 13 == 0 && (slope(1) >= 2 || slope(2) >= 4) }
+                    };
                     if lumpy && !want { buf.set(x, gy + 1, z, Cell::AIR); } else if !lumpy && want && wy <= gy && !chert.is_air() && !on_path(self.seed, x, z) { buf.set(x, gy + 1, z, Cell::new(chert)); }
                 }
             }
@@ -513,7 +515,7 @@ impl Valley {
             (eye, Vec3::new(65.5, 132.5 + dy, -106.5)),                     // a stone of The Count
             (eye, spot("hut_rock", 0.4)),                                    // the rock above the hut
             (eye, Vec3::new(8.5, 99.6 + dy, -31.5)),                        // whoever stands on Fisher's rock
-            (eye, Vec3::new(7.5, self.top(7, -6) as f32 + 3.5, -5.5)),      // First Alder
+            (eye, Vec3::new(7.5, self.top(7, -6) as f32 + 6.5, -5.5)),      // First Alder
         ]
     }
     /// Feet position and facing (radians, 0 = north) of a new player.

@@ -253,7 +253,7 @@ impl Director {
             EffectDef::StartFeud => {
                 let war = b.a.is_none() || b.b.is_none();
                 if (war && (b.species.is_none() || b.other.is_none())) || self.feuds.is_full() { return false; }
-                self.feuds.push(Feud { id: inst.id, template: t.id, a: if war { EntityId::NONE } else { b.a }, b: if war { EntityId::NONE } else { b.b }, sa: if war { b.species } else { Sym::NONE }, sb: if war { b.other } else { Sym::NONE }, stage: FeudStage::Slight, cause: inst.cause.clone(), started: tick, last_step: tick, at: b.at, thing: b.thing, ..Default::default() });
+                self.feuds.push(Feud { id: inst.id, template: t.id, a: if war { EntityId::NONE } else { b.a }, b: if war { EntityId::NONE } else { b.b }, sa: if war { b.species } else { Sym::NONE }, sb: if war { b.other } else { Sym::NONE }, stage: FeudStage::Slight, cause: inst.cause.clone(), started: tick, last_step: tick, at: b.at, thing: if b.thing.key.is_none() && !war && b.species.is_some() { Thing::creature(b.species) } else { b.thing }, ..Default::default() });
                 if !war { ops.push(Op::SetMood { who: b.b, mood: Mood::Anger, strength: 40 }); ops.push(Op::Emit(Box::new(Event { tick, pos: b.at, actor: b.b, kind: EventKind::SignalFired { signal: sym!("feud_slight") } }))); }
             }
             EffectDef::SetGrudge { v } => { if let Some(p) = self.deeds.people.iter_mut().find(|p| p.id == b.b) { p.grudge = p.grudge.max(*v); }
@@ -448,7 +448,8 @@ impl Director {
         f.stage = next; f.last_step = tick;
         let ctx = self.ctx(w, EvKind::Feud, EvTier::S, true, 0, false, false);
         let stage = match next { FeudStage::Cold => "cold", FeudStage::Open => "open", FeudStage::Reckoning => "reckoning", _ => "settled" };
-        let own_worse = worse && lib.has(&format!("{}.worse.x", f.template));
+        // Its own "you made it worse" is said once; after that the stages speak for themselves.
+        let own_worse = worse && !f.worse_told && lib.has(&format!("{}.worse.x", f.template)); if own_worse { f.worse_told = true; }
         let line = self.feud_entry(f, w, ops, tick, stage, match next { FeudStage::Cold => if own_worse { 30 } else { 20 }, FeudStage::Open => 40, FeudStage::Reckoning => 55, _ => 25 }, if own_worse { "worse" } else { stage });
         match next {
             FeudStage::Cold => {

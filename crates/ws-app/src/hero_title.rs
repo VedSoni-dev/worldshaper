@@ -104,7 +104,8 @@ pub fn word(p: &Placement, block: Cell, foot: Cell, ground: &dyn Fn(i32, i32) ->
     }
     plan.pieces.sort_by(|a, b| a.t.total_cmp(&b.t));
     plan.secs = plan.pieces.last().map_or(0.0, |x| x.t);
-    let (a, b) = (p.at(-3, -2, -3), p.at(WORD_LEN + 2, GLYPH_H + 14, DEPTH + 2));
+    // A forecourt as well: nothing tall between the word and whoever reads it.
+    let (a, b) = (p.at(-4, -2, -30), p.at(WORD_LEN + 13, GLYPH_H + 14, DEPTH + 2));
     plan.clear = Some((BlockPos::new(a.x.min(b.x), a.y, a.z.min(b.z)), BlockPos::new(a.x.max(b.x), b.y, a.z.max(b.z))));
     plan
 }

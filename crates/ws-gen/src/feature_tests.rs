@@ -32,6 +32,7 @@ fn spawn_and_landmark_blocks() {
     for (place_key, block) in [("bell_bell", "bell"), ("shrine_shrine", "shrine"), ("home_venn_bed", "bedroll"), ("home_venn_bed2", "bedroll"), ("home_tull_bed", "bedroll"), ("home_karsh_bed", "bedroll"), ("home_quill_bed", "bedroll"),
         ("home_orrel_bed", "bedroll"), ("home_hesk_bed", "bedroll"), ("home_ilka_bed", "bedroll"), ("home_dell_bed", "bedroll"), ("home_fennick_bed", "bedroll"), ("hut_bed", "bedroll"), ("hut_rock", "stone"), ("stall_weight", "crate"), ("bell_top", "thatch")] {
         let p = place(place_key);
+        if block == "bedroll" { assert_eq!(w.g.reg.block(w.get(p.x, p.y, p.z)).role, BlockRole::Bed, "{place_key} at {p:?} is {}", w.key(p.x, p.y, p.z)); continue; }
         assert_eq!(w.key(p.x, p.y, p.z), block, "{place_key} at {p:?}");
     }
     // Doors lead somewhere: the spot outside each door is free and has a floor.
@@ -240,7 +241,7 @@ fn no_liquid_stands_against_cave_air() {
 #[test]
 fn stamped_blocks_face_the_right_way() {
     let w = world();
-    let cell = |p: BlockPos| { let c = w.col(p.x >> 5, p.z >> 5)[(p.x & 31) as usize | ((p.z & 31) as usize) << 5 | (p.y as usize) << 10]; (w.g.reg.block(c.block()).key.as_str(), c.level() & 3) };
+    let cell = |p: BlockPos| { let c = w.col(p.x >> 5, p.z >> 5)[(p.x & 31) as usize | ((p.z & 31) as usize) << 5 | (p.y as usize) << 10]; let d = w.g.reg.block(c.block()); (if d.role == BlockRole::Door { "door" } else { d.key.as_str() }, c.level() & 3) };
     // Sides: 0 +X, 1 -X, 2 +Z, 3 -Z. The door leaf sits on the side of the `_door` spot, which is outside.
     for (k, side) in [("home_venn", 0), ("home_karsh", 0), ("home_dell", 0), ("home_orrel", 1), ("home_ilka", 1), ("home_fennick", 2), ("shrine", 2), ("hut", 2), ("forge", 3), ("bakery", 3)] {
         let out = place(&format!("{k}_door"));

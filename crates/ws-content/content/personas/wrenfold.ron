@@ -2,8 +2,9 @@
 // what they remember from before you came, and the true thing each one hides.
 // A secret's facts are topic keys: "pred:subject.object". Hours are 0-24.
 [
-(key: "odra", nick: ["gran", "grandmother", "the old woman"], tic: (text: "mark me", at: End, pct: 28),
+(key: "odra", nick: ["gran", "grandmother", "the old woman"], tic: (text: "mark me", alts: ["mark my words", "as I live", "and I do not say it twice"], at: End, pct: 28), door: (-15, 101, -96),
   lines: [
+    (a: "chat", w: "day", t: "When I was a girl, {them}, that roof was thatch and the thatch was better."),
     (a: "greet", w: "first", t: "So. The one from the knoll. Wrenfold was here before you and will be here after. Now, who are you?"),
     (a: "greet", w: "day", t: "{you}. Stand where I can see you. My eyes are forty years older than my opinions."),
     (a: "doubt", w: "trust", t: "I have heard forty years of things said at this bell. Most of them were Wessa. Why should yours be different?"),
@@ -22,8 +23,9 @@
     hint: "Odra's up before the baker some mornings, carrying a bucket toward the Founder's Oak. A tree that old ought to manage on its own.",
     caught: "I am inspecting it. At four in the morning. With a bucket. As elders do.")),
 
-(key: "brannoc", nick: ["bram", "bran"], tic: (text: "Hm.", at: Start, pct: 35),
+(key: "brannoc", nick: ["bram", "bran"], tic: (text: "Hm.", alts: ["Hmph.", "Tch.", "Well."], at: Start, pct: 32), door: (-15, 101, -82),
   lines: [
+    (a: "chat", w: "day", t: "Your roof wants doing before the rains, {them}. I can see daylight through it from my field."),
     (a: "greet", w: "first", t: "You're the knoll one. Mind the furrows. Those are this year's bread."),
     (a: "greet", w: "day", t: "{you}. If you've come to talk, talk while I work."),
     (a: "doubt", w: "skeptic", t: "Gods. Hm. Does it plough?"),
@@ -43,8 +45,9 @@
     caught: "Stone was crooked. I'm straightening it. At night. Hm.",
     loss: "the boundary stones have walked four paces into my pasture")),
 
-(key: "sela", nick: ["the baker's wife"], tic: (text: "love", at: End, pct: 40),
+(key: "sela", nick: ["the baker's wife"], tic: (text: "love", alts: ["pet", "my dear", "duck"], at: End, pct: 36), door: (-15, 101, -82),
   lines: [
+    (a: "chat", w: "day", t: "{them}! You look peaky. Take a roll. Take two, one is for arguing with."),
     (a: "greet", w: "first", t: "Come in, you're letting the warm out. Have you eaten? You've not eaten. Nobody from that knoll ever has."),
     (a: "greet", w: "morning", t: "Morning! First batch is out. Mind your fingers, it bites."),
     (a: "doubt", w: "trust", t: "Oh, no. I don't think so. But have a roll for trying."),
@@ -62,8 +65,9 @@
     caught: "I'm only pinning up a recipe. It's a holy recipe.",
     loss: "I'm a loaf short every morning before I've sold one")),
 
-(key: "hesk", nick: ["the hunter"], tic: (text: "*spits*", at: Action, pct: 30),
+(key: "hesk", nick: ["the hunter"], tic: (text: "*spits*", alts: ["*scratches the old bite*", "*checks the tree line*", "*cracks his knuckles*"], at: Action, pct: 30), door: (15, 101, -85),
   lines: [
+    (a: "chat", w: "day", t: "Tracked something big by the wood this morning, {them}. Bigger than you. Bigger than your house."),
     (a: "greet", w: "first", t: "You're in my light. …You're the knoll one. Can you shoot? No. Thought not."),
     (a: "greet", w: "day", t: "{you}. Tracked a branchdeer four miles this morning. Big one. You should've seen it."),
     (a: "doubt", w: "trust", t: "Sounds like something Brannoc would say. And he says a lot."),
@@ -81,8 +85,9 @@
     hint: "Hesk goes by Wessa's stall just before the evening bell and comes away with a full bag. Then he's a mighty hunter all supper.",
     caught: "I'm buying bait. Meat-shaped bait. Clear off.")),
 
-(key: "ilka", nick: ["the healer"], tic: (text: "obviously", at: End, pct: 30),
+(key: "ilka", nick: ["the healer"], tic: (text: "obviously", alts: ["naturally", "as anyone could see", "clearly"], at: End, pct: 30), door: (15, 101, -73),
   lines: [
+    (a: "chat", w: "day", t: "{them}. That cough. No, don't tell me, I can hear what it is from here."),
     (a: "greet", w: "first", t: "You're upright and not bleeding. So this is social. How unusual."),
     (a: "greet", w: "day", t: "{you}. Still alive, I see. No thanks to anything I did."),
     (a: "doubt", w: "trust", t: "And you've tested that. Thoroughly. No? Then it's a rumour with a hat on."),
@@ -101,8 +106,9 @@
     hint: "Funny how all of Ilka's cures smell the same. Fever, bad back, heartbreak. Mint.",
     caught: "Yes, it's a mint patch. A medicinal mint patch.")),
 
-(key: "dov", nick: ["the smith"], tic: (text: "*hums*", at: Action, pct: 30),
+(key: "dov", nick: ["the smith"], tic: (text: "*hums*", alts: ["*taps the anvil*", "*wipes his hands*", "*hums a bar of something*"], at: Action, pct: 30), door: (-15, 101, -69),
   lines: [
+    (a: "chat", w: "day", t: "Bring that hinge by, {them}. I've heard it complaining across the green all week."),
     (a: "greet", w: "first", t: "Mind the sparks. …You're the knoll one. You look like you've never held a hammer."),
     (a: "greet", w: "day", t: "{you}. Stand clear of the anvil and say your piece."),
     (a: "doubt", w: "trust", t: "I believe what I can hit with a hammer. Bring me that and we'll talk."),
@@ -121,8 +127,9 @@
     caught: "Just looking at where it stood. Go home.",
     loss: "my woodpile's been short every morning this month")),
 
-(key: "tam", nick: ["the keeper", "the priest"], tic: (text: "…", at: Trail, pct: 45),
+(key: "tam", nick: ["the keeper", "the priest"], tic: (text: "…", alts: ["… yes.", "… or so it seems to me."], at: Trail, pct: 36), door: (15, 101, -97),
   lines: [
+    (a: "chat", w: "day", t: "Did you see it last night, {them}? So bright you could have read by it."),
     (a: "greet", w: "first", t: "Oh… you're the one from the knoll. I saw you arrive. I see most things, from the roof."),
     (a: "greet", w: "night", t: "Oh… you're awake too. Good. It's better with two. Look how bright it is tonight."),
     (a: "greet", w: "day", t: "Oh, it's you. I was sweeping. I'm always sweeping."),
@@ -140,8 +147,9 @@
     hint: "Tam's on his roof an hour before midnight, every night, talking. There's nobody up there with him. We've checked.",
     caught: "Oh… I was only… the roof needed… I was talking to it. Don't tell Odra.")),
 
-(key: "wessa", nick: ["the trader", "the merchant"], tic: (text: "Between us:", at: Start, pct: 35),
+(key: "wessa", nick: ["the trader", "the merchant"], tic: (text: "Between us:", alts: ["Strictly between us:", "No charge for this:", "Lean in:"], at: Start, pct: 32), door: (-29, 101, -87),
   lines: [
+    (a: "chat", w: "day", t: "{them}, I've something put by that's exactly your size. Or will be."),
     (a: "greet", w: "first", t: "A customer. Or a browser. I can turn one into the other."),
     (a: "greet", w: "day", t: "{you}! My favourite kind of visitor: the kind with pockets."),
     (a: "doubt", w: "trust", t: "I've sold that exact story myself. It didn't hold water then either."),
@@ -158,8 +166,9 @@
     hint: "Buy a pound of salt from Wessa and weigh it at home. Go on. Then come and tell me what a pound is.",
     caught: "This stone? Spare. For balance. You saw nothing, and nothing has a price.")),
 
-(key: "jun", nick: ["the woodcutter"], tic: (text: "sorry", at: End, pct: 35),
+(key: "jun", nick: ["the woodcutter"], tic: (text: "sorry", alts: ["if that's all right", "sorry, sorry", "I think"], at: End, pct: 34), door: (-13, 101, -103),
   lines: [
+    (a: "chat", w: "day", t: "Oh, {them}. I counted my logs twice today. It was fine. Probably fine."),
     (a: "greet", w: "first", t: "Oh! You startled me. Hello. You're the knoll person. Is the knoll nice? It looks nice."),
     (a: "greet", w: "day", t: "Oh, {you}. Hello. I wasn't doing anything. I mean, I was working. Hello."),
     (a: "doubt", w: "trust", t: "I just… I don't think that's right? I could be wrong. I'm usually wrong. But I don't think so."),
@@ -177,8 +186,9 @@
     caught: "I was only… these are… don't tell Dov.",
     loss: "my woodpile's been short every morning this month")),
 
-(key: "pip", nick: ["the child", "the kid"], tic: (text: "Guess what!", at: Start, pct: 40),
+(key: "pip", nick: ["the child", "the kid"], tic: (text: "Guess what!", alts: ["You know what?", "Listen, listen!", "Oh! Oh!"], at: Start, pct: 36), door: (-15, 101, -96),
   lines: [
+    (a: "chat", w: "day", t: "{them}! {them}! Do you want to know something I'm not supposed to know?"),
     (a: "greet", w: "first", t: "You're the knoll person! I saw you first. Everyone says they did but it was me."),
     (a: "greet", w: "day", t: "{you}! What did you do today? Did you break anything? Can I see?"),
     (a: "doubt", w: "trust", t: "That's not true. I'd know. I know everything in Wrenfold. Ask me anything."),
@@ -197,8 +207,9 @@
     caught: "It's NOT a wolf. It's a long dog. Don't tell Gran.",
     loss: "I'm a loaf short every morning before I've sold one")),
 
-(key: "maro", nick: ["the herder", "the shepherd"], tic: (text: "*sighs*", at: Action, pct: 35),
+(key: "maro", nick: ["the herder", "the shepherd"], tic: (text: "*sighs*", alts: ["*counts under his breath*", "*glances toward the pen*", "*rubs his eyes*", "*picks wool off his sleeve*"], at: Action, pct: 26), door: (-29, 101, -68),
   lines: [
+    (a: "chat", w: "day", t: "You've not seen a woolback go by, {them}? Grey face. Answers to nothing."),
     (a: "greet", w: "first", t: "Hello. Don't mind me, I'm counting. You're the one from the knoll. Welcome, I suppose."),
     (a: "greet", w: "day", t: "{you}. You've not seen a woolback wandering? No. Nobody ever has."),
     (a: "doubt", w: "memory", t: "Friends. {Mem}. Go and tell the other nine about friendship."),
@@ -216,8 +227,9 @@
     hint: "Maro says twelve woolbacks. Stand at the pen and count. Take your time. You won't need much.",
     caught: "I'm only counting. It comes out the same every time. That's the trouble.")),
 
-(key: "kessa", nick: ["the builder"], tic: (text: "Right.", at: Start, pct: 35),
+(key: "kessa", nick: ["the builder"], tic: (text: "Right.", alts: ["So.", "Look.", "Fine."], at: Start, pct: 32), door: (-29, 101, -68),
   lines: [
+    (a: "chat", w: "day", t: "{them}. Your wall leans. I'm not offering, I'm informing."),
     (a: "greet", w: "first", t: "You. Can you lift? Never mind. You're the knoll one. What."),
     (a: "greet", w: "day", t: "{you}. If you're crossing my bridge, step on the third plank and tell me it isn't perfect."),
     (a: "doubt", w: "trust", t: "No. I build things. I know what holds weight, and that doesn't."),
@@ -234,21 +246,69 @@
     hint: "Kessa's got dirt to her elbows every morning and no new wall to show for it. Where's it all going?",
     caught: "This is a drainage survey. Go to bed.")),
 
-// ---- templates for invented people: {self} and {victim} become real neighbours ----
-(key: "pool_eggs", pool: true, secret: (from: 4.5, to: 5.0, at_work_of: "herder", facts: ["stole:{self}.{victim}"], victim: "{victim}", notice: 1, knows: false,
+// ---- templates for invented people: {self} and {victim} become real neighbours, {name} their first name ----
+(key: "pool_eggs", pool: true, tic: (text: "to be fair", alts: ["in fairness", "say what you like"], at: End, pct: 28),
+  lines: [(a: "greet", w: "first", t: "A stranger. I'd offer you an egg, but I've none to spare. None I could account for."), (a: "doubt", w: "trust", t: "I weigh everything twice. You come up light."), (a: "bark", w: "work", t: "One for the pot, one for the… pot."), (a: "feeling", w: "content", t: "Can't grumble. I do, but I can't.")],
+  secret: (from: 4.5, to: 5.0, at_work_of: "herder", facts: ["stole:{self}.{victim}"], victim: "{victim}", notice: 1, knows: false,
   confess: "It's the eggs. I take one. Sometimes two. They'd only hatch into more fenhens, and haven't we enough?", hint: "{name} is out by the coops before light, walking very carefully.", caught: "Just checking they're laying. They are.", loss: "the fenhens are laying short, or somebody's lifting eggs")),
-(key: "pool_nap", pool: true, secret: (from: 14.0, to: 15.0, at_home: true, facts: ["lied:{self}"], notice: 255,
+(key: "pool_nap", pool: true, tic: (text: "*yawns*", alts: ["*stretches*", "*blinks slowly*"], at: Action, pct: 28),
+  lines: [(a: "greet", w: "first", t: "Oh. A new one. Sit down, it's too early to stand. It's always too early to stand."), (a: "doubt", w: "trust", t: "I'd argue, but that's effort. No."), (a: "bark", w: "work", t: "I'm pacing myself. It's a long life."), (a: "bark", w: "tired", t: "Five minutes. Wake me if the bell falls off.")],
+  secret: (from: 14.0, to: 15.0, at_home: true, facts: ["lied:{self}"], notice: 255,
   confess: "I nap. Every afternoon, like a cat. The work gets done. Mostly by other people.", hint: "{name} vanishes after the noon bell and comes back with straw in the hair.", caught: "I'm resting my eyes. Both of them. Go away.")),
-(key: "pool_flowers", pool: true, secret: (from: 21.0, to: 21.5, at: (0, 100, -78), facts: ["loves:{self}.{victim}"], notice: 255,
-  confess: "I leave flowers on a certain step. I've done it for a year. They think it's the wind.", hint: "Somebody leaves flowers on a doorstep by the square. Somebody with {name}'s boots.", caught: "These? I'm weeding. Other people's steps.")),
-(key: "pool_tally", pool: true, secret: (from: 19.0, to: 19.5, at_home: true, facts: ["lied:{self}"], notice: 255,
-  confess: "I add a sack to the tally. Every harvest. One sack. It keeps Odra off my back and it's never yet been counted.", hint: "{name}'s tally and {name}'s storeroom have never met.", caught: "I'm counting. Don't count with me.")),
-(key: "pool_coin", pool: true, secret: (from: 1.0, to: 1.5, at: (0, 100, -78), facts: ["owns:{self}.coin"], notice: 255,
+(key: "pool_flowers", pool: true, tic: (text: "*goes pink*", alts: ["*looks at the ground*", "*smooths their collar*"], at: Action, pct: 24),
+  lines: [(a: "greet", w: "first", t: "Hello. You're new. Do you know anything about flowers? No reason."), (a: "doubt", w: "trust", t: "I believe in very few things, and one of them doesn't know I exist."), (a: "bark", w: "work", t: "Daisies keep best. Not that I pick them."), (a: "praised", t: "Oh! Say that again when somebody particular is passing.")],
+  secret: (from: 21.0, to: 21.5, facts: ["loves:{self}.{victim}"], victim: "{victim}", notice: 255,
+  confess: "I leave flowers on a certain step. I've done it for a year. They think it's the wind.", hint: "Somebody leaves flowers on a doorstep by the green. Somebody with {name}'s boots.", caught: "These? I'm weeding. Other people's steps.")),
+(key: "pool_tally", pool: true, tic: (text: "by my count", alts: ["give or take", "near enough"], at: End, pct: 28),
+  lines: [(a: "greet", w: "first", t: "One stranger. I'll make a note. I make a note of most things."), (a: "doubt", w: "trust", t: "That doesn't add up, and I'm good at making things add up."), (a: "bark", w: "work", t: "Forty sacks. Forty-one. Call it forty-one."), (a: "job", t: "I do my share and I write it down. The writing down is where the art is.")],
+  secret: (from: 19.0, to: 19.5, at_home: true, facts: ["lied:{self}"], notice: 255,
+  confess: "I add a sack to the tally. Every harvest. One sack. It's never yet been counted.", hint: "{name}'s tally and {name}'s storeroom have never met.", caught: "I'm counting. Don't count with me.")),
+(key: "pool_coin", pool: true, tic: (text: "*pats a pocket*", alts: ["*glances at the well*", "*jingles, then stops*"], at: Action, pct: 24),
+  lines: [(a: "greet", w: "first", t: "Stranger. Where are you from? Is it far? Do they know anyone here? Never mind."), (a: "doubt", w: "trust", t: "I trusted somebody once. I had to leave a whole town over it."), (a: "bark", w: "work", t: "Honest work. That's all I do now."), (a: "bark", w: "night", t: "I'll just check the well. For water.")],
+  secret: (from: 1.0, to: 1.5, facts: ["owns:{self}.coin"], notice: 255,
   confess: "There's coin under the third well stone. Mine. From before. I'm not saying before what.", hint: "{name} checks the well at night. Not for water.", caught: "Dropped a button. Down the well. I'm grieving, leave me.")),
-(key: "pool_tool", pool: true, secret: (from: 20.0, to: 20.5, at_work_of: "smith", facts: ["stole:{self}.{victim}"], victim: "{victim}", notice: 3, knows: false,
-  confess: "I borrowed the good file and broke it and put back a bad one. That was two winters ago. I think about it daily.", hint: "{name} won't walk past the forge. Crosses the whole square to avoid it.", caught: "I was returning something. In a sense.", loss: "somebody swapped my good file for a bad one")),
-(key: "pool_feed", pool: true, secret: (from: 18.5, to: 19.0, at_work_of: "farmer", facts: ["loves:{self}.longear"], notice: 255, supports: "is_friend:longear",
-  confess: "I feed the longears. By the field fence, at dusk. Yes, the ones that eat the crop. They have such sensible faces.", hint: "The longears by the Low Field are fat and unafraid. Somebody's fattening them.", caught: "This grain fell. I'm picking it up. Toward the longears.")),
-(key: "pool_pray", pool: true, secret: (from: 10.0, to: 11.0, at_work_of: "keeper", facts: ["lied:{self}"], notice: 255,
+(key: "pool_tool", pool: true, tic: (text: "*winces*", alts: ["*looks away*", "*coughs*"], at: Action, pct: 24),
+  lines: [(a: "greet", w: "first", t: "Hello. You've not come from the forge, have you? Good. Hello."), (a: "doubt", w: "trust", t: "I've said things were fine when they weren't. I know the sound."), (a: "bark", w: "work", t: "A bad tool does good work if you lean on it."), (a: "apology", w: "accept", t: "Sorry's a good word. I should use it more. On certain people.")],
+  secret: (from: 20.0, to: 20.5, at_work_of: "smith", facts: ["stole:{self}.{victim}"], victim: "{victim}", notice: 3, knows: false,
+  confess: "I borrowed the good file and broke it and put back a bad one. That was two winters ago. I think about it daily.", hint: "{name} won't walk past the forge. Crosses the whole green to avoid it.", caught: "I was returning something. In a sense.", loss: "somebody swapped my good file for a bad one")),
+(key: "pool_feed", pool: true, tic: (text: "bless them", alts: ["poor things", "the dears"], at: End, pct: 26),
+  lines: [(a: "greet", w: "first", t: "A stranger! You've a kind face. Animals would like you. That's the test, you know."), (a: "doubt", w: "trust", t: "A longear wouldn't lie to me. You might."), (a: "bark", w: "work", t: "There's crumbs in my pocket if anyone small wants them."), (a: "about", w: "danger", t: "{subj}? Everything's dangerous if nobody's ever been kind to it.")],
+  secret: (from: 18.5, to: 19.0, at_work_of: "farmer", facts: ["loves:{self}.longear"], notice: 255, supports: "is_friend:longear",
+  confess: "I feed the longears. By the field fence, at dusk. Yes, the ones that eat the crop. They have such sensible faces.", hint: "The longears by the field are fat and unafraid. Somebody's fattening them.", caught: "This grain fell. I'm picking it up. Toward the longears.")),
+(key: "pool_pray", pool: true, tic: (text: "*nods gravely*", alts: ["*folds their hands*", "*closes their eyes a moment*"], at: Action, pct: 24),
+  lines: [(a: "greet", w: "first", t: "Peace on you, stranger. I was just on my way to the shrine. I'm always just on my way to the shrine."), (a: "doubt", w: "trust", t: "I'll pray on it. That takes about an hour and I can't be disturbed."), (a: "bark", w: "work", t: "A quiet mind is a… quiet mind."), (a: "bark", w: "tired", t: "I feel a prayer coming on.")],
+  secret: (from: 10.0, to: 11.0, at_work_of: "keeper", facts: ["lied:{self}"], notice: 255,
   confess: "I go to the shrine to sleep. It's the only quiet roof in the village. I've been 'devout' for six years.", hint: "{name} prays an hour every morning. With a very steady, very even breath.", caught: "I was deep in prayer. That was a prayerful snore.")),
+(key: "pool_letters", pool: true, tic: (text: "as they say over the Gap", alts: ["as my cousin writes", "so I'm told"], at: End, pct: 26),
+  lines: [(a: "greet", w: "first", t: "From outside! Tell me everything. Slowly. I'll want to repeat it."), (a: "doubt", w: "trust", t: "My cousin over the Gap says otherwise, and my cousin is very well informed."), (a: "bark", w: "work", t: "There'll be a letter any day now."), (a: "rumor", w: "none", t: "No news here. Over the Gap, now, there's news. My cousin says.")],
+  secret: (from: 20.0, to: 20.6, at_home: true, facts: ["lied:{self}"], notice: 255,
+  confess: "There's no cousin. I write the letters myself and read them out at the bell. Everybody likes hearing from the cousin.", hint: "{name} gets a letter every month from over the Gap. Nobody's ever seen who brings it.", caught: "I'm answering my cousin. Who exists.")),
+(key: "pool_brew", pool: true, tic: (text: "*hiccups*", alts: ["*wipes their mouth*", "*grins*"], at: Action, pct: 24),
+  lines: [(a: "greet", w: "first", t: "A new throat in the village! Are you thirsty? In principle?"), (a: "doubt", w: "trust", t: "I'd need a drink to believe that, and I'm not allowed to say where I'd get one."), (a: "bark", w: "work", t: "Smell that? No? Good. Nothing to smell."), (a: "feeling", w: "joyful", t: "Never better. It's the… air. The air round my shed.")],
+  secret: (from: 22.0, to: 22.8, at_home: true, facts: ["owns:{self}.honeycomb", "lied:{self}"], notice: 255,
+  confess: "There's a barrel under my floor. Honey, water, time. The Elder banned it the year of the wedding. I only un-banned it a little.", hint: "{name}'s shed hums at night, and it isn't bees.", caught: "It's vinegar. For cleaning. Don't taste it.")),
+(key: "pool_debt", pool: true, tic: (text: "*checks over a shoulder*", alts: ["*lowers their voice*", "*counts on their fingers*"], at: Action, pct: 24),
+  lines: [(a: "greet", w: "first", t: "You're not from the stall, are you? You don't look like you're from the stall."), (a: "doubt", w: "trust", t: "Everybody wants something. I know, I owe most of them."), (a: "bark", w: "work", t: "Two more harvests and I'm clear. Three."), (a: "thank", w: "gift", t: "For free? Nobody's given me anything without writing it down in years.")],
+  secret: (from: 6.0, to: 6.4, at_work_of: "trader", facts: ["stole:{self}.{victim}"], victim: "{victim}", notice: 4, knows: false,
+  confess: "I pay my debt at the stall with what I take from a neighbour's store. A little each week. I mean to stop when I'm clear.", hint: "{name} pays the trader on the first of every week, and somebody's store is short on the second.", caught: "I'm early for the stall. Very early. Too early to be asked questions.", loss: "my stores go down faster than I eat them")),
+(key: "pool_grave", pool: true, tic: (text: "*touches wood*", alts: ["*makes a small sign*", "*looks at the sky*"], at: Action, pct: 26),
+  lines: [(a: "greet", w: "first", t: "Don't stand there. That's where the last stranger stood, and look what happened to him. Nobody knows. That's my point."), (a: "doubt", w: "trust", t: "I'll ask the old ones. They're slow to answer, being dead."), (a: "bark", w: "work", t: "Left foot first over the threshold. Always."), (a: "bark", w: "night", t: "They walk at this hour. I've left bread out.")],
+  secret: (from: 23.0, to: 23.6, at: (16, 0, -110), facts: ["loves:{self}.death", "lied:{self}"], notice: 255,
+  confess: "I talk to my mother at the oak. She's eleven years gone. She has opinions about all of you.", hint: "{name} is out past the shrine near midnight, talking, and stopping to listen.", caught: "I'm talking to nobody. Nobody you'd know.")),
+(key: "pool_stray", pool: true, tic: (text: "*whistles low*", alts: ["*clicks their tongue*", "*looks toward the wood*"], at: Action, pct: 24),
+  lines: [(a: "greet", w: "first", t: "Easy. Slow hands. Sorry, that's how I talk to everything new."), (a: "doubt", w: "trust", t: "You've got to earn it. Same as anything with teeth."), (a: "bark", w: "work", t: "Some scraps going spare. For the… compost."), (a: "about", w: "danger", t: "{subj}? Only when they're cornered. Like most of us.")],
+  secret: (from: 19.5, to: 20.0, at: (-40, 0, -20), facts: ["owns:{self}.cragcat", "loves:{self}.cragcat"], notice: 255, supports: "is_friend:cragcat",
+  confess: "There's a cragcat with a bad leg in the old barn loft. I feed her. She's stopped trying to kill me most days.", hint: "{name} takes scraps out toward the barn every dusk and comes back scratched and pleased.", caught: "Nothing up there. Don't go up there. For your own sake.")),
+(key: "pool_recipe", pool: true, tic: (text: "though I say it myself", alts: ["and that's a fact", "ask anyone who's eaten at mine"], at: End, pct: 26),
+  lines: [(a: "greet", w: "first", t: "You look half starved. Come by mine. Don't ask what's in it."), (a: "doubt", w: "trust", t: "I can taste a lie. Yours wants salt."), (a: "bark", w: "work", t: "It's all in the seasoning. Which is a family matter."), (a: "thank", w: "food", t: "You cook? Hm. It's… brave. I'll say brave.")],
+  secret: (from: 4.0, to: 4.5, at_work_of: "baker", facts: ["stole:{self}.{victim}"], victim: "{victim}", notice: 2, knows: false,
+  confess: "My grandmother's famous stew is the baker's stew with more salt. I watch through the window before light and write it down.", hint: "{name}'s 'family recipe' changes whenever the bakery's does.", caught: "I'm admiring the window. It's a good window.", loss: "somebody's been at my shelves before light; the spice jars are in the wrong order")),
+(key: "pool_well", pool: true, tic: (text: "you didn't hear it from me", alts: ["not that it's my business", "I only mention it"], at: End, pct: 28),
+  lines: [(a: "greet", w: "first", t: "A stranger! Don't tell me anything. No, do. I'll find out anyway."), (a: "doubt", w: "trust", t: "I've heard three versions of that already and yours is the dullest."), (a: "bark", w: "work", t: "I'm not listening. I'm just standing where the sound goes."), (a: "rumor", w: "none", t: "Nothing today. I checked every window.")],
+  secret: (from: 13.0, to: 13.6, facts: ["lied:{self}"], notice: 255,
+  confess: "Half of what goes round this village, I started. To see how far it would go. Some of it came back true.", hint: "Every story in this village has passed {name}'s door at least once on its way out.", caught: "I'm resting. By this window. With my ear.")),
+(key: "pool_map", pool: true, tic: (text: "*looks north*", alts: ["*taps a rolled paper*", "*shifts their pack*"], at: Action, pct: 24),
+  lines: [(a: "greet", w: "first", t: "You came from outside. How long did it take? Which way? I'm asking for no reason."), (a: "doubt", w: "trust", t: "I'd have to see it for myself. I mean to see a lot of things for myself."), (a: "bark", w: "work", t: "Another year here. Just the one more."), (a: "farewell", t: "Go well. Tell me what's past the Gap, if you get that far first.")],
+  secret: (from: 5.0, to: 5.5, at: (10, 0, -150), facts: ["lied:{self}", "owns:{self}.coin"], notice: 255,
+  confess: "I've a pack hidden on the north road and a map I drew from travellers' talk. Every spring I walk as far as the pack. Then I walk back.", hint: "{name} goes up the north road before dawn every spring and is home by breakfast, quiet for a week.", caught: "Stretching my legs. In this direction. As far as here.")),
 ]

@@ -28,7 +28,8 @@ impl<'a> Sketch<'a> {
     pub fn of_words(s: &str, reg: &'a Registry) -> Sketch<'a> {
         let low = s.to_lowercase();
         for d in &reg.species { if !d.name.is_empty() && (low.contains(&d.name.to_lowercase()) || (!d.plural.is_empty() && low.contains(&d.plural.to_lowercase()))) { return Sketch::Body(&d.body); } }
-        let mut best: Option<(usize, u8)> = None; for (w, k) in WORDS { if let Some(at) = low.find(w) && best.is_none_or(|b| at < b.0) { best = Some((at, *k)); } }
+        // People are the last resort: almost every sentence has a "you" in it.
+        let mut best: Option<(usize, u8)> = None; for (w, k) in WORDS { if let Some(at) = low.find(w) { let at = if *k == 7 { at + 10_000 } else { at }; if best.is_none_or(|b| at < b.0) { best = Some((at, *k)); } } }
         match best.map(|b| b.1) { Some(0) => Sketch::Moon, Some(1) => Sketch::Sun, Some(2) => Sketch::Star, Some(3) => Sketch::Flame, Some(4) => Sketch::Water, Some(5) => Sketch::Eye, Some(6) => Sketch::House, Some(7) => Sketch::Person, Some(8) => Sketch::Bread, Some(9) => Sketch::Book, Some(10) => Sketch::Bell, Some(11) => Sketch::Stone, Some(12) => Sketch::Spell, Some(13) => Sketch::Tree(TreeShape::Round), _ => Sketch::Unknown }
     }
 }
@@ -54,14 +55,14 @@ fn quadruped(s: &mut Sk, b: &BodyDef) {
     let (g, lg, nk, hd, tl) = (b.girth_pct as f32 / 100.0, b.leg_pct as f32 / 100.0, b.neck_pct as f32 / 100.0, b.head_pct as f32 / 100.0, b.tail_pct as f32 / 100.0);
     let ry = (0.2 * g).clamp(0.12, 0.3); let foot = (ry + 0.42 * lg).min(0.84);
     s.lp(&[[-0.34, -ry * 0.9], [0.1, -ry * 1.15], [0.48, -ry * 0.85], [0.58, 0.0], [0.46, ry], [0.05, ry * 1.1], [-0.32, ry * 0.9], [-0.42, 0.0]]);
-    let (hx, hy, hs) = (-0.6, -0.3 - 0.2 * nk, 0.17 * hd);
-    s.path(&[[-0.3, -ry * 0.8], [-0.4, -0.16 - 0.14 * nk], [hx + hs * 0.7, hy - hs * 0.3]]); s.path(&[[-0.4, ry * 0.2], [-0.5, -0.05 - 0.06 * nk], [hx + hs * 0.2, hy + hs * 0.8]]);
+    let (hx, hy, hs) = (-0.6, -0.1 - 0.2 * nk, 0.2 * hd);
+    s.path(&[[-0.28, -ry * 0.85], [-0.38, -0.1 - 0.12 * nk], [hx + hs * 0.8, hy - hs * 0.4]]); s.path(&[[-0.4, ry * 0.35], [-0.47, 0.02 - 0.04 * nk], [hx + hs * 0.3, hy + hs * 0.8]]);
     s.lp(&[[hx + hs * 0.9, hy - hs * 0.5], [hx, hy - hs * 0.95], [hx - hs * 1.0, hy - hs * 0.25], [hx - hs * 1.9, hy + hs * 0.3], [hx - hs * 1.1, hy + hs * 0.75], [hx + hs * 0.6, hy + hs * 0.75]]);
     for e in 0..b.ears.min(2) { let o = e as f32 * hs * 0.45; s.poly(&[[hx + hs * 0.05 + o, hy - hs * 0.85], [hx + hs * 0.35 + o, hy - hs * 1.95], [hx + hs * 0.7 + o, hy - hs * 0.7]], false); }
     for h in 0..b.horns.min(2) { let o = h as f32 * hs * 0.3; s.path(&[[hx - hs * 0.2 + o, hy - hs * 0.9], [hx - hs * 0.5 + o, hy - hs * 2.0], [hx + hs * 0.1 + o, hy - hs * 2.7]]); }
     s.dot(hx - hs * 0.45, hy - hs * 0.15, 0.035); if b.glow_eyes { s.ring(hx - hs * 0.45, hy - hs * 0.15, hs * 0.3); }
     for (x, back) in [(-0.22, false), (-0.31, true), (0.4, false), (0.31, true)] { let top = if back { ry * 0.6 } else { ry * 0.9 }; s.path(&[[x, top], [x - 0.03, (top + foot) * 0.5], [x + 0.02, foot], [x - 0.07, foot + 0.01]]); }
-    if tl > 0.05 { s.path(&[[0.56, -ry * 0.3], [0.72, -0.16 * tl], [0.84 + 0.06 * tl, 0.08 * tl], [0.8 + 0.1 * tl, 0.3 * tl]]); }
+    if tl > 0.05 { s.path(&[[0.56, -ry * 0.3], [0.7, -0.02], [0.8 + 0.04 * tl, 0.2 * tl], [0.76 + 0.06 * tl, 0.42 * tl]]); s.path(&[[0.5, ry * 0.2], [0.62, 0.12], [0.7, 0.3 * tl], [0.76 + 0.06 * tl, 0.42 * tl]]); }
     if b.mane { for i in 0..4 { let t = i as f32 / 3.0; let (x, y) = (-0.32 - 0.12 * t, -ry * 0.9 - (0.1 + 0.16 * nk) * t); s.path(&[[x, y], [x + 0.07, y - 0.09], [x + 0.11, y - 0.02]]); } }
     if b.spikes { s.poly(&[[-0.2, -ry * 1.05], [-0.12, -ry * 1.6], [-0.02, -ry * 1.1], [0.08, -ry * 1.7], [0.18, -ry * 1.1], [0.28, -ry * 1.55], [0.38, -ry * 0.95]], false); }
     if b.shell { s.path(&[[-0.3, -ry * 0.7], [0.0, -ry * 2.0], [0.5, -ry * 0.7]]); s.path(&[[0.0, -ry * 1.75], [0.05, -ry * 1.1]]); s.path(&[[0.22, -ry * 1.45], [0.26, -ry * 1.0]]); }

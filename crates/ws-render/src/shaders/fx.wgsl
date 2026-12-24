@@ -41,6 +41,10 @@ struct TOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @l
 }
 
 // Weather: every particle's position is a pure function of its index and the time, wrapped in a box around the camera.
+// The rain map is a top-down depth picture of what is overhead near the camera: a drop under a roof, a crown or a cave
+// ceiling is not drawn.
+@group(2) @binding(0) var rain_map: texture_depth_2d;
+const RAIN_RANGE: f32 = 600.0;
 struct WOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) @interpolate(flat) shade: vec4<f32>, @location(2) rel: vec3<f32> };
 const BOX: vec3<f32> = vec3<f32>(36.0, 28.0, 36.0);
 
@@ -70,7 +74,16 @@ const BOX: vec3<f32> = vec3<f32>(36.0, 28.0, 36.0);
     let near = smoothstep(0.4, 1.6, length(p));
     o.shade = vec4<f32>(f32(kind), edge * near, seed.z, 0.0);
     o.clip = G.main_view_proj * vec4<f32>(rel, 1.0);
-    if (f32(id) >= G.misc.y) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+    var dead = f32(id) >= G.misc.y;
+    if (G.rain.z > 0.0) {
+        let uv = vec2<f32>(0.5) - (p.xz - G.rain.xy) / (2.0 * G.rain.z);
+        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+            let dim = vec2<f32>(textureDimensions(rain_map));
+            let roof = G.rain.w - textureLoad(rain_map, vec2<i32>(uv * dim), 0) * RAIN_RANGE;
+            if (p.y < roof + 0.1) { dead = true; }
+        }
+    }
+    if (dead) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
     return o;
 }
 @fragment fn fs_weather(v: WOut) -> @location(0) vec4<f32> {

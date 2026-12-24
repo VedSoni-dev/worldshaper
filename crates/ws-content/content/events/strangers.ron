@@ -12,12 +12,12 @@
  effects: [Stranger(role: "pilgrim", job: "keeper"), Mood(mood: Curiosity, strength: 40)], aftermath: [Mark("stranger")], tags: ["stranger", "faith"]),
 
 (id: "st_refugees", kind: Miracle, tier: T, tone: Grim, weight: 9, cooldown: 72000, max_per_world: 2, family: "stranger",
- needs: [Hist("disaster", 2400)], binds: [Slot("event", PastEvent("disaster"))],
+ needs: [Hist("ruin", 2400)], binds: [Slot("event", PastEvent("ruin"))],
  omens: [(Creatures, "o.st_refugees.1"), (Rumour, "o.st_refugees.2")],
  effects: [Stranger(role: "refugee", job: "farmer"), Mood(mood: Sorrow, strength: 30)], aftermath: [Mark("stranger"), Mark("refugees")], tags: ["stranger"]),
 
 (id: "st_hunter", kind: Miracle, tier: S, tone: Grim, weight: 8, cooldown: 60000, max_per_world: 1, family: "stranger",
- needs: [Tally(Kill, "predator", 4)], binds: [Slot("species", SpeciesMaxTally("predator")), Slot("deed", Tallied(Kill, "predator"))],
+ needs: [Tally(Kill, "predator", 4)], binds: [Slot("deed", Tallied(Kill, "predator")), Slot("species", SpeciesMaxTally("predator"))],
  omens: [(Rumour, "o.st_hunter.1")],
  effects: [Stranger(role: "hunter", job: "hunter"), Gift(item: "arrow", count: 8)], aftermath: [Mark("stranger")], tags: ["stranger", "hunt"]),
 
@@ -27,7 +27,7 @@
  effects: [Stranger(role: "tinker", job: "smith"), Gift(item: "cord", count: 6)], aftermath: [Mark("stranger")], tags: ["stranger", "build"]),
 
 (id: "st_bard", kind: Miracle, tier: S, tone: Wry, weight: 8, cooldown: 72000, max_per_world: 1, family: "stranger",
- needs: [Hist("titled", 6000), Fact(TopPressure, 60)], binds: [Slot("deed", TopChannel)],
+ needs: [Hist("titled", 36000), Fact(TopPressure, 60), Fact(Day, 2)], binds: [Slot("deed", TopChannel)],
  omens: [(Rumour, "o.st_bard.1")],
  effects: [Stranger(role: "bard"), SeedBelief(text: "b.st_bard"), Mood(mood: Joy, strength: 40)], aftermath: [Mark("stranger"), Mark("sung")], tags: ["stranger", "tale"]),
 

@@ -71,5 +71,5 @@ fn fuse_building(base: &StructureDef, m: &Creation, mt: Thing, parents: Vec<Thin
     let _ = mt;
     let color = reg.look(Thing::block(block)).base;
     let mut c = Creation::Building(d); validate::creation(&mut c, reg).map_err(|e| e.0)?;
-    Ok(Made { creation: c, instability: 0, color, notes, words: vec![] })
+    Ok(Made { creation: c, instability: 0, color, notes, words: vec![], found: vec![] })
 }

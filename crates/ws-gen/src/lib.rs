@@ -6,6 +6,7 @@
 //!   3. `ores::place`        ore veins                                                        (features agent)
 //!   4. `trees::plant`       trees                                                            (features agent)
 //!   5. `structures::place`  generated structures                                             (features agent)
+//!   6. `settlements::place` roads and villages of the wild
 //!   6. `Valley::decorate`   the authored Classic valley                                      (features agent)
 //!
 //! A pass may write only inside the column it is given. Anything that crosses a column border (a tree crown, a cave, a hut)
@@ -21,6 +22,7 @@ pub mod fixture;
 pub mod lod;
 pub mod noise;
 pub mod ores;
+pub mod settlements;
 pub mod structures;
 pub mod terrain;
 pub mod trees;
@@ -145,6 +147,7 @@ impl Generator {
         ores::place(self, buf);
         trees::plant(self, buf);
         structures::place(self, buf);
+        settlements::place(self, buf);
         if let Some(v) = &self.valley { v.decorate(self, buf); }
     }
     /// Blocks, biomes, height and own light. Never depends on neighbours having been generated.
@@ -178,6 +181,7 @@ impl Generator {
         let mut out = Vec::new();
         if let Some(v) = &self.valley { v.landmarks(&mut out); }
         structures::landmarks(self, x, z, r, &mut out);
+        settlements::landmarks(self, x, z, r, &mut out);
         let r2 = r.max(0) as i64 * r.max(0) as i64;
         out.retain(|l| { let (dx, dz) = ((l.at.x - x) as i64, (l.at.z - z) as i64); dx * dx + dz * dz <= r2 });
         out

@@ -91,7 +91,8 @@ impl Director {
                     let row = self.deeds.species.iter().filter(|r| r.fed > 0 && reg.species_ix.contains_key(&r.species)).max_by(|x, y| x.fed.cmp(&y.fed).then(y.species.cmp(&x.species)))?;
                     if second { b.other = row.species; } else { b.species = row.species; }
                 }
-                Selector::Species(k) => { if !reg.species_ix.contains_key(k) { return None; } if second { b.other = *k; } else { b.species = *k; } }
+                Selector::Species(k) => { if !reg.species_ix.contains_key(k) { return None; }
+                if second { b.other = *k; } else { b.species = *k; } }
                 Selector::Tallied(verb, what) => { let n = self.deeds.tally(*verb, *what); if n == 0 { return None; } count(&mut b, n, self.deeds.last_deed); }
                 Selector::Kind(tag) => {
                     // A shipped kind with this tag: one that lives in this biome if there is any; which one depends on the place and the template.

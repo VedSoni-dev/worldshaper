@@ -32,7 +32,8 @@ pub fn small_registry() -> Registry {
         block("paleleaf_log", "Paleleaf log", &["wood", "trunk", "natural"], &[(Solid, 100), (Hard, 30), (Value, 4)]), block("plank", "Plank", &["wood", "built"], &[(Solid, 100), (Hard, 25), (Value, 3)]),
         block("fence", "Fence", &["wood", "built"], &[(Solid, 60), (Hard, 20), (Value, 2)]), block("brick", "Brick", &["built"], &[(Solid, 100), (Hard, 50), (Value, 5)]), block("stonework", "Stonework", &["stone", "built"], &[(Solid, 100), (Hard, 65), (Value, 6)]),
         block("mushroom", "Mushroom", &["fungus", "plant"], &[(Edible, 15), (Toxic, 10)]), block("glowcap", "Glowcap", &["fungus", "plant", "light"], &[(Glow, 40), (Toxic, 70), (Edible, 5)]),
-        block("torch", "Torch", &["light", "built"], &[(Glow, 80), (Value, 4)]), block("hullgrain_crop", "Hullgrain", &["crop", "plant"], &[(Alive, 40)]), block("bell", "Bell", &["built", "metal"], &[(Solid, 100), (Loud, 90)]),
+        block("torch", "Torch", &["light", "built"], &[(Glow, 80), (Value, 4)]), block("lantern", "Lantern", &["light", "built"], &[(Glow, 90), (Value, 8)]), block("shrine", "Shrine", &["built", "stone"], &[(Solid, 100), (Sacred, 60)]), block("altar", "Altar", &["built", "stone"], &[(Solid, 100), (Sacred, 40)]),
+        block("daisy", "Daisy", &["plant", "flower"], &[(Alive, 20)]), block("poppy", "Poppy", &["plant", "flower"], &[(Alive, 20)]), block("bluebell", "Bluebell", &["plant", "flower"], &[(Alive, 20)]), block("hullgrain_crop", "Hullgrain", &["crop", "plant"], &[(Alive, 40)]), block("bell", "Bell", &["built", "metal"], &[(Solid, 100), (Loud, 90)]),
         item("bread", "Flatbread", &["food"], &[(Edible, 30), (Value, 8)]), item("stew", "Stew", &["food"], &[(Edible, 45), (Value, 14)]), item("raw_meat", "Raw meat", &["food", "raw", "meat"], &[(Edible, 20), (Value, 10)]),
         item("hullgrain", "Hullgrain", &["food", "raw"], &[(Edible, 10), (Value, 3)]), item("knobroot", "Knobroot", &["food"], &[(Edible, 20), (Value, 3)]), item("gourd", "Gourd", &["food"], &[(Edible, 20), (Value, 4)]),
         item("hullgrain_seed", "Hullgrain seed", &["seed"], &[(Value, 2)]), item("honeycomb", "Honeycomb", &["food"], &[(Edible, 25), (Value, 14)]), item("egg", "Egg", &["food"], &[(Edible, 15), (Value, 4)]),
@@ -106,6 +107,7 @@ impl MockWorld {
                     let at = if goal == GoalKind::Follow && target == EntityId::PLAYER { BlockPos::from_vec(self.pos(EntityId::PLAYER)) } else { at };
                     self.goals.retain(|g| g.0 != who); self.goals.push((who, at, 0.215 * speed_pct as f32 / 100.0));
                     if let Some(e) = self.ents.iter_mut().find(|e| e.id == who) { e.goal = goal; e.target = target; }
+                    self.ops.push(Op::Goal { who, goal, target, at, ticks: 0, speed_pct });
                 }
                 Op::Emit(e) => self.pending.push(*e),
                 other => self.ops.push(other),
@@ -133,7 +135,7 @@ impl WorldRead for MockWorld {
     fn cell(&self, _p: BlockPos) -> Cell { Cell::AIR }
     fn loaded(&self, _p: BlockPos) -> bool { self.loaded }
     fn light(&self, _p: BlockPos) -> u8 { 15 }
-    fn surface_y(&self, _x: i32, _z: i32) -> Option<i32> { None }
+    fn surface_y(&self, _x: i32, _z: i32) -> Option<i32> { Some(100) }
     fn biome(&self, _x: i32, _z: i32) -> Sym { Sym::NONE }
     fn near(&self, p: Vec3, r: f32, max: usize, out: &mut Vec<EntityInfo>) {
         let start = out.len();

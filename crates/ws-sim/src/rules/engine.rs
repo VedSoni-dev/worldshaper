@@ -199,6 +199,8 @@ pub trait Sim {
     /// A loose block starts to fall: take it out of the grid and let it fall as a body the player can watch.
     /// False = not here (too far away, too many already): the engine then moves it cell by cell.
     fn fall_entity(&mut self, _at: BlockPos, _c: Cell, _up: bool) -> bool { false }
+    /// How many such bodies are in flight.
+    fn falling_bodies(&self) -> u32 { 0 }
     /// Blocks of a grown tree rooted at `at` (the sapling's cell), trunk first.
     fn tree(&self, tree: u16, at: BlockPos, out: &mut Vec<(BlockPos, BlockId)>);
 }
@@ -375,6 +377,8 @@ pub struct Engine {
     pub(crate) boom_waiting: bool,
     pub(crate) matured: Vec<BlockPos>,
     pub(crate) water_slow: bool,
+    /// (tick, loose blocks in flight as bodies), counted once per tick.
+    pub(crate) bodies: (u64, u32),
     // per tick
     /// Take Born, Died and Killed from the world's fact list (off when the creature code raises them itself).
     pub lifecycle_from_events: bool,
@@ -1253,12 +1257,11 @@ impl Engine {
     pub(crate) fn fizzle<W: Sim>(&mut self, w: &mut W, at: BlockPos) { if self.fizzles < 8 { self.fizzles += 1; w.fx(at, sym!("fizzle"), Sym::NONE); } }
     /// A few world facts per tick about what natives did, so the ledger hears of fires and floods without a flood of events.
     pub(crate) fn note<W: Sim>(&mut self, w: &mut W, at: BlockPos, kind: EventKind) { if self.notes < 16 { self.notes += 1; w.emit(at, EntityId::NONE, kind); } }
-    /// Fingerprint of everything that decides the future, for determinism tests.
+    /// Fingerprint of everything that decides the future (saved state, queues and wheels, census), for determinism tests.
     pub fn state_hash(&self) -> u64 {
-        let mut h = postcard::to_allocvec(&self.sv).map(|b| b.chunks(8).fold(0u64, |h, c| { let mut x = [0u8; 8]; x[..c.len()].copy_from_slice(c); hash2(h, u64::from_le_bytes(x)) })).unwrap_or(0);
-        for e in self.events.iter().chain(&self.incoming) { h = hash2(h, e.host.key() ^ (e.trig.index() as u64) << 56 ^ cell_key(e.pos).rotate_left(17)); }
+        let mut h = postcard::to_allocvec(&(&self.sv, &self.queues())).map(|b| b.chunks(8).fold(0u64, |h, c| { let mut x = [0u8; 8]; x[..c.len()].copy_from_slice(c); hash2(h, u64::from_le_bytes(x)) })).unwrap_or(0);
         for (i, c) in self.census.iter().enumerate() { if *c != 0 { h = hash2(h, (i as u64) << 32 | *c as u64); } }
-        hash2(h, (self.water.len() as u64) << 40 | (self.fire.len() as u64) << 20 | self.fall.len() as u64)
+        hash2(h, self.burning as u64)
     }
 }
 

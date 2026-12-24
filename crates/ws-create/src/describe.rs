@@ -580,5 +580,5 @@ fn building_from(p: &Parsed, head: Option<(&'static Lex, &str)>, mods: &[(&'stat
     if !unknown.is_empty() { out.push(format!("I did not understand: {}.", unknown.join(", "))); }
     let color = reg.look(Thing::block(b.wall)).base;
     let mut c = Creation::Building(def); validate::creation(&mut c, reg).map_err(|e| e.0)?;
-    Ok(Made { creation: c, instability: 0, color, notes: out, words: p.toks.iter().filter(|t| !t.comma).map(|t| (t.text.clone(), t.used)).collect() })
+    Ok(Made { creation: c, instability: 0, color, notes: out, words: p.toks.iter().filter(|t| !t.comma).map(|t| (t.text.clone(), t.used)).collect(), found: vec![] })
 }

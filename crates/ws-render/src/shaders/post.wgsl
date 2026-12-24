@@ -52,9 +52,21 @@ fn curve(x: vec3<f32>) -> vec3<f32> {
     var c = textureSampleLevel(src, samp, uv, 0.0).rgb * G.post.x;
     let bloom = textureSampleLevel(src2, samp, uv, 0.0).rgb;
     c += bloom * G.post.y;
+    if (G.sun_screen.z > 0.0) {
+        // shafts of low sun: the blurred bright sky smeared along the line to the sun, so whatever stands in the way cuts them
+        let to_sun = G.sun_screen.xy - uv;
+        let jit = hash21(floor(v.pos.xy)) / 10.0;
+        var acc = vec3<f32>(0.0);
+        for (var i = 1; i <= 10; i++) {
+            let k = (f32(i) / 10.0 + jit) * 0.9;
+            acc += textureSampleLevel(src2, samp, uv + to_sun * k, 0.0).rgb * (1.0 - k * 0.6);
+        }
+        let reach = 1.0 - smoothstep(0.25, 1.15, length(to_sun * vec2<f32>(G.cam_up.w, 1.0)));
+        c += acc * (G.sun_screen.z * reach * 0.1);
+    }
     // grade before the curve: cool the darks, warm the lights
     let l = luma(c);
-    c *= mix(vec3<f32>(0.93, 0.98, 1.10), vec3<f32>(1.05, 1.0, 0.93), smoothstep(0.05, 0.9, l));
+    c *= mix(vec3<f32>(0.95, 1.0, 1.07), vec3<f32>(1.05, 1.0, 0.93), smoothstep(0.05, 0.9, l));
     var m = curve(c);
     let ml = luma(m);
     m = mix(m, vec3<f32>(ml), smoothstep(0.72, 1.0, ml) * 0.22);

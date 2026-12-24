@@ -51,7 +51,7 @@ impl GameUi {
         for i in (1..=7 - left_n).rev() { let o = i as f32; ui.stuff(Rect::new(mid + o * 1.5, r.y + 3.0 + o * 1.1, 437.0, r.h - 6.0), Stuff::Paper).radius(2.0).tint(rgb(0xD9CDB4)).seed(30 + i as u32).draw(); }
         let lp = Rect::new(r.x + 3.0, r.y + 3.0, 437.0, r.h - 6.0); let rp = Rect::new(mid, r.y + 3.0, 437.0, r.h - 6.0);
         ui.stuff(lp, Stuff::Paper).radius(2.0).seed(5).curl(0.15).lift(1.0).draw(); ui.stuff(rp, Stuff::Paper).radius(2.0).seed(6).curl(0.55).lift(1.0).draw();
-        ui.blot(Rect::new(mid - 34.0, r.y - 20.0, 68.0, r.h + 40.0), rgba(0x2A1C10, 0.34), 0.98, 3);
+        ui.blot(Rect::new(mid - 26.0, r.y - 30.0, 52.0, r.h + 60.0), rgba(0x2A1C10, 0.2), 1.0, 3); ui.blot(Rect::new(mid - 9.0, r.y - 30.0, 18.0, r.h + 60.0), rgba(0x2A1C10, 0.16), 1.0, 4);
         ui.stroke_line(&Pen::ink(0.8).color(rgba(INK, 0.4)).wobble(0.0), [mid, r.y + 5.0], [mid, r.bottom() - 5.0]);
         let l = Rect::new(lp.x + 36.0, lp.y + 24.0, lp.w - 36.0 - 34.0, lp.h - 46.0); let rr = Rect::new(rp.x + 34.0, rp.y + 24.0, rp.w - 34.0 - 36.0, rp.h - 46.0);
         // A page that has just been turned to settles in.

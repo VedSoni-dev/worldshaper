@@ -183,12 +183,17 @@ pub fn first_open(w: &mut World, at: BlockPos) {
     if w.chests.contains_key(&at) || w.def_at(at).role != BlockRole::Crate { return; }
     let reg = w.reg.clone();
     let mut slots = vec![ItemStack::default(); CRATE_SLOTS]; let mut n = 0;
-    for mut st in w.generator.crate_loot(at) {
-        if st.is_empty() || !reg.exists(st.thing) { continue; }
-        match st.thing.kind {
-            ThingKind::Spell => { if let Some(mut sp) = reg.spell(st.thing.key).cloned() { ws_create::magic::compile(&mut sp); if crate::ops::learn_spell(w, sp) { let name = reg.name(st.thing).to_string(); w.toast(&name, "A page you can read. You know it now.", sym!("page")); } } }
-            ThingKind::Block | ThingKind::Item => { if n < CRATE_SLOTS { st.count = st.count.min(stack_max(&reg, st.thing)); slots[n] = st; n += 1; } }
-            _ => {}
+    // each place pays out once, whatever is put there afterwards
+    if w.looted.len() < 8192 && w.looted.insert(at) {
+        for mut st in w.generator.crate_loot(at) {
+            if st.is_empty() || !reg.exists(st.thing) || !matches!(st.thing.kind, ThingKind::Block | ThingKind::Item | ThingKind::Spell) || n >= CRATE_SLOTS { continue; }
+            st.count = if st.thing.kind == ThingKind::Spell { 1 } else { st.count.min(stack_max(&reg, st.thing)) };
+            slots[n] = st; n += 1;
+        }
+        // a find worth a line in the book: what this place was
+        if n > 0 && let Some(d) = w.generator.structure_at(at).and_then(|k| reg.structure(k)) && !d.lore.is_empty() {
+            let line = format!("You opened a crate in {}.", d.name);
+            w.law.record(HistoryEntry { id: EntryId(0), tick: w.tick, kind: EntryKind::Discovery, title: d.name.clone(), text: d.lore.clone(), cause: Cause { kind: CauseKind::Deed, actor: "you".into(), actor_id: EntityId::PLAYER, line, at, ..Default::default() }, law: None, believed: None, weight: 20 });
         }
     }
     w.chests.insert(at, Chest { slots, cairn: false, made: w.tick });
@@ -210,6 +215,12 @@ pub fn crate_move(w: &mut World, at: BlockPos, from_crate: bool, slot: u8, count
     let chest = w.chests.entry(at).or_insert_with(|| Chest { slots: vec![ItemStack::default(); CRATE_SLOTS], cairn, made: 0 });
     if from_crate {
         let Some(s) = chest.slots.get_mut(slot as usize) else { return }; if s.is_empty() { return; }
+        if s.thing.kind == ThingKind::Spell {
+            // a page: it is read, not carried
+            let key = s.thing.key; *s = ItemStack::default();
+            if let Some(mut sp) = reg.spell(key).cloned() { ws_create::magic::compile(&mut sp); let name = sp.name.clone(); if crate::ops::learn_spell(w, sp) { w.toast(&name, "A page you can read. You know it now.", sym!("page")); } }
+            w.inv.touch(); return;
+        }
         let n = if count == 0 { s.count } else { count.min(s.count) };
         let mut moved = s.clone(); moved.count = n;
         let left = w.inv.add(&reg, moved);

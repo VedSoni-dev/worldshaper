@@ -41,8 +41,8 @@ fn main() {
         if us > worst_all { worst_all = us; worst_all_at = w.tick; }
         vox.clear(); w.voxel_events(&mut vox); ren.clear(); w.render_events(&mut ren);
         events += w.events_this_tick().len();
-        if saving && w.tick % 600 == 0 { saved_sections += w.take_dirty().len(); }
-        if w.tick % window == 0 {
+        if saving && w.tick.is_multiple_of(600) { saved_sections += w.take_dirty().len(); }
+        if w.tick.is_multiple_of(window) {
             let (worst, at) = times.iter().enumerate().max_by_key(|x| *x.1).map(|(i, v)| (*v, w.tick - window + 1 + i as u64)).unwrap_or((0, 0));
             times.sort_unstable();
             let pct = |p: f64| times[((times.len() - 1) as f64 * p) as usize] as f64 / 1000.0;
@@ -64,7 +64,7 @@ fn main() {
         println!("memory: {:.1} MB -> {:.1} MB ({:+.1} MB per hour)", mean(a, |r| r.1), mean(b, |r| r.1), (mean(b, |r| r.1) - mean(a, |r| r.1)) / hrs.max(0.01) );
         println!("tick p99: {:.3} ms -> {:.3} ms; median {:.3} ms -> {:.3} ms", mean(a, |r| r.3), mean(b, |r| r.3), mean(a, |r| r.2), mean(b, |r| r.2));
     }
-    let mut blobs: Vec<(String, usize)> = w.save().state.into_iter().map(|s| (s.0, s.1.len())).collect(); blobs.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut blobs: Vec<(String, usize)> = w.save().state.into_iter().map(|s| (s.0, s.1.len())).collect(); blobs.sort_by_key(|a| std::cmp::Reverse(a.1));
     println!("saved state by part (bytes): {}", blobs.iter().map(|b| format!("{} {}", b.0, b.1)).collect::<Vec<_>>().join(", "));
     println!("state hash: {:016x}", w.state_hash());
 }

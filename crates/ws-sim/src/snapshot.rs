@@ -16,7 +16,7 @@ impl WorldRead for World {
     fn surface_y(&self, x: i32, z: i32) -> Option<i32> { self.stand_y(x, z) }
     fn biome(&self, x: i32, z: i32) -> Sym { self.biome_at(x, z) }
     fn near(&self, p: Vec3, r: f32, max: usize, out: &mut Vec<EntityInfo>) { self.near_infos(p, r, max, out) }
-    fn entity(&self, id: EntityId) -> Option<EntityInfo> { if id == EntityId::PLAYER { Some(self.player_info()) } else { self.ents.get(id).map(|e| e.info()) } }
+    fn entity(&self, id: EntityId) -> Option<EntityInfo> { if id == EntityId::PLAYER { Some(self.player_info()) } else { self.ents.get(id).map(|e| self.info_of(e)) } }
     fn time_of_day(&self) -> f32 { self.time.time() }
     fn weather(&self) -> WeatherKind { self.time.weather }
     fn laws(&self) -> &[Law] { &self.laws_view }

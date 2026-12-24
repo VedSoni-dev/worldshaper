@@ -530,8 +530,53 @@ def small_parts():
     print('   echo coil: fires', fired, 'ticks after a level drops; a 10-tick pulse comes out', fired2, 'ticks after it went in; cost', s.spent.get(('echo_coil', 0)), 'for the two')
     check(len(fired) == 1 and fired2 == [12], 'echo coil fires once per falling edge')
 
+def knock_door():
+    print('9. Knock-knock door. Stone A sets a memory cell; the cell draws a valve grate; stone B only gets through its riser while that grate is drawn; stone D forgets everything.')
+    def build():
+        s = Sim(D)
+        s.put((0, 0, 0), 'knock_stone'); s.put((1, 0, 0), 'spark_wire')                                  # A
+        s.put((2, 0, 0), 'twitch_spring'); s.put((2, 1, 0), 'spark_gap'); s.put((2, 2, 0), 'latch_pin')     # cell 1
+        line(s, (3, 1, 0), (4, 1, 0)); s.put((5, 1, 0), 'twitch_spring', phase=13); s.put((5, 2, 0), 'bar_grate')  # valve
+        s.put((5, 2, 1), 'pulse_riser'); s.put((6, 2, 1), 'spark_wire'); s.put((7, 2, 1), 'knock_stone')   # B
+        line(s, (5, 3, 1), (5, 3, 3)); s.put((5, 3, 4), 'twitch_spring'); s.put((5, 4, 4), 'spark_gap'); s.put((5, 5, 4), 'latch_pin')   # cell 2 = the door
+        line(s, (6, 4, 4), (7, 4, 4)); s.put((8, 4, 4), 'twitch_spring', phase=29); s.put((8, 5, 4), 'bar_grate'); s.put((8, 6, 4), 'bar_grate')
+        for c in [(1, 2, 0), (1, 2, 1), (1, 2, 2), (1, 2, 3), (1, 2, 4), (1, 3, 4), (1, 4, 4), (1, 5, 4), (2, 5, 4), (3, 5, 4), (4, 5, 4)]: s.put(c, 'spark_wire')
+        s.put((0, 2, 2), 'knock_stone')                                                                    # D
+        return s
+    A, B, Dd = (0, 0, 0), (7, 2, 1), (0, 2, 2)
+    door = lambda s: s.cell((8, 5, 4)).b == 'bar_grate_drawn' and s.cell((8, 6, 4)).b == 'bar_grate_drawn'
+    def play(seq):
+        s = build(); s.run(250)
+        for k in seq: s.use({'A': A, 'B': B, 'D': Dd}[k]); s.run(60)
+        return door(s), sum(s.spent.values()), s.denied
+    for seq, want in [('AB', True), ('B', False), ('BA', False), ('BAB', True), ('ADB', False), ('ABD', False), ('ABDB', False), ('ABDAB', True), ('AAB', True), ('DDB', False)]:
+        got, spent, denied = play(seq)
+        print('   knocks %-6s -> door %s  (%d units)' % (seq, 'OPEN' if got else 'shut', spent)); check(got == want and denied == 0, 'knock-knock door, knocks ' + seq)
+
+def new_parts():
+    print('10. Round-two parts.')
+    s = Sim(D); line(s, (0, 1, 0), (1, 1, 0)); s.put((2, 1, 0), 'toss_coil'); line(s, (2, 2, 0), (3, 2, 0)); n = 0
+    for _ in range(200):
+        s.poke((0, 1, 0)); seen = False
+        for _ in range(30): s.tick(); seen |= s.on((3, 2, 0))
+        n += seen
+    print('   toss coil: %d of 200 sparks passed' % n); check(70 <= n <= 130, 'toss coil passes about half')
+    # pantry alarm: tray (food beside soil) -> wire -> sulk + gap -> wire -> bell
+    s = Sim(D); here = [True]; s.near = lambda pos, sel, r: int(here[0]) if sel.get('kinds') == 16 else 0
+    s.put((1, 1, 1), 'tally_tray'); s.put((1, 1, 0), 'loam'); line(s, (2, 1, 1), (3, 1, 1)); s.put((4, 1, 1), 'sulk_spring'); s.put((4, 2, 1), 'spark_gap'); line(s, (5, 2, 1), (6, 2, 1)); s.put((7, 2, 1), 'clapper_bell')
+    s.run(400); armed = s.cell((1, 1, 1)).b == 'tally_tray_laden' and s.cell((4, 2, 1)).b == 'spark_gap'
+    s.log.clear(); here[0] = False; t0 = s.now; s.run(300); bells = [t - t0 for t, p, k, v in s.log if k == 'fx' and v == 'bell']
+    print('   pantry alarm: armed %d; bell rings %s ticks after the food goes' % (armed, bells)); check(armed and len(bells) == 1, 'pantry alarm rings once')
+    # wolf doorbell: ward -> wire -> bell, and a two-pipe chime
+    s = Sim(D); wolf = [False]; s.near = lambda pos, sel, r: int(wolf[0]) if sel.get('kinds') == 2 else 0
+    s.put((0, 1, 0), 'fang_ward'); line(s, (1, 1, 0), (5, 1, 0)); s.put((1, 2, 0), 'clapper_bell')
+    for x, seat in ((2, 'clearpane'), (5, 'stone')): s.put((x, 1, 1), 'tone_pipe'); s.put((x, 0, 1), seat)
+    s.run(100); wolf[0] = True; t0 = s.now; s.run(200); wolf[0] = False; s.run(100)
+    heard = [(t - t0, v) for t, p, k, v in s.log if k == 'fx' and v in ('bell', 'voice_high', 'voice_low')]
+    print('   wolf doorbell: heard', heard, ' cost', sum(s.spent.values())); check([v for _, v in heard] == ['bell', 'voice_high', 'voice_low'], 'wolf doorbell rings once per wolf: bell, ding, dong')
+
 if __name__ == '__main__':
     print(len(D), 'blocks parsed,', sum(1 for k in D if 'machine' in D[k]['tags']), 'of them machines\n')
-    for f in (wire_and_pipes, clock, memory, farm, gate, music, battery, small_parts): f(); print()
+    for f in (wire_and_pipes, clock, memory, farm, gate, music, battery, small_parts, knock_door, new_parts): f(); print()
     print('ALL MACHINES WORK' if not FAIL else '%d FAILED: %s' % (len(FAIL), FAIL))
     sys.exit(1 if FAIL else 0)

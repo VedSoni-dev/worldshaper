@@ -405,3 +405,30 @@ fn a_sickle_takes_plants_whole_and_signs_keep_their_words() {
         assert!(!w.set_sign(at.up(), "nothing here"));
     }
 }
+
+#[test]
+fn villagers_are_known_by_their_own_key_and_crates_pay_once() {
+    let mut w = new_world(); settle(&mut w); w.advance(&[]);
+    let ids: Vec<EntityId> = w.ents.list.iter().filter(|e| e.kind == EntKind::Villager).map(|e| e.id).collect();
+    if !ids.is_empty() {
+        let keys: std::collections::BTreeSet<Sym> = ids.iter().map(|id| WorldRead::entity(&w, *id).unwrap().species).collect();
+        assert_eq!(keys.len(), ids.len(), "each villager answers to its own key");
+        assert!(WorldRead::entity(&w, ids[0]).unwrap().kind == Kinds::VILLAGER);
+    }
+    // a crate the player sets down is empty and stays empty, wherever it stands
+    let reg = w.registry().clone();
+    if let Some(c) = reg.blocks.iter().position(|b| b.role == BlockRole::Crate) {
+        let crate_key = reg.blocks[c].key;
+        w.inv.slots[1] = ItemStack::new(Thing::block(crate_key), 2);
+        let yaw = w.player.yaw; let look = Command::Move(MoveInput { yaw, pitch: -0.6, ..Default::default() });
+        w.advance(&[look.clone(), Command::SelectSlot(1)]); w.advance(&[look.clone(), Command::Place]);
+        let at = *w.chests.keys().next().expect("a placed crate has its (empty) contents at once");
+        assert!(w.chests[&at].slots.iter().all(|s| s.is_empty()));
+        // something goes in and comes back out
+        w.inv.slots[2] = ItemStack::new(Thing::block(Sym::new("plank")), 5);
+        w.advance(&[look.clone(), Command::CrateMove { crate_at: at, from_crate: false, slot: 2, count: 3 }]);
+        assert_eq!(w.chests[&at].slots.iter().map(|s| s.count as u32).sum::<u32>(), 3);
+        w.advance(&[look.clone(), Command::CrateMove { crate_at: at, from_crate: true, slot: 0, count: 0 }]);
+        assert!(w.chests[&at].slots.iter().all(|s| s.is_empty()));
+    }
+}

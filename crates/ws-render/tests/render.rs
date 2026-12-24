@@ -130,7 +130,7 @@ fn lod_covers_and_hands_over() {
     let c = cam(Vec3::new(16.0, 160.0, 16.0), 0.0, -1.5);
     frames(&mut r, &snap, c, 5.0, 2);
     let sky = r.capture(W, H);
-    for z in -4..=4 { for x in -4..=4 { r.lod(LodTile { pos: ColumnPos::new(x, z), height: [100; 256], top: [turf; 256], canopy: [0; 256], water: [0; 8] }); } }
+    for z in -4..=4 { for x in -4..=4 { r.lod(LodTile { pos: ColumnPos::new(x, z), height: [100; 256], top: [turf; 256], canopy: [0; 256], canopy_block: [BlockId::AIR; 256], water: [0; 8] }); } }
     let mut t = 10.0;
     while r.pending_uploads() > 0 { frames(&mut r, &snap, c, t, 4); t += 1.0; }
     frames(&mut r, &snap, c, t, 2);
@@ -143,6 +143,37 @@ fn lod_covers_and_hands_over() {
         frames(&mut r, &snap, c, t + 2.0 + k as f32 / 30.0, 1);
         if k % 8 == 0 { assert_eq!(holes(&r.capture(W, H)), 0, "hole during hand-over at step {k}"); }
     }
+}
+
+/// Sections that are loaded but lie beyond the view radius are not drawn, so their distant tile must stay: no void.
+#[test]
+fn loaded_but_out_of_range_stays_covered() {
+    let Some(mut r) = renderer() else { return };
+    let reg = std::sync::Arc::new(ws_content::content().registry.clone());
+    let turf = reg.block_id(Sym::new("meadow_turf"));
+    r.registry(reg);
+    let snap = day();
+    // look east and a little down at land 9 to 12 columns away; the view radius is 7 sections
+    let c = cam(Vec3::new(16.0, 150.0, 16.0), std::f32::consts::FRAC_PI_2, -0.16);
+    frames(&mut r, &snap, c, 5.0, 2);
+    let sky = r.capture(W, H);
+    for z in -3..=3 { for x in 5..=14 { r.lod(LodTile { pos: ColumnPos::new(x, z), height: [100; 256], top: [turf; 256], canopy: [0; 256], canopy_block: [BlockId::AIR; 256], water: [0; 8] }); } }
+    let mut t = 10.0;
+    while r.pending_uploads() > 0 { frames(&mut r, &snap, c, t, 4); t += 1.0; }
+    frames(&mut r, &snap, c, t, 2);
+    let before = r.capture(W, H);
+    let land: Vec<u32> = (0..W * H).filter(|i| dist(px(&before, i % W, i / W), px(&sky, i % W, i / W)) > 24).collect();
+    assert!(land.len() > 2000, "the tiles are in view: {} px", land.len());
+    // full detail arrives for columns 9..=12, far outside the radius
+    for z in -1..=1 { for x in 9..=12 { r.mesh(mesh(SectionPos::new(x, 3, z), &[top(0, 3, 0, 32, 32, turf.0)], ALL_CONNECTED)); } }
+    r.flush_uploads();
+    for k in 0..6 {
+        frames(&mut r, &snap, c, t + 2.0 + k as f32 * 0.4, 2);
+        let img = r.capture(W, H);
+        let holes = land.iter().filter(|&&i| dist(px(&img, i % W, i / W), px(&sky, i % W, i / W)) <= 12).count();
+        assert_eq!(holes, 0, "void where loaded sections are out of range, step {k}");
+    }
+    assert!(!r.visible(SectionPos::new(10, 3, 0)), "those sections are not drawn");
 }
 
 /// Thumbnails arrive without blocking, quality steps and resizes keep rendering.

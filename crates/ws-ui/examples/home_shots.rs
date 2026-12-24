@@ -31,13 +31,61 @@ fn save(img: &Canvas, path: &std::path::Path) {
     e.write_header().unwrap().write_image_data(&bytes).unwrap();
 }
 
+/// A bot script (docs/build/app.md) that opens every menu screen and every tab in the real game and takes a picture of each.
+/// Positions come from the same layout code the menus use, so it stays right when they move.
+fn bot_script(w: f32, h: f32) -> String {
+    use std::fmt::Write;
+    use ws_ui::home::craft::{journal_pages, words_rects};
+    let k = ui_scale_for([w, h], 1.0);
+    let mut ui = Ui::new();
+    ui.begin_frame(&UiInput { size: [w, h], scale: 1.0, dt: 0.016, ..Default::default() }, &A11y::default());
+    let canvas = ui.canvas();
+    let boards = signpost_boards(canvas);
+    let o = sheet_rects(canvas, false).outer;
+    let (lp, rp) = journal_pages(o);
+    let mut s = String::new();
+    let mut click = |s: &mut String, p: [f32; 2], wait: f32, shot: &str| { let _ = writeln!(s, "cursor {:.0} {:.0}\nclick\nwait {wait}", p[0] * k, p[1] * k); if !shot.is_empty() { let _ = writeln!(s, "shot {shot}"); } };
+    let _ = writeln!(s, "# every menu screen and tab at {w}x{h}; made by `home_shots --bot {w} {h}`\nsize {w} {h}\nworld home\nwait 6\nshot 00_home");
+    // New World: six pages, then the three starts, then typed words.
+    click(&mut s, boards[1].center(), 1.2, "10_new_basics");
+    let mut cells = [Rect::ZERO; 12];
+    let pages = ["Basics", "World", "Nature", "People", "Change", "Rules"];
+    let n = words_rects(&mut ui, Rect::new(rp.x - 8.0, rp.y, rp.w + 12.0, 28.0), &pages, TextStyle::BookCaption, &mut cells);
+    for i in 1..n { click(&mut s, cells[i].center(), 0.6, &format!("1{i}_new_{}", pages[i].to_lowercase())); }
+    let _ = writeln!(s, "scroll -6\nwait 0.4\nshot 16_new_rules_more");
+    click(&mut s, cells[0].center(), 0.5, "");
+    click(&mut s, [lp.x + 120.0, lp.y + 70.0 + 62.0 + 27.0], 0.6, "17_new_truth");
+    click(&mut s, [lp.x + 120.0, lp.y + 70.0 + 124.0 + 27.0], 0.6, "");
+    click(&mut s, [rp.x + 140.0, rp.y + 44.0 + 96.0], 0.3, "");
+    let _ = writeln!(s, "text a drowned world of storms where villagers worship lighthouses\nwait 0.6\nshot 18_new_describe");
+    // Player, by the traveller tag.
+    click(&mut s, [lp.x + 100.0, lp.bottom() - 40.0 + 18.0], 1.2, "20_player_body");
+    let sheet = Rect::new(o.x + 404.0, o.y, o.w - 404.0, o.h).inset_xy(34.0, 30.0);
+    let tabs = ["Body", "Face", "Clothing", "Colours", "Start"];
+    let n = words_rects(&mut ui, Rect::new(sheet.x - 8.0, sheet.y + 42.0, sheet.w + 8.0, 28.0), &tabs, TextStyle::BookEm, &mut cells);
+    for i in 1..n { click(&mut s, cells[i].center(), 0.6, &format!("2{i}_player_{}", tabs[i].to_lowercase())); }
+    let _ = writeln!(s, "tap Esc\nwait 0.8\ntap Esc\nwait 1.0");
+    for (b, name) in [(2, "30_my_worlds"), (3, "40_import"), (4, "50_creations")] { click(&mut s, boards[b].center(), 1.2, name); let _ = writeln!(s, "tap Esc\nwait 1.0"); }
+    // Settings: seven topics down the left page.
+    click(&mut s, boards[5].center(), 1.2, "60_settings_graphics");
+    for (i, t) in ["performance", "controls", "audio", "accessibility", "imagination", "general"].iter().enumerate() {
+        click(&mut s, [lp.x + 30.0, lp.y + 78.0 + (i + 1) as f32 * 38.0 + 15.0], 0.6, &format!("6{}_settings_{t}", i + 1));
+        if *t == "controls" || *t == "imagination" { let _ = writeln!(s, "cursor {:.0} {:.0}\nscroll -8\nwait 0.4\nshot 6{}_settings_{t}_more", (rp.x + 100.0) * k, (rp.y + 200.0) * k, i + 1); }
+    }
+    let _ = writeln!(s, "tap Esc\nwait 1.0\nshot 70_home_again\nquit");
+    ui.end_frame();
+    s
+}
+
 fn main() {
+    let raw: Vec<String> = std::env::args().collect();
+    if raw.get(1).map(|s| s.as_str()) == Some("--bot") { let n = |i: usize, d: f32| raw.get(i).and_then(|s| s.parse().ok()).unwrap_or(d); print!("{}", bot_script(n(2, 1280.0), n(3, 720.0))); return; }
     let mut args = std::env::args().skip(1);
     let dir = std::path::PathBuf::from(args.next().unwrap_or_else(|| "shots".into()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut want: Vec<String> = args.collect();
     let plain = want.iter().any(|w| w == "--plain"); want.retain(|w| w != "--plain");
-    let mut scenes: Vec<String> = ["home", "home_empty", "new", "new_truth", "new_describe", "worlds", "worlds_delete", "import", "import_busy", "import_done", "import_failed", "creations", "creations_delete"].iter().map(|s| s.to_string()).collect();
+    let mut scenes: Vec<String> = ["home", "home_empty", "new", "new_truth", "new_describe", "worlds", "worlds_delete", "import", "import_busy", "import_done", "import_failed", "creations", "creations_delete", "creations_bring", "first", "loading", "new_bundle"].iter().map(|s| s.to_string()).collect();
     for i in 0..5 { scenes.push(format!("new_adv:{i}")); scenes.push(format!("player:{i}")); }
     for i in 0..7 { scenes.push(format!("settings:{i}")); }
     scenes.push("settings_key:5".into());
@@ -49,6 +97,8 @@ fn main() {
             let step = |n: &str, st: StepState, why: &str| (n.to_string(), st, why.to_string());
             let mut stage = scene.as_str();
             match scene.as_str() {
+                "first" => { data.first_run = true; data.worlds.clear(); app.profile.name.clear(); }
+                "new_bundle" => { data.presets.push(("Long dusk".into(), WorldSettings { day_minutes: 60, ..Default::default() })); }
                 "home_empty" => { data.worlds.clear(); data.ai_in_use = AiProvider::Off; }
                 "import_busy" => { stage = "import"; data.import = ImportView { file: "salt-reach.world".into(), steps: vec![step("Read header", StepState::Ok, ""), step("Check size limits", StepState::Ok, ""), step("Decompress", StepState::Working, ""), step("Validate laws and content", StepState::Pending, ""), step("Validate chunks", StepState::Pending, ""), step("Build thumbnail", StepState::Pending, "")], ..Default::default() }; }
                 "import_done" => { stage = "import"; data.import = ImportView { file: "salt-reach.world".into(), steps: ["Read header", "Check size limits", "Decompress", "Validate laws and content", "Validate chunks", "Build thumbnail"].iter().map(|n| step(n, StepState::Ok, "")).collect(), world: "salt-reach".into(), warnings: vec!["3 laws were clamped to this version's limits".into()] }; }
@@ -61,8 +111,10 @@ fn main() {
             let mouse = if scene == "home" { [200.0, 372.0] } else { [-99.0, -99.0] };
             let k = ui_scale_for([size[0] as f32, size[1] as f32], 1.0);
             let input = UiInput { size: [size[0] as f32, size[1] as f32], scale: 1.0, dt: 1.0 / 60.0, mouse: [mouse[0] * k, mouse[1] * k], ..Default::default() };
-            for _ in 0..90 { ui.begin_frame(&input, &A11y::from_settings(&app)); home.frame(&mut ui, &data, &mut app); ui.end_frame(); }
-            ui.begin_frame(&input, &A11y::from_settings(&app)); home.frame(&mut ui, &data, &mut app);
+            let lv = LoadingView { name: "Hollow Vale", thumb: data.worlds.first().map_or(0, |w| w.thumb), line: "The paleleaf woods fear axes. I did warn them.", progress: 0.62 };
+            let mut draw = |ui: &mut Ui, home: &mut HomeUi, app: &mut AppSettings| { if scene == "loading" { loading(ui, &lv); } else { home.frame(ui, &data, app); } };
+            for _ in 0..90 { ui.begin_frame(&input, &A11y::from_settings(&app)); draw(&mut ui, &mut home, &mut app); ui.end_frame(); }
+            ui.begin_frame(&input, &A11y::from_settings(&app)); draw(&mut ui, &mut home, &mut app);
             let out = ui.end_frame();
             let mut img = backdrop(size[0], size[1]); let blur = soft::blurred(&img);
             soft::render(&mut img, &blur, out.draw, out.atlas, &ws_content::content().registry);

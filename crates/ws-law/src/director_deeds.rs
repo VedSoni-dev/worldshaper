@@ -172,7 +172,7 @@ impl Deeds {
             }
             Tamed { species, .. } if me => { if let Some(d) = reg.species(*species) { self.tagged(Verb::Tame, &d.tags, 1); } self.verb(Verb::Tame, 1); self.add(Channel::Kind, pos, 2, *species, tick); self.seen(Thing::creature(*species), tick, pos); }
             Fed { species, .. } if me => { if let Some(d) = reg.species(*species) { self.tagged(Verb::Feed, &d.tags, 1); } self.verb(Verb::Feed, 1); self.add(Channel::Kind, pos, 1, *species, tick); self.seen(Thing::creature(*species), tick, pos); if let Some(r) = self.species_row(*species) { r.fed = r.fed.saturating_add(1); } }
-            PlayerDied { .. } => { self.verb(Verb::Die, 1); self.last_death = Some(tick); self.mark(sym!("death_site"), Sym::NONE, pos, 1, tick); self.mark(sym!("fresh_grave"), Sym::NONE, pos, 1, tick); if !w.settings().rules.keep_inventory { self.lost = true; self.mark(sym!("lost_items"), Sym::NONE, pos, 1, tick); } }
+            PlayerDied { .. } => { self.verb(Verb::Die, 1); self.last_death = Some(tick); self.mark(sym!("death_site"), Sym::NONE, pos, 1, tick); if !w.settings().rules.keep_inventory { self.lost = true; self.mark(sym!("lost_items"), Sym::NONE, pos, 1, tick); } }
             Crafted { thing, count } if me => { self.verb(Verb::Craft, *count as u32); self.seen(*thing, tick, pos); self.tagged(Verb::Craft, reg.tags(*thing), *count as u32); if thing.kind == ThingKind::Item && reg.item(thing.key).is_some_and(|d| matches!(d.role, ItemRole::Tool | ItemRole::Weapon | ItemRole::Armor)) { self.keepsake = *thing; } }
             Harvested { crop } if me => { self.verb(Verb::Harvest, 1); self.add(Channel::Farm, pos, 1, *crop, tick); }
             Planted { crop } if me => {

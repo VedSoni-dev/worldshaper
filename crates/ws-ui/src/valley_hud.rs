@@ -1,0 +1,239 @@
+//! The HUD and Talk in the valley style. Nothing here is a panel: a leather belt with nine loops, a red cord for health that
+//! unravels, a loaf that is bitten away, a candle for sway, bubbles in a jar for breath, a brass compass, a jar of light for
+//! wonder. They show only when they have something to say. A new law is a page corner that flips in and is sealed.
+use crate::draw::*;
+use crate::game::{layout, tmp, GameUi, Overlay};
+use crate::icons::Icon;
+use crate::scrap::{Scrap, ScrapKind};
+use crate::scribe::Typeface;
+use crate::sketch::Sketch;
+use crate::valley::*;
+use crate::widgets::*;
+use std::fmt::Write;
+use ws_types::*;
+
+const HEMP: u32 = 0x8B7355;
+fn mood_of(word: &str) -> Mood { let w = word.to_lowercase(); if w.contains("ang") || w.contains("furious") { Mood::Anger } else if w.contains("fear") || w.contains("afraid") || w.contains("scared") { Mood::Fear } else if w.contains("sad") || w.contains("sorrow") || w.contains("grie") { Mood::Sorrow } else if w.contains("joy") || w.contains("happy") || w.contains("glad") { Mood::Joy } else if w.contains("awe") || w.contains("devout") || w.contains("rever") { Mood::Awe } else if w.contains("curious") { Mood::Curiosity } else if w.contains("disgust") { Mood::Disgust } else { Mood::Content } }
+
+impl GameUi {
+    /// Cream words written straight onto the world, with a soft shadow so they read on anything.
+    fn over_world(ui: &mut Ui, x: f32, y: f32, s: &str, face: Typeface, size: f32, alpha: f32) -> f32 { let mut w = 0.0; ui.with_alpha(alpha, |ui| ui.with_text_shadow(|ui| { w = ui.write(x, y, s, face, size, rgb(CREAM)); })); w }
+
+    pub(crate) fn v_hud(&mut self, ui: &mut Ui, snap: &Snapshot, hud: &HudView, app: &AppSettings) {
+        let l = layout::hud(ui.canvas()); let quiet = self.overlay != Overlay::None; let reg = self.reg.clone(); let cream = rgb(CREAM);
+        if !quiet {
+            // Crosshair: four ticks and a dot, closing on what is in reach.
+            let c = l.crosshair.center(); let near = snap.player.target.is_some() || !snap.player.target_entity.is_none(); let gap = ui.spring("xh", if near { 3.5 } else { 6.0 }, 0.16, 1.0); let dark = rgba(0x1A120A, 0.6);
+            for (dx, dy) in [(1.0f32, 0.0f32), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] { let (x, y) = (c[0] + dx * (gap + 1.5), c[1] + dy * (gap + 1.5)); let r = if dx != 0.0 { Rect::new(x - 1.5, y - 0.75, 3.0, 1.5) } else { Rect::new(x - 0.75, y - 1.5, 1.5, 3.0) }; ui.fill(r.inset(-1.0), 1.75, dark); ui.fill(r, 0.75, cream); }
+            ui.fill(Rect::new(c[0] - 2.0, c[1] - 2.0, 4.0, 4.0), 2.0, dark); ui.fill(Rect::new(c[0] - 1.0, c[1] - 1.0, 2.0, 2.0), 1.0, cream);
+            if snap.player.dig > 0.0 { ui.stroke_line(&Pen::new(InkKind::Ink, 2.4, cream).wobble(0.0), [c[0] - 14.0, c[1] + 16.0], [c[0] - 14.0 + 28.0 * snap.player.dig, c[1] + 16.0]); }
+            // What you are looking at: a paper label.
+            if !hud.target_name.is_empty() {
+                let nw = ui.face_measure(&hud.target_name, Typeface::Fell, 17.5); let tw = if hud.target_note.is_empty() { 0.0 } else { ui.face_measure(&hud.target_note, Typeface::TextItalic, 14.5) + 10.0 }; let w = (nw + tw + 26.0).min(l.target.w + 40.0);
+                let r = Rect::new(l.target.x, l.target.y - 2.0, w, 27.0);
+                ui.with_rot(-0.02, r.center(), |ui| { ui.stuff(r, Stuff::Paper).edge(Edge::Torn).sides(SIDE_LEFT | SIDE_RIGHT).lift(2.5).seed(hud.target_name.len() as u32).draw();
+                    let x = ui.write_max(r.x + 12.0, r.y + 3.0, &hud.target_name, Typeface::Fell, 17.5, rgb(INK), r.w - 24.0); if tw > 0.0 { ui.write_max(r.x + 20.0 + x, r.y + 6.0, &hud.target_note, Typeface::TextItalic, 14.5, rgba(INK, 0.72), (r.w - 30.0 - x).max(0.0)); } });
+            }
+            // What the key does: a wooden key and a word.
+            if !hud.hint.is_empty() {
+                let (capk, rest) = crate::game::split_hint(&hud.hint); let cw = if capk.is_empty() { 0.0 } else { ui.key_cap_w(capk) + 8.0 }; let tw = ui.face_measure(rest, Typeface::Fell, 18.5).min(300.0); let x = (l.prompt.center()[0] - (cw + tw) * 0.5).round();
+                if !capk.is_empty() { ui.key_cap_at(Rect::new(x, l.prompt.y + 4.0, cw - 8.0, 21.0), capk); }
+                Self::over_world(ui, x + cw, l.prompt.y + 1.0, rest, Typeface::Fell, 18.5, 1.0);
+            }
+        }
+        if !matches!(self.overlay, Overlay::Talk | Overlay::Death) {
+            // The compass: brass, the red end points north, the sun or moon rides the rim.
+            let c = [l.world.x + 20.0, l.world.y + 16.0]; let disc = Rect::new(c[0] - 17.0, c[1] - 17.0, 34.0, 34.0);
+            ui.stuff(disc, Stuff::Brass).radius(17.0).lift(3.0).thick(1.5).seed(3).draw(); ui.stroke_circle(&Pen::new(InkKind::Carve, 0.9, rgb(0x5A4416)).wobble(0.0).seed(2), c, 13.0);
+            let a = -self.yaw; let n = [a.sin(), -a.cos()]; ui.stroke_line(&Pen::new(InkKind::Ink, 2.2, rgb(RED_INK)).wobble(0.0), c, [c[0] + n[0] * 10.5, c[1] + n[1] * 10.5]); ui.stroke_line(&Pen::new(InkKind::Ink, 2.0, rgb(0x3A2E1C)).wobble(0.0), c, [c[0] - n[0] * 8.5, c[1] - n[1] * 8.5]); ui.seal(c, 2.2, rgb(0x6B5220), 1, 0.0);
+            let t = snap.sky.time.rem_euclid(1.0); let sa = t * std::f32::consts::TAU; let sp = [c[0] - sa.cos() * 16.5, c[1] - sa.sin() * 16.5];
+            if t < 0.5 { ui.light(Rect::new(sp[0] - 7.0, sp[1] - 7.0, 14.0, 14.0), rgba(0xFFE6A0, 0.7), 0.9, 1); ui.blot(Rect::new(sp[0] - 3.0, sp[1] - 3.0, 6.0, 6.0), rgb(0xFFF1C2), 0.3, 1); } else { ui.blot(Rect::new(sp[0] - 3.0, sp[1] - 3.0, 6.0, 6.0), rgb(0xE8ECF4), 0.25, 2); }
+            let mut x = c[0] + 26.0; x += Self::over_world(ui, x, c[1] - 13.0, &tmp!("Day {}", snap.sky.day + 1), Typeface::Fell, 19.0, if quiet { 0.7 } else { 1.0 });
+            if hud.settings.rules.show_coordinates { Self::over_world(ui, c[0] + 26.0, c[1] + 9.0, &tmp!("{}, {}, {}  {}", hud.pos.x, hud.pos.y, hud.pos.z, hud.biome), Typeface::Hand, 14.0, 0.9); }
+            let _ = x;
+        }
+        // Something forming: a pencil drawing that keeps starting over, and a line in a hand.
+        if !matches!(self.overlay, Overlay::Death) {
+            let mut y = l.forming.y;
+            if let Some((what, p)) = hud.crafting { let name = reg.recipe(what).map(|r| reg.name(r.output.0)).unwrap_or("something"); let s = tmp!("Making {}", name.to_lowercase()); let w = ui.face_measure(&s, Typeface::Hand, 17.0); let x = l.forming.right() - w;
+                Self::over_world(ui, x, y, &s, Typeface::Hand, 17.0, 1.0); ui.stroke_line(&Pen::new(InkKind::Ink, 1.6, cream).progress(p.clamp(0.02, 1.0)).wobble(0.4), [x, y + 25.0], [x + w, y + 25.0]); y += 36.0; }
+            for (i, f) in self.forming.iter().enumerate().take(3) {
+                let a = (f.left / 0.4).min(1.0); let w = ui.face_measure(&f.label, Typeface::Hand, 17.0); let x = l.forming.right() - w; Self::over_world(ui, x, y, &f.label, Typeface::Hand, 17.0, a);
+                let prog = if ui.a11y().reduce_motion { 0.8 } else { (ui.time() * 0.35 + i as f32 * 0.3).fract() }; ui.with_alpha(a, |ui| ui.sketch(Rect::new(x - 34.0, y - 4.0, 28.0, 28.0), &Sketch::Unknown, &Pen::new(InkKind::Pencil, 1.4, cream).seed(i as u32 + 4).progress(prog)));
+                y += 32.0;
+            }
+        }
+        // A law has settled: a page corner flips in from the top and takes a seal.
+        if let Some(b) = self.banners.front() {
+            let p = ui.presence("law-page", b.age < b.hold); let drop = if ui.a11y().reduce_motion { 0.0 } else { (1.0 - p) * -70.0 }; let lw = l.banner.w - 110.0;
+            let lines = (ui.face_wrap_height(&b.line, Typeface::TextItalic, 15.5, 19.0, lw) / 19.0).round().clamp(1.0, 3.0); let r = Rect::new(l.banner.x - 10.0, l.banner.y - 34.0 + drop, l.banner.w + 20.0, 78.0 + 19.0 * lines);
+            let (title, line, kind, age) = (&b.title, &b.line, b.kind, b.age);
+            ui.with_alpha(p.min(1.0), |ui| ui.with_rot(0.012 + (1.0 - p) * 0.06, [r.center()[0], r.y], |ui| {
+                ui.stuff(r, Stuff::Paper).edge(Edge::Deckle).sides(SIDE_LEFT | SIDE_RIGHT | SIDE_BOTTOM).lift(7.0).thick(2.0).curl(1.0).seed(17).draw();
+                let subject = Sketch::of_words(title, &reg); let subject = if matches!(subject, Sketch::Unknown) { Sketch::of_words(line, &reg) } else { subject };
+                ui.sketch(Rect::new(r.x + 16.0, r.y + 38.0, 50.0, 50.0), &subject, &Pen::ink(1.15).seed(5).progress((age / 0.9).min(1.0)));
+                ui.write_max(r.x + 78.0, r.y + 36.0, title, Typeface::Fell, 22.0, rgb(INK), lw); ui.write_wrap(Rect::new(r.x + 78.0, r.y + 64.0, lw, 0.0), line, Typeface::TextItalic, 15.5, 19.0, rgba(INK, 0.75), 3, 1.0);
+                // The thud of wax.
+                let sp = ((age - 0.35) / 0.18).clamp(0.0, 1.0); if sp > 0.0 { let c = [r.right() - 34.0, r.bottom() - 30.0]; ui.seal(c, 15.0 * (1.5 - 0.5 * sp), rgb(WAX), 6, sp); let (icon, _) = ui.th.cause(kind); ui.icon(Rect::new(c[0] - 7.0, c[1] - 7.0, 14.0, 14.0), icon, rgba(0x4A0F0A, 0.7 * sp)); }
+                let k = crate::controls::key_label(Action::History); let kw = ui.key_cap_w(k); ui.key_cap_at(Rect::new(r.right() - 22.0 - kw, r.y + 38.0, kw, 20.0), k);
+            }));
+        }
+        // Whispers: one handwritten line each, no box.
+        if !quiet || self.overlay.is_bench() {
+            let n = self.whispers.len();
+            for (i, w) in self.whispers.iter().enumerate() {
+                let a = (w.age / 0.25).min(1.0) * ((4.3 - w.age) / 0.4).clamp(0.0, 1.0); let y = l.whisper.y + 4.0 - (n - 1 - i) as f32 * 30.0; let mut x = l.whisper.x;
+                if let Some(k) = w.kind { let (icon, _) = ui.th.cause(k); ui.with_alpha(a, |ui| { ui.icon(Rect::new(x + 0.6, y + 4.8, 17.0, 17.0), icon, rgba(0x1A120A, 0.5)); ui.icon(Rect::new(x, y + 4.0, 17.0, 17.0), icon, cream); }); x += 24.0; }
+                ui.with_alpha(a, |ui| ui.with_text_shadow(|ui| { ui.hand(x, y, &w.text, Typeface::Hand, 17.5, cream, 0.8, i as u32 + 3); }));
+                // The shadow copy of a hand-set line.
+                let _ = &w.text;
+            }
+        }
+        // Captions: a plain strip, for those who need the words.
+        if app.captions && !quiet {
+            let mut y = l.captions.bottom() - if self.sel_age < 1.9 || hud.breath.is_some() { 34.0 } else { 0.0 };
+            for (i, c) in self.captions.iter().rev().enumerate() {
+                let a = (c.age / 0.15).min(1.0); let lead = if c.dir.is_some() { 24.0 } else { 0.0 }; let tw = ui.face_measure(&c.text, Typeface::Text, 16.5).min(l.captions.w - 30.0 - lead); let w = tw + 30.0 + lead; y -= 31.0; let r = Rect::new((l.captions.center()[0] - w * 0.5).round(), y, w, 27.0);
+                ui.with_alpha(a, |ui| { ui.stuff(r, Stuff::Paper).edge(Edge::Torn).sides(SIDE_LEFT | SIDE_RIGHT).lift(2.0).seed(i as u32 + 9).draw();
+                    if let Some(d) = c.dir { let d = d.rem_euclid(std::f32::consts::TAU); let icon = if !(0.6..=5.68).contains(&d) { Icon::ArrowUp } else if d < 2.54 { Icon::ChevronRight } else if d < 3.74 { Icon::ChevronDown } else { Icon::ChevronLeft }; ui.icon(Rect::new(r.x + 10.0, r.y + 6.0, 15.0, 15.0), icon, rgba(INK, 0.7)); }
+                    ui.write_max(r.x + 15.0 + lead, r.y + 3.0, &c.text, Typeface::Text, 16.5, rgb(INK), tw + 1.0); });
+                y -= 3.0;
+            }
+        }
+        // A law you chose to watch: a note pinned at the edge.
+        if let Some(id) = self.pinned && !quiet && let Some(law) = hud.laws.iter().find(|x| x.id == id) {
+            let r = Rect::new(l.pinned.x, l.pinned.y, l.pinned.w, 74.0);
+            ui.with_rot(0.03, [r.center()[0], r.y], |ui| { ui.stuff(r, Stuff::Paper).edge(Edge::Torn).sides(SIDE_BOTTOM).lift(4.0).curl(0.7).seed(23).draw(); ui.vp_pin([r.center()[0], r.y + 8.0]);
+                ui.write_max(r.x + 14.0, r.y + 16.0, &law.name, Typeface::Fell, 17.0, rgb(INK), r.w - 28.0);
+                if let Some((label, n)) = law.cause.counts.last() { ui.hand(r.x + 14.0, r.y + 40.0, &tmp!("{} {}", n, label), Typeface::Note, 20.0, rgba(0x3A3350, 0.92), 1.0, 5); } else { ui.write_max(r.x + 14.0, r.y + 42.0, &law.text, Typeface::TextItalic, 14.0, rgba(INK, 0.72), r.w - 28.0); } });
+        }
+        if !matches!(self.overlay, Overlay::Death | Overlay::Talk) { self.v_vitals(ui, hud, &l); }
+        if !self.overlay.is_bench() && !matches!(self.overlay, Overlay::Death | Overlay::Talk) { self.v_belt(ui, hud, false); }
+        // Wonder: a jar of light, only when it has just changed.
+        if self.wonder_age < 5.0 && hud.mode != GameMode::Creative && !quiet { let a = (self.wonder_age / 0.3).min(1.0) * ((5.0 - self.wonder_age) / 0.6).clamp(0.0, 1.0); let jar = Rect::new(l.hotbar.x - 70.0, l.hotbar.y - 12.0, 34.0, 52.0); self.wonder_jar(ui, jar, hud.wonder, a, false); Self::over_world(ui, jar.x - 4.0, jar.y - 26.0, &tmp!("{}", hud.wonder), Typeface::Fell, 18.0, a); }
+    }
+
+    /// Health, food, sway, breath as things. Each hides when it is full and has been for a while.
+    fn v_vitals(&mut self, ui: &mut Ui, hud: &HudView, l: &layout::HudRects) {
+        if hud.mode != GameMode::Survival { return; }
+        let hp = hud.hp as f32 / hud.hp_max.max(1) as f32; let food = hud.food as f32 / hud.food_max.max(1) as f32; let bench = self.overlay.is_bench();
+        // Health: a stitched red cord; what is lost hangs loose and unravelled.
+        let a = ui.presence("vit-hp", hp < 0.999 || self.hp_flash > 0.0 || bench);
+        if a > 0.01 { let y = l.health.y - 2.0; let (x0, x1) = (l.health.x + 4.0, l.health.right() - 4.0); let cut = x0 + (x1 - x0) * hp.clamp(0.0, 1.0); let red = mix(rgb(0xA3271C), rgb(0xFFFFFF), self.hp_flash * 0.5);
+            ui.with_alpha(a, |ui| {
+                if hp < 0.999 { let sag = 7.0 + 6.0 * (1.0 - hp); ui.stroke_path(&Pen::new(InkKind::Stitch, 2.2, rgba(0x7A4038, 0.85)).seed(4).wobble(0.6), &[[cut, y], [cut + (x1 - cut) * 0.3, y + sag], [cut + (x1 - cut) * 0.7, y + sag * 0.6], [x1, y + 2.0]]); }
+                if hp > 0.0 { ui.stroke_path(&Pen::new(InkKind::Thread, 3.4, red).seed(2).wobble(0.0), &[[x0, y], [(x0 + cut) * 0.5, y + 0.8], [cut, y]]); ui.seal([x0 - 2.0, y], 3.4, rgb(0x6E1A12), 2, 0.0); }
+            }); }
+        // Food: a loaf, shorter by every bite.
+        let a = ui.presence("vit-food", hud.settings.rules.hunger && (food < 0.999 || self.food_flash > 0.0 || bench));
+        if a > 0.01 { let y = l.hunger.y - 1.0; let x1 = l.hunger.right() - 6.0; let lumps = 9; let have = (food.clamp(0.0, 1.0) * lumps as f32).ceil() as i32;
+            ui.with_alpha(a, |ui| { for i in 0..have { let last = i == have - 1 && have < lumps; let x = x1 - 9.0 - i as f32 * 12.5; let k = if last { 0.72 } else { 1.0 }; ui.blot(Rect::new(x - 9.5 * k + 0.6, y - 7.0 * k + 1.6, 19.0 * k, 15.0 * k), rgba(0x1A120A, 0.4), 0.5, i as u32 + 1); ui.blot(Rect::new(x - 9.5 * k, y - 7.5 * k, 19.0 * k, 15.0 * k), rgb(0xB9823F), 0.14, i as u32 + 1); ui.blot(Rect::new(x - 6.5 * k, y - 6.5 * k, 12.0 * k, 6.0 * k), rgba(0xE7BE7A, 0.9), 0.6, i as u32 + 21); if i % 2 == 0 && !last { ui.stroke_line(&Pen::new(InkKind::Ink, 0.9, rgba(0x5A3516, 0.8)).wobble(0.0), [x - 2.0, y - 5.0], [x + 2.0, y - 1.5]); } }
+                if have < lumps && have > 0 { let x = x1 - 9.0 - (have - 1) as f32 * 12.5 - 9.0; for j in 0..3 { ui.blot(Rect::new(x - 3.0 - j as f32 * 4.0, y + 4.0 - j as f32 * 0.5, 2.2, 1.8), rgba(0xD9B274, 0.9), 0.4, j); } } }); }
+        // Breath: bubbles in a jar.
+        if let Some(b) = hud.breath { let v = (b as f32 / 300.0).clamp(0.0, 1.0); let jar = Rect::new(l.breath.center()[0] - 15.0, l.breath.y - 34.0, 30.0, 40.0); let cream = rgb(CREAM); let pen = Pen::new(InkKind::Ink, 1.3, cream).seed(3).wobble(0.3);
+            ui.stroke_path(&pen, &[[jar.x + 4.0, jar.y], [jar.x + 1.0, jar.y + 8.0], [jar.x, jar.bottom() - 5.0], [jar.x + 5.0, jar.bottom()], [jar.right() - 5.0, jar.bottom()], [jar.right(), jar.bottom() - 5.0], [jar.right() - 1.0, jar.y + 8.0], [jar.right() - 4.0, jar.y]]);
+            ui.blot(Rect::new(jar.x + 2.0, jar.y + 6.0, jar.w - 4.0, jar.h - 8.0), rgba(0x7FB2D9, 0.28), 0.3, 4);
+            for i in 0..(v * 7.0).ceil() as u32 { let t = ui.time() * 0.6 + i as f32 * 0.37; let p = [jar.x + 7.0 + (i % 3) as f32 * 8.0 + (t * 2.0).sin() * 1.2, jar.bottom() - 6.0 - (i / 3) as f32 * 9.0 - (t.fract()) * 3.0]; ui.stroke_circle(&Pen::new(InkKind::Ink, 0.9, cream).seed(i), p, 2.6); } }
+        // Sway: a candle that burns down as it is spent.
+        if hud.sway_max > 0 && !hud.spells.is_empty() { let v = hud.sway as f32 / hud.sway_max as f32; let a = ui.presence("vit-sway", v < 0.999 || bench);
+            if a > 0.01 { let base = [l.spell.x + 14.0, l.spell.bottom() - 4.0]; let h = 8.0 + 30.0 * v.clamp(0.0, 1.0);
+                ui.with_alpha(a, |ui| { let body = Rect::new(base[0] - 5.0, base[1] - h, 10.0, h); ui.stuff(body, Stuff::Paper).radius(3.0).tint(rgb(0xF2E7C9)).lift(2.0).thick(1.0).seed(8).draw(); ui.blot(Rect::new(body.x - 3.0, body.bottom() - 3.0, 16.0, 6.0), rgb(0xE9DDBC), 0.3, 3);
+                    if v > 0.0 { let f = [base[0], body.y - 6.0 + (ui.time() * 7.0).sin() * 0.5]; ui.light(Rect::new(f[0] - 16.0, f[1] - 16.0, 32.0, 32.0), rgba(0xFFC978, 0.55), 0.98, 2); ui.blot(Rect::new(f[0] - 3.0, f[1] - 6.0, 6.0, 11.0), rgb(0xFFB54A), 0.4, 5); ui.blot(Rect::new(f[0] - 1.4, f[1] - 2.0, 2.8, 5.5), rgb(0xFFF4D0), 0.5, 6); }
+                    ui.stroke_line(&Pen::new(InkKind::Ink, 0.9, rgb(0x2B2520)).wobble(0.0), [base[0], body.y], [base[0], body.y - 3.0]); });
+                if let Some(sp) = hud.spells.get(hud.spell as usize) { Self::over_world(ui, base[0] + 14.0, l.spell.y + 22.0, &sp.name, Typeface::Hand, 16.0, a); } } }
+    }
+
+    /// The belt: leather, nine loops, a brass buckle. The chosen loop's strap lifts.
+    pub(crate) fn v_belt(&mut self, ui: &mut Ui, hud: &HudView, live: bool) {
+        let l = layout::hud(ui.canvas()); let r = l.hotbar; let belt = Rect::new(r.x - 14.0, r.y - 3.0, r.w + 64.0, 54.0);
+        ui.stuff(belt, Stuff::Leather).edge(Edge::Stitched).radius(5.0).lift(5.0).thick(3.0).seed(31).draw();
+        let b = Rect::new(belt.right() - 40.0, belt.y + 7.0, 30.0, 40.0); ui.stuff(b, Stuff::Brass).radius(7.0).lift(2.5).thick(1.5).seed(4).draw(); ui.stuff(b.inset(7.0), Stuff::Leather).radius(3.0).seed(31).tint(rgb(0xD8C8C0)).draw(); ui.stroke_line(&Pen::new(InkKind::Ink, 2.2, rgb(0x8A6A22)).wobble(0.0), [b.x + 5.0, b.center()[1]], [b.right() - 9.0, b.center()[1]]);
+        for i in 0..HOTBAR {
+            let sr = Rect::new(r.x + i as f32 * 52.0, r.y, 48.0, 48.0); let st = hud.slots.get(i); let on = hud.selected as usize == i; let view = self.slot_view(st, i as u8, on, (i + 1) as u8);
+            let id = ui.id(&tmp!("belt{i}")); let (hovered, clicked, secondary) = if live { let resp = ui.interact_r(id, sr, 6.0); (resp.hovered, resp.clicked, resp.secondary) } else { (false, false, false) };
+            let lift = ui.spring(&tmp!("loop{i}"), if on { 1.0 } else if hovered { 0.5 } else { 0.0 }, 0.18, 0.75);
+            // the loop behind, the thing, then the strap over it
+            ui.blot(Rect::new(sr.x + 7.0, sr.y + 6.0, 34.0, 38.0), rgba(0x1A0C06, 0.4), 0.7, i as u32);
+            if view.count > 0 && view.thing.key.is_some() { ui.thing(Rect::new(sr.x + 7.0, sr.y + 4.0 - 5.0 * lift, 34.0, 34.0), view.thing, view.dim); }
+            let strap = Rect::new(sr.x + 3.0, sr.y + 29.0 - 4.0 * lift, 42.0, 11.0); ui.stuff(strap, Stuff::Leather).radius(2.5).tint(mix(rgb(0xD9B9A6), rgb(0xFFE9D6), lift)).lift(1.5 + 3.0 * lift).thick(1.0).seed(40 + i as u32).draw();
+            if on { ui.stroke_line(&Pen::new(InkKind::Stitch, 1.3, rgb(0xF0E2C0)).wobble(0.0), [strap.x + 4.0, strap.center()[1]], [strap.right() - 4.0, strap.center()[1]]); }
+            if view.count > 1 { let s = tmp!("{}", view.count); ui.with_text_shadow(|ui| ui.write_in(Rect::new(sr.x, sr.y + 1.0 - 4.0 * lift, sr.w - 2.0, 15.0), &s, Typeface::TextBold, 13.5, rgb(CREAM), Align::Right)); }
+            if let Some(w) = view.wear { let x0 = sr.x + 8.0; ui.stroke_line(&Pen::new(InkKind::Thread, 1.6, if w > 0.75 { rgb(0xC0392B) } else { rgb(0xD9C9A0) }).wobble(0.0), [x0, sr.bottom() - 4.0], [x0 + 32.0 * (1.0 - w).clamp(0.05, 1.0), sr.bottom() - 4.0]); }
+            ui.write_in(Rect::new(sr.x, sr.bottom() - 2.0, sr.w, 12.0), &tmp!("{}", i + 1), Typeface::FellSc, 10.5, rgba(0xE9DFC8, if on { 0.95 } else { 0.5 }), Align::Center);
+            if live { if hovered && st.is_some_and(|s| !s.is_empty()) { self.inspect = i as u8; } self.slot_click(ui, hud, i as u8, clicked, secondary); }
+        }
+        // The name of what is in hand, in a hand, for a moment.
+        if !live && self.overlay == Overlay::None && self.sel_age < 1.9 && let Some(s) = hud.slots.get(hud.selected as usize) && !s.is_empty() {
+            let a = (self.sel_age / 0.12).min(1.0) * ((1.9f32 - self.sel_age) / 0.4).clamp(0.0, 1.0); let name = self.reg.name(s.thing); let w = ui.face_measure(name, Typeface::Fell, 18.5);
+            Self::over_world(ui, (r.center()[0] - w * 0.5).round(), r.y - if hud.mode == GameMode::Survival { 56.0 } else { 36.0 }, name, Typeface::Fell, 18.5, a);
+        }
+    }
+
+    // ---------- Talk ----------
+    pub(crate) fn v_talk(&mut self, ui: &mut Ui, hud: &HudView) {
+        let Some(t) = hud.talk.as_ref() else { return }; let open = self.overlay == Overlay::Talk; let c = ui.canvas(); let reg = self.reg.clone();
+        let strip = Rect::new(((c.w - 620.0) * 0.5).round(), c.h - 84.0, 620.0, 52.0); let area = Rect::new(strip.x - 20.0, c.h - 230.0, strip.w + 40.0, 220.0);
+        // When their words changed, they start writing themselves again.
+        let last = t.lines.iter().rev().find(|x| !x.0).map(|x| x.1.as_str()).unwrap_or(""); let sig = last.len() as u32 ^ (t.lines.len() as u32) << 16; if sig != self.talk_sig { self.talk_sig = sig; self.talk_age = 0.0; } self.talk_age += ui.dt();
+        let resp = ui.overlay("talk", area, Material::None, open, 0.0, |ui, _| {
+            let cream = rgb(CREAM); let mood = mood_of(&t.mood);
+            // Their words: paper held up beside their head.
+            let mouth = self.talk_anchor.unwrap_or([c.w * 0.5 + 10.0, c.h * 0.4]); let seed = t.who.0.wrapping_mul(31) + 7;
+            if let Some(prev) = t.lines.iter().rev().filter(|x| !x.0).nth(1) { ui.speech_scrap(&Scrap { text: &prev.1, mood: Mood::Content, progress: 1.0, distance: 9.0, seed: seed + 1, kind: ScrapKind::Overheard, age: 9.0, alpha: 0.75 }, [mouth[0] - 150.0, mouth[1] - 96.0]); }
+            if t.thinking { ui.speech_scrap(&Scrap { text: ". . .", mood, progress: ((ui.time() * 1.5).fract() * 1.3).min(1.0), distance: 0.0, seed, kind: ScrapKind::Said, age: 9.0, alpha: 1.0 }, mouth); }
+            else if !last.is_empty() { let chars = last.chars().count().max(1) as f32; ui.speech_scrap(&Scrap { text: last, mood, progress: (self.talk_age * 28.0 / chars).min(1.0), distance: 0.0, seed, kind: ScrapKind::Said, age: self.talk_age, alpha: 1.0 }, mouth); }
+            // Who, and one plain line about how they stand with you.
+            let word = if t.affinity > 60 { "close to you" } else if t.affinity > 20 { "warm to you" } else if t.affinity >= -20 { "neither warm nor cold" } else if t.affinity >= -60 { "wary of you" } else { "wants you gone" };
+            let trust = if t.trust > 70 { "and takes your word" } else if t.trust > 35 { "and half believes you" } else { "and doubts what you say" };
+            let x = Self::over_world(ui, strip.x + 4.0, strip.y - 104.0, &t.name, Typeface::Fell, 24.0, 1.0);
+            Self::over_world(ui, strip.x + 14.0 + x, strip.y - 98.0, &tmp!("{}, {} {}", t.job.to_lowercase(), word, trust), Typeface::TextItalic, 16.0, 0.95);
+            // What they took from your words: a drawing that fills with ink the more they believe it.
+            if let Some((claim, pct)) = t.beliefs.last() {
+                let b = Rect::new(strip.right() - 196.0, strip.y - 150.0, 196.0, 62.0); let p = (*pct as f32 / 100.0).clamp(0.0, 1.0);
+                ui.with_rot(0.025, b.center(), |ui| { ui.stuff(b, Stuff::Paper).edge(Edge::Torn).lift(3.0).curl(0.6).seed(seed + 3).draw(); let sk = Sketch::of_words(claim, &reg); let pr = Rect::new(b.x + 8.0, b.y + 6.0, 50.0, 50.0);
+                    ui.sketch(pr, &sk, &Pen::pencil(1.2).seed(5)); ui.sketch(pr, &sk, &Pen::ink(1.3).seed(5).progress(p));
+                    ui.write_wrap(Rect::new(b.x + 64.0, b.y + 7.0, b.w - 72.0, 0.0), claim, Typeface::Hand, 15.5, 18.0, rgba(0x1F3A5F, 0.95), 2, 1.0);
+                    ui.write_max(b.x + 64.0, b.bottom() - 21.0, if p > 0.8 { "she is sure of it" } else if p > 0.5 { "mostly believed" } else if p > 0.2 { "half believed" } else { "barely believed" }, Typeface::TextItalic, 13.5, rgba(INK, 0.65), b.w - 70.0); });
+            }
+            // Loose slips: things you might say.
+            let field_id = ui.id("say"); let typing = ui.is_focused(field_id); let mut send: Option<String> = None; let mut x = strip.x + 6.0;
+            for (i, ch) in t.chips.iter().take(4).enumerate() {
+                let w = (ui.face_measure(ch, Typeface::Text, 15.5) + 48.0).min(210.0); if x + w > strip.right() { break; } let cr = Rect::new(x, strip.y - 48.0 + (i % 2) as f32 * 5.0, w, 28.0); x += w + 10.0;
+                let id = ui.id(&tmp!("chip{i}")); let r2 = ui.interact_r(id, cr, 4.0); let hv = ui.hover_t(id, r2.hovered);
+                ui.with_rot((i as f32 - 1.5) * 0.014, cr.center(), |ui| { ui.stuff(cr, Stuff::Paper).edge(Edge::Torn).sides(SIDE_LEFT | SIDE_RIGHT).lift(2.0 + 2.5 * hv).seed(60 + i as u32).tint(rgb(0xF6EFDD)).draw(); ui.key_cap_at(Rect::new(cr.x + 7.0, cr.y + 5.0, 18.0, 18.0), &tmp!("{}", i + 1)); ui.write_max(cr.x + 32.0, cr.y + 3.5, ch, Typeface::Text, 15.5, rgb(INK), cr.w - 40.0); });
+                if r2.hovered { ui.cursor = Cursor::Pointer; }
+                if r2.clicked || (!typing && ui.key(UiKey::Digit((i + 1) as u8))) { send = Some(ch.clone()); }
+            }
+            // Your strip: you write on it by hand.
+            ui.with_rot(-0.006, strip.center(), |ui| ui.stuff(strip, Stuff::Paper).edge(Edge::Torn).sides(SIDE_LEFT | SIDE_RIGHT).lift(5.0).curl(0.5).seed(51).draw());
+            ui.put(Rect::new(strip.x + 12.0, strip.y + 8.0, 190.0, 36.0)).segmented("", &mut self.talk_mode, &["Say", "Ask", "Tell", "Give"]);
+            if self.talk_mode == 3 {
+                let held = hud.slots.get(hud.selected as usize).filter(|s| !s.is_empty()); let label = match held { Some(s) => tmp!("Give {}", self.reg.name(s.thing)), None => tmp!("Nothing in hand") };
+                ui.enabled_if(held.is_some(), "Hold what you want to give", |ui| { if ui.put(Rect::new(strip.x + 216.0, strip.y + 8.0, 190.0, 36.0)).button(&label, ButtonKind::Normal).clicked { ui.emit(UiAction::Command(Command::Give { to: t.who, slot: hud.selected, count: 1 })); } });
+                let mut wx = strip.x + 424.0; for (i, (thing, price)) in t.wares.iter().take(3).enumerate() { let sr = Rect::new(wx, strip.y + 4.0, 44.0, 44.0); ui.thing(sr.inset(4.0), *thing, false); let id = ui.id(&tmp!("ware{i}")); let r2 = ui.interact_r(id, sr, 6.0); if r2.clicked && held.is_some() { ui.emit(UiAction::Command(Command::Trade { with: t.who, offer: hud.selected, count: *price, want: *thing })); } ui.tooltip(&tmp!("Trade {} of what you hold for {}", price, self.reg.name(*thing))); wx += 50.0; }
+            } else {
+                let hint = ["Say something", "Ask a question", "Tell them something as true"][self.talk_mode.min(2)];
+                ui.hand_text = true; let f = ui.put(Rect::new(strip.x + 214.0, strip.y + 8.0, strip.w - 214.0 - 58.0, 36.0)).text_field("say", &mut self.say, hint, 200, false); ui.hand_text = false;
+                let go = ui.put(Rect::new(strip.right() - 50.0, strip.y + 10.0, 32.0, 32.0)).icon_button(Icon::ArrowUp, "Say it").clicked;
+                if (f.submitted || go) && !self.say.trim().is_empty() { let mut w = self.say.trim().to_owned(); if self.talk_mode == 1 && !w.ends_with('?') { w.push('?'); } send = Some(w); self.say.clear(); }
+                if !typing && ui.key(UiKey::Enter) { ui.focus(field_id); }
+            }
+            if let Some(words) = send { ui.emit(UiAction::Command(Command::Say { to: t.who, words })); ui.sound("voice_mid"); }
+            let _ = cream;
+        });
+        if resp.close { self.close(); }
+    }
+}
+
+impl Ui {
+    /// A speech scrap drawn by the interface itself (Talk, previews). In the world ws-render calls `Scribe::speech_scrap`.
+    pub fn speech_scrap(&mut self, s: &Scrap, mouth: [f32; 2]) -> Rect {
+        let canvas = self.canvas(); let alpha = self.alpha; let mut scratch = std::mem::take(&mut self.scratch); scratch.clear(); let mut inks = self.inks;
+        let r = self.scribe.scrap_into(&Scrap { alpha: s.alpha * alpha, ..*s }, mouth, [canvas.w, canvas.h], &mut inks, &mut |d| scratch.push(d));
+        self.inks = inks;
+        // The scrap carries its own tilt; put it inside whatever transform is current, and restore it after.
+        let outer = self.m;
+        for d in scratch.drain(..) { match d { Draw::Transform { m } => { let cur = if m == IDENTITY { outer } else { crate::valley::compose(&outer, &m) }; self.m = cur; } other => self.push(other) } }
+        self.m = outer; self.scratch = scratch; r
+    }
+}

@@ -4,7 +4,7 @@
  needs: [Pressure(Mine, 85), Tally(Dig, "deep", 40)], forbids: [LiveKind(Disaster)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("species", Species("stonehusk")), Slot("deed", TopDeeds(Mine, "place", 3))],
  omens: [(Ambient, "o.gi_stonehusk_wakes.1"), (Creatures, "o.gi_stonehusk_wakes.2"), (Villager, "o.gi_stonehusk_wakes.3")],
  effects: [SpawnGroup(slot: "species", count: 1), TempLaw(law: "giant_tread", site: Sphere("place", 48), ticks: 2400, budget: 200)],
- avert: Deed(PlaceTagged, "stone", 30, "place"), aftermath: [Mark("giant_woke"), Legend("le_tall_tale")], tags: ["giant", "earth"]),
+ avert: Deed(PlaceTagged, "stone", 30, "place"), aftermath: [Mark("giant_woke"), Legend("le_tall_tale")], tags: ["giant", "earth", "ruin"]),
 
 (id: "gi_pinefather", kind: Miracle, tier: U, tone: Wild, weight: 10, cooldown: 144000, max_per_world: 1, family: "giant", active: 3600,
  needs: [Pressure(Fell, 90), Fact(Day, 2)], binds: [Slot("place", RegionMaxPressure(Fell)), Slot("species", Species("pinefather")), Slot("deed", TopDeeds(Fell, "place", 3))],
@@ -16,7 +16,7 @@
  needs: [Hist("found_bones", 6000), Pressure(Mine, 30)], forbids: [LiveKind(Disaster)], binds: [Slot("place", Mark("found_bones")), Slot("species", Kind("giant"))],
  omens: [(Ambient, "o.gi_bones_stir.1"), (Creatures, "o.gi_bones_stir.2"), (Rumour, "o.gi_bones_stir.3")],
  effects: [SpawnGroup(slot: "species", count: 1), TempLaw(law: "giant_tread", site: Sphere("place", 48), ticks: 2400, budget: 200)],
- avert: Deed(PlaceTagged, "cairn", 1, "place"), aftermath: [Mark("giant_woke")], tags: ["giant", "bones"]),
+ avert: Deed(PlaceTagged, "cairn", 1, "place"), aftermath: [Mark("giant_woke")], tags: ["giant", "bones", "ruin"]),
 
 (id: "gi_mistmother", kind: Miracle, tier: T, tone: Wild, weight: 9, cooldown: 144000, max_per_world: 1, family: "giant", active: 3600,
  needs: [Tally(Place, "water", 40), Hist("water_moved", 12000)], binds: [Slot("place", Mark("water_moved")), Slot("species", Species("mistmother")), Slot("deed", Tallied(Place, "water"))],

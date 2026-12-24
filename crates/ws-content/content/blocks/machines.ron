@@ -526,7 +526,8 @@
  rules: [
   (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
   (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
-  (on: Touched(by: (kinds: 14)), do: [Push(who: Other, dir: Up, force: 100), Push(who: Other, dir: Up, force: 100), Push(who: Other, dir: Up, force: 100), Fx(fx: "dust", sound: "twang")], cooldown: 20),
+  (on: Touched(by: (kinds: 14, need: [(Mass, Lt, 20)])), do: [Push(who: Other, dir: Up, force: 70), Push(who: Other, dir: Up, force: 70), Fx(fx: "dust", sound: "twang")], cooldown: 20),
+  (on: Touched(by: (kinds: 14, need: [(Mass, Ge, 20)])), do: [Push(who: Other, dir: Up, force: 100), Push(who: Other, dir: Up, force: 100), Push(who: Other, dir: Up, force: 100), Fx(fx: "dust", sound: "twang")], cooldown: 20),
  ]),
 
 (key: "gust_vent", name: "Gust vent", lore: "A reed grille over a hide lung that is not breathing. You can walk straight through it, and for now nothing happens to your hat.",
@@ -547,7 +548,8 @@
  rules: [
   (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
   (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
-  (on: Touched(by: (kinds: 14)), do: [Push(who: Other, dir: Up, force: 60), Push(who: Other, dir: Up, force: 60)]),
+  (on: Touched(by: (kinds: 14, need: [(Mass, Lt, 20)])), do: [Push(who: Other, dir: Up, force: 55)]),
+  (on: Touched(by: (kinds: 14, need: [(Mass, Ge, 20)])), do: [Push(who: Other, dir: Up, force: 60), Push(who: Other, dir: Up, force: 60)]),
   (on: Touched(by: (kinds: 14)), do: [Fx(fx: "leaves", sound: "wind")], cooldown: 20),
  ]),
 

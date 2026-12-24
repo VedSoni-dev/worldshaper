@@ -1140,6 +1140,91 @@ pub(crate) mod tests {
         assert_eq!(w.ents.get(id).unwrap().goal, GoalKind::Idle, "a timed goal must end");
     }
 
+    #[test] fn bodies_do_not_stack() {
+        let mut w = flat_world("home_valley", 0, 3);
+        let at = Vec3::new(8.5, 64.0, 8.5); let def = w.reg.species_ix[&sym!("woolback")];
+        let ids: Vec<EntityId> = (0..6).filter_map(|_| spawn::make(&mut w, def, at, false, false)).collect();
+        assert_eq!(ids.len(), 6);
+        for _ in 0..160 { tick(&mut w); }
+        let ps: Vec<Vec3> = ids.iter().filter_map(|i| w.ents.get(*i)).map(|e| e.pos).collect();
+        let mut min = f32::MAX; for a in 0..ps.len() { for b in a + 1..ps.len() { min = min.min(hdist(ps[a], ps[b])); } }
+        assert!(min > 0.5, "herd still stacked: closest pair {min:.2} m apart");
+    }
+
+    #[test] fn animals_notice_the_player_fire_and_their_young_follow() {
+        let mut w = flat_world("home_valley", 0, 3);
+        let def = w.reg.species_ix[&sym!("woolback")];
+        // watching the player go by
+        let a = spawn::make(&mut w, def, Vec3::new(4.5, 64.0, 3.5), false, false).unwrap();
+        w.ents.get_mut(a).unwrap().brain.food = 9500;
+        let mut watched = false;
+        for _ in 0..400 { tick(&mut w); if w.ents.get(a).is_some_and(|e| e.brain.look_at == EntityId::PLAYER) { watched = true; break; } }
+        assert!(watched, "never looked at the player standing 5 m away");
+        // a lamb keeps to a grown one
+        let adult = spawn::make(&mut w, def, Vec3::new(-20.5, 64.0, -20.5), false, false).unwrap();
+        let lamb = spawn::make(&mut w, def, Vec3::new(-11.5, 64.0, -20.5), true, false).unwrap();
+        let mut followed = false;
+        for _ in 0..300 { tick(&mut w); let e = w.ents.get(lamb).unwrap(); if e.brain.state == State::Follow && e.target == adult { followed = true; } }
+        assert!(followed && w.ents.get(lamb).unwrap().pos.distance(w.ents.get(adult).unwrap().pos) < 6.0, "the young one did not follow");
+        // fire: it gets away from a burning cell
+        let b = spawn::make(&mut w, def, Vec3::new(20.5, 64.0, 20.5), false, false).unwrap();
+        for _ in 0..20 { tick(&mut w); }
+        let bp = w.ents.get(b).unwrap().pos; let fire_at = BlockPos::from_vec(bp + Vec3::new(2.0, -0.5, 0.0));
+        let c = w.get_cell(fire_at); assert!(!c.is_air());
+        let mut fled = false; let mut far = 0.0f32;
+        for _ in 0..200 { w.set_cell(fire_at, c.set_flag(Flag::Burning, true)); tick(&mut w); let e = w.ents.get(b).unwrap(); if e.brain.state == State::Flee { fled = true; } far = far.max(hdist(e.pos, fire_at.center())); }
+        assert!(fled && far > 6.0, "did not flee the fire: fled {fled}, got {far:.1} m away");
+    }
+
+    #[test] fn giants_step_over_two_blocks_and_shake_the_ground() {
+        let mut w = flat_world("home_valley", 0, 3);
+        let reg = w.reg.clone();
+        let (i, d) = reg.species.iter().enumerate().find(|(i, d)| w.creatures.kinds[*i].bits & K_GIANT != 0 && d.props.get(Prop::Speed) >= 20 && d.props.get(Prop::Flying) < 15 && !d.habitat.in_water && d.props.get(Prop::Levity) < 20).expect("no walking giant in content");
+        let plank = reg.block_id(sym!("plank"));
+        for z in -20..=20 { for y in 64..=65 { w.set_block(BlockPos::new(8, y, z), plank); } }
+        let g = spawn::make(&mut w, i as u16, Vec3::new(2.5, 64.0, 0.5), false, false).unwrap();
+        assert!(w.ents.get(g).unwrap().height >= 2.0, "{} is not large", d.key);
+        let mut shakes = 0;
+        for _ in 0..500 {
+            set_goal(&mut w, g, GoalKind::Seek, EntityId::NONE, BlockPos::new(16, 64, 0), 20, 100);
+            tick(&mut w);
+            shakes += w.render.iter().filter(|r| matches!(r, RenderEvent::Shake { .. })).count();
+            if w.ents.get(g).is_none_or(|e| e.pos.x > 10.0) { break; }
+        }
+        let e = w.ents.get(g).expect("giant vanished");
+        assert!(e.pos.x > 9.0, "{} did not step over a 2 block wall: at {:?}", d.key, e.pos);
+        assert!(shakes >= 2, "no footfalls");
+        // an ordinary animal is stopped by the same wall
+        let s = spawn::make(&mut w, reg.species_ix[&sym!("woolback")], Vec3::new(2.5, 64.0, 4.5), false, false).unwrap();
+        for _ in 0..200 { set_goal(&mut w, s, GoalKind::Seek, EntityId::NONE, BlockPos::new(16, 64, 4), 20, 100); tick(&mut w); }
+        assert!(w.ents.get(s).unwrap().pos.x < 8.0, "a woolback crossed a 2 block wall");
+    }
+
+    #[test] fn dangerous_things_never_appear_close_or_in_view() {
+        for biome in ["paleleaf_wood", "home_valley", "fen"] {
+            let mut w = flat_world(biome, 300, 5);
+            w.player.yaw = 0.7;
+            let mut seen = std::collections::BTreeSet::new(); let (mut hostile, mut total) = (0, 0);
+            for _ in 0..5000 {
+                tick(&mut w); w.time.clock = if w.tick < 2500 { 3000 } else { w.time.day_half + 3000 }; w.time.day = 5;
+                let eye = w.player.eye_pos(); let look = w.player.look();
+                for e in &w.ents.list {
+                    if e.kind != EntKind::Creature || !seen.insert(e.id) || e.born != w.tick { continue; }
+                    let k = w.creatures.kinds[e.def as usize]; let d = hdist(e.pos, w.player.pos); total += 1;
+                    assert!(d >= spawn::SPAWN_MIN - 1.0, "{} appeared {d:.1} m from the player", e.species);
+                    if k.cat != CAT_GRAZER || k.bits & K_GIANT != 0 || e.props.get(Prop::Aggressive) >= 50 {
+                        hostile += 1;
+                        let to = e.pos + Vec3::Y - eye; let dist = to.length();
+                        assert!(dist >= 31.0, "{} (dangerous) appeared {dist:.1} m away", e.species);
+                        assert!(dist >= 80.0 || look.dot(to / dist) <= 0.42, "{} (dangerous) appeared in view at {dist:.0} m", e.species);
+                    }
+                }
+            }
+            println!("fair spawns in {biome}: {total} appeared, {hostile} of them dangerous");
+            assert!(total >= 8 && (hostile >= 1 || biome == "home_valley"), "{biome}: {total} spawned, {hostile} dangerous");
+        }
+    }
+
     /// 600 creatures of every shipped species around the player: the creature phase must stay under 2.5 ms.
     #[test] fn six_hundred_creatures_fit_the_budget() {
         let mut w = flat_world("home_valley", 0, 6);

@@ -1,13 +1,11 @@
 //! Renders the Classic valley offscreen at several times of day and writes PNGs, then measures frame cost.
 //! `scripts/cargo-lock.sh run --release -p ws-render --example scene -- [out_dir] [--size 1920x1080] [--radius 6] [--only name] [--bench 300] [--pace 8] [--no-hooks]`
 use glam::Vec3;
-use rustc_hash::FxHashMap;
-use std::sync::Arc;
 use std::time::Instant;
-use ws_gen::Generator;
 use ws_render::{Camera, FrameInput, Renderer};
 use ws_types::*;
-use ws_voxel::{mesh_section, Column, MeshInput, MeshOutput, MeshScratch};
+
+#[path = "shared/world.rs"] mod world;
 
 #[derive(Clone, Copy)]
 struct Shot { name: &'static str, time: f32, eye: Vec3, look: Vec3, weather: WeatherKind, strength: f32, cloud: f32, snow: f32, fov: f32, target: Option<(BlockPos, f32)>, underwater: bool }
@@ -49,7 +47,13 @@ fn main() {
     std::fs::create_dir_all(&out_dir).expect("out dir");
     if only.as_deref() == Some("patterns") {
         // contact sheet of every generated pattern layer, 5 x 5, each tile shown twice across to reveal seams
+        let tp = Instant::now();
         let (n, data) = (ws_render::patterns::SIZE, ws_render::patterns::generate());
+        println!("patterns generated in {:.0} ms", tp.elapsed().as_secs_f32() * 1000.0);
+        let tp = Instant::now();
+        let noise = ws_render::patterns::generate_noise();
+        let m = ws_render::patterns::mips(&data[..n * n], n, 1);
+        println!("noise in {:.0} ms ({} bytes, {} mip levels per layer)", tp.elapsed().as_secs_f32() * 1000.0, noise.len(), m.len());
         let (cw, ch) = (n * 5, n * 5);
         let mut px = vec![255u8; cw * ch * 4];
         for l in 0..ws_render::patterns::LAYERS { for y in 0..n { for x in 0..n {
@@ -61,54 +65,8 @@ fn main() {
         return;
     }
 
-    let content = ws_content::content();
-    let reg = Arc::new(content.registry.clone());
-    let settings = WorldSettings::default();
-    let generator = Generator::new(&settings, reg.clone());
-    let (spawn, _) = generator.spawn();
+    let world::World { reg, generator, spawn, centre: _, meshes, tiles } = world::build(radius);
     let sp = Vec3::new(spawn.x as f32 + 0.5, spawn.y as f32, spawn.z as f32 + 0.5);
-    let centre = ColumnPos::new(spawn.x >> 5, (spawn.z - 48) >> 5);
-    println!("spawn {spawn:?}, {} blocks in the registry", reg.blocks.len());
-
-    // world: columns in parallel, then every section meshed with its 26 neighbours
-    let t0 = Instant::now();
-    let mut wanted = Vec::new();
-    for dz in -radius..=radius { for dx in -radius..=radius { wanted.push(ColumnPos::new(centre.x + dx, centre.z + dz)); } }
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 10);
-    let chunk = wanted.len().div_ceil(threads);
-    let cols: Vec<Column> = std::thread::scope(|sc| {
-        let hs: Vec<_> = wanted.chunks(chunk).map(|part| { let g = &generator; sc.spawn(move || part.iter().map(|p| g.column(*p)).collect::<Vec<_>>()) }).collect();
-        hs.into_iter().flat_map(|h| h.join().expect("gen thread")).collect()
-    });
-    let gen_ms = t0.elapsed().as_secs_f32() * 1000.0;
-    let map: FxHashMap<ColumnPos, &Column> = cols.iter().map(|c| (c.pos, c)).collect();
-    let t1 = Instant::now();
-    let meshes: Vec<MeshOutput> = std::thread::scope(|sc| {
-        let hs: Vec<_> = cols.chunks(chunk).map(|part| { let (map, reg) = (&map, &reg); sc.spawn(move || {
-            let mut scratch = MeshScratch::default();
-            let mut outs = Vec::new();
-            for col in part { for sy in 0..8i32 {
-                let mut input = MeshInput { pos: col.pos.section(sy), version: 1, sections: std::array::from_fn(|_| None), light: std::array::from_fn(|_| None), detail: true };
-                for dy in -1..=1i32 { for dz in -1..=1i32 { for dx in -1..=1i32 {
-                    let y = sy + dy;
-                    if !(0..8).contains(&y) { continue; }
-                    if let Some(c) = map.get(&ColumnPos::new(col.pos.x + dx, col.pos.z + dz)) {
-                        let k = ((dx + 1) + (dz + 1) * 3 + (dy + 1) * 9) as usize;
-                        input.sections[k] = Some(c.sections[y as usize].clone());
-                        input.light[k] = Some(c.light[y as usize].clone());
-                    }
-                } } }
-                let mut out = MeshOutput::default();
-                mesh_section(&input, reg, &mut scratch, &mut out);
-                outs.push(out);
-            } }
-            outs
-        }) }).collect();
-        hs.into_iter().flat_map(|h| h.join().expect("mesh thread")).collect()
-    });
-    let mesh_ms = t1.elapsed().as_secs_f32() * 1000.0;
-    let quads: usize = meshes.iter().map(|m| m.quad_count()).sum();
-    println!("{} columns in {:.0} ms, {} sections meshed in {:.0} ms, {} quads ({:.1} MB)", cols.len(), gen_ms, meshes.len(), mesh_ms, quads, quads as f32 * 12.0 / 1048576.0);
 
     let app = AppSettings::default();
     let tr = Instant::now();
@@ -116,14 +74,8 @@ fn main() {
     println!("renderer created in {:.0} ms", tr.elapsed().as_secs_f32() * 1000.0);
     r.registry(reg.clone());
     for m in meshes { r.mesh(m); }
-    let t2 = Instant::now();
-    let mut tiles = 0;
-    for dz in -16..=16i32 { for dx in -16..=16i32 {
-        if dx.abs() < radius && dz.abs() < radius { continue; }
-        r.lod(generator.lod_tile(ColumnPos::new(centre.x + dx, centre.z + dz)));
-        tiles += 1;
-    } }
-    println!("{tiles} LOD tiles in {:.0} ms", t2.elapsed().as_secs_f32() * 1000.0);
+    // distant tiles everywhere, also under the loaded columns, as the game sends them
+    for t in tiles { r.lod(t); }
 
     let gy = |x: i32, z: i32| generator.ground_y(x, z) as f32 + 1.0;
     let eye = sp + Vec3::new(0.0, 1.62, 0.0);
@@ -149,8 +101,9 @@ fn main() {
         Shot { name: "12_moonrise", time: 0.62, eye: village + Vec3::new(-20.0, 6.0, -26.0), look: village + Vec3::new(10.0, 22.0, -6.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.25, snow: 0.0, fov: 75.0, target: None, underwater: false },
         Shot { name: "13_dawn_mist", time: 0.012, eye: sp + Vec3::new(-14.0, 5.0, -30.0), look: sp + Vec3::new(60.0, 2.0, -50.0), weather: WeatherKind::Fog, strength: 0.45, cloud: 0.3, snow: 0.0, fov: 70.0, target: None, underwater: false },
         Shot { name: "14_underwater", time: 0.25, eye: wet, look: wet + Vec3::new(-6.0, 0.5, -1.2), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 75.0, target: None, underwater: true },
-        Shot { name: "15_canopy_clouds", time: 0.25, eye: village + Vec3::new(31.0, 3.0, 25.0), look: village + Vec3::new(25.0, 13.0, 10.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.8, snow: 0.0, fov: 75.0, target: None, underwater: false },
-        Shot { name: "16_tower_clouds", time: 0.25, eye: village + Vec3::new(14.0, 1.0, 16.0), look: village + Vec3::new(0.0, 14.0, 0.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.8, snow: 0.0, fov: 75.0, target: None, underwater: false },
+        Shot { name: "15_canopy_clouds", time: 0.25, eye: village + Vec3::new(31.0, 3.0, 25.0), look: village + Vec3::new(25.0, 13.0, 10.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.5, snow: 0.0, fov: 75.0, target: None, underwater: false },
+        Shot { name: "17_foliage", time: 0.2, eye: village + Vec3::new(13.0, 10.0, 15.0), look: village + Vec3::new(6.0, 13.0, 6.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 60.0, target: None, underwater: false },
+        Shot { name: "16_tower_clouds", time: 0.25, eye: village + Vec3::new(14.0, 1.0, 16.0), look: village + Vec3::new(0.0, 14.0, 0.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.5, snow: 0.0, fov: 75.0, target: None, underwater: false },
     ];
     let mut snap = Snapshot::default();
     let mut clock = 100.0f32;

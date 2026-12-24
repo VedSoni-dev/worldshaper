@@ -19,7 +19,7 @@ fn go(w: &mut MockWorld, m: &MindState, key: &str) { let p = w.pos(id(m, key)); 
 fn content_loads_clean() {
     let d = crate::data::data();
     assert!(d.errors.is_empty(), "{}", d.errors.join("\n"));
-    assert_eq!(d.preds.len(), 20); assert_eq!(d.voices.len(), 8);
+    assert_eq!(d.preds.len(), 20); assert!(d.voices.len() >= 12, "twelve voices"); assert!(d.pool.len() >= 16, "sixteen secrets for invented people");
     for v in &d.voices { assert!(v.openers.len() >= 12 && v.closers.len() >= 12, "voice {} is thin", v.key); }
     // Nobody loaded, so nobody has had a chance to talk yet.
     let (mut w, mut m) = MockWorld::wrenfold(); w.loaded = false; w.run(&mut m, 1);
@@ -43,7 +43,7 @@ fn content_loads_clean() {
 fn lines_are_well_formed() {
     let d = crate::data::data();
     const SLOTS: &[&str] = &["you", "epithet", "claim", "belief", "subj", "obj", "thing", "what", "it", "who", "mem", "src", "kin", "tie", "job", "name", "first", "bio", "village", "need", "lore", "deed", "loss", "god", "n", "price", "count", "act",
-        "word", "dir", "dist", "place", "wares", "seller", "lie", "doubter", "hint", "feud", "faith", "clan"];
+        "word", "dir", "dist", "place", "wares", "seller", "lie", "doubter", "hint", "feud", "faith", "clan", "them"];
     let persona_lines = d.personas.iter().flat_map(|p| p.lines.iter());
     for l in d.lines.iter().chain(persona_lines) {
         let mut rest = l.t.as_str();
@@ -64,7 +64,8 @@ fn lines_are_well_formed() {
         ("me", &["known", "new", "good", "bad", "liar"]), ("time", &["morning", "noon", "afternoon", "evening", "night"]), ("weather", &["clear", "rain", "storm"]), ("who", &["know", "unknown", "loss"]), ("like", &["love", "none", "hate"]),
         ("yes", &["request", "none"]), ("no", &["request", "none"]), ("scold", &["sacred", "forbidden", "mine", "hit", "hit_me", "kill", "tree", "steal"]), ("accuse", &["", "story", "answer"]), ("preach", &["", "sky", "charge", "against"]), ("react", &["believe", "doubt", "doubt_plain"]),
         ("bark", &["hungry", "tired", "afraid", "lonely", "lean", "happy", "sad", "kill", "miracle", "beast", "beast_friend", "night", "rain", "statue", "copy", "hop", "hop2", "hop_wrong", "bell", "bell_again", "law", "creation", "sick", "rain_sign", "lied", "proved", "caught", "caught_out",
-            "noticed", "vigil", "worship", "tribute", "work", "deed", "gasp", "doors", "returned", "tame", "outcast", "follow", "low_work", "dissent", "request", "tried"]),
+            "noticed", "vigil", "worship", "tribute", "work", "deed", "gasp", "doors", "returned", "tame", "outcast", "follow", "low_work", "dissent", "request", "tried", "play", "raise", "ward", "feed", "bar", "shun", "offering"]),
+        ("talk", &["built", "killed", "planted", "made", "wore", "felled", "gave", "hit", "deed", "reply"]), ("chat", &["morning", "day", "evening", "night", "rain", "lean", "reply"]),
         ("cb", &["hungry", "tired", "mem", "mem_good", "rain", "night", "faith", "lean", "lonely", "afraid", "feud"]),
     ] {
         for why in whys { if d.lines_for(Sym::new(act), Sym::new(why)).len() < if act == "cb" || act == "time" { 1 } else { 2 } { thin.push(format!("{act}/{why}")); } }
@@ -382,9 +383,9 @@ fn deeds_are_remembered() {
     go(&mut w, &m, "odra"); let odra = id(&m, "odra");
     w.say(&mut m, odra, "never cut the old oak"); w.say(&mut m, odra, "never cut the old oak");
     assert!(conf(&m, "odra", "is_forbidden:founders_oak.cut") >= 50);
-    w.place(odra, glam::Vec3::new(31.0, 100.0, -84.0)); w.run(&mut m, 21);
+    w.place(odra, glam::Vec3::new(16.0, 100.0, -112.0)); w.run(&mut m, 21);
     let from = w.said.len(); let aff = m.relationship(odra);
-    w.event(EntityId::PLAYER, BlockPos::new(30, 101, -84), EventKind::BlockBroken { block: Sym::new("paleleaf_log") });
+    w.event(EntityId::PLAYER, BlockPos::new(15, 101, -112), EventKind::BlockBroken { block: Sym::new("paleleaf_log") });
     w.step(&mut m);
     assert!(m.relationship(odra) < aff, "no offence taken");
     assert!(w.said[from..].iter().any(|s| s.1 == odra), "nobody scolded: {:?}", &w.said[from..]);
@@ -436,4 +437,124 @@ fn hooks_and_promises() {
     // A line for a law's speech key, in the speaker's voice; unknown keys still read as a sentence.
     assert!(m.law_line(maro, Sym::new("is_it_true"), w.tick).unwrap().to_lowercase().contains("true"));
     assert_eq!(m.law_line(maro, Sym::new("some_new_key"), w.tick).unwrap(), "Some new key.");
+}
+
+/// Round 2: what the village believes can be seen. A faith raises a shrine and brings flowers; the ward against wolves
+/// lights torches and posts wardens at dusk; a fright bars the doors; a cursed well moves the gathering.
+#[test]
+fn beliefs_leave_marks() {
+    let (mut w, mut m) = world();
+    let set = |w: &MockWorld, key: &str| w.ops.iter().filter(|o| matches!(o, Op::SetBlock { to, .. } if to.as_str() == key)).count();
+    // Dusk of the first day: the old fear of wolves puts lights and a watch on the wood side.
+    w.place(EntityId::PLAYER, glam::Vec3::new(4.0, 101.0, -84.0));
+    w.skip_to_hour(17.9); w.run(&mut m, 1300);
+    assert_eq!(set(&w, "torch"), 4, "four torches a day");
+    assert!(w.ops.iter().any(|o| matches!(o, Op::Goal { who, goal: GoalKind::Guard, .. } if *who == id(&m, "hesk"))), "the hunter is not posted");
+    assert!(!m.works.ward.is_empty() && m.works.truce.is_empty());
+    // A faith: the moon.
+    w.skip_to_hour(21.5); w.run(&mut m, 40); go(&mut w, &m, "tam"); let tam = id(&m, "tam");
+    w.say(&mut m, tam, "the moon is a god"); w.say(&mut m, tam, "the moon is a god");
+    w.event(EntityId::PLAYER, BlockPos::new(0, 114, -90), EventKind::BellRung);
+    w.run(&mut m, 3000);
+    let shrine = m.factions.iter().find(|f| f.alive && f.kind == FactionKind::Religion).expect("a faith").shrine;
+    let count = m.place_of(t(&m, "the_count")).unwrap();
+    assert!(shrine.dist2(BlockPos::new(count.x, shrine.y, count.z)) <= 36, "a sky faith builds at the old stones, not at {shrine:?}");
+    assert!(set(&w, "shrine") == 1 && set(&w, "lantern") == 2 && set(&w, "daisy") + set(&w, "poppy") + set(&w, "bluebell") >= 4, "shrine {} lanterns {}", set(&w, "shrine"), set(&w, "lantern"));
+    assert!(w.ops.iter().any(|o| matches!(o, Op::Record(e) if e.title.contains("shrine to the moon"))));
+    // Next afternoon the faithful bring flowers, and stand there to do it.
+    let before = set(&w, "daisy") + set(&w, "poppy") + set(&w, "bluebell");
+    w.skip_to_hour(16.9); w.run(&mut m, 2000);
+    assert!(set(&w, "daisy") + set(&w, "poppy") + set(&w, "bluebell") > before, "no offerings");
+    assert!(w.ops.iter().any(|o| matches!(o, Op::Goal { goal: GoalKind::Worship, at, .. } if at.dist2(BlockPos::new(shrine.x, at.y, shrine.z)) <= 25)));
+    // A fright: you hit someone. That night the doors are barred; before the baker rises the bars come down.
+    go(&mut w, &m, "sela"); let sela = id(&m, "sela");
+    w.event(EntityId::PLAYER, BlockPos::from_vec(w.pos(sela)), EventKind::Hurt { who: sela, species: Sym::NONE, amount: 3, kind: DamageKind::Blunt });
+    w.step(&mut m);
+    w.skip_to_hour(20.9); w.run(&mut m, 1500);
+    assert!(set(&w, "fence") >= 8, "{} doors barred", set(&w, "fence")); assert!(m.works.bars.len() >= 8);
+    w.skip_to_hour(2.9); w.run(&mut m, 1200);
+    assert!(m.works.bars.is_empty());
+    // The well is cursed: the gathering keeps away from it, and whoever works beside a cursed thing stops.
+    assert_eq!(m.meeting_place(), m.square);
+    assert!(m.seed_belief("is_cursed:well", 90, 12));
+    assert!(m.seed_belief("is_cursed:forge", 90, 12));
+    w.skip_to_hour(9.5); w.run(&mut m, 1100);
+    let well = m.place_of(t(&m, "well")).unwrap();
+    assert!(m.meeting_place().dist2(BlockPos::new(well.x, m.square.y, well.z)) >= 14 * 14, "still gathering by the cursed well");
+    assert_ne!(m.people[who(&m, "dov") as usize].activity, Activity::Work, "Dov is working at a cursed forge");
+    // Wolves are friends now: no more torches against them, food goes out instead.
+    assert!(m.seed_belief("is_friend:wolf", 95, 12));
+    let torches = set(&w, "torch");
+    w.skip_to_hour(17.9); w.run(&mut m, 1300);
+    assert_eq!(set(&w, "torch"), torches); assert!(m.works.ward.is_empty() && !m.works.truce.is_empty());
+    assert!(m.works.torches <= crate::works::TORCH_CAP);
+}
+
+/// Round 2: villagers tell each other what you did, in words, and it travels; nobody says the same thing twice in a day.
+#[test]
+fn villagers_talk_about_you() {
+    let (mut w, mut m) = world();
+    w.skip_to_hour(11.5); w.run(&mut m, 40);
+    let kessa = who(&m, "kessa");
+    let at = m.people[kessa as usize].pos;
+    w.place(EntityId::PLAYER, at.center() + glam::Vec3::new(2.0, 0.0, 0.0));
+    w.run(&mut m, 30);
+    for i in 0..14 { w.event(EntityId::PLAYER, at.offset(2, i % 3, 1), EventKind::BlockPlaced { block: Sym::new("plank") }); w.step(&mut m); }
+    for _ in 0..5 { w.event(EntityId::PLAYER, at.offset(3, 0, 1), EventKind::Planted { crop: Sym::new("hullgrain_crop") }); w.step(&mut m); }
+    assert!(m.people[kessa as usize].mem.iter().any(|x| x.kind == MemKind::SawBuild && x.who == Term::YOU));
+    assert!(m.people[kessa as usize].mem.iter().any(|x| x.kind == MemKind::SawPlant));
+    // Stand on the square through the noon gathering and the afternoon.
+    w.place(EntityId::PLAYER, glam::Vec3::new(3.0, 101.0, -84.0));
+    let from = w.said.len();
+    w.run(&mut m, 9000);
+    let heard: Vec<&String> = w.said[from..].iter().map(|s| &s.2).collect();
+    assert!(heard.iter().any(|l| l.contains("stacked up") || l.contains("planted")), "nobody talked about the building or planting: {heard:?}");
+    let told = m.people.iter().filter(|p| p.mem.iter().any(|x| x.who == Term::YOU && matches!(x.kind, MemKind::SawBuild | MemKind::SawPlant) && x.src != NOBODY)).count();
+    assert!(told >= 3, "only {told} heard of it second hand");
+    // A whole day of chatter: no villager's own unprompted line comes twice.
+    let (mut w, mut m) = world();
+    w.place(EntityId::PLAYER, glam::Vec3::new(3.0, 101.0, -84.0));
+    w.run(&mut m, 24_000);
+    let mut seen: std::collections::BTreeMap<(u32, &str), u64> = Default::default(); let mut total = 0;
+    for (tick, by, text, reply) in &w.said { if *reply { continue; } total += 1; if let Some(prev) = seen.insert((by.0, text.as_str()), *tick) { panic!("{} said \"{text}\" at tick {prev} and again at {tick}", m.name(*by).unwrap_or("?")); } }
+    assert!(total >= 40, "a quiet village: {total} lines in a day");
+    println!("a day on the square: {total} unprompted lines, none repeated by its speaker");
+}
+
+/// Round 2: children play, and invented villages are as varied as Wrenfold.
+#[test]
+fn children_and_invented_people() {
+    let (mut w, mut m) = world();
+    let pip = id(&m, "pip"); let pv = who(&m, "pip");
+    w.skip_to_hour(9.0); w.run(&mut m, 900);
+    let p = w.pos(pip); w.place(EntityId::PLAYER, p + glam::Vec3::new(4.0, 0.0, 0.0));
+    w.spawn_creature(EntityId(900), "fenhen", p + glam::Vec3::new(-5.0, 0.0, 2.0));
+    w.ops.clear(); let from = w.said.len();
+    w.run(&mut m, 2600);
+    assert_eq!(m.people[pv as usize].activity, Activity::Wander);
+    let chased = w.ops.iter().any(|o| matches!(o, Op::Goal { who, goal: GoalKind::Follow, target, .. } if *who == pip && *target == EntityId(900)));
+    let trailed = w.ops.iter().any(|o| matches!(o, Op::Goal { who, goal: GoalKind::Follow, target, .. } if *who == pip && *target == EntityId::PLAYER));
+    assert!(chased && trailed, "Pip should chase the fenhen ({chased}) and trail the player ({trailed})");
+    let lines = crate::data::data().lines_for(Sym::new("bark"), Sym::new("play")).len();
+    assert!(lines >= 6);
+    let _ = from;
+    // A village of invented people.
+    let (mut w, mut m) = MockWorld::crowd(64); w.run(&mut m, 200);
+    let d = crate::data::data();
+    let personas: std::collections::BTreeSet<u16> = m.people.iter().map(|p| p.persona).collect();
+    let voices: std::collections::BTreeSet<&str> = m.people.iter().map(|p| p.voice.as_str()).collect();
+    assert!(personas.len() >= 16, "{} kinds of secret-keeper", personas.len()); assert!(voices.len() >= 10, "{} voices", voices.len());
+    for p in &m.people { let per = &d.personas[p.persona as usize]; assert!(per.pool && !per.tic.text.is_empty() && !per.tic.alts.is_empty() && per.lines.len() >= 4 && per.secret.as_ref().is_some_and(|s| !s.confess.is_empty() && !s.hint.is_empty() && !s.caught.is_empty())); }
+    assert_ne!(m.village, "Wrenfold"); assert!(!m.village.is_empty());
+    // They answer in their own way, and a friend is told the secret.
+    let someone = m.people[9].id; let v = 9u8;
+    let said = w.say(&mut m, someone, "hello"); assert!(!said.is_empty());
+    { let r = m.rel_mut(v, PLAYER); r.affinity = 70; r.trust = 60; }
+    let said = w.say(&mut m, someone, "do you have a secret?");
+    let confess = &d.personas[m.people[9].persona as usize].secret.as_ref().unwrap().confess;
+    assert_eq!(said[0], crate::voice::tidy(confess));
+    // Asked for news, somebody hints at a neighbour by name.
+    let mut hinted = false;
+    for i in 0..20 { let who = m.people[20 + i].id; { let r = m.rel_mut(20 + i as u8, PLAYER); r.affinity = 20; } for _ in 0..3 { let s = w.say(&mut m, who, "any news?"); if s.iter().any(|l| m.people.iter().any(|p| l.contains(p.first.as_str()))) { hinted = true; } } }
+    assert!(hinted, "no hints about neighbours");
 }

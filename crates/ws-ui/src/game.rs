@@ -56,7 +56,7 @@ pub struct GameUi {
     pub(crate) reg: Arc<Registry>, pub(crate) look: Appearance, pub(crate) overlay: Overlay, pub(crate) hud_hidden: bool, pub(crate) yaw: f32, pub(crate) eye: glam::Vec3,
     // hud
     pub(crate) banners: VecDeque<Banner>, pub(crate) whispers: Vec<Whisper>, pub(crate) captions: Vec<Caption>, pub(crate) forming: Vec<FormingRow>,
-    sel_seen: u8, sel_age: f32, hp_seen: u16, hp_flash: f32, food_seen: u16, food_flash: f32, pub(crate) pinned: Option<LawId>, talk_seen: EntityId,
+    sel_seen: u8, pub(crate) sel_age: f32, hp_seen: u16, pub(crate) hp_flash: f32, food_seen: u16, pub(crate) food_flash: f32, pub(crate) pinned: Option<LawId>, talk_seen: EntityId,
     // workbench
     pub(crate) held: Option<(u8, u16)>, pub(crate) inspect: u8, pub(crate) craft_search: String, pub(crate) craft_sel: Sym, pub(crate) craft_n: i32, pub(crate) craft_can: bool, pub(crate) craft_material: u8,
     pub(crate) fuse: [u8; 3], pub(crate) made_seen: usize, pub(crate) made: Option<Thing>, pub(crate) waiting: f32,
@@ -74,7 +74,7 @@ pub struct GameUi {
     pub(crate) death_line: String,
     // valley style and gifts
     pub(crate) book_page: usize, pub(crate) page_cool: f32, pub(crate) gifts_seen: [u8; 9], pub(crate) gifts_init: bool, pub(crate) bloom: Option<(Gift, u8, f32)>, pub(crate) wonder_seen: u16, pub(crate) wonder_age: f32,
-    pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) plain: bool,
+    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) plain: bool,
 }
 impl Default for GameUi { fn default() -> Self { Self::new() } }
 
@@ -86,7 +86,7 @@ impl GameUi {
             held: None, inspect: 255, craft_search: String::new(), craft_sel: Sym::NONE, craft_n: 1, craft_can: false, craft_material: 255, fuse: [255; 3], made_seen: usize::MAX, made: None, waiting: 0.0,
             describe: String::new(), describe_kind: 0, describe_words: Vec::new(), describe_for: String::new(), spell_sel: 0, spell_tab: 0, comp: [0, 0, 0], comp_power: 40.0, comp_name: String::new(),
             say: String::new(), talk_mode: 0, book_tab: 0, book_sel: EntryId(0), book_law: LawId(0), book_search: String::new(), book_filter: 0, book_rows: Vec::new(), book_key: (usize::MAX, 0, 0, 0), confirm: None, also: 0, pressure_sel: 0,
-            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, plain: false,
+            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, plain: false,
         }
     }
     /// Call on `RenderEvent::Registry`.
@@ -97,6 +97,10 @@ impl GameUi {
     /// Without it the interface marks the words it knows from the registry itself.
     pub fn set_describe_words(&mut self, text: &str, words: Vec<(String, bool)>) { self.describe_for.clear(); self.describe_for.push_str(text); self.describe_words = words; }
     /// Optional top-down picture for the map: image id (as `Draw::Image`), world x/z at its centre, metres across.
+    /// Where the head of the villager being talked to is on the canvas (pt), so their words are held up beside it.
+    pub fn set_talk_anchor(&mut self, mouth: Option<[f32; 2]>) { self.talk_anchor = mouth; }
+    /// What the world asks for the thing on the making page (worth, offered, wonder, refusal or substitution lines).
+    pub fn set_offer(&mut self, offer: Option<Offer>) { self.offer = offer; }
     pub fn set_map_image(&mut self, image: Option<(u64, [f32; 2], f32)>) { self.map_image = image; }
     pub fn overlay(&self) -> Overlay { self.overlay }
     pub fn open(&mut self, o: Overlay) { if self.overlay != o { self.held = None; } self.overlay = o; }
@@ -163,6 +167,10 @@ impl GameUi {
         if self.overlay == Overlay::Talk && hud.talk.is_none() { self.close(); }
         // Something new was made in this world: show its card on the bench.
         if self.made_seen == usize::MAX { self.made_seen = hud.creations.len(); }
+        // Wonder and gifts: notice the moment they change.
+        if hud.wonder != self.wonder_seen { if self.gifts_init { self.wonder_age = 0.0; } self.wonder_seen = hud.wonder; } self.wonder_age += dt;
+        for g in hud.gifts.iter() { let i = (g.gift as usize).min(8); if g.level > self.gifts_seen[i] { if self.gifts_init && self.bloom.is_none() { self.bloom = Some((g.gift, g.level, 0.0)); } self.gifts_seen[i] = g.level; } }
+        self.gifts_init = true; if let Some(b) = &mut self.bloom { b.2 += dt; if b.2 > 6.0 { self.bloom = None; } }
         if hud.creations.len() > self.made_seen { self.made = hud.creations.last().copied(); self.waiting = 0.0; } self.made_seen = hud.creations.len();
         if snap.player.dead && !matches!(self.overlay, Overlay::Death | Overlay::History) { self.open(Overlay::Death); }
         if !snap.player.dead && self.overlay == Overlay::Death { self.close(); }
@@ -183,6 +191,7 @@ impl GameUi {
 
     // ---------- HUD ----------
     fn hud(&mut self, ui: &mut Ui, snap: &Snapshot, hud: &HudView, app: &AppSettings) {
+        if ui.valley() { return self.v_hud(ui, snap, hud, app); }
         let l = layout::hud(ui.canvas()); let th = ui.th; let quiet = self.overlay != Overlay::None;
         // Crosshair: a dot and four ticks that close in on something within reach.
         if !quiet {
@@ -307,6 +316,7 @@ impl GameUi {
 
     /// The nine hotbar slots. `live`: slots can be clicked (workbench open).
     pub(crate) fn hotbar(&mut self, ui: &mut Ui, hud: &HudView, live: bool) {
+        if ui.valley() { return self.v_belt(ui, hud, live); }
         let l = layout::hud(ui.canvas()); let th = ui.th; let r = l.hotbar;
         ui.surface(r.inset(-6.0), 16.0, Material::Thin);
         for i in 0..HOTBAR {
@@ -342,7 +352,7 @@ impl GameUi {
 
 pub(crate) fn cap(s: &str) -> String { let mut c = s.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }
 /// "E Talk to Maren" -> ("E", "Talk to Maren"). A hint without a leading key is shown whole.
-fn split_hint(h: &str) -> (&str, &str) {
+pub(crate) fn split_hint(h: &str) -> (&str, &str) {
     match h.split_once(' ') { Some((k, rest)) if (k.len() <= 2 && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())) || matches!(k, "Click" | "Space" | "Shift" | "Tab" | "Esc") => (k, rest), _ => ("", h) }
 }
 fn cause_from_icon(icon: Sym) -> Option<CauseKind> {

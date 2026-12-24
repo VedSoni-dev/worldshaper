@@ -105,6 +105,8 @@ pub fn site(g: &Generator, si: usize, gx: i32, gz: i32) -> Option<Site> {
     let s = site_alone(g, si, gx, gz)?;
     let (fx, fz) = rot_size(&g.reg.structures[s.def as usize], s.rot);
     let (x0, z0, x1, z1) = (s.origin.x - GAP, s.origin.z - GAP, s.origin.x + fx - 1 + GAP, s.origin.z + fz - 1 + GAP);
+    // Villages keep their ground; what lies deep under them is nobody's business.
+    if !s.underground && crate::settlements::claims(g, x0, z0, x1, z1) { return None; }
     for (sj, sp) in g.reg.structure_spawns.iter().enumerate().take(si) {
         if sp.underground != s.underground { continue; }
         let spacing = (sp.spacing as i32).max(48);
@@ -202,6 +204,29 @@ fn clear_trees(def: &StructureDef, s: &Site, buf: &mut ColumnBuf, woody: &[u8]) 
             match woody.get(c.block().0 as usize) { Some(1) if out <= 1 => { buf.set(x, y, z, Cell::AIR); } Some(2) => { buf.set(x, y, z, Cell::AIR); } _ => {} }
         }
     } }
+}
+
+/// Clear trees from a box of ground (trunks one block outside it, leaves `CLEAR` outside). `soft`: 1 trunk, 2 leaves, per block id.
+pub(crate) fn clear_box(buf: &mut ColumnBuf, bx: i32, bz: i32, fx: i32, fz: i32, y0: i32, soft: &[u8]) {
+    let (ox, oz) = buf.origin();
+    let (x0, x1) = ((bx - CLEAR).max(ox), (bx + fx - 1 + CLEAR).min(ox + 31));
+    let (z0, z1) = ((bz - CLEAR).max(oz), (bz + fz - 1 + CLEAR).min(oz + 31));
+    for z in z0..=z1 { for x in x0..=x1 {
+        let out = (bx - x).max(x - (bx + fx - 1)).max(bz - z).max(z - (bz + fz - 1)).max(0);
+        for y in y0.max(1)..=(y0 + 58).min(WORLD_HEIGHT - 1) {
+            let c = buf.get(x, y, z);
+            if c.is_air() { continue; }
+            match soft.get(c.block().0 as usize) { Some(1) if out <= 1 => { buf.set(x, y, z, Cell::AIR); } Some(2) => { buf.set(x, y, z, Cell::AIR); } _ => {} }
+        }
+    } }
+}
+/// Footprints (x0, z0, x1, z1, two blocks wider than the layout) of the surface finds that touch this column.
+pub(crate) fn footprints(g: &Generator, ox: i32, oz: i32, out: &mut Vec<(i32, i32, i32, i32)>) {
+    sites_in(g, ox - HALF_MAX, oz - HALF_MAX, ox + 31 + HALF_MAX, oz + 31 + HALF_MAX, &mut |_, s| {
+        if s.underground { return; }
+        let (fx, fz) = rot_size(&g.reg.structures[s.def as usize], s.rot);
+        out.push((s.origin.x - 2, s.origin.z - 2, s.origin.x + fx + 1, s.origin.z + fz + 1));
+    });
 }
 
 /// Pass 5: stamp `Registry::structure_spawns`.
@@ -326,7 +351,16 @@ impl Generator {
     /// The same world and position always give the same stacks. A stack whose thing is a Spell is a page: learn it, do not store it.
     pub fn crate_loot(&self, pos: BlockPos) -> Vec<ItemStack> {
         let mut out = Vec::new();
-        let Some(h) = hit(self, pos) else { return out };
+        let Some(h) = hit(self, pos) else {
+            // A crate in a village of the wild: the table of the kind of building, or `ruin` where nobody lives.
+            if let Some((kind, abandoned)) = crate::settlements::building_at(self, pos) {
+                let key = Sym::new(if abandoned { "ruin" } else { kind.loot() });
+                let at = (pos.x as u32 as u64) | (pos.z as u32 as u64) << 32;
+                let mut rng = Rng::new(self.settings.seed, pos.y as u64, at, 0x1008);
+                if let Some(t) = self.reg.loot.iter().find(|l| l.key == key) { roll(t, &mut rng, false, &mut out); }
+            }
+            return out;
+        };
         let def = &self.reg.structures[h.def as usize];
         let at = (pos.x as u32 as u64) | (pos.z as u32 as u64) << 32;
         let mut rng = Rng::new(self.settings.seed, pos.y as u64, at, 0x1007);

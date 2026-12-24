@@ -29,7 +29,7 @@ impl Engine {
     fn burn<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, p: BlockPos, lit: &mut u32) {
         let c = w.cell(p);
         if !c.has(Flag::Burning) { return; }
-        let pr = *ix.bprops(c.block());
+        let pr = *self.props(ix, w, p, c.block());
         let now = self.env.now;
         let h = roll(self.env.seed, now, cell_key(p), 0xF1AE);
         let mut near = [(p, Cell::AIR); 6];
@@ -38,22 +38,23 @@ impl Engine {
             let q = p.step(*f);
             let n = w.cell(q);
             near[k] = (q, n);
-            if !n.is_air() { let np = ix.bprops(n.block()); out |= is_wet(n, np) || np.get(Prop::Cold) >= 30; }
+            if !n.is_air() { let np = self.props(ix, w, q, n.block()); out |= is_wet(n, &np) || np.get(Prop::Cold) >= 30; }
         }
         // rain puts out what the sky can see
         if !out && matches!(self.env.weather, WeatherKind::Rain | WeatherKind::Storm) && w.light_raw(p.up()) >> 4 == 15 && h & 3 == 0 { out = true; }
         if out {
-            self.write(w, p, Self::apply_op(ix, c, EditOp::Flag(Flag::Burning, false)));
+            let off = self.apply_op(ix, w, p, c, EditOp::Flag(Flag::Burning, false));
+            self.write(w, p, off);
             if self.fizzles < 8 { self.fizzles += 1; w.fx(p, sym!("steam"), Sym::NONE); }
             return;
         }
         for (k, &(q, n)) in near.iter().enumerate() {
             if n.is_air() { continue; }
-            let np = ix.bprops(n.block());
+            let np = *self.props(ix, w, q, n.block());
             let r = mix(h ^ (k as u64 + 1));
-            match ignited(ix, n) {
+            match ignited(self, ix, w, q, n) {
                 Some(burning) if self.env.fire_spreads => {
-                    if r % 100 >= Self::flammable(ix, w, q, n) as u64 || self.burning + *lit >= FIRE_ACTIVE_CAP || !self.can_light(q) || self.edits_full() || !self.charge_native(q, 2) { continue; }
+                    if r % 100 >= np.get(Prop::Flammable) as u64 || self.burning + *lit >= FIRE_ACTIVE_CAP || !self.can_light(q) || self.edits_full() || !self.charge_native(q, 2) { continue; }
                     if self.write(w, q, burning) { self.stats.ignitions += 1; *lit += 1; }
                 }
                 _ => {
@@ -68,7 +69,8 @@ impl Engine {
         let spent = if ix.oriented(c.block()) { mix(h ^ 0xE9D).is_multiple_of(fuel_steps(&pr) as u64) } else { c.level() <= 1 };
         if spent {
             let burnt = ix.reg.form(c.block(), Form::Burnt);
-            self.write(w, p, if burnt == c.block() { Self::apply_op(ix, c, EditOp::Flag(Flag::Burning, false)) } else { Cell::new(burnt) });
+            let after = if burnt == c.block() { self.apply_op(ix, w, p, c, EditOp::Flag(Flag::Burning, false)) } else { Cell::new(burnt) };
+            self.write(w, p, after);
             self.note(w, p, EventKind::BlockChanged { from: ix.reg.block(c.block()).key, to: ix.reg.block(burnt).key });
         } else {
             if !ix.oriented(c.block()) { self.write(w, p, c.set_level(c.level() - 1)); }

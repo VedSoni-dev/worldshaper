@@ -129,7 +129,7 @@ pub struct Ui {
     pub(crate) cur_scroll: u64, pub(crate) scroll_used: bool,
     pub(crate) edit: Edit, pub(crate) popup: Id, pub(crate) hold: (Id, f32), pub(crate) last: Response, pub(crate) last_id: Id, hover: (Id, f32), tip: String, tip_at: Rect,
     toasts: Vec<Toast>, actions: Vec<UiAction>, announce: String, announced: Id, copy: String, pub(crate) cursor: Cursor, pub(crate) hit_any: bool,
-    ring: [f32; 5], pub(crate) tmp: String, pub(crate) lines: Vec<(u32, u32)>,
+    ring: [f32; 5], pub(crate) tmp: String, pub(crate) lines: Vec<(u32, u32)>, pub(crate) scratch: Vec<Draw>, /** text fields are written in a hand */ pub(crate) hand_text: bool,
 }
 impl Default for Ui { fn default() -> Self { Self::new() } }
 
@@ -143,7 +143,7 @@ impl Ui {
             lay: Vec::new(), forced: None, next_w: None, disabled: 0, disabled_reason: String::new(),
             springs: FxHashMap::default(), fades: FxHashMap::default(), scrolls: FxHashMap::default(), values: FxHashMap::default(), cur_scroll: 0, scroll_used: false,
             edit: Edit::default(), popup: Id(0), hold: (Id(0), 0.0), last: Response::default(), last_id: Id(0), hover: (Id(0), 0.0), tip: String::new(), tip_at: Rect::ZERO,
-            toasts: Vec::new(), actions: Vec::new(), announce: String::new(), announced: Id(0), copy: String::new(), cursor: Cursor::Default, hit_any: false, ring: [0.0; 5], tmp: String::new(), lines: Vec::new(),
+            toasts: Vec::new(), actions: Vec::new(), announce: String::new(), announced: Id(0), copy: String::new(), cursor: Cursor::Default, hit_any: false, ring: [0.0; 5], tmp: String::new(), lines: Vec::new(), scratch: Vec::new(), hand_text: false,
         }
     }
 
@@ -498,11 +498,12 @@ impl Ui {
     pub fn line_h(&mut self, st: TextStyle) -> f32 { self.tline(st) }
     pub fn measure(&mut self, s: &str, st: TextStyle) -> f32 { self.tmeasure(s, st) }
     // One text style, two type systems: the valley's embedded faces, or the system fonts of the Plain style.
-    pub(crate) fn tline(&mut self, st: TextStyle) -> f32 { if self.style == UiStyle::Valley { (crate::valley::vstyle(st).2 * self.a11y.text_scale).round() } else { self.fonts.metrics(st).line } }
-    pub(crate) fn tmeasure(&mut self, s: &str, st: TextStyle) -> f32 { if self.style == UiStyle::Valley { let (f, size, _) = crate::valley::vstyle(st); self.scribe.measure(s, f, size * self.a11y.text_scale) } else { self.fonts.measure(s, st) } }
+    pub(crate) fn tline(&mut self, st: TextStyle) -> f32 { if self.style == UiStyle::Valley { (self.vstyle(st).2 * self.a11y.text_scale).round() } else { self.fonts.metrics(st).line } }
+    pub(crate) fn tmeasure(&mut self, s: &str, st: TextStyle) -> f32 { if self.style == UiStyle::Valley { let (f, size, _) = self.vstyle(st); self.scribe.measure(s, f, size * self.a11y.text_scale) } else { self.fonts.measure(s, st) } }
+    fn vstyle(&self, st: TextStyle) -> (crate::scribe::Typeface, f32, f32) { if self.hand_text && st == TextStyle::Body { (crate::scribe::Typeface::Hand, 17.5, 21.0) } else { crate::valley::vstyle(st) } }
     fn temit(&mut self, s: &str, st: TextStyle, x: f32, y: f32, max_w: f32) -> f32 {
         if self.style != UiStyle::Valley { return self.fonts.emit(s, st, x, y, max_w); }
-        let (f, size, line) = crate::valley::vstyle(st); let k = self.a11y.text_scale; let m = self.scribe.metrics(f, size * k);
+        let (f, size, line) = self.vstyle(st); let k = self.a11y.text_scale; let m = self.scribe.metrics(f, size * k);
         let base = y + ((line * k).round() - (m.ascent + m.descent)) * 0.5 + m.ascent; let w = self.scribe.emit(s, f, size * k, x, base, max_w);
         self.fonts.quads.append(&mut self.scribe.quads); w
     }

@@ -84,6 +84,16 @@ impl TestWorld {
         for c in self.cols.clone() { e.column(self, c, true, 0); }
         self.engine = e;
     }
+    /// Save the engine and load it again in place, as a save and load of the world would.
+    pub fn reload_engine(&mut self) {
+        let bytes = postcard::to_allocvec(&(&self.engine.sv, &self.engine.queues())).expect("encode");
+        let (sv, q): (Saved, Queues) = postcard::from_bytes(&bytes).expect("decode");
+        let mut e = Engine::from_saved(sv, q);
+        e.lifecycle_from_events = true;
+        e.compile(self.reg.clone(), &self.laws);
+        for c in self.cols.clone() { e.column(self, c, true, 0); }
+        self.engine = e;
+    }
     pub fn put(&mut self, p: BlockPos, c: Cell) { self.set_cell(p, c); }
     pub fn count(&self, b: BlockId) -> u32 { self.secs.values().map(|s| s.counts.iter().filter(|(c, _)| Cell(**c).block() == b).map(|x| *x.1).sum::<u32>()).sum() }
     pub fn add_ent(&mut self, kind: Kinds, key: &str, pos: Vec3) -> EntityId {
@@ -134,6 +144,14 @@ impl Sim for TestWorld {
     fn biome(&self, _x: i32, _z: i32) -> Sym { Sym::new("home_valley") }
     fn light(&self, p: BlockPos) -> u8 { let r = self.light_raw(p); let day = self.tick % self.day_len < self.day_len / 2; ((r >> 4) * if day { 15 } else { 4 } / 15).max(r & 15) }
     fn light_raw(&self, p: BlockPos) -> u8 { if p.y >= self.dark_below { self.sky << 4 } else { 0 } }
+    fn scopes(&self, out: &mut Vec<LawScope>) { out.extend(self.laws.iter().filter(|w| w.scope != LawScope::World && !w.mods.is_empty() && matches!(w.status, LawStatus::Active | LawStatus::Locked)).map(|w| w.scope)); }
+    fn scoped_props(&self, at: BlockPos, b: BlockId, props: &mut Props) {
+        let (d, base) = (self.reg.block(b), *props);
+        for w in &self.laws {
+            if w.scope == LawScope::World || !matches!(w.status, LawStatus::Active | LawStatus::Locked) || !w.scope.contains(at) { continue; }
+            for m in &w.mods { if m.sel.matches(Kinds::BLOCK, d.key, &d.tags, &base) { props.apply(m.prop, m.op, m.v); } }
+        }
+    }
     fn cell(&self, p: BlockPos) -> Cell { self.secs.get(&p.section()).map(|s| s.cells[p.local()]).unwrap_or(Cell::AIR) }
     fn loaded(&self, p: BlockPos) -> bool { self.secs.contains_key(&p.section()) }
     fn set_cell(&mut self, p: BlockPos, c: Cell) -> bool {

@@ -30,10 +30,43 @@ pub struct Reaction {
     /// Only when something alive was fused into something that was not.
     pub wake: bool, /** One seeded property up, another down. */ pub wild: bool,
     pub adds: Vec<(Prop, i16)>, pub act: Option<Act>, pub when: Option<When>, pub adj: String, pub weak: Option<Prop>, pub pat: Option<Pattern>, pub tint: u32, pub inst: u8, pub note: String,
+    /// One parent is (or is tagged, or is of kind) the first, another the second: `("wolf", "ice")`, `("fungus", "metal")`, `("creature", "bell")`.
+    pub pair: Option<(Sym, Sym)>,
+    /// Earlier reactions that must already be in the blood of a parent: this is how one fusion becomes the ingredient of a greater one.
+    pub chain: Vec<Sym>,
+    /// Never hinted at; found only by trying the pair. Always fires, and names the result.
+    pub secret: bool, pub name: String, pub lore: String,
+    /// What `act` drops, spawns, trails or turns things into; and what it acts on.
+    pub thing: Sym, pub on: Option<Sel>, /** A second behaviour. */ pub also: Option<Act>,
+    /// A look of its own: colours, block shape, body parts, and the effect that plays around it.
+    pub col: u32, pub acc: u32, pub shape: Option<Shape>, pub body: Vec<PartKind>, pub aura: Sym,
+}
+/// One of the things that went into a draft, as reactions see it.
+#[derive(Clone, Debug)]
+pub struct Stock { pub kind: ThingKind, pub key: Sym, pub tags: Vec<Sym> }
+impl Stock {
+    pub fn of(c: &Creation) -> Stock { let t = c.thing(); Stock { kind: t.kind, key: t.key, tags: match c { Creation::Block(d) => d.tags.clone(), Creation::Item(d) => d.tags.clone(), Creation::Species(d) => d.tags.clone(), Creation::Spell(d) => d.tags.clone(), Creation::Building(d) => d.tags.clone() } } }
+    fn is(&self, x: Sym) -> bool { self.key == x || self.tags.contains(&x) || x.as_str() == match self.kind { ThingKind::Block => "block", ThingKind::Item => "item", ThingKind::Creature => "creature", ThingKind::Spell => "spell", ThingKind::Building => "building" } }
+}
+impl Reaction {
+    /// The tag a result carries so later fusions can build on it.
+    pub fn mark(&self) -> Sym { Sym::new(&format!("x_{}", self.id)) }
+    fn fits(&self, stock: &[Stock]) -> bool {
+        let pair = self.pair.is_none_or(|(a, b)| stock.iter().enumerate().any(|(i, x)| x.is(a) && stock.iter().enumerate().any(|(j, y)| i != j && y.is(b))));
+        pair && self.chain.iter().all(|c| { let m = Sym::new(&format!("x_{c}")); stock.iter().any(|x| x.tags.contains(&m)) })
+    }
 }
 pub fn reactions() -> &'static (Vec<Reaction>, Vec<String>) {
     static R: OnceLock<(Vec<Reaction>, Vec<String>)> = OnceLock::new();
-    R.get_or_init(|| { let mut e = Vec::new(); let v: Vec<Reaction> = ws_content::load_folder("reactions", &mut e); for r in &v { if r.id.is_empty() || r.note.is_empty() { e.push(format!("reaction {:?} needs an id and a note", r.id)); } } (v, e) })
+    R.get_or_init(|| { let mut e = Vec::new(); let v: Vec<Reaction> = ws_content::load_folder("reactions", &mut e); for (i, r) in v.iter().enumerate() {
+            if r.id.is_empty() || r.note.is_empty() { e.push(format!("reaction {:?} needs an id and a note", r.id)); }
+            if Sym::try_new(&format!("x_{}", r.id)).is_none() { e.push(format!("reaction {:?}: the id must be a short lowercase key", r.id)); }
+            if v[..i].iter().any(|o| o.id == r.id) { e.push(format!("reaction {:?} is listed twice", r.id)); }
+            for c in &r.chain { if !v.iter().any(|o| o.id == c.as_str()) { e.push(format!("reaction {:?} builds on unknown {c}", r.id)); } }
+            if r.secret && (r.pair.is_none() || r.name.is_empty()) { e.push(format!("secret reaction {:?} needs a pair and a name", r.id)); }
+            if r.clash.is_none() && !r.wake && r.needs.is_empty() && r.any.is_empty() && r.pair.is_none() && r.chain.is_empty() { e.push(format!("reaction {:?} can never fire", r.id)); }
+        }
+        (v, e) })
 }
 
 // ---------- access to the five kinds of definition ----------
@@ -162,12 +195,16 @@ pub struct Draft {
     pub revert: Option<Thing>, pub parents: Vec<Thing>, pub words: String, pub seed: u64, pub wake: Option<Sym>, pub react: bool, pub scale: f32,
     /// Every change asked for, in order. Truths read this back as law modifiers.
     pub ops: Vec<(Prop, Math, u8)>,
+    /// What went in, for reactions that know their ingredients; the look and body of the first thing mixed in.
+    pub stock: Vec<Stock>, pub mod_look: Option<Look>, pub mod_body: Option<BodyDef>, pub mod_soft: bool,
+    /// -2 tiny .. 3 giant, from the words; the young of the head ("lamb"), for names.
+    pub size: i8, pub young: String,
 }
 impl Draft {
     pub fn start(c: Creation, head: Stem, seed: u64) -> Draft {
         let p = props(&c); let l = look(&c);
-        let inherited = rules(&c).to_vec(); let plain = c.name().to_string();
-        Draft { c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0, ops: vec![] }
+        let inherited = rules(&c).to_vec(); let plain = c.name().to_string(); let stock = vec![Stock::of(&c)];
+        Draft { stock, mod_look: None, mod_body: None, mod_soft: false, size: 0, young: String::new(), c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0, ops: vec![] }
     }
     pub fn kind(&self) -> ThingKind { self.c.thing().kind }
     pub fn add(&mut self, p: Prop, d: i16) { let v = (self.raw.get(p) as i16 + d).clamp(0, 100) as u8; self.raw.set(p, v); if d > 0 { self.negated.retain(|x| *x != p); }
@@ -192,6 +229,8 @@ impl Draft {
         let mp = match m { Creation::Building(b) => *reg.bprops(reg.block_id(main_block(b))), _ => props(m) };
         let ml = match m { Creation::Building(b) => reg.block_by_key(main_block(b)).map(|d| d.look).unwrap_or_default(), _ => look(m) };
         let d0 = self.raw; let runny = mk == ThingKind::Block && mp.get(P::Solid) < 50;
+        self.stock.push(Stock::of(m));
+        if self.mod_look.is_none() { self.mod_look = Some(ml); self.mod_soft = mk == ThingKind::Block && (mp.get(P::Alive) > 0 || mp.get(P::Fluid) > 0 || mp.get(P::Loose) > 0 || mp.get(P::Cold) >= 30 || mp.get(P::Solid) < 50); if let Creation::Species(sp) = m { self.mod_body = Some(sp.body); } }
         for &p in Prop::ALL {
             let (d, mv) = (d0.get(p) as u32, if runny && matches!(p, P::Hard | P::Brittle) { 0 } else { mp.get(p) as u32 });
             let v = if BLEND.contains(&p) { if d == 0 { mv } else if mv == 0 { d } else { (3 * d + 2 * mv + 2) / 5 } } else if mv == 0 { d } else if d == 0 { mv * 3 / 4 } else { (d.max(mv) + d.min(mv) / 4).min(100) };
@@ -361,49 +400,72 @@ pub fn dross() -> Creation {
     Creation::Block(BlockDef { key: Sym::new("dross"), name: "Dross".into(), lore: "What is left when a fusion will not hold together.".into(), tags: vec![Sym::new("stone")], props: Props::of(&[(P::Solid, 100), (P::Hard, 15), (P::Mass, 50), (P::Opaque, 100), (P::Loose, 60)]), look: Look { base: 0x77757A, accent: 0x5E5C61, pattern: Pattern::Ash, contrast: 35, top: 0 }, tool: ToolClass::Dig, sound: Sym::new("step_sand"), origin: Origin::Player { parents: vec![], words: String::new() }, ..Default::default() })
 }
 
+/// What firing reactions leaves behind for the later stages.
+#[derive(Default)]
+struct Fired { adjs: Vec<String>, tints: Vec<u32>, found: Vec<Sym>, aura: Sym, lore: String }
+fn fire(d: &mut Draft, r: &Reaction, score: u8, reg: &Registry, f: &mut Fired) {
+    for (p, v) in &r.adds { if !d.negated.contains(p) { d.add(*p, *v); } }
+    let thing = [ThingKind::Creature, ThingKind::Item, ThingKind::Block].into_iter().map(|k| Thing { kind: k, key: r.thing }).find(|t| r.thing.is_some() && reg.exists(*t));
+    let of_thing = |t: Thing| acts::Target { thing: Some(t), label: reg.name(t).to_lowercase(), ..Default::default() };
+    let on = r.on.clone().map(|sel| acts::Target { living: sel.kinds.0 & Kinds::LIVING.0 != 0 && sel.kinds.0 & Kinds::BLOCK.0 == 0, block: sel.kinds == Kinds::BLOCK, sel, ..Default::default() });
+    for a in [r.act, r.also].into_iter().flatten() {
+        let mut cl = Clause::of(a, score.clamp(30, 90)); if let Some(w) = r.when { cl.whens.push((w, None)); }
+        match a { Act::Drop | Act::Spawn | Act::Trail => { let Some(t) = thing else { continue }; cl.target = Some(of_thing(t)); } Act::Transform => { let Some(t) = thing else { continue }; cl.into = Some(of_thing(t)); cl.target = on.clone(); } _ => cl.target = on.clone() }
+        d.behave(&cl, reg, false);
+    }
+    if r.wild { let pool = [P::Glow, P::Bouncy, P::Levity, P::Charm, P::Loud, P::Slick, P::Sticky, P::Mass, P::Brittle, P::Value]; let up = pool[(d.seed % 10) as usize]; let down = pool[((d.seed >> 8) % 10) as usize]; d.add(up, 25); if down != up { d.add(down, -25); } }
+    if !r.adj.is_empty() { f.adjs.push(r.adj.clone()); }
+    if d.weakness.is_none() { d.weakness = r.weak; }
+    if d.pattern.is_none() { d.pattern = r.pat; }
+    if r.tint != 0 { f.tints.push(r.tint); }
+    if r.col != 0 { if r.secret && d.colours.is_empty() { d.colours.push(r.col); if r.acc != 0 { d.colours.push(r.acc); } } else { f.tints.push(r.col); f.tints.push(r.col); } }
+    match &mut d.c { Creation::Block(b) => if let Some(sh) = r.shape { b.shape = sh; }, Creation::Species(sp) => for part in &r.body { apply_part(&mut sp.body, *part, 2, 1.3); }, _ => {} }
+    if r.aura.is_some() { f.aura = r.aura; }
+    if r.secret && d.name.is_none() && !r.name.is_empty() { d.name = Some(r.name.clone()); }
+    if !r.lore.is_empty() { f.lore = r.lore.clone(); }
+    let mark = r.mark(); let tags = tags_mut(&mut d.c); if !tags.contains(&mark) { tags.insert(0, mark); }
+    f.found.push(Sym::new(&r.id));
+    d.notes.push(if r.secret { format!("A secret: {}", r.note) } else { r.note.clone() });
+}
+
 /// React, balance, name, paint, validate.
 pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     let kind = d.kind(); let lx_seed = d.seed;
     for p in d.negated.clone() { d.raw.set(p, 0); }
-    // 1. opposed pairs, then emergent reactions, on everything the mix contains.
-    let mut adjs: Vec<String> = Vec::new(); let mut reacted = 0u32; let mut extra_inst = 0u32; let mut cracked = false; let mut tints: Vec<u32> = Vec::new();
+    // 1. opposed pairs, secret pairs, then emergent reactions, on everything the mix contains.
+    let mut f = Fired::default(); let mut reacted = 0u32; let mut extra_inst = 0u32; let mut cracked = false;
     let (table, _) = reactions();
-    let fire = |d: &mut Draft, r: &Reaction, score: u8, reg: &Registry, adjs: &mut Vec<String>, tints: &mut Vec<u32>| {
-        for (p, v) in &r.adds { if !d.negated.contains(p) { d.add(*p, *v); } }
-        if let Some(a) = r.act { let mut cl = Clause::of(a, score.clamp(30, 90)); if let Some(w) = r.when { cl.whens.push((w, None)); } d.behave(&cl, reg, false); }
-        if r.wild { let pool = [P::Glow, P::Bouncy, P::Levity, P::Charm, P::Loud, P::Slick, P::Sticky, P::Mass, P::Brittle, P::Value]; let up = pool[(d.seed % 10) as usize]; let down = pool[((d.seed >> 8) % 10) as usize]; d.add(up, 25); if down != up { d.add(down, -25); } }
-        if !r.adj.is_empty() { adjs.push(r.adj.clone()); }
-        if d.weakness.is_none() { d.weakness = r.weak; }
-        if d.pattern.is_none() { d.pattern = r.pat; }
-        if r.tint != 0 { tints.push(r.tint); }
-        d.notes.push(r.note.clone());
-    };
     if d.react && kind != ThingKind::Spell {
         for r in table.iter().filter(|r| r.clash.is_some()) {
             let (a, b) = r.clash.unwrap(); let clash = d.raw.get(a).saturating_sub(r.floor).min(d.raw.get(b)); if clash == 0 { continue; }
             if d.raw.get(a) == d.base_props.get(a) && d.raw.get(b) == d.base_props.get(b) { continue; }
             d.raw.set(a, d.raw.get(a) - clash); d.raw.set(b, d.raw.get(b) - clash);
             d.opposition += clash as u32;
-            if clash >= r.min.max(1) && r.min > 0 { fire(&mut d, r, clash, reg, &mut adjs, &mut tints); reacted += 1; extra_inst += r.inst as u32; cracked |= r.pat == Some(Pattern::Cracks); }
+            if clash >= r.min.max(1) && r.min > 0 { fire(&mut d, r, clash, reg, &mut f); reacted += 1; extra_inst += r.inst as u32; cracked |= r.pat == Some(Pattern::Cracks); }
         }
-        let mut cands: Vec<(u8, usize)> = Vec::new();
-        for (i, r) in table.iter().enumerate().filter(|(_, r)| r.clash.is_none()) {
+        let stock = d.stock.clone();
+        if let Some(r) = table.iter().find(|r| r.secret && (r.kinds.is_empty() || r.kinds.contains(&kind)) && r.fits(&stock)) { fire(&mut d, r, 70, reg, &mut f); extra_inst += r.inst as u32; }
+        let mut cands: Vec<(u16, usize)> = Vec::new();
+        for (i, r) in table.iter().enumerate().filter(|(_, r)| r.clash.is_none() && !r.secret) {
             if !r.kinds.is_empty() && !r.kinds.contains(&kind) { continue; }
             if r.wake && d.wake.is_none() { continue; }
+            if (r.pair.is_some() || !r.chain.is_empty()) && !r.fits(&stock) { continue; }
             if r.needs.iter().any(|(p, v)| d.raw.get(*p) < *v) || r.lacks.iter().any(|(p, v)| d.raw.get(*p) >= *v) { continue; }
             let any = r.any.iter().filter(|(p, v)| d.raw.get(*p) >= *v).map(|(p, _)| d.raw.get(*p)).max();
             if !r.any.is_empty() && any.is_none() { continue; }
-            if r.needs.is_empty() && r.any.is_empty() && !r.wake { continue; }
-            // Not a reaction if the dominant parent already had all of it.
-            let old = r.needs.iter().all(|(p, v)| d.base_props.get(*p) >= *v) && (r.any.is_empty() || r.any.iter().any(|(p, v)| d.base_props.get(*p) >= *v)) && !r.wake;
-            let fresh = r.wake || r.needs.iter().chain(&r.any).any(|(p, v)| d.raw.get(*p) >= *v && d.raw.get(*p) > d.base_props.get(*p));
-            if old || !fresh { continue; }
-            let score = r.needs.iter().map(|(p, _)| d.raw.get(*p)).chain(any).min().unwrap_or(50);
+            let knows = r.pair.is_some() || !r.chain.is_empty();
+            if !r.needs.is_empty() || !r.any.is_empty() {
+                // Not a reaction if the dominant parent already had all of it.
+                let old = r.needs.iter().all(|(p, v)| d.base_props.get(*p) >= *v) && (r.any.is_empty() || r.any.iter().any(|(p, v)| d.base_props.get(*p) >= *v));
+                let fresh = r.needs.iter().chain(&r.any).any(|(p, v)| d.raw.get(*p) >= *v && d.raw.get(*p) > d.base_props.get(*p));
+                if !knows && !r.wake && (old || !fresh) { continue; }
+            } else if !knows && !r.wake { continue; }
+            let score = r.needs.iter().map(|(p, _)| d.raw.get(*p)).chain(any).min().unwrap_or(60) as u16 + if r.pair.is_some() { 100 } else { 0 } + if r.chain.is_empty() { 0 } else { 200 };
             cands.push((score, i));
         }
         cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let loose_kind = matches!(&d.c, Creation::Item(i) if matches!(i.role, ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow | ItemRole::Food | ItemRole::Armor | ItemRole::Shield));
-        for (score, i) in cands.into_iter().filter(|(_, i)| !(loose_kind && table[*i].act.is_some() && !table[*i].wake)).take(2) { let r = &table[i]; fire(&mut d, r, score, reg, &mut adjs, &mut tints); reacted += 1; extra_inst += r.inst as u32; }
+        for (score, i) in cands.into_iter().filter(|(sc, i)| !(loose_kind && *sc < 100 && table[*i].act.is_some() && !table[*i].wake)).take(2) { let r = &table[i]; fire(&mut d, r, (score % 100).max(40) as u8, reg, &mut f); reacted += 1; extra_inst += r.inst as u32; }
     }
     // Weapons, spells, food and things worn let loose what they are made of, unless the words already said what they do.
     let via = match &d.c { Creation::Spell(_) => Some((Via::Spell, 1)), Creation::Item(i) => match i.role { ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow => Some((Via::Weapon, 1)), ItemRole::Food => Some((Via::Food, 1)), ItemRole::Armor | ItemRole::Shield => Some((Via::Wear, 1)), _ => None }, _ => None };
@@ -420,7 +482,10 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
         (ThingKind::Block, P::Flying, P::Levity, 40), (ThingKind::Block, P::Size, P::Mass, 30), (ThingKind::Block, P::Jump, P::Bouncy, 40), (ThingKind::Block, P::Swimming, P::Buoyant, 40), (ThingKind::Block, P::Aggressive, P::Sharp, 25), (ThingKind::Block, P::Social, P::Charm, 20),
         (ThingKind::Item, P::Flying, P::Levity, 40), (ThingKind::Item, P::Size, P::Mass, 30), (ThingKind::Item, P::Jump, P::Bouncy, 40), (ThingKind::Item, P::Swimming, P::Buoyant, 40), (ThingKind::Item, P::Slick, P::Sharp, 10)];
     for (k, from, to, pct) in XLATE { if *k == kind && d.raw.get(*from) > d.base_props.get(*from) && !d.negated.contains(to) { let v = (d.raw.get(*from) as u32 * pct / 100) as u8; if v > d.raw.get(*to) { d.raw.set(*to, v); } } }
-    let mut p = d.raw; for &k in Prop::ALL { if !legal(kind, k) { p.set(k, 0); } }
+    // What burns bright should be seen to: heat, charge and magic that came in show as light.
+    if kind != ThingKind::Spell && !d.negated.contains(&P::Glow) { for (k, at, glow) in [(P::Heat, 60u8, 35u8), (P::Charged, 50, 25), (P::Magic, 55, 15)] { if d.raw.get(k) >= at && d.raw.get(k) > d.base_props.get(k) && d.raw.get(P::Glow) < glow { d.raw.set(P::Glow, glow); } } }
+    let mut p = d.raw;
+    for &k in Prop::ALL { if !legal(kind, k) { p.set(k, 0); } }
     if kind == ThingKind::Block && p.get(P::Solid) >= 50 { p.set(P::Fluid, 0); }
     if kind == ThingKind::Creature && !p.has(P::Alive) { p.set(P::Alive, 20); }
     if kind == ThingKind::Spell && !p.has(P::Magic) { p.set(P::Magic, 40); }
@@ -430,7 +495,9 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     if pw > POWER_CAP { for &k in HEAVY { p.set(k, (p.get(k) as u32 * POWER_CAP / pw) as u8); } d.notes.push(format!("Too much for one thing to hold (power {pw}); its fiercest properties were toned down.")); pw = power(&p); }
 
     // 4. weakness.
-    let mut all: Vec<Rule> = d.explicit.clone();
+    let asked = d.explicit.len();
+    let mut all: Vec<Rule> = d.explicit.clone(); all.truncate(6);
+    if asked > 6 { d.notes.push(format!("That was a lot to ask of one thing: it keeps the first 6 of {asked} behaviours.")); }
     let spreads = p.get(P::Spread) > 0 || p.get(P::Breeds) >= 40 || d.explicit.iter().chain(&d.inherited).any(|r| r.effects.iter().any(|e| matches!(e, Effect::Spread { .. } | Effect::Spawn { .. })));
     let needs_weak = (kind == ThingKind::Creature && p.get(P::Alive) >= 30) || (kind == ThingKind::Block && spreads);
     let changed = p != d.base_props || !d.explicit.is_empty();
@@ -445,7 +512,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     let inst = ((d.opposition / 2 + 12 * reacted + extra_inst + 3 * pw.saturating_sub(15) + 6 * (d.depth as u32).saturating_sub(2) + p.get(P::Magic) as u32 / 4).saturating_sub(d.binder as u32 / 2)).min(100) as u8;
     if inst >= 75 && (lx_seed % 100) < (inst as u64 - 75) * 2 {
         let mut c = dross(); validate::creation(&mut c, reg).map_err(|e| e.0)?;
-        return Ok(Made { creation: c, instability: inst, color: 0x77757A, notes: vec![format!("Unstable ({inst}): this recipe will not hold together and collapses into dross."), "Add something stable as a binder and it may hold.".into()], words: vec![] });
+        return Ok(Made { creation: c, instability: inst, color: 0x77757A, notes: vec![format!("Unstable ({inst}): this recipe will not hold together and collapses into dross."), "Add something stable as a binder and it may hold.".into()], words: vec![], found: vec![] });
     }
     let mut quirk_note = None;
     if (25..50).contains(&inst) { let qi = (lx_seed % 12) as usize; let (r, qp) = quirk(qi, kind, reg); for (k, v) in qp { if legal(kind, k) { p.set(k, (p.get(k) as i16 + v).clamp(0, 100) as u8); } } if let Some(r) = r { all.push(r); } quirk_note = Some(QUIRKS[qi]); }
@@ -466,18 +533,29 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     for r in d.inherited.drain(..) { if !neg.iter().any(|n| rule_needs(&r, *n)) && !all.contains(&r) { all.push(r); } }
     all.retain(|r| !r.conds.iter().any(|c| matches!(&c.c, Cond::Prop { who: Who::Me, prop, cmp: Cmp::Ge | Cmp::Gt, v } if p.get(*prop) < 10 && *v >= 10)));
     all.truncate(limits::RULES_PER_DEF);
+    // What it has become plays around it, so the difference shows before anyone touches it.
+    let gain = |k: Prop| (p.get(k) as i32 - d.base_props.get(k) as i32).max(0);
+    if f.aura.is_none() && changed { let mut best = (29, ""); for (k, fx) in [(P::Heat, "flame"), (P::Cold, "frost"), (P::Charged, "spark"), (P::Toxic, "poison"), (P::Magic, "glow_motes"), (P::Sacred, "stars"), (P::Dread, "smoke"), (P::Healing, "heal"), (P::Wet, "splash"), (P::Growth, "petals"), (P::Explosive, "spark"), (P::Decay, "crumble"), (P::Charm, "hearts"), (P::Levity, "glow_motes")] { if gain(k) > best.0 { best = (gain(k), fx); } } if !best.1.is_empty() { f.aura = Sym::new(best.1); } }
+    if f.aura.is_some() && all.len() < limits::RULES_PER_DEF && matches!(kind, ThingKind::Block | ThingKind::Creature) && !all.iter().any(|r| matches!(r.on, Trigger::Every { .. }) && r.conds.is_empty() && r.effects.iter().any(|e| matches!(e, Effect::Fx { fx, .. } if *fx == f.aura))) {
+        let mut r = Rule::new(Trigger::Every { ticks: if kind == ThingKind::Block { 160 } else { 120 } }, &[], &[Effect::Fx { fx: f.aura, sound: Sym::NONE }]); r.chance = 3500;
+        if validate::rule(&mut r, kind, reg).is_ok() { all.push(r); }
+    }
 
-    // 7. body and shape follow the properties.
+    // 7. body and shape follow the properties and the other parent.
     match &mut d.c {
         Creation::Species(s) => {
-            let b = &mut s.body;
+            let b = &mut s.body; let g = |k: Prop| (p.get(k) as i32 - d.base_props.get(k) as i32).max(0);
+            if let Some(m) = d.mod_body { b.wings |= m.wings; b.shell |= m.shell; b.spikes |= m.spikes; b.mane |= m.mane; b.horns = b.horns.max(m.horns); b.eyes = b.eyes.max(m.eyes); b.ears = b.ears.max(m.ears); let mixp = |a: u8, o: u8| ((a as u32 * 3 + o as u32 * 2) / 5) as u8; b.tail_pct = mixp(b.tail_pct, m.tail_pct); b.neck_pct = mixp(b.neck_pct, m.neck_pct); b.leg_pct = mixp(b.leg_pct, m.leg_pct); b.girth_pct = mixp(b.girth_pct, m.girth_pct); b.head_pct = mixp(b.head_pct, m.head_pct); b.glow_eyes |= m.glow_eyes; }
             if p.get(P::Flying) >= 40 && d.base_props.get(P::Flying) < 40 { b.wings = true; }
-                if p.get(P::Flying) == 0 && neg.contains(&P::Flying) { b.wings = false; }
+            if p.get(P::Flying) == 0 && neg.contains(&P::Flying) { b.wings = false; }
             if p.get(P::Sharp) >= 60 && d.base_props.get(P::Sharp) < 60 { b.spikes = true; }
-                if p.get(P::Armor) >= 50 && d.base_props.get(P::Armor) < 50 { b.shell = true; }
-            if p.get(P::Glow) >= 40 { b.glow_eyes = true; }
-                if (p.get(P::Heat) >= 50 && d.base_props.get(P::Heat) < 50) || (p.get(P::Cold) >= 50 && d.base_props.get(P::Cold) < 50) { b.mane = true; }
-            if p.get(P::Aggressive) >= 75 && p.get(P::Strength) >= 50 && b.horns == 0 { b.horns = 2; }
+            if p.get(P::Armor) >= 50 && d.base_props.get(P::Armor) < 50 { b.shell = true; }
+            if p.get(P::Glow) >= 40 || g(P::Dread) >= 30 || g(P::Magic) >= 30 { b.glow_eyes = true; }
+            if (p.get(P::Heat) >= 50 && d.base_props.get(P::Heat) < 50) || (p.get(P::Cold) >= 50 && d.base_props.get(P::Cold) < 50) { b.mane = true; }
+            if (p.get(P::Aggressive) >= 75 && p.get(P::Strength) >= 50 || g(P::Sharp) >= 25) && b.horns == 0 { b.horns = 2; }
+            if g(P::Senses) >= 25 { b.ears = b.ears.max(2); }
+            let grow = |v: u8, by: i32| (v as i32 + by).clamp(20, 220) as u8;
+            b.girth_pct = grow(b.girth_pct, g(P::Mass) / 2 + g(P::Armor) / 4); b.leg_pct = grow(b.leg_pct, g(P::Speed) / 2 + g(P::Jump) / 3); b.head_pct = grow(b.head_pct, g(P::Smart) / 3); b.tail_pct = grow(b.tail_pct, g(P::Swimming) / 2);
             let (s0, s1) = (d.base_props.get(P::Size) as u32, p.get(P::Size) as u32);
             if s.hp > 0 && s0 != s1 { s.hp = ((s.hp as u32 * (25 + s1 * 2)) / (25 + s0 * 2)).clamp(1, 600) as u16; }
             if s.damage > 0 { let dd = (p.get(P::Sharp) as i32 - d.base_props.get(P::Sharp) as i32) / 10 + (p.get(P::Strength) as i32 - d.base_props.get(P::Strength) as i32) / 5; s.damage = (s.damage as i32 + dd).clamp(0, 60) as u8; if p.get(P::Aggressive) == 0 && neg.contains(&P::Aggressive) { s.damage = 0; } }
@@ -499,46 +577,70 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
         Creation::Building(_) => {}
     }
 
-    // 8. colour.
+    // 8. colour: the words first, then what it is made of, then what it gained.
     let mut l = look(&d.c);
-    let gain = |k: Prop| (p.get(k) as i32 - d.base_props.get(k) as i32).max(0) as f32;
-    if let Some(c) = d.colours.first() { l.base = color::clamp_chroma(*c, 0.17); }
-    else {
-        for (k, tint) in [(P::Heat, 0xC8643Cu32), (P::Cold, 0x8FB4C8), (P::Toxic, 0xA8B45A), (P::Magic, 0x8C78B4), (P::Sacred, 0xE0D2A0), (P::Dread, 0x3A3340), (P::Charged, 0xE8E08A), (P::Wet, 0x5F8FA8), (P::Decay, 0x6B6A4A), (P::Value, 0xD9B45A)] { let g = gain(k); if g > 0.0 { l.base = color::mix(l.base, tint, (g / 130.0).min(0.6)); } }
-        if kind != ThingKind::Creature && gain(P::Alive) > 0.0 { l.base = color::mix(l.base, 0x7A9A6A, gain(P::Alive) / 250.0); }
-        for t in &tints { l.base = color::mix(l.base, *t, 0.3); }
-        if gain(P::Glow) > 0.0 { l.base = color::lighten(l.base, gain(P::Glow) / 600.0); }
+    let gainf = |k: Prop| gain(k) as f32;
+    if let Some(c) = d.colours.first() { l.base = color::clamp_chroma(*c, if kind == ThingKind::Spell { 0.26 } else { 0.17 }); }
+    else if kind == ThingKind::Spell {
+        // A spell is the colour of what it throws: fire is fire-coloured, not a pale wash.
+        let elem = [(P::Heat, 0xE8561Eu32), (P::Cold, 0x7FD0F5), (P::Charged, 0xF5E642), (P::Toxic, 0x86C232), (P::Healing, 0x8CE6A0), (P::Wet, 0x3E8FD8), (P::Explosive, 0xF07A28), (P::Corrosive, 0xB8E04A), (P::Dread, 0x4B2E6B), (P::Sacred, 0xF7E3A1), (P::Growth, 0x4FB04A), (P::Decay, 0x6B6A3A), (P::Levity, 0xC9E6F5), (P::Charm, 0xF29AC0), (P::Glow, 0xFFF2B0), (P::Sticky, 0x8A6A3A), (P::Stealth, 0x5A6070), (P::Loud, 0xC0C8D8)];
+        let by_effect = all.iter().flat_map(|r| r.effects.iter()).find_map(|e| Some(match e {
+            Effect::Damage { kind: DamageKind::Fire, .. } | Effect::SetFlag { flag: Flag::Burning, on: true, .. } => 0xE8561Eu32, Effect::Damage { kind: DamageKind::Cold, .. } | Effect::SetBlock { to: BlockRef::Form(Form::Frozen), .. } => 0x7FD0F5,
+            Effect::Damage { kind: DamageKind::Shock, .. } => 0xF5E642, Effect::Damage { kind: DamageKind::Poison, .. } => 0x86C232, Effect::Damage { .. } | Effect::Explode { .. } => 0xC0392B, Effect::Heal { .. } => 0x8CE6A0, Effect::SetLevel { .. } => 0x4FB04A,
+            Effect::Feel { mood: Mood::Fear, .. } => 0x4B2E6B, Effect::Feel { mood: Mood::Joy | Mood::Awe, .. } => 0xF2D060, Effect::Feel { .. } => 0x8A5A6A, Effect::Goal { goal: GoalKind::Sleep, .. } => 0x4A5ABA, Effect::Push { .. } | Effect::Teleport { .. } => 0xC8D8EC,
+            Effect::Transform { .. } | Effect::SetBlock { .. } => 0xC08AE0, Effect::Weather { .. } => 0x5A8AB8, Effect::ModProp { op: Math::Sub, .. } => 0x6A5A8A, Effect::ModProp { .. } => 0x9AE0C8, _ => return None }));
+        let strongest = elem.iter().filter(|(k, _)| p.get(*k) >= 30).max_by_key(|(k, _)| p.get(*k)).map(|x| x.1);
+        if let Some(t) = by_effect.filter(|_| strongest.is_none()).or(strongest).or(by_effect) { l.base = color::mix(l.base, t, 0.9); }
+        l.base = color::clamp_chroma(l.base, 0.26);
+    } else {
+        for (k, tint) in [(P::Heat, 0xC8643Cu32), (P::Cold, 0x8FB4C8), (P::Toxic, 0xA8B45A), (P::Magic, 0x8C78B4), (P::Sacred, 0xE0D2A0), (P::Dread, 0x3A3340), (P::Charged, 0xE8E08A), (P::Wet, 0x5F8FA8), (P::Decay, 0x6B6A4A), (P::Value, 0xD9B45A)] { let g = gainf(k); if g > 0.0 { l.base = color::mix(l.base, tint, (g / 130.0).min(0.6)); } }
+        if kind != ThingKind::Creature && gainf(P::Alive) > 0.0 { l.base = color::mix(l.base, 0x7A9A6A, gainf(P::Alive) / 250.0); }
+        for t in &f.tints { l.base = color::mix(l.base, *t, 0.3); }
+        if gainf(P::Glow) > 0.0 { l.base = color::lighten(l.base, gainf(P::Glow) / 600.0); }
         l.base = color::clamp_chroma(l.base, if p.get(P::Glow) > 0 { 0.17 } else { 0.12 });
     }
-    // A spell with no element of its own takes the colour of what it does.
-    if kind == ThingKind::Spell && d.colours.is_empty() && color::dist(l.base, d.base_look.base) < 0.03 {
-        let tint = all.iter().flat_map(|r| r.effects.iter()).find_map(|e| Some(match e {
-            Effect::Damage { kind: DamageKind::Fire, .. } | Effect::SetFlag { flag: Flag::Burning, on: true, .. } => 0xD8703Au32, Effect::Damage { kind: DamageKind::Cold, .. } | Effect::SetBlock { to: BlockRef::Form(Form::Frozen), .. } => 0x8FC4E0,
-            Effect::Damage { kind: DamageKind::Shock, .. } => 0xE8E08A, Effect::Damage { kind: DamageKind::Poison, .. } => 0x9AB84A, Effect::Damage { .. } | Effect::Explode { .. } => 0xB04A4A, Effect::Heal { .. } => 0x9ADCA0, Effect::SetLevel { .. } => 0x6AAA5A,
-            Effect::Feel { mood: Mood::Fear, .. } => 0x3E3550, Effect::Feel { mood: Mood::Joy | Mood::Awe, .. } => 0xE8D080, Effect::Feel { .. } => 0x8A5A6A, Effect::Goal { goal: GoalKind::Sleep, .. } => 0x4A5A9A, Effect::Push { .. } | Effect::Teleport { .. } => 0xC8D4E0,
-            Effect::Transform { .. } | Effect::SetBlock { .. } => 0xC89AD8, Effect::Weather { .. } => 0x6A8AA8, Effect::ModProp { op: Math::Sub, .. } => 0x6A5A7A, Effect::ModProp { .. } => 0xA8D8C8, _ => return None }));
-        if let Some(t) = tint { l.base = color::mix(l.base, t, 0.65); }
-    }
-    l.accent = if let Some(c) = d.colours.get(1) { color::clamp_chroma(*c, 0.17) } else if reacted > 0 || d.colours.len() == 1 { color::lighten(color::rotate(l.base, 30.0), if color::lightness(l.base) > 0.62 { -0.16 } else { 0.16 }) } else if color::dist(l.accent, l.base) < 0.06 || l.base != d.base_look.base { color::lighten(l.base, if color::lightness(l.base) > 0.62 { -0.15 } else { 0.15 }) } else { l.accent };
+    // Two parents, two colours: the second shows as the grain, so both can be read at a glance.
+    let far = |a: u32, b: u32| color::dist(a, b) >= 0.07;
+    l.accent = if let Some(c) = d.colours.get(1) { color::clamp_chroma(*c, 0.17) }
+        else if let Some(m) = d.mod_look.filter(|m| d.colours.is_empty() && far(m.base, l.base)) { color::clamp_chroma(m.base, 0.17) }
+        else if reacted > 0 || d.colours.len() == 1 { color::lighten(color::rotate(l.base, 30.0), if color::lightness(l.base) > 0.62 { -0.16 } else { 0.16 }) }
+        else if color::dist(l.accent, l.base) < 0.06 || l.base != d.base_look.base { color::lighten(l.base, if color::lightness(l.base) > 0.62 { -0.15 } else { 0.15 }) } else { l.accent };
     if p.get(P::Glow) >= 40 && d.colours.len() < 2 { l.accent = color::lighten(l.accent, 0.12); }
     if changed && d.colours.is_empty() && color::dist(l.base, d.base_look.base) < 0.03 { l.base = color::lighten(l.base, if color::lightness(l.base) > 0.6 { -0.05 } else { 0.05 }); }
-    l.pattern = d.pattern.unwrap_or_else(|| derive_pattern(&p, kind, l.pattern, cracked));
-    l.contrast = (l.contrast as u32 + inst as u32 / 3 + if reacted > 0 { 10 } else { 0 }).clamp(20, 90) as u8;
+    let derived = derive_pattern(&p, kind, l.pattern, cracked);
+    l.pattern = d.pattern.unwrap_or(match d.mod_look { Some(m) if derived == d.base_look.pattern && m.pattern != derived && !matches!(m.pattern, Pattern::Flat) => m.pattern, _ => derived });
+    l.contrast = (l.contrast as u32 + inst as u32 / 3 + if reacted > 0 { 10 } else { 0 }).clamp(if d.mod_look.is_some() { 55 } else { 20 }, 90) as u8;
     if kind == ThingKind::Block && p.get(P::Glow) >= 60 && l.top == 0 { l.top = color::lighten(l.base, 0.08); }
+    if let (Creation::Block(b), Some(m), true) = (&d.c, d.mod_look, d.mod_soft) && b.shape == Shape::Cube && d.colours.is_empty() && far(m.base, l.base) { l.top = color::clamp_chroma(color::mix(l.base, m.base, 0.75), 0.15); }
     set_look(&mut d.c, l);
 
-    // 9. name.
+    // 9. name: the strongest word joins the head; the small get the name of the young, the huge a title.
     d.mods.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
-    let adj = adjs.first().cloned().unwrap_or_default();
-    let (hf, hb) = (d.head.front.clone(), d.head.back.clone()); d.mods.retain(|m| !m.2.is_empty() && m.2.front != hb && m.2.back != hb && m.2.front != hf);
-    let name = match (&d.name, d.head.is_empty(), d.mods.first()) {
+    let adj = f.adjs.first().cloned().unwrap_or_default();
+    let (mut head, mut plain) = (d.head.clone(), d.plain.clone());
+    if kind == ThingKind::Creature && d.size < 0 && !head.is_empty() {
+        let small = if !d.young.is_empty() { d.young.clone() } else if head.back.len() <= 7 && !head.back.ends_with("ling") { format!("{}ling", head.back) } else { String::new() };
+        if !small.is_empty() { head = Stem::one(&small); plain = naming::title(&small); }
+    }
+    let (hf, hb) = (d.head.front.clone(), d.head.back.clone()); d.mods.retain(|m| !m.2.is_empty() && m.2.front != hb && m.2.back != hb && m.2.front != hf && m.2.front != head.back);
+    let coined = d.name.is_none();
+    let mut name = match (&d.name, head.is_empty(), d.mods.first()) {
         (Some(n), _, _) => n.clone(),
-        (None, false, Some(m)) => naming::coin(&m.2, &d.head, &adj, &d.plain),
-        (None, false, None) if !adj.is_empty() && changed => naming::title(&format!("{adj} {}", d.plain)),
-        (None, false, None) => d.plain.clone(),
-        (None, true, Some(m)) => { let tail = d.mods.get(1).map(|x| x.2.clone()).unwrap_or_else(|| Stem::one(match kind { ThingKind::Creature => "ling", ThingKind::Item => "thing", ThingKind::Spell => "spell", _ => "stone" })); naming::coin(&m.2, &Stem::new(&tail.back, &tail.back), &adj, "") }
+        (None, false, Some(m)) => naming::coin(&m.2, &head, &adj, &plain),
+        (None, false, None) if !adj.is_empty() && changed => naming::title(&format!("{adj} {plain}")),
+        (None, false, None) => plain.clone(),
+        (None, true, Some(m)) => { let tail = d.mods.iter().skip(1).find(|x| x.0 < 9).map(|x| x.2.clone()).unwrap_or_else(|| Stem::one(match kind { ThingKind::Creature => "ling", ThingKind::Item => "thing", ThingKind::Spell => "spell", _ => "stone" })); naming::coin(&m.2, &Stem::new(&tail.back, &tail.back), &adj, "") }
         (None, true, None) => if adj.is_empty() { "Curio".into() } else { naming::title(&format!("{adj} Curio")) },
     };
+    if coined && d.size != 0 && !head.is_empty() {
+        let bare = d.mods.is_empty();
+        name = match (d.size, bare, kind) {
+            (3, true, ThingKind::Creature) => naming::coin(&Stem::one("king"), &head, "", &plain), (2, true, _) => format!("Mammoth {plain}"), (s, true, _) if s > 0 => format!("Great {plain}"),
+            (s, false, _) if s >= 2 && !name.contains(' ') => format!("Great {name}"),
+            (s, true, k) if s < 0 && k != ThingKind::Creature => format!("Little {plain}"),
+            _ => name,
+        };
+    }
     let me = d.c.thing().kind; let words = d.words.clone(); let parents = d.parents.clone();
     let (name, key) = naming::unique(&name, |k| { let t = Thing { kind: me, key: k }; match from_registry(t, reg).as_ref().map(origin) { Some(Origin::Player { parents: p2, words: w2 }) => !(*p2 == parents && *w2 == words), Some(_) => true, None => k.as_str() == "air" || k.as_str() == "dross" } });
 
@@ -554,12 +656,15 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     if let Some(q) = quirk_note { notes.push(format!("{} ({inst}): it {q}.", band(inst))); }
     if let Some(r) = &revert_note { notes.push(format!("{} ({inst}): each one {r}.{}", band(inst), if d.binder == 0 && !d.parents.is_empty() { " A stable binder would steady it." } else { "" })); }
     let mut lore = d.does.iter().map(|s| { let mut c = s.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() + "." }).collect::<Vec<_>>().join(" ");
+    if !f.lore.is_empty() { lore = format!("{} {lore}", f.lore); }
     if let Some(w) = weak_note { lore = format!("{lore} Fears {}.", prop_word(w)); }
     if lore.trim().is_empty() { lore = match kind { ThingKind::Creature => format!("{} {}.", if adj.is_empty() { "A new kind of".to_string() } else { format!("A {} kind of", adj.to_lowercase()) }, d.plain.to_lowercase()), _ => notes.iter().find(|n| !n.starts_with("Gained")).cloned().unwrap_or_default() }; }
     if let Some(pp) = props_mut(&mut d.c) { *pp = p; }
     if let Some(r) = rules_mut(&mut d.c) { *r = all; }
     identify(&mut d.c, key, name, text::clean(lore.trim(), limits::LORE_LEN), Origin::Player { parents: d.parents.clone(), words: d.words.clone() });
+    // Marks of the reactions it came through stay readable by later fusions.
+    { let tags = tags_mut(&mut d.c); let marks: Vec<Sym> = tags.iter().copied().filter(|t| t.as_str().starts_with("x_")).take(3).collect(); tags.retain(|t| !t.as_str().starts_with("x_")); tags.truncate(8 - marks.len()); tags.extend(marks); }
     validate::creation(&mut d.c, reg).map_err(|e| e.0)?;
     let color = look(&d.c).base;
-    Ok(Made { creation: d.c, instability: inst, color, notes, words: vec![] })
+    Ok(Made { creation: d.c, instability: inst, color, notes, words: vec![], found: f.found })
 }

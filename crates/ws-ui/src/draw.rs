@@ -94,5 +94,5 @@ pub const ATLAS: usize = 2048;
 /// What the user asked for. ws-app carries it out.
 #[derive(Clone, Debug)] pub enum UiAction {
     Play, OpenWorld(String), CreateWorld { name: String, settings: Box<WorldSettings>, words: String }, DeleteWorld(String), RenameWorld(String, String), ForkWorld(String), ExportWorld(String), ImportFile, RevealWorlds,
-    Settings(Box<AppSettings>), SetAiKey(String), ClearAiKey, SaveCreation(Thing), DeleteCreation(Thing), ExportCreation(Thing), BringCreation(Thing), Command(Command), Resume, SaveAndQuit, QuitApp, Sound(Sym), Rebind(Action), Screenshot,
+    Settings(Box<AppSettings>), SetAiKey(String), ClearAiKey, SaveCreation(Thing), DeleteCreation(Thing), ExportCreation(Thing), BringCreation(Thing), /** from Home: queue it for that world's next load */ BringCreationTo { thing: Thing, world: String }, /** keep these rules as a named bundle (HomeData::presets) */ SavePreset(String, Box<WorldSettings>), Command(Command), Resume, SaveAndQuit, QuitApp, Sound(Sym), Rebind(Action), Screenshot,
 }

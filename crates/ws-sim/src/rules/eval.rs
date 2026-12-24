@@ -9,12 +9,14 @@ pub(crate) struct Ctx {
     pub other: Subject, pub target: Subject, pub depth: u8,
     /// Definition slot of `other` when it no longer exists.
     pub oslot: u32,
+    /// Definition slot of a thing that took part besides `other` (what was eaten).
+    pub thing: u32,
     /// The host cell (AIR for anything else).
     pub cell: Cell,
     pub me: Option<EntRef>,
 }
 impl Ctx {
-    pub fn cell(pos: BlockPos, c: Cell) -> Ctx { Ctx { host: Subject::Cell(pos), slot: c.block().0 as u32, pos, key: cell_key(pos), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, cell: c, me: None } }
+    pub fn cell(pos: BlockPos, c: Cell) -> Ctx { Ctx { host: Subject::Cell(pos), slot: c.block().0 as u32, pos, key: cell_key(pos), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, thing: u32::MAX, cell: c, me: None } }
 }
 
 /// A subject looked up: enough to test selectors and conditions.
@@ -27,39 +29,41 @@ impl Info {
 }
 #[inline] pub(crate) fn is_wet(c: Cell, p: &Props) -> bool { c.has(Flag::Wet) || p.has(Prop::Wet) }
 /// The level nibble of this cell can hold a charge range: not a fluid depth, a growth stage, a facing or fuel left.
-#[inline] pub(crate) fn stores_level(ix: &RuleIndex, c: Cell) -> bool { ix.free_level(c.block()) && !ix.bprops(c.block()).has(Prop::Growth) && !c.has(Flag::Burning) }
-/// The cell set alight, or None when it cannot burn (not flammable, wet, already burning).
-pub(crate) fn ignited(ix: &RuleIndex, c: Cell) -> Option<Cell> {
+#[inline] pub(crate) fn stores_level<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, at: BlockPos, c: Cell) -> bool {
+    let p = e.props(ix, w, at, c.block());
+    !ix.oriented(c.block()) && !p.has(Prop::Fluid) && !p.has(Prop::Growth) && !c.has(Flag::Burning)
+}
+/// The cell set alight, or None when it cannot burn there (not flammable, wet, already burning).
+pub(crate) fn ignited<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, at: BlockPos, c: Cell) -> Option<Cell> {
     if c.is_air() || c.has(Flag::Burning) { return None; }
-    let p = ix.bprops(c.block());
-    if (!p.has(Prop::Flammable) && !p.has(Prop::Fuel)) || is_wet(c, p) || p.has(Prop::Fluid) { return None; }
+    let p = e.props(ix, w, at, c.block());
+    if (!p.has(Prop::Flammable) && !p.has(Prop::Fuel)) || is_wet(c, &p) || p.has(Prop::Fluid) { return None; }
     // level = fuel left, except where the level is the facing: those burn out by chance instead (fire.rs)
-    let level = if ix.oriented(c.block()) { c.level() } else { fuel_steps(p) };
+    let level = if ix.oriented(c.block()) { c.level() } else { fuel_steps(&p) };
     Some(Cell::with(c.block(), level, (c.flags() | Flag::Burning as u8) & !(Flag::Charged as u8)))
 }
 /// Fire steps a block burns for: 1 + 14 x Fuel / 100.
 #[inline] pub(crate) fn fuel_steps(p: &Props) -> u8 { 1 + (14 * p.get(Prop::Fuel) as u32 / 100) as u8 }
 #[inline] pub(crate) fn sel_any(s: &Sel) -> bool { s.kinds.0 == 0 && s.id.is_none() && s.tag.is_none() && s.need.is_empty() }
-#[inline] pub(crate) fn sel_cell(ix: &RuleIndex, s: &Sel, c: Cell) -> bool {
+#[inline] pub(crate) fn sel_cell<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, at: BlockPos, s: &Sel, c: Cell) -> bool {
     let b = c.block();
     if b.is_air() || b.0 as u32 >= ix.nb { return false; }
     let d = &ix.reg.blocks[b.0 as usize];
-    s.matches(Kinds::BLOCK, d.key, &d.tags, ix.bprops(b))
+    s.matches(Kinds::BLOCK, d.key, &d.tags, &e.props(ix, w, at, b))
 }
 /// Which worlds a selector can match in: (cells, entities).
 fn sel_domain(ix: &RuleIndex, s: &Sel) -> (bool, bool) {
     if s.id.is_some() { let b = ix.reg.block_ix.contains_key(&s.id); return (b, !b || ix.reg.item_ix.contains_key(&s.id) || ix.reg.species_ix.contains_key(&s.id)); }
     (s.kinds.matches(Kinds::BLOCK), s.kinds.0 == 0 || s.kinds.0 & !Kinds::BLOCK.0 != 0)
 }
-pub(crate) fn info<W: Sim>(ix: &RuleIndex, w: &W, s: Subject) -> Option<Info> {
+pub(crate) fn info<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, s: Subject) -> Option<Info> {
     let reg = &ix.reg;
     match s {
         Subject::None => None,
         Subject::Cell(p) => {
             let c = w.cell(p); let b = c.block();
             if b.is_air() || b.0 as u32 >= ix.nb { return None; }
-            let mut pr = *ix.bprops(b);
-            if w.has_scoped() { w.scoped_props(p, b, &mut pr); }
+            let pr = *e.props(ix, w, p, b);
             Some(Info { kind: Kinds::BLOCK, key: reg.blocks[b.0 as usize].key, tags: (0, b.0), props: pr, flags: c.flags() | if pr.has(Prop::Wet) { Flag::Wet as u8 } else { 0 }, level: c.level(), hp_pct: 100, holding: Thing::default() })
         }
         Subject::Ent(id) => w.ent(id).map(|e| ent_info(&e)),
@@ -71,20 +75,24 @@ fn ent_info(e: &EntRef) -> Info {
     let tags = if e.kind.0 & Kinds::ITEM.0 != 0 { (2, e.def) } else if e.kind.0 & (Kinds::CREATURE.0 | Kinds::VILLAGER.0) != 0 { (1, e.def) } else { (9, 0) };
     Info { kind: e.kind, key: e.key, tags, props: e.props, flags: e.flags, level: 0, hp_pct: if e.hp_max == 0 { 0 } else { (e.hp as u32 * 100 / e.hp_max as u32).min(100) as u8 }, holding: e.holding }
 }
-/// Like `info`, but something that is already gone (a killed creature, a broken block) is described by its definition.
-fn info_cx<W: Sim>(ix: &RuleIndex, w: &W, cx: &Ctx, s: Subject) -> Option<Info> {
-    info(ix, w, s).or_else(|| {
-        if s == Subject::None || s != cx.other || cx.oslot == u32::MAX { return None; }
-        let (reg, slot) = (&ix.reg, cx.oslot);
-        if slot < ix.nb { let d = reg.blocks.get(slot as usize)?; return Some(Info { kind: Kinds::BLOCK, key: d.key, tags: (0, slot as u16), props: *ix.bprops(BlockId(slot as u16)), flags: 0, level: 0, hp_pct: 0, holding: Thing::default() }); }
-        let i = slot - ix.nb;
-        let d = reg.species.get(i as usize)?;
-        Some(Info { kind: Kinds::CREATURE, key: d.key, tags: (1, i as u16), props: reg.eff_species.get(i as usize).copied().unwrap_or(d.props), flags: 0, level: 0, hp_pct: 0, holding: Thing::default() })
-    })
+/// A definition described without an instance: a block, a species or an item by its slot.
+fn slot_info(ix: &RuleIndex, slot: u32) -> Option<Info> {
+    let reg = &ix.reg;
+    let plain = |kind, key, tags, props| Some(Info { kind, key, tags, props, flags: 0, level: 0, hp_pct: 0, holding: Thing::default() });
+    if slot < ix.nb { let d = reg.blocks.get(slot as usize)?; return plain(Kinds::BLOCK, d.key, (0, slot as u16), *ix.bprops(BlockId(slot as u16))); }
+    let i = slot - ix.nb;
+    if i < ix.ns { let d = reg.species.get(i as usize)?; return plain(Kinds::CREATURE, d.key, (1, i as u16), reg.eff_species.get(i as usize).copied().unwrap_or(d.props)); }
+    let i = i - ix.ns;
+    let d = reg.items.get(i as usize)?;
+    plain(Kinds::ITEM, d.key, (2, i as u16), reg.eff_items.get(i as usize).copied().unwrap_or(d.props))
 }
-fn sel_subject<W: Sim>(ix: &RuleIndex, w: &W, cx: &Ctx, s: &Sel, who: Subject) -> bool {
+/// Like `info`, but something that is already gone (a killed creature, a broken block) is described by its definition.
+fn info_cx<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, cx: &Ctx, s: Subject) -> Option<Info> {
+    info(e, ix, w, s).or_else(|| if s == Subject::None || s != cx.other || cx.oslot == u32::MAX { None } else { slot_info(ix, cx.oslot) })
+}
+fn sel_subject<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, cx: &Ctx, s: &Sel, who: Subject) -> bool {
     if sel_any(s) { return true; }
-    info_cx(ix, w, cx, who).is_some_and(|i| s.matches(i.kind, i.key, i.tags(&ix.reg), &i.props))
+    info_cx(e, ix, w, cx, who).is_some_and(|i| s.matches(i.kind, i.key, i.tags(&ix.reg), &i.props))
 }
 fn who<W: Sim>(w: &W, cx: &Ctx, who: Who) -> Subject {
     match who {
@@ -100,12 +108,15 @@ fn pos_of<W: Sim>(w: &W, cx: &Ctx, s: Subject) -> Option<BlockPos> {
     match s { Subject::None => None, Subject::Cell(p) => Some(p), s if s == cx.host => Some(cx.pos), s => w.ent(s.actor()).map(|e| e.cell()) }
 }
 
-fn trig_ok<W: Sim>(ix: &RuleIndex, w: &W, on: &Trigger, trig: &Trig, cx: &Ctx, now: u64) -> bool {
+fn trig_ok<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, on: &Trigger, trig: &Trig, cx: &Ctx, now: u64) -> bool {
     match (on, trig) {
         (Trigger::Every { ticks }, _) => { let t = (*ticks).max(l::MIN_EVERY) as u64; (now + cx.key % t).is_multiple_of(t) }
-        (Trigger::Broken { by } | Trigger::Touched { by } | Trigger::Hit { by } | Trigger::Died { by }, _) => sel_subject(ix, w, cx, by, cx.other),
-        (Trigger::Strikes { what } | Trigger::Ate { what } | Trigger::Killed { what } | Trigger::Sees { what }, _) => sel_subject(ix, w, cx, what, cx.other),
+        (Trigger::Broken { by } | Trigger::Touched { by } | Trigger::Hit { by } | Trigger::Died { by }, _) => sel_subject(e, ix, w, cx, by, cx.other),
+        // `Ate(what)` names the food: the prey or item entity, or the item a feeder handed over
+        (Trigger::Ate { what }, _) => sel_subject(e, ix, w, cx, what, cx.other) || (cx.thing != u32::MAX && slot_info(ix, cx.thing).is_some_and(|i| what.matches(i.kind, i.key, i.tags(&ix.reg), &i.props))),
+        (Trigger::Strikes { what } | Trigger::Killed { what } | Trigger::Sees { what }, _) => sel_subject(e, ix, w, cx, what, cx.other),
         (Trigger::FlagSet(a), Trig::FlagSet(b)) | (Trigger::FlagCleared(a), Trig::FlagCleared(b)) => a == b,
+        // the sound's source is at least `min_r` metres away (0 = any sound)
         (Trigger::Hears { min_r }, Trig::Hears(r)) => r >= min_r,
         (Trigger::DayPhase(a), Trig::DayPhase(b)) => a == b,
         (Trigger::Weather(a), Trig::Weather(b)) => a == b,
@@ -131,23 +142,27 @@ pub(crate) fn one<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, t
     if e.stats.evals >= l::RULE_EVALS_PER_TICK { e.starved = true; return false; }
     e.stats.evals += 1;
     let now = e.env.now;
-    if cr.dead || !trig_ok(ix, w, &cr.rule.on, trig, cx, now) { return true; }
+    if cr.dead || !trig_ok(e, ix, w, &cr.rule.on, trig, cx, now) { return true; }
     if cr.from_law && cr.scope != LawScope::World && !cr.scope.contains(cx.pos) { return true; }
+    if e.audit { e.hits.entry(cr.uid).or_default()[0] += 1; }
     let mut chance = cr.chance as u64;
     if e.sv.runaways > 0 && e.sv.buckets.get(&cr.uid).is_some_and(|b| b.runaway) { chance /= 4; }
     if chance < 10_000 && roll(e.env.seed, now, cx.key, cr.uid) % 10_000 >= chance { return true; }
     let cd = cr.rule.cooldown as u64;
-    // cell hosts share a cooldown per visitor, or per section when nobody is involved
-    let ck = (match (cx.host, cx.other) { (Subject::Cell(_), Subject::Ent(o)) => o.0 as u64 | 1 << 62, (Subject::Cell(p), _) => sec_key(p.section()) | 1 << 63, _ => cx.key }, cr.uid);
+    // a cell's rule cools down per visitor (one prick per walk through the brambles), else per cell
+    let ck = (match (cx.host, cx.other) { (Subject::Cell(_), Subject::Ent(o)) => o.0 as u64 | 1 << 62, _ => cx.key }, cr.uid);
     if cd > 0 && e.sv.cool.get(&ck).is_some_and(|ready| now < *ready) { return true; }
     e.scan_cut = false;
     for c in &cr.rule.conds { if cond(e, ix, w, cx, &c.c) == c.not || e.scan_cut { return true; } }
-    if cd > 0 && (e.sv.cool.len() < 32_768 || e.sv.cool.contains_key(&ck)) { e.sv.cool.insert(ck, now + cd); }
+    if cd > 0 && (e.sv.cool.len() < COOLDOWNS || e.sv.cool.contains_key(&ck)) { e.sv.cool.insert(ck, now + cd); }
     e.stats.fired += 1;
+    if e.audit { e.hits.entry(cr.uid).or_default()[1] += 1; }
     let mut denied = false;
     for (k, ef) in cr.rule.effects.iter().enumerate() {
         if denied && ef.cost() > 0 { continue; }
-        if effect(e, ix, w, cx, if bucket { Some(cr) } else { None }, ef, cr.uid ^ (k as u64 + 1) << 56, power) == Out::Denied {
+        let out = effect(e, ix, w, cx, if bucket { Some(cr) } else { None }, ef, cr.uid ^ (k as u64 + 1) << 56, power);
+        if out == Out::Done && e.audit { e.hits.entry(cr.uid).or_default()[2] += 1; }
+        if out == Out::Denied {
             denied = true;
             if !matches!(trig, Trig::RandomTick | Trig::Every | Trig::DayPhase(_) | Trig::Weather(_) | Trig::Counter { .. } | Trig::NeighborChanged) { e.fizzle(w, cx.pos); }
         }
@@ -155,33 +170,33 @@ pub(crate) fn one<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, t
     true
 }
 
-fn subject_prop<W: Sim>(ix: &RuleIndex, w: &W, cx: &Ctx, s: Subject, p: Prop) -> Option<u8> {
+fn subject_prop<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, cx: &Ctx, s: Subject, p: Prop) -> Option<u8> {
     if s == cx.host {
         if let Some(m) = &cx.me { return Some(m.props.get(p)); }
-        if let Subject::Cell(_) = s && !w.has_scoped() { return Some(ix.bprops(cx.cell.block()).get(p)); }
+        if let Subject::Cell(_) = s { return Some(e.props(ix, w, cx.pos, cx.cell.block()).get(p)); }
     }
-    info_cx(ix, w, cx, s).map(|i| i.props.get(p))
+    info_cx(e, ix, w, cx, s).map(|i| i.props.get(p))
 }
 
 fn cond<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, c: &Cond) -> bool {
     match c {
-        Cond::Prop { who: x, prop, cmp, v } => subject_prop(ix, w, cx, who(w, cx, *x), *prop).is_some_and(|a| cmp.test(a, *v)),
-        Cond::Flag { who: x, flag } => info(ix, w, who(w, cx, *x)).is_some_and(|i| i.flags & *flag as u8 != 0),
-        Cond::Level { who: x, cmp, v } => info(ix, w, who(w, cx, *x)).is_some_and(|i| cmp.test(i.level, *v)),
-        Cond::Is { who: x, sel } => { let s = who(w, cx, *x); s != Subject::None && info_cx(ix, w, cx, s).is_some_and(|i| sel.matches(i.kind, i.key, i.tags(&ix.reg), &i.props)) }
+        Cond::Prop { who: x, prop, cmp, v } => subject_prop(e, ix, w, cx, who(w, cx, *x), *prop).is_some_and(|a| cmp.test(a, *v)),
+        Cond::Flag { who: x, flag } => info(e, ix, w, who(w, cx, *x)).is_some_and(|i| i.flags & *flag as u8 != 0),
+        Cond::Level { who: x, cmp, v } => info(e, ix, w, who(w, cx, *x)).is_some_and(|i| cmp.test(i.level, *v)),
+        Cond::Is { who: x, sel } => { let s = who(w, cx, *x); s != Subject::None && info_cx(e, ix, w, cx, s).is_some_and(|i| sel.matches(i.kind, i.key, i.tags(&ix.reg), &i.props)) }
         Cond::Near { what, r, cmp, n } => {
             // stop counting as soon as the comparison is decided
             let stop = match cmp { Cmp::Ge | Cmp::Lt => *n, Cmp::Gt | Cmp::Le | Cmp::Eq => n.saturating_add(1) }.clamp(1, 16);
             cmp.test(count_near(e, ix, w, cx, what, (*r).clamp(1, l::EFFECT_RADIUS) as i32, stop), *n)
         }
-        Cond::Adjacent { what, dirs } => Face::ALL.iter().any(|f| (*dirs == 0 || dirs & 1 << *f as u8 != 0) && sel_cell(ix, what, w.cell(cx.pos.step(*f)))),
-        Cond::Light { cmp, v } => { let p = if matches!(cx.host, Subject::Cell(_)) && ix.bprops(cx.cell.block()).get(Prop::Opaque) >= 50 { cx.pos.up() } else { cx.pos }; cmp.test(w.light(p), *v) }
+        Cond::Adjacent { what, dirs } => Face::ALL.iter().any(|f| (*dirs == 0 || dirs & 1 << *f as u8 != 0) && { let q = cx.pos.step(*f); sel_cell(e, ix, w, q, what, w.cell(q)) }),
+        Cond::Light { cmp, v } => { let p = if matches!(cx.host, Subject::Cell(_)) && e.props(ix, w, cx.pos, cx.cell.block()).get(Prop::Opaque) >= 50 { cx.pos.up() } else { cx.pos }; cmp.test(w.light(p), *v) }
         Cond::Phase(p) => w.is_phase(*p),
         Cond::Weather(k) => e.env.weather == *k,
         Cond::Biome(b) => w.biome(cx.pos.x, cx.pos.z) == *b,
         Cond::Height { cmp, y } => cmp.test(cx.pos.y, *y as i32),
-        Cond::Health { who: x, cmp, pct } => info(ix, w, who(w, cx, *x)).is_some_and(|i| cmp.test(i.hp_pct, *pct)),
-        Cond::Holding { who: x, what } => info(ix, w, who(w, cx, *x)).is_some_and(|i| {
+        Cond::Health { who: x, cmp, pct } => info(e, ix, w, who(w, cx, *x)).is_some_and(|i| cmp.test(i.hp_pct, *pct)),
+        Cond::Holding { who: x, what } => info(e, ix, w, who(w, cx, *x)).is_some_and(|i| {
             let t = i.holding;
             t.key.is_some() && what.matches(if t.kind == ThingKind::Block { Kinds::BLOCK } else { Kinds::ITEM }, t.key, ix.reg.tags(t), &ix.reg.props(t))
         }),
@@ -211,6 +226,8 @@ fn count_near<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, sel: &Sel
             if !any { return n; }
         }
         // shell by shell from the host outwards: what is asked for is usually close
+        // the same cell value matches the same way, unless a local law makes the answer depend on the place
+        let memo = e.scopes.is_empty();
         let (mut last, mut last_ok) = (u32::MAX, false);
         'scan: for rr in 1..=r { for dy in -rr..=rr { for dz in -rr..=rr {
             let edge = dy.abs() == rr || dz.abs() == rr;
@@ -218,9 +235,10 @@ fn count_near<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, sel: &Sel
             while dx <= rr {
                 if e.stats.probes >= PROBES_PER_TICK { e.scan_cut = true; break 'scan; }
                 e.stats.probes += 1;
-                let c = w.cell(cx.pos.offset(dx, dy, dz));
+                let q = cx.pos.offset(dx, dy, dz);
+                let c = w.cell(q);
                 if !c.is_air() {
-                    if c.0 != last { last = c.0; last_ok = sel_cell(ix, sel, c); }
+                    if c.0 != last || !memo { last = c.0; last_ok = sel_cell(e, ix, w, q, sel, c); }
                     if last_ok { n += 1; if n >= stop { break 'scan; } }
                 }
                 // inside the shell only the two end cells of a row belong to it
@@ -267,7 +285,7 @@ fn targets<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, at: &Where, 
                     if p == cx.pos && matches!(cx.host, Subject::Cell(_)) { continue; }
                     let c = w.cell(p);
                     if c.is_air() { continue; }
-                    if c.0 != last { last = c.0; last_ok = sel_cell(ix, sel, c); }
+                    if c.0 != last || !e.scopes.is_empty() { last = c.0; last_ok = sel_cell(e, ix, w, p, sel, c); }
                     if last_ok { out.push(Subject::Cell(p)); if out.len() >= max { break; } }
                 }
             }
@@ -280,9 +298,9 @@ enum Out { Done, Nothing, Denied }
 
 fn scale(v: u8, power: u8) -> u16 { if power >= 100 || v == 0 { v as u16 } else { ((v as u32 * power as u32 + 50) / 100).max(1) as u16 } }
 /// A place to stand within `r` of `at`: solid below, two free cells.
-pub(crate) fn standable<W: Sim>(ix: &RuleIndex, w: &W, at: BlockPos, r: i32, seed: u64) -> Option<BlockPos> {
-    let solid = |p: BlockPos| { let c = w.cell(p); !c.is_air() && ix.bprops(c.block()).get(Prop::Solid) >= 50 };
-    let harmful = |p: BlockPos| { let c = w.cell(p); !c.is_air() && { let pr = ix.bprops(c.block()); pr.get(Prop::Heat) >= 40 || pr.has(Prop::Fluid) || c.has(Flag::Burning) } };
+pub(crate) fn standable<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, at: BlockPos, r: i32, seed: u64) -> Option<BlockPos> {
+    let solid = |p: BlockPos| { let c = w.cell(p); !c.is_air() && e.props(ix, w, p, c.block()).get(Prop::Solid) >= 50 };
+    let harmful = |p: BlockPos| { let c = w.cell(p); !c.is_air() && { let pr = e.props(ix, w, p, c.block()); pr.get(Prop::Heat) >= 40 || pr.has(Prop::Fluid) || c.has(Flag::Burning) } };
     for k in 0..12u64 {
         let h = roll(seed, k, 0x7E1E, 3);
         let (dx, dz) = if r == 0 { (0, 0) } else { ((h % (2 * r as u64 + 1)) as i32 - r, ((h >> 20) % (2 * r as u64 + 1)) as i32 - r) };
@@ -305,12 +323,14 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
             for t in tg {
                 let Some(p) = pos_of(w, cx, t) else { continue };
                 let cur = w.cell(p);
+                // in its own Broken rule the host is already gone: its forms are those of what it was
+                let base = if t == cx.host && cur.is_air() { cx.cell.block() } else { cur.block() };
                 let nb = match to {
-                    BlockRef::Air => BlockId::AIR, BlockRef::Form(f) => reg.form(cur.block(), *f),
+                    BlockRef::Air => BlockId::AIR, BlockRef::Form(f) => reg.form(base, *f),
                     BlockRef::Me => if let Subject::Cell(_) = cx.host { cx.cell.block() } else { continue },
                     BlockRef::Id(k) => match reg.block_ix.get(k) { Some(b) => *b, None => continue },
                 };
-                if nb == cur.block() || !w.loaded(p) || (t != cx.host && ix.bprops(cur.block()).get(Prop::Hard) >= 100) { continue; }
+                if nb == cur.block() || !w.loaded(p) || (t != cx.host && e.props(ix, w, p, cur.block()).get(Prop::Hard) >= 100) { continue; }
                 if nb.0 >= FIRST_RUNTIME_BLOCK && e.census.get(nb.0 as usize).copied().unwrap_or(0) >= l::RUNTIME_BLOCK_CELLS { continue; }
                 if e.edits_full() || !e.charge(cr, p, Lane::Rule, 1) { return Out::Denied; }
                 if e.edit(w, p, EditOp::Block(nb), cx.host) { out = Out::Done; }
@@ -323,7 +343,7 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
                 match t {
                     Subject::Cell(p) => {
                         let cur = w.cell(p);
-                        if cur.is_air() || Engine::apply_op(ix, cur, EditOp::Flag(*flag, *on)) == cur { continue; }
+                        if cur.is_air() || e.apply_op(ix, w, p, cur, EditOp::Flag(*flag, *on)) == cur { continue; }
                         if e.edits_full() || !e.charge(cr, p, Lane::Rule, cost) { return Out::Denied; }
                         if e.edit(w, p, EditOp::Flag(*flag, *on), cx.host) { out = Out::Done; if *flag == Flag::Burning && *on { e.stats.ignitions += 1; e.note(w, p, EventKind::Ignited { block: reg.block(cur.block()).key }); } }
                     }
@@ -347,7 +367,7 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
             for t in tg {
                 let Subject::Cell(p) = t else { continue };
                 let cur = w.cell(p);
-                if cur.is_air() || Engine::apply_op(ix, cur, EditOp::Level(d)) == cur { continue; }
+                if cur.is_air() || e.apply_op(ix, w, p, cur, EditOp::Level(d)) == cur { continue; }
                 if e.edits_full() || !e.charge(cr, p, Lane::Rule, 1) { return Out::Denied; }
                 if e.edit(w, p, EditOp::Level(d), cx.host) { out = Out::Done; }
             }
@@ -356,7 +376,7 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
             let Subject::Cell(_) = cx.host else { return Out::Nothing };
             let nb = match to { BlockRef::Me => cx.cell.block(), BlockRef::Id(k) => match reg.block_ix.get(k) { Some(b) => *b, None => return Out::Nothing }, BlockRef::Form(f) => reg.form(cx.cell.block(), *f), BlockRef::Air => return Out::Nothing };
             if nb.is_air() || (nb.0 >= FIRST_RUNTIME_BLOCK && !e.env.creations_spread) { return Out::Nothing; }
-            let solid = ix.bprops(nb).get(Prop::Solid) >= 50;
+            let solid = e.props(ix, w, cx.pos, nb).get(Prop::Solid) >= 50;
             let h = roll(e.env.seed, e.env.now, cx.key, salt);
             let mut left = (*count).clamp(1, l::SPREAD_COUNT);
             for k in 0..6 {
@@ -366,7 +386,7 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
                 if !w.loaded(p) || !p.in_height() { continue; }
                 let cur = w.cell(p);
                 // a solid spreader replaces what the selector names; anything else takes an open cell resting on it
-                let ok = if solid { cur.block() != nb && sel_cell(ix, into, cur) && ix.bprops(cur.block()).get(Prop::Hard) < 100 } else { cur.is_air() && (sel_any(into) || sel_cell(ix, into, w.cell(p.down()))) };
+                let ok = if solid { cur.block() != nb && sel_cell(e, ix, w, p, into, cur) && e.props(ix, w, p, cur.block()).get(Prop::Hard) < 100 } else { cur.is_air() && (sel_any(into) || sel_cell(e, ix, w, p.down(), into, w.cell(p.down()))) };
                 if !ok { continue; }
                 let crowd = e.crowding(w, nb, p);
                 if crowd == 0 { continue; } // census or section full: fails before charging
@@ -380,7 +400,7 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
             for t in tg {
                 let Some(p) = pos_of(w, cx, t) else { continue };
                 let cur = w.cell(p);
-                if cur.is_air() || ix.bprops(cur.block()).get(Prop::Hard) >= 100 { continue; }
+                if cur.is_air() || e.props(ix, w, p, cur.block()).get(Prop::Hard) >= 100 { continue; }
                 if e.edits_full() || !e.charge(cr, p, Lane::Rule, 2) { return Out::Denied; }
                 if e.edit(w, p, EditOp::Break { drop: *drop }, cx.host) { out = Out::Done; }
             }
@@ -396,7 +416,7 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
             let key = match what { SpawnRef::Species(k) => *k, SpawnRef::Same => match &cx.me { Some(m) if m.kind == Kinds::CREATURE => m.key, _ => return Out::Nothing } };
             let Some(&def) = reg.species_ix.get(&key) else { return Out::Nothing };
             for k in 0..(*count).clamp(1, l::SPAWN_COUNT) {
-                let Some(p) = standable(ix, w, cx.pos, (*r).clamp(1, l::EFFECT_RADIUS) as i32, roll(e.env.seed, e.env.now, cx.key, salt ^ k as u64)) else { continue };
+                let Some(p) = standable(e, ix, w, cx.pos, (*r).clamp(1, l::EFFECT_RADIUS) as i32, roll(e.env.seed, e.env.now, cx.key, salt ^ k as u64)) else { continue };
                 if !e.spawn_room(w, def, p) { continue; } // census: fails before charging
                 if !e.charge(cr, p, Lane::Rule, 8) { return Out::Denied; }
                 if let Some(child) = w.spawn(key, Vec3::new(p.x as f32 + 0.5, p.y as f32, p.z as f32 + 0.5), by) {
@@ -429,20 +449,21 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
             if e.mod_prop(w, &x, *prop, *op, v, *dur) { out = Out::Done; }
         },
         Effect::Push { who: x, dir, force } => if let Subject::Ent(id) = who(w, cx, *x) && let Some(x) = w.ent(id) {
-            let from = cx.pos.center();
-            let away = { let d = x.pos + Vec3::new(0.0, 0.5, 0.0) - from; if d.length_squared() > 1e-4 { d.normalize() } else { Vec3::Y } };
+            // away from / toward the host; when the host pushes itself, away from / toward the other one (or its target)
+            let anchor = if Subject::Ent(id) != cx.host { Some(cx.pos) } else { pos_of(w, cx, cx.other).or_else(|| pos_of(w, cx, cx.target)) };
+            let away = match anchor { Some(a) => { let d = x.pos + Vec3::new(0.0, 0.5, 0.0) - a.center(); if d.length_squared() > 1e-4 { d.normalize() } else { Vec3::Y } } None => -facing_or_up(x.facing) };
             let d = match dir { PushDir::Away => away, PushDir::Toward => -away, PushDir::Up => Vec3::Y, PushDir::Down => -Vec3::Y, PushDir::Facing => facing_or_up(cx.me.map(|m| m.facing).unwrap_or(Vec3::ZERO)) };
             w.push(id, d * scale(*force, power) as f32); out = Out::Done;
         },
         Effect::Teleport { who: x, r } => if let Subject::Ent(id) = who(w, cx, *x) && let Some(x) = w.ent(id)
-            && let Some(p) = standable(ix, w, x.cell(), (*r).clamp(1, 32) as i32, roll(e.env.seed, e.env.now, id.0 as u64, salt)) {
+            && let Some(p) = standable(e, ix, w, x.cell(), (*r).clamp(1, 32) as i32, roll(e.env.seed, e.env.now, id.0 as u64, salt)) {
             w.teleport(id, Vec3::new(p.x as f32 + 0.5, p.y as f32, p.z as f32 + 0.5)); out = Out::Done;
         },
         Effect::Drop { item, count } => {
             let n = (*count).clamp(1, l::DROP_COUNT);
             let thing = if reg.item_ix.contains_key(item) { Thing::item(*item) } else if reg.block_ix.contains_key(item) { Thing::block(*item) } else { return Out::Nothing };
             if !e.charge(cr, cx.pos, Lane::Rule, n as u32) { return Out::Denied; }
-            let at = match &cx.me { Some(m) => m.pos + Vec3::new(0.0, 0.4, 0.0), None => cx.pos.center() + Vec3::new(0.0, if ix.bprops(cx.cell.block()).get(Prop::Solid) >= 50 { 0.75 } else { 0.0 }, 0.0) };
+            let at = match &cx.me { Some(m) => m.pos + Vec3::new(0.0, 0.4, 0.0), None => cx.pos.center() + Vec3::new(0.0, if e.props(ix, w, cx.pos, cx.cell.block()).get(Prop::Solid) >= 50 { 0.75 } else { 0.0 }, 0.0) };
             w.drop_item(at, thing, n as u16); out = Out::Done;
         }
         Effect::Consume => match cx.host {

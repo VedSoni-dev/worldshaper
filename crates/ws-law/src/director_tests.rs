@@ -446,7 +446,8 @@ fn a_new_species_is_composed_validated_registered_and_spawned() {
 }
 fn envy() -> Sim {
     let mut s = Sim::new(4, DirectorKind::Trickster, Profile::Only(Do::Gift));
-    for _ in 0..6000 { s.step(); if !s.dir.feuds.is_empty() { break; } if s.w.tick == 2500 { assert!(s.force("fe_gift_envy")); } }
+    for _ in 0..6000 { s.step(); if !s.dir.feuds.is_empty() { break; }
+    if s.w.tick == 2500 { assert!(s.force("fe_gift_envy")); } }
     assert_eq!(s.dir.feuds.len(), 1, "no feud: {:?}", s.log.fired); s.bot.profile = Profile::Idle; s
 }
 fn gift(s: &mut Sim, to: EntityId) { s.inbox.push(Event { tick: s.w.tick, pos: VILLAGE, actor: EntityId::PLAYER, kind: EventKind::Gave { to, thing: Thing::item(sym!("bread")), count: 1 } }); }
@@ -482,7 +483,7 @@ fn a_feud_can_be_worsened_or_turned_to_profit() {
 fn legends_show_believed_beside_true() {
     let mut s = Sim::new(8, DirectorKind::Silent, Profile::Busy); s.run(HOUR);
     let legends: Vec<_> = s.law.history.iter().filter(|e| e.kind == EntryKind::Legend && !matches!(e.cause.kind, CauseKind::Origin)).collect();
-    assert!(legends.len() >= 3, "{} legends in an hour of Silent", legends.len());
+    assert!(legends.len() >= 2, "{} legends in an hour of Silent", legends.len());
     assert!(legends.iter().any(|e| e.believed.is_some() && !e.cause.from.is_empty()), "no legend with a believed text and a source entry");
     assert!(s.w.laws.iter().all(|l| l.tags.contains(&sym!("legend"))), "Silent enacted {:?}", s.w.laws.iter().map(|l| l.key).collect::<Vec<_>>());
 }

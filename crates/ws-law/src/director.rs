@@ -48,13 +48,13 @@ impl Bindings {
     /// No cause, no event.
     pub fn has_cause(&self) -> bool { self.count > 0 || self.from.is_some() || self.law.is_some() }
     /// What an event is about, leaving out the people it happens to involve.
-    pub fn subject(&self, template: Sym) -> u64 {
+    pub fn subject(&self, template: Sym, with_place: bool) -> u64 {
         let mut h = template.stable_hash();
-        for v in [if self.has_place { rng::hash_pos(1, self.place.x, 0, self.place.z) } else { 0 }, self.species.stable_hash(), self.belief.stable_hash(), self.past as u64, self.thing.key.stable_hash(), self.mark.stable_hash()] { h = rng::hash2(h, v); }
+        for v in [if self.has_place && with_place { rng::hash_pos(1, self.place.x, 0, self.place.z) } else { 0 }, self.species.stable_hash(), self.belief.stable_hash(), self.past as u64, self.thing.key.stable_hash(), self.mark.stable_hash()] { h = rng::hash2(h, v); }
         h
     }
     /// What may not repeat soon. Tales are keyed by their subject alone: the same ghost story is the same whoever tells it.
-    pub fn taboo_key(&self, t: &EventTemplate) -> u64 { if t.kind == EvKind::Legend && self.past == 0 { self.subject(t.id) } else { self.key(t.id) } }
+    pub fn taboo_key(&self, t: &EventTemplate) -> u64 { if t.kind == EvKind::Legend && self.past == 0 { self.subject(t.id, true) } else { self.key(t.id) } }
     pub fn key(&self, template: Sym) -> u64 {
         let mut h = template.stable_hash();
         // A tale about one event is the same tale whoever tells it.
@@ -85,7 +85,7 @@ pub struct Past {
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Feud { pub id: u32, pub template: Sym, pub a: EntityId, pub b: EntityId, /** Species at war, when it is not between people. */ pub sa: Sym, pub sb: Sym, pub stage: FeudStage, pub cause: Cause, pub started: u64, pub last_step: u64, pub at: BlockPos, pub bits: u8, pub by_player: bool, pub entry: Option<EntryId>,
     /// Progress of the template's own levers: end it, worsen it, profit from it.
-    pub mend: u32, pub mend_bits: u8, pub worsen: u32, pub worsen_bits: u8, pub profit: u32, pub profit_bits: u8, pub profited: bool, pub thing: Thing }
+    pub worse_told: bool, pub mend: u32, pub mend_bits: u8, pub worsen: u32, pub worsen_bits: u8, pub profit: u32, pub profit_bits: u8, pub profited: bool, pub thing: Thing }
 /// A chain of events that share a species, place, villager or law.
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Thread { pub root: Option<EntryId>, pub events: ArrayVec<u32, 6>, pub heat: u8, pub last_tick: u64, pub species: Sym, pub place: RegionId, pub has_place: bool, pub a: EntityId, pub law_key: Sym }
@@ -246,7 +246,7 @@ impl Director {
                 if let Some(p) = self.past.iter_mut().find(|x| x.id == a.event) && (a.main || p.entry.is_none()) { p.entry = id; }
                 if let Some(f) = self.feuds.iter_mut().find(|x| x.id == a.event) { f.entry = id; }
                 for t in &mut self.threads { if t.root.is_none() && t.events.first() == Some(&a.event) { t.root = id; } }
-            } else if foreign.is_none() && e.tick > 0 && e.weight >= 30 && !matches!(e.cause.kind, CauseKind::Origin | CauseKind::Setting) && matches!(e.kind, EntryKind::Law | EntryKind::Birth | EntryKind::Death | EntryKind::Faith | EntryKind::Discovery | EntryKind::Magic) {
+            } else if foreign.is_none() && e.tick > 0 && e.weight >= 30 && !matches!(e.cause.kind, CauseKind::Origin | CauseKind::Setting) && matches!(e.kind, EntryKind::Law | EntryKind::Birth | EntryKind::Death | EntryKind::Faith | EntryKind::Discovery | EntryKind::Magic) && !e.law.is_some_and(|id| law.laws.iter().any(|l| l.id == id && l.tags.contains(&sym!("director")))) {
                 // Somebody else's entry that the player caused: worth a tale later.
                 foreign = Some((e.id, e.tick, e.cause.at, e.cause.thing, e.cause.counts.first().map(|c| c.1).unwrap_or(0), e.kind == EntryKind::Law));
                 title.clear(); title.extend(e.title.chars().take(limits::NAME_LEN));
@@ -305,7 +305,8 @@ impl Director {
             if let Some(id) = closed { self.queue_legend(sym!("le_tall_tale"), id, tick); }
         }
     }
-    pub(crate) fn queue_legend(&mut self, template: Sym, past: u32, tick: u64) { if self.legends.iter().any(|l| l.0 == template && l.1 == past) { return; } if self.legends.is_full() { self.legends.remove(0); } self.legends.push((template, past, tick)); }
+    pub(crate) fn queue_legend(&mut self, template: Sym, past: u32, tick: u64) { if self.legends.iter().any(|l| l.0 == template && l.1 == past) { return; }
+    if self.legends.is_full() { self.legends.remove(0); } self.legends.push((template, past, tick)); }
 
     // ---------- beat 40: phase machine and seeding ----------
     fn beat_choose(&mut self, w: &dyn WorldRead) {
@@ -398,7 +399,7 @@ impl Director {
             let Some(b) = self.bind(w, t) else { continue };
             if !b.has_cause() || self.is_taboo(b.taboo_key(t), tick) { continue; }
             // No new cause, no repeat: the same binding must have half again as many deeds behind it.
-            if st.total > 0 && st.last_key == b.subject(t.id) && t.kind != EvKind::Legend && b.count < st.last_count + st.last_count / 2 + 1 { continue; }
+            if st.total > 0 && st.last_key == b.subject(t.id, t.kind != EvKind::Feud) && t.kind != EvKind::Legend && b.count < st.last_count + st.last_count / 2 + 1 { continue; }
             // Harm takes turns with everything else: the breather after a harmful Turn or Upheaval shrinks with the storyteller's appetite for it.
             if mode == Pick::Regular && t.is_harmful() && t.tier >= EvTier::T && self.harm_last.is_some_and(|h| tick.saturating_sub(h) < TIER_GAP[tier] * 300 / appetite.clamp(50, 300) as u64 * 100 / speed) { continue; }
             if mode == Pick::Regular && appetite < 100 && Rng::new(w.seed(), tick, ENTITY, t.id.stable_hash()).below(100) >= appetite { let _ = asleep.try_push((i, tick + (cool / 4).max(2400))); continue; }
@@ -428,10 +429,11 @@ impl Director {
     }
     fn seed(&mut self, w: &dyn WorldRead, i: usize, mut b: Bindings, free: bool) {
         let lib = library(); let t = &lib.templates[i]; let tick = w.tick(); let id = self.next_id();
-        if !b.has_place && b.at == BlockPos::default() { b.at = self.probe.pos; b.place = RegionId::of(b.at); }
+        // Something with no place of its own happens where the player is.
+        if !b.has_place && b.at == BlockPos::default() { b.at = self.probe.pos; b.place = RegionId::of(b.at); b.has_place = true; }
         let key = b.taboo_key(t); let cause = self.cause(w, t, &b, id);
         self.instances.push(EventInstance { id, template: t.id, stage: Stage::Seeded, stage_start: tick, bind: b, cause, scale: 100, seeded: tick, last_near: tick, quiet_from: tick, persona: self.personality, bind_key: key, ..Default::default() });
-        if let Some(st) = self.stats.get_mut(i) { st.last = tick; st.total = st.total.saturating_add(1); if st.recent.is_full() { st.recent.remove(0); } st.recent.push(tick); st.last_key = b.subject(t.id); st.last_count = b.count; }
+        if let Some(st) = self.stats.get_mut(i) { st.last = tick; st.total = st.total.saturating_add(1); if st.recent.is_full() { st.recent.remove(0); } st.recent.push(tick); st.last_key = b.subject(t.id, t.kind != EvKind::Feud); st.last_count = b.count; }
         self.tier_last[t.tier.ix()] = tick; self.tier_any[t.tier.ix()] = true;
         if !free { self.dp = self.dp.saturating_sub(TIER_COST[t.tier.ix()] * 100); }
         if t.needs_peak() { self.pending = id; }

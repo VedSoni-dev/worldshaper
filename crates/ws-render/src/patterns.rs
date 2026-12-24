@@ -149,7 +149,7 @@ fn sample(p: usize, u: f32, v: f32) -> f32 {
         x if x == Pattern::Leaves as usize => {
             // Small pointed leaves, two per cell at random angles; bright = leaf (tone varies per leaf), dark = the gap between.
             // The same layer cuts foliage silhouettes: thresholds pick out all leaves, or only the brighter ones.
-            const N: i32 = 9;
+            const N: i32 = 6;
             let (gx, gy) = (u * N as f32, v * N as f32);
             let (ci, cj) = (gx.floor() as i32, gy.floor() as i32);
             let mut best = 0.0f32;

@@ -4,7 +4,7 @@
 (id: "di_insect_plague", kind: Disaster, tier: T, tone: Grim, weight: 10, cooldown: 96000, max_per_world: 2, active: 2400,
  needs: [Hist("birds_gone", 12000)], forbids: [LiveKind(Disaster)], binds: [Slot("event", PastEvent("birds_gone")), Slot("species", Kind("insect"))],
  omens: [(Ambient, "o.di_insect_plague.1"), (Villager, "o.di_insect_plague.2")],
- effects: [SpawnGroup(slot: "species", count: 6), TempLaw(law: "insect_plague", site: Sphere("place", 64), ticks: 2400, budget: 200), Clear("birds_gone")], avert: Deed(PlaceTagged, "scarecrow", 3, ""), tags: ["swarm", "payoff"]),
+ effects: [SpawnGroup(slot: "species", count: 6), TempLaw(law: "insect_plague", site: Sphere("place", 64), ticks: 2400, budget: 200), Clear("birds_gone")], avert: Deed(PlaceTagged, "scarecrow", 3, ""), tags: ["swarm", "payoff", "ruin"]),
 
 (id: "di_bad_air", kind: Disaster, tier: T, tone: Grim, weight: 9, cooldown: 96000, max_per_world: 2, active: 2400,
  needs: [Pressure(Mine, 60), Tally(Dig, "deep", 15)], forbids: [LiveKind(Disaster)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("deed", Tallied(Dig, "deep"))],
@@ -29,12 +29,12 @@
 (id: "di_ash_fall", kind: Disaster, tier: T, tone: Grim, weight: 9, cooldown: 120000, max_per_world: 2, active: 4800,
  needs: [Tally(Burn, "", 8), Hist("fire", 6000)], forbids: [LiveKind(Disaster)], binds: [Slot("place", Mark("fire")), Slot("deed", Tallied(Burn, ""))],
  omens: [(Sky, "o.di_ash_fall.1"), (Rumour, "o.di_ash_fall.2")],
- effects: [Weather(kind: Ash, ticks: 4800), TempLaw(law: "ashfall", site: Sphere("place", 64), ticks: 4800)], avert: Deed(Plant, "", 12, "place"), aftermath: [Mark("burnt_land")], tags: ["fire", "ash"]),
+ effects: [Weather(kind: Ash, ticks: 4800), TempLaw(law: "ashfall", site: Sphere("place", 64), ticks: 4800)], avert: Deed(Plant, "", 12, "place"), aftermath: [Mark("burnt_land")], tags: ["fire", "ash", "ruin"]),
 
 (id: "di_drought", kind: Disaster, tier: U, tone: Grim, weight: 9, cooldown: 144000, max_per_world: 2, active: 6000,
  needs: [Pressure(Fell, 80), Fact(Day, 2)], forbids: [LiveKind(Disaster)], binds: [Slot("place", RegionMaxPressure(Fell)), Slot("deed", TopDeeds(Fell, "place", 3))],
  omens: [(Sky, "o.di_drought.1"), (Ambient, "o.di_drought.2"), (Villager, "o.di_drought.3")],
- effects: [Weather(kind: Clear, ticks: 6000), TempLaw(law: "drought", site: Sphere("place", 64), ticks: 6000)], avert: Deed(Plant, "sapling", 15, "place"), aftermath: [Legend("le_tall_tale")], tags: ["fell", "dry"]),
+ effects: [Weather(kind: Clear, ticks: 6000), TempLaw(law: "drought", site: Sphere("place", 64), ticks: 6000)], avert: Deed(Plant, "sapling", 15, "place"), aftermath: [Legend("le_tall_tale")], tags: ["fell", "dry", "ruin"]),
 
 (id: "di_vermin", kind: Disaster, tier: S, tone: Wry, weight: 8, cooldown: 60000, max_per_world: 3, harmful: false,
  needs: [Fact(GroundItems, 10)], binds: [Slot("place", Player), Slot("species", Kind("scavenger")), Slot("deed", Tallied(Craft, ""))],

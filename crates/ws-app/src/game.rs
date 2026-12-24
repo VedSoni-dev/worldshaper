@@ -86,7 +86,7 @@ pub struct FrameReport {
 pub struct Game {
     pub opts: GameOpts, pub settings: AppSettings, applied: AppSettings, save_settings_at: Option<f64>,
     pub renderer: Renderer, audio: Audio, ai: Option<Ai>, pub pool: Arc<Pool>, pub ui: UiHost, shelf: Shelf,
-    session: Option<Session>, pub mode: Mode, pub hero: crate::hero::Hero, hero_on: bool, live_view_failed: bool, pending_create: Option<PendingCreate>, next_ai_id: u32, pending_bring: Vec<Creation>,
+    session: Option<Session>, pub mode: Mode, /** loading step 2: (since, last time meshing was busy) */ settling: Option<(f64, f64)>, pub hero: crate::hero::Hero, hero_on: bool, live_view_failed: bool, pending_create: Option<PendingCreate>, next_ai_id: u32, pending_bring: Vec<Creation>,
     pub meshes: MeshDirector, pub lod: LodDirector, preview: PreviewDirector, pub governor: Governor, decision: Decision,
     bindings: Bindings, held: [bool; ACTIONS], pressed: Vec<Action>, listening: Option<Action>,
     pub look: Look, captured: bool, digging: bool, sprint_on: bool, crouch_on: bool, last_jump_tap: f64, use_repeat_at: f64, scroll_acc: f32, spell_ix: usize,
@@ -119,7 +119,7 @@ impl Game {
         let bindings = Bindings::from_settings(&settings);
         let mut g = Game {
             applied: settings.clone(), settings, save_settings_at: None, renderer, audio, ai, pool, ui: UiHost::new(), shelf: Shelf::new(),
-            session: None, mode: Mode::Home, hero: crate::hero::Hero::new(), hero_on: false, live_view_failed: false, pending_create: None, next_ai_id: 0x4000_0000, pending_bring: Vec::new(),
+            session: None, mode: Mode::Home, settling: None, hero: crate::hero::Hero::new(), hero_on: false, live_view_failed: false, pending_create: None, next_ai_id: 0x4000_0000, pending_bring: Vec::new(),
             meshes: MeshDirector::new(), lod: LodDirector::new(), preview: PreviewDirector::new(), governor, decision: Decision { level: 0, fps_cap: 60, saver: false, stop_render: false },
             bindings, held: [false; ACTIONS], pressed: Vec::with_capacity(16), listening: None,
             look: Look::default(), captured: false, digging: false, sprint_on: false, crouch_on: false, last_jump_tap: -10.0, use_repeat_at: 0.0, scroll_acc: 0.0, spell_ix: 0,
@@ -314,13 +314,25 @@ impl Game {
         if let Mode::Loading { since } = self.mode {
             if started && publish_ns != 0 { progress = self.meshes.progress(BlockPos::from_vec(ppos).column()); }
             let waited = now - since;
-            if self.pending_create.is_none() && started && publish_ns != 0 && (progress >= 0.995 || (waited > 20.0 && progress > 0.5) || waited > 45.0) {
-                self.mode = Mode::Playing;
-                self.next_thumb_at = now + 20.0;
-                if let Some(s) = &mut self.session { for c in self.pending_bring.drain(..) { let t = c.thing(); s.sim.send(Command::Import(Box::new(c))); s.sim.send(Command::CreativeGive { thing: t, count: 1 }); } }
+            let ready = self.pending_create.is_none() && started && publish_ns != 0;
+            // Step 1: the land around the player is on screen (from generated columns; the world is still paused).
+            if ready && self.settling.is_none() && (progress >= 0.995 || (waited > 20.0 && progress > 0.5) || waited > 45.0) { self.settling = Some((now, now)); }
+            // Step 2: the world wakes behind the card. Its first tick joins light across column borders and re-sends
+            // those sections; the card lifts once they are redrawn, so the first look is finished, not popping in.
+            if let Some((from, busy_at)) = self.settling {
+                let ticked = self.session.as_ref().is_some_and(|s| s.sim.shared.ticks_run.load(std::sync::atomic::Ordering::Relaxed) >= 3);
+                let busy = self.meshes.pending() > 0 || self.meshes.in_flight() > 0 || self.renderer.pending_uploads() > 0;
+                if busy || !ticked { self.settling = Some((from, now)); }
+                progress = 1.0;
+                if (ticked && now - busy_at > 0.2 && now - from > 0.5) || now - from > 4.0 {
+                    self.settling = None;
+                    self.mode = Mode::Playing;
+                    self.next_thumb_at = now + 20.0;
+                    if let Some(s) = &mut self.session { for c in self.pending_bring.drain(..) { let t = c.thing(); s.sim.send(Command::Import(Box::new(c))); s.sim.send(Command::CreativeGive { thing: t, count: 1 }); } }
+                }
             }
-            if self.session.is_none() && self.pending_create.is_none() { self.mode = Mode::Home; self.ui.go_home(); }
-        }
+            if self.session.is_none() && self.pending_create.is_none() { self.settling = None; self.mode = Mode::Home; self.ui.go_home(); }
+        } else { self.settling = None; }
 
         // ---- controls -> commands ----
         let want_capture = self.mode == Mode::Playing && !self.ui_out.wants_pointer && self.attention == Attention::Focused && self.listening.is_none();
@@ -374,7 +386,8 @@ impl Game {
         let scope = hot.then(HotScope::enter);
 
         // ---- pause ----
-        let pause = self.mode != Mode::Playing || self.ui_out.pause || self.attention == Attention::Hidden;
+        let running = self.mode == Mode::Playing || (matches!(self.mode, Mode::Loading { .. }) && self.settling.is_some());
+        let pause = !running || (self.mode == Mode::Playing && self.ui_out.pause) || self.attention == Attention::Hidden;
         if let Some(s) = &mut self.session && s.started && s.told_paused != pause { s.sim.ctl(SimCtl::Pause(pause)); s.told_paused = pause; }
         if pause && !self.was_paused && self.mode == Mode::Playing { self.checkpoint(true); }
         self.was_paused = pause;

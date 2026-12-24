@@ -1,0 +1,233 @@
+//! Checks on content/laws/base.ron: every law passes the real validator untouched, every rule that makes, moves or
+//! removes something has a limiter besides its budget, and the set covers what docs/build/laws.md promises.
+use ws_content::{content, parse_list};
+use ws_types::*;
+
+const TEXT: &str = include_str!("../content/laws/base.ron");
+/// Stand-ins for `bind`: a creature, a block, an item.
+const SAMPLES: [&str; 3] = ["wolf", "plank", "bread"];
+/// Signals with no rule in this file: ws-mind is expected to act on them.
+const MIND_HOOKS: [&str; 3] = ["build_like_player", "post_watch", "village_project"];
+const FX: &str = "dust leaves splash steam spark flame smoke petals glow_motes heal poison frost shock crumble hearts anger tears stars confetti fizzle ripple blood_none";
+const SOUNDS: &str = "hit hurt eat splash bell howl bird chirp hum shiver ripple forming_start forming_end law toast page click hover deny open close cast miscast thunder rain wind fire explode craft pickup levelup voice_low voice_mid voice_high growl squeak flap";
+const SOUND_PREFIXES: [&str; 4] = ["step_", "dig_", "break_", "place_"];
+const ICONS: &str = "hand speech spark hourglass eye rune temple globe book map pack hammer fuse quill wand heart leaf drop flame bolt sun moon cloud rain snow storm fog north pin star person people paw cube warn home key shield bell clock lock";
+const ASPECTS: &str = "activity temperament trust diet habitat mobility growth population social nature stability belief economy speech style daynight light fire lightning deep roads items names magic sleep death decay \
+ soil pollination harvest timber ore rain travel air moon luck wisdom gravity stillness water appetite";
+const ARCHETYPES: &str = "hunter lumberjack miner builder farmer prophet liar arsonist explorer hermit wizard tamer idler";
+const DESIGNED: &str = "hunted_go_nocturnal prey_grows_wary pack_remembers trees_fear_axe forest_walks tended_woods stone_resents deep_wakes waters_empty burnt_land_remembers \
+ fire_follows tired_soil butchers_shadow gentle_hand paths_form long_nights dreams_leak things_want_owners village_copies_you sky_notices_towers \
+ doors_close gift_circle shades_of_you guild_of_copies shrine_to church_of taboo proof_demanded names_bind said_until_true \
+ oathstones crowned finds_a_niche goes_feral fusion_bleeds spell_scars village_carries_on home_reclaimed dark_thickens unwatched_multiply \
+ flinching_wood stirred_earth word_travels night_hunters prey_remembers bolted_doors desire_paths builders_fashion it_spreads unwatched_grows";
+
+/// The shipped file, or a draft: `WS_LAWS_FILE=/path/to/draft.ron` checks a file before it is installed.
+fn text() -> String { std::env::var("WS_LAWS_FILE").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_else(|| TEXT.to_string()) }
+fn laws() -> Vec<LawTemplate> { parse_list(&text()).unwrap_or_else(|e| panic!("laws/base.ron: {e}")) }
+fn bound(sample: &str) -> Vec<LawTemplate> { parse_list(&text().replace("\"bind\"", &format!("\"{sample}\""))).unwrap_or_else(|e| panic!("laws/base.ron with {sample}: {e}")) }
+fn all_rules(t: &LawTemplate) -> impl Iterator<Item = (&LawRule, bool)> { t.law.rules.iter().map(|r| (r, false)).chain(t.omen_rules.iter().map(|r| (r, true))) }
+fn cost(r: &Rule) -> u32 { r.effects.iter().map(|e| e.cost()).sum() }
+fn s(k: &str) -> Sym { Sym::new(k) }
+fn is_air(x: &Sel) -> bool { x.id == s("air") }
+
+fn where_sel(w: &Where) -> Option<&Sel> { match w { Where::RandomNear { sel, .. } | Where::Ring { sel, .. } => Some(sel), _ => None } }
+/// Every selector a rule mentions.
+fn sels(r: &LawRule) -> Vec<&Sel> {
+    let mut v = vec![&r.host];
+    match &r.rule.on { Trigger::Broken { by } | Trigger::Touched { by } | Trigger::Hit { by } | Trigger::Died { by } => v.push(by), Trigger::Strikes { what } | Trigger::Ate { what } | Trigger::Killed { what } | Trigger::Sees { what } => v.push(what), _ => {} }
+    for c in &r.rule.conds { match &c.c { Cond::Is { sel, .. } => v.push(sel), Cond::Near { what, .. } | Cond::Adjacent { what, .. } | Cond::Holding { what, .. } => v.push(what), _ => {} } }
+    for e in &r.rule.effects { match e {
+        Effect::SetBlock { at, .. } | Effect::SetFlag { at, .. } | Effect::SetLevel { at, .. } | Effect::Break { at, .. } | Effect::Feel { at, .. } => v.extend(where_sel(at)),
+        Effect::Spread { into, .. } => v.push(into), Effect::Teach { whom, .. } => v.push(whom), _ => {} } }
+    v
+}
+/// Does anything shipped match this selector? People and spells cannot be checked here.
+fn resolves(x: &Sel, r: &Registry) -> bool {
+    let k = x.kinds.0;
+    if k & (Kinds::VILLAGER.0 | Kinds::PLAYER.0) != 0 || k == Kinds::SPELL.0 { return true; }
+    let hit = |kind: Kinds, key: Sym, tags: &[Sym], p: &Props| x.matches(kind, key, tags, p);
+    r.blocks.iter().any(|d| d.key.is_some() && hit(Kinds::BLOCK, d.key, &d.tags, &d.props)) || r.species.iter().any(|d| hit(Kinds::CREATURE, d.key, &d.tags, &d.props)) || r.items.iter().any(|d| hit(Kinds::ITEM, d.key, &d.tags, &d.props))
+}
+
+#[test] fn parses_and_is_complete() {
+    let v = laws(); assert!(v.len() >= 80, "{} laws", v.len());
+    let keys: Vec<Sym> = v.iter().map(|t| t.law.key).collect();
+    for k in DESIGNED.split_whitespace() { assert!(keys.contains(&s(k)), "missing designed law {k}"); }
+    assert!(v.len() - DESIGNED.split_whitespace().count() >= 30, "needs 30 laws beyond the designed ones");
+    let errs: Vec<&String> = content().errors.iter().filter(|e| e.starts_with("law ") || e.starts_with("laws/")).collect();
+    assert!(errs.is_empty(), "{errs:?}");
+}
+
+#[test] fn validator_changes_nothing() {
+    // validate::law clamps and drops silently. A law that comes back different was written out of range or names something missing.
+    let reg = &content().registry; let plain = laws();
+    let variants: Vec<Vec<LawTemplate>> = SAMPLES.iter().map(|x| bound(x)).collect();
+    for (i, t) in plain.iter().enumerate() {
+        let mut ok = false; let mut why = String::new();
+        for (v, sample) in variants.iter().zip(SAMPLES) {
+            let before = &v[i]; let mut law = before.law.clone();
+            match validate::law(&mut law, reg) {
+                Err(e) => why = format!("{sample}: {}", e.0),
+                Ok(()) if law == before.law => {
+                    // Omen rules go through the same rule validator.
+                    let mut omen = before.law.clone(); omen.rules = before.omen_rules.clone(); omen.mods.clear(); omen.dials.clear();
+                    let want = omen.clone();
+                    if validate::law(&mut omen, reg).is_ok() && omen == want { ok = true; } else { why = format!("{sample}: an omen rule was clamped or dropped"); }
+                }
+                Ok(()) => { let n = law.rules.len(); why = format!("{sample}: clamped or dropped ({} of {} rules left; first difference at rule {:?})", n, before.law.rules.len(), law.rules.iter().zip(&before.law.rules).position(|(a, b)| a != b)); }
+            }
+            if ok { break; }
+        }
+        assert!(ok, "{}: {why}", t.law.key);
+    }
+}
+
+#[test] fn texts_and_names() {
+    for t in laws() {
+        let k = t.law.key; let holes = |x: &str| x.matches("{s}").count() + x.matches("{ss}").count();
+        assert!(t.law.name.len() + 11 * holes(&t.law.name) <= limits::NAME_LEN, "{k}: name too long once a thing's name is filled in");
+        assert!(t.law.text.len() + 11 * holes(&t.law.text) <= limits::LORE_LEN, "{k}: sentence too long");
+        assert!(t.law.text.len() >= 60 && t.omen.len() >= 25 && t.murmur.len() >= 25, "{k}: needs a real sentence, omen and murmur");
+        assert!(t.omen.len() <= 150 && t.murmur.len() <= limits::SAY_LEN, "{k}: omen or murmur too long");
+        let bound = as_text(&t).contains("\"bind\"");
+        for x in [&t.law.name, &t.law.text, &t.omen, &t.murmur] {
+            assert!(bound || holes(x) == 0, "{k}: uses {{s}} but binds nothing");
+            assert!(!x.replace("{ss}", "").replace("{s}", "").contains(['{', '}']), "{k}: stray brace");
+        }
+        assert!(!bound || holes(&t.law.name) > 0 || holes(&t.law.text) > 0, "{k}: binds a thing but never names it");
+        assert!(ICONS.split_whitespace().any(|i| t.law.icon == s(i)), "{k}: unknown icon {}", t.law.icon);
+        assert!(ASPECTS.split_whitespace().any(|a| t.aspect == s(a)), "{k}: unknown aspect {}", t.aspect);
+        assert!((1..=4).contains(&t.wild), "{k}: wild"); assert_eq!(t.law.strength, 60, "{k}: written for strength 60");
+        assert!(!t.law.tags.is_empty() && !t.omen_rules.is_empty() && !t.feeds.is_empty(), "{k}: tags, omen rules and feeds");
+    }
+}
+fn as_text(t: &LawTemplate) -> String { ron::to_string(t).unwrap_or_default() }
+
+#[test] fn selectors_match_shipped_things() {
+    let reg = &content().registry; let bind = s(BIND);
+    for t in laws() {
+        let k = t.law.key;
+        let mut all: Vec<&Sel> = all_rules(&t).flat_map(|(r, _)| sels(r)).collect();
+        all.extend(t.law.mods.iter().map(|m| &m.sel)); all.extend(t.feeds.iter().map(|f| &f.sel)); all.extend(t.gates.iter().map(|g| &g.sel));
+        for x in all { if x.id != bind { assert!(resolves(x, reg), "{k}: nothing shipped matches {x:?}"); } }
+        for (r, _) in all_rules(&t) {
+            assert!(r.host.kinds.0 != 0, "{k}: a host needs kinds (0 would be read as a block)");
+            for e in &r.rule.effects { if let Effect::Fx { fx, sound } = e {
+                assert!(FX.split_whitespace().any(|f| *fx == s(f)), "{k}: unknown fx {fx}");
+                assert!(SOUNDS.split_whitespace().any(|f| *sound == s(f)) || SOUND_PREFIXES.iter().any(|p| sound.as_str().starts_with(p)), "{k}: unknown sound {sound}");
+            } }
+        }
+        for m in &t.law.mods { assert!(matches!(m.op, Math::Add | Math::Sub) && m.v <= 80, "{k}: mods only add or subtract, at most 80"); }
+        for d in &t.law.dials { match d.dial {
+            Dial::SkyTint | Dial::GrassTint | Dial::WaterTint => assert!(d.v > 0 && d.v <= 0xFF_FFFF, "{k}: tint"),
+            Dial::Gravity => assert!((60..=150).contains(&d.v), "{k}: gravity {}", d.v),
+            _ => assert!((50..=300).contains(&d.v) && d.v != 100, "{k}: dial {:?} = {}", d.dial, d.v) } }
+    }
+}
+
+/// The stability argument, rule by rule. See docs/build/laws.md "Why nothing runs away".
+#[test] fn every_rule_stays_bounded() {
+    let player = Kinds::PLAYER; let v = laws();
+    // Guard against this test passing because it looked at nothing.
+    let (rules, costed) = v.iter().flat_map(all_rules).fold((0, 0), |(n, c), (r, _)| (n + 1, c + (cost(&r.rule) > 0) as u32));
+    assert!(rules >= 300 && costed >= 90, "{rules} rules, {costed} with a cost");
+    for t in v {
+        let k = t.law.key;
+        for (lr, omen) in all_rules(&t) {
+            let r = &lr.rule; let c = cost(r);
+            // 1. The budget can pay for the whole rule, and refills slowly.
+            assert!(c <= r.budget.cap as u32, "{k}: rule costs {c}, budget holds {}", r.budget.cap);
+            let only_emit = r.effects.iter().all(|e| e.cost() == 0 || matches!(e, Effect::Emit { .. }));
+            if c > 0 { assert!(r.budget.regen >= 1 && r.budget.regen <= if only_emit { 30 } else { 12 }, "{k}: regen {} per minute", r.budget.regen); }
+            if omen { assert!(only_emit, "{k}: an omen may only use free effects and Emit"); }
+            // 2. Nothing a law does is unbounded in one step.
+            for e in &r.effects {
+                assert!(!matches!(e, Effect::Explode { .. } | Effect::Teach { .. } | Effect::Teleport { .. } | Effect::Transform { .. }), "{k}: effect not allowed in base laws: {e:?}");
+                if let Effect::ModProp { dur: 0, v, .. } = e { assert!(r.on == Trigger::Born && *v <= 25, "{k}: a permanent change is only allowed once, at birth"); }
+                if let Effect::Weather { .. } = e { assert!(r.budget.cap >= 50 && r.budget.regen == 1 && r.cooldown >= limits::CD_WEATHER, "{k}: weather must be rare"); }
+                if let Effect::SetFlag { flag: Flag::Burning, .. } = e { assert!(r.budget.regen <= 2, "{k}: at most one ignition a minute"); }
+                if let Effect::Count { key, delta } = e {
+                    assert!(key.id.as_str().starts_with("c_") && *delta > 0, "{k}: counter");
+                    assert!(r.conds.iter().any(|x| !x.not && matches!(&x.c, Cond::Counter { key: kk, cmp: Cmp::Lt | Cmp::Le, .. } if kk == key)), "{k}: counter {} needs a cap", key.id);
+                }
+            }
+            if matches!(r.on, Trigger::Signal(_)) { assert!(!r.effects.iter().any(|e| matches!(e, Effect::Emit { .. })), "{k}: a signal rule may not emit (no chains)"); }
+            // 3. Whatever makes or moves matter needs a limiter that is not the budget.
+            let player_paced = match &r.on { Trigger::Broken { .. } | Trigger::Placed | Trigger::Used | Trigger::Hit { .. } | Trigger::Died { .. } | Trigger::Ate { .. } | Trigger::Hurt => true, Trigger::Touched { by } => by.kinds == player, _ => false };
+            let density = r.conds.iter().any(|x| !x.not && matches!(&x.c, Cond::Near { cmp: Cmp::Lt | Cmp::Le, .. } | Cond::Counter { cmp: Cmp::Lt | Cmp::Le, .. }));
+            let uses_up_here = r.effects.iter().any(|e| matches!(e, Effect::SetBlock { at: Where::Here, .. } | Effect::Break { at: Where::Here, .. } | Effect::Consume));
+            let grows_into_air_above = r.effects.iter().any(|e| matches!(e, Effect::SetBlock { at: Where::Above, .. })) && r.conds.iter().any(|x| !x.not && matches!(&x.c, Cond::Adjacent { what, dirs } if is_air(what) && dirs & 4 != 0));
+            let limited = player_paced || density || uses_up_here || grows_into_air_above;
+            for e in &r.effects { match e {
+                Effect::Spawn { .. } => assert!(density, "{k}: a spawn needs a `Near .. Lt n` test on what it spawns"),
+                Effect::Spread { .. } => assert!(density || uses_up_here, "{k}: a spread needs a density test or must move (clear its own cell)"),
+                Effect::SetBlock { to, .. } if *to != BlockRef::Air => assert!(limited, "{k}: SetBlock needs a limiter"),
+                Effect::Drop { .. } => assert!(limited || (r.budget.regen <= 1 && r.budget.cap <= 4), "{k}: an item source may give at most one a minute"),
+                _ => {} } }
+            // 4. A spawn guard must look at the species it makes.
+            for e in &r.effects { if let Effect::Spawn { what, .. } = e {
+                let who = match what { SpawnRef::Species(x) => *x, SpawnRef::Same => lr.host.id };
+                assert!(r.conds.iter().any(|x| !x.not && matches!(&x.c, Cond::Near { what, cmp: Cmp::Lt | Cmp::Le, n, .. } if what.id == who && *n <= 6)), "{k}: spawn of {who} is not capped by its own numbers");
+            } }
+        }
+        // 5. Signals are answered inside the law (or by ws-mind), so nothing is emitted into the void.
+        for omen in [false, true] {
+            let mine: Vec<&LawRule> = all_rules(&t).filter(|(_, o)| *o == omen).map(|(r, _)| r).collect();
+            for r in &mine { for e in &r.rule.effects { if let Effect::Emit { signal, .. } = e {
+                assert!(MIND_HOOKS.iter().any(|h| *signal == s(h)) || mine.iter().any(|x| x.rule.on == Trigger::Signal(*signal)), "{k}: nobody answers signal {signal}");
+            } } }
+        }
+    }
+}
+
+/// Block-to-block changes made by laws must not form a loop (a loop could churn a field for ever).
+#[test] fn block_changes_have_no_cycles() {
+    let reg = &content().registry; let mut edges: Vec<(Sym, Sym, Sym)> = vec![];
+    for t in laws() { for (lr, _) in all_rules(&t) { for e in &lr.rule.effects { if let Effect::SetBlock { at, to: BlockRef::Id(to) } = e {
+        let from: Vec<Sym> = match at { Where::Here | Where::Other | Where::Target => reg.blocks.iter().filter(|d| d.key.is_some() && lr.host.matches(Kinds::BLOCK, d.key, &d.tags, &d.props)).map(|d| d.key).collect(),
+            Where::RandomNear { sel, .. } | Where::Ring { sel, .. } => reg.blocks.iter().filter(|d| d.key.is_some() && sel.matches(Kinds::BLOCK, d.key, &d.tags, &d.props)).map(|d| d.key).collect(), _ => vec![] };
+        for f in from { if f != s("air") && f != *to { edges.push((f, *to, t.law.key)); } }
+    } } } }
+    // A dug cell is empty by the time the rule's edit lands, so "stone -> glowcap" and "soil -> water" are not conversions of the rock.
+    edges.retain(|(_, _, law)| *law != s("deep_wakes") && *law != s("holes_fill"));
+    fn reach(from: Sym, goal: Sym, edges: &[(Sym, Sym, Sym)], seen: &mut Vec<Sym>) -> bool {
+        if seen.contains(&from) { return false; } seen.push(from);
+        edges.iter().any(|(a, b, _)| *a == from && (*b == goal || reach(*b, goal, edges, seen)))
+    }
+    for (a, b, law) in &edges { assert!(!reach(*b, *a, &edges, &mut vec![]), "{law}: {a} -> {b} closes a loop"); }
+}
+
+#[test] fn chains_escalate() {
+    let v = laws(); let get = |k: Sym| v.iter().find(|t| t.law.key == k);
+    for t in &v {
+        let k = t.law.key;
+        for r in &t.law.replaces { assert!(get(*r).is_some(), "{k}: replaces unknown {r}"); }
+        for f in &t.feeds { if let FeedSrc::LawActive(p) = &f.src { assert!(get(*p).is_some_and(|p| p.wild <= t.wild), "{k}: fed by a wilder or missing law {p}"); } }
+        if t.next.is_none() { continue; }
+        let n = get(t.next).unwrap_or_else(|| panic!("{k}: unknown next"));
+        assert!(n.law.replaces.contains(&k), "{k}: {} must list it in replaces", t.next);
+        assert!(n.tier >= t.tier && n.wild >= t.wild && n.group == t.group, "{k}: next must not be smaller, tamer or in another group");
+        assert!(n.feeds.iter().any(|f| f.src == FeedSrc::LawActive(k)), "{k}: {} is not fed by it", t.next);
+        // What the old law changed in the world's numbers, the new one keeps (it replaces it in place). `burnt_land_remembers` is the one deliberate reversal.
+        if k != s("burnt_land_remembers") { for m in &t.law.mods { assert!(n.law.mods.iter().any(|x| x.sel == m.sel && x.prop == m.prop && x.op == m.op && x.v >= m.v.min(10)), "{k}: {} drops {:?} on {:?}", t.next, m.prop, m.sel); } }
+        let mut depth = 1; let mut cur = n; while cur.next.is_some() { cur = get(cur.next).unwrap(); depth += 1; assert!(depth <= 3, "{k}: chain too long"); }
+    }
+}
+
+#[test] fn covers_every_kind_of_player() {
+    let v = laws();
+    for g in LawGroup::ALL { let n = v.iter().filter(|t| t.group == *g).count(); assert!(n >= 6, "{g:?} has {n} laws"); }
+    for tier in Tier::ALL { assert!(v.iter().any(|t| t.tier == *tier), "{tier:?}"); }
+    for a in ARCHETYPES.split_whitespace() { let n = v.iter().filter(|t| t.law.tags.contains(&s(a))).count(); assert!(n >= 3, "{a} has {n} laws"); }
+    // An archetype must be able to reach a law at the Tame setting too.
+    for a in ARCHETYPES.split_whitespace() { assert!(v.iter().any(|t| t.law.tags.contains(&s(a)) && t.wild == 1 && t.tier == Tier::Minor), "{a} has no gentle first law"); }
+    for n in ["folk", "crops", "tamed", "home", "night", "far", "creation", "wild"] { assert!(v.iter().any(|t| t.feeds.iter().any(|f| f.src == FeedSrc::Neglect(s(n)))), "nothing answers neglect of {n}"); }
+    let preds: Vec<Sym> = v.iter().flat_map(|t| t.feeds.iter()).filter_map(|f| if let FeedSrc::Belief(p) = &f.src { Some(*p) } else { None }).collect();
+    for p in ["is_god", "is_sacred", "is_cursed", "is_lucky", "is_friend", "is_enemy", "is_dangerous", "is_safe", "is_food", "is_valuable", "is_forbidden", "is_wise", "lied", "stole"] { assert!(preds.contains(&s(p)), "no law listens to belief {p}"); }
+    let verbs: Vec<Verb> = v.iter().flat_map(|t| t.feeds.iter()).filter_map(|f| if let FeedSrc::Deed(x) = &f.src { Some(*x) } else { None }).collect();
+    for x in [Verb::Dig, Verb::Place, Verb::Fell, Verb::Kill, Verb::Hurt, Verb::Plant, Verb::Harvest, Verb::Craft, Verb::Fuse, Verb::Describe, Verb::Cast, Verb::Miscast, Verb::Talk, Verb::Claim, Verb::Give, Verb::Steal, Verb::Trade, Verb::Feed, Verb::Tame, Verb::Burn, Verb::Eat, Verb::Sleep, Verb::Walk, Verb::Swim, Verb::Discover, Verb::Die, Verb::Idle] {
+        assert!(verbs.contains(&x), "no law is fed by {x:?}");
+    }
+    // Every law changes the world's numbers, not only how things act: at least one mod, dial or costed rule.
+    for t in &v { assert!(!t.law.mods.is_empty() || !t.law.dials.is_empty() || t.law.rules.iter().any(|r| cost(&r.rule) > 0), "{}: only cosmetic", t.law.key); }
+}

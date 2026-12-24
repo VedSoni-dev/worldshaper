@@ -145,7 +145,7 @@ impl Director {
         Some(b)
     }
     fn bind_mark(&self, b: &mut Bindings, tag: Sym, reg: &Registry, oldest: bool) -> Option<()> {
-        let m = if oldest { self.deeds.marks.iter().filter(|m| m.tag == tag).max_by_key(|m| (m.bias as u64).saturating_sub(m.tick.min(m.bias as u64)) + u64::MAX / 2 - m.tick.min(u64::MAX / 4)) } else { self.deeds.find_mark(tag) }?;
+        let m = if oldest { self.deeds.marks.iter().filter(|m| m.tag == tag).min_by_key(|m| m.tick as i64 - m.bias as i64) } else { self.deeds.find_mark(tag) }?;
         b.mark = tag; if !b.has_place { b.has_place = true; b.place = RegionId::of(m.at); b.at = m.at; }
         if reg.species_ix.contains_key(&m.what) { if b.species.is_none() { b.species = m.what; } } else if reg.block_ix.contains_key(&m.what) && b.thing.key.is_none() { b.thing = Thing::block(m.what); }
         if b.count == 0 { b.count = m.n.max(1); b.when = m.tick; } if b.from.is_none() { b.from = m.entry; }

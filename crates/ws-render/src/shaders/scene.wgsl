@@ -59,7 +59,7 @@ fn shadow_at(rel: vec3<f32>, n: vec3<f32>) -> f32 {
     if (d < r0) {
         s = shadow_cascade(rel + n * (0.04 + 0.06 * slope), 0);
         let k = smoothstep(r0 * 0.85, r0, d);
-        if (k > 0.0) { s = mix(s, shadow_cascade(rel + n * (0.12 + 0.22 * slope), 1), k); }
+        if (k > 0.0 && G.shadow.y > r0 + 1.0) { s = mix(s, shadow_cascade(rel + n * (0.12 + 0.22 * slope), 1), k); }
     } else {
         s = shadow_cascade(rel + n * (0.12 + 0.22 * slope), 1);
     }

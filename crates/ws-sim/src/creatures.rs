@@ -751,3 +751,273 @@ pub fn mount(w: &mut World, who: EntityId) -> bool {
     w.player.mounted = who;
     true
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use ws_voxel::Column;
+
+    /// A flat meadow of one biome, `r` columns around the origin, ground top at y = 63. Only the creature
+    /// phases are ticked, so the tests do not depend on the rest of the tick.
+    pub fn flat_world(biome: &str, creature_pct: u16, r: i32) -> World {
+        let s = WorldSettings { creature_pct, ..Default::default() };
+        let mut w = World::fresh(s, &PlayerProfile::default());
+        let reg = w.reg.clone();
+        let (stone, turf, grass) = (Cell::new(reg.block_id(sym!("stone"))), Cell::new(reg.block_id(sym!("meadow_turf"))), Cell::new(reg.block_id(sym!("tall_grass"))));
+        assert!(!stone.is_air() && !turf.is_air() && !grass.is_air(), "base blocks missing from content");
+        let bi = *reg.biome_ix.get(&Sym::new(biome)).expect("biome") as u8;
+        for cz in -r..=r { for cx in -r..=r {
+            let mut col = Column::from_fn(ColumnPos::new(cx, cz), |x, y, z| if y < 63 { stone } else if y == 63 { turf } else if y == 64 && rng::hash_pos(7, x, 0, z) % 9 == 0 { grass } else { Cell::AIR });
+            col.biomes = Arc::new([bi; 1024]);
+            w.cols.insert(col, 0);
+        } }
+        w.player.pos = Vec3::new(0.5, 64.0, 0.5); w.player.prev = w.player.pos;
+        crate::ops::refresh_laws(&mut w, true);
+        w
+    }
+    pub fn tick(w: &mut World) {
+        w.tick += 1; w.events.clear(); w.render.clear(); w.ops.clear(); w.changes.clear();
+        w.time.clock = (w.tick % w.time.day_len() as u64) as u32;
+        w.ents.rebuild_grid(w.player.pos);
+        step(w);
+        // dropped stacks are the lead's: here they just lie there for a while
+        let now = w.tick; for e in &mut w.ents.list { if e.kind == EntKind::Item && now > e.born + 600 { e.alive = false; } }
+        spawn::step(w);
+        w.ents.sweep();
+    }
+    fn count(w: &World, key: &str) -> usize { let s = Sym::new(key); w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::Creature && e.species == s && e.brain.state != State::Dead).count() }
+    fn hash(w: &World) -> u64 {
+        let a = postcard::to_allocvec(&w.ents.list).unwrap(); let b = postcard::to_allocvec(&w.creatures).unwrap();
+        rng::hash2(a.iter().fold(7u64, |h, x| rng::hash2(h, *x as u64)), b.iter().fold(9u64, |h, x| rng::hash2(h, *x as u64)))
+    }
+
+    #[test] fn predators_really_hunt_and_the_web_holds() {
+        let mut w = flat_world("home_valley", 0, 5);
+        assert_eq!(spawn::spawn_group(&mut w, sym!("woolback"), Vec3::new(20.5, 64.0, 10.5), 6, 5), 6);
+        assert_eq!(spawn::spawn_group(&mut w, sym!("woolback"), Vec3::new(-30.5, 64.0, -25.5), 6, 5), 6);
+        assert_eq!(spawn::spawn_group(&mut w, sym!("longear"), Vec3::new(-10.5, 64.0, 30.5), 4, 5), 4);
+        assert_eq!(spawn::spawn_group(&mut w, sym!("wolf"), Vec3::new(40.5, 64.0, -40.5), 4, 4), 4);
+        let days = 4; let per_day = w.settings.ticks_per_day();
+        let (mut min_prey, mut max_prey, mut min_wolf) = (usize::MAX, 0, usize::MAX);
+        for t in 0..days * per_day {
+            tick(&mut w);
+            if t % 200 == 0 {
+                let prey = count(&w, "woolback") + count(&w, "longear"); let wolves = count(&w, "wolf");
+                min_prey = min_prey.min(prey); max_prey = max_prey.max(prey); min_wolf = min_wolf.min(wolves);
+                assert!(count(&w, "woolback") <= limits::PER_SPECIES && count(&w, "longear") <= limits::PER_SPECIES);
+            }
+        }
+        let cs = &w.creatures;
+        println!("food web after {days} days: woolback {} longear {} wolf {} | kills by creatures {} births {} | prey min {min_prey} max {max_prey}", count(&w, "woolback"), count(&w, "longear"), count(&w, "wolf"), cs.kills_by_creatures, cs.births);
+        assert!(cs.kills_by_creatures >= 2, "wolves must hunt: {} kills", cs.kills_by_creatures);
+        assert!(cs.births >= 2, "prey must breed: {} births", cs.births);
+        assert!(min_prey >= 3, "prey collapsed to {min_prey}");
+        assert!(min_wolf >= 1, "wolves died out");
+        assert!(max_prey <= 60, "prey exploded to {max_prey}");
+    }
+
+    #[test] fn spawning_respects_caps() {
+        let mut w = flat_world("home_valley", 100, 6);
+        let mut worst = [0u32; 3]; let mut most = 0;
+        for t in 0..24_000u32 {
+            tick(&mut w);
+            // walk about so that many cells are visited and left
+            if t % 4000 == 3999 { w.player.pos.x += 70.0; if w.player.pos.x > 100.0 { w.player.pos.x = -90.0; } }
+            if t % 100 == 0 {
+                let mut cells: std::collections::BTreeMap<((i32, i32), u8), u32> = Default::default();
+                for e in &w.ents.list { if e.alive && e.kind == EntKind::Creature { *cells.entry((spawn::cell_of(e.pos.x.floor() as i32, e.pos.z.floor() as i32), w.creatures.kinds[e.def as usize].cat)).or_default() += 1; } }
+                for ((_, cat), n) in &cells { worst[*cat as usize] = worst[*cat as usize].max(*n); }
+                most = most.max(spawn::creature_total(&w));
+                for (d, n) in w.ents.census.iter().enumerate().take(w.creatures.kinds.len()) { assert!(*n as usize <= limits::PER_SPECIES, "species {d} at {n}"); }
+            }
+        }
+        println!("caps: spawned {} folded {} most loaded {most} worst cell grazers {} predators {} dark {}", w.creatures.spawned, w.creatures.folded, worst[0], worst[1], worst[2]);
+        assert!(w.creatures.spawned >= 20, "nothing spawned: {}", w.creatures.spawned);
+        assert!(most as usize <= limits::CREATURES);
+        // animals wander between cells and herds breed, so a cell may run a little over what it spawns with
+        assert!(worst[0] <= spawn::CELL_CAPS[0] * 2 && worst[1] <= spawn::CELL_CAPS[1] * 2 + 2 && worst[2] <= spawn::CELL_CAPS[2] * 2, "{worst:?}");
+        assert!(w.creatures.folded > 0, "leaving an area must fold its animals away");
+        // density 0 spawns nothing new
+        let mut z = flat_world("home_valley", 0, 4);
+        for _ in 0..3000 { tick(&mut z); }
+        assert_eq!(z.creatures.spawned, 0);
+    }
+
+    #[test] fn same_input_same_state() {
+        let run = || {
+            let mut w = flat_world("paleleaf_wood", 100, 5);
+            spawn::spawn_group(&mut w, sym!("wolf"), Vec3::new(12.5, 64.0, 12.5), 3, 3);
+            spawn::spawn_group(&mut w, sym!("branchdeer"), Vec3::new(-8.5, 64.0, 6.5), 4, 3);
+            let mut hs = Vec::new();
+            for t in 0..4000 { tick(&mut w); if t % 500 == 499 { hs.push(hash(&w)); } if t == 2000 { w.player.pos.x += 30.0; } }
+            (hs, w.ents.list.len())
+        };
+        let (a, na) = run(); let (b, nb) = run();
+        assert!(na > 7, "world stayed empty");
+        assert_eq!(na, nb); assert_eq!(a, b);
+    }
+
+    #[test] fn a_species_invented_at_run_time_just_works() {
+        let mut w = flat_world("home_valley", 0, 4);
+        // a grazing, herding, breeding thing nobody wrote code for, and something that hunts it
+        let puff = SpeciesDef { key: Sym::new("test_puff"), name: "Puff".into(), tags: vec![sym!("prey")], props: Props::of(&[(Prop::Alive, 20), (Prop::Speed, 40), (Prop::Size, 10), (Prop::Edible, 60), (Prop::Hunger, 80), (Prop::Fearful, 80), (Prop::Social, 70), (Prop::Senses, 50), (Prop::Breeds, 100), (Prop::Growth, 95)]), hp: 10, ..Default::default() };
+        let fang = SpeciesDef { key: Sym::new("test_fang"), name: "Fang".into(), tags: vec![sym!("predator")], props: Props::of(&[(Prop::Alive, 40), (Prop::Speed, 80), (Prop::Size, 20), (Prop::Hunger, 100), (Prop::Aggressive, 60), (Prop::Senses, 80), (Prop::Strength, 60), (Prop::Sharp, 20)]), hp: 40, damage: 10, ..Default::default() };
+        assert!(crate::ops::register(&mut w, Creation::Species(puff), Origin::Imported).is_some());
+        assert!(crate::ops::register(&mut w, Creation::Species(fang), Origin::Imported).is_some());
+        crate::ops::refresh_laws(&mut w, true);
+        assert_eq!(spawn::spawn_group(&mut w, Sym::new("test_puff"), Vec3::new(8.5, 64.0, 8.5), 6, 3), 6);
+        let f = spawn::spawn_creature(&mut w, Sym::new("test_fang"), Vec3::new(-6.5, 64.0, -6.5)).unwrap();
+        w.ents.get_mut(f).unwrap().brain.food = 1000;
+        let (mut grazed, mut fled, mut chased) = (false, false, false);
+        for _ in 0..6000 {
+            tick(&mut w);
+            for e in &w.ents.list { match (e.species.as_str(), e.brain.state) { ("test_puff", State::Graze) => grazed = true, ("test_puff", State::Flee) => fled = true, ("test_fang", State::Chase | State::Attack | State::Stalk) => chased = true, _ => {} } }
+        }
+        println!("invented species: puffs {} kills {} births {}", count(&w, "test_puff"), w.creatures.kills_by_creatures, w.creatures.births);
+        assert!(grazed && fled && chased, "grazed {grazed} fled {fled} chased {chased}");
+        assert!(w.creatures.kills_by_creatures >= 1);
+    }
+
+    #[test] fn combat_both_ways_with_telegraph_knockback_and_drops() {
+        let mut w = flat_world("home_valley", 0, 3);
+        let wolf = spawn::spawn_creature(&mut w, sym!("wolf"), Vec3::new(3.5, 64.0, 0.5)).unwrap();
+        for _ in 0..5 { tick(&mut w); }
+        // an unaware animal takes double, then is protected for 10 ticks
+        let hp0 = w.ents.get(wolf).unwrap().hp;
+        let first = w.hurt(wolf, 10, DamageKind::Blunt, EntityId::PLAYER);
+        assert_eq!(first as u32, combat::after_armor(20, w.ents.get(wolf).unwrap().props.get(Prop::Armor)));
+        assert_eq!(w.hurt(wolf, 10, DamageKind::Blunt, EntityId::PLAYER), 0, "second hit inside 10 ticks deals 0");
+        let e = w.ents.get(wolf).unwrap();
+        assert_eq!(e.hp, hp0 - first); assert!(e.vel.x > 0.5, "knocked away from the player: {:?}", e.vel);
+        assert_eq!(e.brain.foe, EntityId::PLAYER);
+        // it turns on the player: the bite is shown for WINDUP ticks before it lands
+        let hp_player = w.player.hp; let (mut first_attack, mut landed) = (None, None);
+        for t in 0..400 {
+            tick(&mut w);
+            let st = w.ents.get(wolf).map(|e| e.brain.state);
+            if st == Some(State::Attack) && first_attack.is_none() { first_attack = Some(t); }
+            if w.player.hp < hp_player && landed.is_none() { landed = Some(t); break; }
+        }
+        let (a, l) = (first_attack.expect("wolf never attacked"), landed.expect("bite never landed"));
+        assert!(l >= a + WINDUP as i32 - 1, "telegraph too short: {a} -> {l}");
+        // kill it: drops fall, a Killed event is recorded
+        let before = w.ents.list.iter().filter(|e| e.kind == EntKind::Item).count();
+        for _ in 0..40 { for _ in 0..11 { tick(&mut w); } if w.ents.get(wolf).is_none_or(|e| e.brain.state == State::Dead) { break; } w.events.clear(); w.hurt(wolf, 30, DamageKind::Pierce, EntityId::PLAYER); if w.events.iter().any(|e| matches!(e.kind, EventKind::Killed { .. })) { break; } }
+        assert!(w.events.iter().any(|e| matches!(e.kind, EventKind::Killed { who, .. } if who == wolf)), "no Killed event");
+        assert!(w.ents.list.iter().filter(|e| e.kind == EntKind::Item).count() > before, "wolf dropped nothing");
+        for _ in 0..30 { tick(&mut w); }
+        assert!(w.ents.get(wolf).is_none(), "body must be removed");
+        // an arrow flies, falls and hits
+        let deer = spawn::spawn_creature(&mut w, sym!("branchdeer"), Vec3::new(0.5, 64.0, -12.5)).unwrap();
+        tick(&mut w);
+        let hp = w.ents.get(deer).unwrap().hp; let from = w.ents.get(deer).unwrap().pos + Vec3::new(0.0, 0.6, 9.0);
+        combat::shoot(&mut w, EntityId::PLAYER, from, Vec3::new(0.0, 1.0, -30.0), ItemStack::default(), 6).unwrap();
+        for _ in 0..20 { tick(&mut w); }
+        assert!(w.ents.get(deer).is_none_or(|e| e.hp < hp), "arrow missed a standing deer");
+    }
+
+    #[test] fn peaceful_keeps_predators_off_the_player() {
+        let mut w = flat_world("home_valley", 0, 3);
+        w.settings.mode = GameMode::Peaceful;
+        let g = spawn::spawn_creature(&mut w, sym!("gloamer"), Vec3::new(4.5, 64.0, 0.5)).unwrap();
+        let sheep = spawn::spawn_group(&mut w, sym!("woolback"), Vec3::new(-20.5, 64.0, 0.5), 4, 3);
+        assert_eq!(sheep, 4);
+        let wolf = spawn::spawn_creature(&mut w, sym!("wolf"), Vec3::new(-14.5, 64.0, 0.5)).unwrap();
+        w.ents.get_mut(wolf).unwrap().brain.food = 500;
+        w.time.clock = w.time.day_half + 2000;
+        let hp = w.player.hp;
+        for _ in 0..2000 {
+            tick(&mut w); w.time.clock = w.time.day_half + 2000;
+            if let Some(e) = w.ents.get(g) { assert!(!(e.target == EntityId::PLAYER && matches!(e.brain.state, State::Chase | State::Attack)), "chased the player in Peaceful"); }
+        }
+        assert_eq!(w.player.hp, hp);
+        assert!(w.creatures.kills_by_creatures >= 1, "the wolf must still hunt in Peaceful");
+    }
+
+    #[test] fn taming_following_and_riding() {
+        let mut w = flat_world("home_valley", 0, 3);
+        let ray = spawn::spawn_creature(&mut w, sym!("skyray"), Vec3::new(3.5, 64.0, 2.5)).unwrap();
+        { let e = w.ents.get_mut(ray).unwrap(); e.props.set(Prop::Flying, 5); e.props.set(Prop::Fearful, 0); }
+        let comb = Thing::item(sym!("honeycomb"));
+        w.inv.slots[0] = ItemStack::new(comb, 10); w.player.selected = 0;
+        let mut fed = 0;
+        while w.ents.get(ray).unwrap().owner.is_none() && fed < 12 { assert!(use_on(&mut w, ray, 0), "feeding refused"); fed += 1; }
+        assert_eq!(w.ents.get(ray).unwrap().owner, EntityId::PLAYER, "not tame after {fed} feeds");
+        assert_eq!(fed, 5, "Tameable 100 = five feeds");
+        assert!(w.ents.get(ray).unwrap().persist);
+        w.inv.slots[0] = ItemStack::default();
+        // walks off: the tame animal comes along
+        w.player.pos = Vec3::new(18.5, 64.0, 2.5);
+        for _ in 0..300 { tick(&mut w); }
+        assert!(hdist(w.ents.get(ray).unwrap().pos, w.player.pos) < 9.0, "did not follow: {:?}", w.ents.get(ray).unwrap().pos);
+        assert!(use_on(&mut w, ray, 0) && w.player.mounted == ray, "could not mount");
+        let at = w.ents.get(ray).unwrap().pos;
+        for _ in 0..60 { set_goal(&mut w, ray, GoalKind::Seek, EntityId::NONE, BlockPos::from_vec(at + Vec3::new(-8.0, 0.0, 0.0)), 10, 100); tick(&mut w); }
+        assert!(w.ents.get(ray).unwrap().pos.x < at.x - 2.0, "mount did not move where steered");
+    }
+
+    #[test] fn villager_walks_through_a_door_works_and_sleeps() {
+        let mut w = flat_world("home_valley", 0, 3);
+        let reg = w.reg.clone(); let (plank, door, bed) = (reg.block_id(sym!("plank")), reg.block_id(sym!("door")), reg.block_id(sym!("bedroll")));
+        // a wall across the way with one door, a bed behind it
+        for z in -12..=12 { for y in 64..=66 { w.set_block(BlockPos::new(6, y, z), plank); } }
+        w.set_block(BlockPos::new(6, 64, 3), door); w.set_block(BlockPos::new(6, 65, 3), door);
+        w.set_block(BlockPos::new(10, 64, 0), bed);
+        rebuild(&mut w);
+        let v = AuthoredVillager { key: Sym::new("test_vil"), name: "Test".into(), home: (1, 64, 0), ..Default::default() };
+        let id = villager_body::spawn_villager(&mut w, &v, 0).unwrap();
+        set_goal(&mut w, id, GoalKind::Work, EntityId::NONE, BlockPos::new(9, 64, -4), 0, 60);
+        let (mut opened, mut worked) = (false, false);
+        for _ in 0..600 {
+            tick(&mut w);
+            if w.get_cell(BlockPos::new(6, 64, 3)).level() & villager_body::DOOR_OPEN != 0 { opened = true; }
+            if w.ents.get(id).unwrap().anim == Anim::Work { worked = true; break; }
+        }
+        let e = w.ents.get(id).unwrap();
+        assert!(opened, "door never opened; villager at {:?}", e.pos);
+        assert!(worked && e.pos.x > 6.9, "never reached the work place: {:?}", e.pos);
+        for _ in 0..80 { tick(&mut w); }
+        assert_eq!(w.get_cell(BlockPos::new(6, 64, 3)).level() & villager_body::DOOR_OPEN, 0, "door left open");
+        set_goal(&mut w, id, GoalKind::Sleep, EntityId::NONE, BlockPos::new(10, 64, 0), 0, 60);
+        let mut slept = false;
+        for _ in 0..300 { tick(&mut w); if w.ents.get(id).unwrap().anim == Anim::Sleep { slept = true; break; } }
+        assert!(slept, "never lay down: {:?}", w.ents.get(id).unwrap().pos);
+        set_goal(&mut w, id, GoalKind::Worship, EntityId::NONE, BlockPos::new(1, 64, 5), 100, 100);
+        let mut worshipped = false;
+        for _ in 0..400 { tick(&mut w); if w.ents.get(id).unwrap().anim == Anim::Worship { worshipped = true; break; } }
+        assert!(worshipped, "never worshipped");
+        for _ in 0..140 { tick(&mut w); }
+        assert_eq!(w.ents.get(id).unwrap().goal, GoalKind::Idle, "a timed goal must end");
+    }
+
+    /// 600 creatures of every shipped species around the player: the creature phase must stay under 2.5 ms.
+    #[test] fn six_hundred_creatures_fit_the_budget() {
+        let mut w = flat_world("home_valley", 0, 6);
+        let reg = w.reg.clone(); let mut rng = Rng::from_seed(42); let mut n = 0;
+        'fill: for round in 0..40 { for d in reg.species.iter() {
+            if d.habitat.in_water || d.key == sym!("villager") { continue; }
+            let a = rng.f32() * std::f32::consts::TAU; let dist = rng.frange(4.0, 185.0);
+            n += spawn::spawn_group(&mut w, d.key, Vec3::new(a.cos() * dist, 64.0, a.sin() * dist), 3, 4);
+            if n >= 600 { break 'fill; }
+            let _ = round;
+        } }
+        assert!(n >= 590, "only {n} spawned");
+        for _ in 0..200 { tick(&mut w); }
+        let ticks = 600; let mut worst = 0u128; let mut total = 0u128; let mut tiers = [0usize; 3];
+        for _ in 0..ticks {
+            w.tick += 1; w.events.clear(); w.render.clear(); w.changes.clear();
+            w.ents.rebuild_grid(w.player.pos);
+            let t0 = std::time::Instant::now();
+            step(&mut w);
+            let dt = t0.elapsed().as_micros(); total += dt; worst = worst.max(dt);
+            spawn::step(&mut w); w.ents.sweep();
+        }
+        let live = w.ents.list.iter().filter(|e| e.kind == EntKind::Creature).count();
+        for e in &w.ents.list { if e.kind == EntKind::Creature { tiers[e.tier as usize] += 1; } }
+        let mean = total as f64 / ticks as f64 / 1000.0;
+        println!("600 creatures: {live} alive, tiers {tiers:?}, creature phase mean {mean:.3} ms, worst {:.3} ms, path nodes {}", worst as f64 / 1000.0, w.creatures.scratch.pf.expanded_total);
+        assert!(tiers[0] <= T0_MAX && tiers[1] <= T1_MAX);
+        if !cfg!(debug_assertions) { assert!(mean < 2.5, "creature phase mean {mean:.3} ms"); }
+    }
+}

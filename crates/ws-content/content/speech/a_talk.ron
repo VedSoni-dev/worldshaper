@@ -254,9 +254,9 @@
 (a: "feeling", w: "uneasy", t: "Fair. Something's a bit off and I can't name it. Probably you."),
 (a: "feeling", w: "uneasy", t: "Middling. I'd be better if {need}."),
 (a: "feeling", w: "low", t: "Low. I'd be better if {need}."),
-(a: "feeling", w: "low", t: "Not grand, since you ask. {Need}, that's the short of it."),
+(a: "feeling", w: "low", t: "Not grand, since you ask. If only {need}."),
 (a: "feeling", w: "miserable", t: "Wretched. I'd tell you why but it's a list."),
-(a: "feeling", w: "miserable", t: "Don't ask. No, do. Nobody else has. {Need}."),
+(a: "feeling", w: "miserable", t: "Don't ask. No, do. Nobody else has. I'd give a lot if {need}."),
 // ---------- thank / thanked / praised / insulted ----------
 (a: "thank", w: "gift", t: "For me? {thing}. Well. Nobody's handed me anything since the last wedding."),
 (a: "thank", w: "gift", t: "{thing}! I'll not forget that, {you}."),

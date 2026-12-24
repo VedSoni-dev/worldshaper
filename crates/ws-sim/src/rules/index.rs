@@ -1,6 +1,6 @@
 //! Compiled rules: every definition's own rules plus every active law's rules expanded onto the definitions
 //! their host selector matches. Rebuilt whenever a definition or a law changes (properties.md section 4).
-use super::core::{BIT_FLUID, BIT_LOOSE, BIT_NATIVE, BIT_SOURCE};
+use super::engine::{BIT_FLUID, BIT_LOOSE, BIT_NATIVE, BIT_SOURCE};
 use std::sync::Arc;
 use ws_types::{limits as l, rng::{hash2, hash_str}, *};
 

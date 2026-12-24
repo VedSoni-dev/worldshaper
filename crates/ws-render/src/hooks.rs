@@ -136,6 +136,7 @@ pub struct Shared {
     pub shadow_view: wgpu::TextureView,
     pub material_buffer: wgpu::Buffer,
     pub(crate) globals_buf: [wgpu::Buffer; 3],
+    pub(crate) shadow_layers: [wgpu::TextureView; 2],
 }
 impl Shared {
     /// Group 0 to bind for `stage`.

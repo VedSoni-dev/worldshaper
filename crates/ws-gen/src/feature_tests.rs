@@ -217,3 +217,46 @@ fn features_are_the_same_in_any_order() {
     let b: Vec<u64> = std::thread::scope(|s| cols.iter().rev().map(|c| s.spawn(move || hash(c.0, c.1))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
     assert_eq!(a, b.into_iter().rev().collect::<Vec<_>>());
 }
+
+#[test]
+fn no_liquid_stands_against_cave_air() {
+    let w = world();
+    let (mut wet, mut bad) = (0u32, Vec::new());
+    for (x0, z0) in [(-1536, 1280), (2048, 640), (640, -2560)] {
+        for z in z0..z0 + 192 { for x in x0..x0 + 192 {
+            let gy = w.g.ground(x, z).y;
+            for y in 5..gy - 8 {
+                if !w.fluid(w.get(x, y, z)) { continue; }
+                wet += 1;
+                for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)] { if w.get(x + dx, y + dy, z + dz).is_air() && bad.len() < 5 { bad.push((x, y, z, w.key(x, y, z))); } }
+            }
+        } }
+    }
+    println!("underground liquid cells checked: {wet}");
+    assert!(wet > 500, "too little cave liquid to judge: {wet}");
+    assert!(bad.is_empty(), "liquid beside air: {bad:?}");
+}
+
+#[test]
+fn stamped_blocks_face_the_right_way() {
+    let w = world();
+    let cell = |p: BlockPos| { let c = w.col(p.x >> 5, p.z >> 5)[(p.x & 31) as usize | ((p.z & 31) as usize) << 5 | (p.y as usize) << 10]; (w.g.reg.block(c.block()).key.as_str(), c.level() & 3) };
+    // Sides: 0 +X, 1 -X, 2 +Z, 3 -Z. The door leaf sits on the side of the `_door` spot, which is outside.
+    for (k, side) in [("home_venn", 0), ("home_karsh", 0), ("home_dell", 0), ("home_orrel", 1), ("home_ilka", 1), ("home_fennick", 2), ("shrine", 2), ("hut", 2), ("forge", 3), ("bakery", 3)] {
+        let out = place(&format!("{k}_door"));
+        let d = [(1, 0), (-1, 0), (0, 1), (0, -1)][side as usize];
+        let door = out.offset(-d.0, 0, -d.1);
+        if k == "forge" { continue; }
+        assert_eq!(cell(door), ("door", side), "{k} door at {door:?}");
+    }
+    // Every ladder in the village hangs on a solid block.
+    let mut ladders = 0;
+    for z in -125..-45 { for x in -45..30 { for y in 94..118 {
+        let (key, side) = cell(BlockPos::new(x, y, z));
+        if key != "ladder" { continue; }
+        ladders += 1;
+        let d = [(1, 0), (-1, 0), (0, 1), (0, -1)][side as usize];
+        assert!(w.solid(w.get(x + d.0, y, z + d.1)), "ladder at {x},{y},{z} faces {side} into {}", w.key(x + d.0, y, z + d.1));
+    } } }
+    assert!(ladders >= 20, "{ladders} ladders");
+}

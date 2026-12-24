@@ -2,7 +2,7 @@
 //! A burning cell is visited every 10..30 ticks. Each visit it may be put out, tries to light its
 //! neighbours (their Flammable percent, never while wet, budgeted per section and globally) and burns one
 //! step of fuel. The fuel always runs out, so every fire ends.
-use crate::rules::{core::*, eval::{ignited, is_wet}, index::*, with};
+use crate::rules::{engine::*, eval::{ignited, is_wet}, index::*, with};
 use crate::world::World;
 use ws_types::{rng::mix, *};
 

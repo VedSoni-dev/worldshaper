@@ -3,14 +3,16 @@
 //! column redraws the rows that touch it. Layout, coordinates and tuning: docs/build/gen-valley.md.
 //!
 //! Axes: +x east, +z south, north is -z. All heights in the tables are for sea level 96 and shift with the setting.
-use crate::{noise::{fbm2, hash2, hash3, lerp, seed32, smoothstep}, structures, trees, ColumnBuf, Generator, Landmark};
+use crate::{noise::{fbm2, hash2, hash3, lerp, seed32, smoothstep, unit}, structures, trees, ColumnBuf, Generator, Landmark};
 use ws_types::{glam::Vec3, *};
 
 include!("valley_tables.rs");
 
-/// The authored square is x, z in -HALF..HALF; outside it the ground blends into the wild over BLEND blocks.
+/// Everything placed by hand lies within HALF blocks of the origin on both axes. The ground itself is authored out to
+/// a noisy outline (see `Valley::weight`) and has faded into the wild well before OUTER = HALF + BLEND.
 pub const HALF: i32 = 256;
-pub const BLEND: i32 = 48;
+pub const BLEND: i32 = 128;
+pub const OUTER: i32 = HALF + BLEND;
 
 /// Authored ground at one position.
 #[derive(Clone, Copy, Debug)]
@@ -26,7 +28,7 @@ pub struct ValleyGround {
 }
 
 /// The river from Wren Spring to Glasswater. Water stands one block higher west of the weir at x = 2.
-const RIVER: [(f32, f32); 8] = [(-200.0, -96.0), (-120.0, -70.0), (-60.0, -48.0), (0.0, -36.0), (40.0, -30.0), (80.0, -6.0), (92.0, 20.0), (106.0, 30.0)];
+const RIVER: [(f32, f32); 8] = [(-176.0, -88.0), (-120.0, -70.0), (-60.0, -48.0), (0.0, -36.0), (40.0, -30.0), (80.0, -6.0), (92.0, 20.0), (106.0, 30.0)];
 /// Hills and hollows: (x, z, height, sigma x, sigma z).
 const BUMPS: [(f32, f32, f32, f32, f32); 7] = [
     (0.0, 0.0, 8.6, 7.0, 7.0),          // Waking Knoll
@@ -65,7 +67,7 @@ const PATHS: [&[(f32, f32)]; 12] = [
     &[(-40.0, -27.5), (-52.0, -34.0), (-60.5, -40.5)],                           // barn to the stepping stones
     &[(1.5, 4.0), (10.0, 40.0), (17.5, 74.0)],                                   // knoll to The Yawn
     &[(4.0, 2.0), (40.0, 14.0), (84.0, 26.0)],                                   // knoll to Glasswater
-    &[(9.5, -101.0), (9.5, -150.0), (10.0, -200.0), (10.0, -255.0)],             // green to The Gap
+    &[(9.5, -101.0), (9.5, -150.0), (10.0, -200.0), (10.0, -232.0)],             // green to The Gap
     &[(-13.0, -17.5), (-13.5, -22.0)],                                           // field gate
 ];
 const FIELD: (i32, i32, i32, i32) = (-34, -31, -15, -18);
@@ -83,7 +85,7 @@ const NATURAL: [(&str, &str, i32, i32, u16); 21] = [
     ("green", "Village green", 0, -70, 12), ("oak", "Founder's Oak", 16, -114, 7), ("grove", "Old grove", -43, -104, 12), ("boundary", "Boundary stones", -32, -15, 9),
     ("stones", "The Count", 70, -110, 8), ("old_arch", "Old arch", 58, -20, 9), ("lake", "Glasswater", 120, 36, 30), ("wolf_wood", "Wolf Wood", -130, 30, 55),
     ("wolf_den", "Wolf den", -146, 41, 5), ("cave", "The Yawn", 18, 79, 5), ("stepping", "Stepping stones", -60, -48, 7), ("gap", "The Gap", 10, -200, 20),
-    ("spring", "Wren Spring", -200, -96, 6),
+    ("spring", "Wren Spring", -176, -88, 6),
 ];
 
 /// Stand-in for exp(-t) built from + * / only, so every machine agrees to the last bit.
@@ -94,6 +96,9 @@ const NATURAL: [(&str, &str, i32, i32, u16); 21] = [
     let (qx, qz) = (a.0 + dx * t - px, a.1 + dz * t - pz);
     ((qx * qx + qz * qz).sqrt(), t)
 }
+/// The stream out of Glasswater, east to the sea.
+const OUTFLOW: [(f32, f32); 5] = [(136.0, 36.0), (190.0, 30.0), (250.0, 10.0), (320.0, 2.0), (384.0, 6.0)];
+fn outflow_d(x: f32, z: f32) -> f32 { OUTFLOW.windows(2).map(|s| seg_d(x, z, s[0], s[1]).0).fold(f32::MAX, f32::min) }
 fn river_d(x: f32, z: f32) -> f32 { RIVER.windows(2).map(|s| seg_d(x, z, s[0], s[1]).0).fold(f32::MAX, f32::min) }
 /// Distance to the nearest path centre line (large when none is near).
 fn path_d(x: f32, z: f32) -> f32 {
@@ -132,9 +137,23 @@ impl Valley {
         Some(Valley { dy: settings.sea_level as i32 - DEFAULT_SEA_LEVEL, seed: seed32(settings.seed, 0x7A11), home, wood, paleleaf: tree("paleleaf"), pine: tree("pine"), willow: tree("willow"), elder: tree("elder") })
     }
 
+    /// How much of the ground is authored here: 1 around the knoll and Wrenfold, fading to 0 between about 236 and 340
+    /// blocks out along an outline bent by slow noise, so there is no straight edge anywhere. The stream that leaves
+    /// Glasswater keeps a corridor of authored ground a little further, down to the sea or wherever the wild takes it.
+    pub fn weight(&self, x: f32, z: f32) -> f32 {
+        let r2 = x * x + z * z;
+        if r2 < 190.0 * 190.0 { return 1.0; }
+        if r2 >= (OUTER * OUTER) as f32 { return 0.0; }
+        let r = r2.sqrt();
+        let warped = r + 30.0 * fbm2(self.seed ^ 0x60, x as f64 / 120.0, z as f64 / 120.0, 2) + 9.0 * fbm2(self.seed ^ 0x61, x as f64 / 35.0, z as f64 / 35.0, 2);
+        let w = 1.0 - smoothstep(236.0, 340.0, warped);
+        let corridor = if x > 120.0 { (1.0 - smoothstep(10.0, 42.0, outflow_d(x, z))) * (1.0 - smoothstep(330.0, 380.0, r)) } else { 0.0 };
+        w.max(corridor)
+    }
+
     /// Ground height (sea level 96), distance to the river and the lake's bell parameter at a position.
     fn shape(&self, x: f32, z: f32) -> (f32, f32, f32) {
-        let d = river_d(x, z);
+        let d = river_d(x, z).min(if x > 120.0 { outflow_d(x, z) } else { f32::MAX });
         let bank = if d < 2.5 { -5.0 } else { lerp(-5.0, 0.0, smoothstep(2.5, 7.0, d)) };
         let far = (d - 7.0).max(0.0);
         let rise = (0.00045 * far * far).min(50.0);
@@ -145,13 +164,24 @@ impl Valley {
             if t < 12.0 { bumps += b.2 * bell(t); }
             if i == LAKE { lake = t; }
         }
-        // The south cliff and the north ridge wander, except at The Yawn and The Gap, which stay where the map says.
-        let wob_s = 13.0 * fbm2(self.seed ^ 0x51, x as f64 / 70.0, 0.5, 2) * smoothstep(24.0, 70.0, (x - 18.0).abs());
-        let wob_n = 16.0 * fbm2(self.seed ^ 0x52, x as f64 / 80.0, 3.5, 2) * smoothstep(20.0, 60.0, (x - 10.0).abs());
-        let cliff = 36.0 * smoothstep(80.0, 92.0, z + wob_s);
-        let ridge = 40.0 * smoothstep(150.0, 200.0, wob_n - z) * (1.0 - bell((x - 10.0) * (x - 10.0) / 400.0));
+        // The heights never stand on the water.
+        let dry = smoothstep(10.0, 45.0, d);
+        // The south cliff: sheer and 36 high at The Yawn, bending north to either side into a bowl, where it also
+        // loses height and leans back into ordinary hillside. Its line and its crest both wander.
+        let (ss, sn) = ((x - 18.0).abs(), (x - 10.0).abs());
+        let line_s = z + 14.0 * fbm2(self.seed ^ 0x51, x as f64 / 70.0, 0.5, 2) * smoothstep(24.0, 70.0, ss) + (0.0007 * ss * ss).min(30.0);
+        let crest_s = 36.0 * (0.35 + 0.65 * bell(ss * ss / 28_800.0)) * (1.0 + 0.4 * fbm2(self.seed ^ 0x53, x as f64 / 60.0, 1.5, 2) * smoothstep(30.0, 90.0, ss));
+        let cliff = crest_s * smoothstep(80.0, 92.0 + 26.0 * smoothstep(50.0, 170.0, ss), line_s) * dry;
+        // The north ridge, notched by The Gap at x = 10.
+        let gap = bell(sn * sn / 400.0);
+        let line_n = 16.0 * fbm2(self.seed ^ 0x52, x as f64 / 80.0, 3.5, 2) * smoothstep(20.0, 60.0, sn) - z + (0.0006 * sn * sn).min(34.0);
+        let crest_n = 40.0 * (0.62 + 0.38 * fbm2(self.seed ^ 0x54, x as f64 / 75.0, 7.5, 2) * smoothstep(30.0, 90.0, sn));
+        let ridge = crest_n * smoothstep(150.0, 200.0, line_n) * (1.0 - gap) * dry;
+        // Rolling hills towards the rim, so the skyline has no level stretch.
+        let r = (x * x + z * z).sqrt();
+        let rim = 12.0 * fbm2(self.seed ^ 0x62, x as f64 / 85.0, z as f64 / 85.0, 3) * smoothstep(110.0, 210.0, r) * dry * (1.0 - bell(sn * sn / 900.0) * smoothstep(100.0, 160.0, -z));
         let n = 1.5 * fbm2(self.seed, x as f64 / 24.0, z as f64 / 24.0, 3);
-        let mut h = 99.0 + bank + rise + bumps + cliff + ridge + n;
+        let mut h = 99.0 + bank + rise + bumps + cliff + ridge + rim + n;
         for p in &PADS {
             let (dist, y, fall) = match *p {
                 Pad::Rect(x0, z0, x1, z1, y, fall) => { let (dx, dz) = ((x0 - x).max(x - x1).max(0.0), (z0 - z).max(z - z1).max(0.0)); ((dx * dx + dz * dz).sqrt(), y, fall) }
@@ -165,32 +195,33 @@ impl Valley {
     fn wood_d(&self, x: f32, z: f32) -> f32 { let (dx, dz) = (x - WOOD.0, z - WOOD.1); (dx * dx + dz * dz).sqrt() + 9.0 * fbm2(self.seed ^ 0x44, x as f64 / 28.0, z as f64 / 28.0, 2) }
     /// y of the top ground block of the authored valley at (x, z).
     pub fn top(&self, x: i32, z: i32) -> i32 { self.shape(x as f32, z as f32).0.floor() as i32 + self.dy }
-    #[inline] pub fn covers(&self, x: i32, z: i32) -> bool { x.abs().max(z.abs()) < HALF + BLEND }
+    /// Could the valley have any say at (x, z)? A cheap outer bound.
+    #[inline] pub fn covers(&self, x: i32, z: i32) -> bool { x * x + z * z < OUTER * OUTER }
 
-    /// None outside the rect and its blend band. Called for every terrain sample: cheap and exact, no stored map.
+    /// None where the valley has no say. Called for every terrain sample: cheap and exact, no stored map.
     pub fn ground(&self, x: i32, z: i32) -> Option<ValleyGround> {
-        let m = x.abs().max(z.abs());
-        if m >= HALF + BLEND { return None; }
+        if x.abs() >= OUTER || z.abs() >= OUTER { return None; }
         let (xf, zf) = (x as f32, z as f32);
-        // A rounded, slightly ragged outline: the authored ground gives way to the wild between 228 and 300 blocks out.
-        let w = if m < 200 { 1.0 } else {
-            let (x2, z2) = (xf * xf, zf * zf);
-            1.0 - smoothstep(228.0, 300.0, (x2 * x2 + z2 * z2).sqrt().sqrt() + 12.0 * fbm2(self.seed ^ 0x60, x as f64 / 50.0, z as f64 / 50.0, 2))
-        };
+        let w = self.weight(xf, zf);
         if w <= 0.0 { return None; }
         let (h, d, lake) = self.shape(xf, zf);
         let level = if d < 9.0 { if x < 2 { 96 } else { 95 } } else if lake < 2.6 { 95 } else { -1 };
         let water = if level > h.floor() as i32 { level + self.dy } else { -1 };
-        let biome = if self.wood_d(xf, zf) < WOOD.2 { self.wood } else { self.home };
+        // The valley's biomes end in tongues and islands, not along the outline.
+        let own = w >= 1.0 || w > 0.5 + 0.3 * fbm2(self.seed ^ 0x63, x as f64 / 17.0, z as f64 / 17.0, 2);
+        let biome = if !own { 255 } else if self.wood_d(xf, zf) < WOOD.2 { self.wood } else { self.home };
         Some(ValleyGround { h: h + self.dy as f32, w, water, biome })
     }
 
-    /// Inside the authored square the valley decides where trees root: trees per 100 blocks of ground and which tree
-    /// (index into `Registry::trees`). None outside the square. Clearings, paths and the five sight lines stay open.
+    /// Where the ground is authored the valley decides where trees root: trees per 100 blocks of ground and which tree
+    /// (index into `Registry::trees`). None where the wild decides; towards the rim the two are mixed root by root, so
+    /// the woods feather into each other. Clearings, paths and the five sight lines stay open.
     pub fn tree_rule(&self, x: i32, z: i32) -> Option<(f32, Option<u16>)> {
-        if x.abs() >= HALF || z.abs() >= HALF { return None; }
+        if x.abs() >= OUTER || z.abs() >= OUTER { return None; }
         const OPEN: Option<(f32, Option<u16>)> = Some((0.0, None));
         let (xf, zf) = (x as f32, z as f32);
+        let w = self.weight(xf, zf);
+        if w <= 0.0 || (w < 1.0 && unit(hash2(self.seed ^ 0x71, x, z)) >= smoothstep(0.15, 0.85, w)) { return None; }
         let near = |cx: f32, cz: f32, r: f32| { let (dx, dz) = (xf - cx, zf - cz); dx * dx + dz * dz < r * r };
         if near(0.0, 0.0, 13.0) || near(70.0, -110.0, 11.0) || near(-63.0, -117.0, 10.0) || near(-43.0, -104.0, 15.0) || near(16.0, -114.0, 9.0) || near(-146.0, 41.0, 7.0) { return OPEN; }
         if in_rect((-44, -120, 30, -48), x, z) || in_rect((-52, -38, -5, -1), x, z) || in_rect((9, 68, 27, 84), x, z) { return OPEN; }
@@ -200,17 +231,18 @@ impl Valley {
             let along = (xf * tx + zf * tz) / len;
             if along > 2.0 && along < len + 6.0 && (xf * tz - zf * tx).abs() / len < 4.0 + 0.09 * along { return OPEN; }
         }
-        let d = river_d(xf, zf);
+        let (h, d, _) = self.shape(xf, zf);
         if d < 6.0 || path_d(xf, zf) < 3.5 { return OPEN; }
         let dw = self.wood_d(xf, zf);
         if dw < WOOD.2 { return Some((6.5 * (1.0 - smoothstep(44.0, WOOD.2, dw)) + 0.4, self.pine)); }
         if near(14.0, 10.0, 8.5) { return Some((5.5, self.paleleaf)); }
         if d < 13.0 { return Some((0.8, self.willow)); }
+        // Meadow: lone paleleaf and loose clumps. The higher the ground, the more pine stands, with gaps between them.
         let clump = fbm2(self.seed ^ 0x33, x as f64 / 38.0, z as f64 / 38.0, 2);
-        // The heights north and south: pine stands with gaps, paleleaf where it thins.
-        if !(-165..=96).contains(&z) { let t = smoothstep(-0.15, 0.35, clump); return Some((0.3 + 3.2 * t, if t > 0.25 { self.pine } else { self.paleleaf })); }
-        // Meadow: lone trees and loose clumps.
-        Some((0.15 + 1.6 * smoothstep(0.1, 0.5, clump), self.paleleaf))
+        let high = smoothstep(108.0, 126.0, h + 5.0 * fbm2(self.seed ^ 0x34, x as f64 / 21.0, z as f64 / 21.0, 2));
+        let stand = smoothstep(-0.15, 0.35, clump);
+        let meadow = 0.15 + 1.6 * smoothstep(0.1, 0.5, clump);
+        Some((lerp(meadow, 0.3 + 3.2 * stand, high), if high * stand > 0.3 { self.pine } else { self.paleleaf }))
     }
 
     /// Pass 6: paths, fields, buildings, authored trees, the cave and anything else placed by hand.

@@ -68,12 +68,13 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     }
     let reg = w.reg.clone();
     // ---- other crates' state: each decodes its own; broken blobs start fresh
-    w.law = dec(&p, "law").unwrap_or_else(|| { let mut l = ws_law::LawState::new(&w.settings); l.laws = std::mem::take(&mut p.laws); l.history = std::mem::take(&mut p.history); l });
-    for l in &mut w.law.laws { let _ = validate::law(l, &reg); }
-    w.law.laws.truncate(limits::ACTIVE_LAWS * 4); w.law.history.truncate(limits::HISTORY_ENTRIES);
+    w.law = match blob(&p, "law").and_then(|b| ws_law::LawState::load(b, &w.settings).ok()) {
+        Some(l) => l,
+        None => { let mut l = ws_law::LawState::new(&w.settings); l.laws = std::mem::take(&mut p.laws); l.history = std::mem::take(&mut p.history); l.laws.retain_mut(|x| validate::law(x, &reg).is_ok()); l.laws.truncate(limits::ACTIVE_LAWS); l.history.truncate(limits::HISTORY_ENTRIES); l }
+    };
     w.mind = dec(&p, "mind").unwrap_or_else(|| ws_mind::MindState::new(&w.settings));
-    w.magic = dec(&p, "magic").unwrap_or_else(|| ws_create::magic::MagicState::new(&w.settings)); w.magic.sanitize();
-    w.director = dec(&p, "director").unwrap_or_else(|| ws_law::director::Director::new(&w.settings));
+    w.magic = blob(&p, "magic").and_then(ws_create::magic::MagicState::load).unwrap_or_else(|| ws_create::magic::MagicState::new(&w.settings));
+    w.director = dec(&p, "director").unwrap_or_else(|| ws_law::director::Director::new(&w.settings)); w.director.sanitize();
     w.rules = dec(&p, "rules").unwrap_or_default();
     w.creatures = dec(&p, "creatures").unwrap_or_default();
     // ---- the lead's own state

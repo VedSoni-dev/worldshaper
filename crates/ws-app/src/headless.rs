@@ -54,7 +54,7 @@ fn play(p: &'static crate::persona::Persona, settings: WorldSettings, ticks: u64
     let (mut max_ents, mut hash_at_half) = (0usize, 0u64);
     let t1 = now_s();
     for i in 0..ticks {
-        let cmds: Vec<Command> = brain.think(&w).to_vec();
+        let cmds: Vec<Command> = brain.think(&w.snap, &w.registry, &w.generator).to_vec();
         w.tick(&cmds);
         let s = &w.snap;
         if s.hud.laws.len() > laws_seen { laws_seen = s.hud.laws.len(); first_law.get_or_insert(s.tick - start_tick); }

@@ -50,6 +50,22 @@ impl World {
         } }
         save(path, len as usize * s, hgt as usize * s, &px);
     }
+    /// Elevation: what you see standing south of the box and looking north (`from_south`) or standing east and looking west. Far things fade.
+    #[allow(clippy::too_many_arguments)]
+    fn elevation(&mut self, path: &Path, from_south: bool, a0: i32, len: i32, near: i32, depth: i32, y0: i32, y1: i32, s: usize) {
+        let hgt = y1 - y0;
+        let mut px = vec![0u8; (len * hgt) as usize * s * s * 3];
+        for a in 0..len { for y in y0..y1 {
+            let mut c = [205.0, 220.0, 230.0];
+            for d in 0..depth {
+                let b = if from_south { self.get(a0 + a, y, near - d) } else { self.get(near - d, y, a0 + len - 1 - a) };
+                if !b.is_air() { let f = 1.0 - 0.55 * d as f32 / depth as f32; let k = self.color(b); c = [205.0 + (k[0] - 205.0) * f, 220.0 + (k[1] - 220.0) * f, 230.0 + (k[2] - 230.0) * f]; break; }
+            }
+            let row = (y1 - 1 - y) as usize;
+            for j in 0..s { for i in 0..s { let o = ((row * s + j) * len as usize * s + a as usize * s + i) * 3; for k in 0..3 { px[o + k] = c[k] as u8; } } }
+        } }
+        save(path, len as usize * s, hgt as usize * s, &px);
+    }
     /// Horizontal slice at one height.
     fn slice(&mut self, path: &Path, x0: i32, z0: i32, w: i32, h: i32, y: i32, s: usize) {
         let mut px = vec![0u8; (w * h) as usize * s * s * 3];
@@ -72,8 +88,14 @@ fn main() {
     let reg = Arc::new(c.registry.clone());
     let g = Generator::new(&WorldSettings::default(), reg.clone());
     let mut w = World { g, cols: HashMap::new(), buf: ColumnBuf::new(ColumnPos::new(0, 0)) };
-    if want("valley") { w.top_view(&out.join("valley_top.png"), -320, -320, 640, 640, 2); }
+    if want("valley") { w.top_view(&out.join("valley_top.png"), -448, -448, 896, 896, 1); w.elevation(&out.join("from_count_hill_west.png"), false, -300, 600, 70, 420, 90, 190, 2); w.elevation(&out.join("from_south_rim_north.png"), true, -400, 800, 150, 500, 90, 190, 2); w.elevation(&out.join("from_far_east_west.png"), false, -448, 896, 448, 500, 80, 200, 2); }
     if want("village") { w.top_view(&out.join("village_top.png"), -60, -130, 120, 100, 8); w.top_view(&out.join("knoll_top.png"), -60, -50, 120, 80, 8); }
+    if want("ground") {
+        w.elevation(&out.join("village_from_south.png"), true, -48, 96, -46, 80, 96, 124, 10);
+        w.elevation(&out.join("green_from_south.png"), true, -13, 27, -63, 50, 98, 120, 16);
+        w.elevation(&out.join("west_row_from_green.png"), false, -104, 56, -13, 12, 98, 112, 16);
+        w.elevation(&out.join("knoll_view_north.png"), true, -110, 220, -6, 240, 92, 150, 5);
+    }
     if want("sections") {
         w.section(&out.join("section_village_z-78.png"), true, -78, -64, 128, 86, 126, 6);
         w.section(&out.join("section_west_row_x-19.png"), false, -19, -116, 72, 92, 118, 8);

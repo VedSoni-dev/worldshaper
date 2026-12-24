@@ -264,6 +264,8 @@ pub struct World {
     pub dials: [u32; Dial::ALL.len()],
     pub laws_view: Vec<Law>,
     pub(crate) law_sig: u64,
+    /// Some active law changes properties only inside a region or sphere.
+    pub has_scoped: bool,
     pub bases: Vec<(BlockPos, u16, u32)>,
     // ---- lead-owned gameplay state
     pub forming: Vec<FormingJob>, pub(crate) forming_serial: u32, pub stamps: Vec<StampJob>,

@@ -3,7 +3,7 @@
 //! when it rests on something, losing `ceil(14 / reach)` per step (reach = 1 + Fluid/14, at most 8).
 //! Flow that loses its feed drains away step by step; two sources beside a resting cell make a third.
 //! Only cells that changed, or whose neighbour changed, are visited (performance.md section 10).
-use crate::rules::{core::*, index::*, with};
+use crate::rules::{engine::*, index::*, with};
 use crate::world::World;
 use ws_types::{limits as l, *};
 

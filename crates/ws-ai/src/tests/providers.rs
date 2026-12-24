@@ -411,10 +411,11 @@ fn real_claude_smoke() {
     assert!(!failed(&reply));
 }
 
-/// Diagnostic: the raw text a local model returns for each kind, before validation.
+/// scripts/cargo-lock.sh test --release -p ws-ai -- --ignored --nocapture raw_local_output
+/// For tuning the short prompts: the raw text the local model returns, before validation. Run it alone; it owns the Ollama server while it runs.
 #[test]
 #[ignore]
-fn real_local_raw() {
+fn raw_local_output() {
     let d = tmp("real-raw");
     let ai = Ai::start_cfg(Config { store: Box::new(MemStore::default()), ..Config::from_env(AiProvider::Local, "", d.to_path_buf(), &real_env) });
     until("ready", || ai.status() == AiStatus::Ready);

@@ -28,14 +28,52 @@ pub fn stamp(reg: &Registry, def: &StructureDef, origin: BlockPos, rot: u8, buf:
     let air = sym!("air");
     for (i, k) in def.palette.iter().enumerate().take(64).skip(1) { pal[i] = if *k == air { Some(Cell::AIR) } else { let b = reg.block_id(*k); (!b.is_air()).then_some(Cell::new(b)) }; }
     let under = { let b = reg.block_id(sym!("stonework")); if b.is_air() { reg.block_id(sym!("stone")) } else { b } };
+    // What the layout holds at a local position: 0 outside or left alone, 1 cleared, 2 a solid block, 3 anything else.
+    let solid = |c: Cell| reg.bprops(c.block()).get(Prop::Solid) > 0 && matches!(reg.block(c.block()).shape, Shape::Cube | Shape::Slab | Shape::Stairs);
+    let what = |lx: i32, ly: i32, lz: i32| -> u8 {
+        if lx < 0 || ly < 0 || lz < 0 { return 0; }
+        let Some(ch) = def.layers.get(ly as usize).and_then(|l| l.get(lz as usize)).and_then(|r| r.as_bytes().get(lx as usize)) else { return 0 };
+        match validate::palette_index(*ch).and_then(|i| pal.get(i).copied().flatten()) { None => 0, Some(c) if c.is_air() => 1, Some(c) if solid(c) => 2, _ => 3 }
+    };
+    // Unrotated side offsets in `Face::SIDES` order (+X, -X, +Z, -Z), and where each side points after rotation.
+    const SIDE: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    let turned = |side: usize| -> u8 {
+        let (dx, dz) = SIDE[side];
+        let (rx, rz) = match rot & 3 { 0 => (dx, dz), 1 => (-dz, dx), 2 => (-dx, -dz), _ => (dz, -dx) };
+        if rx > 0 { 0 } else if rx < 0 { 1 } else if rz > 0 { 2 } else { 3 }
+    };
+    // Orientation lives in the level nibble (docs/build/meshing.md) and is read off the layout itself, never the world,
+    // so every column agrees: ladders hang on the wall behind them, door leaves sit on the outer face of their wall,
+    // stairs rise towards the higher neighbour.
+    let facing = |shape: Shape, lx: i32, ly: i32, lz: i32| -> u8 {
+        match shape {
+            Shape::Ladder => (0..4).find(|s| what(lx + SIDE[*s].0, ly, lz + SIDE[*s].1) == 2).map_or(0, turned),
+            Shape::Door => {
+                let along_x = what(lx - 1, ly, lz) >= 2 || what(lx + 1, ly, lz) >= 2;
+                let (a, b) = if along_x { (2, 3) } else { (0, 1) };
+                // The outside is the side the layout leaves alone; inside it is cleared.
+                let out = if what(lx + SIDE[a].0, ly, lz + SIDE[a].1) <= what(lx + SIDE[b].0, ly, lz + SIDE[b].1) { a } else { b };
+                turned(out)
+            }
+            Shape::Stairs => (0..4).find(|s| what(lx + SIDE[*s].0, ly + 1, lz + SIDE[*s].1) >= 2).or_else(|| (0..4).find(|s| what(lx + SIDE[*s].0, ly, lz + SIDE[*s].1) == 2)).map_or(0, turned),
+            // A slab under a ceiling with nothing below it is the upper half.
+            Shape::Slab => (what(lx, ly - 1, lz) == 1 && what(lx, ly + 1, lz) == 2) as u8,
+            _ => 0,
+        }
+    };
     for (ly, layer) in def.layers.iter().enumerate().take(def.size.1 as usize) {
         let y = origin.y + ly as i32;
         for (lz, row) in layer.iter().enumerate().take(def.size.2 as usize) {
             for (lx, ch) in row.bytes().enumerate().take(def.size.0 as usize) {
-                let Some(cell) = validate::palette_index(ch).and_then(|i| pal.get(i).copied().flatten()) else { continue };
+                let Some(mut cell) = validate::palette_index(ch).and_then(|i| pal.get(i).copied().flatten()) else { continue };
                 let (rx, rz) = rot_point(def, rot, lx as i32, lz as i32);
                 let (x, z) = (origin.x + rx, origin.z + rz);
-                if !buf.set(x, y, z, cell) { continue; }
+                if buf.index(x, y, z).is_none() { continue; }
+                if !cell.is_air() {
+                    let shape = reg.block(cell.block()).shape;
+                    if matches!(shape, Shape::Ladder | Shape::Door | Shape::Stairs | Shape::Slab) { cell = cell.set_level(facing(shape, lx as i32, ly as i32, lz as i32)); }
+                }
+                buf.set(x, y, z, cell);
                 if foundation && ly == 0 && !cell.is_air() && reg.bprops(cell.block()).get(Prop::Solid) > 0 {
                     for d in 1..=12 {
                         let c = buf.get(x, y - d, z);

@@ -1,0 +1,209 @@
+// The Director's 40 event templates (docs/design/director.md section 11). Structs: ws-law/src/director_defs.rs.
+// Texts live in content/grammar: t.<id> title, x.<id> history text, av.<id> averted text, o.<id>.<n> omens, b.<id> retellings, c.<id>/n.<id> cause.
+// Slots: place species other victim actor belief event law thing deed.
+[
+// ---------------- new kinds (Turn) ----------------
+(id: "sp_orphan_pack", kind: Species, tier: T, tone: Warm, weight: 10, cooldown: 36000, max_per_world: 2,
+ needs: [Pressure(Hunt, 40)], binds: [Slot("species", SpeciesMaxTally("herd")), Slot("deed", TopDeeds(Hunt, "place", 3))],
+ omens: [(Creatures, "o.sp_orphan_pack.1"), (Ambient, "o.sp_orphan_pack.2")],
+ effects: [SpawnSpecies(recipe: "foundling")], avert: Deed(Quiet, "kill", 1200, ""), aftermath: [Mark("orphans")], tags: ["hunt"]),
+
+(id: "sp_stump_sprite", kind: Species, tier: T, tone: Wry, weight: 10, cooldown: 36000, max_per_world: 2,
+ needs: [Pressure(Fell, 50)], binds: [Slot("place", RegionMaxPressure(Fell)), Slot("deed", TopDeeds(Fell, "place", 3))],
+ omens: [(Ambient, "o.sp_stump_sprite.1"), (Rumour, "o.sp_stump_sprite.2")],
+ effects: [SpawnSpecies(recipe: "stump_sprite")], avert: Deed(Plant, "sapling", 10, "place"), aftermath: [Legend("le_tall_tale")], tags: ["fell"]),
+
+(id: "sp_tunnel_kin", kind: Species, tier: T, tone: Wry, weight: 10, cooldown: 36000, max_per_world: 2,
+ needs: [Pressure(Mine, 50)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("deed", TopDeeds(Mine, "place", 3))],
+ omens: [(Ambient, "o.sp_tunnel_kin.1"), (Villager, "o.sp_tunnel_kin.2")],
+ effects: [SpawnSpecies(recipe: "tunnel_kin")], tags: ["mine"]),
+
+(id: "sp_scrap_gleaner", kind: Species, tier: T, tone: Wry, weight: 9, cooldown: 36000, max_per_world: 2,
+ needs: [Pressure(Build, 50), Fact(GroundItems, 12)], binds: [Slot("place", RegionMaxPressure(Build))],
+ omens: [(Ambient, "o.sp_scrap_gleaner.1"), (Rumour, "o.sp_scrap_gleaner.2")],
+ effects: [SpawnSpecies(recipe: "scrap_gleaner"), Stamp(structure: "scrap_cairn")], tags: ["build"]),
+
+(id: "sp_field_mimic", kind: Species, tier: T, tone: Wry, weight: 10, cooldown: 36000, max_per_world: 2,
+ needs: [Pressure(Farm, 50)], binds: [Slot("place", RegionMaxPressure(Farm)), Slot("deed", TopDeeds(Farm, "place", 3))],
+ omens: [(Ambient, "o.sp_field_mimic.1"), (Villager, "o.sp_field_mimic.2")],
+ effects: [SpawnSpecies(recipe: "field_mimic")], tags: ["farm"]),
+
+(id: "sp_feral_make", kind: Species, tier: T, tone: Wild, weight: 10, cooldown: 36000, max_per_world: 3, cause: Creation,
+ needs: [Pressure(Create, 30), Fact(CreationNeglect, 12000)], binds: [Slot("thing", NeglectedCreation), Slot("other", LocalSpecies(""))],
+ omens: [(Rumour, "o.sp_feral_make.1"), (Creatures, "o.sp_feral_make.2")],
+ effects: [SpawnSpecies(recipe: "feral_make")], avert: Deed(Tame, "", 1, ""), tags: ["create"]),
+
+(id: "sp_grave_bloom", kind: Species, tier: T, tone: Grim, weight: 9, cooldown: 48000, max_per_world: 2, harmful: false,
+ needs: [Tally(Kill, "", 20), Hist("death_site", 0)], binds: [Slot("place", DeathSite)],
+ omens: [(Ambient, "o.sp_grave_bloom.1"), (Rumour, "o.sp_grave_bloom.2")],
+ effects: [SpawnSpecies(recipe: "grave_bloom"), Scatter(block: "poppy", count: 6, r: 6)], tags: ["death"]),
+
+(id: "sp_shrine_moth", kind: Species, tier: T, tone: Warm, weight: 9, cooldown: 48000, max_per_world: 1, cause: Belief,
+ needs: [Belief(6)], binds: [Slot("belief", BeliefMaxFollowers)],
+ omens: [(Sky, "o.sp_shrine_moth.1"), (Villager, "o.sp_shrine_moth.2")],
+ effects: [SpawnSpecies(recipe: "shrine_moth"), Mood(mood: Awe, strength: 40)], tags: ["faith"]),
+
+(id: "sp_bold_prey", kind: Species, tier: T, tone: Grim, weight: 9, cooldown: 48000, max_per_world: 2,
+ needs: [Pressure(Hunt, 60), Tally(Kill, "predator", 6)], binds: [Slot("other", SpeciesMaxTally("predator")), Slot("species", LocalSpecies("prey"))],
+ omens: [(Creatures, "o.sp_bold_prey.1"), (Rumour, "o.sp_bold_prey.2")],
+ effects: [SpawnSpecies(recipe: "bold_prey")], avert: Deed(Quiet, "kill", 1200, ""), tags: ["hunt"]),
+
+(id: "sp_hearth_guard", kind: Species, tier: T, tone: Warm, weight: 10, cooldown: 48000, max_per_world: 1,
+ needs: [Pressure(Kind, 60), Tally(Feed, "", 6), Fact(Bases, 1)], binds: [Slot("place", Base), Slot("species", LocalSpecies("livestock")), Slot("deed", TopDeeds(Kind, "place", 3))],
+ omens: [(Creatures, "o.sp_hearth_guard.1"), (Ambient, "o.sp_hearth_guard.2")],
+ effects: [SpawnSpecies(recipe: "hearth_guard")], tags: ["kind"]),
+
+// ---------------- feuds ----------------
+(id: "fe_gift_envy", kind: Feud, tier: S, tone: Wry, weight: 10, cooldown: 14400, max_per_world: 4,
+ needs: [Fact(GiftGap, 3)], binds: [Slot("victim", VillagerMaxGifts), Slot("actor", VillagerLeastGifts)],
+ omens: [(Villager, "o.fe_gift_envy.1")],
+ effects: [StartFeud, SetGrudge(v: 40)], avert: Deed(Gift, "", 1, "actor"), tags: ["gift"]),
+
+(id: "fe_schism", kind: Feud, tier: T, tone: Grim, weight: 9, cooldown: 48000, max_per_world: 2, cause: Words,
+ needs: [Belief(6), Hist("contradicted", 0)], binds: [Slot("belief", BeliefMaxFollowers), Slot("victim", VillagerNear(0)), Slot("actor", VillagerNear(1))],
+ omens: [(Villager, "o.fe_schism.1"), (Rumour, "o.fe_schism.2")],
+ effects: [StartFeud, SeedBelief(text: "b.fe_schism", distort: SwapActor)], avert: Deed(Say, "", 2, ""), tags: ["faith"]),
+
+(id: "fe_border_wall", kind: Feud, tier: S, tone: Wry, weight: 8, cooldown: 24000, max_per_world: 3,
+ needs: [Pressure(Build, 30), Fact(Villagers, 2)], binds: [Slot("place", RegionMaxPressure(Build)), Slot("victim", VillagerNear(0)), Slot("actor", VillagerNear(1))],
+ omens: [(Villager, "o.fe_border_wall.1")],
+ effects: [StartFeud], avert: Deed(PlaceTagged, "door", 1, "place"), tags: ["build"]),
+
+(id: "fe_species_war", kind: Feud, tier: T, tone: Wild, weight: 9, cooldown: 36000, max_per_world: 3, cause: Director,
+ needs: [Fact(DirectorSpecies, 2)], binds: [Slot("species", DirectorSpecies(0)), Slot("other", DirectorSpecies(1))],
+ omens: [(Ambient, "o.fe_species_war.1"), (Rumour, "o.fe_species_war.2")],
+ effects: [StartFeud], avert: Deed(Feed, "", 2, ""), tags: ["war"]),
+
+(id: "fe_blame", kind: Feud, tier: T, tone: Grim, weight: 9, cooldown: 36000, max_per_world: 3,
+ needs: [Hist("disaster", 1200), Fact(Villagers, 2)], binds: [Slot("event", PastEvent("disaster")), Slot("victim", VillagerNear(0)), Slot("actor", VillagerNear(1))],
+ omens: [(Villager, "o.fe_blame.1")],
+ effects: [StartFeud, Mood(mood: Anger, strength: 40)], avert: Deed(PlaceTagged, "", 20, "place"), tags: ["blame"]),
+
+(id: "fe_wrong_thief", kind: Feud, tier: S, tone: Wry, weight: 10, cooldown: 14400, max_per_world: 3,
+ needs: [Fact(Robbed, 1)], binds: [Slot("victim", VillagerRobbed), Slot("actor", VillagerNear(0))],
+ omens: [(Villager, "o.fe_wrong_thief.1")],
+ effects: [StartFeud, SetGrudge(v: 50)], avert: Deed(Gift, "", 1, "victim"), tags: ["theft"]),
+
+(id: "fe_trade_rival", kind: Feud, tier: S, tone: Wry, weight: 8, cooldown: 24000, max_per_world: 2,
+ needs: [Fact(TopTrades, 8)], binds: [Slot("victim", VillagerMaxTrades), Slot("actor", VillagerNear(0))],
+ omens: [(Villager, "o.fe_trade_rival.1")],
+ effects: [StartFeud, SetGrudge(v: 30)], avert: Deed(TradeBoth, "", 2, ""), tags: ["trade"]),
+
+(id: "fe_mage_duel", kind: Feud, tier: T, tone: Wild, weight: 8, cooldown: 48000, max_per_world: 2, cause: Magic,
+ needs: [Pressure(Magic, 40), Hist("mage_mistake", 0), Fact(Villagers, 2)], binds: [Slot("place", RegionMaxPressure(Magic)), Slot("victim", VillagerNear(0)), Slot("actor", VillagerNear(1))],
+ omens: [(Sky, "o.fe_mage_duel.1"), (Rumour, "o.fe_mage_duel.2")],
+ effects: [StartFeud, TempLaw(law: "duel_flicker", site: Sphere("place", 48), ticks: 2400)], avert: Deed(Attend, "", 600, ""), tags: ["magic"]),
+
+// ---------------- disasters ----------------
+(id: "di_flood_debt", kind: Disaster, tier: U, tone: Grim, weight: 10, cooldown: 72000, max_per_world: 2, active: 2400,
+ needs: [Tally(Place, "water", 64)], forbids: [LiveKind(Disaster)], binds: [Slot("place", Mark("water_moved"))],
+ omens: [(Ambient, "o.di_flood_debt.1"), (Creatures, "o.di_flood_debt.2"), (Villager, "o.di_flood_debt.3")],
+ effects: [Weather(kind: Rain, ticks: 2400), TempLaw(law: "old_water_returns", site: Sphere("place", 64), ticks: 2400, budget: 300), BaseDamage(to: "mud")],
+ avert: Deed(Dig, "", 16, "place"), aftermath: [Legend("le_tall_tale")], tags: ["water"]),
+
+(id: "di_blight", kind: Disaster, tier: T, tone: Grim, weight: 10, cooldown: 48000, max_per_world: 3, active: 3600,
+ needs: [Pressure(Farm, 60), Fact(CropShare, 80)], forbids: [LiveKind(Disaster)], binds: [Slot("place", RegionMaxPressure(Farm)), Slot("deed", TopDeeds(Farm, "place", 3))],
+ omens: [(Ambient, "o.di_blight.1"), (Creatures, "o.di_blight.2")],
+ effects: [TempLaw(law: "crop_blight", site: Sphere("place", 48), ticks: 3600, budget: 200)], avert: Deed(Plant, "", 8, "place"), tags: ["farm"]),
+
+(id: "di_wildfire", kind: Disaster, tier: U, tone: Grim, weight: 10, cooldown: 72000, max_per_world: 2, active: 1800,
+ needs: [Tally(Burn, "", 3)], forbids: [LiveKind(Disaster)], binds: [Slot("place", Mark("fire"))],
+ omens: [(Sky, "o.di_wildfire.1"), (Creatures, "o.di_wildfire.2"), (Rumour, "o.di_wildfire.3")],
+ effects: [TempLaw(law: "wildfire", site: Sphere("place", 64), ticks: 1800, budget: 300), BaseDamage(to: "ash")],
+ avert: Deed(Dig, "", 24, "place"), aftermath: [Legend("le_tall_tale")], tags: ["fire"]),
+
+(id: "di_sinkhole", kind: Disaster, tier: U, tone: Grim, weight: 10, cooldown: 72000, max_per_world: 3,
+ needs: [Pressure(Mine, 70)], forbids: [LiveKind(Disaster)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("deed", TopDeeds(Mine, "place", 3))],
+ omens: [(Ambient, "o.di_sinkhole.1"), (Creatures, "o.di_sinkhole.2"), (Villager, "o.di_sinkhole.3")],
+ effects: [TempLaw(law: "collapse_over_voids", site: Sphere("place", 64), ticks: 600, budget: 400), BaseDamage(to: "rubble")],
+ avert: Deed(PlaceTagged, "built", 12, "place"), aftermath: [Legend("le_tall_tale")], tags: ["earth"]),
+
+(id: "di_swarm", kind: Disaster, tier: T, tone: Grim, weight: 9, cooldown: 48000, max_per_world: 3,
+ needs: [Hist("predator_scarce", 6000)], forbids: [LiveKind(Disaster)], binds: [Slot("species", LocalSpecies("prey")), Slot("other", Mark("predator_scarce"))],
+ omens: [(Ambient, "o.di_swarm.1"), (Creatures, "o.di_swarm.2")],
+ effects: [TempLaw(law: "prey_swarm", site: Sphere("place", 64), ticks: 1200, budget: 200), SpawnGroup(slot: "species", count: 6)],
+ avert: Deed(PlaceTagged, "fence", 12, ""), tags: ["swarm"]),
+
+(id: "di_long_frost", kind: Disaster, tier: U, tone: Wild, weight: 9, cooldown: 96000, max_per_world: 2, active: 6000, cause: Magic,
+ needs: [Pressure(Magic, 50)], forbids: [LiveKind(Disaster)], binds: [Slot("place", RegionMaxPressure(Magic)), Slot("deed", TopDeeds(Magic, "place", 3))],
+ omens: [(Sky, "o.di_long_frost.1"), (Ambient, "o.di_long_frost.2"), (Rumour, "o.di_long_frost.3")],
+ effects: [Weather(kind: Snow, ticks: 6000), TempLaw(law: "long_frost", site: Sphere("place", 64), ticks: 6000, budget: 200)],
+ avert: Deed(PlaceTagged, "light", 8, "place"), tags: ["cold"]),
+
+(id: "di_stampede", kind: Disaster, tier: S, tone: Wild, weight: 8, cooldown: 14400, max_per_world: 4,
+ needs: [Pressure(Hunt, 30), Recent("loud", 1200)], forbids: [LiveKind(Disaster)], binds: [Slot("species", LocalSpecies("grazer")), Slot("place", Mark("loud"))],
+ omens: [(Ambient, "o.di_stampede.1"), (Creatures, "o.di_stampede.2")],
+ effects: [TempLaw(law: "stampede", site: Sphere("place", 48), ticks: 400, budget: 100)], avert: Deed(Quiet, "loud", 300, ""), tags: ["herd"]),
+
+(id: "di_haunting", kind: Disaster, tier: T, tone: Grim, weight: 8, cooldown: 48000, max_per_world: 2, active: 4800, harmful: false,
+ needs: [Hist("fresh_grave", 0)], forbids: [LiveKind(Disaster)], binds: [Slot("place", Mark("fresh_grave"))],
+ omens: [(Ambient, "o.di_haunting.1"), (Villager, "o.di_haunting.2")],
+ effects: [TempLaw(law: "restless_dead", site: Sphere("place", 48), ticks: 4800)], avert: Deed(PlaceTagged, "cairn", 1, "place"), tags: ["death"]),
+
+(id: "di_law_storm", kind: Disaster, tier: U, tone: Wild, weight: 8, cooldown: 96000, max_per_world: 2, cause: Magic,
+ needs: [Fact(RecentLaws, 3), Pressure(Magic, 30)], forbids: [LiveKind(Disaster)], binds: [Slot("law", RecentLaw)],
+ omens: [(Sky, "o.di_law_storm.1"), (Ambient, "o.di_law_storm.2"), (Rumour, "o.di_law_storm.3")],
+ effects: [InvertLaw(ticks: 1200)], avert: Deed(Lock, "", 1, ""), tags: ["law"]),
+
+(id: "di_famine_march", kind: Disaster, tier: T, tone: Grim, weight: 8, cooldown: 72000, max_per_world: 1, active: 6000, cause: Neglect,
+ needs: [Pressure(Neglect, 60), Fact(Villagers, 3)], forbids: [LiveKind(Disaster)], binds: [Slot("place", RegionMaxPressure(Neglect))],
+ omens: [(Rumour, "o.di_famine_march.1"), (Villager, "o.di_famine_march.2")],
+ effects: [Exodus(pct: 50), Stamp(structure: "famine_camp"), Mood(mood: Sorrow, strength: 50)], avert: Deed(Gift, "food", 12, ""), tags: ["hunger"]),
+
+// ---------------- miracles ----------------
+(id: "mi_spring", kind: Miracle, tier: T, tone: Warm, weight: 10, cooldown: 48000, max_per_world: 2,
+ needs: [Pressure(Kind, 50)], binds: [Slot("place", RegionMaxPressure(Kind)), Slot("deed", TopDeeds(Kind, "place", 3))],
+ omens: [(Ambient, "o.mi_spring.1")],
+ effects: [Stamp(structure: "spring_basin"), ProposeLaw(law: "healing_spring", site: Sphere("place", 8)), Scatter(block: "moss", count: 5, r: 4)], tags: ["kind"]),
+
+(id: "mi_thank_grove", kind: Miracle, tier: T, tone: Warm, weight: 10, cooldown: 48000, max_per_world: 2,
+ needs: [Tally(Plant, "sapling", 20), Hist("fell_heavy", 0)], binds: [Slot("place", Mark("fell_heavy")), Slot("deed", TopDeeds(Fell, "place", 3))],
+ omens: [(Ambient, "o.mi_thank_grove.1")],
+ effects: [Scatter(block: "sapling", count: 16, r: 10), TempLaw(law: "grove_night", site: Sphere("place", 24), ticks: 2400)], tags: ["fell"]),
+
+(id: "mi_returned", kind: Miracle, tier: T, tone: Warm, weight: 10, cooldown: 48000, max_per_world: 3,
+ needs: [Hist("species_wiped", 24000)], binds: [Slot("species", OldMark("species_wiped"))],
+ omens: [(Creatures, "o.mi_returned.1")],
+ effects: [SpawnGroup(slot: "species", count: 5), ProposeLaw(law: "wary_peace"), Clear("species_wiped")], tags: ["returned"]),
+
+(id: "mi_answered", kind: Miracle, tier: U, tone: Wild, weight: 9, cooldown: 96000, max_per_world: 2, cause: Belief,
+ needs: [Belief(8), Hist("shrine", 0)], binds: [Slot("belief", BeliefMaxFollowers)],
+ omens: [(Creatures, "o.mi_answered.1"), (Sky, "o.mi_answered.2"), (Villager, "o.mi_answered.3")],
+ effects: [ProposeLaw(law: "answered_prayer"), Mood(mood: Awe, strength: 70)], tags: ["faith"]),
+
+(id: "mi_lost_item", kind: Miracle, tier: S, tone: Warm, weight: 10, cooldown: 6000,
+ needs: [Fact(Lost, 1)], binds: [Slot("place", Mark("lost_items"))],
+ omens: [(Ambient, "o.mi_lost_item.1")],
+ effects: [ReturnItem], tags: ["death"]),
+
+(id: "mi_golden_harvest", kind: Miracle, tier: T, tone: Warm, weight: 10, cooldown: 36000, max_per_world: 3,
+ needs: [Hist("feud_settled", 0)], binds: [Slot("place", Mark("feud_settled"))],
+ omens: [(Villager, "o.mi_golden_harvest.1")],
+ effects: [Stamp(structure: "shared_table"), TempLaw(law: "golden_harvest", ticks: 6000), Mood(mood: Joy, strength: 60), Clear("feud_settled")], tags: ["feast"]),
+
+(id: "mi_guardian_stone", kind: Miracle, tier: T, tone: Warm, weight: 10, cooldown: 36000, max_per_world: 3,
+ needs: [Hist("averted_disaster", 0)], binds: [Slot("event", PastEvent("averted_disaster"))],
+ omens: [(Villager, "o.mi_guardian_stone.1")],
+ effects: [Stamp(structure: "guardian_stone"), ProposeLaw(law: "guardian_ward", site: Sphere("place", 64)), Clear("averted_disaster")], tags: ["ward"]),
+
+// ---------------- legends (Whispers, free) ----------------
+(id: "le_epithet", kind: Legend, tier: W, tone: Wry, weight: 8, cooldown: 36000, max_per_world: 4,
+ needs: [Fact(TopPressure, 20)], binds: [Slot("deed", TopChannel)],
+ effects: [GiveTitle], tags: ["title"]),
+
+(id: "le_tall_tale", kind: Legend, tier: W, tone: Wry, weight: 10, cooldown: 2400,
+ needs: [Hist("recorded", 0)], binds: [Slot("event", PastEvent("")), Slot("actor", VillagerNear(0))],
+ effects: [SeedBelief(text: "b.le_tall_tale", distort: CountX3)], tags: ["tale"]),
+
+(id: "le_ghost_story", kind: Legend, tier: W, tone: Grim, weight: 8, cooldown: 24000, max_per_world: 3,
+ needs: [Hist("death_site", 0)], binds: [Slot("place", DeathSite), Slot("actor", VillagerNear(0))],
+ effects: [SeedBelief(text: "b.le_ghost_story", distort: AddOmen), ProposeLaw(law: "shunned_ground", site: Sphere("place", 24))], tags: ["death", "tale"]),
+
+(id: "le_false_cause", kind: Legend, tier: W, tone: Wry, weight: 8, cooldown: 4800,
+ needs: [Hist("recorded", 0)], binds: [Slot("event", PastEvent("")), Slot("actor", VillagerNear(0))],
+ effects: [SeedBelief(text: "b.le_false_cause", distort: WrongCause)], tags: ["tale"]),
+
+(id: "le_prophecy", kind: Legend, tier: W, tone: Grim, weight: 12, cooldown: 2400,
+ needs: [Fact(Pending, 1)], binds: [Slot("event", PendingEvent), Slot("actor", VillagerNear(0))],
+ effects: [Warn(ticks: 600), SeedBelief(text: "b.le_prophecy")], tags: ["prophecy"]),
+]

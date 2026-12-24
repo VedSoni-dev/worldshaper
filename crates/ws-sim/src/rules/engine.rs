@@ -323,7 +323,7 @@ pub struct Engine {
     pub(crate) matured: Vec<BlockPos>,
     pub(crate) water_slow: bool,
     // per tick
-    pub(crate) starved: bool, fizzles: u8, notes: u8,
+    pub(crate) starved: bool, pub(crate) fizzles: u8, notes: u8,
     spawn_tick: u64, spawned: Vec<(u16, SectionPos)>,
     news: Vec<u64>,
     // scratch, reused
@@ -1002,7 +1002,7 @@ impl Engine {
             let total = (drift + new - old).clamp(-60, 60);
             new = (old + total - drift).clamp(0, 100);
             if new == old { return false; }
-            match m.perm.iter_mut().find(|x| x.0 == prop as u8) { Some(x) => x.1 = (drift + new - old) as i8, None if m.perm.len() < 8 => m.perm.push((prop as u8, (new - old) as i8)), None => return false }
+            match m.perm.iter().position(|x| x.0 == prop as u8) { Some(i) => m.perm[i].1 = (drift + new - old) as i8, None if m.perm.len() < 8 => m.perm.push((prop as u8, (new - old) as i8)), None => return false }
         } else {
             if new == old || m.timed >= 8 { return false; }
             m.timed += 1;

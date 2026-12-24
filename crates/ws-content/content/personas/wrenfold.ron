@@ -21,7 +21,7 @@
     hint: "Odra's up before the baker some mornings, carrying a bucket toward the Founder's Oak. A tree that old ought to manage on its own.",
     caught: "I am inspecting it. At four in the morning. With a bucket. As elders do.")),
 
-(key: "brannoc", nick: ["bram", "bran"], tic: (text: "hm", at: Start, pct: 35),
+(key: "brannoc", nick: ["bram", "bran"], tic: (text: "Hm.", at: Start, pct: 35),
   lines: [
     (a: "greet", w: "first", t: "You're the knoll one. Mind the furrows. Those are this year's bread."),
     (a: "greet", w: "day", t: "{you}. If you've come to talk, talk while I work."),
@@ -138,7 +138,7 @@
     hint: "Tam's on his roof an hour before midnight, every night, talking. There's nobody up there with him. We've checked.",
     caught: "Oh… I was only… the roof needed… I was talking to it. Don't tell Odra.")),
 
-(key: "wessa", nick: ["the trader", "the merchant"], tic: (text: "between us", at: Start, pct: 35),
+(key: "wessa", nick: ["the trader", "the merchant"], tic: (text: "Between us:", at: Start, pct: 35),
   lines: [
     (a: "greet", w: "first", t: "A customer. Or a browser. I can turn one into the other."),
     (a: "greet", w: "day", t: "{you}! My favourite kind of visitor: the kind with pockets."),
@@ -175,7 +175,7 @@
     caught: "I was only… these are… don't tell Dov.",
     loss: "my woodpile's been short every morning this month")),
 
-(key: "pip", nick: ["the child", "the kid"], tic: (text: "guess what", at: Start, pct: 40),
+(key: "pip", nick: ["the child", "the kid"], tic: (text: "Guess what!", at: Start, pct: 40),
   lines: [
     (a: "greet", w: "first", t: "You're the knoll person! I saw you first. Everyone says they did but it was me."),
     (a: "greet", w: "day", t: "{you}! What did you do today? Did you break anything? Can I see?"),
@@ -214,7 +214,7 @@
     hint: "Maro says twelve woolbacks. Stand at the pen and count. Take your time. You won't need much.",
     caught: "I'm only counting. It comes out the same every time. That's the trouble.")),
 
-(key: "kessa", nick: ["the builder"], tic: (text: "right", at: Start, pct: 35),
+(key: "kessa", nick: ["the builder"], tic: (text: "Right.", at: Start, pct: 35),
   lines: [
     (a: "greet", w: "first", t: "You. Can you lift? Never mind. You're the knoll one. What."),
     (a: "greet", w: "day", t: "{you}. If you're crossing my bridge, step on the third plank and tell me it isn't perfect."),

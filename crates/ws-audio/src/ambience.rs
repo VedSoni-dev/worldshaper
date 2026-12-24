@@ -5,7 +5,7 @@ use crate::{biome::BiomeProfile, dsp::*};
 const WIND_G: f32 = 0.5; const RUSTLE_G: f32 = 0.22; const WHISTLE_G: f32 = 0.11; const SURF_G: f32 = 0.34;
 const RAIN_HISS: f32 = 0.15; const RAIN_PAT: f32 = 1.4; const RAIN_LOW: f32 = 0.5;
 const BROOK_G: f32 = 0.32; const BUBBLE_G: f32 = 0.07;
-const CAVE_DRONE: f32 = 0.028; const CAVE_RUMBLE: f32 = 0.1; const CAVE_MOAN: f32 = 0.22; const DRIP_G: f32 = 0.09;
+const CAVE_DRONE: f32 = 0.02; const CAVE_RUMBLE: f32 = 0.1; const CAVE_MOAN: f32 = 0.22; const DRIP_G: f32 = 0.09;
 const CRICKET_G: f32 = 0.022; const KATYDID_G: f32 = 0.05; const FROG_G: f32 = 0.05; const BIRD_G: f32 = 0.085; const UNDERWATER_G: f32 = 0.9; const STRANGE_G: f32 = 0.02;
 
 #[derive(Clone, Copy, Debug)]

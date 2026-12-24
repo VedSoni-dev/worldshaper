@@ -78,6 +78,24 @@ pub(super) fn chip_flow(ui: &mut Ui, n: usize, text: impl Fn(usize) -> (String, 
     hit
 }
 
+/// The Home scrim: black 45% at the left edge easing to nothing at `w`. `Draw::Box` only grades vertically, so
+/// this is a run of strips that each cover whole device pixels and never overlap: no seams at any scale.
+/// The strip width is chosen so neighbouring strips differ by at most one 8-bit alpha step.
+fn scrim(ui: &mut Ui, w: f32) {
+    let h = ui.canvas().h;
+    let px = ui.hair();                       // one device pixel in points
+    let total = (w / px).round().max(1.0);    // device pixels to cover
+    let strip = (total / 128.0).floor().max(1.0);
+    let n = (total / strip).ceil() as u32;
+    for i in 0..n {
+        let (x0, x1) = (i as f32 * strip, ((i + 1) as f32 * strip).min(total));
+        let t = (x0 + x1) * 0.5 / total;
+        let a = 0.45 * (1.0 - t).powf(1.6);
+        if a < 0.002 { break; }
+        ui.fill(Rect::new(x0 * px, 0.0, (x1 - x0) * px, h), 0.0, rgba(0x000000, a));
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Start { #[default] Classic, Truth, Describe }
 
@@ -220,7 +238,7 @@ impl HomeUi {
     fn home(&mut self, ui: &mut Ui, data: &HomeData, app: &AppSettings) {
         let c = ui.canvas();
         let th = ui.th;
-        ui.scrim_left(520.0);
+        scrim(ui, 520.0);
         ui.text(64.0, 96.0, "Worldshaper", TextStyle::Display, th.ink1);
         let last = data.worlds.iter().find(|w| w.id == app.last_world).or_else(|| data.worlds.iter().max_by_key(|w| w.last_played));
         self.buf.clear();

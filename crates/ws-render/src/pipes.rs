@@ -88,7 +88,7 @@ impl Pipes {
             lod: make(gpu, Desc { label: "lod", layout: &l_lod, module: &lod_m, vs: "vs_lod", fs: Some("fs_lod"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: back }),
             lod_fade: make(gpu, Desc { label: "lod fade", layout: &l_lod, module: &lod_m, vs: "vs_lod", fs: Some("fs_lod_fade"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: back }),
             sky: make(gpu, Desc { label: "sky", layout: &l_scene, module: &sky, vs: "vs_sky", fs: Some("fs_sky"), target: hdr.clone(), depth: Some(sky_depth), cull: None }),
-            clouds: make(gpu, Desc { label: "clouds", layout: &l_clouds, module: &sky, vs: "vs_clouds", fs: Some("fs_clouds"), target: hdr_blend.clone(), depth: None, cull: None }),
+            clouds: make(gpu, Desc { label: "clouds", layout: &l_clouds, module: &sky, vs: "vs_clouds", fs: Some("fs_clouds"), target: hdr_blend.clone(), depth: Some(wgpu::DepthStencilState { depth_compare: Some(wgpu::CompareFunction::Always), ..gpu.depth_state(false) }), cull: None }),
             target: make(gpu, Desc { label: "target block", layout: &l_scene, module: &fx, vs: "vs_target", fs: Some("fs_target"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: back }),
             weather: make(gpu, Desc { label: "weather", layout: &l_scene, module: &fx, vs: "vs_weather", fs: Some("fs_weather"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: None }),
             bloom_first: post_pipe("bloom first", "fs_bloom_first", plain(gpu.hdr_format)),

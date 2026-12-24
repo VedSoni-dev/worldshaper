@@ -32,6 +32,7 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
         let mode = if span > 0.0 { (peak - lo) as f32 / span } else { 0.5 };
         let (vmin, vmax) = (ore.vein_min.max(1) as i32, ore.vein_max.max(ore.vein_min).max(1) as i32);
         let seam = vmax >= 12;
+        let liquid = reg.bprops(block).get(Prop::Fluid) > 0;
         for nz in -1..=1 { for nx in -1..=1 {
             let (hx, hz) = (buf.pos.x + nx, buf.pos.z + nz);
             let mut r = Rng::from_seed(rng::hash_pos(salt ^ (oi as u64).wrapping_mul(0x9E37_79B9), hx, 0, hz));
@@ -54,7 +55,7 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
                 for _ in 0..size {
                     if let Some(i) = buf.index(px, py, pz) {
                         let b = buf.cells[i].block();
-                        if hosts.contains(&b) || (any_stone && !b.is_air() && reg.block(b).tags.contains(&stone_tag)) { buf.cells[i] = Cell::new(block); }
+                        if (hosts.contains(&b) || (any_stone && !b.is_air() && reg.block(b).tags.contains(&stone_tag))) && (!liquid || enclosed(buf, px, py, pz)) { buf.cells[i] = Cell::new(block); }
                     }
                     // Seams lie flat; other veins clump.
                     let step = walk.below(if seam { 14 } else { 6 });
@@ -64,4 +65,10 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
             }
         } }
     }
+}
+
+/// A liquid pocket may only replace rock that has no open cell beside or under it, and never on the column's rim,
+/// where the neighbour cannot be seen.
+fn enclosed(buf: &ColumnBuf, x: i32, y: i32, z: i32) -> bool {
+    [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)].iter().all(|d| buf.index(x + d.0, y + d.1, z + d.2).is_some_and(|i| !buf.cells[i].is_air()))
 }

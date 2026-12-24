@@ -1,20 +1,26 @@
 //! `worldshaper`: the game, plus `bot`, `headless`, `bench`, `bench-compare`, `soak` and `icon`.
 //! Design: docs/design/performance.md. Notes: docs/build/app.md.
 mod alloc;
+mod bench;
 mod bot;
 mod camera;
 mod colgen;
 mod game;
 mod governor;
+mod headless;
 mod host;
+mod icon;
 mod input;
 mod meshing;
 mod offscreen;
+mod persona;
 mod platform;
 mod pool;
 mod shelf;
 mod simthread;
+mod soak;
 mod stats;
+mod syncworld;
 mod triple;
 #[path = "uihost_stub.rs"]
 mod uihost;
@@ -49,7 +55,7 @@ impl Args {
         out
     }
 }
-const FLAGS: &[&str] = &["--help", "--version", "--window", "--keep", "--verbose", "--no-render", "--classic"];
+const FLAGS: &[&str] = &["--help", "--version", "--verbose", "--quick"];
 
 const HELP: &str = "Worldshaper
 
@@ -78,6 +84,11 @@ fn main() {
         _ if raw.iter().any(|a| a == "--help" || a == "-h") => { print!("{HELP}"); 0 }
         _ if raw.iter().any(|a| a == "--version") => { println!("worldshaper {}", env!("CARGO_PKG_VERSION")); 0 }
         Some("bot") => bot::run(&Args { list: raw[1..].to_vec() }),
+        Some("headless") => headless::run(&Args { list: raw[1..].to_vec() }),
+        Some("bench") => bench::run(&Args { list: raw[1..].to_vec() }),
+        Some("bench-compare") => bench::compare_cmd(&Args { list: raw[1..].to_vec() }),
+        Some("soak") => soak::run(&Args { list: raw[1..].to_vec() }),
+        Some("icon") => icon::run(&Args { list: raw[1..].to_vec() }),
         _ => play(Args { list: raw }),
     };
     std::process::exit(code);

@@ -96,6 +96,8 @@ pub struct Game {
     idle_snap: Snapshot, time: f64, last_frame_ns: u64, pub frames: u64, pub frame_ms: Ring, pub hot_allocs: u64, pub last_stats: FrameStats, last_cam: Camera,
     thumbs_have: Vec<String>, next_thumb_at: f64, thumb_pending: bool, last_thumb: Option<Thumb>, was_paused: bool,
     opens: VecDeque<PathBuf>, import_file: Option<PathBuf>, pub export_override: Option<PathBuf>,
+    /// Bots: movement decided elsewhere replaces the held keys.
+    pub auto_move: Option<MoveInput>,
     quit: bool, debug: String, next_slow: f64, shed: u8, next_shed: f64, pub footprint_mb: f32, ai_info_at: f64,
 }
 
@@ -127,7 +129,7 @@ impl Game {
             last_cam: Camera { pos: Vec3::new(0.0, 100.0, 0.0), yaw: 0.0, pitch: 0.0, fov_deg: 75.0, third_person: false },
             thumbs_have: Vec::new(), next_thumb_at: f64::MAX, thumb_pending: false, last_thumb: None, was_paused: true,
             opens: VecDeque::new(), import_file: None, export_override: None,
-            quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
+            auto_move: None, quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
         };
         g.meshes.radius_m = g.settings.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0;
         g.ui.set_bindings(&g.bindings, None);
@@ -626,6 +628,7 @@ impl Game {
         let dir = [axis(Action::Right, Action::Left), axis(Action::Forward, Action::Back)];
         if dir == [0.0, 0.0] { self.sprint_on = false; }
         let typing = self.ui_out.wants_keys;
+        if let Some(m) = self.auto_move { self.look.yaw = m.yaw; self.look.pitch = m.pitch; s.sim.send(Command::Move(m)); return; }
         s.sim.send(Command::Move(MoveInput {
             dir: if typing { [0.0, 0.0] } else { dir }, yaw: self.look.yaw, pitch: self.look.pitch, jump: h(Action::Jump) && !typing, sprint, crouch,
             rise: if player.flying && !typing { (h(Action::Jump) as i32 - crouch as i32) as f32 } else { 0.0 },

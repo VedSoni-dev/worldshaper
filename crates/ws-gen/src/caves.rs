@@ -57,16 +57,26 @@ pub fn landmarks(g: &Generator, x: i32, z: i32, r: i32, out: &mut Vec<Landmark>)
     });
 }
 
-struct Ctx<'a> { buf: &'a mut ColumnBuf, cap: [i16; 1024], water: BlockId, reg: &'a Registry }
+/// The pool of a room: nothing else may open a cell inside it or right beside it, so no liquid ever stands against air.
+#[derive(Clone, Copy)] struct Pool { x: i32, z: i32, ax: f32, az: f32, top: i32, seed: u32 }
+struct Ctx<'a> { buf: &'a mut ColumnBuf, cap: [i16; 1024], water: BlockId, reg: &'a Registry, pools: ArrayVec<Pool, 24>, ox: i32, oz: i32 }
 impl Ctx<'_> {
     /// Remove one block if the rules allow. Returns true when the cell is now open (or already was).
-    #[inline] fn open(&mut self, lx: usize, y: i32, lz: usize, with: Cell) -> bool {
+    #[inline] fn open(&mut self, lx: usize, y: i32, lz: usize, with: Cell, owner: u32) -> bool {
         let i = lx | lz << 5;
         if y < 5 || y > self.cap[i] as i32 { return false; }
         let ci = i | (y as usize) << 10;
         let c = self.buf.cells[ci];
         if c.is_air() { return true; }
         if c.block() == self.water { return false; }
+        if with.is_air() || owner != 0 {
+            let (x, z) = (self.ox + lx as i32, self.oz + lz as i32);
+            for p in &self.pools {
+                if p.seed == owner || y > p.top + 1 { continue; }
+                let (dx, dz) = ((x - p.x) as f32 * p.ax, (z - p.z) as f32 * p.az);
+                if dx * dx + dz * dz < 1.0 { return false; }
+            }
+        }
         self.buf.cells[ci] = with;
         // Opening the surface: whatever grew on it goes too.
         if y == self.buf.ground[i] as i32 && y + 1 < WORLD_HEIGHT {
@@ -97,12 +107,14 @@ pub fn carve(g: &Generator, buf: &mut ColumnBuf) {
     }
     let ids = g.ids;
     let id = |k: &str| g.reg.block_id(Sym::new(k));
-    let mut cx = Ctx { buf, cap, water: ids.water, reg: &g.reg };
+    let mut cx = Ctx { buf, cap, water: ids.water, reg: &g.reg, pools: ArrayVec::new(), ox, oz };
 
     // Rooms first, so tunnels cut through their walls and not through their pools.
     let deco = Deco { lumen: id("lumen"), glowcap: id("glowcap"), moss: id("moss"), mushroom: id("mushroom"), wen: id("wen_ore"), keening: id("keening_shard"), quicksilt: id("quicksilt"), harrow: id("harrow_ore"), glass: id("glasstone"), stone: ids.stone, deep: ids.deepstone, water: ids.water };
     let mut rooms = ArrayVec::<Cavern, 24>::new();
-    rooms_in(g, 0..3, ox - ROOM_MAX, oz - ROOM_MAX, ox + 31 + ROOM_MAX, oz + 31 + ROOM_MAX, &mut |c| { let _ = rooms.try_push(c); });
+    rooms_in(g, 0..3, ox - ROOM_MAX - 8, oz - ROOM_MAX - 8, ox + 31 + ROOM_MAX + 8, oz + 31 + ROOM_MAX + 8, &mut |c| { let _ = rooms.try_push(c); });
+    // Pools reach across column borders, so every room near enough to matter is listed, drawn here or not.
+    for c in &rooms { if let Some(top) = pool_top(c) { let _ = cx.pools.try_push(Pool { x: c.x, z: c.z, ax: 1.0 / (c.rx as f32 * 1.2 + 3.0), az: 1.0 / (c.rz as f32 * 1.2 + 3.0), top, seed: c.seed }); } }
     for c in &rooms { cavern(&mut cx, c, &deco, ox, oz); }
 
     // Tunnels: every column within reach contributes its worms.
@@ -164,18 +176,21 @@ fn worm(cx: &mut Ctx, seed: u64, start: [f32; 3], len: i32, radius: f32, shaft: 
             if h2 > r2 { continue; }
             for y in by - ri..=by + ri {
                 let fy = (y as f32 + 0.5 - p[1]) * 1.2;
-                if h2 + fy * fy <= r2 { cx.open((x - ox) as usize, y, (z - oz) as usize, Cell::AIR); }
+                if h2 + fy * fy <= r2 { cx.open((x - ox) as usize, y, (z - oz) as usize, Cell::AIR, 0); }
             }
         } }
     }
 }
+
+/// y of the top liquid cell of a room's pool. Pools stand in the deepest part of the bowl.
+fn pool_top(c: &Cavern) -> Option<i32> { match c.kind { Kind::Flooded => Some(c.y - (c.ry as f32 * 0.18) as i32), Kind::Plain => None, _ => Some(c.y - (c.ry as f32 * 0.5) as i32) } }
 
 struct Deco { lumen: BlockId, glowcap: BlockId, moss: BlockId, mushroom: BlockId, wen: BlockId, keening: BlockId, quicksilt: BlockId, harrow: BlockId, glass: BlockId, stone: BlockId, deep: BlockId, water: BlockId }
 
 fn cavern(cx: &mut Ctx, c: &Cavern, d: &Deco, ox: i32, oz: i32) {
     let (x0, x1, z0, z1) = ((c.x - c.rx - 3).max(ox), (c.x + c.rx + 3).min(ox + 31), (c.z - c.rz - 3).max(oz), (c.z + c.rz + 3).min(oz + 31));
     // Pools stand in the deepest part of the bowl.
-    let pool = match c.kind { Kind::Flooded => c.y - (c.ry as f32 * 0.18) as i32, Kind::Plain => i32::MIN, _ => c.y - (c.ry as f32 * 0.5) as i32 };
+    let pool = pool_top(c).unwrap_or(i32::MIN);
     let liquid = Cell::new(if c.kind == Kind::Hollow { if d.quicksilt.is_air() { d.water } else { d.quicksilt } } else { d.water });
     for z in z0..=z1 { for x in x0..=x1 {
         let (dx, dz) = ((x - c.x) as f32 / c.rx as f32, (z - c.z) as f32 / c.rz as f32);
@@ -192,7 +207,7 @@ fn cavern(cx: &mut Ctx, c: &Cavern, d: &Deco, ox: i32, oz: i32) {
         // A stalagmite keeps its foot.
         let spike = if c.kind == Kind::Plain && roll < 3 { 1 + (h >> 8) as i32 % 3 } else { 0 };
         let mut opened = false;
-        for y in floor + spike..=roof { opened |= cx.open(lx, y, lz, if y <= pool { liquid } else { Cell::AIR }); }
+        for y in floor + spike..=roof { opened |= cx.open(lx, y, lz, if y <= pool { liquid } else { Cell::AIR }, c.seed); }
         if !opened || spike > 0 { continue; }
         let i = lx | lz << 5;
         let (below, at, above) = (i | ((floor - 1).max(0) as usize) << 10, i | (floor as usize) << 10, i | ((roof + 1).min(WORLD_HEIGHT - 1) as usize) << 10);

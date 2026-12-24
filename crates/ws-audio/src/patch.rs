@@ -78,7 +78,7 @@ impl Patch {
     }
     /// Rough peak of the summed layers at the onset, used to level patches built from parts.
     pub fn est_peak(&self) -> f32 {
-        self.layers[..self.n as usize].iter().filter(|l| l.delay < 0.03).map(|l| l.gain * match (l.wave, l.filt) { (Wave::Noise, Filt::Bp) => 0.4, (Wave::Noise, Filt::Hp) => 0.5, (Wave::Noise, _) => 0.3, (_, Filt::Off) => 1.0, _ => 0.6 }).sum()
+        self.layers[..self.n as usize].iter().filter(|l| l.delay < 0.03).map(|l| l.gain * match (l.wave, l.filt) { (Wave::Noise, Filt::Bp) => (0.5 / l.q).clamp(0.3, 1.0), (Wave::Noise, Filt::Hp) => 1.5, (Wave::Noise, _) => 0.3, (_, Filt::Off) => 1.0, _ => 0.6 }).sum()
     }
     /// Upper bound of the audible length in seconds.
     pub fn dur(&self) -> f32 { self.layers[..self.n as usize].iter().map(|l| l.len()).fold(0.0, f32::max) }

@@ -113,6 +113,8 @@ fn activate(w: &mut World, mut col: Column) {
     w.cols.insert(col, tick);
     if let Some(l) = w.cols.get_mut(pos) { l.edited = edited; l.save_dirty = dirty; }
     w.lightq.engine.column_added(pos);
+    // neighbours meshed their border against nothing: they must look again
+    for dz in -1..=1 { for dx in -1..=1 { if (dx != 0 || dz != 0) && let Some(n) = w.cols.get_mut(ColumnPos::new(pos.x + dx, pos.z + dz)) { n.mesh_dirty = 0xFF; for v in &mut n.version { *v = v.wrapping_add(1); } } } }
     crate::rules::on_column(w, pos, true);
     crate::spawn::on_column(w, pos, true);
 }

@@ -1,7 +1,7 @@
 //! OWNER: rule engine agent. Native behaviour of properties that is not fire, fluid or growth: heat, cold,
 //! porous, corrosion, loose and floating blocks, charge and conduction, explosions.
 //! Natives read effective properties only, so a law that changes a property changes the physics.
-use crate::rules::{core::*, eval::{ignited, is_wet, stores_level}, index::*, with};
+use crate::rules::{engine::*, eval::{ignited, is_wet, stores_level}, index::*, with};
 use crate::world::World;
 use ws_types::{glam::Vec3, limits as l, rng::mix, *};
 

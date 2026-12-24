@@ -144,3 +144,24 @@ fn a_dropped_file_brings_up_import_and_same_input_draws_the_same() {
     let run = || { let mut r = Rig::new([1920.0, 1080.0]); let mut v = Vec::new(); r.home.open(Screen::NewWorld); for i in 0..50 { r.frame([300.0 + i as f32 * 9.0, 200.0 + i as f32 * 5.0], i % 7 == 3, i % 7 == 3, i % 7 == 4, &[], ""); v.push(format!("{:?}", r.ui.draw_list().items)); } v };
     assert!(run() == run());
 }
+
+#[test]
+fn home_scrim_has_no_seams_at_any_size() {
+    for (size, backing) in [([1280.0, 720.0], 1.0), ([1920.0, 1080.0], 1.0), ([1280.0, 720.0], 2.0), ([1440.0, 900.0], 2.0), ([1100.0, 700.0], 1.0)] {
+        let mut ui = Ui::new(); let mut home = HomeUi::with_entropy(1); let mut app = AppSettings::default(); let data = demo_data();
+        ui.begin_frame(&UiInput { size, scale: backing, dt: 1.0 / 60.0, mouse: [-9.0, -9.0], ..Default::default() }, &A11y::from_settings(&app));
+        home.frame(&mut ui, &data, &mut app);
+        let out = ui.end_frame(); let k = out.draw.scale;
+        // The scrim is the leading run of full-height black boxes.
+        let strips: Vec<(f32, f32, u8)> = out.draw.items.iter().map_while(|d| match d { Draw::Box { r, fill, radius, .. } if *radius == 0.0 && fill[..3] == [0, 0, 0] && r.y == 0.0 => Some((r.x * k, r.right() * k, fill[3])), _ => None }).collect();
+        assert!(strips.len() > 60, "{size:?}: {} strips", strips.len());
+        assert_eq!(strips[0].0, 0.0);
+        for w in strips.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            assert!((a.1 - a.1.round()).abs() < 1e-3, "{size:?}: edge {} is not on a device pixel", a.1);
+            assert!((a.1 - b.0).abs() < 1e-3, "{size:?}: gap or overlap between {} and {}", a.1, b.0);
+            assert!(b.2 <= a.2 && a.2 - b.2 <= 2, "{size:?}: alpha jumps {} -> {}", a.2, b.2);
+        }
+        assert!(strips[0].2 >= 112 && strips.last().unwrap().2 <= 2);
+    }
+}

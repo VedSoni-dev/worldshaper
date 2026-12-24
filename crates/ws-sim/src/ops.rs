@@ -31,6 +31,22 @@ impl World {
     }
 }
 
+impl World {
+    /// Property changes of laws that only hold in a place (`LawScope::Region` / `Sphere`). The registry carries
+    /// World-scope laws only, so whoever keeps instance props (creatures, the player) or tests a block in a rule
+    /// condition calls this with the thing's position. `props` starts as the effective props and is changed in place.
+    pub fn scoped_mods(&self, at: BlockPos, kind: Kinds, key: Sym, tags: &[Sym], props: &mut Props) {
+        if !self.has_scoped { return; }
+        let base = *props;
+        for l in &self.laws_view {
+            if l.scope == LawScope::World || !matches!(l.status, LawStatus::Active | LawStatus::Locked) || !l.scope.contains(at) { continue; }
+            for m in &l.mods { if m.sel.matches(kind, key, tags, &base) { let v = if l.strength < 100 && matches!(m.op, Math::Add | Math::Sub) { (m.v as u32 * l.strength as u32 / 100) as u8 } else { m.v }; props.apply(m.prop, m.op, v); } }
+        }
+    }
+    /// True when an active law that only holds in a place covers `at` (cheap pre-check for the above).
+    pub fn in_scoped_law(&self, at: BlockPos) -> bool { self.has_scoped && self.laws_view.iter().any(|l| l.scope != LawScope::World && matches!(l.status, LawStatus::Active | LawStatus::Locked) && l.scope.contains(at)) }
+}
+
 // ------------------------------------------------------------------ laws and the registry
 
 fn law_signature(laws: &[Law]) -> u64 {
@@ -45,6 +61,7 @@ pub(crate) fn refresh_laws(w: &mut World, force: bool) {
     if sig != w.law_sig || force {
         w.law_sig = sig;
         w.laws_view.clone_from(&w.law.laws);
+        w.has_scoped = w.laws_view.iter().any(|l| l.scope != LawScope::World && matches!(l.status, LawStatus::Active | LawStatus::Locked) && !l.mods.is_empty());
         w.registry_dirty = true; w.hud_dirty = true;
     }
     // dials can drift without the set changing (expiry, strength ramps inside ws-law)

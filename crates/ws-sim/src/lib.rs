@@ -36,7 +36,7 @@ impl World {
             time: time::TimeState::default(),
             law: ws_law::LawState::new(&settings), mind: ws_mind::MindState::new(&settings), magic: ws_create::magic::MagicState::new(&settings), director: ws_law::director::Director::new(&settings),
             rules: Default::default(), creatures: Default::default(),
-            dials: [100; Dial::ALL.len()], laws_view: Vec::new(), law_sig: 0, bases: Vec::new(),
+            dials: [100; Dial::ALL.len()], laws_view: Vec::new(), law_sig: 0, has_scoped: false, bases: Vec::new(),
             forming: Vec::new(), forming_serial: 0, stamps: Vec::new(), chests: BTreeMap::new(), retired: Vec::new(), skip: 0,
             stations: vec![StationKind::Hand], pressures: Vec::new(), pressures_at: 0, settings_ver: 1, settings_arc: Arc::new(settings.clone()),
             history_arc: Arc::new(Vec::new()), history_len: 0, history_sig: 0,

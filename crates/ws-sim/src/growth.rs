@@ -1,7 +1,7 @@
 //! OWNER: rule engine agent. Growth, spread, decay, withering, saplings and the catch-up of sections that
 //! were away. All of it runs on random ticks (16 cells per ticking section per tick), so every rate in the
 //! game is tuned through properties and the growth and decay dials, never through another ticker.
-use crate::rules::{core::*, eval::is_wet, index::*, with};
+use crate::rules::{engine::*, eval::is_wet, index::*, with};
 use crate::world::World;
 use ws_types::{limits as l, rng::mix, *};
 

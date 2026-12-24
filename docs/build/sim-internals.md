@@ -1,6 +1,6 @@
 # ws-sim internals (shared by the three ws-sim agents)
 
-Lead owns `lib.rs world.rs player.rs inventory.rs physics.rs ops.rs snapshot.rs time.rs save.rs light.rs stream.rs`.
+Lead owns `lib.rs world.rs player.rs inventory.rs physics.rs ops.rs commands.rs snapshot.rs time.rs save.rs light.rs stream.rs script.rs`.
 Rule engine agent owns `rules.rs natives.rs fluids.rs fire.rs growth.rs`. Creatures agent owns `entity.rs creatures.rs path.rs spawn.rs combat.rs villager_body.rs`.
 The lead created one-screen skeletons of your files so the crate compiles. They are yours: replace the bodies, add anything, add `mod` lines to `lib.rs` for new files. **Keep the signatures marked "called by the lead"** (ask in your report if one must change). Everything in `World` is `pub`: read anything, but only write state you own or through the methods below.
 
@@ -41,7 +41,6 @@ time/weather/season, bases, landmarks, HUD   lead
 - `w.changes: Vec<CellChange>` is **drained by the rule engine** at the start of `rules::step` (neighbour triggers, waking fluids/fire, census). It then holds edits made later in the tick (ops, player) until the next `rules::step`. Nobody else clears it.
 - `w.edits_this_tick` counts `set_cell` calls; rule edits should stop at `limits::EDITS_PER_TICK`. Player edits are never refused.
 - Columns are active only within `R_BLOCK` (+ hysteresis to `R_UNLOAD`) of the player; block ticks only within `R_TICK`: use `w.tick_columns()` (sorted) for random ticks / fluids / fire.
-- Only World-scope laws change `Registry::eff_*`. Scoped laws (`Region`, `Sphere`) must be honoured by the rule engine when it runs their rules.
 
 ## Entities
 `w.ents.list: Vec<Entity>` in id order. Slots are stable during a tick. Fields: see `world.rs::Entity` (pos = feet centre, `prev` for interpolation, `props` = instance props, `flags` = `Flag` bits, `goal/target/goal_at/goal_ticks/speed_pct`, `cool`, `stack`, `brain: entity::Brain`).
@@ -82,3 +81,22 @@ Light is derived state (recomputed on load) and is not hashed.
 
 ## Determinism rules the lead relies on
 Same commands -> same `state_hash`. Budgets count operations. Unloaded cells read as AIR: check `w.is_loaded(p)` before acting on "air" near the edge.
+
+## Laws that hold only in a place (update, read this)
+`Law::scope` is `World`, `Region(RegionId)` or `Sphere { center, r }` (magic bends, Director regions). Split of work:
+- **Registry** (`w.reg.eff_*`, what `w.bprops(p)` returns): World-scope laws only. The lead rebuilds it when the law set changes and then calls `rules::rebuild` and `creatures::rebuild`.
+- **Rule engine**: a `LawRule` of a scoped law fires only for hosts inside the scope: test `law.scope.contains(host_pos)` when the rule is about to run (cells: the cell; entities: `e.block_pos()`). Laws are in `w.laws_view` (all statuses; use Active and Locked).
+- **PropMods of scoped laws** are not in the registry (blocks have no per-cell props). Use `w.scoped_mods(at, kind, key, tags, &mut props)`: it applies every scoped law covering `at` to a copy of the effective props. `w.has_scoped` is false when no such law exists (then skip the call); `w.in_scoped_law(at)` is the cheap pre-check.
+  - Creatures agent: instance props of an entity = effective species props, then `scoped_mods` at its position (refresh every 40 ticks and in `creatures::rebuild`).
+  - Rule agent: `Cond::Prop` / `Cond::Is` on a block and block natives may call it when `w.has_scoped`; the known gap is that physics and the mesher never see scoped block props.
+- Strength < 100 scales `Add`/`Sub` mods (`v * strength / 100`), in the registry and in `scoped_mods` alike.
+
+## Other things added since the first version
+- **Light** is `ws_voxel::LightEngine` driven by the lead (`light.rs`); `set_cell` reports every write to it. Nothing for you to do. `w.light_at(p)` = `effective_light(raw, 15 - w.time.sky_light)`; for Sunfed use sky exposure: `w.light_raw(p) >> 4`.
+- **Orientation** lives in the cell level (docs/build/meshing.md): slab bit 0 = upper half, stairs/ladder bits 0-1 = side, door bits 0-1 side + bit 2 open. The player's placement sets it; a door collides only while bit 2 is clear. Do not use `level` as a growth stage on those shapes.
+- **Fluid level**: 0 = source, higher = further from it (mesher contract).
+- `w.time.lapse`: world ticks per sim tick (60 while the player sleeps). Growth and other slow natives should multiply their chance by it.
+- `w.ticks_at(p)` / `w.tick_columns()`: inside the `R_TICK` ring.
+- `w.settings.rules.{water_flows, plants_grow}` already gate the calls to `fluids::step` and `growth::step`; `fire_spreads`, `creatures_grief`, `creations_spread`, `villagers_can_die` are yours to honour.
+- `ws_sim::script::scripted(&world, &mut cmds)`: the deterministic bot used by the tests and `examples/headless.rs`.
+- `w.state_hash_parts()` names the blob that differs when a determinism test fails.

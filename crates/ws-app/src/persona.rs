@@ -1,7 +1,6 @@
 //! Playtest personas: 24 scripted players that drive the simulation only through `Command`s and what the
 //! snapshot shows, the way a person would. Deterministic for a given seed.
 use crate::camera::{aim, wrap_angle, PITCH_LIMIT};
-use crate::syncworld::SyncWorld;
 use glam::Vec3;
 use std::collections::BTreeMap;
 use ws_types::*;
@@ -57,6 +56,9 @@ pub const PERSONAS: &[Persona] = &[
     Persona { name: "healer", about: "Feeds villagers and animals, casts gentle magic", kit: 4, extras: &[("item", "bread", 32), ("item", "stew", 8), ("item", "focus_stone", 1)], acts: &[(Act::Gift, 4), (Act::Talk, 2), (Act::Tame, 2), (Act::Cast, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
     Persona { name: "sleeper", about: "Sleeps and waits; tests what neglect does", kit: 3, extras: &[], acts: &[(Act::Sleep, 6), (Act::Idle, 4)], says: KIND, dreams: DREAMS, far: 0.0 },
 ];
+/// A bit of everything, for soak runs. Not one of the 24.
+pub const MIXED: Persona = Persona { name: "mixed", about: "Walks, digs, builds, fights, talks and fuses in turn", kit: 2, extras: &[("block", "stonework", 64), ("item", "blade", 1), ("item", "striker", 1)],
+    acts: &[(Act::Wander, 2), (Act::Mine, 2), (Act::Build, 2), (Act::Hunt, 2), (Act::Talk, 2), (Act::Fuse, 2), (Act::Chop, 1), (Act::Describe, 1)], says: LIES, dreams: DREAMS, far: 0.0 };
 pub fn persona(name: &str) -> Option<&'static Persona> { PERSONAS.iter().find(|p| p.name.eq_ignore_ascii_case(name)) }
 
 pub struct Brain {
@@ -88,22 +90,20 @@ impl Brain {
     pub fn act(&self) -> Act { self.act }
     fn push(&mut self, c: Command) { *self.counts.entry(label(&c)).or_insert(0) += 1; self.cmds.push(c); }
 
-    /// Commands for the next tick.
-    pub fn think(&mut self, w: &SyncWorld) -> &[Command] {
+    /// Commands for the next tick, from what a player could see.
+    pub fn think(&mut self, snap: &Snapshot, reg: &Registry, generator: &ws_gen::Generator) -> &[Command] {
         self.cmds.clear();
-        let snap = &w.snap;
         let (p, hud, tick) = (&snap.player, &snap.hud, snap.tick);
-        let reg = &*w.registry;
         let mut rng = Rng::new(self.seed, tick, 1, 0x9E12);
         if !self.set_up {
             self.set_up = true;
-            self.yaw = w.generator.spawn().1; self.heading = self.yaw;
+            self.yaw = generator.spawn().1; self.heading = self.yaw;
             for (kind, key, n) in self.persona.extras { let k = Sym::new(key); let thing = if *kind == "block" { Thing::block(k) } else { Thing::item(k) }; if reg.exists(thing) { self.push(Command::CreativeGive { thing, count: *n }); } }
-            self.village = w.generator.landmarks(0, 0, 600).iter().min_by_key(|l| (l.at.x as i64).pow(2) + (l.at.z as i64).pow(2)).map(|l| l.at.center());
+            self.village = generator.landmarks(0, 0, 600).iter().min_by_key(|l| (l.at.x as i64).pow(2) + (l.at.z as i64).pow(2)).map(|l| l.at.center());
             if self.persona.far > 0.0 {
                 let a = (self.seed % 628) as f32 / 100.0;
                 let (x, z) = ((a.cos() * self.persona.far) as i32, (a.sin() * self.persona.far) as i32);
-                let y = w.generator.surface(x, z).y as f32 + 2.0;
+                let y = generator.surface(x, z).y as f32 + 2.0;
                 self.push(Command::Teleport { x: x as f32 + 0.5, y, z: z as f32 + 0.5 });
             }
         }

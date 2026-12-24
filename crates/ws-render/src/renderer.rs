@@ -36,7 +36,15 @@ const THUMB_ROW: u32 = (THUMB.0 * 4).div_ceil(256) * 256;
 
 /// Where the CPU time of the last frame went, milliseconds.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct CpuSplit { pub upload: f32, pub cull: f32, pub shadow_lists: f32, pub hooks: f32, pub encode: f32, pub submit: f32 }
+pub struct CpuSplit {
+    pub upload: f32, pub cull: f32, pub shadow_lists: f32, pub hooks: f32, pub encode: f32,
+    /// `CommandEncoder::finish`, `Queue::submit` and `Queue::present`, each on its own, and the device poll at the head of the frame.
+    pub finish: f32, pub submit: f32, pub present: f32, pub poll: f32,
+    /// GPU time of the newest frame read back (not smoothed), for telling a slow GPU from a slow call.
+    pub gpu_last: f32,
+    /// What was out of the ordinary: bit 0 far shadow cascade redrawn, 1 rain map redrawn, 2 sections uploaded, 3 quad arena grown.
+    pub what: u8,
+}
 
 /// Per-pass timing for the overlay and the bench file.
 #[derive(Clone, Copy, Debug, Default)]
@@ -53,6 +61,7 @@ struct GpuTimer {
     cur: Vec<&'static str>,
     period: f32,
     pub total_ms: f32,
+    pub last_ms: f32,
     pub passes: Vec<PassStat>,
 }
 impl GpuTimer {
@@ -62,7 +71,7 @@ impl GpuTimer {
         let rb = |n: &str| gpu.buffer(n, size, wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
         GpuTimer { set, resolve: gpu.buffer("timer resolve", size, wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC), read: [rb("timer read 0"), rb("timer read 1"), rb("timer read 2")],
             state: [Arc::new(AtomicU8::new(0)), Arc::new(AtomicU8::new(0)), Arc::new(AtomicU8::new(0))], names: [[""; MAX_PASSES]; 3], counts: [0; 3], cur: Vec::with_capacity(MAX_PASSES),
-            period: gpu.queue.get_timestamp_period(), total_ms: 0.0, passes: Vec::with_capacity(MAX_PASSES) }
+            period: gpu.queue.get_timestamp_period(), total_ms: 0.0, last_ms: 0.0, passes: Vec::with_capacity(MAX_PASSES) }
     }
     /// Start a frame. The previous frame's queries are resolved here, at the head of the new command buffer: resolving at the
     /// tail of their own buffer reads the last passes before their fragment stage has finished (seen on Metal).
@@ -108,7 +117,7 @@ impl GpuTimer {
                     lo = lo.min(a); hi = hi.max(b);
                     self.passes.push(PassStat { name: self.names[k][i], gpu_ms: (b - a) as f32 * self.period / 1.0e6 });
                 }
-                if hi > lo { let ms = (hi - lo) as f32 * self.period / 1.0e6; self.total_ms = if self.total_ms == 0.0 { ms } else { self.total_ms * 0.9 + ms * 0.1 }; }
+                if hi > lo { let ms = (hi - lo) as f32 * self.period / 1.0e6; self.last_ms = ms; self.total_ms = if self.total_ms == 0.0 { ms } else { self.total_ms * 0.9 + ms * 0.1 }; }
             }
             self.read[k].unmap();
             self.state[k].store(0, Ordering::Release);
@@ -409,6 +418,7 @@ impl Renderer {
         let _ = self.gpu.device.poll(wgpu::PollType::Poll);
         self.timer.collect();
         self.poll_thumb_map();
+        let poll_ms = t0.elapsed().as_secs_f32() * 1000.0;
         if self.needs_configure { if let (Some(surface), Some(config)) = (&self.surface, &self.config) { surface.configure(&self.gpu.device, config); } self.needs_configure = false; }
 
         let sea = f.snap.hud.settings.sea_level as i32;
@@ -434,10 +444,12 @@ impl Renderer {
 
         // streaming: bounded uploads, nearest first
         let ms = |a: Instant| a.elapsed().as_secs_f32() * 1000.0;
-        let mut split = CpuSplit::default();
+        let mut split = CpuSplit { poll: poll_ms, ..CpuSplit::default() };
         let ta = Instant::now();
-        self.sections.flush(&self.gpu, cam.pos, now, 12, 3 << 20);
+        let arena_before = self.sections.arena_used().1;
+        let uploaded = self.sections.flush(&self.gpu, cam.pos, now, 12, 3 << 20);
         split.upload = ms(ta);
+        split.what = if uploaded > 0 { 4 } else { 0 } | if self.sections.arena_used().1 != arena_before { 8 } else { 0 };
         let ta = Instant::now();
         let radius = (self.settings.view_chunks.max(2) as i32 * 16 + 31) / 32 + 1;
         self.sections.cull(&self.gpu, cam_block, cam_frac, &frustum, radius, now, true);
@@ -496,6 +508,7 @@ impl Renderer {
             rain = [rel.x, rel.z, RAIN_HALF, rel.y + LIGHT_DIST];
         } else { self.rain_valid = false; }
         split.shadow_lists = ms(ta);
+        split.what |= if draw_c[1] { 1 } else { 0 } | if rain_vp.is_some() { 2 } else { 0 };
 
         let wind = f.snap.sky.wind;
         for i in 0..2 { self.cloud_off[i] = (self.cloud_off[i] + wind[i] as f64 * f.dt as f64 * 6.0).rem_euclid(1536.0); }
@@ -730,7 +743,11 @@ impl Renderer {
         }
         split.encode = ms(ta);
         let ta = Instant::now();
-        gpu.queue.submit([enc.finish()]);
+        let commands = enc.finish();
+        split.finish = ms(ta);
+        let ta = Instant::now();
+        gpu.queue.submit([commands]);
+        split.submit = ms(ta);
         if let Some(k) = timer_slot { self.timer.map(k); }
         if self.thumb.requested && self.thumb.state.load(Ordering::Acquire) == 0 {
             self.thumb.requested = false;
@@ -738,8 +755,10 @@ impl Renderer {
             let st = self.thumb.state.clone();
             self.thumb.buf.map_async(wgpu::MapMode::Read, .., move |r| st.store(if r.is_ok() { 2 } else { 0 }, Ordering::Release));
         }
+        let ta = Instant::now();
         if let Some(tex) = frame_tex { gpu.queue.present(tex); }
-        split.submit = ms(ta);
+        split.present = ms(ta);
+        split.gpu_last = self.timer.last_ms;
         self.split = split;
 
         let mut hook = PassCounts::default();

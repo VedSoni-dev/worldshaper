@@ -58,7 +58,7 @@ impl ImpactState {
     /// True while a run of ink frames is waiting or showing: other effects hold their brightest moment for after it.
     pub fn pending(&self) -> bool { self.left > 0 }
     /// Once per frame: springs, and the kick published for the camera.
-    pub fn update(&mut self, now: f32, dt: f32, basis: (Vec3, Vec3, Vec3)) {
+    pub fn update(&mut self, now: f32, dt: f32, basis: (Vec3, Vec3, Vec3)) -> CamKick {
         let h = dt.min(0.033);
         let (fwd, right, up) = basis;
         // stiff, a little under-damped: out fast, back with one small overshoot
@@ -77,6 +77,7 @@ impl ImpactState {
             out.fov_mul = (1.0 + self.fov * 0.6).clamp(0.9, 1.06);
         }
         *CAM.lock() = out;
+        out
     }
     /// End of the frame: one ink frame has been shown.
     pub fn shown(&mut self, now: f32) { if self.active(now) { self.left -= 1; self.drawn += 1; } }
@@ -150,8 +151,8 @@ mod tests {
         let mut s = ImpactState::default();
         s.kick(Vec3::NEG_Z, 1.0, B);
         let (mut far, mut t) = (0.0f32, 0.0f32);
-        while t < 1.5 { s.update(t, 1.0 / 60.0, B); let k = camera_feel(); far = far.max(k.pos.length()); assert!(k.pos.length() < 0.36 && k.yaw.abs() <= 0.08 && k.pitch.abs() <= 0.08 && (0.9..=1.06).contains(&k.fov_mul)); t += 1.0 / 60.0; }
-        let k = camera_feel();
+        let mut k = CamKick::default();
+        while t < 1.5 { k = s.update(t, 1.0 / 60.0, B); far = far.max(k.pos.length()); assert!(k.pos.length() < 0.36 && k.yaw.abs() <= 0.08 && k.pitch.abs() <= 0.08 && (0.9..=1.06).contains(&k.fov_mul)); t += 1.0 / 60.0; }
         assert!(far > 0.03, "no kick: {far}"); assert!(k.pos.length() < 0.004 && (k.fov_mul - 1.0).abs() < 0.004, "did not settle: {k:?}");
     }
 }

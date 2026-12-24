@@ -306,6 +306,20 @@ impl Valley {
         Some((lerp(meadow, 0.3 + 3.2 * stand, high), if high * stand > 0.3 { self.pine } else { self.paleleaf }))
     }
 
+    /// The trees planted by hand, for the column and for its distant tile: (x, z, lowest trunk block, what to grow, seed).
+    pub(crate) fn hand_trees(&self, reg: &Registry, f: &mut dyn FnMut(i32, i32, i32, &TreeDef, u64)) {
+        let mut tree = |def: Option<u16>, x: i32, z: i32, shape: TreeShape, h: u8, crown: u8| {
+            let Some(d) = def.and_then(|i| reg.trees.get(i as usize)) else { return };
+            let d = TreeDef { shape, h_min: h, h_max: h, crown, fruit: Sym::NONE, ..d.clone() };
+            f(x, z, self.top(x, z) + 1, &d, hash2(self.seed, x, z) as u64);
+        };
+        tree(self.paleleaf, 7, -6, TreeShape::Round, 6, 1);
+        // Founder's Oak, the heart of the green.
+        tree(self.elder.or(self.paleleaf), -9, -71, TreeShape::Giant, 15, 4);
+        for (i, (x, z)) in GROVE.iter().enumerate() { tree(self.elder.or(self.paleleaf), *x, *z, TreeShape::Giant, 14 + i as u8, 5); }
+        tree(self.paleleaf, 128, 40, TreeShape::Dead, 6, 1);
+    }
+
     /// Pass 6: paths, fields, buildings, authored trees, the cave and anything else placed by hand.
     pub fn decorate(&self, g: &Generator, buf: &mut ColumnBuf) {
         let (ox, oz) = buf.origin();
@@ -409,18 +423,11 @@ impl Valley {
         }
 
         // 4. Trees planted by hand.
-        let mut tree = |def: Option<u16>, x: i32, z: i32, shape: Option<TreeShape>, h: u8, crown: u8| {
-            let Some(d) = def.and_then(|i| reg.trees.get(i as usize)) else { return };
+        self.hand_trees(reg, &mut |x, z, y, d, seed| {
             if x + trees::FAR < ox || x - trees::FAR >= ox + 32 || z + trees::FAR < oz || z - trees::FAR >= oz + 32 { return; }
-            let d = TreeDef { shape: shape.unwrap_or(d.shape), h_min: h, h_max: h, crown, fruit: Sym::NONE, ..d.clone() };
-            let t = trees::grow(reg, &d, BlockPos::new(x, self.top(x, z) + 1, z), hash2(self.seed, x, z) as u64);
+            let t = trees::grow(reg, d, BlockPos::new(x, y, z), seed);
             trees::write(buf, reg, &t);
-        };
-        tree(self.paleleaf, 7, -6, Some(TreeShape::Round), 6, 1);
-        // Founder's Oak, the heart of the green.
-        tree(self.elder.or(self.paleleaf), -9, -71, Some(TreeShape::Giant), 15, 4);
-        for (i, (x, z)) in GROVE.iter().enumerate() { tree(self.elder.or(self.paleleaf), *x, *z, Some(TreeShape::Giant), 14 + i as u8, 5); }
-        tree(self.paleleaf, 128, 40, Some(TreeShape::Dead), 6, 1);
+        });
 
         self.yawn(g, buf);
         self.den(buf);

@@ -123,9 +123,9 @@ const KEYS: [Key; 6] = [
     Key { e: -0.30, zenith: 0x060A1C, horizon: 0x121A38, glow: Vec3::new(0.0, 0.0, 0.0), sun: Vec3::new(0.0, 0.0, 0.0), sky_amb: Vec3::new(0.044, 0.064, 0.130), ground: Vec3::new(0.020, 0.023, 0.036) },
     Key { e: -0.10, zenith: 0x161E4A, horizon: 0x6A4E80, glow: Vec3::new(0.55, 0.20, 0.16), sun: Vec3::new(0.0, 0.0, 0.0), sky_amb: Vec3::new(0.090, 0.088, 0.185), ground: Vec3::new(0.040, 0.032, 0.042) },
     Key { e: 0.00, zenith: 0x33498E, horizon: 0xF09868, glow: Vec3::new(1.60, 0.62, 0.22), sun: Vec3::new(2.05, 1.02, 0.50), sky_amb: Vec3::new(0.42, 0.37, 0.52), ground: Vec3::new(0.24, 0.16, 0.12) },
-    Key { e: 0.14, zenith: 0x4672BC, horizon: 0xF6C993, glow: Vec3::new(1.20, 0.72, 0.36), sun: Vec3::new(2.35, 1.58, 0.92), sky_amb: Vec3::new(0.45, 0.50, 0.74), ground: Vec3::new(0.28, 0.21, 0.15) },
-    Key { e: 0.34, zenith: 0x437FD0, horizon: 0xCFE2EE, glow: Vec3::new(0.70, 0.60, 0.42), sun: Vec3::new(2.60, 2.30, 1.82), sky_amb: Vec3::new(0.45, 0.55, 0.78), ground: Vec3::new(0.28, 0.24, 0.19) },
-    Key { e: 1.00, zenith: 0x3C7AD2, horizon: 0xBEDCF0, glow: Vec3::new(0.55, 0.52, 0.42), sun: Vec3::new(2.70, 2.50, 2.14), sky_amb: Vec3::new(0.42, 0.52, 0.74), ground: Vec3::new(0.27, 0.235, 0.19) },
+    Key { e: 0.14, zenith: 0x4672BC, horizon: 0xF6C993, glow: Vec3::new(1.20, 0.72, 0.36), sun: Vec3::new(2.35, 1.58, 0.92), sky_amb: Vec3::new(0.38, 0.43, 0.66), ground: Vec3::new(0.24, 0.18, 0.12) },
+    Key { e: 0.34, zenith: 0x437FD0, horizon: 0xCFE2EE, glow: Vec3::new(0.70, 0.60, 0.42), sun: Vec3::new(2.95, 2.45, 1.72), sky_amb: Vec3::new(0.35, 0.44, 0.67), ground: Vec3::new(0.24, 0.20, 0.14) },
+    Key { e: 1.00, zenith: 0x3C7AD2, horizon: 0xBEDCF0, glow: Vec3::new(0.55, 0.52, 0.42), sun: Vec3::new(2.70, 2.50, 2.14), sky_amb: Vec3::new(0.36, 0.45, 0.67), ground: Vec3::new(0.24, 0.205, 0.15) },
 ];
 
 /// Direction to the sun for a time of day (0 sunrise, 0.25 noon, 0.5 sunset). Rises in the east (+X), leans south.
@@ -167,16 +167,16 @@ pub fn env_mood(sky: &SkyState, m: &Mood) -> Env {
     // Weather greys the sky and takes the sun away.
     let s = sky.weather_strength.clamp(0.0, 1.0);
     let (overcast, dens) = match sky.weather {
-        WeatherKind::Clear => (0.0, 0.0022),
+        WeatherKind::Clear => (0.0, 0.0017),
         WeatherKind::Cloudy => (0.55 * s, 0.0026),
-        WeatherKind::Rain => (0.80 * s, 0.0022 + 0.0040 * s),
-        WeatherKind::Storm => (0.95 * s, 0.0022 + 0.0085 * s),
-        WeatherKind::Snow => (0.75 * s, 0.0022 + 0.0060 * s),
-        WeatherKind::Fog => (0.50 * s, 0.0022 + 0.0170 * s),
-        WeatherKind::Ash => (0.85 * s, 0.0022 + 0.0080 * s),
+        WeatherKind::Rain => (0.80 * s, 0.0017 + 0.0040 * s),
+        WeatherKind::Storm => (0.95 * s, 0.0017 + 0.0085 * s),
+        WeatherKind::Snow => (0.75 * s, 0.0017 + 0.0060 * s),
+        WeatherKind::Fog => (0.50 * s, 0.0017 + 0.0170 * s),
+        WeatherKind::Ash => (0.85 * s, 0.0017 + 0.0080 * s),
     };
     // how much thicker than clear air the weather has made it
-    let dens_extra = (dens - 0.0022f32).max(0.0) * m.air;
+    let dens_extra = (dens - 0.0017f32).max(0.0) * m.air;
     let grey_l = (zenith.dot(Vec3::new(0.2126, 0.7152, 0.0722)) * 0.6 + horizon.dot(Vec3::new(0.2126, 0.7152, 0.0722)) * 0.5).max(0.004);
     let mut grey = Vec3::new(0.80, 0.84, 0.92) * grey_l;
     if sky.weather == WeatherKind::Ash { grey = Vec3::new(0.95, 0.74, 0.58) * grey_l; }
@@ -232,7 +232,7 @@ pub fn env_mood(sky: &SkyState, m: &Mood) -> Env {
     let cave = sky.in_cave.clamp(0.0, 1.0);
     // Haze is the horizon's colour (which already leans to the biome's fog), a touch bluer and deeper.
     let mut fog_tint = (fog_k / haze_k).clamp(Vec3::splat(0.5), Vec3::splat(2.0)) * Vec3::new(0.84, 0.92, 1.0) * 0.94;
-    let mut fog_density = (0.0022 * thickness(m.fog) + (dens - 0.0022)) * m.air;
+    let mut fog_density = (0.0017 * thickness(m.fog) + (dens - 0.0017)) * m.air;
     if sky.underwater {
         fog_tint = m.water() * Vec3::new(0.91, 0.86, 0.92) * (0.6 + 1.9 * day) / horizon.max_element().max(0.05);
         fog_density = 0.075;
@@ -286,6 +286,7 @@ impl Env {
         // aurora belongs to the dead of night
         g.mote = [l.motes as u8 as f32, l.mote_n, l.aurora * sstep(-0.12, -0.35, self.sun_dir.y), l.streaks];
         g.mote_color = l.mote_color.extend(0.0).into();
+        g.bloom = l.bloom_color.extend(l.bloom).into();
     }
 }
 

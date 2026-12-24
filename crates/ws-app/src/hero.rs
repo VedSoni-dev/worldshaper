@@ -38,6 +38,8 @@ const LOAD_LIMIT: f32 = 9.0;
 /// The launch cover: the dawn haze the first shot opens in, high sky over horizon. Never black.
 const DAWN: [[u8; 3]; 2] = [[199, 193, 216], [234, 214, 178]];
 const SPARK: u32 = 0xF6C56A;
+/// The lattice of a letter being made. Eleven of them add up along the line of sight, so each is dim.
+const LATTICE: u32 = 0x4A3A1C;
 
 pub struct HeroIn<'a> {
     /// Real seconds since the last Home frame.
@@ -347,7 +349,7 @@ impl Hero {
             if k == 0 || was < b.t {
                 while self.site_at < b.plan.sites.len() && k == 0 && b.plan.sites[self.site_at].t0 <= b.t {
                     let s = b.plan.sites[self.site_at]; self.site_at += 1;
-                    renderer.event(&RenderEvent::Forming { at: s.at, size: s.size, kind: ThingKind::Block, ticks: (s.secs * TPS as f32) as u16, color: SPARK });
+                    renderer.event(&RenderEvent::Forming { at: s.at, size: s.size, kind: ThingKind::Block, ticks: (s.secs * TPS as f32) as u16, color: LATTICE });
                 }
                 if k == 1 && was <= 0.0 && let Some(s) = b.plan.sites.first() { renderer.event(&RenderEvent::Forming { at: s.at, size: s.size, kind: ThingKind::Building, ticks: (s.secs * TPS as f32) as u16, color: 0 }); }
             }

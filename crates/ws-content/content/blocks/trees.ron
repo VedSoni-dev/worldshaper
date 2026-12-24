@@ -308,7 +308,7 @@
 (key: "silverbeech_leaves", name: "Silverbeech leaves", lore: "They drop mast by the bucket in a good year. Tuskers keep count of the good years.",
  tags: ["leaf", "plant", "natural"],
  props: {Solid: 100, Hard: 3, Mass: 3, Opaque: 12, Alive: 20, Flammable: 40, Fuel: 8, Loud: 30},
- tool: Cut, sound: "step_grass", look: (base: 0x9DB86E, accent: 0x82A058, pattern: Leaves, contrast: 42),
+ tool: Cut, sound: "step_grass", look: (base: 0x88AC5E, accent: 0x5F8848, pattern: Leaves, contrast: 42),
  forms: [(Withered, "air")],
  drops: [(item: (kind: Block, key: "silverbeech_sapling"), min: 1, max: 1, chance_pct: 6), (item: (kind: Item, key: "stick"), min: 1, max: 1, chance_pct: 10), (item: (kind: Item, key: "mastnut"), min: 1, max: 2, chance_pct: 10)],
  rules: [
@@ -432,7 +432,7 @@
 (key: "lampwillow_leaves", name: "Lampwillow fronds", lore: "Pale green light on strings. The marsh uses them to read by and loses its place every night.",
  tags: ["leaf", "plant", "natural", "light"],
  props: {Solid: 100, Hard: 3, Mass: 3, Opaque: 12, Alive: 20, Flammable: 30, Fuel: 8, Loud: 30, Glow: 25, Charm: 20},
- tool: Cut, sound: "step_grass", look: (base: 0x9FD8C8, accent: 0xE4FFF2, pattern: Leaves, contrast: 50),
+ tool: Cut, sound: "step_grass", look: (base: 0x5FA88C, accent: 0xF2D99A, pattern: Leaves, contrast: 50),
  forms: [(Withered, "air")],
  drops: [(item: (kind: Block, key: "lampwillow_sapling"), min: 1, max: 1, chance_pct: 6), (item: (kind: Item, key: "fiber"), min: 1, max: 1, chance_pct: 15)],
  rules: [
@@ -454,7 +454,7 @@
 (key: "rimespire_leaves", name: "Rime needles", lore: "They chime when the wind is under them and break when anything else is.",
  tags: ["leaf", "plant", "natural"],
  props: {Solid: 100, Hard: 3, Mass: 3, Opaque: 10, Alive: 20, Cold: 30, Brittle: 30, Loud: 40},
- tool: Cut, sound: "step_snow", look: (base: 0xDCEBF2, accent: 0xB7D3E6, pattern: Frost, contrast: 48),
+ tool: Cut, sound: "step_snow", look: (base: 0xC4CCF0, accent: 0xD4F4F0, pattern: Frost, contrast: 48),
  forms: [(Withered, "air")],
  drops: [(item: (kind: Block, key: "rimespire_sapling"), min: 1, max: 1, chance_pct: 6), (item: (kind: Item, key: "stick"), min: 1, max: 1, chance_pct: 12)],
  rules: [

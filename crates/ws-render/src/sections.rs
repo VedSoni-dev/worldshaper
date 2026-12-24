@@ -108,6 +108,8 @@ pub struct Sections {
     pub shadow: [Vec<Draw>; 3],
     /// See-through ranges of the same casters: the leaves among them cast too.
     pub shadow_leaf: [Vec<Draw>; 3],
+    /// Cut-out ranges of the casters: crowns, which let some sun through, and plants.
+    pub shadow_cut: [Vec<Draw>; 3],
     /// Set when geometry changed since the far cascade was last drawn.
     pub shadow_dirty: bool,
     /// Same for the rain map.
@@ -131,7 +133,7 @@ impl Sections {
             grid: vec![NONE; CELLS], pending: Vec::with_capacity(256), frame: 1,
             mark: vec![0; CELLS], entered: vec![0; CELLS], queue: Vec::with_capacity(CELLS * 6), vis: Vec::with_capacity(MAX_SLOTS), sort: Vec::with_capacity(1024),
             lists: DrawLists { opaque: Vec::with_capacity(4096), fading: Vec::with_capacity(1024), cutout: Vec::with_capacity(2048), water: Vec::with_capacity(1024), translucent: Vec::with_capacity(1024), shells: Vec::with_capacity(256), leaves: Vec::with_capacity(1024), falls: Vec::with_capacity(256), quads: 0, sections: 0 },
-            shadow: [Vec::with_capacity(2048), Vec::with_capacity(4096), Vec::with_capacity(512)], shadow_leaf: [Vec::with_capacity(512), Vec::with_capacity(1024), Vec::with_capacity(256)], shadow_dirty: true, rain_dirty: true, resync: Vec::with_capacity(512), uploaded_bytes: 0,
+            shadow: [Vec::with_capacity(2048), Vec::with_capacity(4096), Vec::with_capacity(512)], shadow_leaf: [Vec::with_capacity(512), Vec::with_capacity(1024), Vec::with_capacity(256)], shadow_cut: [Vec::with_capacity(512), Vec::with_capacity(1024), Vec::with_capacity(256)], shadow_dirty: true, rain_dirty: true, resync: Vec::with_capacity(512), uploaded_bytes: 0,
         }
     }
     fn make_quads(gpu: &Gpu, quads: u32) -> wgpu::Buffer {
@@ -170,7 +172,7 @@ impl Sections {
         self.pending.clear(); self.map.clear(); self.cols.clear(); self.arena.clear();
         self.slots.iter_mut().for_each(|s| *s = Slot::default());
         self.free_slots.clear(); self.free_slots.extend((0..MAX_SLOTS as u32).rev());
-        self.grid.fill(NONE); self.lists.clear(); for k in 0..3 { self.shadow[k].clear(); self.shadow_leaf[k].clear(); } self.shadow_dirty = true; self.rain_dirty = true;
+        self.grid.fill(NONE); self.lists.clear(); for k in 0..3 { self.shadow[k].clear(); self.shadow_leaf[k].clear(); self.shadow_cut[k].clear(); } self.shadow_dirty = true; self.rain_dirty = true;
     }
     /// When the column started fading in. None = full detail is not drawn there (nothing loaded, or outside the view radius),
     /// so the distant tile must cover it. The LOD layer fades out against this.
@@ -422,7 +424,8 @@ impl Sections {
     pub fn shadow_casters(&mut self, cascade: usize, cam_block: IVec3, cam_frac: Vec3, center: Vec3, radius: f32, light: Vec3) {
         let out = &mut self.shadow[cascade];
         let leaf = &mut self.shadow_leaf[cascade];
-        out.clear(); leaf.clear();
+        let cut = &mut self.shadow_cut[cascade];
+        out.clear(); leaf.clear(); cut.clear();
         let lit = [light.x > 0.02, light.x < -0.02, light.y > 0.02, light.y < -0.02, light.z > 0.02, light.z < -0.02];
         for (&pos, &i) in &self.map {
             let s = &self.slots[i as usize];
@@ -438,12 +441,13 @@ impl Sections {
                 run = match run { Some((ra, rb)) if a - rb <= SHADOW_RUN_GAP => Some((ra, b)), Some((ra, rb)) => { out.push(Draw { first: ra, count: rb - ra, slot: i }); Some((a, b)) }, None => Some((a, b)) };
             }
             if let Some((ra, rb)) = run { out.push(Draw { first: ra, count: rb - ra, slot: i }); }
-            if s.cutout.1 > 0 { out.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); }
+            if s.cutout.1 > 0 { cut.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); }
             if s.translucent.1 > 0 { leaf.push(Draw { first: s.translucent.0, count: s.translucent.1, slot: i }); }
         }
         // deterministic order regardless of hash iteration
         out.sort_unstable_by_key(|d| d.first);
         leaf.sort_unstable_by_key(|d| d.first);
+        cut.sort_unstable_by_key(|d| d.first);
     }
 }
 

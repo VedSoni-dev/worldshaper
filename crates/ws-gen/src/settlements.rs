@@ -645,6 +645,28 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
         homes, works, square, bell: bell.unwrap_or(BlockPos::new(c.x, c.y + 1, c.z)) };
     Plan { site: s, settlement, built, spokes, square_r, walks, props }
 }
+impl Plan {
+    /// The open ground of a village: its square, a strip along each street, its buildings and a few paces round them. Tree-top folk keep their trees.
+    pub(crate) fn no_tree(&self, x: i32, z: i32) -> bool {
+        let c = self.site.center;
+        if STYLES[self.site.culture as usize].raise == 7 { return false; }
+        let r = self.square_r + 13;
+        (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) <= r * r
+            || self.spokes.iter().any(|q| { let (ss, d) = q.dist(x as f32 + 0.5, z as f32 + 0.5); ss > -2.0 && ss < STREET + 12.0 && d.abs() < 18.0 })
+            || self.built.iter().any(|b| { let (fx, fz) = structures::rot_size(&b.def, b.rot); x >= b.origin.x - 5 && z >= b.origin.z - 5 && x < b.origin.x + fx + 5 && z < b.origin.z + fz + 5 })
+    }
+}
+/// The villages whose clearings may reach into a box of ground.
+pub(crate) fn clearings(g: &Generator, x0: i32, z0: i32, x1: i32, z1: i32, out: &mut Vec<Arc<Plan>>) {
+    if g.reg.biomes.is_empty() { return; }
+    let fp = print(g);
+    let m = REACH + 8;
+    for cz in (z0 - m).div_euclid(CELL)..=(z1 + m).div_euclid(CELL) { for cx in (x0 - m).div_euclid(CELL)..=(x1 + m).div_euclid(CELL) {
+        let Some(s) = site(g, fp, cx, cz) else { continue };
+        if s.center.x < x0 - m || s.center.x > x1 + m || s.center.z < z0 - m || s.center.z > z1 + m { continue; }
+        if let Some(p) = plan(g, fp, cx, cz) { out.push(p); }
+    } }
+}
 /// The whole plan of the settlement of a cell.
 pub fn plan(g: &Generator, fp: u64, cx: i32, cz: i32) -> Option<Arc<Plan>> {
     let s = site(g, fp, cx, cz)?;

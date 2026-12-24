@@ -76,7 +76,7 @@ fn shadow_cascade(rel: vec3<f32>, layer: i32) -> f32 {
 }
 // 1 = lit by the key light, 0 = in shadow. `n` is the geometric normal.
 fn shadow_at(rel: vec3<f32>, n: vec3<f32>) -> f32 {
-    if (G.shadow.w < 0.5) { return 1.0; }
+    if (G.shadow.w < 0.01) { return 1.0; }
     let d = length(rel);
     if (d > G.shadow.y) { return 1.0; }
     let r0 = G.shadow.x;
@@ -89,7 +89,7 @@ fn shadow_at(rel: vec3<f32>, n: vec3<f32>) -> f32 {
     } else {
         s = shadow_cascade(rel + n * (0.12 + 0.22 * slope), 1);
     }
-    return mix(s, 1.0, smoothstep(G.shadow.y * 0.82, G.shadow.y, d));
+    return mix(1.0, mix(s, 1.0, smoothstep(G.shadow.y * 0.82, G.shadow.y, d)), G.shadow.w);
 }
 
 struct Surf {
@@ -177,6 +177,13 @@ fn material_surface(id: u32, p: vec3<f32>, n: vec3<f32>, h: u32, top: bool) -> S
     s.emissive = e;
     return s;
 }
+
+// Moss and thin turf on level rock under the open sky, in brushed patches: 0 = bare. Near and far ground both ask here.
+fn moss_at(xz: vec2<f32>) -> f32 {
+    let n = noise2(xz, 32.0).g * 0.6 + noise2(xz + vec2<f32>(9.0, 4.0), 10.6666667).r * 0.4;
+    return smoothstep(0.44, 0.60, n);
+}
+const MOSS: vec3<f32> = vec3<f32>(0.150, 0.215, 0.075);
 
 // Rain gathers in drifts on level ground: 0 = none, 1 = standing water. `xz` = world metres, wrapped. Puddles and the mirror
 // pass that draws what they reflect both ask here.

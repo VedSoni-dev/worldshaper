@@ -23,6 +23,8 @@ pub struct Light {
     fresh: std::collections::BTreeMap<ColumnPos, [Arc<LightSection>; 8]>,
     /// The table differs from the one columns are generated with (a law on Opaque or Glow): a new column has to be lit again here.
     pub(crate) lawful: bool, plain: LightTable,
+    /// Columns waiting in the prefetch ring that were lit with a table that no longer holds.
+    pub(crate) outdated: std::collections::BTreeSet<ColumnPos>,
     /// Columns that became active and still have to join their light to their neighbours', oldest first.
     /// Joining one column's borders costs about 0.3 ms whatever the operation count says, so a few per tick.
     pub(crate) joining: std::collections::VecDeque<ColumnPos>,
@@ -32,7 +34,7 @@ pub struct Light {
     pub last_nodes: u32,
 }
 impl Light {
-    pub fn new(reg: &Registry) -> Light { Light { engine: LightEngine::new(), table: LightTable::new(reg), scratch: LightScratch::default(), relight: Vec::new(), fresh: Default::default(), lawful: false, plain: LightTable::new(reg), joining: Default::default(), known: reg.blocks.len(), last_nodes: 0 } }
+    pub fn new(reg: &Registry) -> Light { Light { engine: LightEngine::new(), table: LightTable::new(reg), scratch: LightScratch::default(), relight: Vec::new(), fresh: Default::default(), outdated: Default::default(), lawful: false, plain: LightTable::new(reg), joining: Default::default(), known: reg.blocks.len(), last_nodes: 0 } }
     /// A block changed in a column whose new light was already worked out: it is worked out again when they all change over.
     #[inline] pub(crate) fn touched(&mut self, c: ColumnPos) { if !self.fresh.is_empty() { self.fresh.remove(&c); } }
     pub fn backlog(&self) -> usize { self.engine.pending() + self.relight.len() * 4096 + self.joining.len() * 32 }
@@ -90,6 +92,7 @@ pub fn registry_changed(w: &mut World) {
     w.lightq.table = t; w.lightq.known = w.reg.blocks.len();
     if same { return; }
     let l = &mut w.lightq; l.lawful = (0..known as u32).any(|i| l.plain.get(BlockId(i as u16)) != l.table.get(BlockId(i as u16))); l.fresh.clear();
+    l.outdated = w.cols.staged.keys().copied().collect();
     let pc = BlockPos::from_vec(w.player.pos).column();
     let mut all = w.cols.order.clone();
     all.sort_by(|a, b| b.dist2(pc).cmp(&a.dist2(pc)).then(a.cmp(b))); // popped from the back: nearest first

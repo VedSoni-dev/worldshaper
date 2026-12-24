@@ -45,7 +45,7 @@ impl Director {
             Need::Hist(tag, age) => self.hist_age(*tag, tick).is_some_and(|(_, hi)| hi >= *age as u64),
             Need::Recent(tag, within) => self.hist_age(*tag, tick).is_some_and(|(lo, _)| lo <= *within as u64),
             Need::LawTag(tag) => w.laws().iter().any(|l| matches!(l.status, LawStatus::Active | LawStatus::Locked) && l.tags.contains(tag)),
-            Need::Belief(v) => self.deeds.beliefs.iter().any(|b| b.holders >= *v),
+            Need::Belief(v) => self.deeds.beliefs.iter().any(|b| b.yours && b.holders >= *v),
             Need::Grudge(v) => self.deeds.people.iter().any(|p| p.grudge >= *v),
             Need::Fact(f, v) => self.fact(w, *f) >= *v,
             Need::Biome(k) => w.biome(self.probe.pos.x, self.probe.pos.z) == *k,
@@ -131,7 +131,7 @@ impl Director {
                     if let Some(id) = id { if second { b.b = id; } else { b.a = id; } }
                 }
                 Selector::BeliefMaxFollowers => {
-                    let bl = self.deeds.beliefs.iter().filter(|x| x.holders > 0).max_by(|x, y| x.holders.cmp(&y.holders).then(y.topic.cmp(&x.topic)))?;
+                    let bl = self.deeds.beliefs.iter().filter(|x| x.yours && x.holders > 0).max_by(|x, y| x.holders.cmp(&y.holders).then(y.topic.cmp(&x.topic)))?;
                     b.belief = bl.topic; place(&mut b, bl.at); count(&mut b, bl.holders as u32, bl.tick);
                     if b.thing.key.is_none() { if reg.block_ix.contains_key(&bl.topic) { b.thing = Thing::block(bl.topic); } else if reg.species_ix.contains_key(&bl.topic) { b.thing = Thing::creature(bl.topic); } }
                 }
@@ -151,7 +151,9 @@ impl Director {
                 }
                 Selector::DeathSite => self.bind_mark(&mut b, sym!("death_site"), reg, false)?,
                 Selector::Mark(tag) => self.bind_mark(&mut b, *tag, reg, false)?,
-                Selector::OldMark(tag) => self.bind_mark(&mut b, *tag, reg, true)?,
+                Selector::OldMark(tag) => { // what the settlers did before anybody arrived makes a visit, never a law: every world began with it
+                    if t.effects.iter().any(|e| matches!(e, EffectDef::ProposeLaw { .. })) && !self.deeds.marks.iter().any(|m| m.tag == *tag && m.bias == 0) { return None; }
+                    self.bind_mark(&mut b, *tag, reg, true)? }
                 Selector::TopChannel => {
                     let ch = self.top_channel(); let c = ch.ix(); let total: u32 = self.deeds.rows.iter().map(|r| r.total[c]).sum(); if total == 0 { return None; }
                     let row = self.deeds.rows.iter().max_by_key(|r| (r.total[c], std::cmp::Reverse(r.region)))?;
@@ -174,7 +176,8 @@ impl Director {
         Some(b)
     }
     fn bind_mark(&self, b: &mut Bindings, tag: Sym, reg: &Registry, oldest: bool) -> Option<()> {
-        let m = if oldest { self.deeds.marks.iter().filter(|m| m.tag == tag).min_by_key(|m| m.tick as i64 - m.bias as i64) } else { self.deeds.find_mark(tag) }?;
+        let own = self.deeds.marks.iter().any(|m| m.tag == tag && m.bias == 0);
+        let m = if oldest { self.deeds.marks.iter().filter(|m| m.tag == tag && (m.bias == 0 || !own)).min_by_key(|m| m.tick as i64 - m.bias as i64) } else { self.deeds.find_mark(tag) }?;
         b.mark = tag; if !b.has_place { b.has_place = true; b.place = RegionId::of(m.at); b.at = m.at; }
         if reg.species_ix.contains_key(&m.what) { if b.species.is_none() { b.species = m.what; } } else if reg.block_ix.contains_key(&m.what) && b.thing.key.is_none() { b.thing = Thing::block(m.what); }
         if b.count == 0 { b.count = m.n.max(1); b.when = m.tick; }

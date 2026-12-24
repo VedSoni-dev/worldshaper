@@ -31,7 +31,6 @@ pub struct Lod {
     dirty: Vec<u32>,
     scratch: LodMesh,
     trees: Vec<LodQuad>,
-    kinds: Vec<Kind>,
     params: LodParams,
     have_params: bool,
     /// Tiles nothing covers.
@@ -44,39 +43,16 @@ pub struct Lod {
     pub quads: u32,
 }
 
-/// What a leaf block says about the trees that carry it: outline, crown radius in metres.
-#[derive(Clone, Copy)]
-struct Kind { shape: u8, radius: f32 }
-
-fn mix(x: i32, z: i32, s: u32) -> u32 { let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (z as u32).wrapping_mul(0xcb1a_b31f) ^ s; h ^= h >> 15; h = h.wrapping_mul(0x2c1b_3c6d); h ^= h >> 12; h = h.wrapping_mul(0x297a_2d39); h ^ h >> 15 }
-
-/// The tile says how high leaves stand over each 2 m cell. Stand single trees on those cells: the strongest cell of each
-/// neighbourhood takes the cells round it into its crown. Same tile, same trees.
-fn trees_of(t: &LodTile, kinds: &[Kind], out: &mut Vec<LodQuad>) {
+/// The tile's trees as cards (`vs_tree` in lod.wgsl): x, z (5 bits each), lowest trunk block (8), height (6), radius (5, half metres);
+/// then leaf block (13), `TreeShape` (4), seed (8).
+fn trees_of(t: &LodTile, out: &mut Vec<LodQuad>) {
     out.clear();
-    let mut order: [(u32, u8); 256] = [(0, 0); 256];
-    let mut n = 0;
-    for i in 0..256usize { if t.canopy[i] > 0 { order[n] = (mix(t.pos.x * 16 + (i & 15) as i32, t.pos.z * 16 + (i >> 4) as i32, 7), i as u8); n += 1; } }
-    order[..n].sort_unstable();
-    let mut taken = [false; 256];
-    for &(h, i) in &order[..n] {
-        let i = i as usize;
-        if taken[i] { continue; }
-        let (x, z) = ((i & 15) as i32, (i >> 4) as i32);
-        let k = kinds.get(t.canopy_block[i].0 as usize).copied().unwrap_or(Kind { shape: 0, radius: 3.0 });
-        let reach = (k.radius * 0.5).clamp(1.0, 3.0);
-        for dz in -3..=3i32 { for dx in -3..=3i32 {
-            if (dx * dx + dz * dz) as f32 > reach * reach || !(0..16).contains(&(x + dx)) || !(0..16).contains(&(z + dz)) { continue; }
-            taken[((x + dx) | (z + dz) << 4) as usize] = true;
-        } }
-        let r = k.radius * (0.85 + 0.35 * (h & 255) as f32 / 255.0);
-        let (px, pz) = ((x * 4 + ((h >> 8) & 3) as i32) as u32, (z * 4 + ((h >> 10) & 3) as i32) as u32);
-        let mat = t.canopy_block[i].0 as u32 & 0x1FFF;
-        out.push(LodQuad([px.min(63) | pz.min(63) << 6 | (t.height[i] as u32 + 1) << 12 | (t.canopy[i] as u32 + 1).min(63) << 21 | ((r * 2.0) as u32).clamp(2, 31) << 27, mat | (k.shape as u32) << 13 | (h >> 17) << 17]));
+    for k in &t.trees {
+        out.push(LodQuad([(k.x as u32 & 31) | (k.z as u32 & 31) << 5 | (k.y as u32) << 10 | (k.height as u32).min(63) << 18 | (k.radius as u32).min(31) << 24, (if k.leaf.is_air() { k.trunk.0 } else { k.leaf.0 }) as u32 & 0x1FFF | (k.shape as u32) << 13 | (k.seed as u32) << 17]));
     }
 }
 
-fn blank() -> LodTile { LodTile { pos: ColumnPos::new(0, 0), height: [0; 256], top: [ws_types::BlockId::AIR; 256], canopy: [0; 256], canopy_block: [ws_types::BlockId::AIR; 256], water: [0; 8] } }
+fn blank() -> LodTile { LodTile { pos: ColumnPos::new(0, 0), height: [0; 256], top: [ws_types::BlockId::AIR; 256], canopy: [0; 256], canopy_block: [ws_types::BlockId::AIR; 256], water: [0; 8], trees: Vec::new() } }
 
 impl Lod {
     pub fn new(gpu: &Gpu) -> Self {
@@ -88,7 +64,7 @@ impl Lod {
         let mut tiles = Vec::with_capacity(MAX_TILES);
         for _ in 0..MAX_TILES { tiles.push(Tile { used: false, data: blank(), land: blank(), tree_off: 0, tree_len: 0, off: 0, len: 0, y_min: 0.0, y_max: 0.0, step: 1, dirty: false, gpu_t0: NEVER, gpu_off: 0.0 }); }
         Lod { arena: Arena::new(LOD_QUADS), buf, table, layout, bind, tiles, free: (0..MAX_TILES as u32).rev().collect(), map: FxHashMap::default(), dirty: Vec::with_capacity(MAX_TILES),
-            scratch: LodMesh::default(), trees: Vec::with_capacity(256), kinds: Vec::new(), params: LodParams { sea_level: ws_types::DEFAULT_SEA_LEVEL, water: ws_types::BlockId::AIR, leaf: ws_types::BlockId::AIR, step: 1, edge_drop: 24 }, have_params: false,
+            scratch: LodMesh::default(), trees: Vec::with_capacity(256), params: LodParams { sea_level: ws_types::DEFAULT_SEA_LEVEL, water: ws_types::BlockId::AIR, leaf: ws_types::BlockId::AIR, step: 1, edge_drop: 24 }, have_params: false,
             solid: Vec::with_capacity(MAX_TILES), fading: Vec::with_capacity(512), trees_solid: Vec::with_capacity(MAX_TILES), trees_fading: Vec::with_capacity(512), quads: 0 }
     }
     pub fn gpu_bytes(&self) -> u64 { LOD_QUADS as u64 * QUAD_BYTES + (MAX_TILES * 16) as u64 }
@@ -97,9 +73,6 @@ impl Lod {
     /// New registry or sea level: water and leaf materials may have moved, so every tile is meshed again.
     pub fn set_world(&mut self, reg: &Registry, sea_level: i32) {
         let p = LodParams::new(reg, sea_level);
-        self.kinds.clear();
-        self.kinds.resize(reg.blocks.len(), Kind { shape: 0, radius: 3.0 });
-        for t in &reg.trees { let id = reg.block_id(t.leaf).0 as usize; if id > 0 && id < self.kinds.len() { self.kinds[id] = Kind { shape: t.shape as u8, radius: (t.crown as f32 + 0.5).clamp(1.5, 9.0) }; } }
         if self.have_params && p.sea_level == self.params.sea_level && p.water == self.params.water && p.leaf == self.params.leaf { return; }
         self.params = p; self.have_params = true;
         for i in 0..self.tiles.len() as u32 { if self.tiles[i as usize].used { self.mark(i); } }
@@ -156,12 +129,12 @@ impl Lod {
         }
         self.arena.free(t.tree_off, t.tree_len);
         t.tree_len = 0;
-        trees_of(&t.data, &self.kinds, &mut self.trees);
+        trees_of(&t.data, &mut self.trees);
         let n = self.trees.len() as u32;
         if n > 0 && let Some(off) = self.arena.alloc(n) {
             gpu.queue.write_buffer(&self.buf, off as u64 * QUAD_BYTES, bytemuck::cast_slice(&self.trees));
             t.tree_off = off; t.tree_len = n;
-            let top = (0..256).map(|k| t.data.height[k] as f32 + t.data.canopy[k] as f32).fold(0.0, f32::max);
+            let top = t.data.trees.iter().map(|k| k.y as f32 + k.height as f32).fold(0.0, f32::max);
             t.y_max = t.y_max.max(top + 4.0);
         }
     }

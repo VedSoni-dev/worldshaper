@@ -62,7 +62,7 @@ fn pattern_scale(p: Pattern) -> f32 {
     match p {
         Pattern::Planks | Pattern::Bricks | Pattern::Tiles | Pattern::Weave | Pattern::Runes | Pattern::Scales | Pattern::Rings | Pattern::Dots => 0.5,
         // leaves are drawn at their real size, about a hand long
-        Pattern::Leaves => 1.0,
+        Pattern::Leaves => 1.5,
         // 2.67 m per tile: fine enough to stay crisp underfoot, and out of step with the block grid so no block repeats its neighbour
         _ => 0.375,
     }
@@ -176,6 +176,8 @@ pub fn build(reg: &Registry, out: &mut Vec<MaterialGpu>) {
         let props = reg.eff_blocks.get(i).unwrap_or(&def.props);
         out.push(material_of(def, props, &tags));
     }
+    // a leaf's row carries the colour of its trunk (its own `top` flag stays off): far trees are drawn from it alone
+    for t in &reg.trees { let (l, w) = (reg.block_id(t.leaf).0 as usize, reg.block_id(t.trunk).0 as usize); if l > 0 && l < out.len() && w < out.len() { let c = out[w].color_a; out[l].color_top = [c[0], c[1], c[2], 0.0]; } }
     // the leaves of conifers are needles
     for t in &reg.trees { if matches!(t.shape, TreeShape::Cone | TreeShape::Columnar) { let id = reg.block_id(t.leaf).0 as usize; if id > 0 && id < out.len() { let m: &mut MaterialGpu = &mut out[id]; m.params3[2] = crate::patterns::LAYER_NEEDLES as f32; if m.color_a[3] == Pattern::Leaves as u8 as f32 { m.color_a[3] = m.params3[2]; } } } }
     if out.is_empty() { out.push(MaterialGpu { color_a: [0.5, 0.5, 0.5, 1.0], color_b: [0.4, 0.4, 0.4, 0.5], params: [0.0, 1.0, 0.0, 1.0], params2: [0.25, 0.0, 0.0, 1.0], ..Default::default() }); }

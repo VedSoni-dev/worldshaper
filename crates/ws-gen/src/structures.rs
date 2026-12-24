@@ -255,25 +255,35 @@ fn sites_in(g: &Generator, x0: i32, z0: i32, x1: i32, z1: i32, f: &mut dyn FnMut
     }
 }
 
-/// Leaves are cleared this far outside a footprint, trunks one block outside it.
+/// No tree takes root this close to a footprint: finds, and the wide open ground round story places and arenas. (`clear_box`
+/// still uses `CLEAR` for leaves over the buildings of a village.)
 const CLEAR: i32 = 4;
 const CLEAR_WIDE: i32 = 14;
-/// A building makes its own clearing: trees rooted on the footprint go, and crowns that reach over it are cut back.
+fn clear_width(def: &StructureDef) -> i32 { if def.tags.contains(&sym!("story")) || def.tags.contains(&sym!("arena")) { CLEAR_WIDE } else { CLEAR } }
+/// Boxes (x0, z0, x1, z1) round the surface finds near a box of ground in which no tree takes root.
+pub(crate) fn clearings(g: &Generator, x0: i32, z0: i32, x1: i32, z1: i32, out: &mut Vec<(i32, i32, i32, i32)>) {
+    let m = HALF_MAX + CLEAR_WIDE;
+    sites_in(g, x0 - m, z0 - m, x1 + m, z1 + m, &mut |_, s| {
+        let def = &g.reg.structures[s.def as usize];
+        if s.underground || def.tags.contains(&sym!("water")) { return; }
+        let ((fx, fz), p) = (rot_size(def, s.rot), clear_width(def));
+        out.push((s.origin.x - p, s.origin.z - p, s.origin.x + fx - 1 + p, s.origin.z + fz - 1 + p));
+    });
+}
+/// The trees round a find were never planted (`clearings`); what is left to do is to cut back the crown of a giant that reaches over it.
 /// Works per column like everything else, from the site alone.
 fn clear_trees(def: &StructureDef, s: &Site, buf: &mut ColumnBuf, woody: &[u8]) {
     let (fx, fz) = rot_size(def, s.rot);
     let (ox, oz) = buf.origin();
-    // Story places and arenas are meant to be seen coming: they stand in a real clearing.
-    let pad = if def.tags.contains(&sym!("story")) || def.tags.contains(&sym!("arena")) { CLEAR_WIDE } else { CLEAR };
+    let pad = 1;
     let (x0, x1) = ((s.origin.x - pad).max(ox), (s.origin.x + fx - 1 + pad).min(ox + 31));
     let (z0, z1) = ((s.origin.z - pad).max(oz), (s.origin.z + fz - 1 + pad).min(oz + 31));
     let (y0, y1) = ((s.anchor.y - 3).max(1), (s.anchor.y + 56).min(WORLD_HEIGHT - 1));
     for z in z0..=z1 { for x in x0..=x1 {
-        let out = (s.origin.x - x).max(x - (s.origin.x + fx - 1)).max(s.origin.z - z).max(z - (s.origin.z + fz - 1)).max(0);
         for y in y0..=y1 {
             let c = buf.get(x, y, z);
             if c.is_air() { continue; }
-            match woody.get(c.block().0 as usize) { Some(1) if out <= pad - 3 => { buf.set(x, y, z, Cell::AIR); } Some(2) => { buf.set(x, y, z, Cell::AIR); } _ => {} }
+            match woody.get(c.block().0 as usize) { Some(1) => { buf.set(x, y, z, Cell::AIR); } Some(2) => { buf.set(x, y, z, Cell::AIR); } _ => {} }
         }
     } }
 }

@@ -169,7 +169,7 @@ fn find_view(c: &world::Cols, reg: &Registry, mid: BlockPos, reach: i32, kind: u
             for i in -4..=4 { for e in [-0.42f32, -0.26, -0.14, -0.02, 0.10, 0.24] {
                 let b = a + i as f32 * 0.14;
                 let dir = Vec3::new(b.cos() * e.cos(), e.sin(), b.sin() * e.cos());
-                let (t, hp, cell) = first_hit(c, eye, dir, 60.0);
+                let (t, _, cell) = first_hit(c, eye, dir, 60.0);
                 if t < 1.6 || kind == 2 && t < 5.0 && e > -0.3 { score -= 8.0; continue; }
                 if cell.is_air() { score -= 0.3; continue; }
                 let id = cell.block().0; if !seen.contains(&id) { seen.push(id); }

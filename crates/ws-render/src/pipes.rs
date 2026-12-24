@@ -10,6 +10,9 @@ pub(crate) struct Pipes {
     pub shell: wgpu::RenderPipeline,
     pub leaf: wgpu::RenderPipeline,
     pub shadow_leaf: wgpu::RenderPipeline,
+    pub shadow_cut: wgpu::RenderPipeline,
+    pub rain_leaf: wgpu::RenderPipeline,
+    pub grass: wgpu::RenderPipeline,
     pub shadow: wgpu::RenderPipeline,
     pub water: wgpu::RenderPipeline,
     pub translucent: wgpu::RenderPipeline,
@@ -58,7 +61,7 @@ fn make(gpu: &Gpu, d: Desc) -> wgpu::RenderPipeline {
         primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, front_face: wgpu::FrontFace::Ccw, cull_mode: d.cull, ..Default::default() },
         depth_stencil: d.depth,
         multisample: wgpu::MultisampleState::default(),
-        fragment: d.fs.map(|fs| wgpu::FragmentState { module: d.module, entry_point: Some(fs), compilation_options: Default::default(), targets: &targets }),
+        fragment: d.fs.map(|fs| wgpu::FragmentState { module: d.module, entry_point: Some(fs), compilation_options: Default::default(), targets: if targets[0].is_some() { &targets } else { &[] } }),
         multiview_mask: None,
         cache: None,
     })
@@ -70,7 +73,7 @@ fn source(name: &str, built_in: &'static str) -> std::borrow::Cow<'static, str> 
 }
 
 impl Pipes {
-    pub fn new(gpu: &Gpu, shared: &Shared, post: &PostLayouts, sections: &wgpu::BindGroupLayout, lod: &wgpu::BindGroupLayout) -> Self {
+    pub fn new(gpu: &Gpu, shared: &Shared, post: &PostLayouts, sections: &wgpu::BindGroupLayout, lod: &wgpu::BindGroupLayout, grass: &wgpu::BindGroupLayout) -> Self {
         let dev = &gpu.device;
         let layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 });
         let (g, s) = (Some(&shared.globals_layout), Some(&shared.scene_layout));
@@ -82,6 +85,8 @@ impl Pipes {
         let l_shadow_leaf = layout("leaf shadow", &[g, Some(&shared.mat_layout), Some(sections)]);
         let l_lod = layout("lod", &[g, s, Some(lod)]);
         let l_scene = layout("scene", &[g, s]);
+        let l_grass = layout("grass", &[g, s, Some(grass)]);
+        let grass_m = gpu.shader("grass", &[&source("globals.wgsl", GLOBALS_WGSL), &source("scene.wgsl", SCENE_WGSL), &source("grass.wgsl", include_str!("shaders/grass.wgsl"))]);
         let l_weather = layout("weather", &[g, s, Some(&shared.rain_layout)]);
         let l_mist = layout("mist", &[g, s, Some(&shared.mist_layout), Some(&post.depth)]);
         let l_clouds = layout("clouds", &[g, s, Some(&post.depth)]);
@@ -122,7 +127,10 @@ impl Pipes {
             fade: make(gpu, Desc { label: "terrain fade", layout: &l_terrain, module: &terrain, vs: "vs_main", fs: Some("fs_cutout"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: back }),
             cutout: make(gpu, Desc { label: "terrain cutout", layout: &l_terrain, module: &terrain, vs: "vs_cutout", fs: Some("fs_cutout"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: None }),
             leaf: make(gpu, Desc { label: "thin leaves", layout: &l_terrain, module: &terrain, vs: "vs_leaf", fs: Some("fs_cutout"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: None }),
-            shadow_leaf: make(gpu, Desc { label: "leaf shadow", layout: &l_shadow_leaf, module: &terrain, vs: "vs_shadow_leaf", fs: None, target: None, depth: Some(gpu.shadow_depth_state()), cull: None }),
+            shadow_cut: make(gpu, Desc { label: "crown shadow", layout: &l_shadow_leaf, module: &terrain, vs: "vs_shadow_cut", fs: Some("fs_shadow_cut"), target: None, depth: Some(gpu.shadow_depth_state()), cull: None }),
+            rain_leaf: make(gpu, Desc { label: "leaf rain", layout: &l_shadow_leaf, module: &terrain, vs: "vs_shadow_leaf", fs: None, target: None, depth: Some(gpu.shadow_depth_state()), cull: None }),
+            grass: make(gpu, Desc { label: "grass", layout: &l_grass, module: &grass_m, vs: "vs_grass", fs: Some("fs_grass"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: None }),
+            shadow_leaf: make(gpu, Desc { label: "leaf shadow", layout: &l_shadow_leaf, module: &terrain, vs: "vs_shadow_leaf_open", fs: Some("fs_shadow_cut"), target: None, depth: Some(gpu.shadow_depth_state()), cull: None }),
             shell: make(gpu, Desc { label: "foliage shell", layout: &l_terrain, module: &terrain, vs: "vs_shell", fs: Some("fs_shell"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: back }),
             shadow: make(gpu, Desc { label: "terrain shadow", layout: &l_shadow, module: &terrain, vs: "vs_shadow", fs: None, target: None, depth: Some(gpu.shadow_depth_state()), cull: None }),
             water: make(gpu, Desc { label: "water", layout: &l_water, module: &terrain, vs: "vs_water", fs: Some("fs_water"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: None }),

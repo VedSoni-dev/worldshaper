@@ -169,7 +169,7 @@
  omens: [(Ambient, "o.mi_thank_grove.1")],
  effects: [Scatter(block: "sapling", count: 16, r: 10), TempLaw(law: "grove_night", site: Sphere("place", 24), ticks: 2400)], tags: ["fell"]),
 
-(id: "mi_returned", kind: Miracle, tier: T, tone: Warm, weight: 10, cooldown: 48000, max_per_world: 3,
+(id: "mi_returned", kind: Miracle, tier: T, tone: Warm, weight: 10, cooldown: 48000, max_per_world: 1,
  needs: [Hist("species_wiped", 24000)], binds: [Slot("species", OldMark("species_wiped"))],
  omens: [(Creatures, "o.mi_returned.1")],
  effects: [SpawnGroup(slot: "species", count: 5), ProposeLaw(law: "wary_peace"), Clear("species_wiped")], tags: ["returned"]),

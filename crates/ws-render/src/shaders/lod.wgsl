@@ -51,7 +51,7 @@ struct LOut {
     // a crown seen whole is darker than one lit leaf: it shades itself
     if (canopy == 1u) { col *= 0.74; }
     o.albedo = col;
-    o.misc = vec3<f32>(clamp((G.cam_frac.w - tile.fade_t0) / FADE_TIME, 0.0, 1.0), f32(water), f32(canopy));
+    o.misc = vec3<f32>(clamp((G.cam_frac.w - tile.fade_t0) / FADE_TIME, 0.0, 1.0), f32(water), select(0.0, 1.0, m.params3.w == 0.7 && m.params2.w > 0.9));
     // skirts darken towards their foot, standing in for the occlusion full detail would have
     o.shade = select(1.0, 0.80 + 0.20 * cv, face != 2u);
     if (canopy == 1u && face != 2u) { o.shade = 0.38 + 0.62 * smoothstep(0.55, 1.0, cv); }
@@ -76,20 +76,15 @@ fn lod_color(v: LOut) -> vec3<f32> {
         let patches = smoothstep(0.38, 0.45, wash.x) + smoothstep(0.55, 0.62, wash.x) - 1.0;
         var albedo = v.albedo * (0.97 + 0.085 * patches + 0.12 * (fine - 0.5));
         albedo += albedo * vec3<f32>(0.06, 0.0, -0.07) * ((wash.y - 0.5) * 1.2);
+        if (v.misc.z > 0.5) { albedo = mix(albedo, MOSS * mix(vec3<f32>(1.0), green_at(v.rel), G.grass_tint.w) * (0.55 + luma(albedo) * 2.2), moss_at(v.wp.xz) * 0.85); }
         if (G.weather.y > 0.0 && v.n.y > 0.5) { albedo = mix(albedo, vec3<f32>(0.80, 0.85, 0.93), smoothstep(1.0 - G.weather.y * 1.15, 1.08 - G.weather.y * 1.05, 0.25 + 0.75 * fine)); }
         var s: Surf;
         s.albedo = albedo; s.emissive = vec3<f32>(0.0); s.rough = 1.0; s.alpha = 1.0;
-        s.kind = select(SURF_MATTE, SURF_LEAFY, v.misc.z > 0.5); s.bump = vec3<f32>(0.0); s.hollow = 1.0;
+        s.kind = SURF_MATTE; s.bump = vec3<f32>(0.0); s.hollow = 1.0;
         var li: LightIn;
         li.sky = 1.0; li.block = 0.0; li.ao = v.shade * 0.93;
         li.shadow = cloud_shadow(v.rel);
-        // tree tops are bumpy: soften the top face of canopy so it does not read as a flat slab
         var n = v.n;
-        if (v.misc.z > 0.5) {
-            // light each sloping facet of a crown by its own tilt
-            if (v.n.y > 0.5) { let f = cross(dpdy(v.rel), dpdx(v.rel)); let fl = length(f); if (fl > 1e-9) { n = f / fl; if (n.y < 0.0) { n = -n; } } }
-            n = normalize(n + vec3<f32>(wash.x - 0.5, 0.35, wash.y - 0.5) * 0.6);
-        }
         // risers of far terraces light like the slope they are part of
         if (v.n.y < 0.5) { n = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.86)); }
         c = light_surface(s, n, vdir, li);
@@ -107,8 +102,8 @@ fn lod_color(v: LOut) -> vec3<f32> {
 }
 
 // Far trees: one card each, turned to the eye, with the outline of its kind of tree, a round light on it and a trunk.
-// Packed by lod.rs `trees_of`: w0 = x, z (6 bits, half metres), ground y (9), height (6), radius (5, half metres);
-// w1 = leaf material (13), TreeShape (4), hash (15).
+// Packed by lod.rs `trees_of`: w0 = x, z (5 bits), lowest trunk block (8), height (6), radius (5, half metres);
+// w1 = leaf material (13), TreeShape (4), seed (8). The leaf's row carries the colour of its trunk in color_top.
 struct TOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) rel: vec3<f32>,
@@ -118,6 +113,8 @@ struct TOut {
     @location(4) @interpolate(flat) side: vec3<f32>,
     @location(5) @interpolate(flat) up: vec3<f32>,
     @location(6) @interpolate(flat) glow: vec3<f32>,
+    @location(7) @interpolate(flat) trunk: vec3<f32>,
+    @location(8) @interpolate(flat) other: vec3<f32>,
 };
 @vertex fn vs_tree(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> TOut {
     var o: TOut;
@@ -125,9 +122,9 @@ struct TOut {
     let c = (3492u >> (2u * (vi % 6u))) & 3u;
     let w0 = lod_quads[q * 2u]; let w1 = lod_quads[q * 2u + 1u];
     let tile = tiles[slot];
-    let x = f32(w0 & 63u) * 0.5; let z = f32((w0 >> 6u) & 63u) * 0.5; let y = f32((w0 >> 12u) & 511u);
-    let h = f32((w0 >> 21u) & 63u) + 0.6; let r = f32(w0 >> 27u) * 0.5;
-    let base = vec3<f32>(f32(tile.origin.x - G.cam_block.x) + x, y - 0.6 + tile.y_off * 2.0 - f32(G.cam_block.y), f32(tile.origin.y - G.cam_block.z) + z) - G.cam_frac.xyz;
+    let x = f32(w0 & 31u) + 0.5; let z = f32((w0 >> 5u) & 31u) + 0.5; let y = f32((w0 >> 10u) & 255u);
+    let h = f32((w0 >> 18u) & 63u); let r = max(f32((w0 >> 24u) & 31u) * 0.5, 0.5);
+    let base = vec3<f32>(f32(tile.origin.x - G.cam_block.x) + x, y - 0.1 + tile.y_off - f32(G.cam_block.y), f32(tile.origin.y - G.cam_block.z) + z) - G.cam_frac.xyz;
     let mid = base + vec3<f32>(0.0, h * 0.5, 0.0);
     let to = -mid / max(length(mid), 1e-3);
     let side = normalize(vec3<f32>(to.z, 0.0, -to.x) + vec3<f32>(1e-5, 0.0, 0.0));
@@ -140,7 +137,9 @@ struct TOut {
     let m = materials[w1 & 0x1FFFu];
     var col = mix(m.color_a.rgb, m.color_b.rgb, 0.40 * m.color_b.w);
     col = mix(col, col * green_at(rel), m.params2.y * G.grass_tint.w);
-    let hs = f32((w1 >> 17u) & 0x7FFFu) / 32767.0;
+    let hs = fract(f32((w1 >> 17u) & 255u) / 256.0 + x * 0.137 + z * 0.071);
+    o.trunk = m.color_top.rgb;
+    var cb = m.color_b.rgb; cb = mix(cb, cb * green_at(rel), m.params2.y * G.grass_tint.w); o.other = cb;
     o.albedo = col * (0.74 + 0.26 * fract(hs * 7.7)) + col * vec3<f32>(0.10, 0.0, -0.08) * (fract(hs * 3.1) - 0.5) * 2.0;
     o.glow = m.emissive.rgb * 0.6;
     o.misc = vec4<f32>(clamp((G.cam_frac.w - tile.fade_t0) / FADE_TIME, 0.0, 1.0), f32((w1 >> 13u) & 15u), hs, h / max(2.0 * r, 0.5));
@@ -164,35 +163,62 @@ fn crown(shape: u32, y: f32, h: f32) -> f32 {
     }
 }
 fn tree_color(v: TOut) -> vec4<f32> {
-    let shape = u32(v.misc.y); let hs = v.misc.z;
+    let shape = u32(v.misc.y); let hs = v.misc.z; let tall = v.misc.w;
     let px = v.uv; let y = px.y;
-    let at = vec2<f32>(px.x * 0.5, y * v.misc.w) * 0.55 + vec2<f32>(hs * 13.0, hs * 29.0);
-    let big = textureSample(noise_tex, repeat_samp, at * 0.33).rga - 0.5;
-    let clumps = textureSample(noise_tex, repeat_samp, at * 0.62).b;
-    let small = textureSample(paint_tex, repeat_samp, at * 1.2).b - 0.5;
-    var half = crown(shape, y + big.g * 0.10, hs);
-    half *= 0.92 + big.r * 0.75 + (clumps - 0.45) * 0.62 + small * 0.22;
-    let crown_in = half > 0.02 && abs(px.x) < half;
+    let at = vec2<f32>(px.x * 0.5, y * tall) + vec2<f32>(hs * 13.0, hs * 29.0);
+    let ragged = textureSample(noise_tex, repeat_samp, at * 0.31).ra - 0.5;
+    let leafy = textureSample(paint_tex, repeat_samp, at * 0.9).b - 0.5;
     let bare = shape == 5u || shape == 11u;
-    var trunk = abs(px.x + big.r * 0.06) < mix(0.10, 0.055, y) && y < select(0.62, 0.95, bare);
-    if (bare) { let lim = fract(abs(px.x) * 1.4 + y * 2.4 + hs * 5.0); trunk = trunk || (lim < 0.13 && abs(px.x) < 0.9 * (1.05 - y) + 0.1 && y > 0.3); }
-    if (!crown_in && !trunk) { return vec4<f32>(0.0); }
     let dist = length(v.rel);
     let toward = -v.rel / max(dist, 1e-3);
+    var n = toward; var inside = false; var under = 0.0; var tone = 0.5;
+    if (shape == 1u) {
+        // a cone in tiers: each tier hangs over the one below and shades it
+        let half = crown(shape, y + ragged.y * 0.05, hs) * (0.94 + ragged.x * 0.5 + leafy * 0.28);
+        inside = half > 0.02 && abs(px.x) < half;
+        let tier = fract(y * 6.5 + hs + abs(px.x) * 0.35);
+        let nx = clamp(px.x / max(half, 0.05), -1.0, 1.0) * 0.8;
+        n = normalize(v.side * nx + v.up * 0.45 + toward * sqrt(1.0 - nx * nx) + v.side * leafy * 0.8);
+        under = smoothstep(0.55, 1.0, tier) * 0.75; tone = 0.45 + leafy;
+    } else if (!bare) {
+        // a crown is a handful of boughs, each round on its own: the nearest one in front is the one you see
+        var best = -1.0;
+        for (var i = 0; i < 9; i++) {
+            let fi = f32(i);
+            let h = hash22(vec2<f32>(fi * 7.31 + hs * 91.0, hs * 57.0 + fi));
+            // boughs sit along the outline the tree's kind has at that height
+            let by = mix(0.30, 0.90, (fi + h.x * 0.8) / 9.0);
+            let half = crown(shape, by, hs);
+            if (half < 0.05) { continue; }
+            let bx = (h.y * 2.0 - 1.0) * half * 0.60;
+            let br = (0.40 + 0.22 * h.x) * (0.60 + 0.40 * half);
+            let q = vec2<f32>(px.x - bx, (y - by) * 2.0 * min(tall, 1.5)) / (br * (1.0 + ragged.x * 0.55 + leafy * 0.36));
+            let d2 = dot(q, q);
+            if (d2 >= 1.0) { continue; }
+            let depth = sqrt(1.0 - d2) * br + (h.x - 0.5) * 0.45 - abs(bx) * 0.3;
+            if (depth > best) {
+                best = depth; inside = true;
+                n = normalize(v.side * q.x + v.up * (q.y + 0.15) + toward * sqrt(1.0 - d2) + (v.side * bx * 0.6 + v.up * (by - 0.55)));
+                under = smoothstep(0.1, -0.9, q.y) * 0.55; tone = 0.36 + 0.30 * h.y + leafy * 0.9;
+            }
+        }
+    }
+    var trunk = abs(px.x + ragged.x * 0.06) < mix(0.085, 0.045, y) * clamp(1.6 / tall, 0.5, 1.6) && y < select(0.66, 0.95, bare);
+    if (bare) { let lim = fract(abs(px.x) * 1.4 + y * 2.4 + hs * 5.0); trunk = trunk || (lim < 0.13 && abs(px.x) < 0.9 * (1.05 - y) + 0.1 && y > 0.3); }
+    if (!inside && !trunk) { return vec4<f32>(0.0); }
     var s: Surf;
     s.emissive = vec3<f32>(0.0); s.rough = 1.0; s.alpha = 1.0; s.bump = vec3<f32>(0.0); s.hollow = 1.0; s.kind = SURF_LEAFY;
-    var n: vec3<f32>; var li: LightIn;
+    var li: LightIn;
     li.sky = 1.0; li.block = 0.0; li.shadow = cloud_shadow(v.rel);
-    if (crown_in) {
-        let nx = clamp(px.x / max(half, 0.05), -1.0, 1.0) * 0.85; let ny = clamp((y - 0.55) * 1.7, -0.7, 0.95);
-        n = normalize(v.side * nx + v.up * ny + toward * sqrt(max(1.0 - nx * nx - ny * ny * 0.6, 0.05)) + (v.side * big.r + v.up * big.g) * 1.6);
-        s.albedo = v.albedo * (0.55 + 0.66 * clumps + small * 0.36);
-        s.emissive = v.glow * clumps;
-        li.ao = clamp(0.35 + 0.75 * clumps + 0.35 * (y - 0.4), 0.0, 1.0);
+    if (inside) {
+        s.albedo = mix(v.other, v.albedo, clamp(tone + 0.15, 0.0, 1.0)) * (0.72 + 0.5 * tone);
+        s.emissive = v.glow * tone;
+        li.ao = clamp(1.0 - under - 0.35 * smoothstep(0.55, 0.25, y), 0.0, 1.0);
+        li.shadow *= 1.0 - under * 0.8;
     } else {
         n = normalize(toward + v.side * px.x * 6.0);
-        s.albedo = vec3<f32>(0.115, 0.082, 0.060) * (1.0 + small);
-        s.kind = SURF_MATTE; li.ao = 0.55;
+        s.albedo = v.trunk * (0.85 + leafy);
+        s.kind = SURF_MATTE; li.ao = 0.6; li.shadow *= smoothstep(0.62, 0.35, y);
     }
     let c = light_surface(s, n, toward, li) + law_ripple(v.rel);
     return vec4<f32>(undither(apply_fog(c, v.rel), v.clip.xy), 1.0);

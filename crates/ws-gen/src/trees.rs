@@ -52,6 +52,20 @@ pub fn reach(def: &TreeDef) -> i32 {
     match def.shape { TreeShape::Giant => ((c.min(11) / 2 + 2).clamp(2, FAR - 5) + 5).min(FAR), TreeShape::Umbrella => (c + 1).min(NEAR), TreeShape::Palm => (c + 1).clamp(2, NEAR - 2) + 2, TreeShape::Shrub | TreeShape::Columnar => 2, TreeShape::Dead | TreeShape::Coral => 5, TreeShape::Tall | TreeShape::Spiral => c.clamp(4, NEAR), _ => c.min(NEAR) }
 }
 
+/// How far a grown tree stands above its lowest trunk block, and its crown's radius in half metres, without growing it.
+/// `h` is the trunk height `grow` draws first from the same seed.
+pub fn extent(def: &TreeDef, seed: u64) -> (u8, u8) {
+    let (lo, hi) = (def.h_min.clamp(1, 48) as i32, def.h_max.clamp(1, 48) as i32);
+    let h = Rng::from_seed(seed).range(lo, hi.max(lo)) as f32;
+    let c = def.crown.clamp(1, 12) as f32; let cf = c.min(NEAR as f32);
+    let (top, r) = match def.shape {
+        TreeShape::Round => (h + cf * 0.8 + 0.5, cf + 0.5), TreeShape::Cone => (h + 2.0, cf + 0.6), TreeShape::Tall => (h + (cf - 1.0).max(1.5) + 0.5, cf + 0.8), TreeShape::Umbrella => (h + 2.0, cf + 1.3),
+        TreeShape::Weeping => (h + (cf * 0.6).max(1.5) + 0.5, cf + 0.8), TreeShape::Dead => (h, 2.5), TreeShape::Giant => { let cr = c.min(FAR as f32 - 3.0); (h + 1.5 + (cr * 0.5).max(2.5), (cr * 0.5).max(2.0) + 4.0) }
+        TreeShape::Palm => (h + 1.0, (c + 1.0).clamp(2.0, NEAR as f32 - 2.0) + 0.5), TreeShape::Spiral => (h + (cf - 1.0).clamp(1.5, 3.0) + 0.5, 3.0), TreeShape::Shrub => (2.5, cf.min(2.0) + 0.5), TreeShape::Columnar => (h + 2.0, cf.min(2.0) * 0.75 + 0.9), TreeShape::Coral => (h + 1.0, 3.5),
+    };
+    (top.round() as u8, (r * 2.0).round() as u8)
+}
+
 /// Grow one tree with its lowest trunk block at `base`. Deterministic in (def, base, seed); never reads the world.
 pub fn grow(reg: &Registry, def: &TreeDef, base: BlockPos, seed: u64) -> Grown {
     let mut r = Rng::from_seed(seed);
@@ -215,6 +229,41 @@ fn root(g: &Generator, salt: u32, cx: i32, cz: i32, biome_of: &dyn Fn(i32, i32) 
     Some((BlockPos::new(x, gr.y + 1, z), tree, rng::hash2(g.settings.seed, h as u64 | (cx as u32 as u64) << 32) ^ cz as u32 as u64))
 }
 
+/// The trees rooted in a column, for its distant tile: the same roots, sizes and seeds `plant` uses.
+pub fn roots(g: &Generator, pos: ColumnPos, out: &mut Vec<ws_voxel::LodTree>) {
+    if g.reg.trees.is_empty() { return; }
+    let salt = seed32(g.settings.seed, 0x7EE5);
+    let (ox, oz) = (pos.x << SECTION_BITS, pos.z << SECTION_BITS);
+    let mut open = Clearings::default();
+    open.gather(g, ox, oz, 0);
+    let mut add = |base: BlockPos, def: &TreeDef, seed: u64| {
+        if (base.x - ox) as u32 >= 32 || (base.z - oz) as u32 >= 32 { return; }
+        let (height, radius) = extent(def, seed);
+        out.push(ws_voxel::LodTree { x: (base.x - ox) as u8, z: (base.z - oz) as u8, y: base.y.clamp(0, 255) as u8, height, radius, shape: def.shape, leaf: g.reg.block_id(def.leaf), trunk: g.reg.block_id(def.trunk), seed: (seed ^ seed >> 17) as u8 });
+    };
+    for cz in oz.div_euclid(CELL)..=(oz + 31).div_euclid(CELL) { for cx in ox.div_euclid(CELL)..=(ox + 31).div_euclid(CELL) {
+        // cheap first: outside the column, or in a clearing
+        let h = hash2(salt, cx, cz);
+        let (x, z) = (cx * CELL + (h % 3) as i32, cz * CELL + (h >> 2 & 3).min(2) as i32);
+        if (x - ox) as u32 >= 32 || (z - oz) as u32 >= 32 || open.holds(x, z) { continue; }
+        if let Some((base, tree, seed)) = root(g, salt, cx, cz, &|_, _| None, true) { add(base, &g.reg.trees[tree as usize], seed); }
+    } }
+    if let Some(v) = &g.valley { v.hand_trees(&g.reg, &mut |x, z, y, def, seed| add(BlockPos::new(x, y, z), def, seed)); }
+}
+
+/// Ground where no tree takes root: round finds, story places and arenas, and in villages. Whole trees stay away, so nothing is
+/// left standing as a bare pole or a cut crown.
+#[derive(Default)]
+struct Clearings { boxes: Vec<(i32, i32, i32, i32)>, villages: Vec<std::sync::Arc<crate::settlements::Plan>> }
+impl Clearings {
+    /// Everything that may matter to roots within `reach` of the column at (ox, oz).
+    fn gather(&mut self, g: &Generator, ox: i32, oz: i32, reach: i32) {
+        crate::structures::clearings(g, ox - reach, oz - reach, ox + 31 + reach, oz + 31 + reach, &mut self.boxes);
+        crate::settlements::clearings(g, ox - reach, oz - reach, ox + 31 + reach, oz + 31 + reach, &mut self.villages);
+    }
+    fn holds(&self, x: i32, z: i32) -> bool { self.boxes.iter().any(|b| x >= b.0 && z >= b.1 && x <= b.2 && z <= b.3) || self.villages.iter().any(|p| p.no_tree(x, z)) }
+}
+
 /// Pass 4: trees of `BiomeDef::trees`, following `Generator::tree_density`; inside the authored valley the valley decides.
 pub fn plant(g: &Generator, buf: &mut ColumnBuf) {
     if g.reg.trees.is_empty() { return; }
@@ -225,9 +274,11 @@ pub fn plant(g: &Generator, buf: &mut ColumnBuf) {
     let (c0x, c1x) = ((ox - FAR).div_euclid(CELL), (ox + 31 + FAR).div_euclid(CELL));
     let (c0z, c1z) = ((oz - FAR).div_euclid(CELL), (oz + 31 + FAR).div_euclid(CELL));
     let (n0x, n1x, n0z, n1z) = ((ox - NEAR).div_euclid(CELL), (ox + 31 + NEAR).div_euclid(CELL), (oz - NEAR).div_euclid(CELL), (oz + 31 + NEAR).div_euclid(CELL));
+    let mut open = Clearings::default();
+    open.gather(g, ox, oz, FAR);
     for cz in c0z..=c1z { for cx in c0x..=c1x {
         let near = cx >= n0x && cx <= n1x && cz >= n0z && cz <= n1z;
-        if let Some((base, tree, seed)) = root(g, salt, cx, cz, &biome_of, near) {
+        if let Some((base, tree, seed)) = root(g, salt, cx, cz, &biome_of, near) && !open.holds(base.x, base.z) {
             let t = grow(&g.reg, &g.reg.trees[tree as usize], base, seed);
             write(buf, &g.reg, &t);
         }

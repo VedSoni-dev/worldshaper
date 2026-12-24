@@ -4,6 +4,7 @@ pub mod director;
 pub mod echo;
 pub mod quests;
 pub mod story;
+mod attend;
 mod book;
 mod customs;
 mod deeds;
@@ -137,7 +138,7 @@ impl LawState {
     /// For the book's "Forming" page, strongest first.
     pub fn pressures(&self) -> Vec<Pressure> {
         let cp = &self.rt.cp; let g = self.ease();
-        let mut rows: Vec<(u32, Pressure)> = Vec::new();
+        let mut rows: Vec<(u32, Pressure)> = Vec::new(); let mut faint: Vec<(u32, Pressure)> = Vec::new();
         for r in &self.core.records {
             let Some(&ti) = cp.by_key.get(&r.tpl) else { continue };
             let tp = &cp.tpl[ti as usize];
@@ -153,9 +154,12 @@ impl LawState {
                     Stage::Looming => format!("{done}. {omen}. Keep going and this becomes a law. Ease off and it passes."),
                     Stage::Ready | Stage::Proposed => format!("{done}. {omen}. This becomes a law the next time the world turns."),
                 } };
-            rows.push((pct, Pressure { title: inst::fill(&tp.t.law.name, &r.names, true), hint: text::clean(&hint, limits::LORE_LEN), pct: pct.min(100) as u8, kind: top.map(book::cause_kind).unwrap_or_default() }));
+            let rank = self.rank(r, pct);
+            (if self.weight_of(r) < attend::FAINT { &mut faint } else { &mut rows }).push((rank, Pressure { title: inst::fill(&tp.t.law.name, &r.names, true), hint: text::clean(&hint, limits::LORE_LEN), pct: pct.min(100) as u8, kind: top.map(book::cause_kind).unwrap_or_default() }));
         }
-        for q in &self.core.queue { rows.push((110, Pressure { title: q.law.name.clone(), hint: "Decided already. It is waiting for the world to have room for one more law.".into(), pct: 100, kind: q.law.cause.kind })); }
+        // What the player does comes first; of what merely happens to everybody, only the two nearest.
+        faint.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title))); faint.truncate(2); rows.append(&mut faint);
+        for q in &self.core.queue { rows.push((900, Pressure { title: q.law.name.clone(), hint: "Decided already. It is waiting for the world to have room for one more law.".into(), pct: 100, kind: q.law.cause.kind })); }
         rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)));
         rows.into_iter().map(|r| r.1).collect()
     }
@@ -472,7 +476,7 @@ impl LawState {
         let (tick, dc, reg) = (w.tick(), self.core.dc, w.registry());
         let novel = self.core.ledger.add(d.who, d.verb, d.what, d.n, d.pos, tick);
         if d.who == Who::You {
-            let led = &mut self.core.ledger;
+            let led = &mut self.core.ledger; led.attention.note(d.verb, tick);
             use Verb::*;
             match d.verb {
                 Talk | Claim | Give | Trade => led.touch(0, dc), Harvest | Plant => { if reg.block_by_key(d.what.key).is_some_and(|b| b.tags.contains(&cp.sy.crop)) { led.touch(1, dc); } }
@@ -541,7 +545,7 @@ impl LawState {
         let (dc, pos, sy) = (self.core.dc, BlockPos::from_vec(p.pos), self.rt.cp.sy);
         let mut near = std::mem::take(&mut self.rt.scratch); near.clear();
         w.near(p.pos, 16.0, 16, &mut near);
-        let led = &mut self.core.ledger;
+        let led = &mut self.core.ledger; led.attention.second(w.tick());
         let mut folk = false; let mut speaker = EntityId::NONE;
         for i in &near {
             if i.id == EntityId::PLAYER { continue; }

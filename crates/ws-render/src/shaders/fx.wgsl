@@ -127,7 +127,7 @@ struct MOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @l
     let spray = step(0.72, r.z);                       // about a quarter of them ride the falling water
     let ang = r.y * 6.2831853;
     let out_dir = vec2<f32>(cos(ang), sin(ang));
-    var p = a.xyz + vec3<f32>(out_dir.x * (0.8 + a.w * 0.8) * r.x, 0.15, out_dir.y * (0.8 + a.w * 0.8) * r.x);
+    var p = a.xyz + vec3<f32>(out_dir.x * (1.6 + a.w * 1.5) * r.x, 0.15, out_dir.y * (1.6 + a.w * 1.5) * r.x);
     // rise and spread from the foot, pushed a little by the wind
     p += vec3<f32>(out_dir.x * 1.6 + G.wind.x * 0.5, 1.2 + 2.6 * tall, out_dir.y * 1.6 + G.wind.y * 0.5) * (life * (1.0 - 0.45 * life));
     // spray starts some way up the fall and comes down with it
@@ -148,7 +148,8 @@ struct MOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @l
     let scene = linear_depth(textureLoad(mist_depth, vec2<i32>(v.clip.xy), 0));
     let here = dot(v.rel, G.cam_fwd.xyz);
     let soft = clamp((scene - here) / 1.2, 0.0, 1.0);
-    let a = (1.0 - r2) * (1.0 - r2) * v.fade * soft;
+    let torn = textureSample(noise_tex, repeat_samp, v.uv * 0.16 + v.rel.xz * 0.05 + vec2<f32>(v.fade * 3.0, G.cam_frac.w * 0.01)).b;
+    let a = (1.0 - r2) * (1.0 - r2) * v.fade * soft * smoothstep(0.15, 0.65, torn);
     let light = G.ambient_sky.rgb * 1.5 + G.key_color.rgb * 0.42 * G.key_dir.w * cloud_shadow(v.rel) + vec3<f32>(0.5, 0.65, 1.0) * G.ambient_ground.w * 2.0 + dynamic_light(v.rel, vec3<f32>(0.0, 1.0, 0.0)) * 0.6;
     return vec4<f32>(apply_fog(light, v.rel) * a, a);
 }

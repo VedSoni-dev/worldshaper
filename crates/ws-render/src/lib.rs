@@ -1,6 +1,6 @@
 //! wgpu renderer. Design: docs/design/renderer.md.
 pub mod entities; pub mod forming; pub mod gpu; pub mod hooks; pub mod icons; mod hook_list; mod sections;
-mod arena; mod glow; mod land; pub mod lights; pub mod looks; mod lod; pub mod material; pub mod patterns; mod pipes; mod renderer; pub mod sky; mod targets; pub mod particles; pub mod ui_pass;
+mod arena; mod glow; mod grass; mod land; pub mod lights; pub mod looks; mod lod; pub mod material; pub mod patterns; mod pipes; mod renderer; pub mod sky; mod targets; pub mod particles; pub mod ui_pass;
 pub mod impact; pub mod spellfx; pub mod vfx; pub mod vfx_events; pub mod vfx_parts; pub mod vfx_swing; pub mod vfx_title;
 pub use gpu::{Gpu, DEPTH_FORMAT, LDR_FORMAT, SHADOW_FORMAT, SHADOW_RES};
 pub use hooks::*;

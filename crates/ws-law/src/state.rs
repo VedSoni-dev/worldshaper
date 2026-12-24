@@ -103,6 +103,8 @@ pub struct LawMeta {
     pub first_tick: u64, pub enact_tick: u64, pub fade_tick: Option<u64>, pub slot: bool, pub omen_entry: Option<EntryId>, pub quote: String, pub of: (u8, u8),
     /// Templates this law grew out of. Deeds that fed those now feed this law instead of starting the old stage again.
     pub stages: ArrayVec<Sym, 4>,
+    /// It was about nothing the player did on purpose when it came (attend.rs).
+    pub faint: bool,
     /// The second law a consequence stands on (the first is `parent`).
     pub parent2: Option<LawId>,
     pub omen_tick: u64,

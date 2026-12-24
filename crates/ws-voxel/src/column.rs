@@ -88,9 +88,12 @@ impl Column {
     pub fn heap_bytes(&self) -> usize { self.sections.iter().map(|s| s.heap_bytes()).sum::<usize>() + self.light.iter().map(|l| l.heap_bytes()).sum::<usize>() }
 }
 
+/// One tree of a distant tile, as `ws_gen` will plant it when the column is generated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LodTree { /** Trunk position in the column, 0..32. */ pub x: u8, pub z: u8, /** Lowest trunk block. */ pub y: u8, /** From there to the top of the crown, and the crown's radius in half metres. */ pub height: u8, pub radius: u8, pub shape: TreeShape, pub leaf: BlockId, pub trunk: BlockId, pub seed: u8 }
 /// Distant terrain, 2 m cells, 16x16 per column.
 #[derive(Clone, Debug)]
-pub struct LodTile { pub pos: ColumnPos, pub height: [u8; 256], pub top: [BlockId; 256], pub canopy: [u8; 256], /** Leaf block of the tree whose crown `canopy` describes, per cell; AIR = unknown (the mesher falls back to `LodParams::leaf`). */ pub canopy_block: [BlockId; 256], pub water: [u32; 8] }
+pub struct LodTile { pub pos: ColumnPos, pub height: [u8; 256], pub top: [BlockId; 256], pub canopy: [u8; 256], /** Leaf block of the tree whose crown `canopy` describes, per cell; AIR = unknown (the mesher falls back to `LodParams::leaf`). */ pub canopy_block: [BlockId; 256], pub water: [u32; 8], /** Every tree rooted in the column. */ pub trees: Vec<LodTree> }
 
 #[cfg(test)]
 mod tests {

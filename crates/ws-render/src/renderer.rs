@@ -62,6 +62,8 @@ struct GpuTimer {
     period: f32,
     pub total_ms: f32,
     pub last_ms: f32,
+    /// `last_ms` is new since somebody last looked.
+    pub fresh: bool,
     pub passes: Vec<PassStat>,
 }
 impl GpuTimer {
@@ -71,7 +73,7 @@ impl GpuTimer {
         let rb = |n: &str| gpu.buffer(n, size, wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
         GpuTimer { set, resolve: gpu.buffer("timer resolve", size, wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC), read: [rb("timer read 0"), rb("timer read 1"), rb("timer read 2")],
             state: [Arc::new(AtomicU8::new(0)), Arc::new(AtomicU8::new(0)), Arc::new(AtomicU8::new(0))], names: [[""; MAX_PASSES]; 3], counts: [0; 3], cur: Vec::with_capacity(MAX_PASSES),
-            period: gpu.queue.get_timestamp_period(), total_ms: 0.0, last_ms: 0.0, passes: Vec::with_capacity(MAX_PASSES) }
+            period: gpu.queue.get_timestamp_period(), total_ms: 0.0, last_ms: 0.0, fresh: false, passes: Vec::with_capacity(MAX_PASSES) }
     }
     /// Start a frame. The previous frame's queries are resolved here, at the head of the new command buffer: resolving at the
     /// tail of their own buffer reads the last passes before their fragment stage has finished (seen on Metal).
@@ -117,7 +119,7 @@ impl GpuTimer {
                     lo = lo.min(a); hi = hi.max(b);
                     self.passes.push(PassStat { name: self.names[k][i], gpu_ms: (b - a) as f32 * self.period / 1.0e6 });
                 }
-                if hi > lo { let ms = (hi - lo) as f32 * self.period / 1.0e6; self.last_ms = ms; self.total_ms = if self.total_ms == 0.0 { ms } else { self.total_ms * 0.9 + ms * 0.1 }; }
+                if hi > lo { let ms = (hi - lo) as f32 * self.period / 1.0e6; self.last_ms = ms; self.fresh = true; self.total_ms = if self.total_ms == 0.0 { ms } else { self.total_ms * 0.9 + ms * 0.1 }; }
             }
             self.read[k].unmap();
             self.state[k].store(0, Ordering::Release);
@@ -126,6 +128,49 @@ impl GpuTimer {
 }
 
 struct Thumb { tex: wgpu::Texture, view: wgpu::TextureView, buf: wgpu::Buffer, requested: bool, state: Arc<AtomicU8>, ready: Option<Vec<u8>> }
+
+/// Features that a quality step takes away or gives back fade over a second instead of blinking.
+#[derive(Clone, Copy)]
+struct Soft { contact: f32, air: f32, mirrors: f32, far_shadow: f32, shadow: f32, far: f32 }
+impl Soft {
+    fn of(q: &QualityState) -> Soft { let b = |on: bool| if on { 1.0 } else { 0.0 }; Soft { contact: b(q.contact), air: b(q.air), mirrors: b(q.mirrors), far_shadow: b(q.far_shadows), shadow: b(q.shadows), far: q.far } }
+    fn step(&mut self, q: &QualityState, dt: f32) {
+        let to = Soft::of(q);
+        if !(0.0..=0.5).contains(&dt) { *self = to; return; }
+        let go = |a: &mut f32, b: f32| *a += (b - *a).clamp(-dt / 1.2, dt / 1.2);
+        go(&mut self.contact, to.contact); go(&mut self.air, to.air); go(&mut self.mirrors, to.mirrors); go(&mut self.far_shadow, to.far_shadow); go(&mut self.shadow, to.shadow);
+        self.far += (to.far - self.far).clamp(-160.0 * dt, 160.0 * dt);
+    }
+}
+
+/// What a frame costs at each quality step, as a share of step 0 (measured, docs/build/renderer.md).
+const STEP_COST: [f32; 6] = [1.0, 0.84, 0.62, 0.45, 0.36, 0.33];
+/// The best step whose frame fits `budget_ms` when step 0 costs `full_ms`.
+fn fitting_step(full_ms: f32, budget_ms: f32) -> u8 { (0..6u8).find(|k| full_ms * STEP_COST[*k as usize] <= budget_ms).unwrap_or(5) }
+/// Finds the quality a slower chip should start with. In a window, on Auto, the GPU time of the first forty frames that show land
+/// decides at once; after that it changes only when windows of frames agree. The application's own steps (heat, battery, missed
+/// frames) come on top: the cheaper of the two counts.
+#[derive(Default)]
+struct AutoStep { step: u8, ms: Vec<f32>, decided: bool, worse: u8, better: u8 }
+impl AutoStep {
+    const WINDOW: usize = 40;
+    /// Feed one frame drawn at `at`; true when the step has changed.
+    fn feed(&mut self, gpu_ms: f32, at: u8, budget_ms: f32) -> bool {
+        if gpu_ms <= 0.0 || !gpu_ms.is_finite() { return false; }
+        self.ms.push(gpu_ms);
+        if self.ms.len() < Self::WINDOW { return false; }
+        self.ms.sort_unstable_by(f32::total_cmp);
+        let full = self.ms[Self::WINDOW / 2] / STEP_COST[at.min(5) as usize];
+        self.ms.clear();
+        let fit = fitting_step(full, budget_ms);
+        let old = self.step;
+        if !self.decided { self.decided = true; self.step = fit; }
+        else if fit > self.step { self.better = 0; self.worse += 1; if self.worse >= 3 { self.step += 1; self.worse = 0; } }
+        else if fitting_step(full * 1.25, budget_ms) < self.step { self.worse = 0; self.better += 1; if self.better >= 12 { self.step -= 1; self.better = 0; } }
+        else { self.worse = 0; self.better = 0; }
+        old != self.step
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Last { cam: Camera, cam_block: IVec3, view: Mat4, proj: Mat4, view_proj: Mat4, shadow_vp: [Mat4; 2], time: f32, dt: f32, sky: SkyState }
@@ -179,6 +224,10 @@ pub struct Renderer {
     /// Colour and side of lamplight.
     glow: crate::glow::GlowMap,
     land: crate::land::Land,
+    grass: crate::grass::Grass,
+    /// Where each switched feature is between off and on.
+    soft: Soft,
+    auto: AutoStep,
     /// Look of the biome named in the snapshot, looked up when the name changes.
     look: (String, crate::looks::Look),
     /// Height the low mist stands on, eased as the player crosses the land.
@@ -190,7 +239,7 @@ fn quality_of(s: &AppSettings, step: u8) -> QualityState {
     let step = (step + bias).min(5);
     let (scale, shadows, far_sh, far, particles) = match step { 0 => (1.0, true, true, 512.0, 1.0), 1 => (0.85, true, true, 512.0, 0.75), 2 => (0.75, true, false, 384.0, 0.5), 3 => (0.67, false, false, 256.0, 0.25), _ => (0.5, false, false, 192.0, 0.0) };
     QualityState {
-        step, render_scale: (scale * s.render_scale_pct.clamp(25, 100) as f32 / 100.0).clamp(0.25, 1.0), shadows: shadows && s.shadows, far_shadows: far_sh && s.shadows, bloom: step < 4 && s.bloom, contact: step <= 1, mirrors: step <= 1, air: step <= 2, clouds: s.clouds,
+        step, render_scale: (scale * s.render_scale_pct.clamp(25, 100) as f32 / 100.0).clamp(0.25, 1.0), shadows: shadows && s.shadows, far_shadows: far_sh && s.shadows, bloom: step < 4 && s.bloom, contact: step <= 1, mirrors: step <= 1, air: step <= 2, clear_water: step <= 3, clouds: s.clouds,
         particles: particles * s.particles_pct.min(100) as f32 / 100.0, detail_distance: match step { 0 | 1 => 64.0, 2 => 48.0, 3 => 32.0, _ => 24.0 }, far,
     }
 }
@@ -252,7 +301,8 @@ impl Renderer {
         let lay = PostLayouts::new(&gpu);
         let sections = Sections::new(&gpu);
         let lod = Lod::new(&gpu);
-        let pipes = Pipes::new(&gpu, &shared, &lay, &sections.layout, &lod.layout);
+        let mut grass = crate::grass::Grass::new(&gpu);
+        let pipes = Pipes::new(&gpu, &shared, &lay, &sections.layout, &lod.layout, &grass.layout);
         let quality = quality_of(s, 0);
         let out_size = (w.max(1), h.max(1));
         let targets = Targets::new(&gpu, &lay, &shared, out_size, quality.render_scale, offscreen);
@@ -270,13 +320,13 @@ impl Renderer {
         let mut materials = Vec::with_capacity(material::MAX_MATERIALS);
         material::build(&Registry::default(), &mut materials);
         gpu.queue.write_buffer(&shared.material_buffer, 0, bytemuck::cast_slice(&materials));
-        glow.materials(&materials);
+        glow.materials(&materials); grass.materials(&materials);
         log::info!("renderer: {} ({:?}), hdr {:?}, out {:?}, timestamps {}", gpu.info.name, gpu.info.backend, gpu.hdr_format, gpu.out_format, gpu.timestamps);
         Self::personal(s);
         Ok(Renderer { gpu, surface: init.surface, config: init.config, shared, lay, pipes, targets, sections, lod, passes, settings: s.clone(), q_step: 0, quality, registry: None, materials,
             globals: bytemuck::Zeroable::zeroed(), frame_no: 0, out_size, c1_center: DVec3::ZERO, c1_light: Vec3::Y, c1_valid: false, c1_age: 0, light_prev: Vec3::Y, shake: 0.0, ripple: None, cloud_off: [0.0; 2],
             last: None, timer, thumb, stats: FrameStats::default(), split: CpuSplit::default(), needs_configure: false,
-            rain_center: DVec3::ZERO, rain_valid: false, rain_age: 0, bolt: [0.0, -1.0, 0.0], bolt_prev: 0.0, flash_t0: -1.0e9, hook_error, lights: crate::lights::LightSink::new(), mood: None, glow, land, look: (String::new(), crate::looks::HOME), mist_floor: None })
+            rain_center: DVec3::ZERO, rain_valid: false, rain_age: 0, bolt: [0.0, -1.0, 0.0], bolt_prev: 0.0, flash_t0: -1.0e9, hook_error, lights: crate::lights::LightSink::new(), mood: None, glow, land, grass, soft: Soft::of(&quality), auto: AutoStep::default(), look: (String::new(), crate::looks::HOME), mist_floor: None })
     }
 
     fn rebuild_targets(&mut self) {
@@ -297,7 +347,7 @@ impl Renderer {
         self.rebuild_targets();
     }
     fn apply_quality(&mut self) {
-        let q = quality_of(&self.settings, self.q_step);
+        let q = quality_of(&self.settings, self.q_step.max(self.auto.step));
         let rescale = (q.render_scale - self.quality.render_scale).abs() > 1e-3;
         if q.shadows != self.quality.shadows || q.far_shadows != self.quality.far_shadows { self.c1_valid = false; }
         self.quality = q;
@@ -323,7 +373,7 @@ impl Renderer {
     pub fn registry(&mut self, r: Arc<Registry>) {
         material::build(&r, &mut self.materials);
         self.gpu.queue.write_buffer(&self.shared.material_buffer, 0, bytemuck::cast_slice(&self.materials));
-        self.glow.materials(&self.materials);
+        self.glow.materials(&self.materials); self.grass.materials(&self.materials);
         self.look.0.clear();
         self.land.registry(&r);
         let sea = self.lod.sea_level();
@@ -333,14 +383,14 @@ impl Renderer {
     }
     pub fn people(&mut self, p: Arc<Vec<Appearance>>) { for x in &mut self.passes { x.people(&self.gpu, &p); } }
     /// Queue a section mesh. Send empty outputs too: their connectivity drives cave culling.
-    pub fn mesh(&mut self, m: MeshOutput) { self.glow.section(&m); self.sections.submit(m); }
-    pub fn remove_section(&mut self, p: SectionPos) { self.glow.remove(p); self.sections.remove(p); }
+    pub fn mesh(&mut self, m: MeshOutput) { self.glow.section(&m); self.grass.section(&m); self.sections.submit(m); }
+    pub fn remove_section(&mut self, p: SectionPos) { self.glow.remove(p); self.grass.remove(p); self.sections.remove(p); }
     pub fn lod(&mut self, t: LodTile) {
         let c = self.last.map(|l| ColumnPos::new(l.cam_block.x >> 5, l.cam_block.z >> 5)).unwrap_or(t.pos);
         self.lod.insert(t, c);
     }
     pub fn clear_world(&mut self) {
-        self.sections.clear(); self.lod.clear(); self.c1_valid = false; self.ripple = None; self.shake = 0.0; self.lights.clear(); self.mood = None; self.glow.clear(); self.land.clear(&self.gpu); self.mist_floor = None;
+        self.sections.clear(); self.lod.clear(); self.c1_valid = false; self.ripple = None; self.shake = 0.0; self.lights.clear(); self.mood = None; self.glow.clear(); self.grass.clear(); self.land.clear(&self.gpu); self.mist_floor = None;
         for p in &mut self.passes { p.clear_world(); }
     }
     /// Which biomes a column lies in, by quarters: (-x -z), (+x -z), (-x +z), (+x +z) as ids of `Registry::biomes`. Greens then
@@ -387,7 +437,8 @@ impl Renderer {
 
     fn fill_globals(&mut self, f: &FrameInput, cam: &Camera, cam_block: IVec3, cam_frac: Vec3, view_proj: Mat4, shadow_vp: [Mat4; 2], env: &sky::Env, sea: i32) {
         let sky = &f.snap.sky;
-        let q = self.quality;
+        let q = QualityState { far: self.soft.far, ..self.quality };
+        let soft = self.soft;
         let (fwd, right, up) = cam.basis();
         let aspect = self.targets.render.0 as f32 / self.targets.render.1 as f32;
         let g = &mut self.globals;
@@ -408,8 +459,8 @@ impl Renderer {
         let cloud_at = |i: usize, block: i32, frac: f32| ((block.rem_euclid(1536)) as f64 + frac as f64 + self.cloud_off[i]).rem_euclid(1536.0) as f32;
         g.wind = [sky.wind[0], sky.wind[1], cloud_at(0, cam_block.x, cam_frac.x), cloud_at(1, cam_block.z, cam_frac.z)];
         g.screen = [self.targets.render.0 as f32, self.targets.render.1 as f32, 1.0 / self.targets.render.0 as f32, 1.0 / self.targets.render.1 as f32];
-        let far_range = if q.far_shadows { C1_RANGE } else { C0_RANGE };
-        g.shadow = [C0_RANGE, far_range, 1.0 / SHADOW_RES as f32, if q.shadows { 1.0 } else { 0.0 }];
+        let far_range = C0_RANGE + (C1_RANGE - C0_RANGE) * soft.far_shadow;
+        g.shadow = [C0_RANGE, far_range, 1.0 / SHADOW_RES as f32, soft.shadow];
         g.post = [env.exposure, if q.bloom { 0.55 } else { 0.0 }, if sky.underwater { 1.0 } else { 0.0 }, sky.in_cave.clamp(0.0, 1.0)];
         g.quality = [q.step as f32, if q.step < 4 { 1.0 } else { 0.0 }, q.detail_distance, q.particles];
         g.ripple = [0.0; 4]; g.ripple_color = [0.0; 4];
@@ -431,7 +482,7 @@ impl Renderer {
         let (kind, count) = match sky.weather { WeatherKind::Rain | WeatherKind::Storm => (0.0, 9000.0), WeatherKind::Snow => (1.0, 5000.0), WeatherKind::Ash => (2.0, 2500.0), _ => (0.0, 0.0) };
         let n = (count * sky.weather_strength.clamp(0.0, 1.0) * q.particles).floor();
         g.misc = [kind, if sky.underwater || sky.in_cave > 0.97 { 0.0 } else { n }, if q.step < 5 { 1.0 } else { 0.0 }, if q.render_scale < 0.99 { 0.22 } else { 0.0 }];
-        g.post2 = [match self.settings.color_vision { ColorVision::Off => 0.0, ColorVision::Protan => 1.0, ColorVision::Deutan => 2.0, ColorVision::Tritan => 3.0 }, 0.0, 0.0, 0.0];
+        g.post2 = [match self.settings.color_vision { ColorVision::Off => 0.0, ColorVision::Protan => 1.0, ColorVision::Deutan => 2.0, ColorVision::Tritan => 3.0 }, soft.contact, soft.air, env.look.open];
     }
 
     pub fn frame(&mut self, f: &FrameInput) -> FrameStats {
@@ -464,7 +515,18 @@ impl Renderer {
         let proj = perspective_reverse(cam.fov_deg.clamp(10.0, 150.0).to_radians(), aspect, NEAR);
         let view_proj = proj * view;
         let frustum = Frustum::from_view_proj(&view_proj);
-        let q = self.quality;
+        // a slower chip finds its own step in the first second of land, then keeps to it
+        if self.surface.is_some() && self.gpu.timestamps && self.settings.quality == Quality::Auto && self.stats.sections > 12 {
+            let fps = if self.settings.fps_cap == 0 { 60.0 } else { (self.settings.fps_cap as f32).clamp(30.0, 60.0) };
+            if self.timer.fresh && self.auto.feed(self.timer.last_ms, self.quality.step, 1000.0 / fps * 0.62) {
+                log::info!("quality: step {} fits this machine (gpu {:.1} ms at step {})", self.auto.step, self.timer.last_ms, self.quality.step);
+                self.apply_quality();
+            }
+        }
+        self.timer.fresh = false;
+        self.soft.step(&self.quality, f.dt);
+        // what is drawn this frame: also what is still fading out
+        let q = QualityState { contact: self.soft.contact > 0.01, air: self.soft.air > 0.01, mirrors: self.soft.mirrors > 0.01, far_shadows: self.soft.far_shadow > 0.01, shadows: self.soft.shadow > 0.01, far: self.soft.far, ..self.quality };
 
         // streaming: bounded uploads, nearest first
         let ms = |a: Instant| a.elapsed().as_secs_f32() * 1000.0;
@@ -559,10 +621,12 @@ impl Renderer {
         self.globals.air[2] = 1.2 + top * 0.5;
         // greens follow the land unless a law or a season has recoloured everything that grows
         let own = self.registry.as_ref().and_then(|r| r.biomes.iter().find(|b| b.name == f.snap.hud.biome)).is_some_and(|b| b.grass_tint == sky.grass_tint);
-        self.globals.land = [cam_block.x.rem_euclid(1024) as f32 + cam_frac.x, cam_block.z.rem_euclid(1024) as f32 + cam_frac.z, if self.land.any && own { 1.0 } else { 0.0 }, 0.0];
+        self.globals.land = [cam_block.x.rem_euclid(1024) as f32 + cam_frac.x, cam_block.z.rem_euclid(1024) as f32 + cam_frac.z, if self.land.any && own { 1.0 } else { 0.0 }, env.look.grass];
         let see_water = !self.sections.lists.water.is_empty();
-        let mirrors = q.mirrors && (see_water || wet_ground);
-        self.globals.mote_color[3] = if mirrors { 1.0 } else { 0.0 };
+        // 0: no picture of the scene to look into. Above that 0.5..1: how strong the mirrors are
+        let mirrors = (q.clear_water && see_water) || wet_ground;
+        self.globals.mote_color[3] = if mirrors { 0.5 + 0.5 * self.soft.mirrors } else { 0.0 };
+        let grass_n = if q.step <= 2 && env.look.grass > 0.0 && !sky.underwater { self.grass.update(&self.gpu, cam.pos) } else { 0 };
         // how many motes: fewer in rain and wind-still caves keep only what lives there
         let live = matches!(env.look.motes, crate::looks::Motes::Spores | crate::looks::Motes::Fireflies | crate::looks::Motes::Embers);
         let motes = if sky.underwater || q.particles <= 0.0 { 0.0 } else { env.look.mote_n * 420.0 * q.particles * (1.0 - env.overcast * 0.8) * if live { 1.0 } else { (1.0 - cave) * (0.25 + 0.75 * env.day) } };
@@ -597,7 +661,7 @@ impl Renderer {
             let low = { let e = env.sun_dir.y; let up = ((e + 0.06) / 0.09).clamp(0.0, 1.0); let dn = 1.0 - ((e - 0.12) / 0.30).clamp(0.0, 1.0); up * dn };
             let on = 1.0 - ((ndc.x.abs().max(ndc.y.abs()) - 1.0) / 0.8).clamp(0.0, 1.0);
             // thick air already glows on its own: shafts are for clear low sun
-            let clear = (1.0 - env.overcast) * (1.0 - ((env.fog_density - 0.0022) / 0.006).clamp(0.0, 1.0));
+            let clear = (1.0 - env.overcast) * (1.0 - ((env.fog_density - 0.0017) / 0.006).clamp(0.0, 1.0));
             self.globals.sun_screen = [0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y, 0.5 * low * on * env.key_vis * clear, 0.0];
         }
         self.gpu.queue.write_buffer(&self.shared.globals_buf[0], 0, bytemuck::bytes_of(&self.globals));
@@ -664,8 +728,8 @@ impl Renderer {
             rp.set_pipeline(&pipes.shadow);
             rp.set_bind_group(0, &self.shared.globals_rain, &[]);
             rp.set_bind_group(2, &secs.bind, &[]);
-            draw_list(&mut rp, &secs.shadow[2]);
-            if !secs.shadow_leaf[2].is_empty() { rp.set_pipeline(&pipes.shadow_leaf); rp.set_bind_group(1, &self.shared.mat_bind, &[]); draw_list(&mut rp, &secs.shadow_leaf[2]); }
+            draw_list(&mut rp, &secs.shadow[2]); draw_list(&mut rp, &secs.shadow_cut[2]);
+            if !secs.shadow_leaf[2].is_empty() { rp.set_pipeline(&pipes.rain_leaf); rp.set_bind_group(1, &self.shared.mat_bind, &[]); draw_list(&mut rp, &secs.shadow_leaf[2]); }
             draws += (secs.shadow[2].len() + secs.shadow_leaf[2].len()) as u32;
         }
         // shadows
@@ -678,8 +742,9 @@ impl Renderer {
             rp.set_bind_group(0, &self.shared.globals_shadow[c], &[]);
             rp.set_bind_group(2, &secs.bind, &[]);
             draw_list(&mut rp, &secs.shadow[c]);
+            if !secs.shadow_cut[c].is_empty() { rp.set_pipeline(&pipes.shadow_cut); rp.set_bind_group(1, &self.shared.mat_bind, &[]); draw_list(&mut rp, &secs.shadow_cut[c]); }
             if !secs.shadow_leaf[c].is_empty() { rp.set_pipeline(&pipes.shadow_leaf); rp.set_bind_group(1, &self.shared.mat_bind, &[]); draw_list(&mut rp, &secs.shadow_leaf[c]); }
-            draws += (secs.shadow[c].len() + secs.shadow_leaf[c].len()) as u32;
+            draws += (secs.shadow[c].len() + secs.shadow_leaf[c].len() + secs.shadow_cut[c].len()) as u32;
             let st = Stage::Shadow(c as u8);
             if stage_mask & st.bit() != 0 { for p in &mut self.passes { if p.stages() & st.bit() != 0 { p.draw(st, &mut rp, &ctx); } } }
         }
@@ -696,6 +761,8 @@ impl Renderer {
             rp.set_bind_group(2, &secs.bind, &[]);
             if !secs.lists.opaque.is_empty() { rp.set_pipeline(&pipes.opaque); draw_list(&mut rp, &secs.lists.opaque); }
             if !secs.lists.fading.is_empty() { rp.set_pipeline(&pipes.fade); draw_list(&mut rp, &secs.lists.fading); }
+            // Near things first in every list, so the painted front hides what is behind it. A pass of depth alone for everything
+            // with holes was tried and cost more than it saved (5.3 against 4.5 ms in the forest).
             if !secs.lists.cutout.is_empty() { rp.set_pipeline(&pipes.cutout); draw_list(&mut rp, &secs.lists.cutout); }
             if !secs.lists.leaves.is_empty() { rp.set_pipeline(&pipes.leaf); draw_list(&mut rp, &secs.lists.leaves); }
             if q.step <= 2 && !secs.lists.shells.is_empty() {
@@ -704,6 +771,7 @@ impl Renderer {
                 for d in &secs.lists.shells { for k in 1..=2u32 { let i = d.slot | k << 16; rp.draw(d.first * 6..(d.first + d.count) * 6, i..i + 1); } }
                 draws += secs.lists.shells.len() as u32 * 2;
             }
+            if grass_n > 0 { rp.set_pipeline(&pipes.grass); rp.set_bind_group(2, &self.grass.bind, &[]); rp.draw(0..(crate::grass::BLADES + 2) * 3, 0..grass_n); draws += 1; }
             if !self.lod.solid.is_empty() || !self.lod.fading.is_empty() {
                 rp.set_bind_group(2, &self.lod.bind, &[]);
                 if !self.lod.solid.is_empty() { rp.set_pipeline(&pipes.lod); draw_list(&mut rp, &self.lod.solid); }
@@ -924,6 +992,23 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A chip four times slower gets a step that fits within the first forty frames, a fast one stays at the best, and one slow
+    /// window (a load, another program) changes nothing.
+    #[test]
+    fn a_slow_chip_finds_its_step_at_once_and_a_hiccup_does_not_move_it() {
+        assert_eq!((fitting_step(4.0, 10.3), fitting_step(12.0, 10.3), fitting_step(16.0, 10.3), fitting_step(200.0, 10.3)), (0, 1, 2, 5));
+        let mut a = AutoStep::default();
+        let mut first = None;
+        for k in 0..400 { let ms = 16.0 * STEP_COST[a.step as usize]; if a.feed(ms, a.step, 10.3) { first.get_or_insert(k); } }
+        assert_eq!((a.step, first), (2, Some(39)));
+        for _ in 0..40 { a.feed(60.0, a.step, 10.3); }
+        assert_eq!(a.step, 2);
+        for _ in 0..2000 { a.feed(4.0 * STEP_COST[a.step as usize], a.step, 10.3); }
+        assert_eq!(a.step, 0, "and it recovers when the load is gone");
+        let mut b = AutoStep::default();
+        for _ in 0..400 { b.feed(4.5, b.step, 10.3); }
+        assert_eq!(b.step, 0);
+    }
     /// Shadows do not shimmer: wherever the camera goes, a cascade moves by whole steps along the light's own axes, and a step
     /// along the light does not make a cached cascade look moved.
     #[test]

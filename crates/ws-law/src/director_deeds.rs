@@ -26,7 +26,7 @@ pub struct SpeciesRow { pub species: Sym, pub kills: u32, pub total: u32, pub la
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Person { pub id: EntityId, pub key: Sym, /** Known only for strangers the Director brought. */ pub name: String, pub gifts: u16, pub trades: u16, pub robbed: u8, pub hurt: u8, pub grudge: u8, pub said: u16, pub at: BlockPos, pub last: u64 }
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub struct BeliefRow { pub topic: Sym, pub text: String, pub holders: u8, pub of: u8, pub contradicted: bool, pub tick: u64, pub at: BlockPos }
+pub struct BeliefRow { pub topic: Sym, pub text: String, pub holders: u8, pub of: u8, pub contradicted: bool, pub tick: u64, pub at: BlockPos, /** the player said it first */ pub yours: bool }
 /// A dated fact other templates can lean on: "predator_scarce", "death_site", "feud_settled"...
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Mark { pub tag: Sym, pub tick: u64, /** Extra age, for things that happened before tick 0. */ pub bias: u32, pub at: BlockPos, pub what: Sym, pub n: u32, pub entry: Option<EntryId>, pub label: String }
@@ -193,7 +193,7 @@ impl Deeds {
             ClaimMade { topic, text, believed } if me => {
                 self.verb(Verb::Claim, 1); self.add(Channel::Preach, pos, 1, *topic, tick); let mut contra = false;
                 if let Some(b) = self.beliefs.iter_mut().find(|b| b.topic == *topic) { if b.text != *text && b.holders >= 3 { b.contradicted = true; contra = true; } else { b.holders = b.holders.max(*believed); if b.text != *text { b.text = text::clean(text, 80); } } b.tick = tick; }
-                else { self.belief(*topic, text, *believed, 0, pos, tick); }
+                else { self.belief(*topic, text, *believed, 0, pos, tick); if let Some(b) = self.beliefs.last_mut() { b.yours = true; } }
                 if contra { self.mark(sym!("contradicted"), *topic, pos, 1, tick); }
             }
             ConvictionSpread { topic, text, holders, of } => {
@@ -220,6 +220,6 @@ impl Deeds {
     }
     fn belief(&mut self, topic: Sym, text: &str, holders: u8, of: u8, at: BlockPos, tick: u64) {
         if self.beliefs.is_full() { let old = self.beliefs.iter().enumerate().min_by_key(|(_, b)| (b.holders, b.tick)).map(|(i, _)| i).unwrap_or(0); self.beliefs.remove(old); }
-        self.beliefs.push(BeliefRow { topic, text: text::clean(text, 80), holders, of, contradicted: false, tick, at });
+        self.beliefs.push(BeliefRow { topic, text: text::clean(text, 80), holders, of, contradicted: false, tick, at, yours: false });
     }
 }

@@ -216,6 +216,15 @@ def arena_snowsleeper():
     for (x, z) in ring(c, 19.5, 8, 0.2): s.box(x, g + 1, z, x, g + 3, z, 'pine_fence'); s.set(x, g + 4, z, 'pine_slab'); s.set(x + (1 if x < c else -1), g + 4, z, 'pine_slab'); s.set(x + (1 if x < c else -1), g + 3, z, 'wind_chime'); s.ok.add((x + (1 if x < c else -1), g + 4, z))
     return s
 
+def shell(s, sx, sy, sz):
+    """Rock cells of a hollow with air beside or below them."""
+    out = []
+    for y in range(1, sy):
+        for z in range(1, sz - 1):
+            for x in range(1, sx - 1):
+                if s.get(x, y, z) in ('deepstone', 'gloomeye', 'stone') and 'air' in (s.get(x + 1, y, z), s.get(x - 1, y, z), s.get(x, y, z + 1), s.get(x, y, z - 1), s.get(x, y - 1, z)): out.append((y, x, z))
+    return out
+
 @one(26, underground=True, y_min=8, y_max=22)
 def arena_shardmother():
     s = S("arena_shardmother", "The Bell Chamber", 35, 16, 35, 0, A + ("underground",),
@@ -226,6 +235,10 @@ def arena_shardmother():
             for x in range(35):
                 d = ((x - c) / 16.4) ** 2 + ((z - c) / 16.4) ** 2 + ((y - 4) / 11.0) ** 2
                 if d <= 1.0: s.set(x, y, z, 'air' if (d <= 0.8 and y >= 1) else ('deepstone' if (x * 3 + y * 5 + z * 7) % 6 else 'gloomeye'))
+    # light in the rock, so the size of the place can be seen: lumen, thick in the crown of the geode and thin lower down
+    for (y, x, z) in shell(s, 35, 16, 35):
+        k = (x * 73 + y * 151 + z * 199) % 97
+        if k < (6 if y >= 9 else 3 if y >= 3 else 0): s.set(x, y, z, 'lumen')
     for (x, z) in ring(c, 8, 7, 0.3): s.set(x, 1, z, 'keening_shard'); s.set(x, 2, z, 'stingspar') if (x + z) % 2 else s.set(x, 2, z, 'keening_shard')
     for i, (x, z) in enumerate(ring(c, 12, 5, 0.9)):
         h = 3 + i
@@ -265,6 +278,9 @@ def arena_capfather():
             for x in range(37):
                 d = ((x - c) / 17.4) ** 2 + ((z - c) / 17.4) ** 2 + ((y - 2) / 12.0) ** 2
                 if d <= 1.0: s.set(x, y, z, 'air' if (d <= 0.82 and y >= 1) else 'stone')
+    # The floor stays as dark as he likes it. High in the vault a few veins of lumen, like stars, show how large it is.
+    for (y, x, z) in shell(s, 37, 15, 37):
+        if y >= 7 and (x * 73 + y * 151 + z * 199) % 89 < 5: s.set(x, y, z, 'lumen')
     for z in range(37):
         for x in range(37):
             if s.get(x, 1, z) == 'air' and s.get(x, 0, z) == 'stone': s.set(x, 0, z, 'peat')

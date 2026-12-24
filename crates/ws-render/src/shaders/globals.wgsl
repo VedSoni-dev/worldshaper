@@ -37,7 +37,7 @@ struct Globals {
     target_block: vec4<f32>,       // xyz min corner of the targeted block in render space, w dig progress (< 0: none)
     extra: vec4<f32>,              // x brightness gamma, y sea level - camera y, z 1 when the final target encodes sRGB itself, w cloud height - camera y
     misc: vec4<f32>,               // x precipitation kind (0 rain, 1 snow, 2 ash), y weather particle count, z anti-aliasing on, w sharpen amount
-    post2: vec4<f32>,              // x colour vision mode (0 off, 1 protan, 2 deutan, 3 tritan), yzw unused
+    post2: vec4<f32>,              // x colour vision mode (0 off, 1 protan, 2 deutan, 3 tritan), y contact darkness 0..1, z lit air 0..1, w how open the crowns of trees are to the sun
     held_light: vec4<f32>,         // xyz the light the player carries, in render space, w its reach in metres (0 = none)
     rain: vec4<f32>,               // rain cover map: xy centre xz in render space, z half size in metres (0 = no map), w top y in render space
     bolt: vec4<f32>,               // lightning bolt: xy unit direction on the ground towards it, z seed, w strength
@@ -49,7 +49,8 @@ struct Globals {
     air: vec4<f32>,                // x low mist 0..1, y top of the mist in render space, z metres over which it thins, w how much light the air catches
     mote: vec4<f32>,               // x kind (looks.rs Motes), y how many, z aurora, w how far clouds are drawn into streaks
     mote_color: vec4<f32>,         // rgb, w 1 when this frame has the scene copy (mirrors in water and puddles)
-    land: vec4<f32>,               // xy camera xz mod 1024, z 1 when greens follow the land's own biomes
+    land: vec4<f32>,               // xy camera xz mod 1024, z 1 when greens follow the land's own biomes, w height of the grass near the camera
+    bloom: vec4<f32>,              // rgb of the small flowers, w how many squares carry one
 };
 @group(0) @binding(0) var<uniform> G: Globals;
 

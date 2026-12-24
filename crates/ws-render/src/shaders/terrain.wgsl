@@ -124,6 +124,7 @@ fn make(vi: u32, slot: u32, water: bool, cull_back: bool) -> VOut {
         d.local += vec3<f32>(wd.x + 0.3, 0.0, wd.y + 0.2) * (amp * gust);
     }
     o.wp = d.local + wrap;
+    if (water && abs(d.n.y) < 0.5 && (d.flags & F_WATER_TOP) == 0u && d.qsize.y < 2.5) { d.local += d.n * ((1.0 - d.quv.y / max(d.qsize.y, 0.1)) * 0.55 * d.qsize.y + 0.02); }
     if (!water && leaf_cube(vec2<u32>(d.mat, d.flags))) { d.local += crown_shift(o.wp); }
     let rel = section_rel(sec, d.local);
     o.rel = rel;
@@ -206,6 +207,37 @@ struct ShadowOut { @builtin(position) clip: vec4<f32> };
     if (d.no_shadow) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
     return o;
 }
+// Crowns let some sun through: round openings, fixed in the plane across the light so one opening goes through a whole crown and
+// lies on the ground as a fleck. The rest of the crown stays closed.
+struct CutOut { @builtin(position) clip: vec4<f32>, @location(0) at: vec2<f32>, @location(1) @interpolate(flat) leaf: f32 };
+fn cut_caster(vi: u32, slot: u32, only_leaves: bool) -> CutOut {
+    var o: CutOut;
+    let d = decode(vi, false);
+    let sec = section_table[slot];
+    let rel = section_rel(sec, d.local);
+    let leaf = leaf_cube(vec2<u32>(d.mat, d.flags));
+    let right = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), G.key_dir.xyz)); let up = cross(G.key_dir.xyz, right);
+    let wp = d.local + vec3<f32>(sec.origin & vec3<i32>(255));
+    o.at = vec2<f32>(dot(wp, right), dot(wp, up));
+    o.leaf = select(0.0, 1.0, leaf);
+    o.clip = G.view_proj * vec4<f32>(rel, 1.0);
+    if (d.no_shadow || (only_leaves && !leaf)) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+    return o;
+}
+@vertex fn vs_shadow_cut(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> CutOut { return cut_caster(vi, slot, false); }
+@vertex fn vs_shadow_leaf_open(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> CutOut { return cut_caster(vi, slot, true); }
+@fragment fn fs_shadow_cut(v: CutOut) {
+    if (v.leaf < 0.5) { return; }
+    let open = G.post2.w;
+    for (var k = 0; k < 2; k++) {
+        let s = select(1.7, 0.75, k == 1);
+        let p = v.at / s + f32(k) * 17.3; let c = floor(p);
+        let h = hash22(c + 0.5);
+        let q = p - c - 0.5 - (h - 0.5) * 0.5;
+        let r = (0.10 + 0.30 * fract(h.x * 7.1 + h.y * 3.3)) * open;
+        if (fract(h.x * 13.7) < 0.62 && dot(q, q * vec2<f32>(1.0, 1.0 + h.y)) < r * r) { discard; }
+    }
+}
 // Casters from the see-through stream: leaves only.
 @vertex fn vs_shadow_leaf(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> ShadowOut {
     var o: ShadowOut;
@@ -282,6 +314,38 @@ fn plant_mask(kind: u32, uv: vec2<f32>, h: u32) -> vec3<f32> {
     return vec3<f32>(max(step(rad, lobes) * step(0.06, y + 0.02 * sin(uv.x * 40.0)), stem), 0.0, 0.0);
 }
 
+// 1 where a cut-out quad is there, 0 in its gaps: plants, and the outline of crowns. Asked before anything is painted, so a gap costs little.
+fn cover_at(v: VOut, facing: bool) -> f32 {
+    let mat = v.info.x; let flags = v.info.y;
+    let kind = u32(materials[mat].params2.z);
+    if ((flags & F_DETAIL) != 0u) {
+        if ((flags & F_ALPHA) == 0u) { return 1.0; }
+        var ng = v.n;
+        if ((flags & F_TWO_SIDED) != 0u && !facing) { ng = -ng; }
+        return plant_mask(kind, v.quv, cell_hash(vec3<i32>(floor(v.wp - ng * 0.5)))).x;
+    }
+    let edges = flags & F_EDGES;
+    if (kind != 1u || edges == 0u || !facing) { return 1.0; }
+    let dist = length(v.rel);
+    if (dist >= 130.0) { return 1.0; }
+    // A crown should not end in the straight edges and square corners of its blocks. Along every outer edge the outline is bitten
+    // back, leaf by leaf up close, spray by spray further off, and near corners are rounded.
+    let du = min(mix(9.0, v.quv.x, f32(edges & 1u)), mix(9.0, v.qsize.x - v.quv.x, f32((edges >> 1u) & 1u)));
+    let dv = min(mix(9.0, v.quv.y, f32((edges >> 2u) & 1u)), mix(9.0, v.qsize.y - v.quv.y, f32((edges >> 3u) & 1u)));
+    let de = min(du, dv);
+    if (de > 0.46) { return 1.0; }
+    let luv = face_uv(v.wp, v.n); let sheet = i32(materials[mat].params3.z);
+    if (dist < 36.0) {
+        let far = smoothstep(18.0, 36.0, dist);
+        let lm = textureSampleLevel(patterns, repeat_samp, luv * materials[mat].params2.x, sheet, dist * 0.06).r;
+        let r = 0.44 * (1.0 - far);
+        if (de < 0.17 * step(lm, 0.20) || (r > 0.12 && du < r && dv < r && length(vec2<f32>(r - du, r - dv)) > r - 0.10 * lm)) { return 0.0; }
+        return 1.0;
+    }
+    let sp = textureSampleLevel(patterns, repeat_samp, luv * 0.75, sheet, dist * 0.018).r;
+    return 1.0 - step(de, 0.34 * (1.0 - smoothstep(90.0, 130.0, dist)) * step(sp, 0.40));
+}
+
 struct Shaded { color: vec3<f32>, alpha: f32, cover: f32 };
 
 fn shade(v: VOut, facing: bool) -> Shaded {
@@ -309,7 +373,6 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     if (detail) {
         if ((flags & F_ALPHA) != 0u) {
             let pm = plant_mask(u32(m2.z), v.quv, h);
-            out.cover = pm.x;
             if (u32(m2.z) == 8u) {
                 // paper lit from within: hottest low in the middle, where the flame stands
                 let q = vec2<f32>((v.quv.x - 0.5) * 2.6, (v.quv.y - 0.66) * 2.2);
@@ -356,7 +419,8 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             if (dist > 16.0) { sp = textureSample(patterns, repeat_samp, vec2<f32>(luv.x * 0.375 + luv.y * 0.125, luv.y * 0.375 - luv.x * 0.125), leaves); }
             let spray = sp.r;
             leaf_gap = (1.0 - smoothstep(0.10, 0.24, lm)) * near;
-            s.albedo *= mix(1.0, 0.36, leaf_gap) * mix(1.0, 0.86, near) * mix(1.0, 0.52 + 0.80 * spray, mid);
+            // each leaf its own tone, paler along one side; far off the same as light and dark sprays
+            s.albedo *= mix(1.0, 0.30, leaf_gap) * mix(1.0, 0.78 + 0.34 * lm, near) * mix(1.0, 0.70 + 0.44 * spray, mid);
             // whole boughs differ in tone, in patches larger than a block, so a far crown is not a sheet of equal tiles
             let bough = textureSample(noise_tex, repeat_samp, luv / 16.0 + vec2<f32>(0.13, 0.57)).r;
             s.albedo *= mix(1.0, 0.72 + 0.56 * bough, smoothstep(14.0, 44.0, dist));
@@ -366,7 +430,11 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             if (dot(f, ng) < 0.0) { f = -f; }
             // boughs turn every way: the light on a crown follows its mass, not the faces of its blocks
             let sway = textureSample(noise_tex, repeat_samp, vec2<f32>(v.wp.x + v.wp.z * 0.5, v.wp.y + v.wp.z * 0.5) / 8.0).rga - 0.5;
-            let bough_n = -face_vec(ng, sp.gb - 0.50196) * 2.2 + vec3<f32>(0.0, 0.35, 0.0);
+            let bough_n = -face_vec(ng, sp.gb - 0.50196) * 0.9 + vec3<f32>(0.0, 0.35, 0.0);
+            // two greens (or whatever the tree wears) in patches as large as a bough
+            let other = smoothstep(0.46, 0.66, bough);
+            s.albedo = mix(s.albedo, s.albedo * materials[mat].color_b.rgb / max(materials[mat].color_a.rgb, vec3<f32>(0.03)), other * 0.6);
+            s.emissive = mix(s.emissive, luma(s.emissive) * 1.4 * materials[mat].color_b.rgb / max(luma(materials[mat].color_b.rgb), 0.05), other * 0.8);
             n = normalize(mix(f, ng, 0.35) + sway * mix(0.5, 1.1, smoothstep(10.0, 40.0, dist)) + bough_n * mid + vec3<f32>(0.0, 0.25, 0.0));
             s.emissive *= smoothstep(0.1, 0.6, lm) * (0.5 + clump) * mix(1.0, 0.4, G.ambient_sky.w);
         }
@@ -384,18 +452,6 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             n = normalize(ng + bend * 0.75);
             let rim = max(max(e0, e1), max(e2, e3));
             s.albedo = mix(s.albedo, s.albedo * 1.20 + vec3<f32>(0.016), rim * 0.6);
-        }
-        if (leafy && edges != 0u && facing && dist < 40.0) {
-            // A crown should not end in the straight edges and square corners of its blocks. Along every outer edge the
-            // outline is bitten back: leaf by leaf up close, clump by clump further off, and the corners are rounded.
-            let du = min(mix(9.0, v.quv.x, f32(edges & 1u)), mix(9.0, v.qsize.x - v.quv.x, f32((edges >> 1u) & 1u)));
-            let dv = min(mix(9.0, v.quv.y, f32((edges >> 2u) & 1u)), mix(9.0, v.qsize.y - v.quv.y, f32((edges >> 3u) & 1u)));
-            let de = min(du, dv);
-            let far = smoothstep(18.0, 38.0, dist);
-            let bite = 0.17 * step(0.3, leaf_gap) * (1.0 - far);
-            let r = 0.44 * (1.0 - far);
-            let corner = r > 0.12 && du < r && dv < r && length(vec2<f32>(r - du, r - dv)) > r - 0.10 * clump;
-            if (de < bite || corner) { out.cover = 0.0; }
         }
         // turf and other topped blocks let their top colour hang over the side
         if (materials[mat].color_top.w > 0.5 && abs(ng.y) < 0.5 && ((edges >> 3u) & 1u) == 1u) {
@@ -429,6 +485,11 @@ fn shade(v: VOut, facing: bool) -> Shaded {
         if ((cellf & 8u) != 0u) { s.emissive += vec3<f32>(0.5, 0.12, 0.7) * (0.35 + 0.3 * sin(t * 2.1 + u01(h) * 6.283)); }
     }
     let leaf_block = !detail && u32(m2.z) == 1u;
+    if (!detail && m3.w == 0.7 && m2.w > 0.9 && ng.y > 0.5 && v.light.x > 0.8) {
+        let k = moss_at(v.wp.xz) * 0.85;
+        s.albedo = mix(s.albedo, MOSS * mix(vec3<f32>(1.0), GREEN, G.grass_tint.w) * (0.55 + luma(s.albedo) * 2.2), k);
+        s.bump *= 1.0 - 0.5 * k;
+    }
     // relief: joints, grain, chips lean the light a little; far away only the tone is left
     let near_k = 1.0 - smoothstep(18.0, 46.0, dist);
     if (near_k > 0.0) { n = normalize(n + s.bump * near_k); }
@@ -482,10 +543,8 @@ fn shade(v: VOut, facing: bool) -> Shaded {
 }
 // Sections that are still fading in, and everything with holes.
 @fragment fn fs_cutout(v: VOut, @builtin(front_facing) facing: bool) -> @location(0) vec4<f32> {
-    let s = shade(v, facing);
-    if (s.cover < 0.5) { discard; }
-    if (v.qsize.z < 1.0 && dither(v.clip.xy) >= v.qsize.z) { discard; }
-    return vec4<f32>(s.color, 1.0);
+    if (cover_at(v, facing) < 0.5 || (v.qsize.z < 1.0 && dither(v.clip.xy) >= v.qsize.z)) { discard; }
+    return vec4<f32>(shade(v, facing).color, 1.0);
 }
 @fragment fn fs_shell(v: VOut) -> @location(0) vec4<f32> {
     let mat = v.info.x;
@@ -579,7 +638,7 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     var body = mix(shallow, deep, depth_k) * (amb + (held_light(v.rel, vec3<f32>(0.0, 1.0, 0.0)) + moving) * 0.5);
     var alpha = clamp(1.0 - exp(-thick * 0.42), 0.0, 1.0) * 0.93 + 0.06;
     var col = body;
-    if (facing && top && G.mote_color.w > 0.5 && (v.info.y & F_FLOW) == 0u) {
+    if (facing && top && G.mote_color.w > 0.4 && (v.info.y & F_FLOW) == 0u) {
         // Clear water: the bed bent by the ripples and taken by depth, the banks and lamps mirrored, light webs on the shallows.
         let calm = normalize(mix(vec3<f32>(0.0, 1.0, 0.0), n, 0.55));
         let bend = calm.xz * clamp(thick, 0.0, 1.5) * 0.10 / max(here * 0.35, 1.0);
@@ -613,9 +672,9 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             let cc = cloud_cover_at(v.rel.xz + up_dir.xz * tc) * exp(-tc * 0.0012);
             refl = mix(refl, (G.ambient_sky.rgb + G.key_color.rgb * 0.35 * G.key_dir.w) * 0.95 * sky_l, cc * 0.7);
         }
-        if (fres > 0.045 && dist < 220.0) {
+        if (fres > 0.055 && dist < 220.0 && G.mote_color.w > 0.505) {
             let m = mirror(v.rel + vec3<f32>(0.0, 0.05, 0.0), up_dir, dither(v.clip.xy));
-            refl = mix(refl, m.color, m.hit);
+            refl = mix(refl, m.color, m.hit * clamp(G.mote_color.w * 2.0 - 1.0, 0.0, 1.0));
         }
         c = mix(c, refl, clamp(fres * 1.25, 0.0, 1.0));
         // the path of the sun, the moon and the lamps on the ripples
@@ -671,6 +730,17 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             let s2 = textureSample(noise_tex, repeat_samp, vec2<f32>(fu.x + 0.3, fu.y / 16.0 - t * 0.47)).r;
             let s3 = textureSample(noise_tex, repeat_samp, vec2<f32>(fu.x / 4.0 + 0.7, fu.y / 64.0 - t * 0.19)).g;
             let fall = clamp(1.0 - v.quv.y / max(v.qsize.y, 1.0), 0.0, 1.0);          // 0 at the lip, 1 at the foot
+            if (v.qsize.y < 2.5 && G.mote_color.w > 0.4) {
+                // a step in a stream: clear water bending over the edge, torn into threads, white where it lands
+                let seen = textureSampleLevel(scene_color, view_samp, v.clip.xy * G.screen.zw + vec2<f32>(s2 - 0.5, 0.25 * (s1 - 0.5)) * 0.03, 0.0).rgb;
+                let fallen = clamp(1.0 - v.quv.y / v.qsize.y, 0.0, 1.0);
+                let glass = seen * vec3<f32>(0.62, 0.86, 0.90) + tint * (G.ambient_sky.rgb * 0.35 + G.key_color.rgb * 0.10 * sh * G.key_dir.w) * sky_l;
+                let threads = smoothstep(0.50, 0.68, s2 * 0.55 + s1 * 0.45 + fallen * 0.12);
+                let landing = smoothstep(0.42, 0.10, v.quv.y + (s2 - 0.5) * 0.7);
+                let edge = smoothstep(0.10, 0.0, abs(v.qsize.y - v.quv.y)) * 0.35;
+                let cs = mix(glass, fc, clamp(max(max(threads * (0.35 + 0.5 * fallen), landing), edge), 0.0, 0.95)) + law_ripple(v.rel);
+                return vec4<f32>(undither(apply_fog(cs, v.rel), v.clip.xy), 1.0);
+            }
             let streak = smoothstep(0.50, 0.66, s1 * 0.5 + s2 * 0.35 + s3 * 0.3 + fall * 0.10);
             let foot = (1.0 - smoothstep(0.0, 2.2, v.quv.y)) * (0.6 + 0.4 * s2);
             let lip = 1.0 - smoothstep(0.0, 0.35, v.qsize.y - v.quv.y);

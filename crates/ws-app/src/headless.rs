@@ -1,6 +1,9 @@
 //! `worldshaper headless --persona <name> --minutes <n> --json <out>`: a persona plays for n game minutes
-//! with no window and no pacing, and a JSON report says what the world did in response.
-use crate::persona::{persona, Brain, PERSONAS};
+//! with no window and no pacing, and a JSON report says what the world did in response. `--persona all` ends with a matrix:
+//! how far apart the worlds are and which laws they share. `--dice n` is another day in the same life: same person, same
+//! valley, other small choices.
+use crate::persona::{persona, Act, Brain, Persona, PERSONAS};
+use std::collections::{BTreeMap, BTreeSet};
 use crate::platform::{self, now_s};
 use crate::pool::{default_layout, Pool};
 use crate::stats::summarize;
@@ -24,38 +27,77 @@ pub fn run(args: &Args) -> i32 {
     match args.value("--mode") { Some("creative") => settings.mode = GameMode::Creative, Some("peaceful") => settings.mode = GameMode::Peaceful, _ => {} }
     settings.ai_enabled = false;
     let ticks = (minutes * 60.0 * TPS as f64).round().max(1.0) as u64;
-    let mut reports = Vec::new();
+    let dice: u64 = args.num("--dice", 0); let mut reports = Vec::new(); let mut worlds: Vec<Kept> = Vec::new();
     for p in list {
-        let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| play(p, settings.clone(), ticks, pool.clone(), args.flag("--verbose")))) {
-            Ok(v) => v,
+        let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| play(p, settings.clone(), ticks, pool.clone(), args.flag("--verbose"), dice))) {
+            Ok((v, k)) => { worlds.push(k); v }
             Err(e) => json!({ "persona": p.name, "ok": false, "error": crate::simthread::panic_text(&e) }),
         };
         eprintln!("headless: {} done: {} laws, first surprise {}, first law {}", p.name, r["laws"].as_array().map(|a| a.len()).unwrap_or(0), r["first_surprise_s"], r["first_law_s"]);
         reports.push(r);
     }
     let ok = reports.iter().all(|r| r["ok"] == json!(true));
-    let out = if reports.len() == 1 { reports.pop().unwrap() } else { json!({ "runs": reports }) };
+    let out = if reports.len() == 1 { reports.pop().unwrap() } else { let m = matrix(&worlds); json!({ "matrix": m, "runs": reports }) };
     let text = serde_json::to_string_pretty(&out).unwrap_or_default();
     match args.path("--json") { Some(p) => { if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); } if let Err(e) = std::fs::write(&p, &text) { eprintln!("headless: cannot write {}: {e}", p.display()); return 1; } } None => println!("{text}") }
     if ok { 0 } else { 1 }
 }
 
-fn play(p: &'static crate::persona::Persona, settings: WorldSettings, ticks: u64, pool: Arc<Pool>, verbose: bool) -> Value {
+/// What a finished run leaves for the comparison.
+struct Kept { name: &'static str, sig: ws_law::Signature, sig0: ws_law::Signature, /** lasting laws in the order they came: (family key, about what this person mostly does) */ laws: Vec<(String, bool)> }
+
+/// The verbs an activity is made of.
+fn verbs(a: Act) -> &'static [Verb] {
+    use Verb as V;
+    match a { Act::Wander | Act::Explore => &[V::Walk, V::Discover, V::Swim], Act::Mine => &[V::Dig, V::Harvest], Act::Chop => &[V::Fell], Act::Build | Act::Tower => &[V::Place, V::Build], Act::Hunt | Act::Guard | Act::Fish => &[V::Kill], Act::Talk => &[V::Talk, V::Claim, V::Worship], Act::Trade => &[V::Trade],
+        Act::Gift => &[V::Give], Act::Steal => &[V::Steal], Act::Tame => &[V::Feed, V::Tame], Act::Farm => &[V::Plant, V::Harvest], Act::Garden => &[V::Plant, V::Place], Act::Burn => &[V::Burn], Act::Fuse => &[V::Fuse], Act::Describe => &[V::Describe], Act::Cast => &[V::Cast, V::Miscast], Act::Craft => &[V::Craft], Act::Sleep => &[V::Sleep, V::Idle], Act::Idle => &[V::Idle, V::Sleep, V::Neglect], Act::Bell => &[] }
+}
+/// What this person mostly does: every activity at least half as frequent as the first.
+fn own_verbs(p: &Persona) -> Vec<Verb> { let top = p.acts.iter().map(|a| a.1).max().unwrap_or(1); p.acts.iter().filter(|a| a.1 * 2 >= top).flat_map(|a| verbs(a.0)).copied().collect() }
+/// "renown_loved_12" and "renown_loved_8" are the same law to a player.
+fn family(key: &str) -> String { let k = key.trim_end_matches(|c: char| c.is_ascii_digit()); k.strip_suffix('_').filter(|_| k.len() < key.len()).unwrap_or(key).to_string() }
+
+fn matrix(w: &[Kept]) -> Value {
+    let keys: Vec<BTreeSet<&str>> = w.iter().map(|k| k.laws.iter().map(|l| l.0.as_str()).collect()).collect();
+    let mut pairs: Vec<(f64, f32, usize, usize)> = Vec::new();
+    for i in 0..w.len() { for j in i + 1..w.len() { let all = keys[i].union(&keys[j]).count(); let both = keys[i].intersection(&keys[j]).count(); pairs.push((if all == 0 { 0.0 } else { both as f64 * 100.0 / all as f64 }, ws_law::distance(&w[i].sig, &w[j].sig), i, j)); } }
+    pairs.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.total_cmp(&b.1)));
+    let mut spread: BTreeMap<&str, u32> = BTreeMap::new(); for k in &keys { for l in k { *spread.entry(l).or_default() += 1; } }
+    let mut spread: Vec<(&str, u32)> = spread.into_iter().collect(); spread.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let mut firsts: BTreeMap<&str, Vec<&str>> = BTreeMap::new(); for k in w { firsts.entry(k.laws.first().map(|l| l.0.as_str()).unwrap_or("(none)")).or_default().push(k.name); }
+    let mean = |f: &dyn Fn(&(f64, f32, usize, usize)) -> f64| if pairs.is_empty() { 0.0 } else { pairs.iter().map(f).sum::<f64>() / pairs.len() as f64 };
+    let (common, apart) = (mean(&|p| p.0), mean(&|p| p.1 as f64)); let lost: Vec<&str> = w.iter().filter(|k| !k.laws.iter().take(2).any(|l| l.1)).map(|k| k.name).collect();
+    let own = |k: &Kept| { let n = k.laws.iter().filter(|l| l.1).count(); (n, k.laws.len()) };
+    eprintln!("\n---- {} worlds: laws in common {common:.1} % on average, distance between them {apart:.0} on average", w.len());
+    for p in pairs.iter().take(8) { eprintln!("  {:>3.0} % in common, {:>2.0} apart: {} / {}", p.0, p.1, w[p.2].name, w[p.3].name); }
+    eprintln!("  {} different first laws; most shared first: {:?}", firsts.len(), firsts.iter().max_by_key(|f| f.1.len()));
+    eprintln!("  laws in most worlds: {}", spread.iter().take(8).map(|s| format!("{} {}", s.0, s.1)).collect::<Vec<_>>().join(", "));
+    eprintln!("  no law of their own in the first two: {lost:?}");
+    for k in w { let (n, all) = own(k); eprintln!("  {:<11} from the start {:>2.0}, own {n}/{all}: {}", k.name, ws_law::distance(&k.sig0, &k.sig), k.laws.iter().map(|l| if l.1 { format!("*{}", l.0) } else { l.0.clone() }).collect::<Vec<_>>().join(" ")); }
+    json!({ "laws_in_common_pct": common, "distance_mean": apart, "first_laws": firsts, "spread": spread, "no_own_law_in_first_two": lost,
+        "pairs": pairs.iter().map(|p| json!({ "a": w[p.2].name, "b": w[p.3].name, "common_pct": p.0, "distance": p.1 })).collect::<Vec<_>>() })
+}
+
+fn play(p: &'static Persona, mut settings: WorldSettings, ticks: u64, pool: Arc<Pool>, verbose: bool, dice: u64) -> (Value, Kept) {
+    // Somebody whose whole day is magic has started a world where people have their gifts already, as the new-world page offers.
+    if own_verbs(p).iter().any(|v| matches!(v, Verb::Fuse | Verb::Describe | Verb::Cast)) { settings.powers = Powers::Given; }
     let t0 = now_s();
     let profile = PlayerProfile { name: p.name.to_string(), kit: p.kit, ..Default::default() };
     let mut w = SyncWorld::new(settings.clone(), &profile, pool);
     let load_s = now_s() - t0;
+    for (kind, key, n) in p.extras { let k = Sym::new(key); let t = if *kind == "block" { Thing::block(k) } else { Thing::item(k) }; if w.registry.exists(t) { let reg = w.registry.clone(); w.world.inv.add(&reg, ItemStack::new(t, *n)); } else { eprintln!("headless: {}: there is no {key}", p.name); } }
     let sig0 = w.world.signature();
-    let mut brain = Brain::new(p, settings.seed);
+    let mut brain = Brain::new(p, rng::hash2(settings.seed, dice)); brain.packed();
     let start_tick = w.snap.tick;
     let mut first_law: Option<u64> = None; let mut first_history: Option<u64> = None;
     let mut laws_seen = w.snap.hud.laws.len(); let hist0 = w.snap.hud.history.len();
     let (mut max_hp_loss, mut dist, mut last) = (0u16, 0.0f64, w.snap.player.pos);
-    let (mut max_ents, mut hash_at_half) = (0usize, 0u64);
+    let (mut max_ents, mut hash_at_half) = (0usize, 0u64); let mut deaths: BTreeMap<String, u32> = BTreeMap::new();
     let t1 = now_s();
     for i in 0..ticks {
-        let cmds: Vec<Command> = brain.think(&w.snap, &w.registry, &w.generator).to_vec();
+        let cmds: Vec<Command> = { let world = &w.world; brain.think_with(&w.snap, &w.registry, &w.generator, &|q| world.get_cell(q).block()).to_vec() };
         w.tick(&cmds);
+        for e in w.world.events_this_tick() { if let EventKind::PlayerDied { kind } = &e.kind { *deaths.entry(format!("{kind:?} while {}", brain.doing())).or_default() += 1; } }
         let s = &w.snap;
         if s.hud.laws.len() > laws_seen { laws_seen = s.hud.laws.len(); first_law.get_or_insert(s.tick - start_tick); }
         if s.hud.history.len() > hist0 { first_history.get_or_insert(s.tick - start_tick); }
@@ -72,7 +114,13 @@ fn play(p: &'static crate::persona::Persona, settings: WorldSettings, ticks: u64
     let secs = |t: u64| t as f64 / TPS as f64;
     let count = |k: EntKind| s.ents.iter().filter(|e| e.kind == k).count();
     let hw = platform::hardware();
-    json!({
+    let mine = own_verbs(p);
+    let about = |l: &Law| match w.world.law.cause_detail(l.id) { Some(d) if !d.lines.is_empty() => d.lines.iter().max_by_key(|c| c.pts).is_some_and(|c| if c.sub == 100 { mine.contains(&Verb::Claim) } else if c.sub <= 7 || c.sub == 101 { mine.contains(&Verb::Neglect) || d.lines.iter().any(|c| c.sub == 255 && c.share_pct >= 25 && mine.contains(&c.verb)) } else { mine.contains(&c.verb) }), _ => l.tags.iter().any(|t| t.as_str().strip_prefix("deed:").is_some_and(|v| mine.iter().any(|m| format!("{m:?}").eq_ignore_ascii_case(v)))) };
+    let laws: Vec<(String, bool)> = { let mut v: Vec<&Law> = w.world.law.laws.iter().filter(|l| l.expires.is_none() && l.born > start_tick).collect(); v.sort_by_key(|l| (l.born, l.id)); v.iter().map(|l| (family(l.key.as_str()), about(l))).collect() };
+    let mut deeds: Vec<(String, u32)> = Vec::new(); for (k, _, n) in w.world.law.top_deeds(None, None, 400) { let v = format!("{:?}", k.verb); match deeds.iter_mut().find(|d| d.0 == v) { Some(d) => d.1 += n, None => deeds.push((v, n)) } } deeds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let kept = Kept { name: p.name, sig: sig1.clone(), sig0: sig0.clone(), laws: laws.clone() };
+    (json!({
+        "dice": dice, "deeds": deeds.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(), "death_causes": deaths, "lasting": laws,
         "persona": p.name, "about": p.about, "ok": true,
         "seed": settings.seed, "ticks": ticks, "game_minutes": ticks as f64 / 1200.0, "load_s": load_s, "wall_s": wall, "ticks_per_s": ticks as f64 / wall.max(1e-9), "speedup": ticks as f64 / wall.max(1e-9) / TPS as f64,
         "hardware": { "model": hw.model, "chip": hw.chip, "cores": format!("{}P+{}E", hw.p_cores, hw.e_cores), "ram_gb": hw.ram_gb, "os": hw.os, "target_verified": hw.is_target() },
@@ -94,5 +142,5 @@ fn play(p: &'static crate::persona::Persona, settings: WorldSettings, ticks: u64
         "sky": { "day": s.sky.day, "time": s.sky.time, "weather": format!("{:?}", s.sky.weather), "season": s.sky.season },
         "commands": brain.counts.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
         "activity_ticks": brain.act_ticks.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
-    })
+    }), kept)
 }

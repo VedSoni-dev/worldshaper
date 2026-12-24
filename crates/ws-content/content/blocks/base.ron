@@ -5,7 +5,7 @@
 (key: "meadow_turf", name: "Meadow turf", lore: "Grass with opinions. Leave bare loam beside it and it will have moved in by morning.",
  tags: ["soil", "grass", "natural"],
  props: {Solid: 100, Hard: 10, Mass: 30, Opaque: 100, Alive: 40, Spread: 30, Sunfed: 40, Flammable: 15, Fuel: 8, Fertile: 30},
- tool: Dig, sound: "step_grass", look: (base: 0x86725A, accent: 0x6B8853, top: 0x7F9B62, pattern: Moss, contrast: 38),
+ tool: Dig, sound: "step_grass", look: (base: 0x86725A, accent: 0x6B8853, top: 0x739357, pattern: Moss, contrast: 38),
  forms: [(Withered, "loam"), (Burnt, "loam"), (Soaked, "mud"), (Frozen, "snow")],
  drops: [(item: (kind: Block, key: "loam"), min: 1, max: 1, chance_pct: 100)]),
 
@@ -18,7 +18,7 @@
 (key: "peat", name: "Peat", lore: "A thousand years of reeds, pressed flat. Burns slow and sulks about it.",
  tags: ["soil", "natural", "fuel"],
  props: {Solid: 100, Hard: 12, Mass: 25, Opaque: 100, Flammable: 10, Fuel: 100, Fertile: 15, Porous: 30},
- tool: Dig, sound: "step_soil", look: (base: 0x4E4037, accent: 0x3A2F28, pattern: Strata, contrast: 36),
+ tool: Dig, sound: "step_soil", look: (base: 0x75604C, accent: 0x584738, pattern: Strata, contrast: 36),
  forms: [(Burnt, "ash"), (Dried, "loam")]),
 
 (key: "clay", name: "Clay", lore: "Cold grey bank-mud that remembers every thumbprint until the kiln makes it forget.",
@@ -111,7 +111,7 @@
 (key: "paleleaf_leaves", name: "Paleleaf leaves", lore: "They show their silver sides before rain. The tree is rarely wrong.",
  tags: ["leaf", "plant", "natural"],
  props: {Solid: 100, Hard: 3, Mass: 3, Opaque: 12, Alive: 20, Flammable: 40, Fuel: 8, Loud: 30},
- tool: Cut, sound: "step_grass", look: (base: 0xA9B97A, accent: 0x8FA365, pattern: Leaves, contrast: 44),
+ tool: Cut, sound: "step_grass", look: (base: 0x8CA65C, accent: 0x5E8046, pattern: Leaves, contrast: 44),
  forms: [(Withered, "air")],
  drops: [(item: (kind: Block, key: "paleleaf_sapling"), min: 1, max: 1, chance_pct: 6), (item: (kind: Item, key: "stick"), min: 1, max: 1, chance_pct: 12)],
  rules: [
@@ -133,7 +133,7 @@
 (key: "pine_leaves", name: "Pine needles", lore: "They never fall all at once, so the pinehold never looks surprised by winter.",
  tags: ["leaf", "plant", "natural"],
  props: {Solid: 100, Hard: 3, Mass: 3, Opaque: 12, Alive: 20, Flammable: 50, Fuel: 8, Sharp: 5, Loud: 20},
- tool: Cut, sound: "step_grass", look: (base: 0x4F6C5B, accent: 0x3D5648, pattern: Leaves, contrast: 40),
+ tool: Cut, sound: "step_grass", look: (base: 0x4C7052, accent: 0x36563F, pattern: Leaves, contrast: 40),
  forms: [(Withered, "air")],
  drops: [(item: (kind: Block, key: "pine_sapling"), min: 1, max: 1, chance_pct: 6), (item: (kind: Item, key: "stick"), min: 1, max: 1, chance_pct: 12), (item: (kind: Item, key: "resin"), min: 1, max: 1, chance_pct: 4)],
  rules: [
@@ -154,7 +154,7 @@
 (key: "willow_leaves", name: "Willow fronds", lore: "They trail in the water like someone thinking with their hands.",
  tags: ["leaf", "plant", "natural"],
  props: {Solid: 100, Hard: 3, Mass: 3, Opaque: 12, Alive: 20, Flammable: 30, Fuel: 8, Loud: 24},
- tool: Cut, sound: "step_grass", look: (base: 0x94A987, accent: 0x7B9070, pattern: Leaves, contrast: 40),
+ tool: Cut, sound: "step_grass", look: (base: 0x7FA06C, accent: 0x597E56, pattern: Leaves, contrast: 40),
  forms: [(Withered, "air")],
  drops: [(item: (kind: Block, key: "willow_sapling"), min: 1, max: 1, chance_pct: 6), (item: (kind: Item, key: "fiber"), min: 1, max: 1, chance_pct: 15)],
  rules: [

@@ -131,7 +131,7 @@ fn lod_covers_and_hands_over() {
     let c = cam(Vec3::new(16.0, 160.0, 16.0), 0.0, -1.5);
     frames(&mut r, &snap, c, 5.0, 2);
     let sky = r.capture(W, H);
-    for z in -4..=4 { for x in -4..=4 { r.lod(LodTile { pos: ColumnPos::new(x, z), height: [100; 256], top: [turf; 256], canopy: [0; 256], canopy_block: [BlockId::AIR; 256], water: [0; 8] }); } }
+    for z in -4..=4 { for x in -4..=4 { r.lod(LodTile { pos: ColumnPos::new(x, z), height: [100; 256], top: [turf; 256], canopy: [0; 256], canopy_block: [BlockId::AIR; 256], water: [0; 8], trees: Vec::new() }); } }
     let mut t = 10.0;
     while r.pending_uploads() > 0 { frames(&mut r, &snap, c, t, 4); t += 1.0; }
     frames(&mut r, &snap, c, t, 2);
@@ -158,7 +158,7 @@ fn loaded_but_out_of_range_stays_covered() {
     let c = cam(Vec3::new(16.0, 150.0, 16.0), std::f32::consts::FRAC_PI_2, -0.16);
     frames(&mut r, &snap, c, 5.0, 2);
     let sky = r.capture(W, H);
-    for z in -3..=3 { for x in 5..=14 { r.lod(LodTile { pos: ColumnPos::new(x, z), height: [100; 256], top: [turf; 256], canopy: [0; 256], canopy_block: [BlockId::AIR; 256], water: [0; 8] }); } }
+    for z in -3..=3 { for x in 5..=14 { r.lod(LodTile { pos: ColumnPos::new(x, z), height: [100; 256], top: [turf; 256], canopy: [0; 256], canopy_block: [BlockId::AIR; 256], water: [0; 8], trees: Vec::new() }); } }
     let mut t = 10.0;
     while r.pending_uploads() > 0 { frames(&mut r, &snap, c, t, 4); t += 1.0; }
     frames(&mut r, &snap, c, t, 2);

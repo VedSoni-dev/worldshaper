@@ -1,7 +1,7 @@
 //! Pressure -> omen -> law: stages, the pacing governor, the Turning, enactment, and what happens to laws afterwards.
 use crate::state::Who;
 use crate::state::*;
-use crate::{book, deeds, inst, merge_contrib, Compiled, LawState, Tpl};
+use crate::{attend, book, deeds, inst, merge_contrib, Compiled, LawState, Tpl};
 use ws_types::*;
 
 /// What a new law would claim, for conflict and cap checks.
@@ -217,7 +217,7 @@ impl LawState {
             let Some(m) = self.core.meta.get(i) else { continue };
             let Some(tp) = cp.by_key.get(&m.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
             let Some(nt) = cp.by_key.get(&tp.t.next).map(|t| &cp.tpl[*t as usize]) else { continue };
-            if nt.t.wild > wild || !self.tier_open(nt.t.tier) { continue; }
+            if nt.t.wild > wild || !self.tier_open(nt.t.tier) || (self.weigh(&m.cause, m.parent, 0) < attend::FAINT) { continue; }
             let (old, nkey, bind) = (m.id, nt.t.law.key, if nt.parametric { m.bind } else { Thing::default() });
             if (nt.parametric && bind.key.is_none()) || self.core.sealed.contains(&(nkey, bind)) { continue; }
             let ikey = inst::instance_key(nkey, bind);
@@ -324,7 +324,8 @@ impl LawState {
     fn stages(&mut self, cp: &Compiled, w: &dyn WorldRead, g: u32, ops: &mut Vec<Op>) {
         let (tick, dc) = (w.tick(), self.core.dc);
         // Rising records are promoted strongest first, so the cap never keeps the loudest omen waiting behind a quiet one.
-        let mut rising: Vec<(u32, usize, bool)> = Vec::new();
+        // Omens for what everybody does wait until such a law could come at all.
+        let mut rising: Vec<(u32, usize, bool)> = Vec::new(); let faint_ok = self.faint_room();
         for i in 0..self.core.records.len() {
             let Some(tp) = cp.by_key.get(&self.core.records[i].tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
             let held_gone = self.core.records[i].held.is_some_and(|h| self.law(h).is_none_or(|l| l.status != LawStatus::Locked));
@@ -339,9 +340,9 @@ impl LawState {
             let (stage, forced, since, held, bind, blocked) = (r.stage, r.forced, r.stage_tick, r.held.is_some() || r.escalating, r.bind, r.blocked_dc > dc);
             let pct = self.pct(&self.core.records[i], tp.t.tier, g);
             match stage {
-                Stage::Dormant => if pct >= 30 && !blocked { rising.push((pct, i, false)); },
+                Stage::Dormant => if pct >= 30 && !blocked { rising.push((self.rank(&self.core.records[i], pct), i, false)); },
                 // An omen says "this is coming": it only shows once the law could actually arrive.
-                Stage::Stirring => if pct < 20 { self.core.records[i].stage = Stage::Dormant; } else if pct >= 65 && !blocked && self.gates_ok(tp, bind, g, w.registry()) { rising.push((pct, i, true)); },
+                Stage::Stirring => if pct < 20 { self.core.records[i].stage = Stage::Dormant; } else if pct >= 65 && !blocked && self.gates_ok(tp, bind, g, w.registry()) && (faint_ok || self.weight_of(&self.core.records[i]) >= attend::FAINT) { rising.push((self.rank(&self.core.records[i], pct), i, true)); },
                 Stage::Looming => if pct < 50 && !forced { self.omen_end(i, tp, tick); }
                     else if pct >= 100 && !held && tick.saturating_sub(since) >= 1200 && self.gates_ok(tp, bind, g, w.registry()) { self.core.records[i].stage = Stage::Ready; },
                 Stage::Ready => if pct < 80 && !forced { self.core.records[i].stage = Stage::Looming; },
@@ -465,14 +466,16 @@ impl LawState {
         // Once three laws exist, every fourth slot belongs to the best thing from outside: a proposal or a village custom.
         let lane = gov.used >= LANE_AFTER && gov.since_outside >= LANE_EVERY && !early;
         let mut cands: Vec<(bool, u32, Sym, Thing, usize)> = Vec::new();
+        let faint_ok = self.faint_room();
         for r in self.core.records.iter().filter(|r| r.stage == Stage::Ready && r.blocked_dc <= dc && !r.escalating) {
             let Some(tp) = cp.by_key.get(&r.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
-            cands.push((lane && tp.generic, self.pct(r, tp.t.tier, g), r.tpl, r.bind, usize::MAX));
+            let (pct, wt) = (self.pct(r, tp.t.tier, g), self.weight_of(r)); if (early && (pct < 150 || wt < 100)) || (wt < attend::FAINT && !faint_ok) { continue; }
+            cands.push((lane && tp.generic, self.rank(r, pct), r.tpl, r.bind, usize::MAX));
         }
-        for (qi, q) in self.core.queue.iter().enumerate() { cands.push((lane, 110 + (tick.saturating_sub(q.tick) / 1200).min(60) as u32, q.law.key, Thing::default(), qi)); }
+        for (qi, q) in self.core.queue.iter().enumerate() { if early { continue; } cands.push((lane, (110 + (tick.saturating_sub(q.tick) / 1200).min(60) as u32) * 10, q.law.key, Thing::default(), qi)); }
         cands.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
-        for (_, pct, key, bind, qi) in cands {
-            if early && pct < 150 { break; }
+        for (_, _, key, bind, qi) in cands {
+            let pct = cp.by_key.get(&key).and_then(|t| Some(self.pct(&self.core.records[self.record_ix(key, bind).ok()?], cp.tpl[*t as usize].t.tier, g))).unwrap_or(110);
             if if qi == usize::MAX { self.propose_record(cp, key, bind, pct, How::Slot, START_STRENGTH, w, ops) } else { self.propose_queued(qi, w, ops) } { return; }
         }
         if early || !self.core.gov.was_open { return; }
@@ -480,6 +483,8 @@ impl LawState {
         let since = self.core.gov.open_since_dc;
         let (win, el) = (self.catchup_window(since), dc.saturating_sub(since));
         if el * 2 < win { return; }
+        // Nothing of the player's own has come near for a good while: then what everybody does will have to do.
+        let any = faint_ok || el * 2 >= win * 3;
         let mut forced = self.core.records.iter().position(|r| r.forced && !r.escalating && r.stage.shows_omen());
         if forced.is_none() {
             let wild = self.wild();
@@ -487,8 +492,9 @@ impl LawState {
             for (i, r) in self.core.records.iter().enumerate() {
                 let Some(tp) = cp.by_key.get(&r.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
                 if r.pts == 0 || r.blocked_dc > dc || r.held.is_some() || r.escalating || r.stage == Stage::Proposed || tp.t.wild > wild || !self.tier_open(tp.t.tier) || !self.gates_ok(tp, r.bind, g, w.registry()) { continue; }
-                let pct = self.pct(r, tp.t.tier, g);
-                if best.is_none_or(|b| pct > b.0) { best = Some((pct, i)); }
+                if !any && self.weight_of(r) < attend::FAINT { continue; }
+                let rank = self.rank(r, self.pct(r, tp.t.tier, g));
+                if best.is_none_or(|b| rank > b.0) { best = Some((rank, i)); }
             }
             if let Some((_, i)) = best {
                 self.core.records[i].forced = true;
@@ -525,7 +531,7 @@ impl LawState {
         let cp = self.rt.cp.clone();
         let order = self.turning_order(&cp, w);
         // A proposal from mind or the Director that is already waiting counts as a strong candidate.
-        let queued_first = !self.core.queue.is_empty() && order.first().is_none_or(|o| o.2 < 110);
+        let queued_first = !self.core.queue.is_empty() && order.first().is_none_or(|o| self.record_ix(o.0, o.1).is_ok_and(|i| self.weight_of(&self.core.records[i]) < 100));
         if queued_first && self.propose_queued(0, w, ops) { self.bell(w, ops, None); return; }
         // Only a law whose omen has been showing for a minute may land: the player must have had the chance to see it coming.
         let tick = w.tick();
@@ -560,11 +566,13 @@ impl LawState {
             let Some(tp) = cp.by_key.get(&r.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
             if r.pts == 0 || r.blocked_dc > dc || r.held.is_some() || r.escalating || tp.t.tier != Tier::Minor || tp.t.wild > wild { continue; }
             let pct = self.pct(r, tp.t.tier, 100);
-            let class = if pct >= 40 && self.gates_ok(tp, r.bind, 100, w.registry()) { 0 } else if tp.quiet { 1 } else { 2 };
-            v.push((class, pct, r.tpl, r.bind));
+            let ripe = pct >= 40 && self.gates_ok(tp, r.bind, 100, w.registry()); let faint = self.weight_of(r) < attend::FAINT;
+            // What the player did on purpose first, even if it is only half done; then the background; then anything at all.
+            let class = if ripe && !faint { 0 } else if !faint && !tp.quiet && pct >= 10 && self.gates_ok(tp, r.bind, 100, w.registry()) { 1 } else if ripe { 2 } else if tp.quiet { 3 } else { 4 };
+            v.push((class, self.rank(r, pct), r.tpl, r.bind));
         }
         v.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
-        v.into_iter().map(|(class, pct, k, b)| (k, b, pct, class == 0)).collect()
+        v.into_iter().map(|(class, _, k, b)| { let pct = self.record_ix(k, b).ok().and_then(|i| Some(self.pct(&self.core.records[i], cp.tpl[*cp.by_key.get(&k)? as usize].t.tier, 100))).unwrap_or(0); (k, b, pct, matches!(class, 0 | 2)) }).collect()
     }
 
     // ---------- enactment ----------
@@ -591,7 +599,7 @@ impl LawState {
         let paced = !never_refused && law.expires.is_none();
         // They are never refused, but a spoken law or a rite still counts as the world's change for that slot when one is open.
         let counts = paced || ((spoken || rite) && law.expires.is_none() && self.core.gov.first_law_tick.is_some() && self.slots_open() >= 1);
-        if paced && !self.slot_free_now() { self.enqueue(law, tick); return None; }
+        if paced && !(self.slot_free_now() && self.outside_turn()) { self.enqueue(law, tick); return None; }
         let (tier, group, aspect) = outside_class(&law);
         let bind = law.cause.thing.unwrap_or_default();
         let cand = Cand { key: law.key, aspect, bind, tier, group, rules: law.rules.len(), replaces: law.replaces.clone() };
@@ -633,7 +641,7 @@ impl LawState {
             m.depth = r.parent.and_then(|p| self.core.meta.iter().find(|x| x.id == p)).map(|x| x.depth + (ap.how != How::Escalation) as u8).unwrap_or(0);
             m.names = r.names; m.first_tick = r.first_tick; m.parent = r.parent; m.quote = r.quote; m.of = r.of; m.omen_entry = r.omen_entry; m.reverts = r.reverts; m.omen_tick = r.omen_tick;
             if ap.how == How::Weave { m.parent2 = ap.from; }
-            freeze(&mut m, r.contrib);
+            m.faint = self.weigh(&r.contrib, r.parent, 0) < attend::FAINT; freeze(&mut m, r.contrib);
         }
         if ap.how == How::Queue { self.core.queue.retain(|q| q.law.key != law.key); }
         law.id = id; law.status = LawStatus::Active; law.born = tick;

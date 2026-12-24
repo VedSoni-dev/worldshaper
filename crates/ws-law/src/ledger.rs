@@ -43,6 +43,8 @@ pub struct Ledger {
     /// Every point ever credited. The Director reads the difference between two looks.
     pub magnitude: u64,
     pub walked: u32, pub idle_seen: u32, pub idle_ticks: u32, pub folk_near: u8, pub night_out: u32, pub night_of: u64, pub was_night: bool,
+    /// Where the player's time goes (attend.rs).
+    pub attention: crate::attend::Attention,
     /// Logs broken by hand that a later `TreeFelled` must not count again.
     pub fell_credit: BTreeMap<(Who, Sym), u32>,
 }
@@ -67,6 +69,7 @@ impl Ledger {
     pub fn decay(&mut self) {
         for c in self.cells.values_mut() { c.recent_q8 = (c.recent_q8 as u64 * 977 / 1000) as u32; }
         for c in self.regional.values_mut() { c.recent_q8 = (c.recent_q8 as u64 * 977 / 1000) as u32; }
+        self.attention.decay();
     }
     pub fn cell(&self, who: Who, verb: Verb, what: Thing) -> Cell { self.cells.get(&(who, verb, what)).copied().unwrap_or_default() }
     /// Recent units of one deed on one thing: yours in full, the villagers' at a quarter.

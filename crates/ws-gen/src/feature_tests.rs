@@ -261,3 +261,51 @@ fn stamped_blocks_face_the_right_way() {
     } } }
     assert!(ladders >= 20, "{ladders} ladders");
 }
+
+/// What a distant tile says about its trees is what the column then holds: same trunks, same tops, and nothing else grows there.
+#[test]
+fn tiles_show_the_trees_that_will_stand_there() {
+    let w = world();
+    let trunk = sym!("trunk"); let leaf = sym!("leaf");
+    let (mut seen, mut off) = (0, 0);
+    for (cx, cz) in [(0, 0), (-3, -3), (-5, 1), (4, 6), (20, -31), (-40, 12), (61, 58), (-25, -47)] {
+        let t = w.g.lod_tile(ColumnPos::new(cx, cz));
+        assert_eq!(t.trees, w.g.lod_tile(ColumnPos::new(cx, cz)).trees);
+        for tr in &t.trees {
+            let (x, z) = (cx * 32 + tr.x as i32, cz * 32 + tr.z as i32);
+            seen += 1;
+            // (paths, streams of a village or a neighbour's crown may take a trunk block; a tree with none of its trunk is a ghost)
+            let has = (0..4).any(|d| w.get(x, tr.y as i32 + d, z) == tr.trunk);
+            let top = (0..64).rev().find(|d| { let b = w.get(x, tr.y as i32 + d, z); b == tr.trunk || b == tr.leaf || w.g.reg.block(b).tags.contains(&leaf) }).unwrap_or(0);
+            if !has || (top + 1 - tr.height as i32).abs() > 4 { off += 1; println!("tree at {x},{z} y {}: trunk {has}, top {top} against {}", tr.y, tr.height); }
+        }
+    }
+    println!("{seen} trees, {off} unlike their tile");
+    assert!(seen > 60 && off * 25 <= seen);
+    let _ = trunk;
+}
+
+/// Round story places and arenas whole trees stay away: every trunk that is left carries leaves.
+#[test]
+fn no_bare_poles_round_story_places() {
+    let w = world();
+    let (trunk, leaf) = (sym!("trunk"), sym!("leaf"));
+    let is = |x: i32, y: i32, z: i32, t: Sym| w.g.reg.block(w.get(x, y, z)).tags.contains(&t);
+    for key in ["arena_barrowlord", "leaf_heat", "leaf_sound", "arena_echo"] {
+        let c = w.g.story_place(Sym::new(key)).unwrap_or_else(|| panic!("{key}"));
+        let def = w.g.reg.structure(Sym::new(key)).unwrap();
+        let r = def.size.0.max(def.size.2) as i32 / 2;
+        let (mut poles, mut trees) = (0, 0);
+        for dz in -r - 24..=r + 24 { for dx in -r - 24..=r + 24 {
+            if dx.abs().max(dz.abs()) <= r + 1 { continue; }
+            let (x, z) = (c.x + dx, c.z + dz);
+            let Some(y) = (c.y - 12..c.y + 40).rev().find(|y| is(x, *y, z, trunk)) else { continue };
+            if !is(x, y - 1, z, trunk) { continue; }
+            trees += 1;
+            if dx.abs().max(dz.abs()) < r + 13 { poles += 1; }
+            if !(is(x, y + 1, z, leaf) || is(x + 1, y, z, leaf) || is(x - 1, y, z, leaf) || is(x, y, z + 1, leaf)) { poles += 1; }
+        } }
+        println!("{key}: {trees} trunks beyond the clearing, {poles} bare or inside it");
+        assert!(poles <= trees / 40 + 1, "{key}: {poles} of {trees}");
+    }
+}

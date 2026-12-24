@@ -280,6 +280,7 @@ fn main() {
             for c in 0..3 { sheet[d + c] = to_srgb(lin(atlas[s + c]) + lin(bgc[c]) * (1.0 - a)); } sheet[d + 3] = 255; } }
     }
     save(&out.join("icons.png"), sw, sh, &sheet);
+    materials(&g, &out);
     drop(ui); drop(studio);
     ingame(&out, &people);
     bench(&people);
@@ -337,4 +338,56 @@ fn bench(people: &[Appearance]) {
     let mut p = Particles::new(); let mut i = 0; while p.len() < ws_render::particles::MAX_PARTICLES { p.fx_str(Vec3::new((i % 50) as f32, 1.0, 0.0), FX_KEYS[i % FX_KEYS.len()], 0, 32); i += 1; }
     let t0 = std::time::Instant::now(); for k in 0..200 { if p.len() < 15_000 { for j in 0..40 { p.fx_str(Vec3::new(j as f32, 1.0, k as f32 * 0.1), "confetti", 0, 32); } } p.update(1.0 / 60.0, [0.4, 0.1]); p.build(cam); }
     println!("bench particles: {} live, update + build {:.3} ms per frame", p.len(), t0.elapsed().as_secs_f64() * 1000.0 / 200.0);
+}
+
+/// Every Valley material, edge, ink and mark of docs/build/ui-materials.md on one board.
+fn materials(g: &Gfx, out: &std::path::Path) {
+    use ws_ui::{Edge, InkKind, Stuff, SIDES_ALL};
+    let (w, h) = (2400u32, 1500u32); let scale = 2.0f32; let every = Rect::EVERYTHING;
+    let mut ui = UiPass::new(&g.device, &g.queue, SRGB); let mut text = FontText::new(); text.fonts.begin(scale, 1.0);
+    let mut list: Vec<Draw> = Vec::new();
+    list.push(Draw::Box { r: Rect::new(0.0, 0.0, 1200.0, 750.0), radius: 0.0, fill: [86, 104, 84, 255], fill2: [58, 72, 66, 255], border: [0; 4], border_w: 0.0, clip: every });
+    let stuffs = [Stuff::Paper, Stuff::Leather, Stuff::Canvas, Stuff::Wood, Stuff::Stone, Stuff::Hide, Stuff::Brass, Stuff::Cloth];
+    let edges = [Edge::Deckle, Edge::Stitched, Edge::Stitched, Edge::Straight, Edge::Chipped, Edge::Torn, Edge::Straight, Edge::Notched];
+    for (i, (st, ed)) in stuffs.into_iter().zip(edges).enumerate() {
+        let r = Rect::new(30.0 + (i % 4) as f32 * 290.0, 30.0 + (i / 4) as f32 * 190.0, 250.0, 150.0);
+        let r = if st == Stuff::Cloth { Rect::new(r.x + 90.0, r.y, 60.0, 150.0) } else { r };
+        list.push(Draw::Sheet { r, rot: (i as f32 - 3.5) * 0.012, radius: if st == Stuff::Brass { 12.0 } else { 4.0 }, stuff: st, edge: ed, sides: SIDES_ALL, seed: 11 + i as u32 * 7, tint: if st == Stuff::Cloth { [178, 58, 52, 255] } else { [255; 4] }, lift: 4.0, thick: if matches!(st, Stuff::Wood | Stuff::Stone) { 7.0 } else if st == Stuff::Paper { 5.0 } else { 0.0 }, curl: if st == Stuff::Paper { 0.8 } else { 0.2 }, clip: every });
+        let dark = matches!(st, Stuff::Leather | Stuff::Stone);
+        text.draw(&format!("{st:?}, {ed:?}"), Rect::new(r.x + 16.0, r.y + 14.0, 200.0, 20.0), if dark { [240, 232, 214, 255] } else { [42, 38, 32, 255] }, every, &mut list);
+    }
+    // edges on paper
+    for (i, ed) in [Edge::Straight, Edge::Deckle, Edge::Torn, Edge::Jagged, Edge::Stitched, Edge::Chipped, Edge::Notched, Edge::Dotted].into_iter().enumerate() {
+        let r = Rect::new(30.0 + i as f32 * 145.0, 420.0, 125.0, 70.0);
+        list.push(Draw::Sheet { r, rot: 0.0, radius: 2.0, stuff: if ed == Edge::Chipped { Stuff::Stone } else if ed == Edge::Stitched { Stuff::Canvas } else { Stuff::Paper }, edge: ed, sides: SIDES_ALL, seed: 40 + i as u32, tint: [255; 4], lift: 2.5, thick: 0.0, curl: 0.3, clip: every });
+        text.draw(&format!("{ed:?}"), Rect::new(r.x + 12.0, r.y + 12.0, 110.0, 20.0), if ed == Edge::Chipped { [236, 230, 214, 255] } else { [42, 38, 32, 255] }, every, &mut list);
+    }
+    // inks on a page
+    let page = Rect::new(30.0, 520.0, 700.0, 205.0);
+    list.push(Draw::Sheet { r: page, rot: 0.0, radius: 2.0, stuff: Stuff::Paper, edge: Edge::Deckle, sides: SIDES_ALL, seed: 3, tint: [255; 4], lift: 3.0, thick: 0.0, curl: 0.4, clip: every });
+    for (i, kind) in [InkKind::Ink, InkKind::Pencil, InkKind::Wet, InkKind::Crayon, InkKind::Thread, InkKind::Stitch, InkKind::Gold, InkKind::Carve].into_iter().enumerate() {
+        let (x0, y0) = (page.x + 24.0 + (i % 2) as f32 * 340.0, page.y + 30.0 + (i / 2) as f32 * 44.0); let mut u = 0.0;
+        let col = match kind { InkKind::Thread | InkKind::Stitch => [176, 52, 46, 255], InkKind::Gold => [196, 150, 52, 255], InkKind::Crayon => [52, 96, 150, 255], _ => [42, 38, 32, 255] };
+        for k in 0..6 { let (xa, xb) = (x0 + 80.0 + k as f32 * 38.0, x0 + 80.0 + (k + 1) as f32 * 38.0); let up = if k % 2 == 0 { -9.0 } else { 9.0 };
+            list.push(Draw::Ink { a: [xa, y0], c: [(xa + xb) * 0.5, y0 + up], b: [xb, y0], width: if matches!(kind, InkKind::Thread | InkKind::Stitch | InkKind::Carve | InkKind::Crayon) { 3.0 } else { 1.8 }, color: col, kind, seed: 9 + i as u32, u, ends: (k == 0) as u8 | (((k == 5) as u8) << 1), clip: every }); u += 40.0; }
+        text.draw(&format!("{kind:?}"), Rect::new(x0, y0 - 9.0, 80.0, 20.0), [42, 38, 32, 255], every, &mut list);
+    }
+    // blots, seals, a turned mark, a board under a transform, a vignette
+    list.push(Draw::Sheet { r: Rect::new(760.0, 520.0, 410.0, 205.0), rot: 0.0, radius: 2.0, stuff: Stuff::Paper, edge: Edge::Torn, sides: SIDES_ALL, seed: 21, tint: [255; 4], lift: 3.0, thick: 0.0, curl: 0.4, clip: every });
+    list.push(Draw::Blot { r: Rect::new(785.0, 545.0, 80.0, 56.0), rot: 0.3, color: [42, 38, 32, 210], soft: 0.15, seed: 4, add: false, clip: every });
+    list.push(Draw::Blot { r: Rect::new(880.0, 540.0, 90.0, 70.0), rot: 0.0, color: [90, 110, 150, 90], soft: 0.8, seed: 5, add: false, clip: every });
+    list.push(Draw::Blot { r: Rect::new(985.0, 545.0, 70.0, 60.0), rot: 0.0, color: [255, 214, 140, 200], soft: 0.9, seed: 6, add: true, clip: every });
+    for (i, press) in [0.0f32, 0.5, 1.0].into_iter().enumerate() { list.push(Draw::Seal { c: [810.0 + i as f32 * 70.0, 668.0], radius: 22.0, color: [[168, 44, 40, 255], [52, 86, 140, 255], [58, 110, 70, 255]][i], seed: 31 + i as u32 * 9, press, clip: every }); }
+    list.push(Draw::Transform { m: [0.985, 0.174, -0.174, 0.985, 180.0, -150.0] });
+    list.push(Draw::Sheet { r: Rect::new(1010.0, 640.0, 150.0, 44.0), rot: 0.0, radius: 3.0, stuff: Stuff::Wood, edge: Edge::Straight, sides: SIDES_ALL, seed: 77, tint: [255; 4], lift: 3.0, thick: 5.0, curl: 0.0, clip: every });
+    text.draw("New World", Rect::new(1030.0, 652.0, 120.0, 20.0), [52, 34, 22, 255], every, &mut list);
+    list.push(Draw::Transform { m: ws_ui::IDENTITY });
+    list.push(Draw::Vignette { r: Rect::new(0.0, 0.0, 1200.0, 750.0), color: [12, 10, 16, 150], inner: 0.75, outer: 1.35, clip: every });
+    let target = texture(g, w, h, SRGB, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC); let tv = target.create_view(&Default::default());
+    ui.begin(0.0); let dirty = text.fonts.take_dirty(); ui.upload_atlas(&g.queue, 1, text.fonts.atlas(), dirty); ui.add(&list, scale, true); ui.finish(&g.device, &g.queue, (w, h));
+    let mut enc = g.device.create_command_encoder(&Default::default());
+    { let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &tv, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None }); ui.draw(&mut rp); }
+    g.queue.submit([enc.finish()]);
+    save(&out.join("materials.png"), w, h, &read(g, &target, w, h));
+    println!("materials.png: {} instances, {} draw call(s)", ui.stats.0, ui.stats.1);
 }

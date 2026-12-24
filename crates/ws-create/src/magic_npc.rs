@@ -1,6 +1,6 @@
 //! Magicians who are not the player: villagers with Magic on them (a focus gives it) and creatures with Magic in them.
 //! They use the same `resolve` as the player, so they learn, show off and make the same mistakes.
-use super::{glyphs::{self, Glyphs}, tune, Caster, CasterKind, MagicState, Mode, NpcCast, Outcome};
+use super::{glyphs::{self, Glyphs}, miscast, tune, Bend, BendOrigin, Caster, CasterKind, Host, MagicState, Mode, NpcCast, Outcome};
 use ws_types::*;
 
 pub(super) fn archetype(magic: u8) -> CasterKind { if magic >= 75 { CasterKind::Loremaster } else if magic >= 50 { CasterKind::Adept } else { CasterKind::Hedge } }
@@ -20,18 +20,19 @@ impl MagicState {
         let mut v = std::mem::take(&mut self.scratch); v.clear(); w.near(p.pos, 96.0, 96, &mut v);
         for e in &v {
             if e.id == EntityId::PLAYER { continue; }
-            if let Some(c) = self.casters.get_mut(&e.id.0) { c.seen = tick; continue; }
+            if let Some(c) = self.casters.get_mut(&e.id.0) { c.seen = tick; c.home = BlockPos::from_vec(e.pos); continue; }
             let magic = e.props.get(Prop::Magic);
             let kind = if is(e, Kinds::VILLAGER) && magic >= tune::MAGICIAN_MAGIC { archetype(magic) } else if is(e, Kinds::CREATURE) && magic >= tune::INNATE_MAGIC { CasterKind::Innate } else { continue };
             if self.casters.len() < 96 { self.enroll_npc(w, e, kind); }
         }
         self.scratch = v;
         let day = w.settings().ticks_per_day();
-        self.casters.retain(|id, c| *id == EntityId::PLAYER.0 || tick.saturating_sub(c.seen) < day);
+        // creatures are forgotten after a day out of sight; magicians are people and go on with their lives (see `far`)
+        self.casters.retain(|id, c| *id == EntityId::PLAYER.0 || c.kind != CasterKind::Innate || tick.saturating_sub(c.seen) < day);
     }
     pub(super) fn enroll_npc(&mut self, w: &dyn WorldRead, e: &EntityInfo, kind: CasterKind) {
         let (reg, tick) = (w.registry(), w.tick()); let rank = start_rank(kind);
-        let mut c = Caster { kind, rank, name: self.names.get(&e.id.0).cloned().unwrap_or_else(|| Self::entity_name(w, e)), seen: tick, idle_since: tick, ..Default::default() };
+        let mut c = Caster { kind, rank, name: self.names.get(&e.id.0).cloned().unwrap_or_else(|| Self::entity_name(w, e)), seen: tick, idle_since: tick, home: BlockPos::from_vec(e.pos), ..Default::default() };
         c.sway = c.sway_max();
         if kind == CasterKind::Innate {
             // one spell, from what the creature is most of
@@ -53,13 +54,15 @@ impl MagicState {
     }
     /// Each magician thinks once per `THINK_EVERY` ticks, staggered by id; creatures with innate magic react within a second of being hurt.
     pub(super) fn think_all(&mut self, w: &dyn WorldRead, ops: &mut Vec<Op>) {
-        let tick = w.tick(); let mut due: ArrayVec<u32, 8> = ArrayVec::new();
+        let tick = w.tick(); let mut due: ArrayVec<u32, 8> = ArrayVec::new(); let mut far: ArrayVec<u32, 8> = ArrayVec::new();
         for (id, c) in &self.casters {
             if c.kind == CasterKind::Player || tick < c.ready || due.is_full() { continue; }
+            if c.kind != CasterKind::Innate && tick.saturating_sub(c.seen) > tune::FAR_AFTER { if (tick + *id as u64 * 37).is_multiple_of(tune::FAR_EVERY) && !far.is_full() { far.push(*id); } continue; }
             let turn = if c.kind == CasterKind::Innate { c.threat != 0 && tick.saturating_sub(c.threat) < 100 && (tick + *id as u64).is_multiple_of(20) } else { (tick + *id as u64 * 37).is_multiple_of(tune::THINK_EVERY) };
             if turn { due.push(*id); }
         }
         for id in due { self.think(w, EntityId(id), ops); }
+        for id in far { self.far(w, EntityId(id), ops); }
     }
     fn think(&mut self, w: &dyn WorldRead, id: EntityId, ops: &mut Vec<Op>) {
         let Some(me) = w.entity(id) else { return }; let Some(c) = self.casters.get(&id.0) else { return };
@@ -78,6 +81,24 @@ impl MagicState {
         // 2. something is attacking
         if pick.is_none() && let Some(i) = tagged(c, "repel") && let Some(e) = near.iter().find(|e| is(e, Kinds::CREATURE) && e.id != id && dist(e) <= (if c.book[i].form == SpellForm::Burst { Glyphs::of(&c.book[i]).radius() as f32 + 0.5 } else { 16.0 }) && (e.goal == GoalKind::Attack || e.props.get(Prop::Aggressive) >= 70) && e.owner.is_none()) {
             let (at, t) = if c.book[i].form == SpellForm::Burst { (pos, EntityId::NONE) } else { aim_for(&c.book[i], e) }; pick = Some((i, at, t, Mode::Normal, "Back. Back, I said.")); }
+        // 3. somebody nearby has it coming
+        let mut cursed = EntityId::NONE;
+        if pick.is_none() && let Some(i) = tagged(c, "curse") && let Some(e) = near.iter().find(|e| e.id != id && is(e, Kinds::LIVING) && dist(e) <= 24.0 && self.grudge(id, e.id) >= tune::GRUDGE) {
+            let (at, t) = if c.book[i].form == SpellForm::Burst { (pos, EntityId::NONE) } else { aim_for(&c.book[i], e) };
+            if c.book[i].form != SpellForm::Burst || dist(e) <= 3.5 { cursed = e.id; pick = Some((i, at, t, Mode::Normal, "I have not forgotten.")); }
+        }
+        // 4. a job somebody is paying for
+        let mut job = None;
+        if pick.is_none() && let Some(di) = self.open_deal(id) {
+            let d = &self.deals[di]; let want = d.want.as_str(); let other = d.target != id;
+            let i = c.book.iter().position(|s| (s.key == d.want || s.tags.contains(&d.want)) && Glyphs::of(s).cost() <= c.sway + 2 && (!other || s.form != SpellForm::Self_ || want.starts_with("need:")));
+            let t = near.iter().find(|e| e.id == d.target).or_else(|| near.iter().find(|e| e.id == d.client));
+            if let (Some(i), Some(e)) = (i, t) && dist(e) <= 24.0 {
+                let s = &c.book[i];
+                let (at, tid) = if s.form == SpellForm::Self_ || s.form == SpellForm::Burst { (pos, EntityId::NONE) } else if want == "need:crops" { (Self::find_block(w, BlockPos::from_vec(e.pos), 5, |cell, p| p.get(Prop::Growth) >= 1 && cell.level() < 15).unwrap_or(BlockPos::from_vec(e.pos)), EntityId::NONE) } else { aim_for(s, e) };
+                job = Some(di); pick = Some((i, at, tid, Mode::Normal, "As agreed."));
+            }
+        }
         // strained air: a careful magician waits it out. Healing and defence do not wait.
         let wary = self.strain(pos) >= if c.kind == CasterKind::Hedge { tune::HEDGE_WARY_STRAIN } else { tune::WARY_STRAIN };
         let mut need = false;
@@ -129,6 +150,8 @@ impl MagicState {
         if plan.outcome == Outcome::Refused { return; }
         if let Some(c) = self.casters.get_mut(&id.0) { match mode { Mode::ShowOff => c.shown = tick, Mode::Innate => c.threat = 0, _ => {} }; c.needed = if need { tick } else { c.needed }; }
         let landed = !plan.hits.is_empty() || plan.ops.iter().any(|o| matches!(o, Op::ProposeLaw(_)));
+        if !cursed.is_none() { self.bump(id, cursed, -40); }
+        if let Some(di) = job { let bad = matches!(&plan.outcome, Outcome::Miscast { kind, .. } if *kind >= miscast::MiscastKind::Drift); if (plan.outcome == Outcome::Clean && landed) || bad { self.settle(w, di, &d.name, !bad, &mut plan.ops); } }
         let after = match (mode, &plan.outcome) {
             (Mode::ShowOff, Outcome::Clean) if !landed => Some("It was better in rehearsal."), (Mode::Experiment, Outcome::Clean) if !landed => Some("Hm. Nothing. I will write that down too."),
             (Mode::ShowOff, Outcome::Clean) => Some(["Thank you. No, please, sit down.", "And that is with one hand.", "Tell the others what you saw."][rng.below(3) as usize]),
@@ -139,6 +162,39 @@ impl MagicState {
         ops.append(&mut plan.ops);
         if self.npc_casts.len() >= tune::NPC_QUEUE { self.npc_casts.remove(0); }
         self.npc_casts.push(NpcCast { caster: id, plan });
+    }
+    /// A magician nobody is watching still casts. No targets, no rules: only what would be left behind for someone to find.
+    /// Strain at home, practice, a held spell as a law, and now and then a lasting mistake with its scar and cause.
+    fn far(&mut self, w: &dyn WorldRead, id: EntityId, ops: &mut Vec<Op>) {
+        let Some(c) = self.casters.get(&id.0) else { return }; let (tick, set) = (w.tick(), w.settings());
+        let mut rng = Rng::new(w.seed(), tick, id.0 as u64, 0x4D20);
+        if c.book.is_empty() || rng.below(3) != 0 { return; }
+        let (home, who, rank) = (c.home, if c.name.is_empty() { "A magician".to_string() } else { c.name.clone() }, c.rank); let strain = self.strain(home);
+        if strain >= if c.kind == CasterKind::Hedge { tune::HEDGE_WARY_STRAIN } else { tune::WARY_STRAIN } { return; }
+        let trying = c.kind == CasterKind::Hedge && rng.below(3) == 0;
+        let d = c.book[rng.below(c.book.len() as u32) as usize].clone(); let g = Glyphs::of(&d); let cost = g.cost();
+        let base = 4 * g.count() as i32 + strain as i32 / 2 + if trying { tune::EXPERIMENT } else { 0 } - 6 * rank as i32 - c.focus as i32;
+        let miss = if set.rules.magicians { (base.clamp(1, 90) as u32 * super::wild_pct(w) / 100).min(100) } else { 0 };
+        let (roll, d100, pick) = (rng.below(100), rng.below(100) + 1, rng.below(1000)); let miscast = roll < miss;
+        let cell = self.cells.entry(super::cell_of(home)).or_default(); cell.strain = (cell.strain as u16 + cost.div_ceil(2) + if miscast { 5 } else { 0 }).min(100) as u8;
+        if let Some(c) = self.casters.get_mut(&id.0) { c.casts += 1; c.idle_since = tick; if miscast { c.miscasts += 1; } }
+        self.stats.casts += 1; self.stats.far += 1; if miscast { self.stats.miscasts += 1; } else { self.stats.clean += 1; }
+        ops.push(Op::Emit(Box::new(Event { tick, pos: home, actor: id, kind: EventKind::Cast { spell: d.key, clean: !miscast } })));
+        if !miscast {
+            if !g.persistent() { return; } // an instant spell out of sight leaves only the strain
+            let (radius, dur, effect) = (g.radius().max(2), g.dur() as u64, glyphs::effect_words(&g, g.power));
+            let b = Bend { key: self.next_key(), law: None, slot: 0, owner: id, owner_name: who.clone(), owner_rank: rank, spell: d.clone(), hash: g.hash(), center: home, radius, power: g.power, born: tick, proposed: tick, expires: tick + dur, origin: BendOrigin::Cast, host: Host::Any, every: 40,
+                scar: None, locked: false, suspended: None, name: text::clean(&format!("{} {}", super::whose(&who), d.name), limits::NAME_LEN), text: format!("Within {radius} m of where it was cast: {effect}. It fades in {}.", super::span(dur)),
+                cause: Cause { kind: CauseKind::Magic, actor: who.clone(), actor_id: id, line: format!("{who} cast {} at home while nobody was looking. The risk was {miss}%.", d.name), at: home, from: vec![], counts: vec![("risk %".into(), miss)], thing: Some(Thing::spell(d.key)) } };
+            let text = b.text.clone();
+            if self.install(w, b, ops) { self.note(w, format!("Far off, {who} cast {}. {text}", d.name)); }
+            return;
+        }
+        let sev = miscast::severity(d100, strain, g.power, 0, super::magic_pct(w), super::wild_pct(w)); let (_, row) = miscast::variant(sev, pick);
+        ops.push(Op::Emit(Box::new(Event { tick, pos: home, actor: id, kind: EventKind::Miscast { spell: d.key, severity: sev.min(100) } })));
+        if !row.lasting { self.note(w, format!("Far off, {} {} went wrong (severity {sev}). Nobody was there to say how.", super::whose(&who), d.name)); return; }
+        let m = miscast::Mishap { caster: id, who: &who, rank, spell: &d, g, power: g.power, at: home, host: Host::Any, kind_words: "everything living", target_words: "something at home", miss: miss as u8, sev, strain, witnesses: 0 };
+        match self.lasting(w, row, &m, ops) { Some((name, text)) => self.note(w, format!("Far off, {who} miscast {}. Nobody you know saw it. It is now a law, \"{name}\". {text}", d.name)), None => self.note(w, format!("Far off, {} {} went badly wrong, and the world would not hold it.", super::whose(&who), d.name)) }
     }
     /// Something harmless to aim a showy or untried spell at: self, the nearest creature, or the ground in front.
     fn somewhere(&self, w: &dyn WorldRead, s: &SpellDef, id: EntityId, pos: BlockPos, near: &[EntityInfo], rng: &mut Rng) -> (BlockPos, EntityId) {

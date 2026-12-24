@@ -16,6 +16,8 @@ pub mod bit {
     /** this attack already landed or missed */ pub const STRUCK: u16 = 8;
     pub const AIRBORNE: u16 = 16; pub const EATING: u16 = 32; /** following out of curiosity, keeps 3 m */ pub const CURIO: u16 = 64;
     /** carries `stack` (Take goal) */ pub const CARRY: u16 = 128; /** villager is seated or lying */ pub const SEATED: u16 = 256;
+    /** idle: resting on its haunches / preening or nibbling */ pub const SIT: u16 = 512; pub const PREEN: u16 = 1024;
+    /** the player is close and in sight */ pub const SEES_PLAYER: u16 = 2048; /** waiting out the weather under cover */ pub const SHELTER: u16 = 4096;
 }
 
 /// Stored inside every `Entity` as `brain`. Saved with postcard: no HashMap, floats are always finite.
@@ -39,6 +41,10 @@ pub struct Brain {
     pub alt: f32,
     /// Projectile: raw damage. Villager: damage of its next blow.
     pub dmg: u16,
+    /// What the head is turned to (for `EntView::look_at`), NONE = ahead.
+    pub look_at: EntityId,
+    /// Push away from bodies it overlaps (x, z).
+    pub sep: [f32; 2],
 }
 impl Brain {
     #[inline] pub fn dest(&self) -> Vec3 { Vec3::from(self.dest) }
@@ -46,14 +52,14 @@ impl Brain {
     #[inline] pub fn has(&self, b: u16) -> bool { self.bits & b != 0 }
     #[inline] pub fn set(&mut self, b: u16, on: bool) { if on { self.bits |= b } else { self.bits &= !b } }
     /// Switch state and restart its clock.
-    #[inline] pub fn go(&mut self, s: State) { if self.state != s { self.state = s; self.t = 0; self.route.clear(); self.bits &= !(bit::EATING | bit::STRUCK | bit::CURIO | bit::SEATED); } }
+    #[inline] pub fn go(&mut self, s: State) { if self.state != s { self.state = s; self.t = 0; self.route.clear(); self.bits &= !(bit::EATING | bit::STRUCK | bit::CURIO | bit::SEATED | bit::SIT | bit::PREEN | bit::SHELTER); } }
     pub fn feed(&mut self, edible: u8) { self.food = (self.food as u32 + edible as u32 * 20).min(10_000) as u16; }
 }
 
 // ---------------------------------------------------------------- species cache
 
 pub const K_HUNTER: u16 = 1; /** breathes water only */ pub const K_GILLS: u16 = 2; /** stays in water */ pub const K_WATER: u16 = 4;
-pub const K_MOUNT: u16 = 8; pub const K_SEES: u16 = 16; pub const K_HEARS: u16 = 32;
+pub const K_MOUNT: u16 = 8; pub const K_SEES: u16 = 16; pub const K_HEARS: u16 = 32; /** huge: steps over two blocks, shakes the ground, long wind-up */ pub const K_GIANT: u16 = 64;
 pub const CAT_GRAZER: u8 = 0; pub const CAT_PREDATOR: u8 = 1; pub const CAT_DARK: u8 = 2;
 
 /// Per-species facts derived from the definition (tags, body, real hp/damage). Everything that a law or a
@@ -72,6 +78,7 @@ pub fn kind_from(d: &SpeciesDef, p: &Props) -> Kind {
     if fishy && p.get(Prop::Swimming) >= 60 { bits |= K_GILLS | K_WATER; }
     if d.habitat.in_water && p.get(Prop::Swimming) >= 60 { bits |= K_WATER; }
     if tag(sym!("mount")) || size >= 40.0 { bits |= K_MOUNT; }
+    if tag(sym!("giant")) || size >= 70.0 { bits |= K_GIANT; }
     for r in &d.rules { match r.on { Trigger::Sees { .. } => bits |= K_SEES, Trigger::Hears { .. } => bits |= K_HEARS, _ => {} } }
     let cat = if tag(sym!("dark")) { CAT_DARK } else if bits & K_HUNTER != 0 { CAT_PREDATOR } else { CAT_GRAZER };
     let leg = d.body.leg_pct as f32 / 100.0;
@@ -86,7 +93,7 @@ pub fn kind_from(d: &SpeciesDef, p: &Props) -> Kind {
 pub fn refresh_body(e: &mut Entity, k: &Kind) {
     let size = e.props.get(Prop::Size) as f32; let baby = e.brain.has(bit::BABY);
     let s = (if size > 0.0 { 0.25 + 3.75 * size / 100.0 } else { 1.0 }) * if baby { 0.55 } else { 1.0 };
-    e.scale = s; e.half_w = (k.w * s).clamp(0.12, 1.3); e.height = (k.h * s).clamp(0.2, 4.5);
+    e.scale = s; e.half_w = (k.w * s).clamp(0.12, 1.3); e.height = (k.h * s).clamp(0.2, 6.0);
     let hp = if baby { (k.hp / 2).max(1) } else { k.hp };
     if e.hp_max != hp { e.hp = ((e.hp as u32 * hp as u32).div_ceil(e.hp_max.max(1) as u32)).min(hp as u32) as u16; e.hp_max = hp; }
 }
@@ -136,8 +143,8 @@ pub fn player_view(w: &World) -> Pl {
     let held = w.inv.get(p.selected).map(|s| s.thing);
     let lure = match held { Some(t) if w.reg.props(t).has(Prop::Edible) => if is_meat(&w.reg, t) { 2 } else { 1 }, _ => 0 };
     let speed = Vec3::new(p.vel.x, 0.0, p.vel.z).length();
-    let noise = if !alive || p.crouching || speed < 0.5 { 0.0 } else { (speed * 1.6).min(12.0) + p.props.get(Prop::Loud) as f32 / 4.0 };
-    Pl { pos: p.pos, yaw: p.yaw, alive, prey: alive && w.settings.mode == GameMode::Survival, crouch: p.crouching, props: p.props, lure, noise, target: p.target_entity, mounted: p.mounted }
+    let noise = if !alive || p.crouching || speed < 0.5 { 0.0 } else { (speed * 1.6).min(12.0) + p.eff.get(Prop::Loud) as f32 / 4.0 };
+    Pl { pos: p.pos, yaw: p.yaw, alive, prey: alive && w.settings.mode == GameMode::Survival, crouch: p.crouching, props: p.eff, lure, noise, target: p.target_entity, mounted: p.mounted }
 }
 pub fn is_meat(reg: &Registry, t: Thing) -> bool { let tags = reg.tags(t); tags.contains(&sym!("meat")) || tags.contains(&sym!("fish")) }
 

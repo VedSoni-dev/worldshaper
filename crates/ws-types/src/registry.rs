@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 pub struct Registry {
     /// Indexed by BlockId; holes between shipped and runtime ids are empty defs.
     pub blocks: Vec<BlockDef>, pub items: Vec<ItemDef>, pub species: Vec<SpeciesDef>, pub spells: Vec<SpellDef>, pub structures: Vec<StructureDef>,
-    pub recipes: Vec<RecipeDef>, pub biomes: Vec<BiomeDef>, pub trees: Vec<TreeDef>, pub ores: Vec<OreDef>, pub structure_spawns: Vec<StructureSpawn>,
+    pub recipes: Vec<RecipeDef>, pub biomes: Vec<BiomeDef>, pub trees: Vec<TreeDef>, pub ores: Vec<OreDef>, pub structure_spawns: Vec<StructureSpawn>, pub loot: Vec<LootDef>,
     /// Effective properties after laws, parallel to the def vectors. Physics reads only these.
     pub eff_blocks: Vec<Props>, pub eff_items: Vec<Props>, pub eff_species: Vec<Props>,
     /// forms[block][Form] resolved to ids; own id = no change.

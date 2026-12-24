@@ -575,58 +575,93 @@ pub fn player_look() -> Appearance { PLAYER_LOOK.lock().clone().unwrap_or_defaul
 // ---------- speech bubbles ----------
 /// Text measuring and glyph output, implemented by whoever owns the font atlas (ws-ui through ws-app, or `ui_pass::TinyFont`).
 pub trait BubbleText { /** size in points of `text` wrapped to `max_w` */ fn measure(&mut self, text: &str, max_w: f32) -> [f32; 2]; fn draw(&mut self, text: &str, r: Rect, color: [u8; 4], clip: Rect, out: &mut Vec<Draw>); }
-struct Bubble { who: EntityId, text: String, mood: Mood, age: f32, dur: f32 }
-/// Speech bubbles above heads. Lives in screen space: outputs ordinary `ws_ui::Draw` items for the UI pass.
+struct Bubble { who: EntityId, text: String, mood: Mood, age: f32, dur: f32, seed: u32 }
+/// Speech held up beside the speaker: scraps of torn paper (docs/ART_UI.md "Speech"), never app bubbles.
+/// The shape carries the feeling; words write themselves in; far away only scribble shows. Outputs ordinary `ws_ui::Draw` items.
 #[derive(Default)] pub struct Bubbles { list: Vec<Bubble>, order: Vec<(f32, usize)> }
 impl Bubbles {
-    /// "..." shows animated thinking dots until replaced.
+    /// "..." shows a scrap with wet ink dots until replaced.
     pub fn say(&mut self, who: EntityId, text: &str, mood: Mood) {
-        let dur = if text == "..." { 4.0 } else { (2.2 + text.chars().count() as f32 * 0.06).min(8.0) };
-        if let Some(b) = self.list.iter_mut().find(|b| b.who == who) { b.text.clear(); b.text.push_str(text); b.mood = mood; b.dur = dur; b.age = b.age.min(0.12); return; }
+        let n = text.chars().count() as f32;
+        let dur = if text == "..." { 4.0 } else { (2.4 + n * 0.09).min(9.0) };
+        let seed = hash(who.0 ^ (n as u32).wrapping_mul(977) ^ text.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32)));
+        if let Some(b) = self.list.iter_mut().find(|b| b.who == who) { b.text.clear(); b.text.push_str(text); b.mood = mood; b.dur = dur; b.age = 0.0; b.seed = seed; return; }
         if self.list.len() >= 24 { self.list.remove(0); }
-        self.list.push(Bubble { who, text: text.to_owned(), mood, age: 0.0, dur });
+        self.list.push(Bubble { who, text: text.to_owned(), mood, age: 0.0, dur, seed });
     }
     pub fn clear(&mut self) { self.list.clear(); }
     pub fn len(&self) -> usize { self.list.len() }
     pub fn is_empty(&self) -> bool { self.list.is_empty() }
     /// Advance and emit. `view_proj` is camera-relative; `canvas` is the UI canvas in points.
     pub fn draw(&mut self, dt: f32, ents: &Entities, cam: Vec3, view_proj: Mat4, canvas: [f32; 2], text: &mut dyn BubbleText, out: &mut Vec<Draw>) {
+        use ws_ui::{Edge, InkKind, Stuff, IDENTITY, SIDES_ALL};
         for b in &mut self.list { b.age += dt; }
         self.list.retain(|b| b.age < b.dur);
         self.order.clear();
         for (i, b) in self.list.iter().enumerate() { if let Some(a) = ents.anchor(b.who) { self.order.push((a.distance(cam), i)); } }
         self.order.sort_by(|a, b| b.0.total_cmp(&a.0));
         let clip = Rect { x: 0.0, y: 0.0, w: canvas[0], h: canvas[1] };
+        let line_h = text.measure("A", 1000.0)[1].max(8.0);
         for &(dist, i) in &self.order {
             let b = &self.list[i];
             let Some(a) = ents.anchor(b.who) else { continue };
             let c = view_proj * (a - cam).extend(1.0);
-            if c.w <= 0.05 || dist > 40.0 { continue; }
+            if c.w <= 0.05 || dist > 44.0 { continue; }
             let (sx, sy) = ((c.x / c.w * 0.5 + 0.5) * canvas[0], (0.5 - c.y / c.w * 0.5) * canvas[1]);
-            let tin = (b.age / 0.18).min(1.0); let pop = 1.0 - (1.0 - tin).powi(3) + (tin * std::f32::consts::PI).sin() * 0.08;
-            let alpha = pop.min(1.0) * ((b.dur - b.age) / 0.3).clamp(0.0, 1.0) * (1.0 - ((dist - 28.0) / 12.0).clamp(0.0, 1.0));
-            let k = pop.clamp(0.0, 1.1);
-            let a8 = |v: f32| (v * alpha).clamp(0.0, 255.0) as u8;
             let dots = b.text == "...";
-            let ts = if dots { [34.0, 12.0] } else { text.measure(&b.text, 220.0) };
-            let (w, h) = ((ts[0] + if b.mood == Mood::Content || dots { 24.0 } else { 31.0 }) * k, (ts[1] + 16.0) * k);
-            let x = (sx - w * 0.5).clamp(8.0, (canvas[0] - w - 8.0).max(8.0)); let y = sy - h - 14.0 * k;
+            let (joy, anger, fear, sorrow, awe) = (b.mood == Mood::Joy, b.mood == Mood::Anger, b.mood == Mood::Fear, b.mood == Mood::Sorrow, b.mood == Mood::Awe);
+            // legible within 6 m, pure scribble beyond 14 m
+            let far = ((dist - 6.0) / 8.0).clamp(0.0, 1.0);
+            let chars = b.text.chars().count().max(1) as f32;
+            let write = if dots { 1.0 } else { (b.age / (0.2 + chars * 0.035)).min(1.0) };
+            let tin = (b.age / 0.16).min(1.0);
+            let fade = tin * ((b.dur - b.age) / 0.35).clamp(0.0, 1.0) * (1.0 - ((dist - 34.0) / 10.0).clamp(0.0, 1.0));
+            if fade <= 0.0 { continue; }
+            let a8 = |v: f32| (v * fade).clamp(0.0, 255.0) as u8;
+            let ts = if dots { [30.0, line_h] } else { text.measure(&b.text, if fear { 150.0 } else { 200.0 }) };
+            let (pad_x, pad_y) = if fear { (8.0, 5.0) } else { (12.0, 8.0) };
+            let (w, h) = (ts[0] + pad_x * 2.0, ts[1] + pad_y * 2.0);
+            let r1 = hash01(b.seed) - 0.5; let r2 = hash01(b.seed ^ 77) - 0.5;
+            // up and a little to one side of the head; joy bounces, a fresh scrap drops into place
+            let side = if r1 > 0.0 { 1.0 } else { -1.0 };
+            let x = (sx - w * 0.5 + side * (10.0 + w * 0.12)).clamp(6.0, (canvas[0] - w - 6.0).max(6.0));
+            let y = sy - h - 18.0 - if joy { (b.age * 7.0).sin().abs() * 3.0 } else { 0.0 } + (1.0 - tin).powi(2) * 8.0;
             if y + h < 0.0 || y > canvas[1] || sx < -w || sx > canvas[0] + w { continue; }
             let r = Rect { x, y, w, h };
-            let accent = match b.mood { Mood::Joy => [240, 180, 92], Mood::Anger => [229, 101, 79], Mood::Fear => [183, 154, 214], Mood::Sorrow => [127, 178, 217], Mood::Awe => [111, 199, 181], Mood::Disgust => [154, 150, 140], Mood::Curiosity => [227, 194, 106], Mood::Content => [244, 241, 234] };
-            out.push(Draw::Shadow { r: Rect { x, y: y + 2.0, w, h }, radius: 12.0 * k, blur: 10.0, color: [0, 0, 0, a8(64.0)], clip });
-            out.push(Draw::Glass { r, radius: 12.0 * k, tint: [20, 22, 26, a8(184.0)], clip });
-            out.push(Draw::Box { r, radius: 12.0 * k, fill: [0; 4], fill2: [0; 4], border: [255, 255, 255, a8(26.0)], border_w: 1.0, clip });
-            // tail: two shrinking dots towards the speaker
-            for (j, s) in [(0.0, 7.0), (1.0, 4.0)] { let d = s * k; let tx = sx + (x + w * 0.5 - sx) * (0.55 - 0.3 * j) - d * 0.5; let ty = y + h + (2.0 + 6.0 * j) * k;
-                out.push(Draw::Box { r: Rect { x: tx, y: ty, w: d, h: d }, radius: d * 0.5, fill: [20, 22, 26, a8(200.0)], fill2: [20, 22, 26, a8(200.0)], border: [255, 255, 255, a8(26.0)], border_w: 1.0, clip }); }
-            out.push(Draw::Box { r: Rect { x: x + 8.0 * k, y: y + h * 0.5 - 2.5 * k, w: 5.0 * k, h: 5.0 * k }, radius: 2.5 * k, fill: [accent[0], accent[1], accent[2], a8(if b.mood == Mood::Content { 0.0 } else { 255.0 })], fill2: [accent[0], accent[1], accent[2], a8(if b.mood == Mood::Content { 0.0 } else { 255.0 })], border: [0; 4], border_w: 0.0, clip });
-            if dots { for j in 0..3 { let up = ((b.age * 6.0 - j as f32 * 0.9).sin().max(0.0)) * 3.0 * k; let d = 5.0 * k;
-                out.push(Draw::Box { r: Rect { x: x + w * 0.5 + (j as f32 - 1.0) * 10.0 * k - d * 0.5, y: y + h * 0.5 - d * 0.5 - up, w: d, h: d }, radius: d * 0.5, fill: [244, 241, 234, a8(200.0)], fill2: [244, 241, 234, a8(200.0)], border: [0; 4], border_w: 0.0, clip }); }
-            } else if tin >= 1.0 {
-                let pad = if b.mood == Mood::Content { 12.0 } else { 19.0 };
-                text.draw(&b.text, Rect { x: x + pad, y: y + 8.0, w: ts[0], h: ts[1] }, [244, 241, 234, a8(255.0)], clip, out);
+            let rot = r2 * 0.07 + if anger { (b.age * 42.0).sin() * 0.07 * (-b.age * 6.0).exp() } else { 0.0 } + if fear { (b.age * 9.0).sin() * 0.012 } else { 0.0 };
+            let (cx, cy) = (x + w * 0.5, y + h * 0.5); let (sn, cs) = rot.sin_cos();
+            out.push(Draw::Transform { m: [cs, sn, -sn, cs, cx - cs * cx + sn * cy, cy - sn * cx - cs * cy] });
+            let (paper, ink): ([u8; 3], [u8; 3]) = if awe { ([52, 70, 120], [236, 204, 120]) } else if sorrow { ([226, 232, 236], [52, 58, 78]) } else if anger { ([255, 246, 238], [34, 18, 16]) } else if b.mood == Mood::Disgust { ([226, 228, 214], [52, 54, 44]) } else { ([255, 255, 255], [42, 38, 32]) };
+            let edge = if anger { Edge::Jagged } else if fear { Edge::Deckle } else { Edge::Torn };
+            // the sliver that points at the mouth
+            let tx = (sx - 3.0).clamp(x + 8.0, x + w - 14.0);
+            out.push(Draw::Sheet { r: Rect { x: tx, y: y + h - 4.0, w: 7.0, h: (sy - 4.0 - (y + h - 4.0)).clamp(8.0, 18.0), }, rot: (sx - (tx + 3.5)).clamp(-12.0, 12.0) * -0.03, radius: 1.0, stuff: Stuff::Paper, edge: Edge::Torn, sides: SIDES_ALL, seed: b.seed ^ 5, tint: [paper[0], paper[1], paper[2], a8(255.0)], lift: 1.5, thick: 0.0, curl: 0.0, clip });
+            out.push(Draw::Sheet { r, rot: 0.0, radius: 1.5, stuff: Stuff::Paper, edge, sides: SIDES_ALL, seed: b.seed, tint: [paper[0], paper[1], paper[2], a8(255.0)], lift: 3.0, thick: 0.0, curl: 0.5, clip });
+            if sorrow { for k in 0..3u32 { let (u, v) = (hash01(b.seed ^ (k * 13 + 1)), hash01(b.seed ^ (k * 29 + 2))); out.push(Draw::Blot { r: Rect { x: x + u * w * 0.8, y: y + v * h * 0.6, w: 14.0 + 12.0 * v, h: 10.0 + 8.0 * u }, rot: u * 3.0, color: [90, 110, 140, a8(46.0)], soft: 0.25, seed: b.seed ^ k, add: false, clip }); } }
+            let ink_a = |v: f32| [ink[0], ink[1], ink[2], a8(v)];
+            if dots {
+                for j in 0..3 { let k = ((b.age * 5.0 - j as f32 * 0.9).sin() * 0.5 + 0.5) * 1.6; out.push(Draw::Blot { r: Rect { x: cx + (j as f32 - 1.0) * 9.0 - 2.4 - k * 0.5, y: cy - 2.4 - k * 0.5, w: 4.8 + k, h: 4.8 + k }, rot: 0.0, color: ink_a(230.0), soft: 0.35, seed: b.seed ^ j, add: false, clip }); }
+            } else {
+                let lines = (ts[1] / line_h).round().max(1.0); let cur = write * lines; let full = cur.floor();
+                let (tx0, ty0) = (x + pad_x, y + pad_y);
+                if far < 1.0 {
+                    // whole lines already written, then the line under the pen
+                    let tr = Rect { x: tx0, y: ty0, w: ts[0], h: ts[1] }; let col = ink_a(255.0 * (1.0 - far));
+                    if full > 0.0 { text.draw(&b.text, tr, col, Rect { x: 0.0, y: 0.0, w: canvas[0], h: ty0 + full * line_h }.intersect(clip), out); }
+                    if full < lines { text.draw(&b.text, tr, col, Rect { x: 0.0, y: ty0 + full * line_h, w: tx0 + (cur - full) * (ts[0] + 4.0), h: line_h }.intersect(clip), out); }
+                }
+                if far > 0.0 {
+                    // too far to read: the same lines as a scribble
+                    for l in 0..lines as u32 { let lw = ts[0] * if l + 1 == lines as u32 { 0.45 + 0.5 * hash01(b.seed ^ l) } else { 1.0 }; let n = ((lw / 9.0) as u32).clamp(1, 24); let by = ty0 + (l as f32 + 0.58) * line_h; let mut u = 0.0;
+                        for k in 0..n { if (l as f32 + (k + 1) as f32 / n as f32) > cur { break; } let (x0, x1) = (tx0 + lw * k as f32 / n as f32, tx0 + lw * (k + 1) as f32 / n as f32); let up = if k % 2 == 0 { -1.0 } else { 1.0 } * (1.6 + 2.2 * hash01(b.seed ^ (l * 31 + k)));
+                            let gap = hash01(b.seed ^ (l * 57 + k * 3)) > 0.82;
+                            if !gap { out.push(Draw::Ink { a: [x0, by], c: [(x0 + x1) * 0.5, by + up * 2.0], b: [x1, by], width: if anger { 1.5 } else { 1.1 }, color: ink_a(235.0 * far), kind: if awe { InkKind::Gold } else { InkKind::Ink }, seed: b.seed ^ k, u, ends: (k == 0) as u8 | (((k + 1 == n) as u8) << 1), clip }); }
+                            u += x1 - x0; } }
+                }
+                if sorrow && far < 0.6 { out.push(Draw::Ink { a: [tx0, ty0 + ts[1] + 1.0], c: [tx0 + ts[0] * 0.25, ty0 + ts[1] + 1.6], b: [tx0 + ts[0] * 0.5 * write, ty0 + ts[1] + 1.0], width: 0.9, color: ink_a(120.0), kind: InkKind::Wet, seed: b.seed, u: 0.0, ends: 3, clip }); }
+                if anger && far < 0.6 && write >= 1.0 { out.push(Draw::Ink { a: [tx0, ty0 + ts[1] + 1.5], c: [tx0 + ts[0] * 0.5, ty0 + ts[1] + 3.0], b: [tx0 + ts[0], ty0 + ts[1] + 1.0], width: 1.8, color: ink_a(240.0), kind: InkKind::Ink, seed: b.seed, u: 0.0, ends: 3, clip }); }
             }
+            out.push(Draw::Transform { m: IDENTITY });
         }
     }
 }

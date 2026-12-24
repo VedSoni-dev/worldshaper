@@ -234,8 +234,7 @@ pub fn slip(ui: &mut Ui, key: &str, title: &str, open: bool, f: impl FnOnce(&mut
             ui.fill(c, 0.0, rgba(0x000000, 0.4 * p));
             let mouse = ui.mouse();
             if open && ui.input().pressed[0] && !r.contains(mouse) { close = true; }
-            // Claim the pointer over the note so nothing underneath reacts.
-            ui.interact(Id(id.0 ^ 0xB10C), r);
+            // Being on the modal layer already keeps the pointer from whatever is underneath.
             ui.with_alpha(p, |ui| ui.with_scale(0.96 + 0.04 * p, r.center(), |ui| {
                 paper(ui, r, id.0 as u32);
                 on_paper(ui, |ui| {

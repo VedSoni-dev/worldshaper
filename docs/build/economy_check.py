@@ -1,111 +1,300 @@
 #!/usr/bin/env python3
-"""Proof that the survival ladder is completable. Reads the shipped RON, no cargo needed.
-Run from the repo root:  python3 docs/build/economy_check.py [--order]
-It plays a bot that may only take a block whose hardness <= the bite of its best pick, hunt what the
-creature table drops, and craft a recipe when it holds every input and stands at a station it built.
-Fails (exit 1) on: missing canonical item, unknown item, non-canonical block, unreachable item or
-recipe output, a station nobody can build, a recipe loop, or a tier that is out of order."""
-import os, re, sys, glob
+"""Whole-content economy check. Reads every shipped RON file, no cargo needed.
+Run from the repo root:  python3 docs/build/economy_check.py [--order] [--owners] [--quiet]
+
+It plays a bot through the world the content describes:
+  the world holds  biome surfaces and plants, trees of those biomes, ores, structure palettes, whatever those blocks
+                   turn into (forms) or put down by rule, and anything the bot places;
+  the bot gets     what a world block drops when its Hard <= the bite of the best material held (hand = 30),
+                   what creatures drop, what any rule `Drop`s, bucket fills, and every recipe whose inputs, station
+                   and material it holds.
+Hard failures (exit 1): a broken reference in a recipe, the base ladder out of order, a base station nobody can build,
+a canonical item missing, a recipe loop, or anything listed under UNREACHABLE.
+Reports (exit 0): DEAD-END items (obtainable, but nothing uses them) and notes, grouped by the file that owns them.
+"""
+import glob, os, re, sys
+from collections import defaultdict
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "crates", "ws-content", "content")
-def lines(folder):
-    for f in sorted(glob.glob(os.path.join(ROOT, folder, "*.ron"))):
-        for l in open(f):
-            if l.startswith("(key:"): yield l
-
-ITEMS = {}
-for l in lines("items"):
-    props = dict((k, int(v)) for k, v in re.findall(r"(\w+): (\d+)", re.search(r"props: \{(.*?)\}", l).group(1)))
-    ITEMS[re.match(r'\(key: "(\w+)"', l).group(1)] = dict(props=props, tags=re.findall(r'"(\w+)"', re.search(r"tags: \[(.*?)\]", l).group(1)), workable="workable: true" in l, places=(re.search(r'places: "(\w+)"', l) or [None, None])[1])
-RECIPES = []
-for l in lines("recipes"):
-    ins = [(("b:" if k == "Block" else "") + key, int(n)) for k, key, n in re.findall(r'Exact\(\(kind: (\w+), key: "(\w+)"\)\), (\d+)\)', l)]
-    ins += [("#" + t, int(n)) for t, n in re.findall(r'Tag\("(\w+)"\), (\d+)\)', l)]
-    o = re.search(r'output: \(\(kind: (\w+), key: "(\w+)"\), (\d+)\)', l)
-    RECIPES.append(dict(key=re.match(r'\(key: "(\w+)"', l).group(1), inputs=ins, out=("b:" if o.group(1) == "Block" else "") + o.group(2), n=int(o.group(3)),
-                        station=(re.search(r"station: (\w+)", l) or [0, "Hand"])[1], mu=int((re.search(r"material_units: (\d+)", l) or [0, 0])[1])))
-
-CANON_ITEMS = "stick cord fiber knapped_chert char russet wen bellmetal harrow keening resin feather hide wool_tuft bone fang salt_pinch lumen_dust gloam_dust egg raw_meat cooked_meat raw_fish cooked_fish bread hullgrain knobroot duskberry gourd honeycomb stew hullgrain_seed knobroot_seed gourd_seed pick axe spade sickle hoe blade spear maul bow arrow sling shield helm vest leggings boots bucket water_bucket striker essence focus_stone history_book".split()
-CANON_BLOCKS = set("meadow_turf loam peat clay sand gravel stone deepstone rootstone chalk snow ice water emberflow quicksilt mud silt paleleaf_log paleleaf_leaves paleleaf_sapling pine_log pine_leaves pine_sapling willow_log willow_leaves willow_sapling elder_log elder_leaves elder_sapling plank brick stonework thatch clearpane saltglass char_seam russet_ore wen_ore salt_crystal lumen harrow_ore keening_shard chert tall_grass reed fern moss mushroom glowcap bramble daisy bluebell poppy lily kelp hullgrain_crop knobroot_crop duskberry_bush gourd_crop torch lantern bench hearth kiln forge loom resonator crate bedroll door ladder fence stairs slab bell shrine altar cairn waystone boundary_stone standing_stone scarecrow hive glasstone ash rubble tilled_soil path wool cobweb".split())
-# Hardness a pick must match to get a drop (progression.md 5). Hand bite = 30.
-HARD = dict(stone=40, deepstone=52, chert=30, clay=12, sand=10, gravel=12, chalk=30, char_seam=40, russet_ore=48, wen_ore=55, salt_crystal=35, lumen=45, harrow_ore=68, keening_shard=85, paleleaf_log=25, pine_log=25, willow_log=25, elder_log=25)
-SOFT = "rubble tall_grass reed fern moss mushroom glowcap daisy bluebell poppy lily kelp cobweb paleleaf_leaves pine_leaves willow_leaves elder_leaves".split()
-BLOCK_TAGS = {"trunk": ["paleleaf_log", "pine_log", "willow_log", "elder_log"], "leaf": ["paleleaf_leaves", "pine_leaves", "willow_leaves", "elder_leaves"], "plant": ["tall_grass", "reed", "fern", "moss"]}
-# What the world hands over without a recipe: creature drops, harvests, bucket fills.
-WILD = {"raw_meat": "woolback, fenhen, tusker", "hide": "woolback, branchdeer, wolf", "wool_tuft": "woolback", "feather": "fenhen", "egg": "fenhen at dawn near reeds", "raw_fish": "driftfish", "honeycomb": "hive",
-        "fang": "wolf", "bone": "kills", "gloam_dust": "gloamer", "lumen_dust": "lanternmoth", "essence": "befriended or defeated creature", "knobroot": "wild or farmed", "hullgrain": "wild or farmed",
-        "duskberry": "duskberry bush", "gourd": "gourd vine", "water_bucket": "bucket used on water", "quicksilt_bucket": "bucket used on quicksilt", "emberflow_bucket": "bucket used on emberflow"}
-# Bonus drops no ladder step may depend on (each has Value and is a workable material or reagent).
-BONUS = "antler tusk claw shell jaw_plate husk_core harrow_nugget map_shard chart".split()
+HAND_BITE = 30
 LADDER = ["knapped_chert", "russet", "bellmetal", "harrow", "keening"]
+BASE_STATIONS = ["Bench", "Hearth", "Kiln", "Forge", "Loom", "Resonator"]
+CANON_ITEMS = "stick cord fiber knapped_chert char russet wen bellmetal harrow keening resin feather hide wool_tuft bone fang salt_pinch lumen_dust gloam_dust egg raw_meat cooked_meat raw_fish cooked_fish bread hullgrain knobroot duskberry gourd honeycomb stew hullgrain_seed knobroot_seed gourd_seed pick axe spade sickle hoe blade spear maul bow arrow sling shield helm vest leggings boots bucket water_bucket striker essence focus_stone history_book".split()
+# Handed over by engine code, not by content (say why).
+ENGINE_GIVES = {"essence": "befriending or defeating a creature (ws-create)", "egg": "fenhens lay at dawn (ws-sim)"}
+# Items the engine acts on by key or role with no rule of their own (economy.md "Engine roles").
+ENGINE_USES = set("pack chart map_shard grapnel ray_kite hand_lantern ore_compass bellows_pump saddle waystone_key bellows history_book".split())
+USEFUL_ROLES = {"Tool", "Weapon", "Armor", "Food", "Seed", "Bucket", "Book", "Focus", "Essence", "Ammo", "Bow", "Shield"}
 
-errs, order, have, stations, bite = [], [], set(), {"Hand"}, 30
+
+def records(path):
+    """Top-level `( ... )` records of one RON list, comments stripped, as text."""
+    text = open(path, encoding="utf-8").read()
+    out, depth, start, i, n = [], 0, None, 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            i += 1
+            while i < n and text[i] != '"': i += 2 if text[i] == "\\" else 1
+        elif c == "/" and text[i + 1:i + 2] == "/":
+            j = text.find("\n", i); j = n if j < 0 else j
+            text = text[:i] + " " * (j - i) + text[j:]; i = j; continue
+        elif c in "([{":
+            if depth == 1 and c == "(" and start is None: start = i
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 1 and start is not None and c == ")": out.append(text[start:i + 1]); start = None
+        i += 1
+    return out
+
+
+def folder(name):
+    for f in sorted(glob.glob(os.path.join(ROOT, name, "*.ron"))):
+        for r in records(f): yield name + "/" + os.path.basename(f), r
+
+
+def first(rx, s, default=None):
+    m = re.search(rx, s, re.S)
+    return m.group(1) if m else default
+
+def top(rec):
+    """The record with nested rule lists blanked, so `key:` and friends are the record's own."""
+    return re.sub(r"rules: \[.*?\]\s*(?=,\s*\w+:|\)\s*$)", "rules: []", rec, flags=re.S)
+
+def props(rec):
+    return {k: int(v) for k, v in re.findall(r"(\w+): (\d+)", first(r"props: \{(.*?)\}", rec, ""))}
+
+def tags(rec):
+    return re.findall(r'"(\w+)"', first(r"tags: \[(.*?)\]", rec, ""))
+
+def rule_text(rec):
+    i = rec.find("rules: [")
+    return rec[i:] if i >= 0 else ""
+
+def rule_makes(rec):
+    """(dropped things, blocks put down, species spawned) by the rules of a record."""
+    rt = rule_text(rec)
+    return (set(re.findall(r'Drop\(item: "(\w+)"', rt)),
+            set(re.findall(r'(?:SetBlock|Spread)\([^)]*?to: Id\("(\w+)"\)', rt)) | set(re.findall(r'Transform\([^)]*into: "(\w+)"', rt)),
+            set(re.findall(r'Species\("(\w+)"\)', rt)))
+
+def drop_list(rec):
+    body = first(r"drops: \[(.*?)\]\s*(?:,|\))", rec, "")
+    return [(k, key, int(c)) for k, key, c in re.findall(r'item: \(kind: (\w+), key: "(\w+)"\)[^)]*?chance_pct: (\d+)', body)]
+
+
+# ---------------------------------------------------------------- load
+BLOCKS, ITEMS, CREATURES, RECIPES, OWNER = {}, {}, {}, [], {}
+errs, notes = [], []
+for f, r in folder("blocks"):
+    k = first(r'key: "(\w+)"', r); p = props(r); d, b, s = rule_makes(r)
+    BLOCKS[k] = dict(file=f, props=p, tags=tags(r), tool=first(r"\btool: (\w+)", top(r), "None"), station=first(r"\bstation: (\w+)", top(r)),
+                     forms=re.findall(r'\(\w+, "(\w+)"\)', first(r"forms: \[(.*?)\]", r, "")), drops=drop_list(top(r)), no_drop="no_drop: true" in r,
+                     rule_drops=d, rule_blocks=b, rule_spawns=s)
+    OWNER["b:" + k] = f
+for f, r in folder("items"):
+    k = first(r'key: "(\w+)"', r); t = top(r); d, b, s = rule_makes(r)
+    ITEMS[k] = dict(file=f, props=props(r), tags=tags(r), role=first(r"\brole: (\w+)", t, "Material"), workable="workable: true" in t, places=first(r'places: "(\w+)"', t),
+                    rules="rules: [" in r and "(on:" in rule_text(r), rule_drops=d, rule_blocks=b, rule_spawns=s, name=first(r'name: "([^"]*)"', r, k))
+    OWNER[k] = f
+for f, r in folder("creatures"):
+    k = first(r'key: "(\w+)"', r); d, b, s = rule_makes(r)
+    CREATURES[k] = dict(file=f, tags=tags(r), drops=drop_list(top(r)), rule_drops=d, rule_blocks=b, rule_spawns=s,
+                        weight=int(first(r"habitat: \([^)]*?weight: (\d+)", r, "0")), biomes=re.findall(r'"(\w+)"', first(r"habitat: \([^)]*?biomes: \[(.*?)\]", r, "")))
+for f, r in folder("recipes"):
+    ins = [(("b:" if k == "Block" else "") + key, int(n)) for k, key, n in re.findall(r'Exact\(\(kind: (\w+), key: "(\w+)"\)\), (\d+)\)', r)]
+    ins += [("#" + t, int(n)) for t, n in re.findall(r'Tag\("(\w+)"\), (\d+)\)', r)]
+    o = re.search(r'output: \(\(kind: (\w+), key: "(\w+)"\), (\d+)\)', r)
+    RECIPES.append(dict(file=f, key=first(r'key: "(\w+)"', r), inputs=ins, out=("b:" if o.group(1) == "Block" else "") + o.group(2), n=int(o.group(3)),
+                        station=first(r"station: (\w+)", r, "Hand"), mu=int(first(r"material_units: (\d+)", r, "0"))))
+BIOMES = {first(r'key: "(\w+)"', r): r for _, r in folder("biomes")}
+TREES = {first(r'key: "(\w+)"', r): r for _, r in folder("trees")}
+ORES = [first(r'block: "(\w+)"', r) for _, r in folder("ores")]
+STRUCTS = {first(r'key: "(\w+)"', r): (f, re.findall(r'"(\w+)"', first(r"palette: \[(.*?)\]", r, ""))) for f, r in folder("structures")}
+SPAWNED = {first(r'structure: "(\w+)"', r) for _, r in folder("structure_spawns")}
+LAW_TEXT = "".join(r for _, r in folder("laws"))
+
+def exists(k): return (k[2:] in BLOCKS) if k.startswith("b:") else k in ITEMS
+
+# ---------------------------------------------------------------- references
 for k in CANON_ITEMS:
     if k not in ITEMS: errs.append(f"missing canonical item {k}")
+seen = set()
 for r in RECIPES:
+    w = f"{r['file']} recipe {r['key']}"
+    if r["key"] in seen: errs.append(f"{w}: duplicate recipe key")
+    seen.add(r["key"])
     for k, _ in r["inputs"] + [(r["out"], 0)]:
-        if k.startswith("b:") and k[2:] not in CANON_BLOCKS: errs.append(f"{r['key']}: non-canonical block {k[2:]}")
-        if not k.startswith(("b:", "#")) and k not in ITEMS: errs.append(f"{r['key']}: unknown item {k}")
-    if len(r["inputs"]) > 4: errs.append(f"{r['key']}: more than 4 inputs")
+        if not k.startswith("#") and not exists(k): errs.append(f"{w}: unknown {'block' if k.startswith('b:') else 'item'} {k.split(':')[-1]}")
+    if len(r["inputs"]) > 4: errs.append(f"{w}: more than 4 inputs")
 for k, i in ITEMS.items():
-    if i["places"] and i["places"] not in CANON_BLOCKS: errs.append(f"{k}: places non-canonical block {i['places']}")
-mats = {k: i["props"].get("Hard", 0) for k, i in ITEMS.items() if i["workable"]}
-tagged = {}
-for k, i in ITEMS.items():
-    for t in i["tags"]: tagged.setdefault(t, []).append(k)
-for t, bs in BLOCK_TAGS.items(): tagged.setdefault(t, []).extend("b:" + b for b in bs)
+    if i["places"] and i["places"] not in BLOCKS: errs.append(f"{i['file']} item {k}: places unknown block {i['places']}")
+for k, b in BLOCKS.items():
+    for kind, key, _ in b["drops"]:
+        if not exists(("b:" if kind == "Block" else "") + key): errs.append(f"{b['file']} block {k}: drops unknown {kind.lower()} {key}")
+for k, c in CREATURES.items():
+    for kind, key, _ in c["drops"]:
+        if not exists(("b:" if kind == "Block" else "") + key): errs.append(f"{c['file']} creature {k}: drops unknown {kind.lower()} {key}")
 
+TAGGED = defaultdict(list)
+for k, i in ITEMS.items():
+    for t in i["tags"]: TAGGED[t].append(k)
+for k, b in BLOCKS.items():
+    for t in b["tags"]: TAGGED[t].append("b:" + k)
+MATS = {k: i["props"].get("Hard", 0) for k, i in ITEMS.items() if i["workable"]}
+
+# ---------------------------------------------------------------- the world as generated
+world, why_world = set(), {}
+def put(b, why):
+    if b and b != "air" and b in BLOCKS and b not in world: world.add(b); why_world[b] = why; return True
+    return False
+for bk, r in BIOMES.items():
+    for f in ("surface", "under", "shore", "stone"): put(first(rf'\b{f}: "(\w+)"', r), f"biome {bk}")
+    for p in re.findall(r'\("(\w+)", \d+\)', first(r"plants: \[(.*?)\]", r, "")): put(p, f"plant of biome {bk}")
+    for t in re.findall(r'\("(\w+)", \d+\)', first(r"trees: \[(.*?)\]", r, "")):
+        for f in ("trunk", "leaf", "fruit", "sapling"): put(first(rf'\b{f}: "(\w+)"', TREES.get(t, "")), f"tree {t}")
+for b in ORES: put(b, "ore")
+for sk, (f, pal) in STRUCTS.items():
+    if sk in SPAWNED or f.endswith("valley.ron"):
+        for b in pal: put(b, f"structure {sk}")
+    else: notes.append((f, f"structure {sk} has no structure_spawn"))
+for liquid in ("water",): put(liquid, "sea level")
+
+# ---------------------------------------------------------------- play
+have, order, stations, bite = set(), [], {"Hand"}, HAND_BITE
+src = {}
 def got(k, why):
-    have.add(k); order.append(f"  {k:<22} {why}")
+    if k in have or not exists(k): return False
+    have.add(k); src[k] = why; order.append(f"  {k:<26} {why}"); return True
+def host_rules(d, why):
+    ch = False
+    for i in d["rule_drops"]: ch |= got(i if i in ITEMS else "b:" + i, f"rule on {why}")
+    for b in d["rule_blocks"]: ch |= put(b, f"rule on {why}")
+    for s in d["rule_spawns"]:
+        if s in CREATURES and s not in alive: alive.add(s); ch = True
+    return ch
+alive = {k for k, c in CREATURES.items() if c["weight"] > 0 and (not c["biomes"] or any(b in BIOMES for b in c["biomes"]))}
+alive |= {s for s in re.findall(r'Species\("(\w+)"\)', LAW_TEXT) if s in CREATURES and False}
+for k, why in ENGINE_GIVES.items(): got(k, "engine: " + why)
 changed = True
 while changed:
     changed = False
-    for b in SOFT:
-        if "b:" + b not in have: got("b:" + b, "gathered by hand"); changed = True
-    for b, h in HARD.items():
-        if h <= bite and "b:" + b not in have: got("b:" + b, f"dug: hardness {h} <= bite {bite}"); changed = True
-    for k, src in WILD.items():
-        if k not in have and (not k.endswith("_bucket") or "bucket" in have): got(k, src); changed = True
+    for b in sorted(world):
+        d = BLOCKS[b]
+        for f in d["forms"]: changed |= put(f, f"form of {b}")
+        changed |= host_rules(d, f"block {b}")
+        hard = d["props"].get("Hard", 0)
+        if d["props"].get("Fluid", 0) or hard >= 100 or hard > bite: continue
+        if d["drops"]:
+            for kind, key, _ in d["drops"]: changed |= got(("b:" if kind == "Block" else "") + key, f"drop of block {b} (hard {hard} <= bite {bite})")
+        elif not d["no_drop"]: changed |= got("b:" + b, f"dug: {why_world[b]}, hard {hard} <= bite {bite}")
+    for c in sorted(alive):
+        d = CREATURES[c]
+        for kind, key, _ in d["drops"]: changed |= got(("b:" if kind == "Block" else "") + key, f"drop of {c}")
+        changed |= host_rules(d, f"creature {c}")
+    for k in sorted(have):
+        if k.startswith("b:"): changed |= put(k[2:], "placed by the player")
+        else:
+            i = ITEMS[k]; changed |= host_rules(i, f"item {k}")
+            if i["places"]: changed |= put(i["places"], f"placed with {k}")
+    for k, i in ITEMS.items():  # bucket fills
+        if i["role"] == "Bucket" and i["places"] in world and any(ITEMS[h]["role"] == "Bucket" and not ITEMS[h]["places"] for h in have if h in ITEMS): changed |= got(k, f"bucket used on {i['places']}")
     for r in RECIPES:
         if r["out"] in have or r["station"] not in stations: continue
-        if not all((any(x in have for x in tagged.get(k[1:], [])) if k.startswith("#") else k in have) for k, _ in r["inputs"]): continue
-        if r["mu"] and not any(m in have for m in mats): continue
-        got(r["out"], f"{r['station']}: {r['key']}"); changed = True
-        s = r["out"][2:].capitalize()
-        if r["out"].startswith("b:") and s in ("Bench", "Hearth", "Kiln", "Forge", "Loom", "Resonator"): stations.add(s)
+        if not all((any(x in have for x in TAGGED.get(k[1:], [])) if k.startswith("#") else k in have) for k, _ in r["inputs"]): continue
+        if r["mu"] and not any(m in have for m in MATS): continue
+        changed |= got(r["out"], f"{r['station']}: {r['key']}")
+    for k in list(have):
+        if k.startswith("b:") and BLOCKS[k[2:]]["station"] not in (None, "Hand") and BLOCKS[k[2:]]["station"] not in stations: stations.add(BLOCKS[k[2:]]["station"]); changed = True
     if "pick" in have:
-        nb = max([bite] + [h for m, h in mats.items() if m in have and m in LADDER])
-        if nb != bite: bite = nb; order.append(f"-- best pick bite is now {bite}"); changed = True
+        nb = max([bite] + [h for m, h in MATS.items() if m in have])
+        if nb != bite: bite = nb; order.append(f"-- best bite is now {bite}"); changed = True
 
-for k in ITEMS:
-    if k not in have and k not in BONUS: errs.append(f"unreachable item {k}")
+# ---------------------------------------------------------------- verdicts
+unreachable = defaultdict(list)
+for k, i in ITEMS.items():
+    if k not in have: unreachable[i["file"]].append(f"item {k}")
 for r in RECIPES:
-    if r["out"] not in have and not any(k in BONUS for k, _ in r["inputs"]): errs.append(f"unreachable recipe {r['key']}")
-for s in ("Bench", "Hearth", "Kiln", "Forge", "Loom", "Resonator"):
+    if r["out"] not in have and exists(r["out"]):
+        miss = [k for k, _ in r["inputs"] if not (any(x in have for x in TAGGED.get(k[1:], [])) if k.startswith("#") else k in have)]
+        unreachable[r["file"]].append(f"recipe {r['key']} (missing {', '.join(miss) or 'station ' + r['station']})")
+for k, b in BLOCKS.items():
+    made = any(r["out"] == "b:" + k for r in RECIPES)
+    if made and "b:" + k not in have: unreachable[b["file"]].append(f"block {k}")
+for s in BASE_STATIONS:
     if s not in stations: errs.append(f"station never built: {s}")
 pos = [next((n for n, l in enumerate(order) if l.split()[0] == m), -1) for m in LADDER]
 if -1 in pos or pos != sorted(pos): errs.append(f"ladder out of order: {pos}")
 for a, b in zip(LADDER, LADDER[1:]):
-    if mats[a] >= mats[b]: errs.append(f"bite does not rise from {a} to {b}")
-# no recipe may need its own output, directly or through other recipes
-edges, state = {}, {}
+    if a in MATS and b in MATS and MATS[a] >= MATS[b]: errs.append(f"bite does not rise from {a} to {b}")
+
+# uses: what an item is for
+used_in = defaultdict(set)
 for r in RECIPES:
     for k, _ in r["inputs"]:
-        for x in (tagged.get(k[1:], []) if k.startswith("#") else [k]): edges.setdefault(x, set()).add(r["out"])
-def dfs(n, path):
-    if state.get(n) == 2: return
-    if state.get(n) == 1: errs.append("recipe loop: " + " -> ".join(path[path.index(n):] + [n])); return
-    state[n] = 1
-    for m in sorted(edges.get(n, ())): dfs(m, path + [n])
-    state[n] = 2
-for n in sorted(edges): dfs(n, [])
-# does the block file agree with what the bot assumed? (only once it exists)
-btext = "".join(open(f).read() for f in sorted(glob.glob(os.path.join(ROOT, "blocks", "*.ron"))))
-if btext:
-    for b in sorted({k[2:] for r in RECIPES for k, _ in r["inputs"] + [(r["out"], 0)] if k.startswith("b:")} | {i["places"] for i in ITEMS.values() if i["places"]}):
-        if f'key: "{b}"' not in btext: errs.append(f"block file has no {b}")
+        for x in (TAGGED.get(k[1:], []) if k.startswith("#") else [k]): used_in[x].add(r["key"])
+ALL_RULES = "".join(rule_text(r) for name in ("blocks", "items", "creatures", "spells", "laws") for _, r in folder(name))
+def use_of(k):
+    i = ITEMS[k]; p = i["props"]
+    if used_in[k]: return "recipe"
+    if i["rules"]: return "rules"
+    if i["role"] in USEFUL_ROLES: return "role"
+    if i["workable"]: return "material"
+    if i["places"]: return "places"
+    if k in ENGINE_USES: return "engine"
+    if p.get("Fuel", 0) >= 10: return "fuel"
+    if re.search(rf'id: "{k}"', ALL_RULES): return "named by a rule"
+    return None
+dropped_by = defaultdict(list)
+for c, d in CREATURES.items():
+    for kind, key, _ in d["drops"]:
+        if kind == "Item": dropped_by[key].append(c)
+    for key in d["rule_drops"]: dropped_by[key].append(c)
+for b, d in BLOCKS.items():
+    for kind, key, _ in d["drops"]:
+        if kind == "Item": dropped_by[key].append("block " + b)
+dead = defaultdict(list)
+for k, i in ITEMS.items():
+    if use_of(k) is None:
+        dead[i["file"]].append(f"{k}" + (f" (drop of {', '.join(sorted(set(dropped_by[k]))[:3])})" if dropped_by[k] else " (crafted or found, then nothing)"))
+for c, d in CREATURES.items():
+    if c not in alive: notes.append((d["file"], f"creature {c} has habitat weight 0 and no rule spawns it"))
 
+# no recipe may need its own output, directly or through other recipes
+edges, state, loops = defaultdict(set), {}, []
+for r in RECIPES:
+    for k, _ in r["inputs"]:
+        for x in (TAGGED.get(k[1:], []) if k.startswith("#") else [k]): edges[x].add(r["out"])
+def dfs(n):
+    stack = [(n, iter(sorted(edges.get(n, ()))))]; path = [n]; state[n] = 1
+    while stack:
+        node, it = stack[-1]
+        for m in it:
+            if state.get(m) == 1: loops.append(" -> ".join(path[path.index(m):] + [m]))
+            elif state.get(m) is None: state[m] = 1; path.append(m); stack.append((m, iter(sorted(edges.get(m, ()))))); break
+        else: state[node] = 2; path.pop(); stack.pop()
+for n in sorted(edges):
+    if state.get(n) is None: dfs(n)
+# a loop is only a fault when nothing outside it makes its members: a pair that converts back and forth is fine
+for l in sorted(set(loops)):
+    members = l.split(" -> ")[:-1]
+    outside = all(any(r["out"] == m and not any(k in members or (k.startswith("#") and set(TAGGED.get(k[1:], [])) & set(members)) for k, _ in r["inputs"]) for r in RECIPES) or not any(r["out"] == m for r in RECIPES) for m in members)
+    if not outside: errs.append("recipe loop with no way in: " + l)
+
+# ---------------------------------------------------------------- report
 if "--order" in sys.argv: print("\n".join(order))
-print(f"{len(ITEMS)} items, {len(RECIPES)} recipes, {len(stations) - 1} stations built, final bite {bite}, {len(errs)} errors")
-for e in errs: print("ERR", e)
-sys.exit(1 if errs else 0)
+n_unreach = sum(len(v) for v in unreachable.values()); n_dead = sum(len(v) for v in dead.values())
+print(f"{len(ITEMS)} items, {len(RECIPES)} recipes, {len(BLOCKS)} blocks ({len(world)} in the world), {len(CREATURES)} creatures ({len(alive)} appear), "
+      f"{len(stations) - 1} stations, final bite {bite}: {len(errs)} errors, {n_unreach} unreachable, {n_dead} dead-end items")
+if "--quiet" not in sys.argv:
+    for e in errs: print("ERR", e)
+    for title, table in (("UNREACHABLE (nothing in the content hands it over)", unreachable), ("DEAD-END (obtainable, used by nothing)", dead)):
+        if table: print("\n" + title)
+        for f in sorted(table):
+            print(f"  {f}: {len(table[f])}")
+            for x in sorted(table[f]): print(f"    {x}")
+    if "--owners" in sys.argv and notes:
+        print("\nNOTES")
+        for f, n in sorted(notes): print(f"  {f}: {n}")
+sys.exit(1 if errs or n_unreach else 0)

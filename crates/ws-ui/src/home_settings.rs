@@ -58,7 +58,6 @@ pub(super) fn settings(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &mut A
     let mut done = false;
     let mut go_player = false;
     let resp = ui.sheet("settings", "Settings", open, true, |ui, rc| {
-        let th = ui.th;
         let Inner { body: b, side, foot } = inner(rc, true);
         ui.area(side, |ui| {
             for (i, (label, icon)) in TABS.iter().enumerate() {

@@ -32,7 +32,8 @@ pub fn tail(w: &str) -> String {
     if i == 0 { return w.to_string(); }
     let mut start = i; while start > 0 && !vowel(b[start - 1]) { start -= 1; }
     if start == 0 { return w.to_string(); } // one syllable: keep it whole
-    w[i - 1..].to_string()
+    let from = if i >= 2 && matches!(&w[i - 2..i], "th" | "sh" | "ch" | "ph" | "wh" | "st" | "gr" | "br" | "tr" | "dr" | "cr" | "fl" | "gl" | "bl") { i - 2 } else { i - 1 };
+    w[from..].to_string()
 }
 fn join(a: &str, b: &str) -> String {
     if a.is_empty() { return b.to_string(); } if b.is_empty() { return a.to_string(); }
@@ -51,8 +52,10 @@ pub fn title(s: &str) -> String { text::title_case(s) }
 /// Blend a modifier and a dominant word. `adj` and `plain` give the last resort ("Ember Wolf").
 pub fn coin(m: &Stem, d: &Stem, adj: &str, plain: &str) -> String {
     let mut c: Vec<String> = Vec::new();
+    // A modifier that is already a long word stands on its own: "Goldapple Tree".
+    if m.front.len() >= 9 && !plain.is_empty() { return title(&format!("{} {plain}", m.front)); }
     if !m.front.is_empty() && !d.back.is_empty() && m.front != d.back {
-        let whole = join(&m.front, &d.back); if whole.len() <= 10 { c.push(whole); }
+        let whole = join(&m.front, &d.back); if whole.len() <= 12 { c.push(whole); }
         c.push(join(&head(&m.front), &tail(&d.back)));
         c.push(join(&head(&d.front), &tail(&m.back)));
         let whole = join(&m.front, &d.back); if whole.len() <= 14 { c.push(whole); }
@@ -87,7 +90,9 @@ mod tests {
         assert_eq!(coin(&Stem::one("ice"), &Stem::one("torch"), "", ""), "Icetorch");
         assert_eq!(coin(&Stem::one("granite"), &Stem::one("lantern"), "", ""), "Grantern");
         assert_eq!(coin(&Stem::one("glow"), &Stem::new("mush", "shroom"), "", ""), "Glowshroom");
-        assert_eq!(coin(&Stem::one("boom"), &Stem::one("chicken"), "", ""), "Boomken");
+        assert_eq!(coin(&Stem::one("boom"), &Stem::one("chicken"), "", ""), "Boomchicken");
+        assert_eq!(coin(&Stem::one("stone"), &Stem::one("feather"), "", ""), "Stonefeather");
+        assert_eq!(coin(&Stem::one("goldapple"), &Stem::one("tree"), "", "Tree"), "Goldapple Tree");
         assert_eq!(head("granite"), "gran"); assert_eq!(tail("lantern"), "tern"); assert_eq!(tail("sheep"), "sheep");
         assert!(!ok("xxxx") && !ok("abc"));
     }

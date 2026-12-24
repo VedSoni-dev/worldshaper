@@ -93,6 +93,7 @@ pub(crate) fn rebuild_registry(w: &mut World) {
 pub(crate) fn refresh_ids(w: &mut World) {
     let reg = &w.reg;
     w.ids.cairn = reg.blocks.iter().position(|b| b.role == BlockRole::Cairn).map(|i| BlockId(i as u16)).unwrap_or(BlockId::AIR);
+    w.ids.shape = physics::shape_lut(reg);
 }
 
 fn is_core(reg: &Registry, t: Thing) -> bool {

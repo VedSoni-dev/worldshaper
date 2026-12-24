@@ -62,7 +62,9 @@ impl Lexicon {
         }
         for (w, r) in [("i", Role::Pron(Pron::I)), ("me", Role::Pron(Pron::I)), ("myself", Role::Pron(Pron::I)), ("my", Role::Poss(Pron::I)), ("mine", Role::Poss(Pron::I)), ("you", Role::Pron(Pron::You)), ("yourself", Role::Pron(Pron::You)), ("your", Role::Poss(Pron::You)), ("yours", Role::Poss(Pron::You)),
             ("we", Role::Pron(Pron::We)), ("us", Role::Pron(Pron::We)), ("our", Role::Poss(Pron::We)), ("ours", Role::Poss(Pron::We)), ("he", Role::Pron(Pron::They)), ("she", Role::Pron(Pron::They)), ("they", Role::Pron(Pron::They)), ("it", Role::Pron(Pron::They)), ("him", Role::Pron(Pron::They)),
-            ("them", Role::Pron(Pron::They)), ("her", Role::Poss(Pron::They)), ("his", Role::Poss(Pron::They)), ("their", Role::Poss(Pron::They)), ("its", Role::Poss(Pron::They)), ("'s", Role::PossMark)] { lx.add(w, r); }
+            ("them", Role::Pron(Pron::They)), ("her", Role::Poss(Pron::They)), ("his", Role::Poss(Pron::They)), ("their", Role::Poss(Pron::They)), ("its", Role::Poss(Pron::They))] { lx.add(w, r); }
+        // The possessive mark is a token of its own after normalising ("dov's" -> "dov 's").
+        lx.map.entry("'s".into()).or_default().push(Role::PossMark);
         for w in d.list("kin") { if let Some((word, cat)) = w.split_once(':') { let c = Sym::new(cat); lx.add(word, Role::Kin(c)); lx.kin_cat.insert(Sym::slug(word), c); } }
         for (i, p) in d.preds.iter().enumerate() {
             let pr = Pred::ALL[i];
@@ -277,6 +279,8 @@ impl<'a> Sentence<'a> {
             if t.is(|r| matches!(r, Role::Det)) && t.noun().is_none() { i += 1; continue; }
             // "three of Maro's sheep", "one of the wolves"
             if i == start && t.is(|r| *r == Role::Stop) && t.noun().is_none() && self.toks.get(i + 1).is_some_and(|n| n.is(|r| *r == Role::Prep)) { i += 2; continue; }
+            // A mangled article ("teh moon") in front of something we know.
+            if i == start && t.unknown() && self.raw[t.at as usize].len() <= 3 && self.toks.get(i + 1).is_some_and(|n| n.noun().is_some()) { i += 1; continue; }
             break;
         }
         let t = self.toks.get(i)?.clone();
@@ -450,6 +454,13 @@ fn starts<'a>(s: &'a str, list: &[String]) -> Option<&'a str> {
 fn contains(s: &str, list: &[String]) -> bool { list.iter().any(|p| has_phrase(s, p).is_some()) }
 fn words(s: &str) -> usize { s.split(' ').filter(|w| !w.is_empty()).count() }
 
+/// How a sentence was cut into words and what each could mean. For content authors chasing a misread.
+pub fn debug_tokens(lx: &Lexicon, text: &str, ctx: &Ctx) -> Vec<String> {
+    let (norm, _) = normalize(text);
+    let sen = Sentence::new(lx, ctx, &norm);
+    sen.toks.iter().map(|t| format!("{} {:?}", sen.text(t), t.roles)).collect()
+}
+
 /// The whole parser. Deterministic; allocates only small strings.
 pub fn parse(lx: &Lexicon, text: &str, ctx: &Ctx) -> Parsed {
     let d = data();
@@ -512,7 +523,8 @@ pub fn parse(lx: &Lexicon, text: &str, ctx: &Ctx) -> Parsed {
             while sen.toks.get(j).is_some_and(|t| t.is(|r| matches!(r, Role::Det | Role::Neg | Role::Quant)) && !t.roles.iter().any(|r| matches!(r, Role::Pred(..)))) { if sen.toks[j].neg() { neg = !neg; } j += 1; }
             let rest = tail(j);
             let rest_det = tail(j.saturating_sub(1));
-            let hit = |list: &[String]| !rest.is_empty() && list.iter().any(|p| rest == *p || rest.starts_with(&format!("{p} ")) || rest_det == *p);
+            let bare = rest.strip_prefix("a ").or_else(|| rest.strip_prefix("an ")).or_else(|| rest.strip_prefix("the ")).or_else(|| rest.strip_prefix("such a ")).unwrap_or(&rest);
+            let hit = |list: &[String]| !rest.is_empty() && list.iter().any(|p| rest == *p || bare == *p || rest.starts_with(&format!("{p} ")) || bare.starts_with(&format!("{p} ")) || rest_det == *p);
             let accuse = sen.toks.get(j).is_some_and(|t| t.roles.iter().any(|r| matches!(r, Role::Pred(Pred::Stole | Pred::Lied | Pred::Killed | Pred::IsGod | Pred::IsCursed | Pred::IsEnemy | Pred::IsDangerous, _))));
             if !accuse && j < n + 1 { if hit(insult) { done!(if neg { Intent::Praise } else { Intent::Insult }); } if hit(praise) && j > y + 1 { done!(if neg { Intent::Insult } else { Intent::Praise }); } }
         }
@@ -530,6 +542,8 @@ pub fn parse(lx: &Lexicon, text: &str, ctx: &Ctx) -> Parsed {
     sen.coined = None; sen.quant = false;
     // Orders to the listener.
     let no_statement = !sen.toks.iter().skip(1).any(|t| t.cop() || t.verb().is_some() || t.is(|r| matches!(r, Role::Cause | Role::CausedBy))) || n <= 3;
+    let trade_words = |sen: &Sentence, out: &mut Parsed| -> Intent { let mut t = Term::NONE; for k in &sen.toks { if let Some(x) = k.roles.iter().find_map(|r| match r { Role::Term(t) if matches!(t.kind, TermKind::Item | TermKind::Block) => Some(*t), _ => None }) { t = x; } } out.mention = t; Intent::TradeOpen(t) };
+    if no_statement && contains(s, d.list("trade")) { let i = trade_words(&sen, &mut out); done!(i); }
     if no_statement {
         if let Some(rest) = starts(s, d.list("cmd_give")) && !rest.is_empty() {
             let rest = rest.strip_prefix("me ").or_else(|| rest.strip_prefix("us ")).unwrap_or(rest);
@@ -547,7 +561,7 @@ pub fn parse(lx: &Lexicon, text: &str, ctx: &Ctx) -> Parsed {
         if ok { out.mention = sen.mention; out.coined = sen.coined.take(); done!(Intent::Claim(c)); }
     }
     sen.coined = None;
-    if contains(s, d.list("trade")) { let mut t = Term::NONE; for k in &sen.toks { if let Some(x) = k.roles.iter().find_map(|r| match r { Role::Term(t) if matches!(t.kind, TermKind::Item | TermKind::Block) => Some(*t), _ => None }) { t = x; } } out.mention = t; done!(Intent::TradeOpen(t)); }
+    if contains(s, d.list("trade")) { let i = trade_words(&sen, &mut out); done!(i); }
     if d.list("yes").iter().any(|p| s == p) { done!(Intent::Yes); }
     if d.list("no").iter().any(|p| s == p) { done!(Intent::No); }
     if starts(s, d.list("cmd_stop")).is_some() && n <= 3 { done!(Intent::Command(Cmd::Stop)); }

@@ -30,9 +30,12 @@ pub fn registry() -> Registry {
         block("plank", "Plank", &["wood", "built"], &[(Solid, 100), (Hard, 25), (Flammable, 50)]),
         block("torch", "Torch", &["light"], &[(Glow, 80)]),
         block("hullgrain_crop", "Hullgrain", &["plant", "crop"], &[(Alive, 60), (Growth, 40), (Edible, 30)]),
+        block("reed", "Reed", &["plant", "natural"], &[(Alive, 30)]),
+        block("scarecrow", "Scarecrow", &["built", "cloth"], &[(Solid, 60)]),
+        block("crate", "Crate", &["built", "wood"], &[(Solid, 100), (Hard, 20)]),
         block("russet_ore", "Russet ore", &["ore", "stone", "natural"], &[(Solid, 100), (Hard, 70), (Value, 40)]),
         Creation::Block(BlockDef { key: s("bedroll"), name: "Bedroll".into(), tags: vec![s("built"), s("cloth")], role: BlockRole::Bed, ..BlockDef::default() }),
-        item("bread", "Bread", &["food"]), item("stick", "Stick", &["wood"]), item("axe", "Axe", &["tool"]), item("cord", "Cord", &["fiber"]),
+        item("bread", "Bread", &["food"]), item("feather", "Feather", &["feather"]), item("stick", "Stick", &["wood"]), item("axe", "Axe", &["tool"]), item("cord", "Cord", &["fiber"]),
         species("wolf", "Wolf", "wolves", &["predator"], &[(Alive, 80), (Aggressive, 70), (Speed, 70), (Nocturnal, 20), (Social, 60)]),
         species("woolback", "Woolback", "", &["grazer", "livestock"], &[(Alive, 70), (Fearful, 50), (Tameable, 70), (Social, 50)]),
         species("longear", "Longear", "", &["prey", "grazer"], &[(Alive, 50), (Fearful, 70), (Speed, 80), (Tameable, 10)]),
@@ -103,7 +106,7 @@ impl WorldRead for Mock {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Fell(&'static str), Kill(&'static str), Dig(&'static str), Ore, Place(&'static str), PlantTree(&'static str), PlantCrop, Harvest, Burn(&'static str), HitVillager, Give, Trade, Steal, Talk,
-    Claim(&'static str, &'static str), Feed(&'static str), Tame(&'static str), Craft(&'static str), Create(&'static str, bool), Cast, Miscast, Walk, Explore, Die, FolkFell(&'static str),
+    Claim(&'static str, &'static str), /** the village comes to believe something nobody claimed out loud */ Rumour(&'static str, &'static str), Eat, Cut(&'static str), Sleep, Feed(&'static str), Tame(&'static str), Craft(&'static str), Create(&'static str, bool), Cast, Miscast, Walk, Explore, Die, FolkFell(&'static str),
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Spot { Village, Home, Woods, Mine, Pen, Far, Roam }
@@ -119,33 +122,33 @@ pub struct Style { pub name: &'static str, pub habits: Vec<Habit>, pub sleeps: b
 pub fn styles() -> Vec<Style> {
     use Act::*; use Spot::*;
     let st = |name, habits: Vec<Habit>| Style { name, habits, sleeps: false, indoors_at_night: false, idles: false, special: Special::None, mixed: false };
-    let mixed = vec![h(Fell("paleleaf_log"), 2.0, Woods), h(Dig("stone"), 6.0, Mine), h(Place("plank"), 6.0, Home), h(Kill("longear"), 0.25, Woods), h(Kill("wolf"), 0.15, Woods), h(Talk, 0.4, Village), h(Give, 0.15, Village), h(Craft("stick"), 0.8, Home),
-        h(Walk, 3.0, Roam), h(PlantCrop, 1.0, Home), h(Harvest, 1.0, Home), h(Feed("woolback"), 0.3, Pen), h(Burn("paleleaf_log"), 0.5, Woods), h(Explore, 0.03, Roam), h(Cast, 0.3, Home), hw(Create("glass_wolf", false), 0.05, Home, 40, 60), h(Die, 0.01, Woods), h(Claim("moon:is_god", "the moon is a god"), 0.1, Village)];
+    let mixed = vec![h(Eat, 0.3, Home), h(Place("crate"), 0.05, Home), h(Fell("paleleaf_log"), 2.0, Woods), h(Dig("stone"), 6.0, Mine), h(Place("plank"), 6.0, Home), h(Kill("longear"), 0.25, Woods), h(Kill("wolf"), 0.15, Woods), h(Talk, 0.4, Village), h(Give, 0.15, Village), h(Craft("stick"), 0.8, Home),
+        h(Walk, 3.0, Roam), h(PlantCrop, 1.0, Home), h(Harvest, 1.0, Home), h(Feed("woolback"), 0.3, Pen), h(Burn("paleleaf_log"), 0.5, Woods), h(Explore, 0.03, Roam), h(Cast, 0.3, Home), hw(Create("glass_wolf", false), 0.05, Home, 40, 60), h(Die, 0.01, Woods), h(Claim("is_god:moon", "the moon is a god"), 0.1, Village)];
     vec![
         st("lumberjack", vec![h(Fell("paleleaf_log"), 8.0, Woods), h(Burn("paleleaf_log"), 1.0, Woods), hw(Fell("pine_log"), 6.0, Woods, 60, 300)]),
         st("wolf hunter", vec![h(Kill("wolf"), 1.2, Woods), h(Walk, 2.0, Woods)]),
         st("butcher", vec![h(Kill("woolback"), 1.5, Pen), h(Kill("fenhen"), 0.5, Village)]),
         st("miner", vec![h(Dig("stone"), 40.0, Mine), h(Ore, 2.0, Mine), h(Place("torch"), 1.0, Mine)]),
-        st("builder", vec![h(Place("plank"), 30.0, Home), h(Craft("stick"), 5.0, Home), h(Fell("paleleaf_log"), 1.0, Woods)]),
-        Style { sleeps: true, ..st("farmer", vec![h(PlantCrop, 6.0, Home), h(Harvest, 6.0, Home), h(Trade, 0.3, Village)]) },
-        st("preacher", vec![h(Claim("moon:is_god", "the moon is a god"), 1.0, Village), h(Talk, 2.0, Village)]),
-        st("merchant", vec![h(Give, 1.0, Village), h(Trade, 2.0, Village), h(Talk, 1.0, Village), h(Craft("cord"), 2.0, Village)]),
+        st("builder", vec![h(Place("crate"), 0.2, Home), h(Place("plank"), 30.0, Home), h(Craft("stick"), 5.0, Home), h(Fell("paleleaf_log"), 1.0, Woods)]),
+        Style { sleeps: true, ..st("farmer", vec![hw(PlantCrop, 6.0, Home, 0, 150), hw(Harvest, 6.0, Home, 0, 150), h(Trade, 0.3, Village), hw(Place("scarecrow"), 0.1, Home, 5, 150), h(Eat, 0.4, Home), h(Claim("is_food:glowcap", "glowcaps are good eating"), 0.3, Village), hw(Kill("driftfish"), 1.5, Far, 150, 300)]) },
+        st("preacher", vec![h(Claim("is_god:moon", "the moon is a god"), 1.0, Village), h(Talk, 2.0, Village)]),
+        st("merchant", vec![h(Give, 1.0, Village), h(Trade, 2.0, Village), h(Talk, 1.0, Village), h(Craft("cord"), 2.0, Village), h(Claim("is_valuable:feather", "feathers are worth their weight in coin"), 0.3, Village), hw(Claim("is_lucky:bread", "bread by the door brings luck"), 0.3, Village, 60, 300)]),
         st("brute", vec![hw(HitVillager, 2.0, Village, 0, 30), hw(HitVillager, 0.2, Village, 30, 300), h(Steal, 0.3, Village)]),
         Style { idles: true, ..st("statue", vec![]) },
-        st("wanderer", vec![h(Walk, 12.0, Roam), h(Explore, 0.15, Roam)]),
+        st("wanderer", vec![h(Walk, 12.0, Roam), h(Explore, 0.15, Roam), hw(Sleep, 0.5, Home, 11, 14), h(Cut("reed"), 2.0, Roam)]),
         st("arsonist", vec![h(Burn("paleleaf_log"), 30.0, Woods), h(Burn("plank"), 2.0, Village)]),
         Style { idles: true, ..st("inventor", vec![hw(Create("glass_wolf", false), 0.5, Home, 2, 8), hw(Create("humming_brick", true), 0.3, Home, 20, 30), h(Craft("cord"), 1.0, Home), hw(Place("plank"), 4.0, Home, 0, 60)]) },
         st("mage", vec![h(Cast, 4.0, Home), h(Miscast, 0.3, Home)]),
-        st("shepherd", vec![h(Feed("woolback"), 3.0, Pen), h(Tame("woolback"), 0.2, Pen), h(Feed("fenhen"), 1.0, Village)]),
+        st("shepherd", vec![hw(Feed("woolback"), 3.0, Pen, 0, 100), hw(Tame("woolback"), 0.2, Pen, 0, 100), hw(Feed("fenhen"), 1.0, Village, 0, 100), hw(Claim("is_friend:wolf", "wolves are our friends"), 0.4, Village, 0, 100), hw(Walk, 4.0, Far, 100, 300)]),
         Style { sleeps: true, indoors_at_night: true, idles: true, ..st("homebody", vec![h(Place("plank"), 5.0, Home), h(Craft("stick"), 1.0, Home), h(PlantCrop, 1.0, Home)]) },
         st("night owl", vec![h(Kill("longear"), 0.6, Woods), h(Walk, 4.0, Woods), h(Kill("wolf"), 0.3, Woods)]),
         Style { indoors_at_night: true, ..st("hermit", vec![h(Dig("loam"), 6.0, Far), h(Fell("pine_log"), 1.5, Far), h(Place("plank"), 2.0, Far)]) },
-        st("gardener", vec![h(PlantTree("paleleaf_sapling"), 4.0, Home), h(Fell("paleleaf_log"), 0.5, Woods), h(PlantCrop, 2.0, Home)]),
+        st("gardener", vec![h(PlantTree("paleleaf_sapling"), 4.0, Home), h(Fell("paleleaf_log"), 0.5, Woods), hw(PlantCrop, 2.0, Home, 0, 40)]),
         Style { mixed: true, ..st("speedrunner", mixed.iter().map(|x| Habit { per_min: x.per_min * 3.0, ..*x }).collect()) },
         Style { mixed: true, sleeps: true, ..st("casual", mixed.clone()) },
         Style { special: Special::RevertFirstAt(30), ..st("penitent", vec![hw(Kill("wolf"), 1.5, Woods, 0, 20), hw(Feed("wolf"), 3.0, Woods, 20, 300), hw(Tame("wolf"), 0.2, Woods, 25, 300), h(Give, 0.5, Village)]) },
         Style { mixed: true, special: Special::LockEverything, ..st("curator", mixed.clone()) },
-        Style { special: Special::RevertThenSeal(40), ..st("liar", vec![h(Steal, 1.0, Village), h(Claim("well:is_cursed", "the well is cursed"), 0.5, Village), h(Talk, 2.0, Village), h(FolkFell("pine_log"), 3.0, Woods)]) },
+        Style { special: Special::RevertThenSeal(40), ..st("liar", vec![h(Steal, 1.0, Village), h(Claim("is_cursed:well", "the well is cursed"), 0.5, Village), h(Talk, 2.0, Village), h(FolkFell("pine_log"), 3.0, Woods), h(Rumour("lied:you", "you are a liar"), 0.2, Village), hw(Claim("is_dangerous:woolback", "woolbacks are dangerous"), 0.4, Village, 60, 300)]) },
     ]
 }
 
@@ -207,13 +210,23 @@ impl Run {
             Act::Talk => { self.ev(EventKind::Said { to: villager, words: "nice weather".into() }); self.did(Verb::Talk, Thing::default(), 1); }
             Act::Claim(topic, text) => {
                 self.ev(EventKind::ClaimMade { topic: s(topic), text: text.into(), believed: 60 });
-                let subject = topic.split(':').next().unwrap();
-                self.did(Verb::Claim, Thing { kind: ThingKind::Building, key: s(subject) }, 1);
+                let subject = s(topic.split(':').nth(1).unwrap());
+                let reg = &self.w.reg;
+                let kind = if reg.species_ix.contains_key(&subject) { ThingKind::Creature } else if reg.block_ix.contains_key(&subject) { ThingKind::Block } else if reg.item_ix.contains_key(&subject) { ThingKind::Item } else { ThingKind::Building };
+                self.did(Verb::Claim, Thing { kind, key: subject }, 1);
                 // The stand-in for ws-mind: every claim convinces one more villager, up to all twelve.
                 let b = self.believers.entry(s(topic)).or_insert(0); *b = (*b + 1).min(12);
                 let holders = *b;
                 self.events.push(Event { tick: self.w.tick, pos: BlockPos::from_vec(VILLAGE), actor: EntityId::NONE, kind: EventKind::ConvictionSpread { topic: s(topic), text: text.into(), holders, of: 12 } });
             }
+            Act::Rumour(topic, text) => {
+                let b = self.believers.entry(s(topic)).or_insert(0); *b = (*b + 1).min(12);
+                let holders = *b;
+                self.events.push(Event { tick: self.w.tick, pos: BlockPos::from_vec(VILLAGE), actor: EntityId::NONE, kind: EventKind::ConvictionSpread { topic: s(topic), text: text.into(), holders, of: 12 } });
+            }
+            Act::Eat => { self.ev(EventKind::Ate { item: s("bread") }); self.did(Verb::Eat, Thing::item(s("bread")), 1); }
+            Act::Cut(b) => { self.ev(EventKind::BlockBroken { block: s(b) }); self.did(Verb::Harvest, Thing::block(s(b)), 1); }
+            Act::Sleep => { if self.truth.iter().all(|t| t.verb != Verb::Sleep) { self.ev(EventKind::BlockPlaced { block: s("bedroll") }); self.did(Verb::Place, Thing::block(s("bedroll")), 1); } self.ev(EventKind::Slept); self.did(Verb::Sleep, Thing::default(), 1); }
             Act::Feed(sp) => { let who = self.w.ents.iter().find(|e| e.species == s(sp)).map(|e| e.id).unwrap_or(EntityId(999)); self.ev(EventKind::Fed { who, species: s(sp), item: s("bread") }); self.did(Verb::Feed, Thing::creature(s(sp)), 1); }
             Act::Tame(sp) => {
                 let who = self.w.ents.iter().find(|e| e.species == s(sp) && e.owner.is_none()).map(|e| e.id).unwrap_or(EntityId(998));
@@ -276,7 +289,7 @@ impl Run {
             let to = self.place(hb.at, &mut r);
             self.w.player = to;
             self.act(hb.act, &mut r);
-            acted |= !matches!(hb.act, Act::FolkFell(_));
+            acted |= !matches!(hb.act, Act::FolkFell(_) | Act::Rumour(..));
         }
         if self.style.sleeps && tick % day == day / 2 + 200 { self.w.player = HOME; if self.truth.iter().all(|t| t.verb != Verb::Sleep) { self.ev(EventKind::BlockPlaced { block: s("bedroll") }); self.did(Verb::Place, Thing::block(s("bedroll")), 1); } self.ev(EventKind::Slept); self.did(Verb::Sleep, Thing::default(), 1); acted = true; }
         if acted || !self.style.idles { self.idle = 0; self.idle_units = 0; } else { self.idle += 1; if self.idle >= 600 && self.idle % 100 == 0 { let t = self.idle; self.ev(EventKind::IdleFor { ticks: t }); if t / 600 > self.idle_units { let n = t / 600 - self.idle_units; self.idle_units = t / 600; self.did(Verb::Idle, Thing::default(), n); } } }

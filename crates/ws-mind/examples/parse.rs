@@ -16,6 +16,7 @@ fn main() {
         let us = t.elapsed().as_nanos() as f32 / 1000.0;
         let show = match p.intent { lex::Intent::Claim(c) => format!("Claim {} {}{:?} obj={} what={}{}", c.subj.key, if c.neg { "NOT " } else { "" }, c.pred, show_term(c.obj), show_term(c.what), if c.all { " ALL" } else { "" }).replace("Claim  ", &format!("Claim <{:?}> ", c.subj.kind)), other => format!("{other:?}") };
         println!("{line:<44} => {show}{}  [{us:.0} us]", p.word.map(|w| format!("  word={w}")).unwrap_or_default());
+        if std::env::var("PARSE_DEBUG").is_ok() { for t in lex::debug_tokens(m.lexicon(), line, &ctx) { println!("      {t}"); } }
     }
 }
 fn show_term(t: ws_mind::model::Term) -> String { use ws_mind::model::TermKind::*; match t.kind { None => "-".into(), Player => "PLAYER".into(), Village => "VILLAGE".into(), _ => t.key.to_string() } }

@@ -96,7 +96,10 @@ fn control(ui: &mut Ui, ed: &mut OptionEditor, s: &mut WorldSettings, d: &OptDef
         }
         Ctl::Segmented(items) => {
             let mut i = v as usize;
-            let r = ui.segmented(d.label, &mut i, items);
+            // On a narrow page long words would be cut: the same choice as a list instead.
+            let room = ui.avail().w * 0.58 / items.len() as f32;
+            let mut widest = 0.0f32; for it in items { widest = widest.max(ui.measure(it, TextStyle::CalloutEm)); }
+            let r = if widest + 14.0 > room { ui.dropdown(d.label, &mut i, items) } else { ui.segmented(d.label, &mut i, items) };
             ui.tooltip(d.help);
             if r.changed { set(s, d.id, i as i64); changed = true; }
         }

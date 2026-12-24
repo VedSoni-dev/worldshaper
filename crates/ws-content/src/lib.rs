@@ -29,7 +29,7 @@ fn load() -> Content {
     macro_rules! table { ($folder:literal, $v:ident, $ix:ident) => { for d in load_folder($folder, &mut e) { push(&mut r.$v, d); } for (i, d) in r.$v.iter().enumerate() { if d.key.is_none() || r.$ix.insert(d.key, i as u16).is_some() { e.push(format!("{}: missing or duplicate key {:?}", $folder, d.key)); } } }; }
     fn push<T>(v: &mut Vec<T>, d: T) { v.push(d) }
     table!("recipes", recipes, recipe_ix); table!("biomes", biomes, biome_ix); table!("trees", trees, tree_ix);
-    r.ores = load_folder("ores", &mut e); r.structure_spawns = load_folder("structure_spawns", &mut e);
+    r.ores = load_folder("ores", &mut e); r.structure_spawns = load_folder("structure_spawns", &mut e); r.loot = load_folder("loot", &mut e);
     r.rebuild(&[]);
     let laws: Vec<LawTemplate> = load_folder("laws", &mut e); let villagers = load_folder("villagers", &mut e);
     check(&r, &laws, &mut e);
@@ -53,6 +53,7 @@ fn check(r: &Registry, laws: &[LawTemplate], e: &mut Vec<String>) {
     for d in &r.recipes { let w = format!("recipe {}", d.key); thing(d.output.0, &w, e); for (i, _) in &d.inputs { if let Ingredient::Exact(t) = i { thing(*t, &w, e); } } }
     for d in &r.structures { let w = format!("structure {}", d.key); for k in d.palette.iter().skip(1) { block(*k, &w, e); } if let Err(m) = validate::creation(&mut Creation::Building(d.clone()), r) { e.push(format!("{w}: {}", m.0)); } }
     for d in &r.structure_spawns { if !r.structure_ix.contains_key(&d.structure) { e.push(format!("structure spawn: unknown {}", d.structure)); } }
+    for d in &r.loot { let w = format!("loot {}", d.key); if d.key.is_none() || d.picks.is_empty() { e.push(format!("{w}: needs a key and picks")); } for p in &d.picks { thing(p.thing, &w, e); if p.weight == 0 || p.max < p.min { e.push(format!("{w}: bad pick {}", p.thing.key)); } if p.material.is_some() && !r.item_ix.contains_key(&p.material) { e.push(format!("{w}: unknown material {}", p.material)); } } }
     let mut keys = rustc_hash::FxHashSet::default();
     for t in laws { let w = format!("law {}", t.law.key); if t.law.key.is_none() || !keys.insert(t.law.key) { e.push(format!("{w}: missing or duplicate key")); }
         if t.feeds.is_empty() { e.push(format!("{w}: nothing feeds it")); } if t.omen.is_empty() || t.law.name.is_empty() || t.law.text.is_empty() { e.push(format!("{w}: needs name, text and omen")); }

@@ -63,7 +63,7 @@ impl Act {
             Explode => &[(P::Explosive, 25)], Ignite if kind != ThingKind::Item => &[(P::Heat, 30)], Freeze if kind != ThingKind::Item => &[(P::Cold, 30)], Shock => &[(P::Conductive, 30)], Poison if being => &[(P::Toxic, 20)],
             Heal if kind != ThingKind::Item => &[(P::Healing, 20)], Sing => &[(P::Loud, 25), (P::Charm, 15)], Howl => &[(P::Loud, 40)], Cheer => &[(P::Charm, 30)], Scare | Haunt => &[(P::Dread, 30)], Awe | Halo => &[(P::Sacred, 30)],
             Hunt => &[(P::Aggressive, 30), (P::Senses, 15)], Flee => &[(P::Fearful, 35)], Eat => &[(P::Hunger, 25)], Steal => &[(P::Curious, 35), (P::Smart, 25), (P::Stealth, 15)], Follow => &[(P::Social, 20), (P::Curious, 20)], Guard => &[(P::Social, 25), (P::Strength, 10)], Worship => &[(P::Smart, 15)],
-            Melt => &[(P::Heat, 40)], Corrode => &[(P::Corrosive, 30)], Soak => &[(P::Wet, 40)], Douse => &[(P::Wet, 30)], Wither => &[(P::Dread, 10)], Fertilize => &[(P::Fertile, 30)], Spread => &[(P::Alive, 20), (P::Spread, 25)],
+            Melt => &[(P::Heat, 40)], Absorb if kind == ThingKind::Block => &[(P::Porous, 40)], Corrode => &[(P::Corrosive, 30)], Soak => &[(P::Wet, 40)], Douse => &[(P::Wet, 30)], Wither => &[(P::Dread, 10)], Fertilize => &[(P::Fertile, 30)], Spread => &[(P::Alive, 20), (P::Spread, 25)],
             Teleport | Transform | Rain | Storm | Snow | Fog | Clear => &[(P::Magic, 20)], Vanish => &[(P::Stealth, 20)], Hop => &[(P::Bouncy, 30), (P::Jump, 20)], Sparkle => &[(P::Charm, 15)], Befriend => &[(P::Tameable, 30), (P::Social, 20)], Thorn => &[(P::Sharp, 20)],
             _ => &[],
         }
@@ -145,17 +145,18 @@ impl When {
 pub fn when_parts(w: When, sel: Option<Sel>, h: &Host) -> (Option<Trigger>, Option<Cond>) { (w.event(sel.clone(), h.kind).filter(|x| x.1 == Ctr::None).map(|x| x.0), w.cond(sel, h.kind)) }
 pub fn own_props(act: Act, kind: ThingKind) -> &'static [(Prop, i16)] { act.own_props(kind) }
 
-fn default_trigger(c: &Clause, h: &Host, tsel: &Option<Sel>, t_living: Option<bool>) -> Option<(Trigger, Ctr)> {
+fn default_trigger(c: &Clause, h: &Host, tsel: &Option<Sel>, t_living: Option<bool>, st: Style, has_conds: bool) -> Option<(Trigger, Ctr)> {
     use {Act::*, ThingKind as K};
+    let t_block = c.target.as_ref().is_some_and(|t| t.block);
     let s = |d: Sel| tsel.clone().filter(|_| t_living != Some(false)).unwrap_or(d);
     let area_spell = matches!(h.form, SpellForm::Burst | SpellForm::Aura | SpellForm::Rain | SpellForm::Wall);
+    let own = c.target.as_ref().is_some_and(|t| t.who == Some(Who::Owner)) || (c.target.is_none() && !c.act.harmful());
     let item_use = || match h.role {
-        ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow => (Trigger::Strikes { what: s(Sel::default()) }, Ctr::Other),
+        ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow => if own && st == Style::Directed { (Trigger::Every { ticks: 40 }, Ctr::Owner) } else { (Trigger::Strikes { what: s(Sel::default()) }, Ctr::Other) },
         ItemRole::Food => (Trigger::Eaten, Ctr::Other),
-        ItemRole::Armor | ItemRole::Shield if !c.act.harmful() => (Trigger::Every { ticks: 40 }, Ctr::Owner),
-        _ => (Trigger::Used, if c.target.as_ref().is_some_and(|t| t.who == Some(Who::Owner)) || (c.target.is_none() && !c.act.harmful()) { Ctr::Owner } else { Ctr::Target }),
+        ItemRole::Armor | ItemRole::Shield if own || !c.act.harmful() => (Trigger::Every { ticks: 40 }, Ctr::Owner),
+        _ => (Trigger::Used, if own { Ctr::Owner } else { Ctr::Target }),
     };
-    let st = c.act.style();
     if h.kind == K::Spell { return Some((Trigger::Used, if st == Style::Ambient || (area_spell && c.act.has_area()) { Ctr::None } else if h.form == SpellForm::Self_ { Ctr::Owner } else { Ctr::Target })); }
     Some(match st {
         Style::Directed => match h.kind {
@@ -164,6 +165,8 @@ fn default_trigger(c: &Clause, h: &Host, tsel: &Option<Sel>, t_living: Option<bo
             _ => item_use(),
         },
         Style::Seeker => match (h.kind, c.act) {
+            (K::Creature, Flee | Worship) if t_block || (c.target.is_none() && has_conds) => (Trigger::Every { ticks: 40 }, Ctr::None),
+            (K::Creature, Guard) if t_block => (Trigger::Sees { what: Sel::kind(Kinds::CREATURE) }, Ctr::Other),
             (K::Creature, Steal) => (Trigger::Sees { what: s(Sel::kind(Kinds::ITEM).needs(Prop::Value, Cmp::Ge, 30)) }, Ctr::Other),
             (K::Creature, Hunt) => (Trigger::Sees { what: s(Sel::kind(Kinds::LIVING).needs(Prop::Edible, Cmp::Ge, 10)) }, Ctr::Other),
             (K::Creature, Flee) => (Trigger::Sees { what: s(living().needs(Prop::Aggressive, Cmp::Ge, 30)) }, Ctr::Other),
@@ -174,14 +177,14 @@ fn default_trigger(c: &Clause, h: &Host, tsel: &Option<Sel>, t_living: Option<bo
         },
         Style::Ambient => match (h.kind, c.act) {
             (K::Block, Sing | Howl | Sparkle | Cheer | Scare | Anger | Sadden | Awe | Douse | Hop | Haunt) => (Trigger::Every { ticks: 200 }, Ctr::None),
-            (K::Block, Steam | Smoke) => (Trigger::Every { ticks: 100 }, Ctr::None),
+            (K::Block, Steam | Smoke | Absorb) => (Trigger::Every { ticks: 100 }, Ctr::None),
             (K::Block, Chime | Squeak) => (Trigger::Hit { by: Sel::default() }, Ctr::Other),
             (K::Block, Rain | Storm | Snow | Fog | Clear) => (Trigger::Hit { by: Sel::default() }, Ctr::Other),
             (K::Block, Bloom) => (Trigger::Weather(WeatherKind::Rain), Ctr::None), (K::Block | K::Creature, Halo) => (Trigger::DayPhase(Phase::Dawn), Ctr::None),
             (K::Block, _) => (Trigger::RandomTick, Ctr::None),
-            (K::Creature, Chime | Squeak) => (Trigger::Hurt, Ctr::Other), (K::Creature, Pack) => (Trigger::Hurt, Ctr::Other), (K::Creature, Bloom) => (Trigger::Weather(WeatherKind::Rain), Ctr::None),
+            (K::Creature, Chime) => (Trigger::Hurt, Ctr::Other), (K::Creature, Squeak) => (Trigger::Touched { by: living() }, Ctr::Other), (K::Creature, Pack) => (Trigger::Hurt, Ctr::Other), (K::Creature, Bloom) => (Trigger::Weather(WeatherKind::Rain), Ctr::None),
             (K::Creature, Haunt) => (Trigger::DayPhase(Phase::Night), Ctr::None),
-            (K::Creature, Trail | Ooze) => (Trigger::Every { ticks: 20 }, Ctr::None), (K::Creature, Eat | Break | Sparkle | Steam | Smoke) => (Trigger::Every { ticks: 60 }, Ctr::None),
+            (K::Creature, Trail | Ooze) => (Trigger::Every { ticks: 20 }, Ctr::None), (K::Creature, Eat | Break | Sparkle | Steam | Smoke | Absorb) => (Trigger::Every { ticks: 60 }, Ctr::None),
             (K::Creature, Drop | Spawn) => (Trigger::Every { ticks: 2400 }, Ctr::None), (K::Creature, Rain | Storm | Snow | Fog | Clear) => (Trigger::Every { ticks: 6000 }, Ctr::None),
             (K::Creature, _) => (Trigger::Every { ticks: 200 }, Ctr::None),
             (K::Item, Chime | Squeak) => (Trigger::Strikes { what: Sel::default() }, Ctr::Other),
@@ -232,7 +235,9 @@ fn effects(c: &Clause, mode: Mode, h: &Host, near: Option<Sel>) -> Option<Vec<Ef
         (Follow, Mode::Direct(w)) => vec![E::Goal { who: Who::Me, goal: GoalKind::Follow, toward: w, dur: 400 }],
         (Flee, Mode::Direct(w)) => vec![E::Goal { who: Who::Me, goal: GoalKind::Flee, toward: w, dur: 200 }, fx("tears", "squeak")],
         (Hunt, Mode::Direct(w)) => if being { vec![E::Goal { who: Who::Me, goal: GoalKind::Attack, toward: w, dur: 300 }] } else { vec![E::Damage { who: w, amount: 3 + p / 5, kind: DamageKind::Pierce }, fx("anger", "hit")] },
-        (Guard, Mode::Direct(w)) => vec![E::Goal { who: Who::Me, goal: GoalKind::Guard, toward: w, dur: 600 }],
+        (Guard, Mode::Direct(w)) => if c.target.as_ref().is_some_and(|t| t.block) { vec![E::Goal { who: Who::Me, goal: GoalKind::Attack, toward: w, dur: 200 }, fx("anger", "growl")] } else { vec![E::Goal { who: Who::Me, goal: GoalKind::Guard, toward: w, dur: 600 }] },
+        (Flee, Mode::Area) => vec![E::Goal { who: Who::Me, goal: GoalKind::Flee, toward: Who::Me, dur: 100 }, fx("tears", "squeak")],
+        (Absorb, _) => if tlabel_fire(c) { vec![E::SetFlag { at: ring(r + 1, Sel::default(), 16), flag: Flag::Burning, on: false }, fx("steam", "fizzle")] } else { vec![E::SetBlock { at: ring(r, n(blocks().needs(P::Fluid, Cmp::Ge, 1)), 6), to: BlockRef::Air }, fx("splash", "splash")] },
         (Steal, Mode::Direct(w)) => vec![E::Goal { who: Who::Me, goal: GoalKind::Take, toward: w, dur: 200 }],
         (Worship, Mode::Direct(w)) => vec![E::Goal { who: Who::Me, goal: GoalKind::Worship, toward: w, dur: 600 }, fx("glow_motes", "hum")],
         (Worship, Mode::Area) => vec![E::Goal { who: Who::Me, goal: GoalKind::Worship, toward: Who::Me, dur: 600 }, fx("glow_motes", "hum")],
@@ -282,13 +287,14 @@ fn effects(c: &Clause, mode: Mode, h: &Host, near: Option<Sel>) -> Option<Vec<Ef
     })
 }
 
+fn tlabel_fire(c: &Clause) -> bool { c.target.as_ref().is_some_and(|t| ["fire", "flame", "heat", "blaze", "ember"].iter().any(|k| t.label.contains(k))) }
 /// (chance per 10_000, cooldown ticks, budget cap, regen per minute)
 fn tuning(act: Act, on: &Trigger) -> (u16, u16, u8, u8) {
     use Act::*;
     let slow = matches!(on, Trigger::RandomTick);
     match act {
         Explode => (10_000, 200, 2, 1), Spawn => (if slow { 500 } else { 2000 }, 400, 2, 1), Drop => (if slow { 1500 } else { 3000 }, 0, 4, 1), Split => (10_000, 200, 4, 1), Spread | Bloom => (if slow { 1500 } else { 10_000 }, 40, 4, 2),
-        Rain | Storm | Snow | Fog | Clear => (if matches!(on, Trigger::Every { .. }) { 2000 } else { 10_000 }, 6000, 64, 10), Trail | Ooze => (5000, 0, 6, 6), Eat | Break | Corrode => (if slow { 2500 } else { 5000 }, 40, 4, 2),
+        Rain | Storm | Snow | Fog | Clear => (if matches!(on, Trigger::Every { .. }) { 2000 } else { 10_000 }, 6000, 64, 10), Trail | Ooze => (5000, 0, 6, 6), Eat | Break | Corrode | Absorb => (if slow { 2500 } else { 5000 }, 40, 6, 3),
         Ignite => (if slow { 1000 } else if matches!(on, Trigger::Every { .. }) { 3000 } else { 10_000 }, 20, 6, 3), Melt | Freeze | Wither | Fertilize | Soak | Transform => (if slow { 2500 } else { 10_000 }, 40, 8, 4),
         Sing | Howl => (5000, 100, 8, 4), Cheer | Scare | Anger | Sadden | Awe | Haunt | Halo => (10_000, 200, 8, 4), Heal | Befriend => (10_000, 100, 8, 4), Teleport => (10_000, 60, 8, 4), Sleep => (10_000, 400, 8, 4),
         Sparkle | Smoke | Steam => (4000, 0, 8, 4), Hop => (3000, 0, 8, 4), Mod(..) => (10_000, 40, 8, 6), Vanish | Die => (10_000, 0, 8, 4), Pack => (10_000, 200, 4, 2),
@@ -308,7 +314,10 @@ fn trigger_say(t: &Trigger, kind: ThingKind) -> &'static str {
 pub fn compile(c: &Clause, h: &Host) -> Out {
     let mut out = Out::default();
     if h.kind == ThingKind::Building { out.fail = "Buildings cannot do things themselves".into(); return out; }
-    let st = c.act.style();
+    let t_block = c.target.as_ref().is_some_and(|t| t.block);
+    // Things that cannot be seen or carried off are broken instead.
+    if t_block && matches!(c.act, Act::Hunt | Act::Steal) { let mut c2 = c.clone(); c2.act = Act::Break; return compile(&c2, h); }
+    let st = if c.ambient && c.act.has_area() { Style::Ambient } else { c.act.style() };
     let tsel = c.target.as_ref().map(|t| t.sel.clone()); let t_living = c.target.as_ref().map(|t| t.living);
     let tlabel = c.target.as_ref().map(|t| t.label.clone()).unwrap_or_default();
     // "drops X when it dies" is a plain drop.
@@ -325,8 +334,8 @@ pub fn compile(c: &Clause, h: &Host) -> Out {
         if trig.is_none() && usable { trig = ev; explicit = true; said.push(w.label(wt.as_ref().map(|t| t.label.as_str()).unwrap_or(""), h.kind)); }
         else if let Some(cd) = w.cond(ws, h.kind) { conds.push(cd); said.push(w.label(wt.as_ref().map(|t| t.label.as_str()).unwrap_or(""), h.kind)); }
     }
-    let Some((mut trigger, ctr)) = trig.or_else(|| default_trigger(c, h, &tsel, t_living)) else {
-        out.fail = format!("a {} cannot {}", h.kind.label().to_lowercase(), plain(c.act.verb())); return out;
+    let Some((mut trigger, ctr)) = trig.or_else(|| default_trigger(c, h, &tsel, t_living, st, !conds.is_empty())) else {
+        out.fail = format!("{} cannot {}", article(&h.kind.label().to_lowercase()), plain(c.act.verb())); return out;
     };
     let mut mode = match ctr { Ctr::Other => Mode::Direct(Who::Other), Ctr::Target => Mode::Direct(Who::Target), Ctr::Owner => Mode::Direct(Who::Owner), Ctr::Me => Mode::Direct(Who::Me), Ctr::None => Mode::Area };
     if let (Mode::Direct(Who::Target), Some(Who::Owner)) = (mode, c.target.as_ref().and_then(|t| t.who)) { mode = Mode::Direct(Who::Owner); }
@@ -335,20 +344,24 @@ pub fn compile(c: &Clause, h: &Host) -> Out {
     // Put the target where it belongs: in the trigger, in a condition, or in the area effect.
     let mut near = None;
     if let Some(sel) = tsel.clone() {
-        match mode {
+        if t_block && matches!(c.act, Act::Flee | Act::Worship | Act::Guard) { conds.push(Cond::Near { what: sel, r: 6, cmp: Cmp::Ge, n: 1 }); }
+        else { match mode {
             Mode::Area => near = Some(sel),
             Mode::Direct(w) => {
                 let slot = match &mut trigger { Trigger::Touched { by: s } | Trigger::Hit { by: s } | Trigger::Strikes { what: s } | Trigger::Sees { what: s } | Trigger::Broken { by: s } => Some(s), _ => None };
                 match slot { Some(s) if explicit || *s == Sel::default() || *s == living() => { if *s != sel { if *s == Sel::default() || *s == living() { *s = sel; } else { conds.push(Cond::Is { who: w, sel }); } } } Some(_) => {} None if w != Who::Me && w != Who::Owner => conds.push(Cond::Is { who: w, sel }), None => {} }
             }
-        }
+        } }
     }
+    conds.truncate(4);
     let Some(eff) = effects(c, mode, h, near) else {
         out.fail = match c.act { Act::Spawn | Act::Drop | Act::Transform | Act::Trail => format!("nothing like {} exists here yet", if tlabel.is_empty() { "that" } else { &tlabel }), _ => format!("it needs someone to {}", plain(c.act.verb())) }; return out;
     };
     let (chance, cooldown, cap, regen) = tuning(c.act, &trigger);
     let mut rule = Rule::new(trigger, &conds, &eff);
     rule.chance = if c.chance > 0 { c.chance } else { chance }; rule.cooldown = cooldown; rule.budget = Budget { cap, regen };
+    // An effect renewed on a timer lasts just past the next renewal.
+    if let Trigger::Every { ticks } = rule.on { for e in &mut rule.effects { if let Effect::ModProp { dur, .. } = e { *dur = ticks + 20; } } if matches!(c.act, Act::Mod(..)) { rule.chance = 10_000; rule.cooldown = 0; } }
     if let Err(e) = validate::rule(&mut rule, h.kind, h.reg) { out.fail = e.0; return out; }
     let when_say = if said.is_empty() { trigger_say(&rule.on, h.kind).to_string() } else { said.join(" ") };
     out.say = say(c, &tlabel, &when_say, mode);
@@ -362,9 +375,10 @@ pub fn compile(c: &Clause, h: &Host) -> Out {
         _ => out.rules.push(rule),
     }
     out.rules.retain_mut(|r| validate::rule(r, h.kind, h.reg).is_ok());
-    if out.rules.is_empty() && c.act != Act::Die { out.fail = format!("a {} cannot {}", h.kind.label().to_lowercase(), plain(c.act.verb())); }
+    if out.rules.is_empty() && c.act != Act::Die { out.fail = format!("{} cannot {}", article(&h.kind.label().to_lowercase()), plain(c.act.verb())); }
     out
 }
+pub fn article(s: &str) -> String { if s.starts_with(['a', 'e', 'i', 'o', 'u']) { format!("an {s}") } else { format!("a {s}") } }
 
 fn plain(verb: &str) -> String {
     let mut w = verb.split(' '); let first = w.next().unwrap_or("");
@@ -377,12 +391,18 @@ fn say(c: &Clause, tlabel: &str, when: &str, mode: Mode) -> String {
     let t = tlabel;
     let who = |d: &str| if t.is_empty() { d.to_string() } else { t.to_string() };
     let victim = match mode { Mode::Direct(Who::Owner) => "you", Mode::Direct(Who::Me) => "itself", Mode::Direct(Who::Target) => "what you aim at", Mode::Direct(_) => "whoever it meets", Mode::Area => "what is near" };
+    let typed = |d: &str| if c.said.is_empty() { d.to_string() } else { c.said.clone() };
     let body = match c.act {
-        Explode | Sing | Howl | Vanish | Split | Hop | Sparkle | Smoke | Steam | Chime | Bloom | Ooze | Pack | Haunt | Squeak | Douse | Rain | Storm | Snow | Fog | Clear | Die | Thump => c.act.verb().to_string(),
+        Sing | Howl | Hop | Sparkle | Chime | Squeak => typed(c.act.verb()),
+        Explode | Vanish | Split | Smoke | Steam | Bloom | Ooze | Pack | Haunt | Douse | Rain | Storm | Snow | Fog | Clear | Die | Thump => c.act.verb().to_string(),
         Teleport => if t.is_empty() && matches!(mode, Mode::Direct(Who::Me) | Mode::Area) { "blinks away".into() } else { format!("teleports {}", who(victim)) },
+        Launch => format!("throws {} into the air", who(victim)),
         Transform => { let to = c.into.as_ref().map(|x| x.label.as_str()).unwrap_or("something else"); if t.is_empty() { format!("turns into {to}") } else { format!("turns {t} into {to}") } }
         Fertilize => if t.is_empty() { "makes plants grow".into() } else { format!("makes {t} grow") },
         Spread => if t.is_empty() { "spreads".into() } else { format!("spreads over {t}") },
+        Absorb => format!("soaks up {}", who("water")),
+        Flee if matches!(mode, Mode::Area) => format!("panics near {}", who("it")),
+        Guard if c.target.as_ref().is_some_and(|x| x.block) => format!("guards {t}, attacking creatures that come close"),
         Eat | Break | Melt | Corrode | Wither | Soak | Steal | Spawn | Drop | Trail | Worship | Follow | Flee | Hunt | Guard => format!("{} {}", c.act.verb(), who(match c.act { Eat => "plants", Break => "soft blocks", Melt => "what can melt", Corrode => "soft blocks", Wither => "plants", Soak => "what is near", Steal => "valuables", Follow | Guard | Worship => "you", Flee => "danger", Hunt => "prey", _ => "things" })),
         Cheer | Scare | Anger | Sadden | Awe | Halo => format!("{} {}", c.act.verb(), who(if matches!(mode, Mode::Area) { "those nearby" } else { victim })),
         _ => format!("{} {}", c.act.verb(), who(victim)),

@@ -44,3 +44,26 @@ Sheet content geometry is `home_main.rs::inner()` (24 inset, 16 under the header
 `scripts/cargo-lock.sh run --release -p ws-ui --example home_shots -- <out dir> [scene prefix ...]` paints every screen at 1280x720 and 1920x1080 to PNG (62 images) from `demo_data()`. The painter is a stand-in: backdrop, thumbnails, thing icons and the person are placeholders; boxes, glass, shadows and text are the real draw list. `HomeUi::stage("worlds_delete")` etc. puts the menus in a named state (shots and tests only).
 The Home scrim is drawn by `home_main.rs::scrim` (whole-device-pixel strips, no overlap, at most 2 alpha steps apart), not `Ui::scrim_left`; `home_scrim_has_no_seams_at_any_size` checks it. Pause can reuse it if `scrim` is made public.
 Measured on the test Mac (M6): every sheet builds in 0.004 to 0.48 ms per frame (Creations with 507 cards is the slowest), 290 to 790 draw items, at 1280x720, 1920x1080 and 1024x640.
+
+## Art direction v2: things from the valley (docs/ART_UI.md)
+The default look. `HomeUi::plain = true` gives the v1 glass sheets back (wire it to the Plain accessibility switch when `AppSettings` has one; all v1 code and tests are kept). Behaviour, data and actions are identical in both.
+| Screen | Object | File |
+|---|---|---|
+| Home | a signpost: a squared post running out of the bottom of the frame, six boards pegged to it (Play is the big freshly painted one with the world's name in a hand), a small weathered Quit board. The pointed-at board swings out on a loose spring. No wordmark: the hero scene's voxel title is the title | `home_paper.rs::signpost` |
+| New World | an open leather journal. Left page: how it begins (ringed in ink) and the chronicler's summary. Right page: a page per topic (Basics, World, Nature, People, Change, Rules), presets as "bundles of notes", Create World as a red stamp | `home_paper.rs::new_world` |
+| Settings | the same journal: contents on the left, the topic's rows on the right | `home_paper.rs::settings` |
+| Player | the live person standing free in the scene on a board; one pinned sheet of notes beside them | `home_paper.rs::player` |
+| My Worlds | framed paintings leaning on shelves, names on scraps under the shelf edge, a pinned note for the chosen one | `home_shelf.rs::my_worlds` |
+| Creations | paper cards pinned to a cloth board in a wooden frame, a pinned label for the chosen one | `home_shelf.rs::creations` |
+| Import | a letter: checks ticked in ink, a wax seal when it passes | `home_shelf.rs::import` |
+| Confirm | a small paper note (`craft::slip`), red tag to confirm | `home_craft.rs` |
+`home_craft.rs` is the kit: `plank`, `peg`, `pin`, `paper`, `journal`, `ribbon`, `frame`, `rule`, `ink_ring`, `word` / `words_row` (a choice = a word ringed in ink), `tag` (stamped paper tag: `Stamp`, `Plain`, `Red`, `Quiet`), `slip`, `carved`, `on_paper`. Today they are built from `Box` / `Shadow` / text so they run on any renderer; each is the one place to switch to the lead's `Sheet` / `Ink` / `Seal` materials (docs/build/ui-materials.md) as the `Ui` builders land. Shared v1 pieces (`tile`, `pick_grid`, `fact`, the settings rows, the option rows) check `ui.on_paper` and draw in ink.
+`home::option_rows(ui, ed, s, cx, advanced, tab)` gives just the rows of one page, for callers with their own page switch (the journal uses it; `world_options` still draws Simple / Advanced itself).
+
+### Signpost and the hero scene: the agreement proposed to the hero agent
+**Drawn boards, not voxels, anchored to the screen.** Reasons: the hero camera travels and cuts between shots, so a post that is real geometry would leave the frame or need re-planting every shot; ws-render cannot set crisp text on 3D faces; hit testing stays exact and free. What ties it to the scene instead:
+- `home::signpost_post(canvas) -> Rect` and `home::signpost_boards(canvas) -> [Rect; 7]` (canvas pt, pure) say exactly where it stands. Everything is left of 40% of the width (tested), which is the third `hero.md` already keeps calm.
+- The post runs off the bottom edge, so it reads as planted in ground below the frame from any camera.
+- Light: boards are lit from the upper left like every UI material. If the hero wants the post to belong more, it can (a) keep the ground behind `signpost_post` darker than the sky, (b) add a soft `Blot` shadow to the right of the post with the sun's colour, using the rects above. No call into ws-ui is needed.
+- If the hero agent prefers a real post in a locked-off shot, the same two functions give the screen rects to project; say so in `docs/build/hero.md` and the boards can drop their drawn post and keep only the lettering and hit areas.
+The signpost fades out while any journal, shelf or board is open (one strong object at a time) and takes no input then.

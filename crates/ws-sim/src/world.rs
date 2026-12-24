@@ -229,7 +229,7 @@ pub struct Chest { pub slots: Vec<ItemStack>, pub cairn: bool, pub made: u64 }
 
 /// Cached lookups that depend on the registry. Rebuilt whenever the registry is.
 #[derive(Clone, Default)]
-pub struct Ids { pub cairn: BlockId, pub water_like: Vec<BlockId>, pub bedrolls: Vec<BlockId> }
+pub struct Ids { pub cairn: BlockId, /** per block id: `physics::L_*` bits */ pub shape: Vec<u8> }
 
 pub struct World {
     // ---- identity

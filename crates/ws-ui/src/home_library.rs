@@ -19,6 +19,7 @@ pub struct Library {
     pub(super) cselected: Option<Thing>,
     pub(super) confirm_cdelete: bool,
     pub(super) corder: Vec<usize>,
+    pub(super) csig: Option<(usize, usize, u64)>,
     pub(super) buf: String,
 }
 
@@ -49,9 +50,15 @@ impl Library {
         let lib = self; let cs = &data.creations;
     lib.kind = lib.kind.min(KINDS.len() - 1);
     let kind = KINDS[lib.kind].1;
-    lib.corder.clear();
-    lib.corder.extend((0..cs.len()).filter(|&i| kind.is_none_or(|k| cs[i].thing.kind == k) && (lib.cquery.is_empty() || matches(&cs[i].name, &lib.cquery))));
-    lib.corder.sort_unstable_by(|&a, &b| cs[a].name.to_lowercase().cmp(&cs[b].name.to_lowercase()).then(a.cmp(&b)));
+    // Sorting 500 names is the dearest thing on this screen: only when the list, the kind or the search changed.
+    let sig = (cs.len(), lib.kind, cs.iter().map(|c| c.name.len() as u64 * 31 + c.thing.kind as u64).sum::<u64>() ^ rng::hash_str(&lib.cquery));
+    if lib.csig != Some(sig) {
+        lib.csig = Some(sig);
+        lib.corder.clear();
+        lib.corder.extend((0..cs.len()).filter(|&i| kind.is_none_or(|k| cs[i].thing.kind == k) && (lib.cquery.is_empty() || matches(&cs[i].name, &lib.cquery))));
+        lib.corder.sort_by_cached_key(|&i| (cs[i].name.to_lowercase(), i));
+    }
+    lib.corder.retain(|&i| i < cs.len());
     if !lib.corder.iter().any(|&i| Some(cs[i].thing) == lib.cselected) { if lib.cselected.is_some() || lib.corder.is_empty() { lib.confirm_cdelete = false; } lib.cselected = lib.corder.first().map(|&i| cs[i].thing); }
     }
     pub(super) fn stage_delete(&mut self, creation: bool) { if creation { self.confirm_cdelete = true } else { self.confirm_delete = true } }

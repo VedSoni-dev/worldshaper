@@ -218,7 +218,7 @@ pub(super) fn import(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, open: bool) -
                     }
                 }
             });
-            if im.failed() || im.done() { if tag(ui, "Another\u{2026}", Rect::new(b.x, fy, 104.0, 36.0), Tag::Quiet).clicked { ui.emit(UiAction::ImportFile); } }
+            if (im.failed() || im.done()) && tag(ui, "Another\u{2026}", Rect::new(b.x, fy, 104.0, 36.0), Tag::Quiet).clicked { ui.emit(UiAction::ImportFile); }
             if im.done() {
                 if tag(ui, "Play", Rect::new(b.right() - 104.0, fy - 6.0, 104.0, 44.0), Tag::Stamp).clicked { ui.emit(UiAction::OpenWorld(im.world.clone())); }
                 if tag(ui, "Play a fork", Rect::new(b.right() - 104.0 - 124.0, fy, 114.0, 36.0), Tag::Plain).clicked { ui.emit(UiAction::ForkWorld(im.world.clone())); }

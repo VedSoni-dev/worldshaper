@@ -104,7 +104,7 @@ pub struct SpellDef { pub key: Sym, pub name: String, pub lore: String, pub tags
 
 /// A stampable structure. Voxels index `palette`; 0 = leave the world alone.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
-pub struct StructureDef { pub key: Sym, pub name: String, pub tags: Vec<Sym>, pub size: (u8, u8, u8), /** key per palette slot, slot 0 unused; "air" clears. */ pub palette: Vec<Sym>, /** Layers bottom up, each a list of rows (z) of characters (x). '.' = leave, 'a'.. = palette[1].. */ pub layers: Vec<Vec<String>>, pub sink: u8, pub origin: Origin }
+pub struct StructureDef { pub key: Sym, pub name: String, pub tags: Vec<Sym>, pub size: (u8, u8, u8), /** key per palette slot, slot 0 unused; "air" clears. */ pub palette: Vec<Sym>, /** Layers bottom up, each a list of rows (z) of characters (x). '.' = leave, 'a'.. = palette[1].. */ pub layers: Vec<Vec<String>>, pub sink: u8, /** What a finder reads in the book. */ pub lore: String, pub origin: Origin }
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
 pub struct StructureSpawn { pub structure: Sym, pub biomes: Vec<Sym>, pub spacing: u16, pub chance_pct: u8, pub y_min: u8, pub y_max: u8, pub underground: bool }
 
@@ -128,3 +128,9 @@ pub struct OreDef { pub block: Sym, pub y_min: u8, pub y_max: u8, pub y_peak: u8
 /// A villager written by hand.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
 pub struct AuthoredVillager { pub key: Sym, pub name: String, pub age: u8, pub job: Sym, pub traits: [u8; 6], pub look: Appearance, pub voice: Sym, pub home: (i32, i32, i32), pub work: (i32, i32, i32), pub bio: String, pub secret: String, pub relations: Vec<(Sym, i8, String)>, pub beliefs: Vec<(Sym, u8)> }
+
+/// What a crate inside a structure holds the first time it is opened. `key` is a structure key or a structure tag; the key wins.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
+pub struct LootDef { pub key: Sym, pub rolls_min: u8, pub rolls_max: u8, pub picks: Vec<LootPick> }
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
+pub struct LootPick { pub thing: Thing, pub min: u8, pub max: u8, pub weight: u16, /** Material for tools and armour. */ pub material: Sym }

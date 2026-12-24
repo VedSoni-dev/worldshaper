@@ -156,6 +156,8 @@ pub(crate) fn update_projectile(w: &mut World, e: &mut Entity) {
     if let Some((id, t)) = hit {
         e.pos += d * t; e.alive = false;
         let dealt = w.hurt(id, e.brain.dmg.max(1), DamageKind::Pierce, e.owner);
+        // the arrow or stone itself may carry rules (fire arrows, poisoned darts)
+        if !e.stack.is_empty() && e.stack.thing.kind == ThingKind::Item && w.creatures.fires.len() < 512 { let at = BlockPos::from_vec(e.pos); w.creatures.fires.push(crate::rules::Fire::new(&Trigger::Strikes { what: Sel::default() }, crate::rules::Host::Item { holder: e.owner, item: e.stack.thing.key }, at).by(id).aim(id, at)); }
         if dealt > 0 { let p = e.pos; w.sound(p, sym!("hit"), 0.7, 1.2); }
         // a spent arrow sometimes survives
         if !e.stack.is_empty() && w.rng(e.id.0 as u64, 0x6172).below(100) < 30 { let st = std::mem::take(&mut e.stack); w.drop_item(e.pos, st, Vec3::new(0.0, 1.5, 0.0)); }

@@ -9,6 +9,7 @@
 #[path = "home_settings.rs"] mod settings;
 pub use main::{HomeUi, NewWorld, Screen, Start};
 pub use model::*;
+pub use paper::{signpost_boards, signpost_post};
 pub use options::{world_options, EditorCtx, OptionEditor};
 pub use settings::reset_tab;
 #[cfg(test)] #[path = "home_tests.rs"] mod tests;

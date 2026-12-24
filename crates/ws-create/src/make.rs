@@ -13,7 +13,7 @@ const HEAVY: &[Prop] = &[P::Heat, P::Cold, P::Toxic, P::Sharp, P::Aggressive, P:
 const MID: &[Prop] = &[P::Alive, P::Speed, P::Glow, P::Fluid, P::Flying, P::Size, P::Growth];
 
 pub fn legal(kind: ThingKind, p: Prop) -> bool {
-    match kind { ThingKind::Block => !CREATURE_ONLY.contains(&p), ThingKind::Item => !CREATURE_ONLY.contains(&p) && !BLOCK_ONLY.contains(&p), ThingKind::Creature => !BLOCK_ONLY.contains(&p), _ => true }
+    match kind { ThingKind::Block => !CREATURE_ONLY.contains(&p), ThingKind::Item => !CREATURE_ONLY.contains(&p) && !BLOCK_ONLY.contains(&p), ThingKind::Creature => !BLOCK_ONLY.contains(&p) && !matches!(p, P::Hard | P::Brittle), _ => true }
 }
 pub fn power(p: &Props) -> u32 { p.iter().map(|(k, v)| v as u32 * if HEAVY.contains(&k) { 3 } else if MID.contains(&k) { 2 } else { 1 }).sum::<u32>() / 100 }
 
@@ -23,7 +23,7 @@ pub fn power(p: &Props) -> u32 { p.iter().map(|(k, v)| v as u32 * if HEAVY.conta
 pub struct Reaction {
     pub id: String,
     /// Opposed pair: the smaller value is taken from both; at `min` or more the reaction itself fires.
-    pub clash: Option<(Prop, Prop)>, pub min: u8,
+    pub clash: Option<(Prop, Prop)>, pub min: u8, /** The first of the pair only counts above this. */ pub floor: u8,
     pub needs: Vec<(Prop, u8)>, pub any: Vec<(Prop, u8)>, /** Must stay below. */ pub lacks: Vec<(Prop, u8)>, pub kinds: Vec<ThingKind>,
     /// Only when something alive was fused into something that was not.
     pub wake: bool, /** One seeded property up, another down. */ pub wild: bool,
@@ -188,9 +188,9 @@ impl Draft {
         let mk = m.thing().kind; let dk = self.kind();
         let mp = match m { Creation::Building(b) => *reg.bprops(reg.block_id(main_block(b))), _ => props(m) };
         let ml = match m { Creation::Building(b) => reg.block_by_key(main_block(b)).map(|d| d.look).unwrap_or_default(), _ => look(m) };
-        let d0 = self.raw;
+        let d0 = self.raw; let runny = mk == ThingKind::Block && mp.get(P::Solid) < 50;
         for &p in Prop::ALL {
-            let (d, mv) = (d0.get(p) as u32, mp.get(p) as u32);
+            let (d, mv) = (d0.get(p) as u32, if runny && matches!(p, P::Hard | P::Brittle) { 0 } else { mp.get(p) as u32 });
             let v = if BLEND.contains(&p) { if d == 0 { mv } else if mv == 0 { d } else { (3 * d + 2 * mv + 2) / 5 } } else if mv == 0 { d } else if d == 0 { mv * 3 / 4 } else { (d.max(mv) + d.min(mv) / 4).min(100) };
             self.raw.set(p, v as u8);
         }
@@ -198,7 +198,7 @@ impl Draft {
         if dk == ThingKind::Block { for p in [P::Solid, P::Loose] { self.raw.set(p, d0.get(p)); } if d0.get(P::Fluid) > 0 { self.raw.set(P::Solid, 0); } }
         if dk == ThingKind::Block && mk == ThingKind::Creature && d0.get(P::Alive) == 0 && mp.get(P::Alive) >= 40 { self.wake = Some(match m { Creation::Species(s) if s.voice.is_some() => s.voice, _ => Sym::new("squeak") }); }
         if dk == ThingKind::Item && mk == ThingKind::Creature && mp.get(P::Alive) >= 40 { self.wake = Some(Sym::new("squeak")); }
-        let mut l = look(&self.c); l.base = color::mix(l.base, ml.base, 0.4); l.accent = color::mix(l.accent, ml.accent, 0.5);
+        let mut l = look(&self.c); l.base = color::mix(l.base, ml.base, if dk == ThingKind::Spell && mk != ThingKind::Spell { 0.75 } else { 0.4 }); l.accent = color::mix(l.accent, ml.accent, 0.5);
         if matches!(l.pattern, Pattern::Flat | Pattern::Grain) && !matches!(ml.pattern, Pattern::Flat | Pattern::Grain) { l.pattern = ml.pattern; }
         set_look(&mut self.c, l);
         let role = match &self.c { Creation::Item(d) => d.role, _ => ItemRole::Material };
@@ -235,47 +235,66 @@ pub fn convert_rule(r: &Rule, from: ThingKind, to: ThingKind, role: ItemRole, re
     validate::rule(&mut r, to, reg).ok().map(|_| r)
 }
 
-/// What a bundle of properties would do if it were let loose: used for spells and for "X of fire".
-pub fn payload(p: &Props) -> Vec<(Act, u8)> {
-    const T: &[(Prop, u8, Act)] = &[(P::Explosive, 30, Act::Explode), (P::Heat, 40, Act::Ignite), (P::Cold, 40, Act::Freeze), (P::Charged, 30, Act::Shock), (P::Toxic, 30, Act::Poison), (P::Healing, 20, Act::Heal), (P::Corrosive, 30, Act::Corrode), (P::Wet, 50, Act::Soak),
-        (P::Levity, 40, Act::Mod(P::Levity, 60)), (P::Flying, 50, Act::Mod(P::Levity, 60)), (P::Glow, 50, Act::Mod(P::Glow, 60)), (P::Growth, 30, Act::Fertilize), (P::Fertile, 40, Act::Fertilize), (P::Dread, 30, Act::Scare), (P::Charm, 40, Act::Cheer), (P::Sacred, 40, Act::Awe),
-        (P::Sticky, 40, Act::Mod(P::Speed, -50)), (P::Slick, 60, Act::Push), (P::Speed, 60, Act::Mod(P::Speed, 40)), (P::Stealth, 50, Act::Mod(P::Stealth, 60)), (P::Armor, 50, Act::Mod(P::Armor, 40)), (P::Sharp, 50, Act::Harm), (P::Bouncy, 50, Act::Launch), (P::Decay, 40, Act::Wither), (P::Aggressive, 60, Act::Anger), (P::Loud, 50, Act::Howl), (P::Hard, 70, Act::Mod(P::Armor, 40))];
-    let mut v: Vec<(u8, usize, Act)> = T.iter().enumerate().filter(|(_, (k, min, _))| p.get(*k) >= *min).map(|(i, (k, _, a))| (p.get(*k), i, *a)).collect();
+/// Who a loose property acts through: a weapon's strike, a spell, something worn, something eaten.
+#[derive(Clone, Copy, PartialEq, Eq)] pub enum Via { Weapon, Spell, Wear, Food }
+/// What a bundle of properties does when it is let loose: "sword of ice" freezes, "boots of rabbit" make you fast.
+pub fn payload(p: &Props, via: Via) -> Vec<(Act, u8)> {
+    // (property, least value, act, weapon, spell, wear, food)
+    const T: &[(Prop, u8, Act, bool, bool, bool, bool)] = &[
+        (P::Explosive, 30, Act::Explode, true, true, false, true), (P::Heat, 40, Act::Ignite, true, true, false, true), (P::Cold, 40, Act::Freeze, true, true, false, true), (P::Charged, 30, Act::Shock, true, true, false, true),
+        (P::Toxic, 30, Act::Poison, true, true, false, false), (P::Corrosive, 30, Act::Mod(P::Armor, -40), true, true, false, false), (P::Healing, 20, Act::Heal, false, true, true, false), (P::Wet, 50, Act::Soak, false, true, false, false),
+        (P::Levity, 40, Act::Mod(P::Levity, 60), false, true, true, true), (P::Flying, 50, Act::Mod(P::Flying, 60), false, true, true, true), (P::Glow, 50, Act::Mod(P::Glow, 60), false, true, false, true), (P::Growth, 30, Act::Fertilize, false, true, false, false), (P::Fertile, 40, Act::Fertilize, false, true, false, false),
+        (P::Dread, 30, Act::Scare, true, true, false, false), (P::Charm, 40, Act::Cheer, false, true, false, false), (P::Sacred, 40, Act::Awe, false, true, false, false), (P::Sticky, 40, Act::Mod(P::Speed, -50), true, true, false, false),
+        (P::Speed, 60, Act::Mod(P::Speed, 40), false, true, true, true), (P::Stealth, 50, Act::Mod(P::Stealth, 60), false, true, true, true), (P::Armor, 50, Act::Mod(P::Armor, 40), false, true, false, false), (P::Sharp, 50, Act::Harm, false, true, false, false),
+        (P::Bouncy, 50, Act::Launch, true, true, false, false), (P::Decay, 40, Act::Wither, false, true, false, false), (P::Size, 60, Act::Mod(P::Size, 40), false, true, false, true), (P::Strength, 50, Act::Mod(P::Strength, 40), false, true, true, true),
+        (P::Jump, 50, Act::Mod(P::Jump, 50), false, false, true, true), (P::Swimming, 60, Act::Mod(P::Swimming, 70), false, false, true, true)];
+    let mut v: Vec<(u8, usize, Act)> = T.iter().enumerate().filter(|(_, r)| p.get(r.0) >= r.1 && match via { Via::Weapon => r.3, Via::Spell => r.4, Via::Wear => r.5, Via::Food => r.6 }).map(|(i, r)| (p.get(r.0), i, r.2)).collect();
     v.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let mut out: Vec<(Act, u8)> = Vec::new(); for (val, _, a) in v { if !out.iter().any(|o| o.0 == a) { out.push((a, val)); } }
     out
 }
+/// A few plain words for what a property does, for the notes.
+pub fn prop_gloss(p: Prop) -> &'static str {
+    match p {
+        P::Glow => "gives light", P::Heat => "hot", P::Cold => "cold", P::Toxic => "poisons on touch", P::Explosive => "blows up in fire", P::Levity => "floats", P::Flying => "flies", P::Speed => "fast", P::Bouncy => "bouncy", P::Sticky => "sticky", P::Slick => "slippery",
+        P::Sharp => "cuts", P::Armor => "shrugs off blows", P::Hard => "hard to break", P::Mass => "heavy", P::Alive => "alive", P::Growth => "grows", P::Spread => "spreads by itself", P::Edible => "good to eat", P::Healing => "heals", P::Stealth => "hard to see",
+        P::Dread => "frightening", P::Charm => "charming", P::Sacred => "holy", P::Magic => "magical", P::Loud => "loud", P::Value => "valuable", P::Charged => "electric", P::Conductive => "carries charge", P::Corrosive => "eats through things", P::Flammable => "burns",
+        P::Fuel => "burns long", P::Brittle => "shatters", P::Wet => "wet", P::Aggressive => "attacks on sight", P::Fearful => "easily scared", P::Social => "keeps to its kind", P::Curious => "curious", P::Tameable => "can be tamed", P::Smart => "clever", P::Senses => "keen senses",
+        P::Nocturnal => "wakes at night", P::Hunger => "always hungry", P::Size => "big", P::Strength => "hits hard", P::Jump => "jumps high", P::Swimming => "swims", P::Burrow => "digs", P::Breeds => "breeds", P::Decay => "rots", P::Fertile => "feeds plants", P::Buoyant => "floats on water",
+        P::Climbable => "climbable", P::Porous => "soaks up water", P::Meltable => "melts", P::Freezable => "can freeze", P::Sunfed => "needs light", P::Thirsty => "needs water", P::Aging => "short-lived", P::Solid => "solid", P::Fluid => "flows", P::Loose => "falls", P::Opaque => "blocks light",
+    }
+}
 
 fn dkind(p: Prop) -> DamageKind { match p { P::Wet => DamageKind::Drown, P::Heat => DamageKind::Fire, P::Cold => DamageKind::Cold, P::Charged => DamageKind::Shock, P::Toxic => DamageKind::Poison, P::Hard | P::Mass => DamageKind::Blunt, P::Sharp => DamageKind::Pierce, _ => DamageKind::Magic } }
 pub fn prop_word(p: Prop) -> &'static str {
-    match p { P::Wet => "water", P::Heat => "heat", P::Cold => "cold", P::Charged => "lightning", P::Toxic => "poison", P::Glow => "light", P::Hard => "hard things", P::Mass => "heavy things", P::Sharp => "sharp things", P::Sacred => "holy things", P::Dread => "dread", P::Loud => "noise", P::Magic => "magic", P::Corrosive => "acid", _ => p.name() }
+    match p { P::Wet => "water", P::Cold => "cold", P::Charged => "lightning", P::Toxic => "poison", P::Glow => "light", P::Hard => "hard things", P::Mass => "heavy things", P::Sharp => "sharp things", P::Heat => "fire", P::Sacred => "holy things", P::Dread => "dread", P::Loud => "noise", P::Magic => "magic", P::Corrosive => "acid", _ => p.name() }
 }
-fn weakness_for(p: &Props, kind: ThingKind) -> Prop {
-    const T: &[(Prop, Prop)] = &[(P::Heat, P::Wet), (P::Cold, P::Heat), (P::Explosive, P::Wet), (P::Charged, P::Wet), (P::Fluid, P::Cold), (P::Wet, P::Cold), (P::Toxic, P::Heat), (P::Dread, P::Glow), (P::Stealth, P::Glow), (P::Nocturnal, P::Glow), (P::Magic, P::Sacred), (P::Flammable, P::Heat),
-        (P::Armor, P::Heat), (P::Hard, P::Heat), (P::Levity, P::Wet), (P::Flying, P::Wet), (P::Growth, P::Cold), (P::Spread, P::Cold), (P::Sacred, P::Dread), (P::Glow, P::Wet), (P::Corrosive, P::Wet)];
-    let mut best = (0u8, P::Cold);
-    for (k, w) in T { let v = p.get(*k); if v >= 40 && v > best.0 && legal(kind, *k) && p.get(*w) < 40 { best = (v, *w); } }
-    best.1
+fn weakness_for(p: &Props, base: &Props, kind: ThingKind) -> Prop {
+    const T: &[(Prop, Prop)] = &[(P::Heat, P::Wet), (P::Cold, P::Heat), (P::Explosive, P::Wet), (P::Charged, P::Wet), (P::Fluid, P::Cold), (P::Wet, P::Cold), (P::Toxic, P::Heat), (P::Dread, P::Glow), (P::Magic, P::Sacred), (P::Flammable, P::Heat),
+        (P::Armor, P::Heat), (P::Levity, P::Wet), (P::Flying, P::Wet), (P::Growth, P::Cold), (P::Spread, P::Cold), (P::Sacred, P::Dread), (P::Glow, P::Wet), (P::Corrosive, P::Wet), (P::Stealth, P::Loud), (P::Sticky, P::Heat), (P::Bouncy, P::Sharp)];
+    // What it gained matters most; failing that, what it is most of.
+    let mut best = (0i32, P::Cold);
+    for (k, w) in T { let v = p.get(*k) as i32; let gain = v - base.get(*k) as i32; let score = if gain >= 15 { 100 + gain } else if v >= 40 { v } else { 0 }; if score > best.0 && legal(kind, *k) && p.get(*w) < 20 { best = (score, *w); } }
+    if p.get(P::Cold) >= 20 && best.1 == P::Cold { P::Heat } else { best.1 }
 }
 fn weakness_rules(kind: ThingKind, w: Prop, reg: &Registry) -> Vec<Rule> {
     let hurt = |amount: u8| [Effect::Damage { who: Who::Me, amount, kind: dkind(w) }, Effect::Fx { fx: Sym::new("fizzle"), sound: Sym::new("hurt") }];
     let gone = [Effect::Fx { fx: Sym::new("fizzle"), sound: Sym::new("fizzle") }, Effect::Break { at: Where::Here, drop: false }];
     let near = Sel::default().needs(w, Cmp::Ge, 40);
-    let mut v = Vec::new();
-    match kind {
-        ThingKind::Creature => {
-            if w == P::Glow { v.push(Rule::new(Trigger::Every { ticks: 40 }, &[Cond::Light { cmp: Cmp::Ge, v: 12 }], &hurt(6))); }
-            else { v.push(Rule::new(Trigger::Touched { by: near }, &[], &hurt(12)).cooldown(20)); }
-            match w { P::Wet => v.push(Rule::new(Trigger::FlagSet(Flag::Wet), &[], &hurt(10)).cooldown(40)), P::Heat => v.push(Rule::new(Trigger::FlagSet(Flag::Burning), &[], &hurt(14)).cooldown(20)), P::Cold => v.push(Rule::new(Trigger::Weather(WeatherKind::Snow), &[], &hurt(8))), P::Charged => v.push(Rule::new(Trigger::FlagSet(Flag::Charged), &[], &hurt(14)).cooldown(20)), _ => {} }
-        }
-        ThingKind::Block => {
-            if w == P::Glow { v.push(Rule::new(Trigger::RandomTick, &[Cond::Light { cmp: Cmp::Ge, v: 12 }], &gone).chance_pct(25.0)); }
-            else { v.push(Rule::new(Trigger::NeighborChanged, &[Cond::Adjacent { what: near, dirs: 0x3F }], &gone)); }
-            match w { P::Wet => v.push(Rule::new(Trigger::FlagSet(Flag::Wet), &[], &gone)), P::Heat => v.push(Rule::new(Trigger::FlagSet(Flag::Burning), &[], &gone)), _ => {} }
-        }
-        _ => {}
-    }
-    v.retain_mut(|r| validate::rule(r, kind, reg).is_ok()); v
+    let mut r = match (kind, w) {
+        (ThingKind::Creature, P::Wet) => Rule::new(Trigger::FlagSet(Flag::Wet), &[], &hurt(10)).cooldown(40),
+        (ThingKind::Creature, P::Heat) => Rule::new(Trigger::FlagSet(Flag::Burning), &[], &hurt(14)).cooldown(20),
+        (ThingKind::Creature, P::Charged) => Rule::new(Trigger::FlagSet(Flag::Charged), &[], &hurt(14)).cooldown(20),
+        (ThingKind::Creature, P::Glow) => Rule::new(Trigger::Every { ticks: 40 }, &[Cond::Light { cmp: Cmp::Ge, v: 13 }], &hurt(3)),
+        (ThingKind::Creature, P::Loud) => Rule::new(Trigger::Hears { min_r: 6 }, &[], &[Effect::Damage { who: Who::Me, amount: 4, kind: DamageKind::Magic }, Effect::Goal { who: Who::Me, goal: GoalKind::Flee, toward: Who::Me, dur: 100 }]).cooldown(40),
+        (ThingKind::Creature, _) => Rule::new(Trigger::Touched { by: near }, &[], &hurt(12)).cooldown(20),
+        (ThingKind::Block, P::Wet) => Rule::new(Trigger::FlagSet(Flag::Wet), &[], &gone),
+        (ThingKind::Block, P::Heat) => Rule::new(Trigger::FlagSet(Flag::Burning), &[], &gone),
+        (ThingKind::Block, P::Glow) => Rule::new(Trigger::RandomTick, &[Cond::Light { cmp: Cmp::Ge, v: 13 }], &gone).chance_pct(25.0),
+        (ThingKind::Block, _) => Rule::new(Trigger::NeighborChanged, &[Cond::Adjacent { what: near, dirs: 0x3F }], &gone),
+        _ => return vec![],
+    };
+    if validate::rule(&mut r, kind, reg).is_ok() { vec![r] } else { vec![] }
 }
 const QUIRKS: [&str; 12] = ["hums at night", "shivers when rain starts", "hops when struck", "sheds sparks when struck", "sighs at dusk", "sparkles in bright light", "draws curious animals", "rattles at midnight", "purrs when touched", "bursts into confetti at the end", "whistles in storms", "glimmers when wet"];
 fn quirk(i: usize, kind: ThingKind, reg: &Registry) -> (Option<Rule>, Vec<(Prop, i16)>) {
@@ -349,9 +368,9 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
         if r.tint != 0 { tints.push(r.tint); }
         d.notes.push(r.note.clone());
     };
-    if d.react {
+    if d.react && kind != ThingKind::Spell {
         for r in table.iter().filter(|r| r.clash.is_some()) {
-            let (a, b) = r.clash.unwrap(); let clash = d.raw.get(a).min(d.raw.get(b)); if clash == 0 { continue; }
+            let (a, b) = r.clash.unwrap(); let clash = d.raw.get(a).saturating_sub(r.floor).min(d.raw.get(b)); if clash == 0 { continue; }
             if d.raw.get(a) == d.base_props.get(a) && d.raw.get(b) == d.base_props.get(b) { continue; }
             d.raw.set(a, d.raw.get(a) - clash); d.raw.set(b, d.raw.get(b) - clash);
             d.opposition += clash as u32;
@@ -367,17 +386,26 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
             if r.needs.is_empty() && r.any.is_empty() && !r.wake { continue; }
             // Not a reaction if the dominant parent already had all of it.
             let old = r.needs.iter().all(|(p, v)| d.base_props.get(*p) >= *v) && (r.any.is_empty() || r.any.iter().any(|(p, v)| d.base_props.get(*p) >= *v)) && !r.wake;
-            if old { continue; }
+            let fresh = r.wake || r.needs.iter().chain(&r.any).any(|(p, v)| d.raw.get(*p) >= *v && d.raw.get(*p) > d.base_props.get(*p));
+            if old || !fresh { continue; }
             let score = r.needs.iter().map(|(p, _)| d.raw.get(*p)).chain(any).min().unwrap_or(50);
             cands.push((score, i));
         }
         cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         for (score, i) in cands.into_iter().take(2) { let r = &table[i]; fire(&mut d, r, score, reg, &mut adjs, &mut tints); reacted += 1; extra_inst += r.inst as u32; }
     }
+    // Weapons, spells, food and things worn let loose what they are made of, unless the words already said what they do.
+    let via = match &d.c { Creation::Spell(_) => Some((Via::Spell, 2)), Creation::Item(i) => match i.role { ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow => Some((Via::Weapon, 2)), ItemRole::Food => Some((Via::Food, 1)), ItemRole::Armor | ItemRole::Shield => Some((Via::Wear, 1)), _ => None }, _ => None };
+    if let Some((via, n)) = via && d.explicit.is_empty() && d.react {
+        let mut loose = Props::EMPTY;
+        for &k in Prop::ALL { let v = d.raw.get(k); if v > 0 && k != P::Magic && (via == Via::Spell || v as i32 - d.base_props.get(k) as i32 >= 15) && !d.negated.contains(&k) { loose.set(k, v); } }
+        let you = acts::Target { sel: Sel::kind(Kinds::LIVING), thing: None, label: "you".into(), who: Some(Who::Owner), living: true, block: false };
+        for (act, val) in payload(&loose, via).into_iter().take(n) { let mut cl = Clause::of(act, val); if via == Via::Wear { cl.target = Some(you.clone()); } d.behave(&cl, reg, true); }
+    }
     if let (Some(voice), true) = (d.wake, kind == ThingKind::Block || kind == ThingKind::Item) { let on = if kind == ThingKind::Block { Trigger::Hit { by: Sel::default() } } else { Trigger::Used }; let mut r = Rule::new(on, &[], &[Effect::Fx { fx: Sym::new("dust"), sound: voice }]); if validate::rule(&mut r, kind, reg).is_ok() { d.inherited.insert(0, r); } }
 
     // 2. carry what the kind cannot hold over to its nearest meaning, then drop the rest.
-    const XLATE: &[(ThingKind, Prop, Prop, u32)] = &[(ThingKind::Creature, P::Fluid, P::Swimming, 50), (ThingKind::Creature, P::Slick, P::Speed, 20), (ThingKind::Creature, P::Climbable, P::Jump, 40), (ThingKind::Creature, P::Spread, P::Breeds, 30),
+    const XLATE: &[(ThingKind, Prop, Prop, u32)] = &[(ThingKind::Creature, P::Fluid, P::Swimming, 50), (ThingKind::Creature, P::Slick, P::Speed, 20), (ThingKind::Creature, P::Climbable, P::Jump, 40), (ThingKind::Creature, P::Spread, P::Breeds, 30), (ThingKind::Creature, P::Hard, P::Armor, 30),
         (ThingKind::Block, P::Flying, P::Levity, 40), (ThingKind::Block, P::Size, P::Mass, 30), (ThingKind::Block, P::Jump, P::Bouncy, 40), (ThingKind::Block, P::Swimming, P::Buoyant, 40), (ThingKind::Block, P::Aggressive, P::Sharp, 25), (ThingKind::Block, P::Social, P::Charm, 20),
         (ThingKind::Item, P::Flying, P::Levity, 40), (ThingKind::Item, P::Size, P::Mass, 30), (ThingKind::Item, P::Jump, P::Bouncy, 40), (ThingKind::Item, P::Swimming, P::Buoyant, 40), (ThingKind::Item, P::Slick, P::Sharp, 10)];
     for (k, from, to, pct) in XLATE { if *k == kind && d.raw.get(*from) > d.base_props.get(*from) && !d.negated.contains(to) { let v = (d.raw.get(*from) as u32 * pct / 100) as u8; if v > d.raw.get(*to) { d.raw.set(*to, v); } } }
@@ -397,7 +425,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     let changed = p != d.base_props || !d.explicit.is_empty();
     let mut weak_note = None;
     if needs_weak && (changed || d.weakness.is_some()) {
-        let w = d.weakness.filter(|w| p.get(*w) < 40).unwrap_or_else(|| weakness_for(&p, kind));
+        let w = d.weakness.filter(|w| p.get(*w) < 20).unwrap_or_else(|| weakness_for(&p, &d.base_props, kind));
         let wr = weakness_rules(kind, w, reg);
         if !wr.is_empty() { all.extend(wr); weak_note = Some(w); }
     }
@@ -462,7 +490,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     let gain = |k: Prop| (p.get(k) as i32 - d.base_props.get(k) as i32).max(0) as f32;
     if let Some(c) = d.colours.first() { l.base = color::clamp_chroma(*c, 0.17); }
     else {
-        for (k, tint) in [(P::Heat, 0xC8643Cu32), (P::Cold, 0x8FB4C8), (P::Toxic, 0xA8B45A), (P::Magic, 0x8C78B4), (P::Sacred, 0xE0D2A0), (P::Dread, 0x3A3340), (P::Charged, 0xE8E08A), (P::Wet, 0x5F8FA8), (P::Decay, 0x6B6A4A), (P::Value, 0xD9B45A)] { let g = gain(k); if g > 0.0 { l.base = color::mix(l.base, tint, g / 180.0); } }
+        for (k, tint) in [(P::Heat, 0xC8643Cu32), (P::Cold, 0x8FB4C8), (P::Toxic, 0xA8B45A), (P::Magic, 0x8C78B4), (P::Sacred, 0xE0D2A0), (P::Dread, 0x3A3340), (P::Charged, 0xE8E08A), (P::Wet, 0x5F8FA8), (P::Decay, 0x6B6A4A), (P::Value, 0xD9B45A)] { let g = gain(k); if g > 0.0 { l.base = color::mix(l.base, tint, (g / 130.0).min(0.6)); } }
         if kind != ThingKind::Creature && gain(P::Alive) > 0.0 { l.base = color::mix(l.base, 0x7A9A6A, gain(P::Alive) / 250.0); }
         for t in &tints { l.base = color::mix(l.base, *t, 0.3); }
         if gain(P::Glow) > 0.0 { l.base = color::lighten(l.base, gain(P::Glow) / 600.0); }
@@ -470,7 +498,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     }
     l.accent = if let Some(c) = d.colours.get(1) { color::clamp_chroma(*c, 0.17) } else if reacted > 0 || d.colours.len() == 1 { color::lighten(color::rotate(l.base, 30.0), if color::lightness(l.base) > 0.62 { -0.16 } else { 0.16 }) } else if color::dist(l.accent, l.base) < 0.06 || l.base != d.base_look.base { color::lighten(l.base, if color::lightness(l.base) > 0.62 { -0.15 } else { 0.15 }) } else { l.accent };
     if p.get(P::Glow) >= 40 && d.colours.len() < 2 { l.accent = color::lighten(l.accent, 0.12); }
-    if changed && d.colours.is_empty() && color::dist(l.base, d.base_look.base) < 0.035 { l.base = color::lighten(color::rotate(l.base, 25.0), if color::lightness(l.base) > 0.6 { -0.06 } else { 0.06 }); }
+    if changed && d.colours.is_empty() && color::dist(l.base, d.base_look.base) < 0.03 { l.base = color::lighten(l.base, if color::lightness(l.base) > 0.6 { -0.05 } else { 0.05 }); }
     l.pattern = d.pattern.unwrap_or_else(|| derive_pattern(&p, kind, l.pattern, cracked));
     l.contrast = (l.contrast as u32 + inst as u32 / 3 + if reacted > 0 { 10 } else { 0 }).clamp(20, 90) as u8;
     if kind == ThingKind::Block && p.get(P::Glow) >= 60 && l.top == 0 { l.top = color::lighten(l.base, 0.08); }
@@ -479,6 +507,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     // 9. name.
     d.mods.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     let adj = adjs.first().cloned().unwrap_or_default();
+    d.mods.retain(|m| !m.2.is_empty()); let hb = d.head.back.clone(); if let Some(i) = d.mods.iter().position(|m| m.2.front != hb && m.2.back != hb) { let m = d.mods.remove(i); d.mods.insert(0, m); }
     let name = match (&d.name, d.head.is_empty(), d.mods.first()) {
         (Some(n), _, _) => n.clone(),
         (None, false, Some(m)) => naming::coin(&m.2, &d.head, &adj, &d.plain),
@@ -493,8 +522,11 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     // 10. notes and lore.
     let mut notes = std::mem::take(&mut d.notes);
     for s in &d.does { notes.insert(0, format!("It {s}.")); }
-    let gained: Vec<String> = p.top(64).into_iter().filter(|(k, v)| *v as i32 - d.base_props.get(*k) as i32 >= 15).take(4).map(|(k, v)| format!("{} {v}", k.name())).collect();
-    if !gained.is_empty() { notes.push(format!("Gained: {}.", gained.join(", "))); }
+    let mut gained: Vec<(i32, String)> = p.iter().filter(|(k, v)| *v as i32 - d.base_props.get(*k) as i32 >= 15).map(|(k, v)| (v as i32 - d.base_props.get(k) as i32, format!("{} {v} ({})", k.name(), prop_gloss(k)))).collect();
+    gained.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    if !gained.is_empty() { notes.push(format!("Gained: {}.", gained.into_iter().take(4).map(|x| x.1).collect::<Vec<_>>().join(", "))); }
+    let lost: Vec<String> = Prop::ALL.iter().filter(|k| legal(kind, **k) && d.base_props.get(**k) as i32 - p.get(**k) as i32 >= 20).take(4).map(|k| if p.get(*k) == 0 { format!("{} (no longer {})", k.name(), prop_gloss(*k)) } else { format!("{} down to {}", k.name(), p.get(*k)) }).collect();
+    if !lost.is_empty() { notes.push(format!("Lost: {}.", lost.join(", "))); }
     if let Some(w) = weak_note { notes.push(format!("Weakness: {}.", prop_word(w))); }
     if let Some(q) = quirk_note { notes.push(format!("{} ({inst}): it {q}.", band(inst))); }
     if let Some(r) = &revert_note { notes.push(format!("{} ({inst}): each one {r}.{}", band(inst), if d.binder == 0 && !d.parents.is_empty() { " A stable binder would steady it." } else { "" })); }

@@ -38,7 +38,7 @@
 (key: "cause", words: ["causes", "cause", "brings", "bring", "makes", "make", "creates", "create", "summons", "summon", "calls", "leads to", "gives us", "sends", "send", "invites", "wakes", "made", "planted", "built", "wrote", "writes", "write", "digs", "dug", "is digging", "melted", "started", "grows", "dig", "plant"]),
 (key: "caused_by", words: ["caused by", "brought by", "made by", "comes from", "come from", "because of", "sent by", "called by", "summoned by", "created by", "planted by", "written by", "built by", "dug by", "the work of", "the fault of"]),
 (key: "cop", words: ["is", "are", "was", "were", "am", "be", "been", "being", "seems", "looks"]),
-(key: "neg", words: ["not", "no", "never", "nobody", "none", "neither", "nor", "hardly", "aint"]),
+(key: "neg", words: ["not", "no", "never", "nobody", "none", "neither", "nor", "hardly"]),
 (key: "quant", words: ["all", "every", "always", "everything", "everywhere", "forever", "completely", "utterly", "entirely"]),
 (key: "det", words: ["a", "an", "the", "this", "that", "these", "those", "some", "any", "one", "old", "great", "big", "little", "small", "true", "real", "very", "really", "truly", "just", "only", "quite", "so", "such", "poor", "dear", "damned", "blessed", "whole", "new", "ancient", "mighty", "holy", "sacred"]),
 (key: "aux", words: ["has", "have", "had", "did", "does", "do", "will", "would", "can", "could", "shall", "should", "may", "might", "must", "always", "often", "once", "again", "still", "also", "even", "secretly", "really", "keeps", "kept", "been", "is", "are", "was", "were"]),

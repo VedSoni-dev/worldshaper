@@ -38,7 +38,7 @@ Scene stages run at `ctx.render_size` (render scale applied); `Ui` at `ctx.out_s
 
 ## Spaces and conventions
 - **Render space = world - camera position** (`ctx.rel(world)`), camera at the origin, so precision holds at 1,000,000 blocks. `ctx.view_proj` maps render space to clip. `ctx.shadow_vp[c]` likewise for cascades.
-- Projection: `Mat4::perspective_infinite_reverse_rh`, near 0.05. Y up, right-handed. North = -Z, east = +X.
+- Projection: `ws_render::perspective_reverse(fov_y, aspect, 0.05)` (reverse-Z, infinite far). View: `ws_render::look_to(eye, dir, up)`. Cascades: `ws_render::orthographic`. (glam 0.34 moved its own helpers into `glam::camera`.) Y up, right-handed. North = -Z, east = +X.
 - **Yaw**: 0 looks north (-Z), positive turns towards east (+X). Forward = `(sin yaw * cos pitch, sin pitch, -cos yaw * cos pitch)` = `Camera::forward()`. Same as `entities::yaw_forward`.
 - Sun: `a = sky.time * TAU`, direction to sun = `normalize(cos a, sin a, 0.28)`. Key light = sun by day, moon by night, with a dimmed crossover at dusk. Read `ctx.globals.key_dir` (w = direct light visibility) instead of recomputing.
 - Culling helpers: `ctx.sphere_visible(world, r)`, `ctx.frustum.aabb(min, max)` (render space), `ctx.section_visible(world)` (false when cave/frustum culling hid that 32 m section).
@@ -66,6 +66,11 @@ Entity light: `EntView` has no light value, so entities cannot know the voxel li
 `FrameInput::ui` is the `DrawList` (canvas pt; multiply by `DrawList::scale` for px), `FrameInput::atlas` the R8 glyph atlas. Target is `gpu.out_format` at `ctx.out_size`.
 `Draw::Glass`: sample `TargetViews::ui_blur` (tonemapped scene, quarter res, blurred, linear) with `shared.linear_clamp`, uv = pixel / `out_size`; return true from `wants_ui_blur()` that frame.
 `Renderer::capture` in a window replays the Ui stage into an offscreen copy, so `draw(Stage::Ui)` must not consume its buffers.
+
+## Shaders
+`gpu.shader(label, &[parts])` panics with the WGSL line and message when a module does not compile, so mistakes show at start-up, not as a silent black pass.
+`class` is a reserved word in WGSL. Noise and pattern lookups anchored to the world should use scales that divide 256 m (render-space xz + `G.cam_wrap.xz` wraps there).
+For clouds use `cloud_cover_at(rel.xz)`: `G.wind.zw` already holds the camera position and scroll wrapped at the cloud period.
 
 ## Known gaps
 - No `ids` layer. No MSAA. Translucents are not sorted against each other (premultiplied blend, depth-tested against opaque only).

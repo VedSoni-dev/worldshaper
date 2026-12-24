@@ -106,14 +106,14 @@ fn edge_offset(edge: u32, p: vec2<f32>, h: vec2<f32>, sides: u32, n: vec2<f32>) 
         case 2u: { return 2.6 * (2.0 * fbm(p * 0.22 + n) - 1.0) + 0.8 * (2.0 * vnoise(p * 1.3 + n) - 1.0); }
         case 3u: { return 4.5 * (2.0 * abs(fract(u * 0.09 + vnoise(vec2<f32>(u * 0.05, n.y))) - 0.5) - 0.5) + 1.5 * (2.0 * vnoise(vec2<f32>(u * 0.6, n.y)) - 1.0); }
         case 5u: { return max(0.0, 12.0 * (vnoise(vec2<f32>(u * 0.11, n.y)) - 0.62)); }
-        case 6u: { if ((sides & 4u) == 0u) { return 0.0; } return max(0.0, (p.y - (h.y - 1.2 * h.x * (1.0 - abs(p.x) / h.x))) * 0.75 + (h.y - abs(p.y)) * 0.0) * step(0.0, p.y); }
+        case 6u: { if ((sides & 4u) == 0u) { return 0.0; } return max(0.0, p.y - (h.y - 1.2 * h.x * (1.0 - abs(p.x) / h.x))) * 1.5; }
         case 7u: { let e = min(h.x - abs(p.x), h.y - abs(p.y)); let w = (fract((u - n.x) / 4.5) - 0.5) * 4.5; return max(0.0, 1.1 - length(vec2<f32>(w, e))) * 2.0; }
         default: { return 0.0; }
     }
 }
 fn sheet_d(p: vec2<f32>, h: vec2<f32>, r: f32, edge: u32, sides: u32, n: vec2<f32>) -> f32 {
     let d0 = sd_round(p, h, r);
-    if (edge == 0u || edge == 4u || d0 < -9.0) { return d0; }
+    if (edge == 0u || edge == 4u || (d0 < -9.0 && edge != 6u)) { return d0; }
     return d0 + edge_offset(edge, p, h, sides, n);
 }
 fn albedo(stuff: u32, p: vec2<f32>, h: vec2<f32>, n: vec2<f32>, d0: f32) -> vec3<f32> {

@@ -42,6 +42,8 @@ pub struct CreatureState {
     /// Some active law has a Sees / Hears rule on living things.
     #[serde(skip)] pub law_sees: bool, #[serde(skip)] pub law_hears: bool,
     #[serde(skip)] pub villager: Kind,
+    /// The `path` block: wanderers like to walk on it.
+    #[serde(skip)] pub path_block: BlockId,
 }
 
 /// Called by the lead: registry changed or world loaded. Refresh instance props and caches.
@@ -51,7 +53,7 @@ pub fn rebuild(w: &mut World) {
     let cs = &mut w.creatures;
     cs.lut.clear(); cs.lut.extend(reg.blocks.iter().enumerate().map(|(i, d)| block_flags(d, reg.bprops(BlockId(i as u16)))));
     cs.kinds.clear(); cs.kinds.extend(reg.species.iter().enumerate().map(|(i, d)| kind_from(d, reg.eff_species.get(i).unwrap_or(&d.props))));
-    cs.villager = villager_body::kind();
+    cs.villager = villager_body::kind(); cs.path_block = reg.block_id(sym!("path"));
     cs.law_sees = false; cs.law_hears = false;
     for l in &w.laws_view { if !matches!(l.status, LawStatus::Active | LawStatus::Locked) { continue; } for r in &l.rules { if r.host.kinds.matches(Kinds::LIVING) { match r.rule.on { Trigger::Sees { .. } => cs.law_sees = true, Trigger::Hears { .. } => cs.law_hears = true, _ => {} } } } }
     let vdef = reg.species_ix.get(&sym!("villager")).copied();
@@ -204,7 +206,7 @@ fn breed(w: &mut World, e: &mut Entity, rng: &mut Rng) {
 // ---------------------------------------------------------------- think: perception and choice of state
 
 #[derive(Default)]
-struct Seen { threat: Option<(f32, EntityId)>, prey: Option<(f32, EntityId)>, enemy: Option<(f32, EntityId)>, food: Option<(f32, EntityId)>, herd_n: u32, herd_c: Vec3, alarm: EntityId, foe_seen: bool, item: bool, seen: ArrayVec<EntityId, 6> }
+struct Seen { threat: Option<(f32, EntityId)>, prey: Option<(f32, EntityId)>, enemy: Option<(f32, EntityId)>, food: Option<(f32, EntityId)>, herd_n: u32, herd_c: Vec3, alarm: EntityId, foe_seen: bool, item: bool, adult: Option<(f32, EntityId)>, sniff: Option<(f32, EntityId)>, seen: ArrayVec<EntityId, 6> }
 #[inline] fn nearer(slot: &mut Option<(f32, EntityId)>, d: f32, id: EntityId) { if slot.is_none_or(|t| d < t.0) { *slot = Some((d, id)); } }
 fn chase(e: &mut Entity, id: EntityId, stalk: bool) {
     if e.target != id || !matches!(e.brain.state, State::Chase | State::Attack | State::Circle | State::Stalk) { e.brain.go(if stalk { State::Stalk } else { State::Chase }); e.target = id; }
@@ -231,7 +233,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
             if o.id != foe && d > r * (1.0 - o.props.get(Prop::Stealth) as f32 / 125.0) { return; }
             match o.kind {
                 EntKind::Creature => {
-                    if o.def == my_def { s.herd_n += 1; s.herd_c += o.pos; if o.brain.state == State::Flee && o.target.0 != 0 && s.alarm.is_none() { s.alarm = o.target; } return; }
+                    if o.def == my_def { s.herd_n += 1; s.herd_c += o.pos; if !o.brain.has(bit::BABY) { nearer(&mut s.adult, d, o.id); } if o.brain.state == State::Flee && o.target.0 != 0 && s.alarm.is_none() { s.alarm = o.target; } return; }
                     if s.seen.len() < 4 { s.seen.push(o.id); }
                     if o.id == foe { s.foe_seen = true; }
                     if owner.0 != 0 && o.owner == owner { return; }
@@ -249,6 +251,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
                 }
                 EntKind::Item => {
                     if !s.item { s.item = true; s.seen.push(o.id); }
+                    if reg.props(o.stack.thing).has(Prop::Edible) { nearer(&mut s.sniff, d, o.id); }
                     if wants_item && now > o.born + 20 && reg.props(o.stack.thing).has(Prop::Edible) && is_meat(reg, o.stack.thing) == hunter { nearer(&mut s.food, d, o.id); }
                 }
                 _ => {}
@@ -257,6 +260,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     }
     let pd = pl.pos.distance(pos);
     let p_seen = pl.alive && (foe == EntityId::PLAYER && pd < r * 1.5 || pd <= r * (1.0 - pl.props.get(Prop::Stealth) as f32 / 125.0) * if pl.crouch { 0.6 } else { 1.0 });
+    e.brain.set(bit::SEES_PLAYER, p_seen && pd < (r * 0.6).max(5.0));
     if p_seen {
         if s.seen.is_full() { s.seen.pop(); } s.seen.push(EntityId::PLAYER);
         let dread = pl.props.get(Prop::Dread);
@@ -291,7 +295,21 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
         if st0 != State::Flee { e.brain.go(State::Flee); } else { e.brain.t = 0; }
         e.target = t; return;
     }
-    if matches!(st0, State::Flee | State::Attack) { return; }
+    if matches!(st0, State::Attack) { return; }
+    // fire close by: everything that can burn or fear gets away from it
+    if (p.has(Prop::Flammable) || fear > 0) && p.get(Prop::Heat) < 40 && p.has(Prop::Speed) && e.tier == 0 {
+        let c = BlockPos::from_vec(pos + Vec3::Y * 0.1); let mut hot = None;
+        'scan: for rr in [2, 4] { for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] { for dy in [0, -1] {
+            let q = c.offset(dx * rr, dy, dz * rr); let cell = w.get_cell(q);
+            if !cell.is_air() && (cell.has(Flag::Burning) || w.reg.bprops(cell.block()).get(Prop::Heat) >= 70) { hot = Some(q.center()); break 'scan; }
+        } } }
+        if let Some(h) = hot { if st0 != State::Flee { e.brain.go(State::Flee); } else { e.brain.t = 60; } e.target = EntityId::NONE; e.brain.set_dest(h); return; }
+    }
+    if st0 == State::Flee { return; }
+    // thunder startles the timid
+    if w.time.lightning > 0 && fear >= 50 && owner.is_none() && !matches!(st0, State::Chase | State::Stalk | State::Circle) {
+        let a = rng.f32() * std::f32::consts::TAU; e.brain.go(State::Flee); e.brain.t = 60; e.target = EntityId::NONE; e.brain.set_dest(pos + Vec3::new(a.cos(), 0.0, a.sin()) * 3.0); return;
+    }
     // 2. hit back
     if s.foe_seen && aggr >= fear && k.dmg > 0 { chase(e, foe, false); return; }
     // 3. tame animals serve their owner
@@ -316,9 +334,33 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     // 6. food lying about
     if let Some((_, t)) = s.food { if st0 != State::Take || e.target != t { e.brain.go(State::Take); e.target = t; } return; }
     if st0 == State::Take { return; }
+    // the young keep to a grown one of their kind
+    if e.brain.has(bit::BABY) && let Some((d, a)) = s.adult && (d > 3.5 || (st0 == State::Follow && e.target == a && d > 2.0)) && fill >= 30 {
+        if st0 != State::Follow || e.target != a { e.brain.go(State::Follow); e.target = a; }
+        return;
+    }
+    // rain, snow and storms: land animals wait under a roof or a tree if one is near
+    let wet_out = matches!(w.time.weather, WeatherKind::Rain | WeatherKind::Storm | WeatherKind::Snow) && k.bits & (K_WATER | K_GIANT) == 0 && p.get(Prop::Swimming) < 60 && !p.has(Prop::Wet) && owner.is_none() && flying < 60;
+    if wet_out && !hungry && !matches!(st0, State::Seek | State::Follow) && e.tier == 0 {
+        let here = BlockPos::from_vec(pos + Vec3::Y * 0.1);
+        if !w.sees_sky(here) { if !matches!(st0, State::Idle | State::Sleep) { e.brain.go(State::Idle); } e.brain.set(bit::SHELTER, true); if !off { return; } }
+        else if e.brain.cd == 0 {
+            e.brain.cd = 60;
+            for _ in 0..6 {
+                let q = here.offset(rng.range(-10, 10), 1, rng.range(-10, 10));
+                if let Some(q) = path::settle(w, q, &Caps::BEAST) && !w.sees_sky(q) && w.flags(q) & P_FLUID == 0 { e.brain.go(State::Seek); e.brain.set(bit::SHELTER, true); e.brain.set_dest(Vec3::new(q.x as f32 + 0.5, q.y as f32, q.z as f32 + 0.5)); return; }
+            }
+        }
+    }
+    if st0 == State::Seek && e.brain.has(bit::SHELTER) { return; }
     // 7. sleep through the off hours
     let calm = s.threat.is_none() && now > e.hurt_at + 200;
     let sleepy = off && calm && k.bits & K_GILLS == 0 && (!p.has(Prop::Hunger) || fill >= if hunter { 50 } else { 15 }) && owner.is_none();
+    if sleepy && st0 != State::Sleep && p.get(Prop::Social) >= 30 && s.herd_n > 0 && e.brain.t < 400 {
+        // herds bed down together
+        let c = s.herd_c / s.herd_n as f32;
+        if hdist(c, pos) > 2.5 + e.half_w * 2.0 { if st0 != State::Herd { e.brain.go(State::Herd); e.brain.set_dest(c); } return; }
+    }
     if sleepy { if st0 != State::Sleep && (e.on_ground || e.in_water || flying >= 15) { e.brain.go(State::Sleep); }
         if e.brain.state == State::Sleep { return; } }
     else if st0 == State::Sleep { e.brain.go(State::Idle); }
@@ -333,6 +375,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     // 10. curiosity
     if st0 == State::Follow {
         if e.target == owner && owner.0 != 0 && pd > 3.0 { return; }
+        if e.brain.has(bit::BABY) && s.adult.is_some_and(|a| a.1 == e.target && a.0 > 2.0) { return; }
         if e.brain.has(bit::CURIO) && e.brain.t < 120 && p_seen { return; }
         e.brain.go(State::Idle); e.brain.cd = 100;
     }
@@ -347,6 +390,16 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     // 12. home range
     let home = e.brain.home.center();
     if st0 != State::Return && owner.is_none() && hdist(home, pos) > 40.0 { e.brain.go(State::Return); e.brain.set_dest(home); return; }
+    // a sniff at food somebody dropped
+    if let Some((d, it)) = s.sniff && st0 == State::Idle && d > 1.2 && e.brain.cd == 0 && rng.below(200) < p.get(Prop::Curious) as u32 + 20 && let Some(ip) = w.ents.get(it).map(|o| o.pos) {
+        e.brain.go(State::Seek); e.brain.set_dest(ip); e.brain.look_at = it; e.brain.cd = 200; return;
+    }
+    // small idle habits: settle down for a while, preen or nibble
+    if st0 == State::Idle {
+        if e.brain.bits & (bit::SIT | bit::PREEN) != 0 { if e.brain.t > 260 || s.threat.is_some() { e.brain.bits &= !(bit::SIT | bit::PREEN); } else if rng.below(4) != 0 { return; } }
+        else if e.on_ground && e.brain.t > 30 { match rng.below(24) { 0 if !hunter || fill >= 50 => { e.brain.set(bit::SIT, true); return; } 1 | 2 => { e.brain.set(bit::PREEN, true); return; } _ => {} } }
+        if e.brain.has(bit::SHELTER) { return; }
+    }
     // 13. amble
     if st0 == State::Idle && e.brain.t > 40 + (me.0 % 7) as u16 * 20 && p.has(Prop::Speed) && rng.below(3) == 0
         && let Some(d) = pick_wander(w, e, k, &mut rng, if flying >= 15 { 16.0 } else { 9.0 }) { e.brain.go(State::Wander); e.brain.set_dest(d); }
@@ -367,7 +420,7 @@ fn find_food(w: &World, e: &Entity, rng: &mut Rng) -> Option<Vec3> {
 }
 
 fn pick_wander(w: &World, e: &Entity, k: &Kind, rng: &mut Rng, range: f32) -> Option<Vec3> {
-    let home = e.brain.home.center(); let far = hdist(home, e.pos) > 24.0 && e.owner.is_none();
+    let home = e.brain.home.center(); let far = hdist(home, e.pos) > 24.0 && e.owner.is_none(); let mut fallback = None;
     for _ in 0..4 {
         let a = rng.f32() * std::f32::consts::TAU; let d = rng.frange(3.0, range);
         let mut t = e.pos + Vec3::new(a.cos() * d, 0.0, a.sin() * d);
@@ -379,9 +432,14 @@ fn pick_wander(w: &World, e: &Entity, k: &Kind, rng: &mut Rng, range: f32) -> Op
             continue;
         }
         if e.props.get(Prop::Flying) >= 15 { return Some(t); }
-        if let Some(q) = path::settle(w, c, &Caps::BEAST) && w.flags(q) & P_FLUID == 0 { return Some(Vec3::new(q.x as f32 + 0.5, q.y as f32, q.z as f32 + 0.5)); }
+        if let Some(q) = path::settle(w, c, &Caps::BEAST) && w.flags(q) & P_FLUID == 0 {
+            let v = Vec3::new(q.x as f32 + 0.5, q.y as f32, q.z as f32 + 0.5);
+            // trodden paths are easy going: take one if it is on offer
+            if !w.creatures.path_block.is_air() && w.block(q.down()) == w.creatures.path_block { return Some(v); }
+            if fallback.is_none() { fallback = Some(v); }
+        }
     }
-    None
+    fallback
 }
 
 // ---------------------------------------------------------------- act: run the state, steer, move
@@ -396,8 +454,15 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, sc: &mut Scratch, pl: &Pl, dt: u
     let flyer = p.get(Prop::Flying) >= 15;
     // (destination, fraction of full speed, stop within)
     let mut go: Option<(Vec3, f32, f32)> = None; let mut face: Option<Vec3> = None; let mut anim = Anim::Idle; let mut fleeing = false;
+    let giant = k.bits & K_GIANT != 0; let windup = if giant { WINDUP * 2 + 4 } else { WINDUP };
+    if st != State::Seek { e.brain.look_at = match st { State::Chase | State::Attack | State::Stalk | State::Circle | State::Follow | State::Take => e.target, _ => EntityId::NONE }; }
     match st {
-        State::Idle | State::Dead => {}
+        State::Dead => {}
+        State::Idle => {
+            if e.brain.has(bit::SIT) { anim = Anim::Sit; } else if e.brain.has(bit::PREEN) && (e.brain.t / 20) % 3 != 2 { anim = Anim::Eat; }
+            // watches the player go by
+            if e.brain.has(bit::SEES_PLAYER) && pl.alive { face = Some(pl.pos + Vec3::Y * 1.5); e.brain.look_at = EntityId::PLAYER; }
+        }
         State::Sleep => anim = Anim::Sleep,
         State::Act => { anim = match e.goal { GoalKind::Worship => Anim::Worship, GoalKind::Work => Anim::Work, GoalKind::Sleep => Anim::Sleep, GoalKind::Graze => Anim::Eat, _ => Anim::Idle }; }
         State::Wander | State::Herd | State::Return | State::Seek => {
@@ -446,7 +511,7 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, sc: &mut Scratch, pl: &Pl, dt: u
                     State::Chase => {
                         if d <= reach && dy < e.height.max(t.height) + 0.5 && e.brain.cd == 0 {
                             e.brain.go(State::Attack);
-                            if e.tier == 0 { w.sound(e.pos, if k.voice.is_some() { k.voice } else { sym!("growl") }, 0.8, 1.0); }
+                            if e.tier == 0 { w.sound(e.pos, if k.voice.is_some() { k.voice } else { sym!("growl") }, if giant { 1.0 } else { 0.8 }, if giant { 0.6 } else { 1.0 }); if giant { w.fx(t.pos, sym!("dust"), 0, 10); w.render.push(RenderEvent::Shake { at: e.pos, power: 0.15 }); } }
                         } else {
                             // packs circle before they close in
                             if p.get(Prop::Social) >= 50 && k.bits & K_HUNTER != 0 && !e.brain.has(bit::STRUCK) && d < 7.0 && d > reach + 1.5 && !t.fleeing && !e.id.0.is_multiple_of(3) { e.brain.state = State::Circle; e.brain.t = 0; }
@@ -459,9 +524,10 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, sc: &mut Scratch, pl: &Pl, dt: u
                     _ => {
                         anim = Anim::Attack;
                         // it keeps closing in while it winds up, so running prey is still caught; side-stepping works
-                        if e.brain.t <= WINDUP { go = Some((t.pos, 1.0, reach * 0.5)); }
-                        if e.brain.t >= WINDUP && !e.brain.has(bit::STRUCK) { e.brain.set(bit::STRUCK, true); strike(w, e, k, pl, &t, reach); }
-                        if e.brain.t >= WINDUP + RECOVER { e.brain.state = State::Chase; e.brain.t = 0; e.brain.cd = 6; }
+                        // the giants plant their feet for the blow: step out of reach and it misses
+                        if e.brain.t <= windup && !giant { go = Some((t.pos, 1.0, reach * 0.5)); }
+                        if e.brain.t >= windup && !e.brain.has(bit::STRUCK) { e.brain.set(bit::STRUCK, true); strike(w, e, k, pl, &t, reach); if giant && e.tier == 0 { w.render.push(RenderEvent::Shake { at: e.pos, power: 0.4 }); w.fx(e.pos + dir_of(e.yaw) * reach, sym!("dust"), 0, 12); } }
+                        if e.brain.t >= windup + RECOVER + if giant { 14 } else { 0 } { e.brain.state = State::Chase; e.brain.t = 0; e.brain.cd = if giant { 20 } else { 6 }; }
                     }
                 }
             }
@@ -486,7 +552,31 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, sc: &mut Scratch, pl: &Pl, dt: u
     if let Some((dest, f, stop)) = go && hdist(dest, e.pos) > stop.max(0.05) { dir = steer(w, e, k, dest, fleeing, airborne, dt); frac = f; }
     else if go.is_none() { e.brain.avoid = 0; }
     if airborne { let aim = match st { State::Chase | State::Take | State::Follow => go.map(|g| g.0.y + 0.4).unwrap_or(e.brain.alt), _ => e.brain.alt }; dir.y = ((aim - e.pos.y) * 0.5).clamp(-1.0, 1.0); }
+    // soft separation: bodies that overlap drift apart instead of stacking
+    if dt == 1 && !airborne && !matches!(st, State::Attack | State::Dead) {
+        if (w.tick + e.id.0 as u64) & 3 == 0 {
+            let (pos, hw, tg, me) = (e.pos, e.half_w, e.target, e.id.0); let mut push = Vec3::ZERO;
+            w.ents.for_near(pos, hw + 1.4, |_, o| {
+                if !o.is_being() || o.id == tg || o.brain.state == State::Dead || (o.pos.y - pos.y).abs() > 1.5 { return; }
+                let min = hw + o.half_w; let d = hdist(o.pos, pos);
+                if d >= min { return; }
+                let away = if d > 0.02 { Vec3::new(pos.x - o.pos.x, 0.0, pos.z - o.pos.z) / d } else { dir_of((me % 64) as f32 * 0.1) };
+                push += away * ((min - d) / min);
+            });
+            e.brain.sep = [push.x.clamp(-1.5, 1.5), push.z.clamp(-1.5, 1.5)];
+        }
+        let sp = Vec3::new(e.brain.sep[0], 0.0, e.brain.sep[1]);
+        if sp.length_squared() > 0.0004 {
+            if frac > 0.0 { let y = dir.y; let m = Vec3::new(dir.x, 0.0, dir.z) + sp * 0.8; if m.length_squared() > 0.01 { dir = m.normalize(); dir.y = y; } }
+            else if !matches!(st, State::Sleep) || sp.length_squared() > 0.09 { dir = sp.normalize(); frac = 0.25f32.max(1.5 / speed.max(1.0)).min(1.0); }
+        }
+    } else { e.brain.sep = [0.0; 2]; }
     if dt == 1 { locomote(w, e, k, dir, speed * frac, airborne); } else { snap_move(w, e, k, dir, speed * frac, dt, airborne); }
+    // the ground feels a giant walk
+    if giant && e.tier == 0 && e.on_ground && e.vel.x * e.vel.x + e.vel.z * e.vel.z > 0.2 && (w.tick + e.id.0 as u64).is_multiple_of(14) {
+        let power = (p.get(Prop::Mass) as f32 / 100.0 * e.scale / 6.0).clamp(0.04, 0.5);
+        w.render.push(RenderEvent::Shake { at: e.pos, power }); w.sound(e.pos, sym!("step_stone"), 1.0, 0.45); w.fx(e.pos, sym!("dust"), 0, 4);
+    }
     // turn the way it goes, or toward what it watches
     let look = if frac > 0.0 && (dir.x != 0.0 || dir.z != 0.0) { Some(yaw_of(dir)) } else { face.map(|f| f - e.pos).filter(|d| d.x * d.x + d.z * d.z > 0.01).map(yaw_of) };
     if let Some(y) = look { e.yaw = turn(e.yaw, y, 0.35 * dt as f32); }
@@ -571,7 +661,8 @@ fn unstick(w: &mut World, e: &mut Entity, sc: &mut Scratch, to: Vec3, dt: u32) {
             }
         }
     }
-    if e.brain.route.is_empty() && w.tick >= e.brain.repath_at && dt == 1 {
+    // giants do not thread through doorways and lanes: no route, they go round or stay out
+    if e.brain.route.is_empty() && w.tick >= e.brain.repath_at && dt == 1 && e.half_w < 0.8 {
         e.brain.repath_at = w.tick + 40;
         let caps = Caps { height: (e.height.ceil() as u8).clamp(1, 3), jump: jump_blocks(&e.props).floor().max(1.0) as u8, swim: true, ..Caps::BEAST };
         let mut r = std::mem::take(&mut e.brain.route);
@@ -588,7 +679,7 @@ fn ahead_ok(w: &World, e: &Entity, k: &Kind, dir: Vec3, flee: bool) -> bool {
     let f = w.flags(c);
     if k.bits & K_WATER != 0 && e.in_water { return f & P_FLUID != 0; }
     if f & P_HARM != 0 { return false; }
-    if f & P_SOLID != 0 { return w.flags(c.up()) & (P_SOLID | P_HARM) == 0; }
+    if f & P_SOLID != 0 { return w.flags(c.up()) & (P_SOLID | P_HARM) == 0 || (k.bits & K_GIANT != 0 && w.flags(c.offset(0, 2, 0)) & (P_SOLID | P_HARM) == 0); }
     let wet_ok = e.in_water || flee || e.props.has(Prop::Swimming);
     if f & P_FLUID != 0 { return wet_ok; }
     for dy in 1..=(if flee { 5 } else { 3 }) { let g = w.flags(c.offset(0, -dy, 0)); if g & P_HARM != 0 { return false; }
@@ -640,7 +731,7 @@ pub(crate) fn locomote(w: &mut World, e: &mut Entity, k: &Kind, dir: Vec3, speed
     else if e.brain.climb > 0 && dir.y.abs() > 0.3 && !e.brain.route.is_empty() { b.vel.y = dir.y.signum() * 3.0 * e.brain.climb as f32 / 100.0; }
     else { b.vel.y = (b.vel.y - g * dtt).max(-physics::TERMINAL); }
     let before = b.pos;
-    physics::move_body(w, &mut b, 0.6);
+    physics::move_body(w, &mut b, if k.bits & K_GIANT != 0 { 2.05 } else { 0.6 });
     let moving = speed > 0.05 && (dir.x != 0.0 || dir.z != 0.0);
     if b.hit_wall && moving && (b.on_ground || b.in_fluid) && !airborne {
         let jh = jump_blocks(&p);
@@ -656,26 +747,35 @@ pub(crate) fn locomote(w: &mut World, e: &mut Entity, k: &Kind, dir: Vec3, speed
     e.brain.depth = (b.fluid_depth * 100.0) as u8; e.brain.climb = b.climbing; e.brain.coast = [0.0; 3];
 }
 
-/// Cheap movement for the mid and far tiers: glide along the ground, no collision sweep.
+/// Cheap movement for the mid and far tiers: glide along the ground in steps of at most a metre, so walls,
+/// cliffs and water still stop it; no collision sweep.
 pub(crate) fn snap_move(w: &World, e: &mut Entity, k: &Kind, dir: Vec3, speed: f32, dt: u32, airborne: bool) {
     let span = TICK_DT * dt as f32;
-    let mut np = e.pos + Vec3::new(dir.x, 0.0, dir.z) * speed * span;
-    let c = BlockPos::from_vec(np + Vec3::Y * 0.1);
-    let mut ok = w.is_loaded(c); let mut wet = false;
-    if ok && airborne { np.y = e.pos.y + (dir.y * speed.max(2.0) * 0.5 * span).clamp(-3.0, 3.0); if w.flags(BlockPos::from_vec(np)) & P_SOLID != 0 { np.y = e.pos.y; } }
-    else if ok {
-        ok = false;
-        let jump = jump_blocks(&e.props).floor() as i32;
-        if k.bits & K_WATER != 0 { for dy in [0, 1, -1] { if w.flags(c.offset(0, dy, 0)) & P_FLUID != 0 { np.y = (c.y + dy) as f32 + 0.2 + dir.y.clamp(-0.5, 0.5); ok = true; wet = true; break; } } }
-        else { for dy in [0, 1, -1, -2, -3, 2, 3] {
-            if dy > jump { continue; }
-            let q = c.offset(0, dy, 0); let f = w.flags(q); let below = w.flags(q.down());
-            if f & (P_SOLID | P_HARM) != 0 { continue; }
-            if f & P_FLUID != 0 { if w.flags(q.up()) & P_FLUID != 0 { continue; } np.y = q.y as f32 + 0.3; ok = true; wet = true; break; }
-            if below & P_SOLID != 0 && below & P_HARM == 0 { np.y = q.y as f32; ok = true; break; }
-        } }
+    let total = speed * span; let flat = Vec3::new(dir.x, 0.0, dir.z);
+    let mut np = e.pos; let mut wet = e.in_water; let mut blocked = false;
+    if airborne {
+        np += flat * total; np.y += (dir.y * speed.max(2.0) * 0.5 * span).clamp(-3.0, 3.0);
+        if !w.is_loaded(BlockPos::from_vec(np)) || w.flags(BlockPos::from_vec(np)) & P_SOLID != 0 { np = e.pos; blocked = true; }
+    } else if total > 0.001 && flat != Vec3::ZERO {
+        let n = (total.ceil() as i32).clamp(1, 8); let step = flat * (total / n as f32);
+        let up = if k.bits & K_GIANT != 0 { 2 } else { jump_blocks(&e.props).floor() as i32 };
+        let swims = e.props.has(Prop::Swimming) || e.in_water;
+        for _ in 0..n {
+            let cand = np + step; let c = BlockPos::from_vec(Vec3::new(cand.x, np.y + 0.1, cand.z));
+            if !w.is_loaded(c) { blocked = true; break; }
+            let mut hit = None;
+            if k.bits & K_WATER != 0 { for dy in [0, 1, -1] { if w.flags(c.offset(0, dy, 0)) & P_FLUID != 0 { hit = Some(((c.y + dy) as f32 + 0.2 + dir.y.clamp(-0.5, 0.5), true)); break; } } }
+            else { for dy in [0, 1, -1, 2, -2, -3] {
+                if dy > up { continue; }
+                let q = c.offset(0, dy, 0); let f = w.flags(q); let below = w.flags(q.down());
+                if f & (P_SOLID | P_HARM) != 0 { if dy <= 0 { continue; } else { break; } }
+                if f & P_FLUID != 0 { if !swims || w.flags(q.up()) & P_FLUID != 0 { continue; } hit = Some((q.y as f32 + 0.3, true)); break; }
+                if below & P_SOLID != 0 && below & P_HARM == 0 { hit = Some((q.y as f32, false)); break; }
+            } }
+            match hit { Some((y, wt)) => { np = Vec3::new(cand.x, y, cand.z); wet = wt; } None => { blocked = true; break; } }
+        }
     }
-    if !ok { np = e.pos; if speed > 0.05 { e.brain.stuck = (e.brain.stuck + 4).min(60); } } else { e.brain.stuck = e.brain.stuck.saturating_sub(2); }
+    if blocked { if speed > 0.05 { e.brain.stuck = (e.brain.stuck + 4).min(60); } } else { e.brain.stuck = e.brain.stuck.saturating_sub(2); }
     let step = (np - e.pos) / dt as f32;
     if !step.is_finite() { return; }
     e.brain.coast = step.into(); e.pos += step; e.vel = step * TPS as f32; e.on_ground = !airborne && !wet; e.in_water = wet; e.brain.depth = if wet { 80 } else { 0 };

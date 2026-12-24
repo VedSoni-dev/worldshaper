@@ -502,13 +502,22 @@ impl LawState {
         // A proposal from mind or the Director that is already waiting counts as a strong candidate.
         let queued_first = !self.core.queue.is_empty() && order.first().is_none_or(|o| o.2 < 110);
         if queued_first && self.propose_queued(0, w, ops) { self.bell(w, ops, None); return; }
-        for (key, bind, pct, strong) in order {
+        // Only a law whose omen has been showing for a minute may land: the player must have had the chance to see it coming.
+        let tick = w.tick();
+        let shown = |s: &Self, key: Sym, bind: Thing| s.record_ix(key, bind).ok().map(|i| &s.core.records[i]).is_some_and(|r| r.stage.shows_omen() && tick.saturating_sub(r.stage_tick) >= 1200);
+        let announced: Vec<(Sym, Thing, u32, bool)> = order.iter().copied().filter(|o| shown(self, o.0, o.1)).collect();
+        for (key, bind, pct, strong) in announced {
             let strength = if strong && pct >= 100 { START_STRENGTH } else { FAINT_STRENGTH };
             if self.propose_record(&cp, key, bind, pct.max(125), How::Turning, strength, w, ops) {
                 let at = self.record_ix(key, bind).ok().map(|i| self.core.records[i].centroid(Self::player_pos(w)));
                 self.bell(w, ops, at);
                 return;
             }
+        }
+        // Nothing has been announced yet (the player only just started doing anything): announce the leader now, land it a minute later.
+        if !self.core.records.iter().any(|r| r.forced && r.stage.shows_omen() && tick.saturating_sub(r.stage_tick) < 1200) && let Some(&(key, bind, _, _)) = order.first() && let Ok(i) = self.record_ix(key, bind) {
+            self.core.records[i].forced = true;
+            if !self.core.records[i].stage.shows_omen() { let tp = &cp.tpl[cp.by_key[&key] as usize]; self.omen_begin(i, tp, w, ops); }
         }
         self.core.gov.retry_dc = dc + DC_STEP;
     }

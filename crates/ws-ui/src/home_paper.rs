@@ -289,7 +289,10 @@ pub(super) fn player(h: &mut HomeUi, ui: &mut Ui, app: &mut AppSettings, open: b
         let mut yaw = ui.value(id, 0.5);
         let last_x = ui.value(Id(id.0 ^ 7), ui.mouse()[0]);
         if resp.held { yaw += (ui.mouse()[0] - last_x) * 0.012; }
-        else if resp.focused && ui.input_kind() != InputKind::Mouse { if ui.key(UiKey::Left) { yaw -= 0.3; } if ui.key(UiKey::Right) { yaw += 0.3; } }
+        else if resp.focused && ui.input_kind() != InputKind::Mouse {
+            if ui.key(UiKey::Left) { yaw -= 0.3; }
+            if ui.key(UiKey::Right) { yaw += 0.3; }
+        }
         let mx = ui.mouse()[0];
         ui.set_value(Id(id.0 ^ 7), mx); ui.set_value(id, yaw);
         if resp.hovered { ui.cursor = Cursor::Grab; }

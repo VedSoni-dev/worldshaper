@@ -1,10 +1,10 @@
 //! Tests against a mock world. `session_log` prints a day in a village: run it with `--nocapture` and read it.
-use super::{glyphs::{self, Aim, Glyphs}, miscast, tune, BendOrigin, CasterKind, MagicState, MiscastKind, Outcome};
+use super::{glyphs::{self, Aim, Glyphs}, miscast, tune, BendOrigin, CasterKind, DealState, MagicState, MiscastKind, Outcome, Source};
 use glam::Vec3;
 use std::collections::BTreeMap;
 use ws_types::*;
 
-struct Mock { tick: u64, set: WorldSettings, reg: Registry, ents: Vec<EntityInfo>, laws: Vec<Law>, cells: BTreeMap<BlockPos, Cell>, weather: WeatherKind, next_law: u32, proposed: u32, hurt: Vec<(EntityId, u16)>, speech: u32 }
+struct Mock { tick: u64, set: WorldSettings, reg: Registry, ents: Vec<EntityInfo>, laws: Vec<Law>, cells: BTreeMap<BlockPos, Cell>, weather: WeatherKind, next_law: u32, proposed: u32, hurt: Vec<(EntityId, u16)>, speech: u32, /** (given to the player?, item, count) */ items: Vec<(bool, Sym, u16)>, toasts: Vec<String> }
 const GROUND: i32 = 64;
 /// The world seed of the printed day.
 const SEED: u64 = 2;
@@ -15,13 +15,14 @@ impl Mock {
         reg.insert_block_at(BlockId::AIR, BlockDef { key: Sym::new("air"), name: "Air".into(), ..Default::default() });
         let block = |key: &str, name: &str, tags: &[&str], props: &[(Prop, u8)]| Creation::Block(BlockDef { key: Sym::new(key), name: name.into(), tags: tags.iter().map(|t| Sym::new(t)).collect(), props: Props::of(props), ..Default::default() });
         for b in [block("stone", "Stone", &["stone"], &[(Prop::Solid, 100), (Prop::Hard, 60)]), block("paleleaf_sapling", "Paleleaf sapling", &["sapling"], &[(Prop::Growth, 40), (Prop::Alive, 30), (Prop::Flammable, 40)]),
-            block("ice", "Ice", &["ice"], &[(Prop::Solid, 100), (Prop::Meltable, 80), (Prop::Cold, 60), (Prop::Freezable, 50)]), block("null_stone", "Null stone", &["stone", "null"], &[(Prop::Solid, 100), (Prop::Hard, 80)]), block("hullgrain_crop", "Hullgrain", &["crop"], &[(Prop::Growth, 30), (Prop::Alive, 20)])] { reg.insert(b, false); }
+            block("ice", "Ice", &["ice"], &[(Prop::Solid, 100), (Prop::Meltable, 80), (Prop::Cold, 60), (Prop::Freezable, 50)]), block("null_stone", "Null stone", &["stone", "null"], &[(Prop::Solid, 100), (Prop::Hard, 80)]), block("hullgrain_crop", "Hullgrain", &["crop"], &[(Prop::Growth, 30), (Prop::Alive, 20)]), block("bookshelf", "Bookshelf", &["wood"], &[(Prop::Solid, 100), (Prop::Flammable, 35)])] { reg.insert(b, false); }
+        for (key, name) in [("essence", "Essence"), ("egg", "Egg")] { reg.insert(Creation::Item(ItemDef { key: Sym::new(key), name: name.into(), ..Default::default() }), false); }
         let species = |key: &str, name: &str, props: &[(Prop, u8)]| Creation::Species(SpeciesDef { key: Sym::new(key), name: name.into(), props: Props::of(props), ..Default::default() });
         for s in [species("wolf", "Wolf", &[(Prop::Aggressive, 75), (Prop::Hunger, 60), (Prop::Speed, 55)]), species("fenhen", "Fenhen", &[(Prop::Fearful, 70), (Prop::Hunger, 45)]), species("ember_fox", "Ember fox", &[(Prop::Magic, 60), (Prop::Heat, 80), (Prop::Speed, 60)])] { reg.insert(s, false); }
         for s in &ws_content::content().registry.spells { reg.insert(Creation::Spell(s.clone()), false); }
         reg.rebuild(&[]);
         let ents = vec![ent(1, Kinds::PLAYER, "", 0.5, 0.5, &[])];
-        Mock { tick: 0, set: WorldSettings::default(), reg, ents, laws: vec![], cells: BTreeMap::new(), weather: WeatherKind::Clear, next_law: 1, proposed: 0, hurt: vec![], speech: 0 }
+        Mock { tick: 0, set: WorldSettings::default(), reg, ents, laws: vec![], cells: BTreeMap::new(), weather: WeatherKind::Clear, next_law: 1, proposed: 0, hurt: vec![], speech: 0, items: vec![], toasts: vec![] }
     }
     fn put(&mut self, x: i32, y: i32, z: i32, key: &str) -> BlockPos { let p = BlockPos::new(x, y, z); self.cells.insert(p, Cell::new(self.reg.block_id(Sym::new(key)))); p }
     fn ent_mut(&mut self, id: u32) -> &mut EntityInfo { self.ents.iter_mut().find(|e| e.id.0 == id).unwrap() }
@@ -31,13 +32,14 @@ impl Mock {
             Op::ProposeLaw(l) => { self.proposed += 1; let mut l = (**l).clone(); assert!(validate::law(&mut l, &self.reg).is_ok(), "invalid law {}", l.name); assert_eq!(l.cause.kind, CauseKind::Magic); assert!(!l.cause.line.is_empty() && !l.text.is_empty());
                 if self.laws.iter().filter(|x| matches!(x.status, LawStatus::Active | LawStatus::Locked)).count() < limits::ACTIVE_LAWS { l.id = LawId(self.next_law); self.next_law += 1; self.laws.push(l); } }
             Op::SetLaw { law, status, .. } => if let Some(l) = self.laws.iter_mut().find(|l| l.id == *law) && l.status != LawStatus::Locked { l.status = *status; },
-            Op::Hurt { who, amount, .. } => self.hurt.push((*who, *amount)), Op::Speech { .. } => self.speech += 1, _ => {}
+            Op::Hurt { who, amount, .. } => self.hurt.push((*who, *amount)), Op::Speech { .. } => self.speech += 1, Op::Toast { title, text, .. } => self.toasts.push(format!("{title}: {text}")),
+            Op::GiveItem { to, thing, count } => { assert_eq!(*to, EntityId::PLAYER); self.items.push((true, thing.key, *count)); } Op::TakeItem { from, thing, count } => { assert_eq!(*from, EntityId::PLAYER); self.items.push((false, thing.key, *count)); } _ => {}
         } }
     }
     fn active(&self) -> usize { self.laws.iter().filter(|l| matches!(l.status, LawStatus::Active | LawStatus::Locked)).count() }
     fn run(&mut self, m: &mut MagicState, ticks: u64) { let mut ops = Vec::new(); for _ in 0..ticks { self.tick += 1; ops.clear(); m.step(self, &[], &mut ops); self.apply(&ops); m.take_npc_casts(); } }
     fn cast(&mut self, m: &mut MagicState, key: &str, at: BlockPos, target: u32) -> super::CastPlan {
-        let s = self.reg.spell(Sym::new(key)).unwrap_or_else(|| panic!("no spell {key}")).clone(); let plan = m.cast(self, EntityId::PLAYER, &s, at, EntityId(target));
+        let s = self.reg.spell(Sym::new(key)).unwrap_or_else(|| panic!("no spell {key}")).clone(); m.learn(self, EntityId::PLAYER, &s); /* as if from a scroll */ let plan = m.cast(self, EntityId::PLAYER, &s, at, EntityId(target));
         for r in &plan.rules { assert!(validate::rule(&mut r.clone(), ThingKind::Spell, &self.reg).is_ok(), "invalid rule from {key}"); }
         let ops = plan.ops.clone(); self.apply(&ops); plan
     }
@@ -62,13 +64,18 @@ fn starter_spells_cost_and_rank() {
     let w = Mock::new(); let want: [(&str, u16, u8); 30] = [("warm_hands", 3, 0), ("cold_word", 3, 0), ("lantern_thought", 5, 0), ("featherfall", 5, 0), ("quickroot", 5, 0), ("mend_flesh", 5, 0), ("fleetfoot", 5, 0), ("douse", 6, 1), ("wither", 6, 1), ("calm_beast", 6, 1),
         ("dry_spell", 8, 1), ("dread", 8, 1), ("beckon", 8, 1), ("shoo", 10, 1), ("truthlight", 5, 1), ("borrowed_glow", 7, 0), ("keep", 7, 0), ("undo_knot", 7, 0), ("trade_places", 9, 0), ("take_heart", 7, 0),
         ("hearthbind", 11, 2), ("tripword", 9, 3), ("mire", 10, 2), ("greenward", 20, 2), ("stonefast", 7, 3), ("crumble", 8, 3), ("loft", 7, 3), ("remake", 19, 3), ("rainmaking", 14, 3), ("timber_dread", 16, 4)];
-    assert_eq!(w.reg.spells.len(), 30, "30 starter spells");
+    assert!(w.reg.spells.len() >= 30, "the 30 starter spells, and whatever else the grimoire holds");
     for (key, cost, rank) in want {
         let d = w.reg.spell(Sym::new(key)).unwrap_or_else(|| panic!("missing {key}")); let g = Glyphs::of(d);
         assert_eq!((g.cost(), g.rank()), (cost, rank), "{key}");
-        let mut c = d.clone(); glyphs::compile(&mut c);
-        assert_eq!((d.sway, d.range, d.radius, d.cooldown, d.color), (c.sway, c.range, c.radius, c.cooldown, c.color), "{key}: the data file must match what compile derives: sway: {}, range: {}, radius: {}, cooldown: {}, color: 0x{:06X}", c.sway, c.range, c.radius, c.cooldown, c.color);
-        assert!(!c.rules.is_empty() && !d.lore.is_empty() && d.name.len() <= 32);
+    }
+    let mut sentences = std::collections::BTreeMap::new();
+    for d in &w.reg.spells {
+        let key = d.key; let g = Glyphs::of(d); let mut c = d.clone(); glyphs::compile(&mut c);
+        assert_eq!((d.sway, d.range, d.radius, d.cooldown), (c.sway, c.range, c.radius, c.cooldown), "{key}: the data file must match what compile derives: sway: {}, range: {}, radius: {}, cooldown: {}", c.sway, c.range, c.radius, c.cooldown);
+        assert!(c.color != 0 && (d.color == 0 || d.color == c.color), "{key}: a colour set in the data is kept");
+        assert!(!c.rules.is_empty() && !d.lore.is_empty() && d.name.len() <= 32 && g.rank() <= 5 && g.cost() <= 70, "{key}");
+        if let Some(other) = sentences.insert(g.hash(), key) { panic!("{key} and {other} are the same sentence"); }
         let mut again = c.clone(); glyphs::compile(&mut again); assert_eq!(c, again, "compile is idempotent");
         assert!(validate::creation(&mut Creation::Spell(c.clone()), &w.reg).is_ok()); for r in &c.rules { assert!(validate::rule(&mut r.clone(), ThingKind::Spell, &w.reg).is_ok(), "{key}"); }
     }

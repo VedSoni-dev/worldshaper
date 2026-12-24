@@ -13,6 +13,7 @@ property behaviour of blocks. Design: `docs/design/properties.md`, `performance.
 | `natives.rs` | random-tick dispatcher, heat, cold, porous, corrosive, loose/floating blocks, charge, explosions |
 | `fire.rs` `fluids.rs` `growth.rs` | fire step, fluid flow, growth/spread/decay/wither/saplings/catch-up |
 | `rules/testworld.rs`, `rules/tests.rs` | a 250-line world implementing `Sim`, and the tests |
+| `rules/world_tests.rs` | the same engine inside the real `World` (generated terrain, shipped content) |
 
 The engine only knows the `Sim` trait. `World` implements it at the bottom of `rules.rs`; that adapter is the
 only place that touches lead or creature code.
@@ -25,13 +26,18 @@ only place that touches lead or creature code.
   it). The engine itself raises: `RandomTick`, `Every`, `NeighborChanged`, `FlagSet/FlagCleared`, `LevelMax`,
   `Signal`, `Counter`, `Placed` and `Broken` for blocks its own effects place or break. From `w.last_events()`
   it takes only `DayPhase`, `WeatherStarted` (-> `Weather`), `ClaimMade` (-> `Spoken`, to listeners within
-  12 m), and for the player `Hurt` and `PlayerDied` (-> `Hurt`, `Died` on the player host). Everything else
-  must be fired by whoever knows: `Placed`, `Broken{by}` (**before** the block is removed), `Hit`, `Used`,
-  `Eaten`, `Ate`, `Strikes`, `Touched`, `Born`, `Hurt`, `Died`, `Killed`, `Sees`, `Hears` (`Fire::flag` =
-  radius). `Born` and `Died` run at most once per entity however often they are reported.
+  12 m), and for the player `Hurt` and `PlayerDied` (-> `Hurt`, `Died` on the player host). It raises
+  `Touched{by}` itself for creatures and villagers (every 4 ticks: the cell they stand in, else the one under
+  their feet), and `FlagSet/FlagCleared` on entities whose flag it changed. Everything else must be fired by
+  whoever knows: `Placed`, `Broken{by}` (**before** the block is removed), `Hit`, `Used`, `Eaten`, `Ate`,
+  `Strikes`, `Touched` by the player, `Born`, `Hurt`, `Died`, `Killed`, `Sees`, `Hears` (`Fire::flag` is
+  compared with the rule's `min_r`: pass the loudness radius). `Born` and `Died` run at most once per entity
+  however often they are reported. A host that is gone when its trigger runs (broken block, dead creature)
+  is still found: `fire` remembers what it was.
 - Before raising a frequent trigger, ask `w.rules.wants_block(block, Trigger::X.index())` /
   `wants_ent(kind, def, ix)`: one mask test, saves the queue.
-- **Fluids: level 0 is a source**, 1..=8 is flow (the mesher's convention). `Cell::new(water)` is a source.
+- **Fluids: level 0 is a source**, 1..=15 is flow, deeper = lower (the mesher's convention).
+  `Cell::new(water)` is a source. Flow deepens by 15 / reach per cell, reach = 1 + Fluid/14 (water 84: 7 cells).
 - Level nibble: fluids = depth, `Growth` blocks = stage, burning blocks = fuel left, charged conductors =
   range left. Slab, stairs, door and ladder keep their facing: they burn out by chance instead of counting
   fuel, never grow and never carry a charge range.
@@ -70,14 +76,17 @@ Then `fluids::step`, `fire::step`, `natives::step` (loose blocks, charge, explos
 - Per tick: 8000 rule evaluations (the event queue stops ~64 short so no trigger is cut half way; random
   ticks then skip, starting next tick where they stopped), 4096 triggers taken (8192 kept, `NeighborChanged`,
   `Touched`, `Sees` dropped first), 2048 voxel edits, 40 000 cell reads for `Near`/`Ring`/`RandomNear`/signal
-  scans (past it they find nothing).
+  scans. A `Near` that runs out of reads does not know: its rule does not fire this time (so a felled tree
+  sheds its leaves over a few seconds, not in one tick).
 - `w.rules.stats()` has the counters of the last tick and running totals (`denied_*`, `dropped_events`...).
 
 ## Semantics worth knowing when writing content
 - `Who::Other` = trigger counterpart, `Who::Target` = what was aimed at (or the host creature's target),
   `Who::Owner` = owner / holder / caster. A dead `Other` is still described by its species.
 - Cooldowns: entity hosts per entity; cell hosts per visitor when `Other` is an entity, else per section.
-- `Near` counts the host out, stops at 16, and for a selector with `id` asks the palettes first (cheap).
+- `Near` counts the host out, stops as soon as the comparison is decided (at most 16), scans shell by shell
+  from the host outwards, and for a selector with `id` asks the palettes first. Cheap when the answer is
+  near, 1331 reads when nothing is within r = 5: prefer `>= 1` tests and small radii on common blocks.
   Kinds decide the domain: a block key or `kinds: 1` scans cells, living kinds query entities.
 - `Spread { into }`: a solid block replaces neighbour cells matching `into`; a non-solid one takes air cells
   whose cell below matches `into`. Native `Spread` uses 4 sides x (down, level, up).
@@ -86,10 +95,13 @@ Then `fluids::step`, `fire::step`, `natives::step` (loose blocks, charge, explos
 - `Signal` reaches entities within r and at most 64 listening cells; never the emitter. Chain depth 4, one
   tick per level. Rules on a signal cycle are dropped at compile time (`RuleIndex::rejected`).
 - Wet = `Flag::Wet` or any `Wet` property. Burning cells beside wet or `Cold >= 30` go out; rain puts out
-  what sees the sky. `Heat` dries a wet cell before it can light it.
+  what sees the sky. `Heat` dries a wet cell before it can light it. A burning creature burns out by itself
+  (about 3 s with no `Fuel`, 48 s at 100); damage while it burns is the creature code's.
 - Charge: a `Charged`-property block feeds conductive neighbours every 10 ticks; range = Conductive / 5
   cells; a charge with nothing stronger beside it fades after 6 ticks (a one-off charge is a pulse).
 - Laws: compiled from `LawState::engine_laws()` (already scaled). A law `strength` of 0 counts as 100.
+  A recompile costs one palette read per active section in the next tick; cells are rescanned only when the
+  set of blocks with `Every` rules or the `Charged` property changed.
   Region/Sphere laws: rules run only on hosts inside; their PropMods are applied through
   `World::scoped_mods` wherever natives and conditions read block props.
 
@@ -102,7 +114,8 @@ Growth speed is only ever tuned through properties: a cell gets a random tick ab
 
 ## Tests
 `scripts/cargo-lock.sh test --release -p ws-sim rules::` runs the ten tests of properties.md section 10
-(`t01`..`t10`) and one test per native. They print their measured numbers with `-- --nocapture`.
+(`t01`..`t10`), one test per native, and two in the real world (`real_world_*`: full load timing; fire,
+water and a sapling on generated terrain). They print their measured numbers with `-- --nocapture`.
 
 ## Known gaps
 - Fluids spread evenly; they do not seek the nearest drop. A source displaced by a sinking block stays a source.

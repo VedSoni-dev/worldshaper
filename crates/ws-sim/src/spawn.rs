@@ -184,6 +184,12 @@ pub fn step(w: &mut World) {
         let Some(k) = w.creatures.kinds.get(def as usize).copied() else { continue };
         if k.cat == CAT_DARK && !w.time.is_night() && !d.habitat.in_caves { continue; }
         let Some(at) = place(w, d, &props, x, z, &mut rng) else { continue };
+        // fair play: nothing dangerous appears close by or where the player is looking
+        let hostile = k.cat != CAT_GRAZER || k.bits & crate::entity::K_GIANT != 0 || props.get(Prop::Aggressive) >= 50;
+        if hostile {
+            let eye = w.player.eye_pos(); let to = at + Vec3::Y - eye; let dist = to.length();
+            if dist < 32.0 || (dist < 80.0 && w.player.look().dot(to / dist.max(0.01)) > 0.4 && crate::physics::raycast(w, eye, to, dist - 1.0, false).is_none()) { continue; }
+        }
         // room left in this cell for its category
         let mut loaded = 0;
         { let kinds = &w.creatures.kinds; w.ents.for_near(Vec3::new((cell.0 * 64 + 32) as f32, at.y, (cell.1 * 64 + 32) as f32), 96.0, |_, o| { if o.kind == EntKind::Creature && o.brain.state != State::Dead && cell_of_pos(o.pos) == cell && kinds.get(o.def as usize).is_some_and(|x| x.cat == k.cat) { loaded += 1; } }); }
@@ -193,7 +199,7 @@ pub fn step(w: &mut World) {
         let mut made = 0;
         for g in 0..group {
             let pos = if g == 0 { Some(at) } else { place(w, d, &props, x + rng.range(-4, 4), z + rng.range(-4, 4), &mut rng) };
-            if let Some(p) = pos && cell_of_pos(p) == cell && make(w, def, p, false, false).is_some() { made += 1; }
+            if let Some(p) = pos && cell_of_pos(p) == cell && crate::entity::hdist(p, pp) >= SPAWN_MIN && make(w, def, p, false, false).is_some() { made += 1; }
         }
         if made > 0 && let Some(p) = w.creatures.pops.get_mut(&cell) && let Some(r) = p.rows.get_mut(row) { r.n = r.n.saturating_sub(made); }
     }

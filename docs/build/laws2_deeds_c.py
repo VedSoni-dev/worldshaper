@@ -58,6 +58,21 @@ law("thieves_weather", "Nothing Stays Where It Was Put",
     omen_rules=[R(P, every(200), [fx("fizzle", "pickup")], when=[near(ANYITEM, 6, "Ge", 1)])],
     murmur="My hat's gone, my hoe's gone, and the cat looks shifty. I don't say it was you. I say it started with you.")
 
+law("skipping_rhyme", "There Is a Skipping Rhyme About You",
+    "The village children made up a rhyme about what you did, and now everyone knows it. It is chanted at the noon gathering, chalked on a board in the square with a fair likeness, repeated at twice the speed of ordinary gossip, and it scans annoyingly well.",
+    "Folk", "Major", 1, "rhyme", "speech", ["brute", "liar"],
+    feeds=[active("doors_close", 200), active("nailed_down", 200), deed("Hurt", V, 60), deed("Steal", None, 60)],
+    mods=[M(blk("notice_board"), "Dread", "Add", 20)],
+    dials=[D("GossipSpeed", 190), D("VillagerJoy", 105)],
+    rules=[
+        R(V, sees(P), [say("the_rhyme_about_you"), fx("confetti", "voice_high")], chance=3000, cd=1800),
+        R(V, dayphase("Noon"), [goal("Gather", "Me", 600), say("the_rhyme_about_you")], chance=5000),
+        set_down("notice_board", "c_wanted_boards", 3, "Noon", 3000),
+    ],
+    omen="Two small girls with a rope stopped chanting when you came round the corner, and started again when you had passed.",
+    omen_rules=[R(V, sees(P), [say("the_rhyme_about_you")], chance=800, cd=3600)],
+    murmur="One for the miller and two for his teeth, three for... no, I shouldn't. The children sing it. It's catchy, is all.")
+
 law("standing_fair", "The Fair Never Packs Up",
     "Your trading turned the square into a permanent fair. There is bunting over every stall and a sack of something by every door, prices are down by a third, gossip runs at double speed between the counters, and nobody goes home before dusk.",
     "Craft", "Major", 1, "fair", "people", ["trader"],
@@ -91,10 +106,10 @@ law("feast_calendar", "There Is Always a Feast On",
     murmur="It's the Feast of the Second Loaf. You started it, by giving Maro the first one. Sit down.")
 
 law("everyone_knows_everything", "Everyone Knows Everything at Once",
-    "The village has become one long sentence. A thing said at the well is known at the forge before the echo dies, four times faster than gossip used to run, crowds form at a word, half of it is wrong, and they will believe anything by teatime.",
+    "The village has become one long sentence. A thing said at the well is known at the forge before the echo dies, four times faster than gossip used to run, crowds form at a word, every wall has ears, and they will believe anything by teatime.",
     "Folk", "Epochal", 2, "hivemind", "speech", ["prophet", "liar"],
     feeds=[active("rumour_mill", 300), deed("Claim", None, 100), deed("Talk", None, 60)],
-    mods=[M(blk("notice_board"), "Charm", "Add", 40), M(blk("bell"), "Charm", "Add", 20)],
+    mods=[M(blk("notice_board"), "Charm", "Add", 40), M(blk("bell"), "Charm", "Add", 20), M(BUILT, "Loud", "Add", 10), M(BUILT, "Charm", "Add", 8)],
     dials=[D("GossipSpeed", 400), D("VillagerJoy", 90), D("TradePrice", 110), D("XpWonder", 130)],
     rules=[
         R(V, sees(V), [goal("Talk", dur=200)], cd=600),

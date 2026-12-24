@@ -470,9 +470,10 @@ fn beliefs_leave_marks() {
     go(&mut w, &m, "sela"); let sela = id(&m, "sela");
     w.event(EntityId::PLAYER, BlockPos::from_vec(w.pos(sela)), EventKind::Hurt { who: sela, species: Sym::NONE, amount: 3, kind: DamageKind::Blunt });
     w.step(&mut m);
-    w.skip_to_hour(20.9); w.run(&mut m, 1500);
+    w.skip_to_hour(20.9); w.run(&mut m, 5300);
     assert!(set(&w, "fence") >= 8, "{} doors barred", set(&w, "fence")); assert!(m.works.bars.len() >= 8);
-    w.skip_to_hour(2.9); w.run(&mut m, 1200);
+    // Nobody is barred out: every bar went up with all of that household indoors.
+    w.run(&mut m, 1900);
     assert!(m.works.bars.is_empty());
     // The well is cursed: the gathering keeps away from it, and whoever works beside a cursed thing stops.
     assert_eq!(m.meeting_place(), m.square);
@@ -557,4 +558,25 @@ fn children_and_invented_people() {
     let mut hinted = false;
     for i in 0..20 { let who = m.people[20 + i].id; { let r = m.rel_mut(20 + i as u8, PLAYER); r.affinity = 20; } for _ in 0..3 { let s = w.say(&mut m, who, "any news?"); if s.iter().any(|l| m.people.iter().any(|p| l.contains(p.first.as_str()))) { hinted = true; } } }
     assert!(hinted, "no hints about neighbours");
+}
+
+/// Round 2: long walks follow the valley's paths and cross the river by the bridge, in legs a body can manage.
+#[test]
+fn journeys_follow_paths() {
+    let (_, m) = world();
+    let river = [(-200, -96), (-120, -70), (-60, -48), (0, -36), (40, -30), (80, -6), (92, 20), (120, 36)];
+    let crosses = |a: BlockPos, b: BlockPos| { let o = |p: (i32, i32), q: (i32, i32), r: (i32, i32)| ((q.0 - p.0) as i64 * (r.1 - p.1) as i64 - (q.1 - p.1) as i64 * (r.0 - p.0) as i64).signum(); let (a, b) = ((a.x, a.z), (b.x, b.z)); river.windows(2).any(|s| o(a, b, s[0]) != o(a, b, s[1]) && o(s[0], s[1], a) != o(s[0], s[1], b)) };
+    for (from, to) in [(BlockPos::new(-35, 101, -65), BlockPos::new(-9, 0, -10)), (BlockPos::new(-21, 101, -79), BlockPos::new(-24, 0, -24)), (BlockPos::new(-15, 101, -109), BlockPos::new(14, 0, 10)), (BlockPos::new(21, 101, -87), BlockPos::new(-76, 0, 16)),
+        (BlockPos::new(-24, 100, -24), BlockPos::new(0, 101, -84)), (BlockPos::new(0, 101, -84), BlockPos::new(67, 0, -109)), (BlockPos::new(8, 98, -32), BlockPos::new(-21, 101, -99))] {
+        let mut at = from; let mut legs = 0; let mut bridged = false;
+        while (at.x - to.x).pow(2) + (at.z - to.z).pow(2) > 44 * 44 {
+            let leg = m.next_leg(at, to); legs += 1;
+            let len = (((leg.x - at.x).pow(2) + (leg.z - at.z).pow(2)) as f32).sqrt();
+            assert!(len <= 46.0 && len > 0.5, "a leg of {len} blocks from {at:?} toward {to:?}");
+            if crosses(at, leg) { assert!(leg.x.abs() <= 2 && at.x.abs() <= 2, "wading the river from {at:?} to {leg:?}"); bridged = true; }
+            at = leg; assert!(legs < 40, "going round in circles from {from:?} to {to:?}");
+        }
+        assert_eq!(crosses(from, to), bridged || crosses(at, to), "{from:?} -> {to:?}");
+        assert!(!crosses(at, to) , "the last stretch from {at:?} to {to:?} is across the water");
+    }
 }

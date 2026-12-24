@@ -95,9 +95,10 @@ pub fn person(b: &mut Builder, a: &Appearance, p: &Pose, held: Option<(Thing, it
                 mix_to(&mut sh, talk, -0.95 + (p.t * 5.0).sin() * 0.22); mix_to(&mut el, talk, 1.2 + (p.t * 3.3).sin() * 0.3); mix_to(&mut out, talk, 0.25);
                 mix_to(&mut sh, work, -2.3 + hammer * 1.5); mix_to(&mut el, work, 0.9 - hammer * 0.6);
                 mix_to(&mut sh, eat, -1.5 + (p.t * 9.0).sin() * 0.08); mix_to(&mut el, eat, 1.9);
-                if p.a(Anim::Attack) > 0.01 { mix_to(&mut sh, p.a(Anim::Attack), -2.5 + strike * 2.3); mix_to(&mut el, p.a(Anim::Attack), 0.7 - strike * 0.5); }
+                if p.arm[3] > 0.0 { mix_to(&mut sh, p.arm[3], p.arm[0]); mix_to(&mut out, p.arm[3], p.arm[1]); mix_to(&mut el, p.arm[3], p.arm[2]); }
+                else if p.a(Anim::Attack) > 0.01 { mix_to(&mut sh, p.a(Anim::Attack), -2.5 + strike * 2.3); mix_to(&mut el, p.a(Anim::Attack), 0.7 - strike * 0.5); }
                 if held.is_some() { sh -= 0.25 * (1.0 - lying); el += 0.35 * (1.0 - lying); }
-            } else { mix_to(&mut sh, talk, -0.2); mix_to(&mut el, talk, 0.6); mix_to(&mut sh, work, -0.7); mix_to(&mut el, work, 1.1); }
+            } else { mix_to(&mut sh, talk, -0.2); mix_to(&mut el, talk, 0.6); mix_to(&mut sh, work, -0.7); mix_to(&mut el, work, 1.1);  if p.off[3] > 0.0 { mix_to(&mut sh, p.off[3], p.off[0]); mix_to(&mut out, p.off[3], p.off[1]); mix_to(&mut el, p.off[3], p.off[2]); } }
             let al = 0.5;
             b.at(v3(s * (tw * 0.5 + aw * 0.42), TORSO * 0.9, 0.0), rz(s * out) * rx(sh), |b| {
                 b.put(bx([0.0, -al * 0.24, 0.0], [aw, al * 0.54, aw], if outfit == 4 { skin } else { shirt }).r(0.55));

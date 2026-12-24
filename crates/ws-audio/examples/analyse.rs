@@ -330,7 +330,7 @@ fn main() {
                 if t.elapsed().as_secs_f32() > 3.0 { let s = a.stats(); cpu += s.cpu; voices = voices.max(s.voices); n += 1; }
             }
             let s = a.stats();
-            println!("live {name:24} device {} at {} Hz, {} frames per callback, {:.2}% of one core avg, peak voices {voices}, voice cap now {}", s.device, s.sample_rate, s.buffer, cpu / n.max(1) as f32 * 100.0, s.voice_cap);
+            println!("live {name:24} device {} at {} Hz, {} frames per callback, {:.2}% of one core avg, peak voices {voices}, voice cap now {}, lite {}", s.device, s.sample_rate, s.buffer, cpu / n.max(1) as f32 * 100.0, s.voice_cap, s.lite);
         }
     }
     println!("== problems: {}", problems.len());

@@ -118,7 +118,7 @@ fn answer(shared: &Shared, stop: &Receiver<()>, req: &AiRequest, use_cache: bool
             Route::Local { model } => shared.ollama.chat(model, &p, timeout),
             Route::Agent { .. } => { if !shared.spend() { return None; } ask_agent(shared, &prompt::agent_text(&p), timeout) }
             Route::Server { model, capped, .. } => {
-                let Some(server) = lock(&shared.server).as_ref().map(|s| s.1.clone()) else { return None };
+                let server = lock(&shared.server).as_ref().map(|s| s.1.clone())?;
                 if *capped && !shared.spend() { return None; }
                 server.call(shared.server_key().as_deref(), model, &p, timeout)
             }

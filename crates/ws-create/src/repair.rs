@@ -276,7 +276,8 @@ pub fn fix_risk(c: &mut Creation, risk: Risk, pass: u8, reg: &Registry) -> Optio
             Some("it was made gentler on the animals around it".into())
         }
         Risk::Houses => {
-            if let Some(p) = make::props_mut(c) { p.set(P::Corrosive, p.get(P::Corrosive).min(20)); p.set(P::Explosive, p.get(P::Explosive).min(if pass == 0 { 45 } else { 0 })); if kind == ThingKind::Block || pass > 0 { p.set(P::Heat, p.get(P::Heat).min(if pass == 0 { 55 } else { 35 })); } if kind == ThingKind::Creature { p.set(P::Burrow, p.get(P::Burrow).min(30)); } }
+            if let Some(p) = make::props_mut(c) { p.set(P::Corrosive, p.get(P::Corrosive).min(20)); p.set(P::Explosive, p.get(P::Explosive).min(if pass == 0 { 45 } else { 0 })); if kind == ThingKind::Block || pass > 0 { p.set(P::Heat, p.get(P::Heat).min(if pass == 0 { 55 } else { 35 })); }
+                if kind == ThingKind::Creature { p.set(P::Burrow, p.get(P::Burrow).min(30)); } }
             let cond = near_built();
             if let Some(rules) = make::rules_mut(c) { for r in rules.iter_mut() { if r.effects.iter().any(harms_blocks) {
                 if !r.conds.iter().any(|x| x.c == cond) { if r.conds.is_full() { r.conds.pop(); } let _ = r.conds.try_push(Condition::from(cond.clone())); }

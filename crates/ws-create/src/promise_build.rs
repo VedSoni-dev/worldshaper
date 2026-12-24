@@ -27,7 +27,7 @@ impl Grid {
     pub fn set(&mut self, x: i32, y: i32, z: i32, i: u8) { if self.inb(x, y, z) { self.v[x as usize + self.sx * (z as usize + self.sz * y as usize)] = i; } }
     /// Palette slot of a block, added when new. None when the palette is full or the block is unknown.
     pub fn slot(&mut self, key: Sym, reg: &Registry) -> Option<u8> {
-        if let Some(i) = self.pal.iter().position(|k| *k == key) { if i > 0 { return Some(i as u8); } }
+        if let Some(i) = self.pal.iter().position(|k| *k == key) && i > 0 { return Some(i as u8); }
         if key.as_str() != "air" && !reg.block_ix.contains_key(&key) { return None; }
         if self.pal.len() >= 60 { return None; }
         self.pal.push(key); Some((self.pal.len() - 1) as u8)

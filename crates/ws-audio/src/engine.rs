@@ -36,7 +36,7 @@ pub enum Cmd {
 }
 
 #[derive(Default)]
-pub struct SharedStats { pub voices: AtomicU32, pub cap: AtomicU32, pub load: AtomicU32, pub peak: AtomicU32, pub rate: AtomicU32, pub frames: AtomicU32, pub running: AtomicBool }
+pub struct SharedStats { pub voices: AtomicU32, pub cap: AtomicU32, pub lite: AtomicBool, pub load: AtomicU32, pub peak: AtomicU32, pub rate: AtomicU32, pub frames: AtomicU32, pub running: AtomicBool }
 
 /// Where the listener is, for placing a source.
 #[derive(Clone, Copy)]
@@ -290,6 +290,7 @@ impl Engine {
         }
         stats.voices.store(self.active, Ordering::Relaxed);
         stats.cap.store(self.voice_cap() as u32, Ordering::Relaxed);
+        stats.lite.store(self.lite(), Ordering::Relaxed);
         stats.peak.store(self.peak.to_bits(), Ordering::Relaxed);
         self.peak *= 0.97;
     }

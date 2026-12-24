@@ -189,7 +189,8 @@ impl MindState {
         }
         // Night: bar the doors after a fright. Before the baker gets up: take the bars down.
         let afraid_of_you = self.player.outcast || self.people.iter().filter(|p| !p.dead && p.rel(PLAYER).is_some_and(|r| r.fear >= 40 || r.flags & R_GRUDGE != 0)).count() * 2 >= self.people.len().max(1);
-        if matches!(h, 21..=23) && (self.works.alarm_day == self.day + 1 || afraid_of_you) && let Some(bar) = has(reg, "fence") {
+        // Each household bars up once its last member is in, so late vigils and wardens are not locked out.
+        if matches!(h, 21..=23 | 0 | 1) && (self.works.alarm_day == self.day + 1 || self.works.alarm_day == self.day || afraid_of_you) && let Some(bar) = has(reg, "fence") {
             let d = crate::data::data(); let mut said = false;
             for v in 0..self.people.len() as Vid {
                 let p = &self.people[v as usize]; if p.dead { continue; }

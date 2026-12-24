@@ -33,7 +33,7 @@ pub struct Emitter { pub id: u32, pub kind: EmitterKind, pub at: glam::Vec3, pub
 pub struct Caption { pub text: &'static str, pub sound: Sym, pub dir: Option<f32>, pub dist: f32 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Stats { pub voices: u32, /** Voices allowed right now; drops below 16 while the callback is over its CPU budget. */ pub voice_cap: u32, /** Share of one core used by the callback, 0..1 (wall time inside the callback / time it renders). */ pub cpu: f32, pub peak: f32, pub sample_rate: u32, /** Frames per callback. */ pub buffer: u32, pub device: bool }
+pub struct Stats { pub voices: u32, /** Voices allowed right now; drops below 16 while the callback is over its CPU budget. */ pub voice_cap: u32, /** Share of one core used by the callback, 0..1 (wall time inside the callback / time it renders). */ pub cpu: f32, pub peak: f32, pub sample_rate: u32, /** Frames per callback. */ pub buffer: u32, pub device: bool, /** Over budget even with the fewest voices: music reverb, half the steady sources and the outdoor echo are off for now. */ pub lite: bool }
 
 /// Which family a key belongs to, for audits: "impact", "creature", "voice", "interface", "spell", "machine", "world", or "fallback" when the key is unknown.
 pub fn family(key: &str) -> &'static str {
@@ -282,7 +282,7 @@ impl Audio {
     pub fn stats(&self) -> Stats {
         use std::sync::atomic::Ordering::Relaxed;
         let s = &self.shared.stats;
-        Stats { voices: s.voices.load(Relaxed), voice_cap: s.cap.load(Relaxed), cpu: f32::from_bits(s.load.load(Relaxed)), peak: f32::from_bits(s.peak.load(Relaxed)), sample_rate: s.rate.load(Relaxed), buffer: s.frames.load(Relaxed), device: s.running.load(Relaxed) }
+        Stats { voices: s.voices.load(Relaxed), voice_cap: s.cap.load(Relaxed), cpu: f32::from_bits(s.load.load(Relaxed)), peak: f32::from_bits(s.peak.load(Relaxed)), sample_rate: s.rate.load(Relaxed), buffer: s.frames.load(Relaxed), device: s.running.load(Relaxed), lite: s.lite.load(Relaxed) }
     }
 }
 impl Drop for Audio {

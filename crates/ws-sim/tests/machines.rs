@@ -466,7 +466,7 @@ fn kick_plate_throws_the_player_and_catches_them() {
     l.put((4, 1, 4), "kick_plate_cocked");
     let floor = l.w.player.pos.y;
     let (mut apex, mut flights, mut up) = (0.0f32, 0, false);
-    for _ in 0..200 { l.tick(); let h = l.w.player.pos.y - floor; apex = apex.max(h); if h > 1.0 && !up { flights += 1; up = true; } if h < 0.2 { up = false; } }
+    for _ in 0..200 { l.tick(); let h = l.w.player.pos.y - floor; apex = apex.max(h); if h > 1.0 && !up { flights += 1; up = true; } else if h < 0.2 { up = false; } }
     let hp_after = l.w.player.hp;
     l.player_to(None);
     println!("kick plate: the player went {apex:.1} m up, {flights} flights in 10 s, hp {} -> {}", hp / 1000, hp_after / 1000);

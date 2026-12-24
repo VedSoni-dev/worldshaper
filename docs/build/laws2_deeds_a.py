@@ -252,6 +252,20 @@ law("saint_of_standing_still", "The Saint of Standing Still",
     omen_rules=[R(V, sees(P), [goal("Guard", dur=100), fx("glow_motes", "hum")], chance=1500, cd=2400)],
     murmur="We brought the boundary quarrel to you on Tuesday. You said nothing. Very wise. We've split the field.")
 
+law("statues_at_noon", "Everyone Stands Still at Noon",
+    "The children started it as a game about you, and it stuck. On the stroke of noon the whole village stops where it is and holds the pose for as long as it can bear, then gets on with the day feeling oddly rested. Visitors find it unnerving.",
+    "Folk", "Major", 1, "stillgame", "people", ["idler"],
+    feeds=[active("still_as_a_stone", 150), active("moss_takes_you", 200), deed("Idle", None, 80)], gates=[G("Idle", None, 4)],
+    mods=[M(blk("statue"), "Charm", "Add", 20), M(blk("statue"), "Value", "Add", 15)],
+    dials=[D("VillagerJoy", 118), D("HungerRate", 90), D("GossipSpeed", 85)],
+    rules=[
+        R(V, dayphase("Noon"), [goal("Idle", "Me", 400), fx("stars", "bell")]),
+        R(V, sees(P), [goal("Idle", "Me", 100), say("am_i_doing_it_right")], chance=1500, cd=2400),
+    ],
+    omen="Pip stood beside you without moving for a full minute, then fell over laughing.",
+    omen_rules=[R(V, sees(P), [goal("Idle", "Me", 60)], chance=800, cd=2400)],
+    murmur="Am I doing it right? You have to not blink. Hesk blinked. Hesk always blinks.")
+
 law("green_tide", "The Green Came In Like a Tide",
     "With you standing still at the middle of it, everything green has crept inward. Clover and springmoss carpet the ground where you wait, roses climb any wall you lean on, rain comes a fifth oftener, and growing things look their best.",
     "Flora", "Major", 1, "greentide", "leaf", ["idler"],

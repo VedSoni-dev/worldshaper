@@ -86,8 +86,8 @@ pub struct SecretDef {
     /// Where they go: a fixed spot, or the work/home of someone.
     pub at: Option<(i32, i32, i32)>, pub at_work_of: Sym, pub at_home: bool,
     /// Topic keys ("stole:jun.dov") that are simply true while this goes on.
-    pub facts: Vec<Sym>,
-    pub victim: Sym,
+    pub facts: Vec<String>,
+    pub victim: String,
     /// Days until the victim notices a loss; 0 = at once, 255 = never.
     pub notice: u8,
     /// The victim can tell who did it.

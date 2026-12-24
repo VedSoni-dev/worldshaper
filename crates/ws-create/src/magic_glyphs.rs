@@ -80,7 +80,7 @@ pub fn color(p: Prop) -> u32 {
     match p {
         Heat | Flammable | Fuel | Explosive => 0xE8703A, Cold | Freezable => 0x9FD4E8, Wet | Fluid | Thirsty => 0x4F93C9, Glow | Sunfed => 0xF3D98B, Growth | Fertile | Spread | Alive => 0x7FB069, Healing | Edible => 0xF2A7B5,
         Decay | Toxic | Corrosive | Aging => 0x8A7F4B, Charged | Conductive => 0xC9B8F5, Hard | Solid | Armor | Mass => 0x9A9488, Levity | Flying | Jump | Buoyant => 0xCFE8F2, Fearful | Dread | Nocturnal | Stealth => 0x5B4B7A,
-        Aggressive | Strength | Sharp => 0xC2452D, Charm | Tameable | Social | Sacred => 0xF0B45C, Magic => 0x6FC7B5, Loud => 0xE3C16F, Sticky | Slick => 0xB88A5A, Speed | Swimming => 0x7FD1C7,
+        Aggressive | Strength | Sharp => 0xC2452D, Hunger => 0xD9A066, Charm | Tameable | Social | Sacred => 0xF0B45C, Magic => 0x6FC7B5, Loud => 0xE3C16F, Sticky | Slick => 0xB88A5A, Speed | Swimming => 0x7FD1C7,
         _ => { let h = rng::hash2(0xC010, p as u64); 0x808080 | (h as u32 & 0x7F7F7F) }
     }
 }
@@ -251,9 +251,19 @@ pub fn effect_words(g: &Glyphs, power: u8) -> String {
     use SpellVerb::*;
     let (s, half) = (g.subject.name(), (power / 2).max(1));
     match g.verb {
+        Raise if g.subject == Prop::Healing => format!("heals {}, {s} +{half}", (power / 5).max(1)), Lower if g.subject == Prop::Alive => format!("hurts {}, {s} -{half}", (power / 10).max(1)),
+        Steal if g.subject == Prop::Alive => format!("takes {} health for the caster, {s} -{half}", (power / 10).max(1)),
         Raise => format!("{s} +{half}"), Lower => format!("{s} -{half}"), Give => format!("{s} +{half}, paid for by the caster"), Steal => format!("{s} -{half}, kept by the caster"), Swap => format!("{half} {s} traded for {}", kin(g.subject).name()),
         Fix => format!("{s} held still"), Call => format!("anything with {s} is drawn in"), Send => format!("anything with {s} is driven off"), Turn => format!("{s} set to {power}"), Reveal => format!("everything with {s} shows itself"),
         Bind => format!("{s} +{half}, tied to the place"), Unbind => "the knots of other spells loosen".to_string(),
+    }
+}
+/// What a block effect looks like to someone standing there.
+pub fn block_words(e: &Effect) -> String {
+    match e {
+        Effect::SetBlock { to: BlockRef::Form(f), .. } => match f { Form::Melted => "it melts", Form::Frozen => "it freezes", Form::Soaked => "it soaks through", Form::Dried => "it dries out", Form::Grown => "it grows up all at once", Form::Withered => "it withers", Form::Rotted => "it rots", Form::Burnt => "it burns away" }.to_string(),
+        Effect::SetFlag { flag, on, .. } => match (flag, on) { (Flag::Burning, true) => "it catches fire", (Flag::Burning, false) => "the fire goes out", (Flag::Wet, true) => "it is wet through", (Flag::Wet, false) => "it dries", (Flag::Charged, true) => "it hums with charge", (Flag::Charged, false) => "the charge drains away", (Flag::Hexed, true) => "it is marked", (Flag::Hexed, false) => "the mark lifts" }.to_string(),
+        Effect::SetLevel { delta, .. } => format!("it grows {delta} stage{}", if *delta == 1 { "" } else { "s" }), Effect::Break { .. } => "it crumbles".to_string(), _ => "it changes".to_string(),
     }
 }
 /// The three-glyph sentence, used when a spell has no name.

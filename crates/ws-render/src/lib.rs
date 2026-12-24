@@ -1,5 +1,5 @@
 //! wgpu renderer. Design: docs/design/renderer.md.
-pub mod gpu; pub mod hooks; mod hook_list; mod sections;
+pub mod entities; pub mod forming; pub mod gpu; pub mod hooks; mod hook_list; mod sections; pub mod particles;
 pub use gpu::{Gpu, DEPTH_FORMAT, LDR_FORMAT, SHADOW_FORMAT, SHADOW_RES};
 pub use hooks::*;
 use glam::Vec3; use std::sync::Arc; use ws_types::*; use ws_ui::DrawList; use ws_voxel::{LodTile, MeshOutput};

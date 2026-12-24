@@ -21,7 +21,7 @@ pub fn registry() -> Registry {
     block(&mut r, "water", 0x4F86A8, &["liquid"], &[(Prop::Fluid, 100), (Prop::Wet, 100)], Shape::Liquid);
     for (key, base, props) in [
         ("tall_grass", 0x8FAE62, &[][..]), ("fern", 0x5E8A4E, &[]), ("daisy", 0xF2EFD8, &[]), ("bluebell", 0x7C8FD6, &[]), ("poppy", 0xD2553F, &[]), ("moss", 0x6C8B4A, &[]),
-        ("reed", 0xA9B06B, &[(Prop::Thirsty, 80)]), ("lily", 0x5FA06C, &[(Prop::Buoyant, 80)]), ("bramble", 0x556B3C, &[]),
+        ("reed", 0xA9B06B, &[(Prop::Thirsty, 80)]), ("lily", 0x5FA06C, &[(Prop::Buoyant, 90)]), ("bramble", 0x556B3C, &[]),
     ] { let mut p = vec![(Prop::Alive, 40)]; p.extend_from_slice(props); block(&mut r, key, base, &["plant", "natural"], &p, Shape::Cross); }
 
     let s = Sym::new;
@@ -30,18 +30,19 @@ pub fn registry() -> Registry {
         r.trees.push(TreeDef { key: s(key), name: key.into(), shape, trunk: s(trunk), leaf: s(leaf), h_min, h_max, crown, ..Default::default() });
     }
     type B<'a> = (&'a str, [u8; 6], [&'a str; 4], u8, &'a [(&'a str, u8)], &'a [(&'a str, u8)], u32);
+    // Same conventions as the shipped biomes (height 50 = sea level, plant weight = chance per 1000).
     // key, [heat, wet, height, rough, weird, rarity], [surface, under, shore, stone], tree density, trees, plants, grass tint
     let biomes: [B; 10] = [
-        ("home_valley", [55, 52, 44, 8, 0, 0], ["meadow_turf", "loam", "sand", "stone"], 6, &[("paleleaf", 10)], &[("tall_grass", 40), ("daisy", 5), ("bluebell", 3), ("poppy", 2), ("reed", 30), ("lily", 10)], 0x86A85C),
-        ("paleleaf_wood", [56, 70, 47, 22, 0, 0], ["leaf_floor", "loam", "gravel", "stone"], 55, &[("paleleaf", 10), ("willow", 1)], &[("fern", 30), ("tall_grass", 14), ("bluebell", 8), ("moss", 6), ("reed", 20)], 0x6F9A58),
-        ("pinehold", [30, 58, 56, 45, 0, 0], ["pine_floor", "loam", "gravel", "stone"], 50, &[("pine", 10)], &[("fern", 18), ("bramble", 6), ("moss", 8)], 0x5F7D54),
-        ("fen", [50, 90, 38, 0, 0, 0], ["peat", "peat", "mud", "stone"], 8, &[("willow", 10)], &[("reed", 60), ("tall_grass", 30), ("moss", 20), ("lily", 30)], 0x70895A),
-        ("dry_steppe", [72, 22, 46, 15, 0, 0], ["dry_turf", "loam", "sand", "chalk"], 1, &[("paleleaf", 1)], &[("tall_grass", 26), ("bramble", 4), ("poppy", 3)], 0xB4A968),
-        ("saltflat", [84, 6, 40, 0, 0, 2], ["salt_crystal", "silt", "silt", "chalk"], 0, &[], &[], 0xC9C29A),
-        ("highcrag", [36, 40, 70, 80, 0, 0], ["stone", "stone", "gravel", "stone"], 3, &[("pine", 1)], &[("moss", 12)], 0x7F8E6A),
-        ("snowfell", [8, 50, 82, 60, 0, 0], ["snow", "stone", "gravel", "stone"], 2, &[("pine", 1)], &[], 0xDDE6E2),
-        ("shore", [55, 50, 38, 0, 0, 3], ["sand", "sand", "sand", "stone"], 0, &[], &[("reed", 10)], 0xA8B070),
-        ("open_sea", [50, 60, 16, 0, 0, 0], ["sand", "sand", "sand", "stone"], 0, &[], &[], 0x7FA090),
+        ("meadow", [56, 46, 56, 10, 0, 0], ["meadow_turf", "loam", "sand", "stone"], 6, &[("paleleaf", 10)], &[("tall_grass", 160), ("daisy", 14), ("bluebell", 8), ("poppy", 6), ("reed", 30), ("lily", 20)], 0x86A85C),
+        ("paleleaf_wood", [50, 64, 57, 30, 0, 8], ["leaf_floor", "loam", "gravel", "stone"], 55, &[("paleleaf", 10), ("willow", 1)], &[("fern", 70), ("tall_grass", 60), ("bluebell", 24), ("moss", 8), ("reed", 20)], 0x6F9A58),
+        ("pinehold", [28, 52, 66, 50, 0, 15], ["pine_floor", "loam", "gravel", "stone"], 60, &[("pine", 10)], &[("fern", 60), ("bramble", 10), ("moss", 16)], 0x5F7D54),
+        ("fen", [50, 92, 49, 6, 0, 20], ["peat", "mud", "mud", "stone"], 12, &[("willow", 10)], &[("reed", 140), ("lily", 30), ("tall_grass", 20), ("moss", 24)], 0x70895A),
+        ("dry_steppe", [76, 20, 58, 16, 0, 15], ["dry_turf", "loam", "sand", "chalk"], 2, &[("paleleaf", 1)], &[("tall_grass", 220), ("bramble", 8), ("poppy", 10)], 0xB4A968),
+        ("saltflat", [84, 8, 51, 4, 0, 40], ["salt_crystal", "silt", "silt", "chalk"], 0, &[], &[], 0xC9C29A),
+        ("highcrag", [35, 30, 86, 92, 0, 30], ["stone", "stone", "gravel", "stone"], 3, &[("pine", 1)], &[("moss", 16)], 0x7F8E6A),
+        ("snowfell", [6, 45, 72, 55, 0, 30], ["snow", "loam", "gravel", "stone"], 10, &[("pine", 1)], &[], 0xDDE6E2),
+        ("shore", [60, 60, 50, 8, 0, 10], ["sand", "sand", "sand", "stone"], 1, &[], &[("reed", 16), ("tall_grass", 10)], 0xA8B070),
+        ("open_sea", [50, 100, 22, 25, 0, 10], ["sand", "gravel", "sand", "stone"], 0, &[], &[], 0x7FA090),
     ];
     for (key, c, b, tree_density, trees, plants, grass_tint) in biomes {
         r.biome_ix.insert(s(key), r.biomes.len() as u16);

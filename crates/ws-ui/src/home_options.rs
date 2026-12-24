@@ -21,7 +21,8 @@ pub struct EditorCtx<'a> {
     pub biomes: &'a [String],
     /// In a running world the options fixed at creation are shown dimmed.
     pub in_game: bool,
-    pub ai: AiState,
+    /// Shown under the AI row: what is imagining right now (`HomeData::ai_line`).
+    pub ai_line: &'a str,
 }
 
 pub const WHY_FIXED: &str = "Set when the world was made";
@@ -83,7 +84,7 @@ fn control(ui: &mut Ui, ed: &mut OptionEditor, s: &mut WorldSettings, d: &OptDef
                 // Leaving the authored valley: the land needs a seed of its own.
                 if d.id == Opt::ClassicValley && !b && s.seed == CLASSIC_SEED { ed.rolls += 1; s.seed = random_seed(ed.entropy, ed.rolls); }
             }
-            if d.id == Opt::Ai { note(ui, cx.ai.line()); }
+            if d.id == Opt::Ai { note(ui, cx.ai_line); }
         }
         Ctl::Segmented(items) => {
             let mut i = v as usize;

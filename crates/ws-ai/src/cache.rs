@@ -11,10 +11,11 @@ const USAGE_FILE: &str = "usage.json";
 #[serde(deny_unknown_fields)]
 struct Entry { v: u8, kind: String, text: String }
 
-/// 32 hex characters. Changing the model, a prompt or a schema changes every key.
-pub(crate) fn key(model: &str, p: &Prepared) -> String {
+/// 32 hex characters. Changing the provider, the model, a prompt or a schema changes every key.
+/// `source` names the provider and its model, so a local model's answer is never served as Claude's.
+pub(crate) fn key(source: &str, p: &Prepared) -> String {
     let mut h = blake3::Hasher::new();
-    for part in ["ws-ai cache v1", model, p.kind.name(), crate::prompt::system(p.kind), &crate::prompt::schema(p.kind).to_string(), &p.user] {
+    for part in ["ws-ai cache v1", source, p.kind.name(), crate::prompt::system_for(p), &crate::prompt::schema_for(p).to_string(), &p.user] {
         h.update(&(part.len() as u64).to_le_bytes());
         h.update(part.as_bytes());
     }

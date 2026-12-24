@@ -1,0 +1,816 @@
+//! The game core. Knows nothing about winit: a host (window or offscreen loop) feeds it input events and
+//! calls `frame`. It owns the renderer, audio, AI, UI bridge, the running world and all scheduling on the main thread.
+use crate::alloc::{self, HotScope};
+use crate::camera::{self, Look};
+use crate::governor::{Attention, Decision, Governor};
+use crate::input::{self, vk, Bindings, ACTIONS, MOUSE};
+use crate::meshing::{LodDirector, MeshDirector};
+use crate::platform::{self, now_ns, now_s};
+use crate::pool::Pool;
+use crate::shelf::{self, Shelf, ShelfMsg};
+use crate::simthread::{self, MainMsg, SimCtl, SimHandle, Start};
+use crate::stats::Ring;
+use crate::uihost::{AiInfo, ImportStage, UiFrameOut, UiHost, UiMode, UiView};
+use glam::Vec3;
+use std::collections::VecDeque;
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::sync::Arc;
+use ws_ai::{Ai, AiStatus};
+use ws_audio::{Audio, Scene};
+use ws_gen::Generator;
+use ws_render::{Camera, FrameInput, FrameStats, Renderer};
+use ws_save::{Thumb, THUMB_H, THUMB_W};
+use ws_sim::VoxelEvent;
+use ws_types::*;
+use ws_ui::{UiAction, UiInput, UiKey};
+
+pub const CLASSIC_NAME: &str = "Classic Valley";
+const THUMB_EVERY_S: f64 = 300.0;
+const MSGS_PER_FRAME: usize = 6000;
+
+#[derive(Clone, Debug)]
+pub enum InputEvent {
+    /// Keyboard key or mouse button (`input::MOUSE + n`).
+    Key { code: u16, down: bool, repeat: bool },
+    Text(String),
+    /// Cursor position in window points.
+    Cursor { x: f32, y: f32 },
+    /// Raw mouse motion in counts.
+    Motion { dx: f32, dy: f32 },
+    /// Wheel, in lines (positive y = away from the user).
+    Scroll { dx: f32, dy: f32 },
+    Mods { shift: bool, cmd: bool, ctrl: bool },
+}
+
+#[derive(Clone, Debug)]
+pub enum StartMode {
+    /// Menus over a live view of the last world.
+    Home,
+    /// Straight into a world: an existing id, or a fresh one.
+    Open(String),
+    New { name: String, settings: Box<WorldSettings>, persist: bool },
+}
+
+#[derive(Clone, Debug)]
+pub struct GameOpts {
+    pub start: StartMode,
+    /// Bots, benchmarks and soak runs: no system dialogs, no AI, settings are not read or written.
+    pub automation: bool,
+    pub workers: Option<(usize, usize)>,
+    pub job_delay_ms: u32,
+    /// Hold quality at its best (benchmarks, captures).
+    pub lock_quality: bool,
+}
+impl Default for GameOpts { fn default() -> Self { GameOpts { start: StartMode::Home, automation: false, workers: None, job_delay_ms: 0, lock_quality: false } } }
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mode { Home, Loading { since: f64 }, Playing }
+
+struct Session {
+    sim: SimHandle, id: String, name: String, registry: Option<Arc<Registry>>, generator: Option<Arc<Generator>>,
+    started: bool, told_paused: bool, dead: bool, music_mood: f32, biome: Sym, hud_seen: usize,
+}
+
+struct PendingCreate { id: u32, name: String, settings: Box<WorldSettings>, deadline: f64 }
+
+/// What the host needs to know after a frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FrameReport {
+    pub frame_ms: f32, pub stats: FrameStats,
+    /// Seconds until the next frame should start; 0 = as soon as the display allows.
+    pub interval: f32,
+    pub rendered: bool, pub capture_mouse: bool, pub text_cursor: bool, pub fullscreen: bool, pub quit: bool, pub level: u8,
+}
+
+pub struct Game {
+    pub opts: GameOpts, pub settings: AppSettings, applied: AppSettings, save_settings_at: Option<f64>,
+    pub renderer: Renderer, audio: Audio, ai: Option<Ai>, pub pool: Arc<Pool>, pub ui: UiHost, shelf: Shelf,
+    session: Option<Session>, pub mode: Mode, live_view_failed: bool, pending_create: Option<PendingCreate>, next_ai_id: u32, pending_bring: Vec<Creation>,
+    pub meshes: MeshDirector, pub lod: LodDirector, pub governor: Governor, decision: Decision,
+    bindings: Bindings, held: [bool; ACTIONS], pressed: Vec<Action>, listening: Option<Action>,
+    pub look: Look, captured: bool, digging: bool, sprint_on: bool, crouch_on: bool, last_jump_tap: f64, use_repeat_at: f64, scroll_acc: f32, spell_ix: usize,
+    hide_ui: bool, show_debug: bool, want_screenshot: bool, pub screenshot_dir: Option<PathBuf>,
+    ui_in: UiInput, ui_out: UiFrameOut, actions: Vec<UiAction>, mods: (bool, bool, bool),
+    size_px: (u32, u32), scale_factor: f32, pub attention: Attention, pub display_hz: u32,
+    idle_snap: Snapshot, time: f64, last_frame_ns: u64, pub frames: u64, pub frame_ms: Ring, pub hot_allocs: u64, pub last_stats: FrameStats, last_cam: Camera,
+    thumbs_have: Vec<String>, next_thumb_at: f64, thumb_pending: bool, last_thumb: Option<Thumb>, was_paused: bool,
+    opens: VecDeque<PathBuf>, import_file: Option<PathBuf>, pub export_override: Option<PathBuf>,
+    quit: bool, debug: String, next_slow: f64, shed: u8, next_shed: f64, pub footprint_mb: f32, ai_info_at: f64,
+}
+
+pub fn thumb_id(world: &str) -> u64 { rng::hash_str(world) | 1 }
+
+impl Game {
+    pub fn new(window: Option<Arc<winit::window::Window>>, w: u32, h: u32, scale_factor: f32, opts: GameOpts) -> Result<Game, String> {
+        let mut settings = if opts.automation { AppSettings::default() } else { std::panic::catch_unwind(ws_save::load_settings).unwrap_or_default() };
+        if opts.automation { settings.ai_provider = AiProvider::Off; }
+        let renderer = Renderer::new(window, w.max(1), h.max(1), &settings)?;
+        let audio = Audio::start(&settings);
+        let (hot, cold) = opts.workers.unwrap_or_else(crate::pool::default_layout);
+        let pool = Arc::new(Pool::new(hot, cold));
+        pool.set_delay_ms(opts.job_delay_ms);
+        let ai = if opts.automation { None } else { Some(Ai::start(&settings.ai_model, ws_save::home().join("cache").join("ai"))) };
+        let mut governor = Governor::new();
+        governor.locked = opts.lock_quality;
+        let bindings = Bindings::from_settings(&settings);
+        let mut g = Game {
+            applied: settings.clone(), settings, save_settings_at: None, renderer, audio, ai, pool, ui: UiHost::new(), shelf: Shelf::new(),
+            session: None, mode: Mode::Home, live_view_failed: false, pending_create: None, next_ai_id: 0x4000_0000, pending_bring: Vec::new(),
+            meshes: MeshDirector::new(), lod: LodDirector::new(), governor, decision: Decision { level: 0, fps_cap: 60, saver: false, stop_render: false },
+            bindings, held: [false; ACTIONS], pressed: Vec::with_capacity(16), listening: None,
+            look: Look::default(), captured: false, digging: false, sprint_on: false, crouch_on: false, last_jump_tap: -10.0, use_repeat_at: 0.0, scroll_acc: 0.0, spell_ix: 0,
+            hide_ui: false, show_debug: false, want_screenshot: false, screenshot_dir: None,
+            ui_in: UiInput { keys: Vec::with_capacity(32), text: String::with_capacity(64), ..Default::default() }, ui_out: UiFrameOut::default(), actions: Vec::with_capacity(16), mods: (false, false, false),
+            size_px: (w.max(1), h.max(1)), scale_factor: scale_factor.max(0.5), attention: Attention::Focused, display_hz: 60,
+            idle_snap: Snapshot::default(), time: 0.0, last_frame_ns: now_ns(), frames: 0, frame_ms: Ring::new(4096), hot_allocs: 0, last_stats: FrameStats::default(),
+            last_cam: Camera { pos: Vec3::new(0.0, 100.0, 0.0), yaw: 0.0, pitch: 0.0, fov_deg: 75.0, third_person: false },
+            thumbs_have: Vec::new(), next_thumb_at: f64::MAX, thumb_pending: false, last_thumb: None, was_paused: true,
+            opens: VecDeque::new(), import_file: None, export_override: None,
+            quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
+        };
+        g.meshes.radius_m = g.settings.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0;
+        g.ui.set_bindings(&g.bindings, None);
+        Ok(g)
+    }
+
+    // ------------------------------------------------------------------ host side
+    pub fn resize(&mut self, w: u32, h: u32, scale_factor: f32) {
+        if w == 0 || h == 0 { return; }
+        self.scale_factor = scale_factor.max(0.5);
+        if (w, h) != self.size_px { self.size_px = (w, h); self.renderer.resize(w, h); }
+    }
+    pub fn size(&self) -> (u32, u32) { self.size_px }
+    pub fn quit_requested(&self) -> bool { self.quit }
+    pub fn request_quit(&mut self) { self.quit = true; }
+    pub fn playing(&self) -> bool { self.mode == Mode::Playing }
+    pub fn world_id(&self) -> Option<&str> { self.session.as_ref().map(|s| s.id.as_str()) }
+    pub fn snapshot(&self) -> &Snapshot { self.session.as_ref().map(|s| s.sim.snap.get()).unwrap_or(&self.idle_snap) }
+    pub fn sim_shared(&self) -> Option<&Arc<simthread::SimShared>> { self.session.as_ref().map(|s| &s.sim.shared) }
+    pub fn registry(&self) -> Option<&Arc<Registry>> { self.session.as_ref().and_then(|s| s.registry.as_ref()) }
+    pub fn generator(&self) -> Option<&Arc<Generator>> { self.session.as_ref().and_then(|s| s.generator.as_ref()) }
+    pub fn camera(&self) -> Camera { self.last_cam }
+    pub fn captured(&self) -> bool { self.captured }
+    /// A file handed to the app (Finder, drag and drop, command line).
+    pub fn open_file(&mut self, p: PathBuf) { if self.opens.len() < 8 { self.opens.push_back(p); } }
+    /// Send a command to the running world (bots).
+    pub fn command(&mut self, c: Command) { if let Some(s) = &mut self.session { s.sim.send(c); } }
+    pub fn ui_action(&mut self, a: UiAction) { self.actions.push(a); }
+    /// Window lost or gained focus, or was hidden.
+    pub fn set_attention(&mut self, a: Attention) {
+        if a != Attention::Focused && self.attention == Attention::Focused {
+            self.release_controls();
+            if self.mode == Mode::Playing { self.checkpoint(false); }
+        }
+        self.attention = a;
+    }
+
+    pub fn input(&mut self, ev: InputEvent) {
+        match ev {
+            InputEvent::Mods { shift, cmd, ctrl } => { self.mods = (shift, cmd, ctrl); self.ui_in.shift = shift; self.ui_in.cmd = cmd; }
+            InputEvent::Cursor { x, y } => self.ui_in.mouse = [x, y],
+            InputEvent::Motion { dx, dy } => if self.captured { self.look.mouse(dx, dy, &self.settings); },
+            InputEvent::Scroll { dx, dy } => { if self.captured { self.scroll_acc += dy; } else { self.ui_in.scroll[0] += dx; self.ui_in.scroll[1] += dy; } }
+            InputEvent::Text(t) => { if !self.captured { for c in t.chars() { if !c.is_control() && self.ui_in.text.len() < 256 { self.ui_in.text.push(c); } } } }
+            InputEvent::Key { code, down, repeat } => self.key(code, down, repeat),
+        }
+    }
+
+    fn key(&mut self, code: u16, down: bool, repeat: bool) {
+        if let Some(a) = self.listening {
+            if down && !repeat {
+                if code != vk::ESCAPE { input::rebind(&mut self.settings, a, code); self.settings_changed(); }
+                self.listening = None;
+                self.ui.set_bindings(&self.bindings, None);
+            }
+            return;
+        }
+        if (MOUSE..MOUSE + 3).contains(&code) {
+            let i = (code - MOUSE) as usize;
+            if !self.captured {
+                if down && !self.ui_in.down[i] { self.ui_in.pressed[i] = true; }
+                if !down && self.ui_in.down[i] { self.ui_in.released[i] = true; }
+                self.ui_in.down[i] = down;
+            }
+        } else if down && let Some(k) = input::ui_key(code, self.mods.1) && self.ui_in.keys.len() < 32 { self.ui_in.keys.push(k); }
+        if down && !repeat && code == vk::F3 { self.show_debug = !self.show_debug; }
+        if down && !repeat && code == vk::F11 { self.settings.fullscreen = !self.settings.fullscreen; self.settings_changed(); }
+        let mut n = 0;
+        let mut acts = [Action::Forward; 4];
+        for a in self.bindings.actions(code) { if n < 4 { acts[n] = a; n += 1; } }
+        for &a in &acts[..n] {
+            self.held[a as usize] = down;
+            if down && !repeat {
+                if a == Action::Screenshot { self.want_screenshot = true; }
+                // Mouse-bound actions only reach the menus while the mouse is driving the world.
+                if (code < MOUSE || self.captured) && self.ui_in.keys.len() < 32 { self.ui_in.keys.push(UiKey::Action(a)); }
+                if self.captured && self.pressed.len() < 16 { self.pressed.push(a); }
+            }
+        }
+    }
+
+    fn release_controls(&mut self) {
+        self.held = [false; ACTIONS]; self.pressed.clear(); self.sprint_on = false; self.crouch_on = false; self.scroll_acc = 0.0;
+        if let Some(s) = &mut self.session && s.started {
+            s.sim.send(Command::Move(MoveInput { yaw: self.look.yaw, pitch: self.look.pitch, ..Default::default() }));
+            if self.digging { s.sim.send(Command::Dig(false)); }
+        }
+        self.digging = false;
+    }
+
+    // ------------------------------------------------------------------ sessions
+    fn start_session(&mut self, start: Start, play: bool) {
+        self.end_session(true);
+        let (id, name) = match &start { Start::New { name, .. } => (String::new(), name.clone()), Start::Open { id, .. } => (id.clone(), self.shelf.world(id).map(|w| w.name.clone()).unwrap_or_default()) };
+        let sim = simthread::start(start, self.pool.clone(), true);
+        self.session = Some(Session { sim, id, name, registry: None, generator: None, started: false, told_paused: true, dead: false, music_mood: 100.0, biome: Sym::NONE, hud_seen: 0 });
+        self.mode = if play { Mode::Loading { since: now_s() } } else { Mode::Home };
+        self.was_paused = true;
+        if play { self.ui.enter_game(); }
+    }
+    fn end_session(&mut self, save: bool) {
+        self.release_controls();
+        if let Some(mut s) = self.session.take() {
+            let thumb = if save && s.started { self.last_thumb.take() } else { None };
+            s.sim.stop(thumb, 5.0);
+        }
+        self.renderer.clear_world(); self.meshes.clear(); self.lod.clear();
+        self.last_thumb = None; self.thumb_pending = false; self.next_thumb_at = f64::MAX; self.captured = false;
+    }
+    fn new_world(&mut self, name: String, mut settings: Box<WorldSettings>, persist: bool, play: bool) {
+        settings.sanitize();
+        let name = if name.trim().is_empty() { CLASSIC_NAME.to_string() } else { text::clean(&name, limits::NAME_LEN) };
+        self.start_session(Start::New { name, settings, profile: Box::new(self.settings.profile.clone()), persist }, play);
+    }
+    fn open_world(&mut self, id: &str, play: bool) {
+        if self.session.as_ref().is_some_and(|s| s.id == id && !s.dead) {
+            if play { self.mode = if self.session.as_ref().is_some_and(|s| s.started) { Mode::Loading { since: now_s() } } else { Mode::Loading { since: now_s() } }; self.ui.enter_game(); }
+            return;
+        }
+        self.start_session(Start::Open { id: id.to_string(), profile: Box::new(self.settings.profile.clone()) }, play);
+    }
+    /// Home's Play: the world behind the menu, the last world, or a new Classic valley.
+    fn play(&mut self) {
+        if let Some(s) = &self.session && !s.dead {
+            if s.id.is_empty() { s.sim.ctl(SimCtl::Persist { name: s.name.clone() }); }
+            self.mode = Mode::Loading { since: now_s() };
+            self.ui.enter_game();
+        } else if !self.settings.last_world.is_empty() && self.shelf.world(&self.settings.last_world).is_some() {
+            let id = self.settings.last_world.clone();
+            self.open_world(&id, true);
+        } else {
+            self.new_world(CLASSIC_NAME.into(), Box::default(), true, true);
+        }
+    }
+    /// The world shown behind the menus.
+    fn start_live_view(&mut self) {
+        if self.session.is_some() || self.live_view_failed { return; }
+        let last = self.settings.last_world.clone();
+        if !last.is_empty() && self.shelf.world(&last).is_some() { self.open_world(&last, false); }
+        else { self.new_world(CLASSIC_NAME.into(), Box::default(), false, false); }
+    }
+    fn to_home(&mut self) {
+        self.release_controls();
+        self.checkpoint(true);
+        self.mode = Mode::Home;
+        self.ui.go_home();
+        self.refresh_worlds();
+    }
+    /// Ask for an autosave now; with `thumb`, a fresh picture goes with it once it is rendered.
+    fn checkpoint(&mut self, thumb: bool) {
+        let Some(s) = &self.session else { return };
+        if !s.started || s.dead { return; }
+        if thumb && !self.thumb_pending { self.renderer.request_thumb(); self.thumb_pending = true; }
+        else { s.sim.ctl(SimCtl::Save { thumb: None }); }
+    }
+    fn refresh_worlds(&mut self) { self.shelf.refresh_worlds(self.thumbs_have.clone()); }
+
+    // ------------------------------------------------------------------ frame
+    pub fn frame(&mut self) -> FrameReport {
+        let t_start = now_ns();
+        let dt = ((t_start - self.last_frame_ns) as f64 * 1e-9).clamp(0.0005, 0.25) as f32;
+        self.last_frame_ns = t_start;
+        let now = now_s();
+        self.time += dt as f64;
+        self.frames += 1;
+        if self.frames == 2 { self.first_frame_done(); }
+        if now >= self.next_slow { self.slow_tick(now); self.next_slow = now + 1.0; }
+        self.governor.poll_system(now);
+
+        self.drain_shelf();
+        self.drain_sim(now);
+        self.drain_ai(now);
+        self.drain_opens();
+
+        let hot = self.frames > 600;
+        let scope = hot.then(HotScope::enter);
+        if let Some(s) = &mut self.session { s.sim.snap.update(); s.sim.flush(); }
+
+        // ---- loading -> playing ----
+        let (started, publish_ns, ppos) = match &self.session { Some(s) => { let sn = s.sim.snap.get(); (s.started, sn.publish_ns, sn.player.pos) } None => (false, 0, Vec3::ZERO) };
+        let mut progress = 0.0;
+        if let Mode::Loading { since } = self.mode {
+            if started && publish_ns != 0 { progress = self.meshes.progress(BlockPos::from_vec(ppos).column()); }
+            let waited = now - since;
+            if self.pending_create.is_none() && started && publish_ns != 0 && (progress >= 0.995 || (waited > 20.0 && progress > 0.5) || waited > 45.0) {
+                self.mode = Mode::Playing;
+                self.next_thumb_at = now + 20.0;
+                if let Some(s) = &mut self.session { for c in self.pending_bring.drain(..) { let t = c.thing(); s.sim.send(Command::Import(Box::new(c))); s.sim.send(Command::CreativeGive { thing: t, count: 1 }); } }
+            }
+            if self.session.is_none() && self.pending_create.is_none() { self.mode = Mode::Home; self.ui.go_home(); }
+        }
+
+        // ---- controls -> commands ----
+        let want_capture = self.mode == Mode::Playing && !self.ui_out.wants_pointer && self.attention == Attention::Focused && self.listening.is_none();
+        if want_capture != self.captured {
+            if !want_capture { self.release_controls(); } else { self.ui_in.down = [false; 3]; self.pressed.clear(); }
+            self.captured = want_capture;
+        }
+        if self.captured { self.gameplay(now); }
+
+        // ---- camera ----
+        let alpha;
+        let cam = {
+            let (snap, reg) = match &self.session { Some(s) => (s.sim.snap.get(), s.registry.as_deref()), None => (&self.idle_snap, None) };
+            alpha = if snap.paused || snap.publish_ns == 0 { 1.0 } else { ((t_start.saturating_sub(snap.publish_ns)) as f32 / simthread::TICK_NS as f32).clamp(0.0, 1.0) };
+            if self.mode == Mode::Playing { self.look.player(&snap.player, alpha, dt, &self.settings, &self.meshes, reg) }
+            else { self.look.home(&snap.player, dt, &self.settings, &self.meshes, reg) }
+        };
+        self.last_cam = cam;
+
+        // ---- UI ----
+        let (wpt, hpt) = (self.size_px.0 as f32 / self.scale_factor, self.size_px.1 as f32 / self.scale_factor);
+        self.ui_in.size = [wpt, hpt]; self.ui_in.scale = self.scale_factor; self.ui_in.dt = dt;
+        let real_mouse = self.ui_in.mouse;
+        if self.captured { self.ui_in.mouse = [-1.0e4, -1.0e4]; }
+        if self.show_debug { self.write_debug(); }
+        {
+            let snap = match &self.session { Some(s) => s.sim.snap.get(), None => &self.idle_snap };
+            let name = self.session.as_ref().map(|s| s.name.as_str()).unwrap_or("");
+            let mode = match self.mode { Mode::Home => UiMode::Home, Mode::Loading { .. } => UiMode::Loading { name, progress }, Mode::Playing => UiMode::Playing };
+            let view = UiView { mode, snap, yaw: self.look.yaw, pitch: self.look.pitch, debug: self.show_debug.then_some(self.debug.as_str()) };
+            self.ui_out = self.ui.frame(&self.ui_in, &view, &mut self.settings, &mut self.actions);
+        }
+        self.ui_in.mouse = real_mouse;
+        self.ui_in.keys.clear(); self.ui_in.text.clear(); self.ui_in.pressed = [false; 3]; self.ui_in.released = [false; 3]; self.ui_in.scroll = [0.0; 2];
+        drop(scope);
+        if let Some(t) = self.ui.take_copy() { platform::set_clipboard(&t); }
+        if !self.actions.is_empty() { let acts = std::mem::take(&mut self.actions); for a in acts { self.act(a, now); } }
+        if self.settings != self.applied { self.settings_changed(); }
+        let scope = hot.then(HotScope::enter);
+
+        // ---- pause ----
+        let pause = self.mode != Mode::Playing || self.ui_out.pause || self.attention == Attention::Hidden;
+        if let Some(s) = &mut self.session && s.started && s.told_paused != pause { s.sim.ctl(SimCtl::Pause(pause)); s.told_paused = pause; }
+        if pause && !self.was_paused && self.mode == Mode::Playing { self.checkpoint(true); }
+        self.was_paused = pause;
+
+        // ---- meshing and distant terrain ----
+        let t_ns = now_ns();
+        self.meshes.drain(&mut self.renderer, t_ns);
+        if let Some(s) = &self.session && let (Some(reg), Some(generator)) = (&s.registry, &s.generator) {
+            let focus = if self.mode == Mode::Playing { cam.pos } else { s.sim.snap.get().player.pos };
+            self.meshes.schedule(focus, &mut self.renderer, &self.pool, reg, t_ns);
+            self.lod.step(focus, &mut self.renderer, &self.pool, generator, self.settings.view_chunks >= 6 && s.started);
+        }
+
+        // ---- sound ----
+        self.audio.listener(cam.pos, cam.yaw);
+        {
+            let snap = match &self.session { Some(s) => s.sim.snap.get(), None => &self.idle_snap };
+            let sky = &snap.sky;
+            let wet = matches!(sky.weather, WeatherKind::Rain | WeatherKind::Storm);
+            let night = ((sky.time - 0.5) * std::f32::consts::TAU).sin().max(0.0).min(1.0) * if sky.time > 0.5 { 1.0 } else { 0.0 };
+            let hud = &snap.hud;
+            let danger = if hud.hp_max > 0 && self.mode == Mode::Playing { (1.0 - hud.hp as f32 / hud.hp_max as f32).clamp(0.0, 1.0) * 0.6 + snap.player.hurt_flash.clamp(0.0, 1.0) * 0.4 } else { 0.0 };
+            let (mood, biome) = self.session.as_ref().map(|s| (s.music_mood, s.biome)).unwrap_or((100.0, Sym::NONE));
+            self.audio.scene(Scene { time: sky.time, rain: if wet { sky.weather_strength } else { 0.0 }, wind: (sky.wind[0] * sky.wind[0] + sky.wind[1] * sky.wind[1]).sqrt(), water_near: if snap.player.in_water { 1.0 } else { sky.wetness * 0.2 },
+                cave: sky.in_cave, night, tension: danger, mood, biome, menu: self.mode != Mode::Playing, paused: pause && self.mode == Mode::Playing, underwater: sky.underwater });
+        }
+
+        // ---- draw ----
+        let mut rendered = false;
+        if !self.decision.stop_render {
+            let snap = match &self.session { Some(s) => s.sim.snap.get(), None => &self.idle_snap };
+            let f = FrameInput { snap, alpha, cam, time: self.time as f32, dt, ui: if self.hide_ui { None } else { self.ui.draw() }, atlas: self.ui.atlas(), hide_hand: self.hide_ui || self.mode != Mode::Playing || cam.third_person };
+            self.last_stats = self.renderer.frame(&f);
+            rendered = true;
+        }
+        drop(scope);
+        if hot { self.hot_allocs += alloc::take_hot_allocs(); } else { alloc::take_hot_allocs(); }
+
+        if self.want_screenshot { self.want_screenshot = false; self.screenshot(); }
+        self.thumbs(now);
+        if self.save_settings_at.is_some_and(|t| now >= t) { self.save_settings_at = None; if !self.opts.automation { let s = self.settings.clone(); platform::spawn("ws-io", platform::Qos::Utility, move || { let _ = std::panic::catch_unwind(|| ws_save::save_settings(&s)); }); } }
+
+        // ---- pacing and quality ----
+        let frame_ms = (now_ns() - t_start) as f32 / 1e6;
+        if rendered { self.frame_ms.push(frame_ms); }
+        let wall_ms = dt * 1000.0;
+        let d = self.governor.frame(now, if self.decision.fps_cap == 0 { wall_ms } else { frame_ms }, &self.settings, self.attention, self.mode == Mode::Home, self.display_hz);
+        if d.level != self.decision.level { self.renderer.quality_step(d.level); self.meshes.detail_m = if d.level >= 3 { 24.0 } else { 48.0 }; }
+        if d.saver != self.decision.saver || self.frames == 1 { if d.saver { self.pool.set_active(1, 2); } else { self.pool.set_active(usize::MAX, usize::MAX); } }
+        self.decision = d;
+        FrameReport { frame_ms, stats: self.last_stats, interval: if d.fps_cap == 0 || d.fps_cap >= self.display_hz.max(30) && self.attention == Attention::Focused && d.fps_cap == self.settings.fps_cap as u32 && d.fps_cap >= self.display_hz { 0.0 } else { 1.0 / d.fps_cap as f32 },
+            rendered, capture_mouse: self.captured, text_cursor: self.ui_out.text_cursor, fullscreen: self.settings.fullscreen, quit: self.quit, level: d.level }
+    }
+
+    fn first_frame_done(&mut self) {
+        // The menu is on screen; everything slower starts now.
+        self.refresh_worlds();
+        self.shelf.refresh_creations();
+        match self.opts.start.clone() {
+            StartMode::Home => { if !UiHost::HAS_MENUS { self.new_world(CLASSIC_NAME.into(), Box::default(), false, true); } }
+            StartMode::Open(id) => self.open_world(&id, true),
+            StartMode::New { name, settings, persist } => self.new_world(name, settings, persist, true),
+        }
+    }
+
+    /// Once a second: memory, AI status, settings that follow the system.
+    fn slow_tick(&mut self, now: f64) {
+        self.footprint_mb = platform::footprint_bytes() as f32 / (1u64 << 20) as f32;
+        if now >= self.next_shed {
+            // Shed ladder: give memory back in steps while over the soft ceiling.
+            if self.footprint_mb > 1100.0 && self.shed < 3 { self.shed += 1; self.next_shed = now + 2.0; }
+            else if self.footprint_mb < 950.0 && self.shed > 0 { self.shed -= 1; self.next_shed = now + 30.0; }
+            self.lod.radius = if self.shed >= 1 { 10 } else { limits::R_LOD };
+            let base = self.settings.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0;
+            self.meshes.radius_m = (base - if self.shed >= 2 { 32.0 } else { 0.0 } - if self.shed >= 3 { 32.0 } else { 0.0 }).max(80.0);
+        }
+        if now >= self.ai_info_at { self.ai_info_at = now + 1.0; self.push_ai_info(); }
+        if self.mode == Mode::Home && self.frames > 2 && UiHost::HAS_MENUS && matches!(self.opts.start, StartMode::Home) && !self.shelf_loading() { self.start_live_view(); }
+        // Keep the cards of the open world current (day, laws, recent history).
+        if let Some(s) = &mut self.session && s.started {
+            let snap = s.sim.snap.get();
+            let seen = Arc::as_ptr(&snap.hud) as usize;
+            if seen != s.hud_seen {
+                s.hud_seen = seen;
+                s.biome = Sym::slug(&snap.hud.biome);
+                let mut mood = 100.0f32;
+                for l in &snap.hud.laws { if matches!(l.status, LawStatus::Active | LawStatus::Locked) { for d in &l.dials { if d.dial == Dial::MusicMood { mood = mood * d.v as f32 / 100.0; } } } }
+                s.music_mood = mood.clamp(0.0, 400.0);
+                if self.mode == Mode::Home { self.ui.set_worlds(&self.shelf.worlds, Some((&s.id, &snap.hud)), platform::unix_secs()); }
+            }
+        }
+    }
+    fn shelf_loading(&self) -> bool { self.frames < 4 }
+
+    fn push_ai_info(&mut self) {
+        let info = match &self.ai {
+            Some(ai) if self.settings.ai_provider != AiProvider::Off => {
+                let st = ai.status();
+                AiInfo { ready: st == AiStatus::Ready, busy: matches!(st, AiStatus::Busy(_)), offline: st == AiStatus::Offline, capped: st == AiStatus::Capped,
+                    key_tail: ai.key_hint().unwrap_or_default(), key_from_env: ai.key_source() == ws_ai::KeySource::Env }
+            }
+            _ => AiInfo::default(),
+        };
+        self.ui.set_ai(&info);
+    }
+
+    fn drain_shelf(&mut self) {
+        while let Ok(m) = self.shelf.rx.try_recv() {
+            match m {
+                ShelfMsg::Worlds(w) => {
+                    self.shelf.worlds = w;
+                    let open = self.session.as_ref().filter(|s| s.started).map(|s| (s.id.as_str(), &*s.sim.snap.get().hud));
+                    self.ui.set_worlds(&self.shelf.worlds, open, platform::unix_secs());
+                }
+                ShelfMsg::Thumb(id, t) => { self.renderer.image(thumb_id(&id), THUMB_W as u32, THUMB_H as u32, &t); if !self.thumbs_have.contains(&id) { self.thumbs_have.push(id); } }
+                ShelfMsg::Creations(c) => { self.shelf.creations = c; self.ui.set_creations(&self.shelf.creations); }
+                ShelfMsg::Imported { file, result } => {
+                    let f = file.to_string_lossy();
+                    match result {
+                        Ok(meta) => { self.ui.set_import(&f, ImportStage::Done, "", &meta.id); self.refresh_worlds(); }
+                        Err(e) => self.ui.set_import(&f, ImportStage::Failed, &e, ""),
+                    }
+                    self.import_file = None;
+                }
+                ShelfMsg::CreationImported(r) => match r {
+                    Ok(c) => { self.ui.notify(&format!("{} added to Creations", c.name()), true); self.shelf.refresh_creations(); }
+                    Err(e) => self.ui.notify(&e, false),
+                },
+                ShelfMsg::Note(text, ok) => self.ui.notify(&text, ok),
+            }
+        }
+    }
+
+    fn drain_opens(&mut self) {
+        if self.frames < 3 || self.import_file.is_some() { return; }
+        let Some(p) = self.opens.pop_front() else { return };
+        match platform::document_kind(&p) {
+            Some("world") => { self.ui.set_import(&p.to_string_lossy(), ImportStage::Reading, "", ""); self.import_file = Some(p.clone()); self.shelf.import(p); }
+            Some(_) => self.shelf.import(p),
+            None => self.ui.notify("That is not a Worldshaper file.", false),
+        }
+    }
+
+    fn drain_sim(&mut self, now: f64) {
+        let Some(s) = &mut self.session else { return };
+        let t = now_ns();
+        let mut failed: Option<String> = None;
+        let mut n = 0;
+        while n < MSGS_PER_FRAME {
+            let Ok(m) = s.sim.msgs.try_recv() else { break };
+            n += 1;
+            match m {
+                MainMsg::Voxel(VoxelEvent::Section { pos, blocks, light, version, urgent }) => self.meshes.on_section(pos, blocks, light, version, urgent, t),
+                MainMsg::Voxel(VoxelEvent::ColumnGone(c)) => self.meshes.on_column_gone(c, &mut self.renderer),
+                MainMsg::Render(e) => {
+                    match &e {
+                        RenderEvent::Sound { at, sound, gain, pitch } => self.audio.play(Some(*at), *sound, *gain, *pitch),
+                        RenderEvent::Registry(r) => { s.registry = Some(r.clone()); self.renderer.registry(r.clone()); self.ui.set_registry(r.clone()); }
+                        RenderEvent::People(p) => self.renderer.people(p.clone()),
+                        RenderEvent::Ai(req) => {
+                            match &self.ai {
+                                Some(ai) if self.settings.ai_provider != AiProvider::Off => ai.request((**req).clone()),
+                                _ => { let id = match &**req { AiRequest::Enrich { id, .. } | AiRequest::Dialogue { id, .. } | AiRequest::Flavor { id, .. } | AiRequest::WorldFromWords { id, .. } => *id }; s.sim.send(Command::Ai(Box::new(AiReply::Failed { id }))); }
+                            }
+                        }
+                        _ => { self.renderer.event(&e); self.ui.event(&e); }
+                    }
+                }
+                MainMsg::Started { id, name, registry, generator, spawn_yaw } => {
+                    s.started = true; s.id = id; if !name.is_empty() { s.name = name; }
+                    self.renderer.registry(registry.clone()); self.ui.set_registry(registry.clone());
+                    s.registry = Some(registry); s.generator = Some(generator);
+                    self.look.yaw = spawn_yaw; self.look.pitch = 0.0;
+                    if !s.id.is_empty() && self.settings.last_world != s.id { self.settings.last_world = s.id.clone(); }
+                }
+                MainMsg::Persisted { id, name } => { s.id = id.clone(); s.name = name; self.settings.last_world = id; self.shelf.refresh_worlds(self.thumbs_have.clone()); }
+                MainMsg::SaveFailed(e) => self.ui.notify(&format!("Can't save: {e}"), false),
+                MainMsg::Exported(r) => match r { Ok((to, bytes)) => self.ui.notify(&format!("Exported {} ({})", shelf::file_name(&to), shelf::size_text(bytes)), true), Err(e) => self.ui.notify(&e, false) },
+                MainMsg::Forked(r) => { match r { Ok(m) => self.ui.notify(&format!("Forked as {}", m.name), true), Err(e) => self.ui.notify(&e, false) } self.shelf.refresh_worlds(self.thumbs_have.clone()); }
+                MainMsg::Failed(e) => failed = Some(e),
+                MainMsg::Stopped => s.dead = true,
+            }
+        }
+        if let Some(e) = failed.or_else(|| (s.dead && !self.quit).then(|| "The world closed.".to_string())) {
+            log::error!("world failed: {e}");
+            let was_live = self.mode == Mode::Home;
+            self.ui.notify(&e, false);
+            self.end_session(false);
+            if was_live { self.live_view_failed = true; }
+            self.mode = Mode::Home; self.ui.go_home();
+            let _ = now;
+        }
+    }
+
+    fn drain_ai(&mut self, now: f64) {
+        if let Some(ai) = &self.ai {
+            for _ in 0..8 {
+                let Some(r) = ai.poll() else { break };
+                if let AiReply::World { id, settings, truth } = &r && self.pending_create.as_ref().is_some_and(|p| p.id == *id) {
+                    let p = self.pending_create.take().unwrap();
+                    let mut st = settings.clone();
+                    if !truth.is_empty() { st.strange_truth = truth.clone(); }
+                    // The player's own choices for how to play stay theirs.
+                    st.mode = p.settings.mode; st.difficulty = p.settings.difficulty; st.ai_enabled = p.settings.ai_enabled;
+                    self.new_world(p.name, st, true, true);
+                    return;
+                }
+                if matches!(r, AiReply::Failed { id } if self.pending_create.as_ref().is_some_and(|p| p.id == id)) { continue; }
+                if let Some(s) = &mut self.session && s.started { s.sim.send(Command::Ai(Box::new(r))); }
+            }
+        }
+        if self.pending_create.as_ref().is_some_and(|p| now >= p.deadline) {
+            let p = self.pending_create.take().unwrap();
+            self.new_world(p.name, p.settings, true, true);
+        }
+    }
+
+    // ------------------------------------------------------------------ gameplay input
+    fn gameplay(&mut self, now: f64) {
+        let Some(s) = &mut self.session else { return };
+        let snap = s.sim.snap.get();
+        let (hud, player) = (&snap.hud, &snap.player);
+        if player.dead { self.pressed.clear(); return; }
+        let h = |a: Action| self.held[a as usize];
+        let mut use_now = false;
+        for i in 0..self.pressed.len() {
+            match self.pressed[i] {
+                Action::Dig => { if player.target_entity.is_none() { s.sim.send(Command::Dig(true)); self.digging = true; } else { s.sim.send(Command::Attack); } }
+                Action::Use => { use_now = true; self.use_repeat_at = now + 0.28; }
+                Action::Pick => s.sim.send(Command::Pick),
+                Action::Drop => s.sim.send(Command::DropSlot { slot: hud.selected, all: self.mods.2 }),
+                Action::Jump => { if now - self.last_jump_tap < 0.3 && hud.mode == GameMode::Creative { s.sim.send(Command::SetFly(!player.flying)); self.last_jump_tap = -10.0; } else { self.last_jump_tap = now; } }
+                Action::Sprint => if self.settings.toggle_sprint { self.sprint_on = !self.sprint_on },
+                Action::Crouch => if self.settings.toggle_crouch { self.crouch_on = !self.crouch_on },
+                Action::Fly => s.sim.send(Command::SetFly(!player.flying)),
+                Action::Camera => self.look.third_person = !self.look.third_person,
+                Action::HideUi => self.hide_ui = !self.hide_ui,
+                Action::NextSpell => if !hud.spells.is_empty() { self.spell_ix = (self.spell_ix + 1) % hud.spells.len(); },
+                Action::Cast => if let Some(sp) = hud.spells.get(self.spell_ix.min(hud.spells.len().saturating_sub(1))) { s.sim.send(Command::Cast { spell: sp.key }); },
+                _ => {}
+            }
+        }
+        self.pressed.clear();
+        if self.digging && !h(Action::Dig) { s.sim.send(Command::Dig(false)); self.digging = false; }
+        if h(Action::Use) && now >= self.use_repeat_at && !use_now { use_now = true; self.use_repeat_at = now + 0.2; }
+        if use_now {
+            // Right button: use what you point at, otherwise place what you hold, otherwise use what you hold.
+            let reg = s.registry.as_deref();
+            let interactive = !player.target_entity.is_none() || player.target.and_then(|(p, _)| self.meshes.cell(p)).zip(reg).is_some_and(|(c, r)| r.block(c.block()).role != BlockRole::None);
+            let holding_block = hud.slots.get(hud.selected as usize).filter(|st| !st.is_empty()).zip(reg).is_some_and(|(st, r)| match st.thing.kind { ThingKind::Block => true, ThingKind::Item => r.item(st.thing.key).is_some_and(|d| d.places.is_some()), _ => false });
+            let crouch = h(Action::Crouch) || self.crouch_on;
+            s.sim.send(if (interactive && !crouch) || !holding_block || player.target.is_none() { Command::Use } else { Command::Place });
+        }
+        // Hotbar: wheel and digits.
+        if self.scroll_acc.abs() >= 1.0 {
+            let steps = self.scroll_acc.trunc() as i32; self.scroll_acc -= steps as f32;
+            s.sim.send(Command::SelectSlot((hud.selected as i32 - steps).rem_euclid(HOTBAR as i32) as u8));
+        }
+        for k in &self.ui_in.keys { if let UiKey::Digit(n @ 1..=9) = k && !self.ui_out.wants_keys { s.sim.send(Command::SelectSlot(n - 1)); } }
+        let axis = |pos: Action, neg: Action| (h(pos) as i32 - h(neg) as i32) as f32;
+        let sprint = if self.settings.toggle_sprint { self.sprint_on } else { h(Action::Sprint) };
+        let crouch = if self.settings.toggle_crouch { self.crouch_on } else { h(Action::Crouch) };
+        let dir = [axis(Action::Right, Action::Left), axis(Action::Forward, Action::Back)];
+        if dir == [0.0, 0.0] { self.sprint_on = false; }
+        let typing = self.ui_out.wants_keys;
+        s.sim.send(Command::Move(MoveInput {
+            dir: if typing { [0.0, 0.0] } else { dir }, yaw: self.look.yaw, pitch: self.look.pitch, jump: h(Action::Jump) && !typing, sprint, crouch,
+            rise: if player.flying && !typing { (h(Action::Jump) as i32 - crouch as i32) as f32 } else { 0.0 },
+        }));
+    }
+
+    // ------------------------------------------------------------------ UI actions
+    fn act(&mut self, a: UiAction, now: f64) {
+        match a {
+            UiAction::Play => self.play(),
+            UiAction::OpenWorld(id) => self.open_world(&id, true),
+            UiAction::CreateWorld { name, settings, words } => {
+                let words = text::clean(&words, limits::DESCRIBE_LEN);
+                let ai_ready = self.ai.as_ref().is_some_and(|ai| matches!(ai.status(), AiStatus::Ready | AiStatus::Busy(_))) && self.settings.ai_provider != AiProvider::Off && settings.ai_enabled;
+                if !words.is_empty() && ai_ready {
+                    // The built-in reading is already in `settings`; give the AI a few seconds to do better.
+                    self.next_ai_id = self.next_ai_id.wrapping_add(1);
+                    let id = self.next_ai_id;
+                    if let Some(ai) = &self.ai { ai.request(AiRequest::WorldFromWords { id, words }); }
+                    self.end_session(true);
+                    self.pending_create = Some(PendingCreate { id, name, settings, deadline: now + 8.0 });
+                    self.mode = Mode::Loading { since: now }; self.ui.enter_game();
+                } else {
+                    let mut settings = settings;
+                    if !words.is_empty() && settings.strange_truth.is_empty() && *settings == WorldSettings::default() {
+                        let (s2, truth) = ws_create::world_from_words(&words);
+                        *settings = s2; settings.strange_truth = truth;
+                    }
+                    self.new_world(name, settings, true, true);
+                }
+            }
+            UiAction::DeleteWorld(id) => {
+                if self.session.as_ref().is_some_and(|s| s.id == id) { self.end_session(true); self.mode = Mode::Home; }
+                if self.settings.last_world == id { self.settings.last_world.clear(); }
+                self.thumbs_have.retain(|t| *t != id);
+                self.shelf.trash(id);
+            }
+            UiAction::RenameWorld(id, name) => {
+                let name = text::clean(&name, limits::NAME_LEN);
+                if name.is_empty() { return; }
+                if let Some(s) = &mut self.session && s.id == id { s.name = name.clone(); }
+                self.shelf.rename(id, name);
+            }
+            UiAction::ForkWorld(id) => {
+                let id = if id.is_empty() { self.world_id().unwrap_or("").to_string() } else { id };
+                let name = format!("{} (fork)", self.shelf.world(&id).map(|w| w.name.as_str()).or(self.session.as_ref().map(|s| s.name.as_str())).unwrap_or("World"));
+                match &self.session { Some(s) if s.id == id && s.started => s.sim.ctl(SimCtl::Fork { name }), _ => self.shelf.fork(id, name) }
+            }
+            UiAction::ExportWorld(id) => {
+                let id = if id.is_empty() { self.world_id().unwrap_or("").to_string() } else { id };
+                let name = self.shelf.world(&id).map(|w| w.name.clone()).or(self.session.as_ref().filter(|s| s.id == id).map(|s| s.name.clone())).unwrap_or_else(|| "World".into());
+                let Some(to) = self.ask_save("Export this world", &shelf::safe_file_name(&name, "World"), "world") else { return };
+                match &self.session { Some(s) if s.id == id && s.started => s.sim.ctl(SimCtl::Export { to }), _ => self.shelf.export(id, to) }
+            }
+            UiAction::ImportFile => {
+                if self.opts.automation { return; }
+                self.modal_pause();
+                if let Some(p) = platform::open_panel("Choose a world or creation to import", &["world", "wscreation"]) { self.open_file(p); }
+            }
+            UiAction::RevealWorlds => if !self.opts.automation { platform::reveal(&ws_save::home().join("worlds")) },
+            UiAction::Settings(s) => { self.settings = *s; self.settings_changed(); }
+            UiAction::SetAiKey(k) => { if let Some(ai) = &self.ai { match ai.set_key(k.trim()) { Ok(()) => self.ui.notify("Key saved in your Keychain", true), Err(e) => self.ui.notify(&e, false) } } self.push_ai_info(); }
+            UiAction::ClearAiKey => { if let Some(ai) = &self.ai { ai.clear_key(); } self.push_ai_info(); }
+            UiAction::SaveCreation(t) => match self.registry().and_then(|r| shelf::creation_in(r, t)) { Some(c) => self.shelf.save_creation(c), None => self.ui.notify("That cannot be saved.", false) },
+            UiAction::DeleteCreation(t) => self.shelf.delete_creation(t),
+            UiAction::ExportCreation(t) => {
+                let Some(c) = self.shelf.creation(t).cloned().or_else(|| self.registry().and_then(|r| shelf::creation_in(r, t))) else { return };
+                if let Some(to) = self.ask_save("Export this creation", &shelf::safe_file_name(c.name(), "Creation"), "wscreation") { self.shelf.export_creation(c, to); }
+            }
+            UiAction::BringCreation(t) => {
+                let Some(c) = self.shelf.creation(t).cloned() else { return };
+                let name = c.name().to_string();
+                match &mut self.session {
+                    Some(s) if s.started && self.mode == Mode::Playing => { s.sim.send(Command::Import(Box::new(c))); s.sim.send(Command::CreativeGive { thing: t, count: 1 }); self.ui.notify(&format!("{name} is in this world now"), true); }
+                    _ => { if self.pending_bring.len() < 16 { self.pending_bring.push(c); } self.ui.notify(&format!("{name} will arrive when you next play"), true); }
+                }
+            }
+            UiAction::Command(c) => {
+                if let Command::SetLook(p) = &c { self.settings.profile = (**p).clone(); }
+                self.command(c);
+            }
+            UiAction::Resume => { self.ui.enter_game(); }
+            UiAction::SaveAndQuit => self.to_home(),
+            UiAction::QuitApp => self.quit = true,
+            UiAction::Sound(k) => self.audio.play(None, k, 1.0, 1.0),
+            UiAction::Rebind(a) => { self.listening = Some(a); self.ui.set_bindings(&self.bindings, Some(a)); }
+            UiAction::Screenshot => self.want_screenshot = true,
+        }
+    }
+
+    /// A system dialog blocks this thread: stop the world first so nothing happens unseen.
+    fn modal_pause(&mut self) {
+        self.release_controls();
+        if let Some(s) = &mut self.session && s.started && !s.told_paused { s.sim.ctl(SimCtl::Pause(true)); s.told_paused = true; }
+    }
+    fn ask_save(&mut self, title: &str, name: &str, ext: &str) -> Option<PathBuf> {
+        if let Some(p) = self.export_override.take() { return Some(p); }
+        if self.opts.automation { return None; }
+        self.modal_pause();
+        platform::save_panel(title, name, ext)
+    }
+
+    /// Settings were edited (menus, key capture, F11): push the differences to every subsystem.
+    fn settings_changed(&mut self) {
+        let (new, old) = (&self.settings, &self.applied);
+        if new.keys != old.keys { self.bindings = Bindings::from_settings(new); self.ui.set_bindings(&self.bindings, self.listening); }
+        self.renderer.settings(new);
+        self.audio.settings(new);
+        if new.view_chunks != old.view_chunks { self.meshes.radius_m = new.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0; }
+        if new.profile != old.profile && let Some(s) = &mut self.session && s.started { s.sim.send(Command::SetLook(Box::new(new.profile.clone()))); }
+        if (new.ai_provider != old.ai_provider || new.ai_model != old.ai_model) && !self.opts.automation { self.ai_info_at = 0.0; }
+        self.applied = self.settings.clone();
+        self.save_settings_at = Some(now_s() + 0.5);
+    }
+
+    // ------------------------------------------------------------------ pictures
+    fn thumbs(&mut self, now: f64) {
+        if self.mode == Mode::Playing && now >= self.next_thumb_at && !self.thumb_pending { self.renderer.request_thumb(); self.thumb_pending = true; self.next_thumb_at = now + THUMB_EVERY_S; }
+        if !self.thumb_pending { return; }
+        let Some(t) = self.renderer.poll_thumb() else { return };
+        self.thumb_pending = false;
+        if t.len() != THUMB_W * THUMB_H * 4 { return; }
+        if let Some(s) = &self.session && s.started {
+            if !s.id.is_empty() { self.renderer.image(thumb_id(&s.id), THUMB_W as u32, THUMB_H as u32, &t); if !self.thumbs_have.contains(&s.id) { self.thumbs_have.push(s.id.clone()); } }
+            s.sim.ctl(SimCtl::Save { thumb: Some(t.clone()) });
+        }
+        self.last_thumb = Some(t);
+    }
+
+    fn screenshot(&mut self) {
+        let (w, h) = self.size_px;
+        let rgba = self.renderer.capture(w, h);
+        if rgba.len() != (w * h * 4) as usize { self.ui.notify("The screenshot could not be taken.", false); return; }
+        let dir = self.screenshot_dir.clone().unwrap_or_else(|| ws_save::home().join("screenshots"));
+        let path = dir.join(format!("worldshaper-{}-{}.png", platform::unix_secs(), self.frames));
+        let note = path.clone();
+        platform::spawn("ws-io", platform::Qos::Utility, move || { let _ = std::fs::create_dir_all(&dir); if let Err(e) = write_png(&path, w, h, &rgba) { log::warn!("screenshot failed: {e}"); } });
+        self.ui.notify(&format!("Screenshot saved: {}", shelf::file_name(&note)), true);
+    }
+    /// Blocking capture of the last frame (bots).
+    pub fn capture_png(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let (w, h) = self.size_px;
+        let rgba = self.renderer.capture(w, h);
+        if rgba.len() != (w * h * 4) as usize { return Err(format!("capture returned {} bytes for {w}x{h}", rgba.len())); }
+        if let Some(d) = path.parent() { let _ = std::fs::create_dir_all(d); }
+        write_png(path, w, h, &rgba)
+    }
+
+    fn write_debug(&mut self) {
+        let d = &mut self.debug; d.clear();
+        let (p95, p99) = (self.frame_ms.percentile(0.95), self.frame_ms.percentile(0.99));
+        let _ = writeln!(d, "frame {:.1} ms  p95 {:.1}  p99 {:.1}  cpu {:.1}  gpu {:.1}", self.frame_ms.last(), p95, p99, self.last_stats.cpu_ms, self.last_stats.gpu_ms);
+        let _ = writeln!(d, "draws {}  quads {}  sections {}  entities {}  gpu {:.0} MB", self.last_stats.draws, self.last_stats.quads, self.last_stats.sections, self.last_stats.ents, self.last_stats.gpu_mb);
+        if let Some(s) = &self.session {
+            let sh = &s.sim.shared; let o = std::sync::atomic::Ordering::Relaxed;
+            let snap = s.sim.snap.get();
+            let _ = writeln!(d, "tick {}  ready {}  stall {} ms  slips {}  columns {} (+{} coming)", snap.tick, sh.ready.load(o), sh.stall_ns.load(o) / 1_000_000, sh.slips.load(o), sh.cols_loaded.load(o), sh.cols_in_flight.load(o));
+            let _ = writeln!(d, "pos {:.1} {:.1} {:.1}  yaw {:.0}  pitch {:.0}  laws {}", snap.player.pos.x, snap.player.pos.y, snap.player.pos.z, self.look.yaw.to_degrees(), self.look.pitch.to_degrees(), snap.hud.laws.len());
+        }
+        let _ = writeln!(d, "meshes {}  queued {}  flying {}  far tiles {}  workers busy {} queued {}", self.meshes.meshed, self.meshes.pending(), self.meshes.in_flight(), self.lod.tiles, self.pool.busy(), self.pool.queued_total());
+        let _ = writeln!(d, "quality step {}  heat {}  battery {}  memory {:.0} MB  hot allocs {}", self.governor.level(), self.governor.thermal.label(), self.governor.on_battery, self.footprint_mb, self.hot_allocs);
+    }
+
+    /// Save, stop the world, stop helpers. Shows nothing; the host keeps the last frame up.
+    pub fn shutdown(&mut self) {
+        self.release_controls();
+        if self.session.as_ref().is_some_and(|s| s.started && !s.dead) && self.mode == Mode::Playing && self.last_thumb.is_none() {
+            // One more picture for the world card.
+            self.renderer.request_thumb();
+            let until = now_s() + 0.4;
+            while now_s() < until {
+                if let Some(t) = self.renderer.poll_thumb() { if t.len() == THUMB_W * THUMB_H * 4 { self.last_thumb = Some(t); } break; }
+                let hide = self.hide_ui; self.hide_ui = true; self.frame(); self.hide_ui = hide;
+            }
+        }
+        self.end_session(true);
+        if !self.opts.automation { let _ = std::panic::catch_unwind(|| ws_save::save_settings(&self.settings)); }
+        self.ai = None;
+    }
+}
+
+pub fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
+    let f = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h);
+    enc.set_color(png::ColorType::Rgba); enc.set_depth(png::BitDepth::Eight);
+    let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+    wr.write_image_data(rgba).map_err(|e| e.to_string())
+}

@@ -1,0 +1,135 @@
+//! Column streaming. Which columns are active is a function of where the player has been, never of when a
+//! worker finished: a column becomes visible to the sim at the tick it enters R_BLOCK, and leaves beyond R_UNLOAD.
+use crate::world::{Parked, World};
+use std::sync::Arc;
+use ws_types::{limits::*, *};
+use ws_voxel::{Column, Section};
+
+#[inline] fn cheb(a: ColumnPos, b: ColumnPos) -> i32 { (a.x - b.x).abs().max((a.z - b.z).abs()) }
+
+impl World {
+    #[inline] pub fn player_column(&self) -> ColumnPos { BlockPos::from_vec(self.player.pos).column() }
+    /// Active columns within R_TICK of the player, sorted: where blocks get rule, fluid, fire and growth ticks.
+    pub fn tick_columns(&self) -> impl Iterator<Item = ColumnPos> + '_ { let pc = self.player_column(); self.cols.order.iter().copied().filter(move |c| cheb(*c, pc) <= R_TICK) }
+    /// Inside the ring where blocks tick.
+    #[inline] pub fn ticks_at(&self, p: BlockPos) -> bool { cheb(p.column(), self.player_column()) <= R_TICK && self.cols.has(p.column()) }
+
+    /// Columns the sim wants, nearest first: everything it must have before the next tick, then the prefetch ring.
+    pub fn wanted(&self, out: &mut Vec<ColumnPos>) {
+        out.clear();
+        let pc = self.player_column();
+        for c in &self.must_have { if !self.cols.has(*c) && !self.cols.staged.contains_key(c) { out.push(*c); } }
+        let v = self.player.vel;
+        let ahead = ColumnPos::new(pc.x + if v.x > 2.0 { 1 } else if v.x < -2.0 { -1 } else { 0 }, pc.z + if v.z > 2.0 { 1 } else if v.z < -2.0 { -1 } else { 0 });
+        for dz in -R_PREFETCH - 1..=R_PREFETCH + 1 { for dx in -R_PREFETCH - 1..=R_PREFETCH + 1 {
+            let c = ColumnPos::new(pc.x + dx, pc.z + dz);
+            let d = cheb(c, pc);
+            if d > R_PREFETCH && cheb(c, ahead) > R_PREFETCH { continue; }
+            if self.cols.has(c) || self.cols.staged.contains_key(&c) || self.must_have.contains(&c) { continue; }
+            out.push(c);
+        } }
+        out.sort_by(|a, b| { let (da, db) = (cheb(*a, pc), cheb(*b, pc)); let (ia, ib) = (da > R_BLOCK, db > R_BLOCK); ia.cmp(&ib).then(da.cmp(&db)).then(a.dist2(pc).cmp(&b.dist2(pc))).then(a.cmp(b)) });
+    }
+
+    /// Hand in a generated column (blocks, biomes, height and its own light). It stays invisible until the
+    /// player's position makes it active.
+    pub fn provide(&mut self, c: Column) {
+        let pc = self.player_column();
+        if self.cols.has(c.pos) { return; }
+        if cheb(c.pos, pc) > R_UNLOAD && !self.must_have.contains(&c.pos) { return; }
+        if self.cols.staged.len() >= MAX_COLUMNS { return; }
+        self.cols.staged.insert(c.pos, c);
+    }
+
+    /// False while a column inside R_BLOCK (or one that was active when the world was saved) is missing:
+    /// do not tick, wait.
+    pub fn ready(&self) -> bool {
+        let pc = self.player_column();
+        for c in &self.must_have { if !self.cols.has(*c) && !self.cols.staged.contains_key(c) { return false; } }
+        for dz in -R_BLOCK..=R_BLOCK { for dx in -R_BLOCK..=R_BLOCK { let c = ColumnPos::new(pc.x + dx, pc.z + dz); if !self.cols.has(c) && !self.cols.staged.contains_key(&c) { return false; } } }
+        true
+    }
+
+    /// Headless and tests: generate everything `wanted` asks for right now with the world's own generator.
+    pub fn pump_sync(&mut self) {
+        let mut v = std::mem::take(&mut self.scratch_cols);
+        self.wanted(&mut v);
+        for c in v.drain(..) { let col = self.generator.column(c); self.provide(col); }
+        self.scratch_cols = v;
+    }
+
+    /// Sections edited since the last call (never pristine generated ones), for the save thread.
+    pub fn take_dirty(&mut self) -> Vec<(SectionPos, Arc<Section>)> {
+        let mut out = Vec::new();
+        for i in 0..self.cols.order.len() {
+            let c = self.cols.order[i];
+            let Some(l) = self.cols.get_mut(c) else { continue };
+            if l.save_dirty == 0 { continue; }
+            for sy in 0..8 { if l.save_dirty & (1 << sy) != 0 { out.push((c.section(sy), l.col.sections[sy as usize].clone())); } }
+            l.save_dirty = 0;
+        }
+        let tick = self.tick;
+        for (pos, p) in self.parked.iter_mut() { if p.taken.is_none() { out.push((*pos, p.section.clone())); p.taken = Some(tick); } }
+        out
+    }
+
+    /// Edited sections of a saved world (headless loads and tests; the app's store applies them when it
+    /// generates columns instead). Call before the first `provide`.
+    pub fn restore_sections(&mut self, secs: Vec<(SectionPos, Arc<Section>)>) {
+        for (pos, s) in secs { if pos.in_height() { self.parked.insert(pos, Parked { section: s, taken: None }); } }
+    }
+}
+
+/// Start of every tick: activate what the player reached, drop what is far behind.
+pub(crate) fn step(w: &mut World) {
+    let pc = w.player_column();
+    // ---- unload beyond R_UNLOAD (all at once: the set must not depend on how fast we got here)
+    let mut far = std::mem::take(&mut w.scratch_cols); far.clear();
+    for c in &w.cols.order { if cheb(*c, pc) > R_UNLOAD { far.push(*c); } }
+    for c in far.drain(..) { deactivate(w, c); }
+    w.scratch_cols = far;
+    if !w.cols.staged.is_empty() { w.cols.staged.retain(|c, _| cheb(*c, pc) <= R_UNLOAD + 1); }
+    // ---- activate inside R_BLOCK, in sorted order
+    let must = std::mem::take(&mut w.must_have);
+    for c in &must { if !w.cols.has(*c) && let Some(col) = w.cols.staged.remove(c) { activate(w, col); } }
+    for dz in -R_BLOCK..=R_BLOCK { for dx in -R_BLOCK..=R_BLOCK {
+        let c = ColumnPos::new(pc.x + dx, pc.z + dz);
+        if !w.cols.has(c) && let Some(col) = w.cols.staged.remove(&c) { activate(w, col); }
+    } }
+    // ---- parked copies that the save thread has had for a minute are no longer needed here
+    if w.tick % 200 == 0 && !w.parked.is_empty() { let t = w.tick; w.parked.retain(|_, p| p.taken.is_none_or(|at| t.saturating_sub(at) < 1200)); }
+}
+
+fn activate(w: &mut World, mut col: Column) {
+    let pos = col.pos;
+    // edits this session that the provider may not have seen yet win
+    let mut edited = 0u8; let mut dirty = 0u8;
+    for sy in 0..COLUMN_SECTIONS { if let Some(p) = w.parked.remove(&pos.section(sy)) { col.sections[sy as usize] = p.section; edited |= 1 << sy; if p.taken.is_none() { dirty |= 1 << sy; } } }
+    if edited != 0 { col.recompute_height(); let l = &mut w.lightq; col.light_with(&l.table, &mut l.scratch); }
+    // a wrap collision (after a long teleport) evicts the old column properly first
+    let slot_mate = w.cols.order.iter().copied().find(|c| *c != pos && (c.x & 31) == (pos.x & 31) && (c.z & 31) == (pos.z & 31));
+    if let Some(old) = slot_mate { deactivate(w, old); }
+    let tick = w.tick;
+    w.cols.insert(col, tick);
+    if let Some(l) = w.cols.get_mut(pos) { l.edited = edited; l.save_dirty = dirty; }
+    w.lightq.engine.column_added(pos);
+    crate::rules::on_column(w, pos, true);
+    crate::spawn::on_column(w, pos, true);
+}
+
+fn deactivate(w: &mut World, pos: ColumnPos) {
+    if !w.cols.has(pos) { return; }
+    crate::rules::on_column(w, pos, false);
+    crate::spawn::on_column(w, pos, false);
+    // nothing may live in unloaded space, except things that must never vanish (they freeze in place)
+    for e in &mut w.ents.list { if e.alive && !e.persist && BlockPos::from_vec(e.pos).column() == pos { e.alive = false; } }
+    let Some(mut l) = w.cols.remove(pos) else { return };
+    let tick = w.tick;
+    for sy in 0..COLUMN_SECTIONS {
+        let bit = 1u8 << sy;
+        if l.edited & bit == 0 { continue; }
+        let mut sec = std::mem::take(&mut l.col.sections[sy as usize]);
+        Arc::make_mut(&mut sec).compact();
+        w.parked.insert(pos.section(sy), Parked { section: sec, taken: if l.save_dirty & bit != 0 { None } else { Some(tick) } });
+    }
+}

@@ -50,7 +50,7 @@ impl LightSection {
     pub fn unpack(&self, out: &mut [u8]) { match &self.d { Store::Uniform(v) => out.fill(*v), Store::Full(b) => { let n = out.len().min(VOL); out[..n].copy_from_slice(&b[..n]); } } }
     /// Drop the array if every byte is equal. True if it did.
     pub fn compact(&mut self) -> bool {
-        if let Store::Full(b) = &self.d { if b.iter().all(|&v| v == b[0]) { self.d = Store::Uniform(b[0]); return true; } }
+        if let Store::Full(b) = &self.d && b.iter().all(|&v| v == b[0]) { self.d = Store::Uniform(b[0]); return true; }
         false
     }
     pub fn heap_bytes(&self) -> usize { if self.is_uniform().is_some() { 0 } else { VOL } }
@@ -423,7 +423,7 @@ impl LightEngine {
             if ops >= budget { self.stitch_at = Some((job, sy)); return ops; }
             let (Some(la), Some(lb)) = (w.light(a.section(sy as i32)), w.light(b.section(sy as i32))) else { break };
             sy += 1; ops += 1;
-            if let (Some(ua), Some(ub)) = (la.is_uniform(), lb.is_uniform()) { if ua == ub { continue; } }
+            if let (Some(ua), Some(ub)) = (la.is_uniform(), lb.is_uniform()) && ua == ub { continue; }
             ops += 31;
             let (ox, oz, y0) = (a.x << 5, a.z << 5, (sy as i32 - 1) << 5);
             for y in 0..32usize { for u in 0..32usize {
@@ -576,11 +576,11 @@ mod tests {
         }
         // Hand cases: open sky, a roof, water, a lamp in a sealed room.
         let f = |x: i32, y: i32, z: i32| {
-            if y < 100 { cell(STONE) } else if y < 104 && x < 16 { cell(WATER) } else if y == 120 && z < 20 { cell(STONE) }
-            else if (x, y, z) == (20, 60, 20) { cell(TORCH) } else { Cell::AIR }
+            let (x, z) = (x - 96, z + 64);
+            if (x, y, z) == (20, 60, 20) { cell(TORCH) } else if y < 100 { cell(STONE) } else if y < 104 && x < 16 { cell(WATER) }
+            else if y == 120 && z < 20 { cell(STONE) } else { Cell::AIR }
         };
         let mut c = Column::from_fn(ColumnPos::new(3, -2), f);
-        c.set(BlockPos::new(96 + 20, 60, -64 + 20), cell(TORCH));
         c.set(BlockPos::new(96 + 21, 60, -64 + 20), Cell::AIR);
         c.light_with(&t, &mut LightScratch::default());
         let at = |x, y, z| c.light_raw(BlockPos::new(96 + x, y, -64 + z));

@@ -10,7 +10,7 @@ home.open(Screen::Settings); home.open_settings(2); home.back(); home.close_all(
 `HomeData` (home_model.rs) is plain data, no ws-save types. Fill it and keep it alive:
 - `worlds: Vec<WorldCard>`: id (the string every world action carries), name, `thumb` (a `Draw::Image` id, 0 = none), day, laws, play_secs, mode, bytes, last_played + now (unix s), forked_from, truth, `history` (newest titles first, 5 shown).
 - `creations: Vec<CreationCard>`: thing, name, origin world, made_from line, props (top 6 shown), behaviours (3), limits (4). Sentences come from ws-create; the UI never reads rules.
-- `ai: AiState`, `key_tail` (last 4 chars of the Keychain key), `key_from_env`, `version`.
+- `ai: Vec<(AiProvider, usable, status or reason)>` (one row per provider; missing rows read as "Not available", except Automatic and Built-in), `ai_in_use: AiProvider` (what answers now; `Off` = built-in), `key_tail` (last 4 chars of the Keychain key), `key_from_env`, `version`.
 - `import: ImportView`: `file` ("" = nothing picked), `steps: (name, StepState, reason)`, `world` (id once imported), `warnings`. A change of `file` to non-empty opens the Import sheet, so a file dropped on the window only needs ws-app to start reading it.
 - `bindings: Vec<(Action, String)>` current key label per action; `listening: Option<Action>` while waiting for a key after `UiAction::Rebind(a)`. ws-app writes the override into `app.keys`; "Reset Keys" clears `app.keys`.
 
@@ -22,7 +22,7 @@ The player's look, name and kit live in `app.profile` and travel with `Settings`
 ```rust
 pub fn world_options(ui: &mut Ui, ed: &mut OptionEditor, s: &mut WorldSettings, cx: &EditorCtx) -> bool   // true = s changed
 ```
-Call it inside a `ui.scroll`. `EditorCtx { biomes, in_game, ai }`: with `in_game` the options fixed at creation are dimmed ("Set when the world was made") and the Classic valley switch is hidden. Stage edits on a copy and send one `Command::SetOptions`. Simple view = 6 rows, Advanced = tabs World / Nature / People / Change / Rules.
+Call it inside a `ui.scroll`. `EditorCtx { biomes, in_game, ai_line }` (`ai_line` = `HomeData::ai_line()`): with `in_game` the options fixed at creation are dimmed ("Set when the world was made") and the Classic valley switch is hidden. Stage edits on a copy and send one `Command::SetOptions`. Simple view = 6 rows, Advanced = tabs World / Nature / People / Change / Rules.
 The table is `home::OPTIONS` (+ `RULES`): id, label, help, tab, basic, fixed, control with range. `get/set/range/value_text` treat every option as one integer. Tests check that every `WorldSettings` field has a control and that min, max and default round-trip through `sanitize()`.
 Also exported: `PRESETS`, `apply_preset`, `preset_of`, `summary()` (the plain-English paragraph), `describe()` (keyword reading of free text -> removable chips), `TRUTHS` + `deal_truths(counter)`, `world_name(n)`.
 

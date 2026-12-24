@@ -1,0 +1,365 @@
+// ---- terrain.wgsl : vertex-pulled section quads. Format: docs/build/quad-format.md ----
+struct SectionRec { origin: vec3<i32>, fade_t0: f32 };
+@group(2) @binding(0) var<storage, read> quads: array<u32>;
+@group(2) @binding(1) var<storage, read> section_table: array<SectionRec>;
+@group(3) @binding(0) var scene_depth: texture_depth_2d;
+
+const F_EDGES: u32 = 15u;      // bits 0-3 convex edges U-, U+, V-, V+
+const F_CELL: u32 = 240u;      // bits 4-7 Burning, Wet, Charged, Hexed
+const F_DETAIL: u32 = 256u;
+const F_ALPHA: u32 = 512u;
+const F_TWO_SIDED: u32 = 1024u;
+const F_WATER_TOP: u32 = 2048u;
+const FADE_TIME: f32 = 0.45;
+
+struct VOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) rel: vec3<f32>,
+    @location(1) wp: vec3<f32>,
+    @location(2) quv: vec2<f32>,
+    @location(3) light: vec3<f32>,
+    @location(4) @interpolate(flat) n: vec3<f32>,
+    @location(5) @interpolate(flat) info: vec2<u32>,
+    @location(6) @interpolate(flat) qsize: vec3<f32>,
+};
+
+struct Decoded { local: vec3<f32>, n: vec3<f32>, quv: vec2<f32>, light: vec3<f32>, mat: u32, flags: u32, qsize: vec2<f32>, cull_ref: vec3<f32>, no_shadow: bool, sway: f32, sway_w: f32 };
+
+fn i6(v: u32) -> f32 { return f32(i32(v << 26u) >> 26u); }
+
+fn decode(vi: u32, water: bool) -> Decoded {
+    var d: Decoded;
+    let q = vi / 6u;
+    let i = vi % 6u;
+    let w0 = quads[q * 3u];
+    let w1 = quads[q * 3u + 1u];
+    let w2 = quads[q * 3u + 2u];
+    d.no_shadow = false; d.sway = 0.0; d.sway_w = 0.0;
+    if ((w0 >> 31u) == 0u) {
+        let p = vec3<f32>(f32(w0 & 31u), f32((w0 >> 5u) & 31u), f32((w0 >> 10u) & 31u));
+        let w = f32(((w0 >> 15u) & 31u) + 1u);
+        let h = f32(((w0 >> 20u) & 31u) + 1u);
+        let face = (w0 >> 25u) & 7u;
+        let flip = ((w0 >> 28u) & 1u) == 1u;
+        let rev = face == 0u || face == 2u || face == 5u;
+        // tri_corners(flip, rev) packed 2 bits per vertex
+        let row = select(select(3492u, 2868u, flip), select(1944u, 3612u, flip), rev);
+        let c = (row >> (2u * i)) & 3u;
+        let cu = f32(c & 1u);
+        let cv = f32(c >> 1u);
+        let axis = face >> 1u;
+        var nn = vec3<f32>(1.0, 0.0, 0.0); var uu = vec3<f32>(0.0, 0.0, 1.0); var vv = vec3<f32>(0.0, 1.0, 0.0);
+        if (axis == 1u) { nn = vec3<f32>(0.0, 1.0, 0.0); uu = vec3<f32>(1.0, 0.0, 0.0); vv = vec3<f32>(0.0, 0.0, 1.0); }
+        if (axis == 2u) { nn = vec3<f32>(0.0, 0.0, 1.0); uu = vec3<f32>(1.0, 0.0, 0.0); vv = vec3<f32>(0.0, 1.0, 0.0); }
+        let pos_side = (face & 1u) == 0u;
+        d.local = p + uu * (cu * w) + vv * (cv * h) + nn * select(0.0, 1.0, pos_side);
+        d.n = nn * select(-1.0, 1.0, pos_side);
+        d.quv = vec2<f32>(cu * w, cv * h);
+        d.qsize = vec2<f32>(w, h);
+        let lb = (w1 >> (8u * c)) & 255u;
+        d.mat = w2 & 0x1FFFu;
+        d.flags = ((w2 >> 25u) & 15u) << 4u;
+        var ao = 1.0;
+        if (water) {
+            let code = (w2 >> (13u + 3u * c)) & 7u;
+            d.local.y -= f32(7u - code) / 8.0;
+            let all = (w2 >> 13u) & 0xFFFu;
+            if (face == 2u || all != 0xFFFu) { d.flags |= F_WATER_TOP; }
+        } else {
+            ao = f32((w2 >> (13u + 2u * c)) & 3u) / 3.0;
+            d.flags |= (w2 >> 21u) & 15u;
+        }
+        d.light = vec3<f32>(f32(lb >> 4u) / 15.0, f32(lb & 15u) / 15.0, ao);
+        d.cull_ref = p + nn * select(0.0, 1.0, pos_side);
+    } else {
+        let o = (vec3<f32>(f32(w0 & 1023u), f32((w0 >> 10u) & 1023u), f32((w0 >> 20u) & 1023u)) - 64.0) / 16.0;
+        let tri = f32((w0 >> 30u) & 1u);
+        let uu = vec3<f32>(i6(w1), i6(w1 >> 6u), i6(w1 >> 12u)) / 16.0;
+        let vv = vec3<f32>(i6(w2), i6(w2 >> 6u), i6(w2 >> 12u)) / 16.0;
+        let c = (3492u >> (2u * i)) & 3u;
+        let cu = f32(c & 1u);
+        let cv = f32(c >> 1u);
+        d.local = o + uu * (cu * (1.0 - tri * cv)) + vv * cv;
+        d.n = normalize(cross(uu, vv));
+        d.quv = vec2<f32>(cu, cv);
+        d.qsize = vec2<f32>(length(uu), length(vv));
+        d.light = vec3<f32>(f32((w1 >> 20u) & 15u) / 15.0, f32((w1 >> 24u) & 15u) / 15.0, f32(w1 >> 30u) / 3.0);
+        d.mat = (w2 >> 18u) & 0x1FFFu;
+        d.flags = F_DETAIL | (((w1 >> 28u) & 1u) * F_TWO_SIDED) | (((w1 >> 29u) & 1u) * F_ALPHA);
+        d.no_shadow = (w2 >> 31u) == 1u;
+        d.sway = f32((w1 >> 18u) & 3u);
+        d.sway_w = cv;
+        d.cull_ref = o + (uu + vv) * 0.5;
+    }
+    return d;
+}
+
+fn section_rel(sec: SectionRec, local: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(sec.origin - G.cam_block.xyz) + local - G.cam_frac.xyz;
+}
+
+fn make(vi: u32, slot: u32, water: bool, cull_back: bool) -> VOut {
+    var o: VOut;
+    var d = decode(vi, water);
+    let sec = section_table[slot];
+    let wrap = vec3<f32>(sec.origin & vec3<i32>(255));
+    let t = G.cam_frac.w;
+    if (d.sway > 0.0) {
+        // Plants lean with the wind; the free edge moves, the anchored edge stays.
+        let ph = dot(floor(d.cull_ref + wrap), vec3<f32>(1.7, 0.3, 2.3));
+        let gust = sin(t * 1.6 + ph) + 0.5 * sin(t * 3.1 + ph * 1.7);
+        let wd = G.wind.xy;
+        let amp = d.sway * 0.028 * (0.6 + 0.5 * length(wd)) * d.sway_w;
+        d.local += vec3<f32>(wd.x + 0.3, 0.0, wd.y + 0.2) * (amp * gust);
+    }
+    let rel = section_rel(sec, d.local);
+    o.rel = rel;
+    o.wp = d.local + wrap;
+    o.quv = d.quv;
+    o.light = d.light;
+    o.n = d.n;
+    o.info = vec2<u32>(d.mat, d.flags);
+    o.qsize = vec3<f32>(d.qsize, clamp((t - sec.fade_t0) / FADE_TIME, 0.0, 1.0));
+    o.clip = G.view_proj * vec4<f32>(rel, 1.0);
+    if (cull_back && (d.flags & F_TWO_SIDED) == 0u) {
+        // One-sided quads in a pipeline without back-face culling: drop the ones facing away.
+        if (dot(d.n, section_rel(sec, d.cull_ref)) > 0.0) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+    }
+    return o;
+}
+
+@vertex fn vs_main(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> VOut { return make(vi, slot, false, false); }
+@vertex fn vs_cutout(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> VOut { return make(vi, slot, false, true); }
+@vertex fn vs_water(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> VOut { return make(vi, slot, true, false); }
+
+struct ShadowOut { @builtin(position) clip: vec4<f32> };
+@vertex fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> ShadowOut {
+    var o: ShadowOut;
+    let d = decode(vi, false);
+    let sec = section_table[slot];
+    o.clip = G.view_proj * vec4<f32>(section_rel(sec, d.local), 1.0);
+    if (d.no_shadow) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+    return o;
+}
+
+// ---------- fragment ----------
+// Silhouettes for cut-out plants. uv.y = 0 at the anchored edge. Returns (coverage, accent amount).
+fn plant_mask(kind: u32, uv: vec2<f32>, h: u32) -> vec2<f32> {
+    let r0 = u01(h); let r1 = u01(h >> 8u); let r2 = u01(h >> 16u);
+    let y = uv.y;
+    if (kind == 2u || kind == 5u || kind == 6u) {
+        // blades / stalks
+        let n = select(7.0, 4.0, kind == 5u);
+        let bx = uv.x * n;
+        let id = floor(bx);
+        let hh = 0.45 + 0.55 * hash21(vec2<f32>(id, r0 * 61.0));
+        let lean = (hash21(vec2<f32>(id + 9.0, r1 * 37.0)) - 0.5) * 0.9 * y;
+        let f = abs(fract(bx) - 0.5 - lean);
+        let wdt = select(0.34, 0.16, kind == 5u) * (1.0 - 0.85 * y / hh);
+        var a = step(f, wdt) * step(y, hh);
+        var accent = 0.0;
+        if (kind == 5u) {
+            let head = length(vec2<f32>((fract(bx) - 0.5 - lean) * 1.3, (y - hh * 0.9) * n * 0.55));
+            if (head < 0.36) { a = 1.0; accent = 1.0; }
+        }
+        return vec2<f32>(a, accent);
+    }
+    if (kind == 3u) {
+        // flowers: two or three stems with a blossom each
+        var a = 0.0; var accent = 0.0;
+        for (var k = 0; k < 3; k++) {
+            let fk = f32(k);
+            let sx = 0.2 + 0.3 * fk + (hash21(vec2<f32>(fk, r0 * 53.0)) - 0.5) * 0.16;
+            let hh = 0.5 + 0.42 * hash21(vec2<f32>(fk + 3.0, r1 * 29.0));
+            let x = sx + (y / hh) * (hash21(vec2<f32>(fk + 7.0, r2 * 19.0)) - 0.5) * 0.2;
+            if (abs(uv.x - x) < 0.022 && y < hh) { a = 1.0; }
+            let leaf = length(vec2<f32>((uv.x - x - 0.07) * 1.0, (y - hh * 0.4) * 2.2));
+            if (leaf < 0.075) { a = 1.0; }
+            let b = length(vec2<f32>(uv.x - x, y - hh));
+            if (b < 0.105) { a = 1.0; accent = select(1.0, 0.45, b < 0.04); }
+        }
+        return vec2<f32>(a, accent);
+    }
+    if (kind == 7u) {
+        // mushroom: stem and cap
+        let stem = step(abs(uv.x - 0.5), 0.07 + 0.03 * (1.0 - y)) * step(y, 0.55);
+        let cap = step(length(vec2<f32>((uv.x - 0.5) * 1.15, max(y - 0.5, 0.0) * 2.0)), 0.36) * step(0.48, y);
+        return vec2<f32>(max(stem, cap), cap);
+    }
+    // bushy dome with leaf lobes (ferns, saplings, brambles, anything else)
+    let p = vec2<f32>(uv.x - 0.5, y);
+    let ang = atan2(p.y, p.x);
+    let rad = length(p * vec2<f32>(1.0, 0.62));
+    let lobes = 0.40 + 0.085 * sin(ang * 9.0 + r0 * 6.283) + 0.05 * sin(ang * 17.0 + r1 * 6.283);
+    let stem = step(abs(p.x), 0.03) * step(y, 0.3);
+    return vec2<f32>(max(step(rad, lobes) * step(0.06, y + 0.02 * sin(uv.x * 40.0)), stem), 0.0);
+}
+
+struct Shaded { color: vec3<f32>, alpha: f32, cover: f32 };
+
+fn shade(v: VOut, facing: bool) -> Shaded {
+    var out: Shaded;
+    let mat = v.info.x;
+    let flags = v.info.y;
+    let detail = (flags & F_DETAIL) != 0u;
+    var ng = v.n;
+    if ((flags & F_TWO_SIDED) != 0u && !facing) { ng = -ng; }
+    let cell = vec3<i32>(floor(v.wp - ng * 0.5));
+    let h = cell_hash(cell);
+    let m2 = materials[mat].params2;
+    let top = ng.y > 0.5;
+    var s = material_surface(mat, v.wp, ng, h, top);
+    let rim_noise = textureSample(noise_tex, repeat_samp, (face_uv(v.wp, ng)) / 5.0).a;
+    let dist = length(v.rel);
+    out.cover = 1.0;
+    var n = ng;
+    if (detail) {
+        if ((flags & F_ALPHA) != 0u) {
+            let pm = plant_mask(u32(m2.z), v.quv, h);
+            out.cover = pm.x;
+            s.albedo = mix(s.albedo, materials[mat].color_b.rgb * 1.15, pm.y);
+            // plants are lit as if they faced the sky: no dark back sides
+            n = normalize(ng * 0.35 + vec3<f32>(0.0, 1.0, 0.0));
+            s.albedo *= 0.72 + 0.4 * v.quv.y;
+        }
+    } else {
+        let edges = flags & F_EDGES;
+        if (u32(m2.z) == 1u) {
+            // leaves: gaps between leaf clusters open up close to the eye; far away the canopy is solid
+            let lm = textureSample(patterns, repeat_samp, face_uv(v.wp, ng) * 0.5, 18).r;
+            if (dist < 44.0) { out.cover = step(0.17, lm); }
+        }
+        var uax = vec3<f32>(0.0, 0.0, 1.0); var vax = vec3<f32>(0.0, 1.0, 0.0);
+        if (abs(ng.y) > 0.5) { uax = vec3<f32>(1.0, 0.0, 0.0); vax = vec3<f32>(0.0, 0.0, 1.0); }
+        if (abs(ng.z) > 0.5) { uax = vec3<f32>(1.0, 0.0, 0.0); }
+        if (edges != 0u && dist < 96.0) {
+            // chipped, slightly rounded edges where two faces meet: the normal leans over the edge and the paint thins
+            let rw = (0.05 + 0.07 * rim_noise) * (1.0 - smoothstep(48.0, 96.0, dist));
+            let e0 = f32(edges & 1u) * (1.0 - smoothstep(0.0, rw, v.quv.x));
+            let e1 = f32((edges >> 1u) & 1u) * (1.0 - smoothstep(0.0, rw, v.qsize.x - v.quv.x));
+            let e2 = f32((edges >> 2u) & 1u) * (1.0 - smoothstep(0.0, rw, v.quv.y));
+            let e3 = f32((edges >> 3u) & 1u) * (1.0 - smoothstep(0.0, rw, v.qsize.y - v.quv.y));
+            let bend = uax * (e1 - e0) + vax * (e3 - e2);
+            n = normalize(ng + bend * 0.95);
+            let rim = max(max(e0, e1), max(e2, e3));
+            s.albedo = mix(s.albedo, s.albedo * 1.16 + vec3<f32>(0.018), rim * 0.55);
+        }
+        // turf and other topped blocks let their top colour hang over the side
+        if (materials[mat].color_top.w > 0.5 && abs(ng.y) < 0.5 && ((edges >> 3u) & 1u) == 1u) {
+            let along = dot(v.wp, uax);
+            let lip = 0.10 + 0.13 * rim_noise + 0.05 * sin(along * 9.0 + rim_noise * 9.0);
+            let k = 1.0 - smoothstep(lip - 0.025, lip, v.qsize.y - v.quv.y);
+            let tc = materials[mat].color_top.rgb * mix(vec3<f32>(1.0), G.grass_tint.rgb, m2.y * G.grass_tint.w);
+            s.albedo = mix(s.albedo, tc * (0.86 + 0.2 * rim_noise), k);
+        }
+    }
+    // snow settles on what the sky can see
+    let snow = G.weather.y * m2.w;
+    if (snow > 0.0) {
+        let k = smoothstep(0.55, 0.75, n.y) * smoothstep(0.75, 0.95, v.light.x) * smoothstep(1.0 - snow * 1.15, 1.08 - snow * 1.05, 0.25 + 0.75 * rim_noise);
+        s.albedo = mix(s.albedo, vec3<f32>(0.80, 0.85, 0.93), k);
+    }
+    let cellf = (flags & F_CELL) >> 4u;
+    if (cellf != 0u) {
+        let t = G.cam_frac.w;
+        if ((cellf & 1u) != 0u) { s.emissive += vec3<f32>(1.6, 0.55, 0.1) * (0.6 + 0.4 * sin(t * 11.0 + u01(h) * 6.283)) * (0.4 + rim_noise); s.albedo *= 0.6; }
+        if ((cellf & 2u) != 0u) { s.albedo *= 0.78; s.rough *= 0.5; }
+        if ((cellf & 4u) != 0u) { s.emissive += vec3<f32>(0.35, 0.6, 1.4) * step(0.86, fract(rim_noise * 7.0 + t * 3.0)); }
+        if ((cellf & 8u) != 0u) { s.emissive += vec3<f32>(0.5, 0.12, 0.7) * (0.35 + 0.3 * sin(t * 2.1 + u01(h) * 6.283)); }
+    }
+    var li: LightIn;
+    li.sky = v.light.x; li.block = v.light.y; li.ao = v.light.z;
+    li.shadow = 1.0;
+    if (li.sky > 0.02 && G.key_dir.w > 0.01) {
+        if (dot(ng, G.key_dir.xyz) > -0.2 || detail) { li.shadow = shadow_at(v.rel, ng); }
+        li.shadow *= cloud_shadow(v.rel);
+    }
+    let vdir = -v.rel / max(dist, 1e-4);
+    var c = light_surface(s, n, vdir, li);
+    c += law_ripple(v.rel);
+    out.color = apply_fog(c, v.rel);
+    out.alpha = s.alpha;
+    return out;
+}
+
+@fragment fn fs_main(v: VOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(shade(v, true).color, 1.0);
+}
+// Sections that are still fading in, and everything with holes.
+@fragment fn fs_cutout(v: VOut, @builtin(front_facing) facing: bool) -> @location(0) vec4<f32> {
+    let s = shade(v, facing);
+    if (s.cover < 0.5) { discard; }
+    if (v.qsize.z < 1.0 && dither(v.clip.xy) >= v.qsize.z) { discard; }
+    return vec4<f32>(s.color, 1.0);
+}
+// Glass, ice, clear crystal: premultiplied over the scene.
+@fragment fn fs_translucent(v: VOut, @builtin(front_facing) facing: bool) -> @location(0) vec4<f32> {
+    let s = shade(v, facing);
+    if (v.qsize.z < 1.0 && dither(v.clip.xy) >= v.qsize.z) { discard; }
+    let vdir = normalize(-v.rel);
+    let fres = pow(1.0 - abs(dot(v.n, vdir)), 3.0);
+    let a = clamp(s.alpha + fres * 0.45, 0.0, 0.96) * s.cover;
+    return vec4<f32>(s.color * a, a);
+}
+
+@fragment fn fs_water(v: VOut, @builtin(front_facing) facing: bool) -> @location(0) vec4<f32> {
+    if (v.qsize.z < 1.0 && dither(v.clip.xy) >= v.qsize.z) { discard; }
+    let dist = length(v.rel);
+    let vdir = -v.rel / max(dist, 1e-4);
+    let top = (v.info.y & F_WATER_TOP) != 0u && abs(v.n.y) > 0.5;
+    let wxz = v.rel.xz + G.cam_wrap.xz;
+    let t = G.cam_frac.w;
+    // ripples: two scrolling fields; calm by default, rougher in wind and rain
+    let rough = 0.35 + 0.5 * length(G.wind.xy) + 1.4 * G.weather.z;
+    let r1 = textureSample(noise_tex, repeat_samp, wxz / 23.0 + vec2<f32>(t * 0.013, t * 0.008)).rg - 0.5;
+    let r2 = textureSample(noise_tex, repeat_samp, wxz / 7.0 - vec2<f32>(t * 0.021, -t * 0.017)).ga - 0.5;
+    let fade = 1.0 / (1.0 + dist * 0.025);
+    var n = v.n;
+    if (top) { n = normalize(vec3<f32>((r1.x + r2.x * 0.6) * 0.34 * rough * fade, 1.0, (r1.y + r2.y * 0.6) * 0.34 * rough * fade)); }
+    if (!facing) { n = -n; }
+    // how much water the eye looks through
+    let scene = linear_depth(textureLoad(scene_depth, vec2<i32>(v.clip.xy), 0));
+    let here = dot(v.rel, G.cam_fwd.xyz);
+    let thick = max(scene - here, 0.0) * dist / max(here, 0.05);
+    let sky_l = pow(v.light.x, 1.5);
+    let tint = G.water_tint.rgb;
+    let shallow = tint * vec3<f32>(1.25, 1.45, 1.30) + vec3<f32>(0.02, 0.06, 0.05);
+    let deep = tint * vec3<f32>(0.16, 0.34, 0.52);
+    let depth_k = 1.0 - exp(-thick * 0.16);
+    let amb = (G.ambient_sky.rgb * 1.1 + G.key_color.rgb * 0.22 * G.key_dir.w) * sky_l + G.block_light.rgb * pow(v.light.y, 2.0) * 0.6 + vec3<f32>(0.5, 0.65, 1.0) * G.ambient_ground.w;
+    var body = mix(shallow, deep, depth_k) * amb;
+    var alpha = clamp(1.0 - exp(-thick * 0.42), 0.0, 1.0) * 0.93 + 0.06;
+    var col = body;
+    if (facing) {
+        let ndv = max(dot(n, vdir), 0.0);
+        let fres = 0.03 + 0.97 * pow(1.0 - ndv, 5.0);
+        let rdir = reflect(-vdir, n);
+        var refl = sky_base(vec3<f32>(rdir.x, abs(rdir.y), rdir.z));
+        // clouds mirrored in still water
+        if (G.sky_horizon.w > 0.01 && rdir.y > 0.03) {
+            let tc = (G.extra.w - v.rel.y) / rdir.y;
+            let cc = cloud_cover_at(wxz + rdir.xz * tc) * exp(-tc * 0.0012);
+            refl = mix(refl, (G.ambient_sky.rgb + G.key_color.rgb * 0.35 * G.key_dir.w) * 0.95, cc * 0.7);
+        }
+        refl *= sky_l;
+        let sh = shadow_at(v.rel, vec3<f32>(0.0, 1.0, 0.0));
+        let hv = normalize(G.key_dir.xyz + vdir);
+        let glint = pow(max(dot(n, hv), 0.0), 220.0) * 5.0 + pow(max(dot(n, hv), 0.0), 30.0) * 0.12;
+        col = mix(body, refl, fres) + G.key_color.rgb * glint * sh * G.key_dir.w * sky_l;
+        alpha = max(alpha, fres * 0.9);
+        if (top) {
+            // foam where the water meets land, drawn as a soft broken band
+            let foam = (1.0 - smoothstep(0.0, 0.55, thick)) * smoothstep(0.25, 0.6, 0.5 + r2.x + r1.y * 0.6 + 0.25 * sin(thick * 9.0 - t * 1.4));
+            let fc = (G.ambient_sky.rgb + G.key_color.rgb * 0.5 * sh * G.key_dir.w) * sky_l * 0.9 + vec3<f32>(0.02);
+            col = mix(col, fc, foam * 0.85);
+            alpha = max(alpha, foam * 0.85);
+        }
+    } else {
+        // seen from below: a bright window to the sky
+        col = mix(body, sky_base(vec3<f32>(0.0, 1.0, 0.0)) * 0.8, 0.45);
+        alpha = 0.55;
+    }
+    col += law_ripple(v.rel);
+    col = apply_fog(col, v.rel);
+    return vec4<f32>(col * alpha, alpha);
+}

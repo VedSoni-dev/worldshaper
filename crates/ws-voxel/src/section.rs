@@ -96,7 +96,7 @@ impl Section {
         let (data, map) = match width_for(palette.len()) {
             4 => {
                 let mut d: Box<[u8; VOL / 2]> = boxed();
-                for (o, p) in d.iter_mut().zip(idx.chunks_exact(2)) { *o = (p[0] | (p[1] << 4)) as u8; }
+                for (o, p) in d.iter_mut().zip(idx.as_chunks::<2>().0) { *o = (p[0] | (p[1] << 4)) as u8; }
                 palette.resize(16, Cell::AIR); counts.resize(16, 0);
                 (Data::B4(d), None)
             }
@@ -292,7 +292,7 @@ impl Section {
         out.reserve(palette.len() * 3 + VOL * bits as usize / 8);
         for p in &palette { out.extend_from_slice(&p.0.to_le_bytes()[..3]); }
         match bits {
-            4 => out.extend(idx.chunks_exact(2).map(|p| (p[0] | (p[1] << 4)) as u8)),
+            4 => out.extend(idx.as_chunks::<2>().0.iter().map(|p| (p[0] | (p[1] << 4)) as u8)),
             8 => out.extend(idx.iter().map(|&v| v as u8)),
             _ => for v in idx.iter() { out.extend_from_slice(&v.to_le_bytes()); },
         }
@@ -308,14 +308,14 @@ impl Section {
         if n == 0 || n > VOL || bits != width_for(n) { return None; }
         let (pal, body) = b[4..].split_at_checked(n * 3)?;
         if body.len() != VOL * bits as usize / 8 { return None; }
-        let palette: Vec<Cell> = pal.chunks_exact(3).map(|p| Cell(u32::from_le_bytes([p[0], p[1], p[2], 0]))).collect();
+        let palette: Vec<Cell> = pal.as_chunks::<3>().0.iter().map(|p| Cell(u32::from_le_bytes([p[0], p[1], p[2], 0]))).collect();
         if !palette.windows(2).all(|w| w[0] < w[1]) { return None; }
         if bits == 0 { return Some(Section::uniform(palette[0])); }
         let mut idx: Box<[u16; VOL]> = boxed();
         match bits {
-            4 => for (o, &v) in idx.chunks_exact_mut(2).zip(body) { o[0] = (v & 15) as u16; o[1] = (v >> 4) as u16; },
+            4 => for (o, &v) in idx.as_chunks_mut::<2>().0.iter_mut().zip(body) { o[0] = (v & 15) as u16; o[1] = (v >> 4) as u16; },
             8 => for (o, &v) in idx.iter_mut().zip(body) { *o = v as u16; },
-            _ => for (o, v) in idx.iter_mut().zip(body.chunks_exact(2)) { *o = u16::from_le_bytes([v[0], v[1]]); },
+            _ => for (o, v) in idx.iter_mut().zip(body.as_chunks::<2>().0) { *o = u16::from_le_bytes([v[0], v[1]]); },
         }
         let mut counts = vec![0u32; n];
         for &v in idx.iter() { *counts.get_mut(v as usize)? += 1; }

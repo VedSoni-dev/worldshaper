@@ -1,0 +1,440 @@
+//! Event lifecycle: Seeded -> Omen(1..n) -> Active -> Aftermath -> Recorded, with the side exits Averted and Faded.
+//! Also feuds, counter-deeds, and every effect a template can ask for. Effects pass the rails before they become Ops.
+use super::compose;
+use super::defs::*;
+use super::grammar::{self, Slots};
+use super::rails::{self, allow, Intent, Verdict};
+use super::{flat2, omen_need, wildness, Bindings, DPhase, Director, EventInstance, Feud, FeudStage, Made, Outcome, Past, Stage, Thread, BEAT, ENTITY};
+use ws_types::*;
+
+const DIRS: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+const FADE_AFTER: u64 = 12_000;
+const FEUD_STEP: u64 = 3600;
+
+fn tone_mood(t: Tone) -> Mood { match t { Tone::Grim => Mood::Fear, Tone::Warm => Mood::Joy, Tone::Wild => Mood::Awe, _ => Mood::Curiosity } }
+fn tone_cue(t: Tone) -> (Sym, Sym, u32) { match t { Tone::Grim => (sym!("dust"), sym!("shiver"), 0x8A8378), Tone::Warm => (sym!("glow_motes"), sym!("chirp"), 0xF0C674), Tone::Wild => (sym!("spark"), sym!("ripple"), 0x9A7FD1), _ => (sym!("leaves"), sym!("wind"), 0x9DB27C) } }
+fn confesses(words: &str) -> bool {
+    let has = |n: &str| words.as_bytes().windows(n.len()).any(|w| w.eq_ignore_ascii_case(n.as_bytes()));
+    ["sorry", "i took", "it was me", "my fault", "i did it", "forgive", "i confess"].iter().any(|n| has(n))
+}
+fn clip(mut s: String, max: usize) -> String { if s.chars().count() > max { let cut = s.char_indices().nth(max).map(|(i, _)| i).unwrap_or(s.len()); s.truncate(cut); } s }
+
+impl Director {
+    // ---------- beat 60: advance every live event ----------
+    pub(super) fn beat_advance(&mut self, w: &dyn WorldRead, ops: &mut Vec<Op>) {
+        let tick = w.tick(); let mut i = 0;
+        while i < self.instances.len() {
+            let mut inst = std::mem::take(&mut self.instances[i]);
+            if self.advance(&mut inst, w, ops, tick) { self.instances[i] = inst; i += 1; } else { if self.pending == inst.id { self.pending = 0; } self.instances.remove(i); }
+        }
+    }
+    fn inst_ctx<'a>(&self, w: &'a dyn WorldRead, inst: &EventInstance, t: &EventTemplate) -> rails::Ctx<'a> {
+        let mut c = self.ctx(w, t.kind, t.tier, t.is_harmful(), inst.warned_ticks, inst.base_named, inst.faded);
+        c.base_cap_pct = if w.settings().mode == GameMode::Creative { 0 } else { persona(inst.persona).base_dmg }; c
+    }
+    fn say(&self, w: &dyn WorldRead, symbol: &str, inst: &EventInstance, t: &EventTemplate, s: &Slots) -> String { grammar::render(library(), symbol, w.seed(), inst.id, t.tone, s) }
+
+    /// False = the instance is finished (or cancelled) and leaves the list.
+    fn advance(&mut self, inst: &mut EventInstance, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) -> bool {
+        let lib = library(); let Some(t) = lib.template(inst.template) else { return false }; let p = persona(inst.persona);
+        match inst.stage {
+            Stage::Seeded => {
+                if t.omens.is_empty() { return self.activate(inst, t, w, ops, tick); }
+                inst.stage = Stage::Omen; inst.omen = 0; inst.stage_start = tick; inst.delivered = false; inst.last_near = tick; inst.quiet_from = tick; self.averting = true; true
+            }
+            Stage::Omen => {
+                if tick < inst.hold { return true; }
+                if let Some(Avert::Deed(kind, _, n, _)) = &t.avert {
+                    match kind { AvertKind::Quiet => inst.avert = tick.saturating_sub(inst.quiet_from) as u32, AvertKind::Attend => if self.probe.ok && flat2(self.probe.pos, inst.bind.at) <= 256 { inst.avert += BEAT as u32 }, _ => {} }
+                    if inst.avert >= *n { self.averted(inst, t, w, ops, tick); return false; }
+                }
+                let Some(&(ch, sym)) = t.omens.get(inst.omen as usize) else { return self.activate(inst, t, w, ops, tick) };
+                if self.omen_cue(inst, t, ch, sym, w, ops, tick) { inst.warned_ticks = inst.warned_ticks.saturating_add(BEAT as u32); inst.last_near = tick; }
+                let need = omen_need(t, &p); let stage_len = (need as u64 / t.omens.len() as u64).max(200);
+                if tick.saturating_sub(inst.stage_start) < stage_len { return true; }
+                if (inst.omen as usize) + 1 < t.omens.len() { if inst.delivered { inst.omen += 1; inst.stage_start = tick; inst.delivered = false; } return true; }
+                // All omens shown. Enough of them seen? Otherwise it lingers, and fades if the player never comes.
+                let faded = tick.saturating_sub(inst.last_near) >= FADE_AFTER;
+                if inst.warned_ticks < need && !faded { return true; }
+                inst.ready = true;
+                if faded { inst.faded = true; inst.scale = 25; }
+                else if t.needs_peak() && !(self.phase == DPhase::Peak && self.peak_event == 0 && self.tension <= p.peak) { return true; }
+                match allow(&Intent::Activate, &self.inst_ctx(w, inst, t)) { Verdict::Deny("grace") => return true, Verdict::Deny(_) => return false, _ => {} }
+                // Mercy: the player is already in trouble.
+                if t.is_harmful() && !faded && self.tension >= p.peak.saturating_add(15) { if inst.postponed < 3 { inst.postponed += 1; inst.hold = tick + 600; return true; } inst.scale = inst.scale.min(50); }
+                self.activate(inst, t, w, ops, tick)
+            }
+            Stage::Active => {
+                if inst.founders > 0 && inst.tries < 20 { self.spawn_founders(inst, t, w, ops, tick); }
+                if tick.saturating_sub(inst.stage_start) >= t.active_ticks() && (inst.founders == 0 || inst.tries >= 20) { inst.stage = Stage::Aftermath; inst.stage_start = tick; }
+                true
+            }
+            Stage::Aftermath => {
+                for e in &t.aftermath { self.effect(inst, t, e, w, ops, tick); }
+                self.finish(inst, t, if inst.faded { Outcome::Faded } else { Outcome::Recorded }, tick); false
+            }
+        }
+    }
+
+    /// Show the current omen. True when the player could perceive it this beat (within 48 m of the cue, or holding its line).
+    fn omen_cue(&mut self, inst: &mut EventInstance, t: &EventTemplate, ch: OmenCh, sym: Sym, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) -> bool {
+        let at = inst.bind.at; let player = self.probe.pos; let near = self.probe.ok && flat2(at, player) <= 48 * 48;
+        if !inst.delivered {
+            let mut how = ch;
+            // A spoken warning needs a speaker nearby; after a minute it travels as a rumour instead.
+            if ch == OmenCh::Villager && self.probe.near_n == 0 { if tick.saturating_sub(inst.stage_start) < 1200 { return false; } how = OmenCh::Rumour; }
+            let words = matches!(how, OmenCh::Villager | OmenCh::Rumour);
+            let slots = self.slots(w, &inst.bind, &inst.name, "");
+            let mut line = self.say(w, sym.as_str(), inst, t, &slots);
+            if words && t.is_harmful() && !inst.base_named && w.bases().iter().any(|b| flat2(b.0, at) <= 96 * 96) { line = clip(format!("{line} {}", self.say(w, "warn.base", inst, t, &slots)), limits::LORE_LEN); inst.base_named = true; }
+            match how {
+                OmenCh::Villager => ops.push(Op::Speech { who: self.probe.near_v[0], text: line.clone(), mood: tone_mood(t.tone), reply: false }),
+                OmenCh::Sky => ops.push(Op::Weather { kind: match t.tone { Tone::Grim => WeatherKind::Cloudy, Tone::Wild => WeatherKind::Fog, _ => WeatherKind::Clear }, ticks: 600 }),
+                _ => {}
+            }
+            ops.push(Op::Emit(Box::new(Event { tick, pos: at, actor: EntityId::NONE, kind: EventKind::Omen { text: line.clone() } })));
+            let title = self.say(w, if words { "t.rumour" } else { "t.omen" }, inst, t, &slots);
+            self.record(ops, inst.id, false, HistoryEntry { tick, kind: if words { EntryKind::Rumor } else { EntryKind::Omen }, title, text: line, cause: inst.cause.clone(), weight: if words { 20 } else { 10 }, ..Default::default() });
+            inst.delivered = true; if words { inst.words += 1; }
+        }
+        let beat = tick / BEAT;
+        match ch {
+            OmenCh::Ambient => { if beat.is_multiple_of(3) && w.loaded(at) { let (fx, sound, color) = tone_cue(t.tone); ops.push(Op::Fx { at: at.up(), fx, color, sound }); } near }
+            OmenCh::Creatures => {
+                if beat.is_multiple_of(6) && w.loaded(at) {
+                    self.scratch.clear(); w.near(at.center(), 24.0, 6, &mut self.scratch);
+                    let goal = if matches!(t.tone, Tone::Grim | Tone::Wild) { GoalKind::Flee } else { GoalKind::Gather };
+                    for e in self.scratch.iter().filter(|e| e.kind == Kinds::CREATURE) { ops.push(Op::Goal { who: e.id, goal, target: EntityId::NONE, at, ticks: 200, speed_pct: 120 }); }
+                }
+                near
+            }
+            OmenCh::Sky => self.probe.ok && flat2(at, player) <= 192 * 192,
+            OmenCh::Villager | OmenCh::Rumour => true,
+        }
+    }
+
+    /// The event happens: effects through the rails, then the entry in the book with its cause.
+    fn activate(&mut self, inst: &mut EventInstance, t: &EventTemplate, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) -> bool {
+        inst.stage = Stage::Active; inst.stage_start = tick; inst.step = 0; inst.tries = 0; inst.ready = true;
+        for e in &t.effects { if !self.effect(inst, t, e, w, ops, tick) { return false; } }
+        let slots = self.slots(w, &inst.bind, &inst.name, "");
+        let title = clip(self.say(w, &format!("t.{}", t.id), inst, t, &slots), limits::NAME_LEN); let text = self.say(w, &format!("x.{}", t.id), inst, t, &slots);
+        inst.title = title.clone();
+        let weight = if inst.faded { TIER_WEIGHT[t.tier.ix()] / 2 } else { TIER_WEIGHT[t.tier.ix()] };
+        self.record(ops, inst.id, true, HistoryEntry { tick, kind: t.kind.entry(), title, text, cause: inst.cause.clone(), believed: inst.believed.take(), weight, ..Default::default() });
+        self.boredom = 0; self.last_entry_tick = tick; self.any_story = true;
+        if t.needs_peak() { self.peak_event = inst.id; if self.pending == inst.id { self.pending = 0; } }
+        if t.tier >= EvTier::T { self.any_turn = true; }
+        self.thread_join(inst.id, &inst.bind, inst.law_key, inst.made, tick);
+        true
+    }
+    fn thread_join(&mut self, id: u32, b: &Bindings, law_key: Sym, made: Sym, tick: u64) {
+        let i = match self.joins_thread(b) { Some(i) => i, None => {
+            if self.threads.is_full() { let cold = self.threads.iter().enumerate().min_by_key(|(_, t)| (t.heat, t.last_tick)).map(|(i, _)| i).unwrap_or(0); self.threads.remove(cold); }
+            self.threads.push(Thread { species: b.species, place: b.place, has_place: b.has_place, a: b.a, law_key, ..Default::default() }); self.threads.len() - 1 } };
+        let th = &mut self.threads[i];
+        if th.events.is_full() { th.events.remove(0); } th.events.push(id); th.heat = th.heat.saturating_add(20).min(100); th.last_tick = tick;
+        // A thread follows the newest kind it produced, so the next event can be about the sprites, not the trees.
+        if made.is_some() { th.species = made; } else if th.species.is_none() { th.species = b.species; }
+        if !th.has_place && b.has_place { th.has_place = true; th.place = b.place; } if th.a.is_none() { th.a = b.a; } if th.law_key.is_none() { th.law_key = law_key; }
+    }
+    fn finish(&mut self, inst: &mut EventInstance, t: &EventTemplate, outcome: Outcome, tick: u64) {
+        let mut tags: ArrayVec<Sym, 8> = t.tags.iter().copied().take(5).collect(); tags.push(t.kind.tag());
+        tags.push(match outcome { Outcome::Recorded => sym!("recorded"), Outcome::Averted => sym!("averted"), Outcome::Faded => sym!("faded") });
+        if outcome == Outcome::Averted && t.kind == EvKind::Disaster { tags.push(sym!("averted_disaster")); }
+        if self.peak_event == inst.id { self.peak_done = true; }
+        let mut bind = inst.bind; if inst.made.is_some() { bind.other = bind.species; bind.species = inst.made; }
+        self.push_past(Past { id: inst.id, template: t.id, kind: t.kind, tier: t.tier, outcome, tick, entry: inst.main, bind, law_key: inst.law_key, law: inst.law, made: inst.made, title: std::mem::take(&mut inst.title), tags, reverted: false, harmful: t.is_harmful(), missed: outcome == Outcome::Faded, count: inst.cause.counts.first().map(|c| c.1).unwrap_or(inst.bind.count) });
+    }
+    /// A counter-deed landed in time. It still goes in the book, and it earns a tale.
+    fn averted(&mut self, inst: &mut EventInstance, t: &EventTemplate, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) {
+        let mut slots = self.slots(w, &inst.bind, &inst.name, "");
+        let name = self.say(w, &format!("t.{}", t.id), inst, t, &slots); slots.event = name.clone();
+        let title = clip(self.say(w, "t.averted", inst, t, &slots), limits::NAME_LEN); let text = self.say(w, &format!("av.{}", t.id), inst, t, &slots);
+        self.record(ops, inst.id, true, HistoryEntry { tick, kind: t.kind.entry(), title, text, cause: inst.cause.clone(), weight: TIER_WEIGHT[t.tier.ix()] / 2 + 10, ..Default::default() });
+        ops.push(Op::Fx { at: self.probe.pos.up(), fx: sym!("stars"), color: 0xF0C674, sound: sym!("forming_end") });
+        self.deeds.mark(sym!("averted"), t.id, inst.bind.at, 1, tick); if t.kind == EvKind::Disaster { self.deeds.mark(sym!("averted_disaster"), t.id, inst.bind.at, 1, tick); }
+        inst.title = name; self.boredom = 0; self.last_entry_tick = tick; self.any_story = true;
+        self.thread_join(inst.id, &inst.bind, Sym::NONE, Sym::NONE, tick);
+        self.finish(inst, t, Outcome::Averted, tick);
+        self.queue_legend(sym!("le_tall_tale"), inst.id, tick);
+    }
+
+    /// Free ground around a spot: loaded, outside every base, at least `min_player` metres from the player.
+    fn find_site(&self, w: &dyn WorldRead, around: BlockPos, min_player: i64, rings: &[i32], salt: u32) -> Option<BlockPos> {
+        let ok = |x: i32, z: i32| { let p = BlockPos::new(x, w.surface_y(x, z)?, z); (flat2(p, self.probe.pos) >= min_player * min_player && rails::in_base(w.bases(), p, 4).is_none()).then_some(p) };
+        for (centre, rs) in [(around, rings), (self.probe.pos, &[min_player as i32 + 8, min_player as i32 + 24][..])] {
+            for r in rs { for k in 0..8 { let (dx, dz) = DIRS[(k + salt as usize) % 8]; if let Some(p) = ok(centre.x + dx * r, centre.z + dz * r) { return Some(p); } if *r == 0 { break; } } }
+        }
+        None
+    }
+    fn spawn_founders(&mut self, inst: &mut EventInstance, t: &EventTemplate, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) {
+        inst.tries += 1;
+        if !w.registry().species_ix.contains_key(&inst.made) { return; }
+        let Some(site) = self.find_site(w, inst.site, rails::SPAWN_FAR, &[0, 20, 40, 64], inst.id + inst.tries as u32) else { return };
+        if !allow(&Intent::Spawn { at: site, have: w.count_species(inst.made), n: inst.founders }, &self.inst_ctx(w, inst, t)).ok() { return; }
+        ops.push(Op::Forming { at: site, kind: ThingKind::Creature, ticks: 60, color: w.registry().species(inst.made).map(|d| d.look.base).unwrap_or(0xFFFFFF) });
+        let mut left = inst.founders; while left > 0 { let n = left.min(limits::SPAWN_COUNT); ops.push(Op::Spawn { species: inst.made, at: site, count: n, r: 6 }); left -= n; }
+        inst.founders = 0; inst.site = site; if let Some(m) = self.made.iter_mut().find(|m| m.key == inst.made) { m.at = site; }
+        let _ = tick;
+    }
+
+    /// Propose a law from the Director's library, bound to this event. Temp laws expire; harmful ones are spheres clipped at base edges.
+    fn propose(&mut self, inst: &mut EventInstance, t: &EventTemplate, key: Sym, site: Site, ticks: Option<u32>, budget: u16, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) -> bool {
+        let lib = library(); let Some(src) = lib.law(key) else { return false }; let ctx = self.inst_ctx(w, inst, t); let b = inst.bind;
+        if !allow(if ticks.is_some() { &Intent::TempLaw } else { &Intent::Law }, &ctx).ok() { return false; }
+        let mut scope = match site { Site::Region(_) if b.has_place => LawScope::Region(b.place), Site::Sphere(_, r) => LawScope::Sphere { center: if inst.site != BlockPos::default() { inst.site } else { b.at }, r }, _ => LawScope::World };
+        if t.is_harmful() {
+            let r = if let Site::Sphere(_, r) = site { r } else { 64 };
+            let Some((center, r)) = harm_sphere(allow(&Intent::Harm { at: b.at, r }, &ctx), b.at, r) else { return false }; scope = LawScope::Sphere { center, r };
+        }
+        let mut l = src.clone(); l.id = LawId(0); l.scope = scope; l.status = LawStatus::Active; l.born = tick; l.expires = ticks.map(|n| tick + n.min(rails::TEMP_TICKS) as u64); l.strength = inst.scale.clamp(1, 100); l.cause = inst.cause.clone();
+        for tag in [Some(sym!("director")), ticks.map(|_| sym!("temp"))].into_iter().flatten() { if !l.tags.contains(&tag) { l.tags.push(tag); } }
+        if ticks.is_none() { l.key = if inst.made.is_some() { compose::key2(key, inst.made.as_str()) } else { compose::key2(key, &inst.id.to_string()) }; }
+        let (a, b2) = if inst.made.is_some() { (inst.made, b.species) } else if b.species.is_some() { (b.species, b.other) } else if b.thing.key.is_some() { (b.thing.key, b.other) } else { (b.belief, b.other) };
+        compose::bind_law(&mut l, a, b2);
+        if budget > 0 { let cap = (budget as u32 * inst.scale as u32 / 800).clamp(1, limits::BUDGET_CAP as u32) as u8; for r in &mut l.rules { r.rule.budget.cap = cap; } }
+        let slots = self.slots(w, &b, &inst.name, "");
+        l.name = clip(grammar::cap(&grammar::fill_text(lib, &l.name, w.seed(), inst.id, t.tone, &slots)), limits::NAME_LEN); l.text = grammar::cap(&grammar::fill_text(lib, &l.text, w.seed(), inst.id, t.tone, &slots));
+        if validate::law(&mut l, w.registry()).is_err() { return false; }
+        inst.law_key = l.key; inst.law = None; if ticks.is_some() { self.proposed_now += 1; }
+        ops.push(Op::ProposeLaw(Box::new(l))); true
+    }
+
+    /// One effect of a template. False = the event cannot happen at all (only for the effects an event is made of).
+    fn effect(&mut self, inst: &mut EventInstance, t: &EventTemplate, e: &EffectDef, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) -> bool {
+        let lib = library(); let reg = w.registry(); let b = inst.bind; let seed = w.seed();
+        match e {
+            EffectDef::TempLaw { law, site, ticks, budget } => { self.propose(inst, t, *law, *site, Some(*ticks), *budget, w, ops, tick); }
+            EffectDef::ProposeLaw { law, site } => { self.propose(inst, t, *law, *site, None, 0, w, ops, tick); }
+            EffectDef::SpawnSpecies { recipe } => {
+                let Some(r) = lib.recipe(*recipe) else { return false };
+                if !allow(&Intent::Species, &self.inst_ctx(w, inst, t)).ok() { return false; }
+                let pk = match r.parent { ParentSel::Bound if reg.species_ix.contains_key(&b.species) => b.species, ParentSel::Local if reg.species_ix.contains_key(&b.other) => b.other, _ => r.fallback };
+                let Some(parent) = reg.species(pk) else { return false };
+                let donor = match r.donor { Donor::None => None, Donor::Biome => reg.biome(w.biome(b.at.x, b.at.z)).and_then(|bd| reg.block_by_key(bd.surface)).map(|d| d.props), Donor::Creation => (b.thing.key.is_some() && reg.exists(b.thing)).then(|| reg.props(b.thing)) };
+                let mut n = compose::species(lib, reg, r, parent, donor, r.channel, wildness(w.settings()), seed, inst.id);
+                inst.bind.species = pk; inst.name = n.def.name.to_lowercase(); inst.made = n.def.key;
+                let slots = self.slots(w, &inst.bind, &inst.name, ""); let by_recipe = format!("lore.{}", r.key);
+                n.def.lore = self.say(w, if lib.has(&by_recipe) { &by_recipe } else { "lore.species" }, inst, t, &slots);
+                let mut c = Creation::Species(n.def); if validate::creation(&mut c, reg).is_err() { return false; }
+                inst.founders = 4 + Rng::new(seed, tick, ENTITY, inst.id as u64).below(3) as u8;
+                inst.site = match r.founders { Near::Place => b.at, Near::Player => self.probe.pos, Near::Base => w.bases().iter().min_by_key(|x| flat2(x.0, self.probe.pos)).map(|x| x.0).unwrap_or(b.at), Near::Villagers => self.deeds.people.iter().min_by_key(|p| (flat2(p.at, self.probe.pos), p.id)).map(|p| p.at).unwrap_or(b.at) };
+                ops.push(Op::Register(Box::new(c))); self.species_made += 1; self.last_species = Some(tick);
+                self.propose(inst, t, r.law, Site::World, None, 0, w, ops, tick);
+                if self.made.is_full() { let i = self.made.iter().position(|m| m.reverted).unwrap_or(0); self.made.remove(i); }
+                self.made.push(Made { key: inst.made, parent: pk, law_key: inst.law_key, law: None, born: tick, reverted: false, at: inst.site, event: inst.id });
+            }
+            EffectDef::SpawnGroup { slot, count } => {
+                let sp = if slot.as_str() == "other" { b.other } else { b.species };
+                if reg.species_ix.contains_key(&sp) && let Some(site) = self.find_site(w, b.at, rails::SPAWN_FAR, &[0, 20, 40, 64], inst.id) && allow(&Intent::Spawn { at: site, have: w.count_species(sp), n: *count }, &self.inst_ctx(w, inst, t)).ok() {
+                    let mut left = *count; while left > 0 { let n = left.min(limits::SPAWN_COUNT); ops.push(Op::Spawn { species: sp, at: site, count: n, r: 6 }); left -= n; } inst.site = site;
+                }
+            }
+            EffectDef::StartFeud => {
+                let war = b.a.is_none() || b.b.is_none();
+                if (war && (b.species.is_none() || b.other.is_none())) || self.feuds.is_full() { return false; }
+                self.feuds.push(Feud { id: inst.id, template: t.id, a: if war { EntityId::NONE } else { b.a }, b: if war { EntityId::NONE } else { b.b }, sa: if war { b.species } else { Sym::NONE }, sb: if war { b.other } else { Sym::NONE }, stage: FeudStage::Slight, cause: inst.cause.clone(), started: tick, last_step: tick, at: b.at, ..Default::default() });
+                if !war { ops.push(Op::SetMood { who: b.b, mood: Mood::Anger, strength: 40 }); ops.push(Op::Emit(Box::new(Event { tick, pos: b.at, actor: b.b, kind: EventKind::SignalFired { signal: sym!("feud_slight") } }))); }
+            }
+            EffectDef::SetGrudge { v } => { if let Some(p) = self.deeds.people.iter_mut().find(|p| p.id == b.b) { p.grudge = p.grudge.max(*v); } if !b.b.is_none() { ops.push(Op::SetMood { who: b.b, mood: Mood::Anger, strength: *v }); } }
+            EffectDef::SeedBelief { text, distort } => {
+                let mut s = self.slots(w, &b, &inst.name, "");
+                match distort { Distort::CountX3 => s.count = s.count.max(1) * 3, Distort::WrongCause => s.actor = grammar::word(lib, "wrong.cause", seed, inst.id as u64, t.tone, &s), Distort::SwapActor => { std::mem::swap(&mut s.actor, &mut s.victim); if s.actor.is_empty() { s.actor = "a stranger".into(); } } _ => {} }
+                let mut line = self.say(w, text.as_str(), inst, t, &s);
+                if *distort == Distort::AddOmen { line = clip(format!("{line} {}", self.say(w, "add.omen", inst, t, &s)), limits::LORE_LEN); }
+                let topic = if b.belief.is_some() { b.belief } else if inst.made.is_some() { inst.made } else if b.species.is_some() { b.species } else { t.id };
+                ops.push(Op::Emit(Box::new(Event { tick, pos: b.at, actor: EntityId::NONE, kind: EventKind::ClaimMade { topic, text: line.clone(), believed: 2 } })));
+                let teller = if !b.b.is_none() { b.b } else if !b.a.is_none() { b.a } else { self.probe.near_v[0] };
+                if self.probe.near_n > 0 && !teller.is_none() { ops.push(Op::Speech { who: teller, text: line.clone(), mood: tone_mood(t.tone), reply: false }); }
+                inst.believed = Some(line);
+            }
+            EffectDef::Stamp { structure } => {
+                if let Some(sd) = lib.structure(*structure) && let Some(site) = self.find_site(w, if inst.site != BlockPos::default() { inst.site } else { b.at }, 6, &[0, 8, 16, 28], inst.id) && allow(&Intent::Stamp { at: site, size: sd.size }, &self.inst_ctx(w, inst, t)).ok() {
+                    let mut known = reg.structure_ix.contains_key(&sd.key);
+                    if !known { let mut c = Creation::Building(sd.clone()); if validate::creation(&mut c, reg).is_ok() { ops.push(Op::Register(Box::new(c))); known = true; } }
+                    if known { ops.push(Op::Stamp { structure: sd.key, at: site, turn: (inst.id % 4) as u8, rate: 8 }); inst.site = site; if inst.name.is_empty() { inst.name = sd.name.to_lowercase(); } }
+                }
+            }
+            EffectDef::GiveTitle => {
+                let ch = self.top_channel(); let what = self.top_what(ch); let mut s = self.slots(w, &b, &inst.name, "");
+                if let Some(d) = reg.species(what) { s.species = d.name.to_lowercase(); } else if let Some(d) = reg.block_by_key(what) { s.block = d.name.to_lowercase(); }
+                let title = grammar::word(lib, &format!("title.{}", ch.name().to_ascii_lowercase()), seed, inst.id as u64, t.tone, &s);
+                if title.is_empty() || title == self.title { return false; }
+                self.title = title.clone(); inst.name = title;
+                let law = match ch { Channel::Hunt | Channel::Cruel => sym!("renown_feared"), Channel::Kind | Channel::Farm | Channel::Preach => sym!("renown_loved"), _ => sym!("renown_known") };
+                if self.propose(inst, t, law, Site::World, None, 0, w, ops, tick) && let Some(Op::ProposeLaw(l)) = ops.last_mut() { if self.renown.is_some() { l.replaces.push(self.renown); } self.renown = l.key; }
+            }
+            EffectDef::Mood { mood, strength } => {
+                if w.loaded(b.at) { self.scratch.clear(); w.near(b.at.center(), 32.0, 12, &mut self.scratch); for v in self.scratch.iter().filter(|v| v.kind == Kinds::VILLAGER) { ops.push(Op::SetMood { who: v.id, mood: *mood, strength: *strength }); } }
+            }
+            EffectDef::Weather { kind, ticks } => ops.push(Op::Weather { kind: *kind, ticks: *ticks }),
+            EffectDef::ReturnItem => {
+                if self.deeds.lost && self.deeds.keepsake.key.is_some() && reg.exists(self.deeds.keepsake) { ops.push(Op::GiveItem { to: EntityId::PLAYER, thing: self.deeds.keepsake, count: 1 }); ops.push(Op::Fx { at: self.probe.pos.up(), fx: sym!("hearts"), color: 0xF0C674, sound: sym!("pickup") }); }
+                self.deeds.lost = false;
+            }
+            EffectDef::Cue { fx, sound } => ops.push(Op::Fx { at: b.at.up(), fx: *fx, color: tone_cue(t.tone).2, sound: *sound }),
+            EffectDef::Legend(id) => self.queue_legend(*id, inst.id, tick),
+            EffectDef::Scatter { block, count, r } => {
+                let key = if block.as_str() == "sapling" { reg.biome(w.biome(b.at.x, b.at.z)).and_then(|bd| bd.trees.first()).and_then(|(k, _)| reg.tree(*k)).map(|td| td.sapling).filter(|k| reg.block_ix.contains_key(k)).unwrap_or(sym!("paleleaf_sapling")) } else { *block };
+                if reg.block_ix.contains_key(&key) {
+                    let mut rng = Rng::new(seed, tick, ENTITY, inst.id as u64 ^ 0x5CA7); let r = (*r).max(1) as i32;
+                    for _ in 0..*count { let (x, z) = (b.at.x + rng.range(-r, r), b.at.z + rng.range(-r, r)); if let Some(y) = w.surface_y(x, z) { let p = BlockPos::new(x, y, z); if rails::in_base(w.bases(), p, 0).is_none() { ops.push(Op::SetBlock { at: p, to: key, soft: true }); } } }
+                }
+            }
+            EffectDef::Clear(tag) => self.deeds.marks.retain(|m| m.tag != *tag),
+            EffectDef::Mark(tag) => { let what = if inst.made.is_some() { inst.made } else { b.species }; self.deeds.mark(*tag, what, b.at, 1, tick).entry = inst.main; }
+            EffectDef::Exodus { pct } => {
+                if w.loaded(b.at) && let Some(camp) = self.find_site(w, b.at, 0, &[72, 96], inst.id) {
+                    self.scratch.clear(); w.near(b.at.center(), 64.0, 32, &mut self.scratch); let pct = (*pct).min(100) as u32; let mut k = 0u32;
+                    for v in self.scratch.iter().filter(|v| v.kind == Kinds::VILLAGER) { if k * pct / 100 != (k + 1) * pct / 100 { ops.push(Op::Goal { who: v.id, goal: GoalKind::Seek, target: EntityId::NONE, at: camp, ticks: t.active_ticks().min(60_000) as u16, speed_pct: 80 }); ops.push(Op::SetMood { who: v.id, mood: Mood::Sorrow, strength: 60 }); } k += 1; }
+                    inst.site = camp;
+                }
+            }
+            EffectDef::BaseDamage { to } => {
+                if !reg.block_ix.contains_key(to) { return true; } let ctx = self.inst_ctx(w, inst, t);
+                for (bi, base) in w.bases().iter().enumerate() {
+                    if flat2(base.0, b.at) > 96 * 96 { continue; }
+                    let Verdict::Cap(cap) = allow(&Intent::BaseHarm { base: bi }, &ctx) else { continue };
+                    let n = (cap * inst.scale as u32 / 100).max(1); let r = rails::guard(base).min(48) as i32; let mut rng = Rng::new(seed, tick, ENTITY, bi as u64 ^ 0xBA5E); let mut done = 0;
+                    for _ in 0..n * 12 {
+                        if done >= n { break; } let p = base.0.offset(rng.range(-r, r), rng.range(-2, 8), rng.range(-r, r)); let cell = w.cell(p); if cell.is_air() { continue; }
+                        // Never a container, bed, station or anything with a job; never plain ground.
+                        let d = reg.block(cell.block());
+                        if d.role != BlockRole::None || d.key == *to || [sym!("natural"), sym!("soil"), sym!("stone"), sym!("liquid"), sym!("plant"), sym!("station")].iter().any(|g| d.tags.contains(g)) { continue; }
+                        ops.push(Op::SetBlock { at: p, to: *to, soft: false }); done += 1;
+                    }
+                }
+            }
+            EffectDef::InvertLaw { ticks } => {
+                let ctx = self.inst_ctx(w, inst, t);
+                if let Some(src) = w.laws().iter().find(|l| Some(l.id) == b.law && l.status == LawStatus::Active) && let Some(mut l) = compose::invert_law(src) && allow(&Intent::TempLaw, &ctx).ok() && let Some((center, r)) = harm_sphere(allow(&Intent::Harm { at: b.at, r: 64 }, &ctx), b.at, 64) {
+                    let slots = self.slots(w, &b, &inst.name, "");
+                    l.name = clip(self.say(w, "law.storm.name", inst, t, &slots), limits::NAME_LEN); l.text = self.say(w, "law.storm.text", inst, t, &slots);
+                    l.scope = LawScope::Sphere { center, r }; l.born = tick; l.expires = Some(tick + (*ticks).min(rails::TEMP_TICKS) as u64); l.strength = inst.scale.clamp(1, 100); l.cause = inst.cause.clone();
+                    if validate::law(&mut l, reg).is_ok() { inst.law_key = l.key; self.proposed_now += 1; ops.push(Op::ProposeLaw(Box::new(l))); }
+                }
+            }
+            EffectDef::Warn { ticks } => { if let Some(x) = self.instances.iter_mut().find(|x| x.id == b.past && x.id != 0) { x.warned_ticks = x.warned_ticks.saturating_add(*ticks as u32); x.prophesied = true; x.words += 1; x.last_near = tick; } }
+        }
+        true
+    }
+
+    // ---------- every tick, only while something can be countered ----------
+    pub(super) fn observe_counter(&mut self, w: &dyn WorldRead, ev: &Event) {
+        use EventKind::*;
+        let lib = library(); let reg = w.registry(); let me = ev.actor == EntityId::PLAYER;
+        for inst in &mut self.instances {
+            if inst.stage != Stage::Omen { continue; }
+            let Some(Avert::Deed(kind, word, _, slot)) = lib.template(inst.template).and_then(|t| t.avert.as_ref()) else { continue };
+            let b = inst.bind; let here = slot.as_str() != "place" || !b.has_place || RegionId::of(ev.pos) == b.place;
+            let tagged = |k: Sym, tag: Sym| reg.block_by_key(k).is_some_and(|d| d.tags.contains(&tag));
+            let bit = |inst: &mut EventInstance, m: u8| { inst.avert_bits |= m; inst.avert = (inst.avert_bits & 3).count_ones(); };
+            let add: u32 = match (kind, &ev.kind) {
+                (AvertKind::PlaceTagged, BlockPlaced { block }) if me && here => (word.is_none() || block == word || tagged(*block, *word)) as u32,
+                (AvertKind::Plant, Planted { crop }) if me && here => (*crop != b.thing.key && (word.is_none() || crop == word || tagged(*crop, *word))) as u32,
+                (AvertKind::Plant, BlockPlaced { block }) if me && here => (*block != b.thing.key && if word.is_none() { tagged(*block, sym!("sapling")) || tagged(*block, sym!("crop")) } else { tagged(*block, *word) }) as u32,
+                (AvertKind::Gift, Gave { to, thing, count }) if me => { let who = match slot.as_str() { "victim" => *to == b.a, "actor" => *to == b.b, _ => true }; if !who { 0 } else if word.is_none() { 1 } else if reg.tags(*thing).contains(word) { *count as u32 } else { 0 } }
+                (AvertKind::GiftBoth, Gave { to, .. }) | (AvertKind::TradeBoth, Traded { with: to, .. }) if me => { if *to == b.a { bit(inst, 1); } if *to == b.b { bit(inst, 2); } 0 }
+                (AvertKind::Feed, Fed { species, .. }) if me => { if b.other.is_some() { if *species == b.species { bit(inst, 1); } if *species == b.other { bit(inst, 2); } 0 } else { (b.species.is_none() || *species == b.species) as u32 } }
+                (AvertKind::Dig, BlockBroken { .. }) if me && here => 1,
+                (AvertKind::Lock, LawChanged { law, status: LawStatus::Locked }) => if Some(*law) == b.law { 1_000_000 } else { 0 },
+                (AvertKind::Say, Said { to, .. }) if me => (b.a.is_none() || *to == b.a || *to == b.b) as u32,
+                (AvertKind::Say, ClaimMade { .. }) if me => 1,
+                (AvertKind::Tame, Tamed { species, .. } | Fed { species, .. }) if me => (*species == b.thing.key || *species == b.species) as u32,
+                (AvertKind::Quiet, k) => {
+                    let broke = match word.as_str() { "kill" => me && matches!(k, Killed { .. }), "loud" => matches!(k, Exploded { .. } | BellRung) || (me && matches!(k, TreeFelled { .. })), "cast" => me && matches!(k, Cast { .. } | Miscast { .. }), "dig" => me && here && matches!(k, BlockBroken { .. }), _ => false };
+                    if broke { inst.quiet_from = ev.tick; } 0
+                }
+                _ => 0,
+            };
+            inst.avert = inst.avert.saturating_add(add);
+        }
+        for f in &mut self.feuds {
+            match &ev.kind {
+                Gave { to, .. } if me => { if *to == f.a { f.bits |= 1; } if *to == f.b { f.bits |= 2; } }
+                Said { to, words } if me && (*to == f.a || *to == f.b) && confesses(words) => f.bits |= 4,
+                Fed { species, .. } if me && f.sa.is_some() => { if *species == f.sa { f.bits |= 1; } if *species == f.sb { f.bits |= 2; } }
+                _ => {}
+            }
+        }
+    }
+
+    // ---------- beat 80: feuds step one stage per 3600 ticks unaddressed ----------
+    pub(super) fn beat_feuds(&mut self, w: &dyn WorldRead, ops: &mut Vec<Op>) {
+        let tick = w.tick(); let lib = library();
+        // News of something that faded far away.
+        if self.probe.near_n > 0 && let Some(i) = self.past.iter().position(|p| p.missed) {
+            self.past[i].missed = false; let b = self.past[i].bind; let mut s = self.slots(w, &b, "", ""); s.event = self.past[i].title.clone();
+            ops.push(Op::Speech { who: self.probe.near_v[0], text: grammar::render(lib, "x.missed", w.seed(), self.past[i].id, Tone::Any, &s), mood: Mood::Sorrow, reply: false });
+        }
+        let mut i = 0;
+        while i < self.feuds.len() {
+            let mut f = std::mem::take(&mut self.feuds[i]);
+            if self.feud_step(&mut f, w, ops, tick) { self.feuds[i] = f; i += 1; } else { self.feuds.remove(i); }
+        }
+    }
+    fn feud_entry(&mut self, f: &Feud, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64, stage: &str, weight: u8) -> String {
+        let lib = library(); let b = Bindings { a: f.a, b: f.b, species: f.sa, other: f.sb, at: f.at, place: RegionId::of(f.at), has_place: true, ..Default::default() };
+        let mut s = self.slots(w, &b, "", ""); if f.sa.is_some() { s.actor = s.other.clone(); s.victim = s.species_pl.clone(); }
+        let title = clip(grammar::render(lib, &format!("feud.{stage}.t"), w.seed(), f.id, Tone::Any, &s), limits::NAME_LEN); let text = grammar::render(lib, &format!("feud.{stage}.x"), w.seed(), f.id, Tone::Any, &s);
+        let mut cause = f.cause.clone(); if let Some(e) = f.entry && !cause.from.contains(&e) { cause.from.push(e); }
+        self.record(ops, f.id, false, HistoryEntry { tick, kind: EntryKind::Feud, title, text, cause, weight, ..Default::default() });
+        self.last_entry_tick = tick;
+        grammar::render(lib, &format!("feud.{stage}.say"), w.seed(), f.id, Tone::Any, &s)
+    }
+    fn feud_step(&mut self, f: &mut Feud, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) -> bool {
+        if f.stage == FeudStage::Settled { return false; }
+        let people = f.sa.is_none();
+        // The player made peace: a gift to each side, feeding both kinds, or an honest word.
+        if f.bits & 3 == 3 || f.bits & 4 != 0 {
+            f.by_player = true; f.stage = FeudStage::Settled; self.feud_entry(f, w, ops, tick, "mended", 45);
+            self.deeds.mark(sym!("feud_settled"), Sym::NONE, f.at, 1, tick).entry = f.entry;
+            if people { for who in [f.a, f.b] { ops.push(Op::SetMood { who, mood: Mood::Joy, strength: 50 }); } }
+            ops.push(Op::Emit(Box::new(Event { tick, pos: f.at, actor: EntityId::PLAYER, kind: EventKind::SignalFired { signal: sym!("feud_settled") } })));
+            return false;
+        }
+        if tick.saturating_sub(f.last_step) < FEUD_STEP || self.phase == DPhase::Release { return true; }
+        let next = match f.stage { FeudStage::Slight => FeudStage::Cold, FeudStage::Cold => { if w.settings().mode == GameMode::Peaceful { return true; } FeudStage::Open } FeudStage::Open => FeudStage::Reckoning, _ => FeudStage::Settled };
+        f.stage = next; f.last_step = tick;
+        let ctx = self.ctx(w, EvKind::Feud, EvTier::S, true, 0, false, false);
+        match next {
+            FeudStage::Cold => {
+                let line = self.feud_entry(f, w, ops, tick, "cold", 20);
+                if people { ops.push(Op::SetMood { who: f.a, mood: Mood::Sorrow, strength: 40 }); ops.push(Op::SetMood { who: f.b, mood: Mood::Anger, strength: 50 }); ops.push(Op::Goal { who: f.b, goal: GoalKind::Flee, target: f.a, at: f.at, ticks: 600, speed_pct: 100 }); ops.push(Op::Speech { who: f.b, text: line, mood: Mood::Anger, reply: false }); }
+            }
+            FeudStage::Open => {
+                let line = self.feud_entry(f, w, ops, tick, "open", 40);
+                if people {
+                    for who in [f.a, f.b] { ops.push(Op::SetMood { who, mood: Mood::Anger, strength: 70 }); } ops.push(Op::Speech { who: f.b, text: line, mood: Mood::Anger, reply: false });
+                    // Petty sabotage: something dumped where the other works. Soft placement, never inside a base.
+                    let spot = self.deeds.people.iter().find(|p| p.id == f.a).map(|p| p.at.offset(1, 0, 0)).unwrap_or(f.at);
+                    if !rails::grace(&ctx) && allow(&Intent::Litter { at: spot }, &ctx).ok() && w.registry().block_ix.contains_key(&sym!("rubble")) && let Some(y) = w.surface_y(spot.x, spot.z) { ops.push(Op::SetBlock { at: BlockPos::new(spot.x, y, spot.z), to: sym!("rubble"), soft: true }); }
+                } else { self.war_law(f, w, ops, tick, 60); }
+                ops.push(Op::Emit(Box::new(Event { tick, pos: f.at, actor: f.b, kind: EventKind::SignalFired { signal: sym!("feud_open") } })));
+            }
+            FeudStage::Reckoning => {
+                let line = self.feud_entry(f, w, ops, tick, "reckoning", 55);
+                if people { for who in [f.a, f.b] { ops.push(Op::SetMood { who, mood: Mood::Anger, strength: 90 }); } ops.push(Op::Goal { who: f.b, goal: GoalKind::Follow, target: f.a, at: f.at, ticks: 300, speed_pct: 110 }); ops.push(Op::Speech { who: f.b, text: line, mood: Mood::Anger, reply: false }); ops.push(Op::Fx { at: f.at.up(), fx: sym!("anger"), color: 0xC9553D, sound: sym!("voice_low") }); }
+                else { self.war_law(f, w, ops, tick, 100); }
+                ops.push(Op::Emit(Box::new(Event { tick, pos: f.at, actor: f.b, kind: EventKind::SignalFired { signal: sym!("feud_reckoning") } })));
+            }
+            _ => { self.feud_entry(f, w, ops, tick, "settled", 25); if people { for who in [f.a, f.b] { ops.push(Op::SetMood { who, mood: Mood::Content, strength: 30 }); } } return false; }
+        }
+        true
+    }
+    /// Two kinds at war: a passing law that sets them on each other, away from any base.
+    fn war_law(&mut self, f: &Feud, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64, strength: u8) {
+        let lib = library(); let ctx = self.ctx(w, EvKind::Feud, EvTier::T, true, 0, false, false);
+        let Some(src) = lib.law(sym!("species_war")) else { return }; if !allow(&Intent::TempLaw, &ctx).ok() { return; }
+        let Some((center, r)) = harm_sphere(allow(&Intent::Harm { at: f.at, r: 48 }, &ctx), f.at, 48) else { return };
+        let mut l = src.clone(); compose::bind_law(&mut l, f.sa, f.sb);
+        let b = Bindings { species: f.sa, other: f.sb, at: f.at, place: RegionId::of(f.at), has_place: true, ..Default::default() }; let s = self.slots(w, &b, "", "");
+        l.name = clip(grammar::cap(&grammar::fill_text(lib, &l.name, w.seed(), f.id, Tone::Wild, &s)), limits::NAME_LEN); l.text = grammar::cap(&grammar::fill_text(lib, &l.text, w.seed(), f.id, Tone::Wild, &s));
+        l.scope = LawScope::Sphere { center, r }; l.born = tick; l.expires = Some(tick + 2400); l.strength = strength; l.cause = f.cause.clone(); for tag in [sym!("director"), sym!("temp")] { if !l.tags.contains(&tag) { l.tags.push(tag); } }
+        if validate::law(&mut l, w.registry()).is_ok() { self.proposed_now += 1; ops.push(Op::ProposeLaw(Box::new(l))); }
+    }
+}
+
+/// The sphere a harmful area effect may use after the base rail, if any.
+fn harm_sphere(v: Verdict, at: BlockPos, r: u16) -> Option<(BlockPos, u16)> { match v { Verdict::Clip { center, r } => Some((center, r)), Verdict::Allow => Some((at, r)), _ => None } }

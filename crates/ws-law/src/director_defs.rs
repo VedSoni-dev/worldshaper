@@ -26,7 +26,7 @@ plain!(OmenCh { Ambient, Creatures, Villager, Sky, Rumour } default Ambient);
 plain!(Distort { Plain, CountX3, WrongCause, SwapActor, AddOmen } default Plain);
 plain!(
 /// Derived numbers a template may test.
-Fact { DirectorSpecies, GroundItems, RecentLaws, GiftGap, TopTrades, CreationNeglect, Bases, TopPressure, Pending, Villagers, CropShare, Wildness, Robbed } default Bases);
+Fact { DirectorSpecies, GroundItems, RecentLaws, GiftGap, TopTrades, CreationNeglect, Bases, TopPressure, Pending, Villagers, CropShare, Wildness, Robbed, Lost } default Bases);
 
 impl EvKind {
     pub fn entry(self) -> EntryKind { match self { EvKind::Species => EntryKind::Birth, EvKind::Feud => EntryKind::Feud, EvKind::Disaster => EntryKind::Disaster, EvKind::Miracle => EntryKind::Miracle, EvKind::Legend => EntryKind::Legend } }
@@ -79,7 +79,7 @@ pub enum Forbid { LiveKind(EvKind), /** Tag seen within ticks. */ Recent(Sym, u3
 pub enum Selector {
     RegionMaxPressure(Channel), /** Most killed species; the word filters by creature tag, "" = any. */ SpeciesMaxTally(Sym), /** A living species near the player with this tag. */ LocalSpecies(Sym), /** nth species the Director made that still lives. */ DirectorSpecies(u8),
     VillagerMaxGifts, VillagerLeastGifts, VillagerByGrudge, VillagerMaxTrades, VillagerRobbed, /** nth nearest villager to the player. */ VillagerNear(u8),
-    BeliefMaxFollowers, /** Latest past event with this tag, "" = any. */ PastEvent(Sym), PendingEvent, NeglectedCreation, DeathSite, /** Adds the top deeds of a channel in the bound place to the cause. */ TopDeeds(Channel, Sym, u8), RecentLaw, /** Latest milestone with this tag. */ Mark(Sym), Base, Player,
+    BeliefMaxFollowers, /** Latest past event with this tag, "" = any. */ PastEvent(Sym), PendingEvent, NeglectedCreation, DeathSite, /** Adds the top deeds of a channel in the bound place to the cause. */ TopDeeds(Channel, Sym, u8), RecentLaw, /** Latest milestone with this tag. */ Mark(Sym), /** Oldest milestone with this tag. */ OldMark(Sym), /** The channel the player leans on hardest, everywhere. */ TopChannel, Base, Player,
 }
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)] pub struct Slot(pub Sym, pub Selector);
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize, Default)]
@@ -101,6 +101,8 @@ pub enum EffectDef {
     Scatter { block: Sym, count: u8, r: u8 },
     /// Leave a milestone other templates can read with `Hist`.
     Mark(Sym),
+    /// Use up the milestones with this tag.
+    Clear(Sym),
     /// Part of the village walks out to a camp.
     Exodus { pct: u8 },
     /// Damage inside a base, only ever through the base rail and its cap.

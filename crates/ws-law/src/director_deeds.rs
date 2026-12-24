@@ -122,19 +122,19 @@ impl Deeds {
                 self.verb(Verb::Dig, 1);
                 if let Some(d) = reg.block_by_key(*block) {
                     if d.tool == ToolClass::Mine || has(&d.tags, sym!("stone")) || has(&d.tags, sym!("ore")) { self.add(Channel::Mine, pos, 1, *block, tick); }
-                    if has(&d.tags, sym!("liquid")) { self.key_add(Verb::Place, sym!("water"), 1); }
+                    if has(&d.tags, sym!("liquid")) { self.key_add(Verb::Place, sym!("water"), 1); self.mark(sym!("water_moved"), Sym::NONE, pos, 1, tick); }
                 }
             }
             BlockPlaced { block } if me => {
                 self.verb(Verb::Place, 1); self.add(Channel::Build, pos, 1, *block, tick); self.seen(Thing::block(*block), tick, pos);
                 if let Some(d) = reg.block_by_key(*block) {
                     if has(&d.tags, sym!("sapling")) { self.key_add(Verb::Plant, sym!("sapling"), 1); self.verb(Verb::Plant, 1); }
-                    if has(&d.tags, sym!("liquid")) { self.key_add(Verb::Place, sym!("water"), 1); }
+                    if has(&d.tags, sym!("liquid")) { self.key_add(Verb::Place, sym!("water"), 1); self.mark(sym!("water_moved"), Sym::NONE, pos, 1, tick); }
                     if has(&d.tags, sym!("light")) { self.key_add(Verb::Light, sym!("light"), 1); }
                     if d.role == BlockRole::Shrine { self.mark(sym!("shrine"), Sym::NONE, pos, 1, tick); }
                 }
             }
-            BlockChanged { from, to } if me => { let wtr = sym!("water"); if *from == wtr || *to == wtr { self.key_add(Verb::Place, wtr, 1); } }
+            BlockChanged { from, to } if me => { let wtr = sym!("water"); if *from == wtr || *to == wtr { self.key_add(Verb::Place, wtr, 1); self.mark(sym!("water_moved"), Sym::NONE, pos, 1, tick); } }
             TreeFelled { tree, logs } if me => { self.verb(Verb::Fell, 1); self.add(Channel::Fell, pos, (*logs).max(1) as u32, *tree, tick); }
             Ignited { .. } if me => { self.verb(Verb::Burn, 1); self.mark(sym!("fire"), Sym::NONE, pos, 1, tick); }
             Exploded { .. } => { self.mark(sym!("loud"), Sym::NONE, pos, 1, tick); }
@@ -155,14 +155,14 @@ impl Deeds {
                     let row = self.row_mut(region, tick); row.kills += 1; if row.kills >= 20 { self.mark(sym!("death_site"), *species, pos, 1, tick); }
                 } else {
                     // A person died.
-                    self.mark(sym!("death_site"), *species, pos, 1, tick); self.mark(sym!("named_death"), *species, pos, 1, tick);
+                    self.mark(sym!("death_site"), *species, pos, 1, tick); self.mark(sym!("fresh_grave"), *species, pos, 1, tick);
                     if me { self.verb(Verb::Kill, 1); self.add(Channel::Cruel, pos, 5, *species, tick); }
                     if let Some(i) = self.people.iter().position(|p| p.id == *who) { self.people.remove(i); }
                 }
             }
             Tamed { species, .. } if me => { self.verb(Verb::Tame, 1); self.add(Channel::Kind, pos, 2, *species, tick); self.seen(Thing::creature(*species), tick, pos); }
             Fed { species, .. } if me => { self.verb(Verb::Feed, 1); self.add(Channel::Kind, pos, 1, *species, tick); self.seen(Thing::creature(*species), tick, pos); if let Some(r) = self.species_row(*species) { r.fed = r.fed.saturating_add(1); } }
-            PlayerDied { .. } => { self.verb(Verb::Die, 1); self.last_death = Some(tick); self.mark(sym!("death_site"), Sym::NONE, pos, 1, tick); if !w.settings().rules.keep_inventory { self.lost = true; self.mark(sym!("lost_items"), Sym::NONE, pos, 1, tick); } }
+            PlayerDied { .. } => { self.verb(Verb::Die, 1); self.last_death = Some(tick); self.mark(sym!("death_site"), Sym::NONE, pos, 1, tick); self.mark(sym!("fresh_grave"), Sym::NONE, pos, 1, tick); if !w.settings().rules.keep_inventory { self.lost = true; self.mark(sym!("lost_items"), Sym::NONE, pos, 1, tick); } }
             Crafted { thing, count } if me => { self.verb(Verb::Craft, *count as u32); self.seen(*thing, tick, pos); if thing.kind == ThingKind::Item && reg.item(thing.key).is_some_and(|d| matches!(d.role, ItemRole::Tool | ItemRole::Weapon | ItemRole::Armor)) { self.keepsake = *thing; } }
             Harvested { crop } if me => { self.verb(Verb::Harvest, 1); self.add(Channel::Farm, pos, 1, *crop, tick); }
             Planted { crop } if me => {
@@ -177,9 +177,10 @@ impl Deeds {
             IdleFor { ticks } if me => self.verb(Verb::Idle, *ticks),
             Said { to, .. } if me => { self.verb(Verb::Talk, 1); if let Some(p) = self.person(*to, Sym::NONE, pos, tick) { p.said = p.said.saturating_add(1); } }
             ClaimMade { topic, text, believed } if me => {
-                self.verb(Verb::Claim, 1); self.add(Channel::Preach, pos, 1, *topic, tick);
-                if let Some(b) = self.beliefs.iter_mut().find(|b| b.topic == *topic) { if b.text != *text && b.holders >= 3 { b.contradicted = true; } else { b.holders = b.holders.max(*believed); if b.text != *text { b.text = text::clean(text, 80); } } b.tick = tick; }
+                self.verb(Verb::Claim, 1); self.add(Channel::Preach, pos, 1, *topic, tick); let mut contra = false;
+                if let Some(b) = self.beliefs.iter_mut().find(|b| b.topic == *topic) { if b.text != *text && b.holders >= 3 { b.contradicted = true; contra = true; } else { b.holders = b.holders.max(*believed); if b.text != *text { b.text = text::clean(text, 80); } } b.tick = tick; }
                 else { self.belief(*topic, text, *believed, 0, pos, tick); }
+                if contra { self.mark(sym!("contradicted"), *topic, pos, 1, tick); }
             }
             ConvictionSpread { topic, text, holders, of } => {
                 if let Some(b) = self.beliefs.iter_mut().find(|b| b.topic == *topic) { b.holders = *holders; b.of = *of; b.tick = tick; b.at = pos; } else { self.belief(*topic, text, *holders, *of, pos, tick); }

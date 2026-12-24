@@ -1,0 +1,116 @@
+// ---- sky.wgsl : sky dome (sun, moon, stars) at the far plane, and the cloud layer in the translucent stage ----
+@group(2) @binding(0) var scene_depth: texture_depth_2d;
+
+@vertex fn vs_sky(@builtin(vertex_index) vi: u32) -> FsTri { return fullscreen(vi); }
+
+fn disc(d: vec3<f32>, to: vec3<f32>, radius: f32) -> vec2<f32> {
+    // position inside a disc of angular `radius` (radians) around `to`: xy in -1..1, or outside
+    let up = normalize(cross(cross(to, vec3<f32>(0.0, 1.0, 0.001)), to));
+    let right = normalize(cross(up, to));
+    let k = dot(d, to);
+    if (k <= 0.0) { return vec2<f32>(9.0); }
+    return vec2<f32>(dot(d, right), dot(d, up)) / (k * tan(radius));
+}
+
+fn stars(d: vec3<f32>) -> f32 {
+    // hash points on a cube-face grid: no stretching at the poles
+    let a = abs(d);
+    var uv: vec2<f32>; var face: f32;
+    if (a.y >= a.x && a.y >= a.z) { uv = d.xz / a.y; face = select(1.0, 2.0, d.y > 0.0); }
+    else if (a.x >= a.z) { uv = d.zy / a.x; face = select(3.0, 4.0, d.x > 0.0); }
+    else { uv = d.xy / a.z; face = select(5.0, 6.0, d.z > 0.0); }
+    let g = uv * 70.0;
+    let id = floor(g);
+    let rnd = hash22(id + face * 37.0);
+    let rnd2 = hash21(id * 1.7 + face * 11.0);
+    if (rnd2 > 0.22) { return 0.0; }
+    let p = fract(g) - 0.5 - (rnd - 0.5) * 0.7;
+    let size = 0.05 + 0.10 * rnd.x * rnd.x;
+    let tw = 0.7 + 0.3 * sin(G.cam_frac.w * (2.0 + rnd.y * 9.0) + rnd.x * 40.0);
+    return smoothstep(size, size * 0.3, length(p)) * (0.35 + 1.5 * rnd.y * rnd.y) * tw;
+}
+
+@fragment fn fs_sky(v: FsTri) -> @location(0) vec4<f32> {
+    let d = view_ray(v.uv);
+    var c = sky_base(d);
+    // a hand-laid wash: very soft horizontal streaks
+    let az = atan2(d.z, d.x);
+    let streak = textureSampleLevel(noise_tex, repeat_samp, vec2<f32>(az * 0.35, d.y * 2.2), 0.0).r - 0.5;
+    c *= 1.0 + streak * 0.07 * (1.0 - smoothstep(0.0, 0.8, abs(d.y)));
+    let night = G.sky_zenith.w;
+    if (night > 0.01 && d.y > -0.05) {
+        c += vec3<f32>(0.85, 0.9, 1.0) * stars(d) * night * smoothstep(-0.05, 0.25, d.y) * 0.9;
+    }
+    // sun: a warm core, a paler band, then glow
+    let sp = disc(d, G.sun_dir.xyz, 0.0235);
+    let sr = length(sp);
+    if (sr < 3.0) {
+        let low = 1.0 - smoothstep(0.0, 0.35, G.sun_dir.w);
+        let sun_col = mix(vec3<f32>(1.0, 0.93, 0.78), vec3<f32>(1.0, 0.55, 0.26), low);
+        let core = smoothstep(1.0, 0.86, sr);
+        let band = smoothstep(1.55, 1.05, sr) * 0.22;
+        let up = smoothstep(-0.09, 0.02, G.sun_dir.w) * G.key_dir.w;
+        c += sun_col * (core * 14.0 + band * 3.0) * up;
+    }
+    // moon: flat disc with a painted terminator
+    let mrad = 0.0227 * G.sky_glow.w;
+    let mp = disc(d, G.moon_dir.xyz, mrad);
+    let mr = length(mp);
+    if (mr < 1.6) {
+        let ph = G.moon_dir.w;
+        let k = cos(ph * 6.2831853);
+        // lit side is where x exceeds the terminator ellipse
+        let term = k * sqrt(max(1.0 - mp.y * mp.y, 0.0));
+        let lit = select(smoothstep(-term - 0.06, -term + 0.06, -mp.x), smoothstep(term - 0.06, term + 0.06, mp.x), ph < 0.5);
+        let in_disc = smoothstep(1.0, 0.94, mr);
+        let mare = 0.82 + 0.18 * textureSampleLevel(noise_tex, repeat_samp, mp * 0.11 + vec2<f32>(0.3, 0.6), 0.0).b;
+        let up = smoothstep(-0.05, 0.05, G.moon_dir.y) * (0.25 + 0.75 * night);
+        let face = mix(vec3<f32>(0.035, 0.045, 0.08), vec3<f32>(0.92, 0.95, 1.0) * mare * 1.9, lit);
+        c = mix(c, face, in_disc * up);
+        c += vec3<f32>(0.5, 0.6, 0.9) * smoothstep(1.6, 1.0, mr) * (1.0 - in_disc) * 0.10 * up * (0.3 + 0.7 * lit);
+    }
+    c *= 1.0 + G.weather.w * 3.0;
+    return vec4<f32>(c, 1.0);
+}
+
+// Cut-paper clouds on a plane, drawn over whatever is farther away than the layer.
+@vertex fn vs_clouds(@builtin(vertex_index) vi: u32) -> FsTri { return fullscreen(vi); }
+@fragment fn fs_clouds(v: FsTri) -> @location(0) vec4<f32> {
+    let d = view_ray(v.uv);
+    let hgt = G.extra.w;
+    if (abs(d.y) < 0.004 || hgt * d.y <= 0.0) { discard; }
+    let t = hgt / d.y;
+    let fwd = dot(d, G.cam_fwd.xyz);
+    let scene = linear_depth(textureLoad(scene_depth, vec2<i32>(v.pos.xy), 0));
+    if (t * fwd > scene) { discard; }
+    let xz = d.xz * t + G.cam_wrap.xz;
+    let detail = G.quality.y;
+    var cov = cloud_cover_at(xz);
+    var edge = cov;
+    if (detail > 0.5) {
+        // finer scallops along the edge only
+        let fine = textureSampleLevel(noise_tex, repeat_samp, (xz + G.wind.zw * 1.6) / 150.0, 0.0).b;
+        edge = smoothstep(0.25, 0.62, cov + (fine - 0.5) * 0.55 * (1.0 - abs(cov * 2.0 - 1.0) * 0.4));
+    }
+    if (edge < 0.004) { discard; }
+    // thickness towards the light: two flat tones, like layered paper
+    let l = G.key_dir.xyz;
+    let toward = cloud_cover_at(xz + l.xz / max(l.y, 0.25) * 34.0 * sign(hgt));
+    let thick = clamp(cov * 1.2 - 0.15, 0.0, 1.0);
+    let shade = clamp(0.35 + 0.65 * (1.0 - toward * 0.85), 0.0, 1.0);
+    let from_below = hgt > 0.0;
+    let lit = G.ambient_sky.rgb * 1.35 + G.key_color.rgb * 0.62 * G.key_dir.w + vec3<f32>(0.55, 0.7, 1.0) * G.ambient_ground.w * 2.0;
+    let dark = G.ambient_sky.rgb * 0.62 + G.ambient_ground.rgb * 0.25 + G.key_color.rgb * 0.06 * G.key_dir.w + vec3<f32>(0.55, 0.7, 1.0) * G.ambient_ground.w;
+    var tone = smoothstep(0.38, 0.52, shade);
+    if (from_below) { tone = tone * (1.0 - 0.75 * smoothstep(0.25, 0.75, thick)); }
+    var c = mix(dark, lit, tone);
+    // silver lining towards the sun
+    let s = max(dot(d, G.sun_dir.xyz), 0.0);
+    c += G.sky_glow.rgb * pow(s, 10.0) * (1.0 - thick) * 0.55;
+    c *= 1.0 + G.weather.w * 3.0;
+    let dist = length(d.xz * t);
+    let haze = 1.0 - exp(-dist * dist * 0.0000022);
+    c = mix(c, sky_base(d) * G.fog_color.rgb, clamp(haze, 0.0, 1.0));
+    let a = edge * (1.0 - smoothstep(1500.0, 3200.0, dist)) * 0.96;
+    return vec4<f32>(c * a, a);
+}

@@ -1,0 +1,133 @@
+//! Saving and loading the simulation. Every blob is postcard; anything that does not decode or does not make
+//! sense is repaired or dropped, never trusted.
+use crate::{inventory::Inventory, player::Player, time::TimeState, world::{CellChange, Chest, Entity, FormingJob, StampJob, World}, ws_save_parts::SimParts};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::Arc};
+use ws_types::*;
+
+const VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+struct Core {
+    v: u32, profile: PlayerProfile, player: Player, inv: Inventory, time: TimeState, next_entity: u32,
+    forming: Vec<FormingJob>, forming_serial: u32, stamps: Vec<StampJob>, chests: BTreeMap<BlockPos, Chest>, people: Vec<Appearance>,
+    active: Vec<ColumnPos>, bases: Vec<(BlockPos, u16, u32)>,
+    events: Vec<Event>, events_prev: Vec<Event>, carry: u32, carry_prev: u32, think_mark: u32, changes: Vec<CellChange>,
+    retired: Vec<Thing>, skip: u32,
+}
+
+fn core_of(w: &World) -> Core {
+    Core { v: VERSION, profile: w.profile.clone(), player: w.player.clone(), inv: w.inv.clone(), time: w.time.clone(), next_entity: w.ents.next_id,
+        forming: w.forming.clone(), forming_serial: w.forming_serial, stamps: w.stamps.clone(), chests: w.chests.clone(), people: w.people.clone(),
+        active: w.cols.order.clone(), bases: w.bases.clone(), events: w.events.clone(), events_prev: w.events_prev.clone(), carry: w.carry as u32, carry_prev: w.carry_prev as u32, think_mark: w.think_mark as u32,
+        changes: w.changes.clone(), retired: w.retired.clone(), skip: w.skip }
+}
+
+fn enc<T: Serialize>(v: &T) -> Vec<u8> { postcard::to_allocvec(v).unwrap_or_default() }
+
+/// Every saved blob, by name. `state_hash` hashes exactly these bytes.
+pub(crate) fn blobs(w: &World) -> Vec<(&'static str, Vec<u8>)> {
+    vec![("sim", enc(&core_of(w))), ("entities", enc(&w.ents.list)), ("rules", enc(&w.rules)), ("creatures", enc(&w.creatures)),
+        ("mind", enc(&w.mind)), ("law", enc(&w.law)), ("magic", enc(&w.magic)), ("director", enc(&w.director))]
+}
+
+pub(crate) fn save(w: &World) -> SimParts {
+    SimParts { settings: w.settings.clone(), tick: w.tick, creations: w.creations.clone(), laws: w.law.laws.clone(), history: w.law.history.clone(), state: blobs(w).into_iter().map(|(n, b)| (n.to_string(), b)).collect() }
+}
+
+fn blob<'a>(p: &'a SimParts, name: &str) -> Option<&'a [u8]> { p.state.iter().find(|s| s.0 == name).map(|s| &s.1[..]) }
+fn dec<T: for<'de> Deserialize<'de>>(p: &SimParts, name: &str) -> Option<T> { blob(p, name).and_then(|b| postcard::from_bytes(b).ok()) }
+fn finite(v: glam::Vec3) -> bool { v.is_finite() && v.x.abs() < WORLD_LIMIT as f32 && v.z.abs() < WORLD_LIMIT as f32 && (-64.0..=512.0).contains(&v.y) }
+
+fn clean_stack(reg: &Registry, s: &mut ItemStack) {
+    if s.count == 0 || !reg.exists(s.thing) || !matches!(s.thing.kind, ThingKind::Block | ThingKind::Item) { *s = ItemStack::default(); return; }
+    s.count = s.count.min(999);
+    for t in &mut s.tuned { t.1 = t.1.min(100); }
+}
+
+pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
+    p.settings.sanitize();
+    let core: Option<Core> = dec(&p, "sim");
+    let profile = core.as_ref().map(|c| c.profile.clone()).unwrap_or_default();
+    let mut w = World::fresh(p.settings.clone(), &profile);
+    w.tick = p.tick;
+    // ---- runtime definitions, at the ids they had
+    {
+        let reg = Arc::make_mut(&mut w.reg);
+        for (id, mut c) in std::mem::take(&mut p.creations).into_iter().take(limits::RUNTIME_BLOCKS + limits::RUNTIME_ITEMS + limits::RUNTIME_SPECIES + limits::RUNTIME_SPELLS + limits::RUNTIME_BUILDINGS) {
+            if validate::creation(&mut c, reg).is_err() { continue; }
+            let thing = c.thing();
+            if reg.exists(thing) { continue; } // never replaces shipped content or an earlier record
+            match &c {
+                Creation::Block(d) => { if id < FIRST_RUNTIME_BLOCK || (id - FIRST_RUNTIME_BLOCK) as usize >= limits::RUNTIME_BLOCKS || reg.blocks.get(id as usize).is_some_and(|b| b.key.is_some()) { continue; } reg.insert_block_at(BlockId(id), d.clone()); }
+                _ => { if !reg.insert(c.clone(), true) { continue; } }
+            }
+            w.creations.push((id, c));
+        }
+        reg.rebuild(&[]);
+    }
+    let reg = w.reg.clone();
+    // ---- other crates' state: each decodes its own; broken blobs start fresh
+    w.law = dec(&p, "law").unwrap_or_else(|| { let mut l = ws_law::LawState::new(&w.settings); l.laws = std::mem::take(&mut p.laws); l.history = std::mem::take(&mut p.history); l });
+    for l in &mut w.law.laws { let _ = validate::law(l, &reg); }
+    w.law.laws.truncate(limits::ACTIVE_LAWS * 4); w.law.history.truncate(limits::HISTORY_ENTRIES);
+    w.mind = dec(&p, "mind").unwrap_or_else(|| ws_mind::MindState::new(&w.settings));
+    w.magic = dec(&p, "magic").unwrap_or_else(|| ws_create::magic::MagicState::new(&w.settings)); w.magic.sanitize();
+    w.director = dec(&p, "director").unwrap_or_else(|| ws_law::director::Director::new(&w.settings));
+    w.rules = dec(&p, "rules").unwrap_or_default();
+    w.creatures = dec(&p, "creatures").unwrap_or_default();
+    // ---- the lead's own state
+    if let Some(mut c) = core {
+        if !finite(c.player.pos) || !finite(c.player.spawn) || !c.player.vel.is_finite() || !c.player.yaw.is_finite() || !c.player.pitch.is_finite() { let sp = w.player.spawn; c.player.pos = sp; c.player.prev = sp; c.player.spawn = sp; c.player.vel = glam::Vec3::ZERO; c.player.yaw = 0.0; c.player.pitch = 0.0; c.player.input = MoveInput::default(); }
+        if !c.player.prev.is_finite() { c.player.prev = c.player.pos; }
+        let pl = &mut c.player;
+        pl.hp_max = pl.hp_max.clamp(1000, 300_000); pl.hp = pl.hp.clamp(0, pl.hp_max); pl.food = pl.food.clamp(0, crate::player::FULL); pl.stamina = pl.stamina.clamp(0, crate::player::FULL); pl.breath = pl.breath.clamp(0, 300);
+        pl.selected = pl.selected.min(HOTBAR as u8 - 1); pl.props.sanitize(); pl.timed.truncate(8); pl.cairns.truncate(8); pl.felling.truncate(32); pl.landmarks.truncate(4096); pl.landmarks.sort(); pl.landmarks.dedup();
+        while pl.placed.len() > 4096 { pl.placed.pop_last(); }
+        pl.hint = ws_types::text::clean(&pl.hint, limits::LORE_LEN);
+        if !pl.eye.is_finite() || !pl.step_acc.is_finite() { pl.eye = crate::player::EYE; pl.step_acc = 0.0; }
+        let i = pl.input; if ![i.dir[0], i.dir[1], i.yaw, i.pitch, i.rise].iter().all(|v| v.is_finite()) { pl.input = MoveInput::default(); }
+        pl.spells.truncate(24); pl.spells.retain_mut(|s| { let mut c = Creation::Spell(s.clone()); let ok = validate::creation(&mut c, &reg).is_ok(); if let Creation::Spell(d) = c { *s = d; } ok });
+        if pl.dead { pl.hp = 0; }
+        c.inv.slots.resize(SLOTS, ItemStack::default()); for s in &mut c.inv.slots { clean_stack(&reg, s); }
+        c.inv.held.truncate(4096); c.inv.held.sort(); c.inv.held.dedup(); c.inv.jobs.truncate(crate::inventory::JOB_QUEUE); c.inv.jobs.retain(|j| reg.recipe(j.recipe).is_some() && j.left > 0 && j.total > 0);
+        c.inv.known.clear(); c.inv.known_ver = 0; c.inv.ver = c.inv.ver.max(1);
+        let t = &mut c.time; t.day_half = t.day_half.clamp(600, 400_000); t.night_half = t.night_half.clamp(600, 400_000); t.clock %= t.day_half + t.night_half; t.sky_light = t.sky_light.clamp(3, 15); t.weather_strength = t.weather_strength.min(100); t.wetness = t.wetness.min(1000); t.snow = t.snow.min(1000); t.season &= 3; t.warmth = t.warmth.min(100); t.lapse = t.lapse.clamp(1, 600); t.cloud = t.cloud.min(100); t.cave = t.cave.min(1000); t.lightning = t.lightning.min(6);
+        c.forming.truncate(4); c.forming.retain_mut(|j| { for s in &mut j.inputs { clean_stack(&reg, s); } j.inputs.truncate(4); j.words = ws_types::text::clean(&j.words, limits::DESCRIBE_LEN); j.from.is_finite() && validate::creation(&mut j.creation, &reg).is_ok() });
+        c.stamps.truncate(16); c.stamps.retain(|s| reg.structure(s.structure).is_some());
+        while c.chests.len() > 4096 { c.chests.pop_last(); }
+        for ch in c.chests.values_mut() { ch.slots.truncate(64); for s in &mut ch.slots { clean_stack(&reg, s); } }
+        c.people.truncate(4096); c.bases.truncate(16); c.retired.truncate(4096); c.retired.sort(); c.retired.dedup();
+        c.events.truncate(limits::EVENTS_PER_TICK); c.events_prev.truncate(limits::EVENTS_PER_TICK); c.changes.truncate(limits::EDITS_PER_TICK * 4);
+        let pc = BlockPos::from_vec(c.player.pos).column();
+        c.active.retain(|a| (a.x - pc.x).abs().max((a.z - pc.z).abs()) <= limits::R_UNLOAD); c.active.sort(); c.active.dedup(); c.active.truncate(limits::MAX_COLUMNS);
+        w.profile = c.profile; w.player = c.player; w.inv = c.inv; w.time = c.time; w.ents.next_id = c.next_entity.max(2);
+        w.forming = c.forming; w.forming_serial = c.forming_serial; w.stamps = c.stamps; w.chests = c.chests; w.people = c.people; w.must_have = c.active; w.bases = c.bases;
+        w.events = c.events; w.events_prev = c.events_prev; w.carry = (c.carry as usize).min(w.events.len()); w.carry_prev = (c.carry_prev as usize).min(w.events_prev.len()); w.think_mark = (c.think_mark as usize).min(w.events.len());
+        w.changes = c.changes; w.retired = c.retired; w.skip = c.skip.min(200_000);
+    } else {
+        // no usable player record: wake at the start with whatever the world remembers
+        w.player.populated = p.tick > 0;
+    }
+    // ---- entities
+    let mut ents: Vec<Entity> = dec(&p, "entities").unwrap_or_default();
+    ents.truncate(limits::ENTITIES);
+    ents.retain_mut(|e| {
+        if !e.alive || e.id.0 < 2 || !finite(e.pos) || !e.vel.is_finite() || !e.yaw.is_finite() || !e.head_pitch.is_finite() { return false; }
+        if !e.prev.is_finite() { e.prev = e.pos; } if !e.yaw_prev.is_finite() { e.yaw_prev = e.yaw; }
+        if !(0.05..=8.0).contains(&e.half_w) || !(0.05..=16.0).contains(&e.height) || !e.scale.is_finite() { return false; }
+        e.props.sanitize(); e.hp = e.hp.min(e.hp_max.max(1)); e.mood_strength = e.mood_strength.min(100);
+        if e.is_being() { match reg.species_ix.get(&e.species) { Some(i) => e.def = *i, None => return false } }
+        if matches!(e.kind, EntKind::Item) { clean_stack(&reg, &mut e.stack); if e.stack.is_empty() { return false; } }
+        true
+    });
+    ents.sort_by_key(|e| e.id); ents.dedup_by_key(|e| e.id);
+    w.ents.next_id = w.ents.next_id.max(ents.last().map(|e| e.id.0 + 1).unwrap_or(2));
+    w.ents.list = ents; w.ents.reindex();
+    // ---- derived state
+    crate::ops::refresh_laws(&mut w, true);
+    w.render.clear();
+    w.render.push(RenderEvent::Registry(w.reg.clone()));
+    w.people_dirty = true; w.hud_dirty = true;
+    Ok(w)
+}

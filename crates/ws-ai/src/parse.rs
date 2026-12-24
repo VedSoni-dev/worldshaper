@@ -25,8 +25,17 @@ pub(crate) fn request_id(r: &AiRequest) -> u32 {
     match r { AiRequest::Enrich { id, .. } | AiRequest::Dialogue { id, .. } | AiRequest::Flavor { id, .. } | AiRequest::WorldFromWords { id, .. } => *id }
 }
 
+/// Models without a schema parameter sometimes wrap their one object in a code fence. Nothing else is forgiven.
+fn unfenced(text: &str) -> &str {
+    let t = text.trim();
+    let Some(rest) = t.strip_prefix("```") else { return t };
+    let rest = rest.strip_prefix("json").unwrap_or(rest);
+    rest.strip_suffix("```").map(str::trim).unwrap_or(t)
+}
+
 pub(crate) fn parse(req: &AiRequest, text: &str) -> Option<AiReply> {
     if text.len() > REPLY_MAX { return None; }
+    let text = unfenced(text);
     match req {
         AiRequest::Enrich { id, draft, .. } => Some(AiReply::Enriched { id: *id, creation: enrich(text, draft)? }),
         AiRequest::Dialogue { id, villager, .. } => Some(AiReply::Dialogue { id: *id, villager: *villager, line: dialogue(text)? }),
@@ -80,9 +89,11 @@ fn named<T: Copy + std::fmt::Debug>(all: &[T], label: fn(T) -> &'static str, s: 
 // ---------- enrich ----------
 
 #[derive(Deserialize)] #[serde(deny_unknown_fields)]
-struct EnrichOut { v: i64, name: String, lore: String, look: LookOut, props: Vec<PropOut>, rules: Vec<Value> }
+struct EnrichOut { #[serde(default = "one")] v: i64, name: String, lore: String, look: LookOut, props: Vec<PropOut>, #[serde(default)] rules: Vec<Value> }
+fn one() -> i64 { 1 }
+fn keep() -> i64 { -1 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)]
-struct LookOut { base: String, accent: String, pattern: String, contrast: i64 }
+struct LookOut { base: String, accent: String, #[serde(default)] pattern: String, #[serde(default = "keep")] contrast: i64 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)]
 struct PropOut { prop: String, value: i64 }
 
@@ -161,7 +172,12 @@ fn enrich(text: &str, draft: &Creation) -> Option<Creation> {
 
     let nudge = |props: &mut Props| for &(p, v) in &nudges { let was = props.get(p); props.set(p, v.clamp(was.saturating_sub(PROP_DRIFT), was.saturating_add(PROP_DRIFT).min(100))); };
     let add = |rules: &mut Vec<Rule>| for r in &new_rules { if rules.len() < l::RULES_PER_DEF && !rules.contains(r) { rules.push(r.clone()); } };
-    let paint = |look: &mut Look| { if let Some(v) = base { look.base = v; } if let Some(v) = accent { look.accent = v; } if let Some(v) = pattern { look.pattern = v; } if let Some(v) = contrast { look.contrast = v; } };
+    let paint = |look: &mut Look| {
+        look.base = base.unwrap_or(look.base);
+        look.accent = accent.unwrap_or(look.accent);
+        look.pattern = pattern.unwrap_or(look.pattern);
+        look.contrast = contrast.unwrap_or(look.contrast);
+    };
     let (name, lore) = match &mut c {
         Creation::Block(d) => { nudge(&mut d.props); add(&mut d.rules); paint(&mut d.look); (&mut d.name, Some(&mut d.lore)) }
         Creation::Item(d) => { nudge(&mut d.props); add(&mut d.rules); paint(&mut d.look); (&mut d.name, Some(&mut d.lore)) }
@@ -213,9 +229,18 @@ struct WorldOut {
     emotion_pct: i64, magic_pct: i64, change_speed_pct: i64, change_wildness_pct: i64, truth: String,
 }
 
+#[derive(Deserialize)] #[serde(deny_unknown_fields)]
+struct TruthOut { truth: String }
+
 fn world(text: &str, base: &WorldSettings) -> Option<WorldSettings> {
-    let out: WorldOut = object(text)?;
     let mut s = base.clone();
+    // A small local model is only asked for the truth; the settings stay the game's own.
+    if let Some(only) = object::<TruthOut>(text) {
+        s.strange_truth = line(&only.truth, TRUTH_MAX, false)?;
+        s.sanitize();
+        return Some(s);
+    }
+    let out: WorldOut = object(text)?;
     if let Some(v) = named(WorldSize::ALL, WorldSize::label, &out.size) { s.size = v; }
     if let Some(v) = named(TerrainStyle::ALL, TerrainStyle::label, &out.terrain) { s.terrain = v; }
     if let Some(v) = named(BiomeMix::ALL, BiomeMix::label, &out.biomes) { s.biomes = v; }

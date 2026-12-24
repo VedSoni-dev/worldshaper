@@ -1,6 +1,6 @@
 //! Greedy meshing on worker threads. Every bit of the output is documented in docs/build/quad-format.md
 //! (the renderer's WGSL decodes exactly that). How the mesher works and how to tune it: docs/build/meshing.md.
-use crate::{LightSection, Section}; use std::sync::Arc; use ws_types::*;
+use crate::{LightSection, Section}; use std::sync::Arc; use ws_types::{rng::hash_pos, *};
 
 #[path = "mesh_lod.rs"] mod lod;
 #[path = "mesh_shapes.rs"] mod shapes;
@@ -42,7 +42,7 @@ impl CubeQuad {
     pub fn corner_pos(&self, c: usize) -> [f32; 3] {
         let (ax, au, av) = FACE_AXES[self.face as usize % 6];
         let mut p = [self.x as f32, self.y as f32, self.z as f32];
-        if c & 1 != 0 { p[au] += self.w as f32; } if c & 2 != 0 { p[av] += self.h as f32; }
+        p[au] += (c & 1) as f32 * self.w as f32; p[av] += (c >> 1 & 1) as f32 * self.h as f32;
         if matches!(self.face, 0 | 2 | 4) { p[ax] += 1.0; }
         p
     }
@@ -243,7 +243,7 @@ impl Inner {
             let (rx, rz, ry) = (R[n % 3], R[n / 3 % 3], R[n / 9]);
             let sec = input.sections[n].as_deref(); let li = input.light[n].as_deref().unwrap_or(&full);
             // Outside the world: sky above, bedrock below. Not loaded: treated as solid, so no wall is built against the unknown.
-            let above = input.pos.y + n as i32 / 9 - 1 >= COLUMN_SECTIONS;
+            let ny = input.pos.y + n as i32 / 9 - 1; let above = ny >= COLUMN_SECTIONS;
             let uni = sec.and_then(|s| s.is_uniform());
             for y in 0..ry.2 { for z in 0..rz.2 {
                 let (py, pz, sy, sz) = (ry.0 + y, rz.0 + z, ry.1 + y, rz.1 + z); let row = py * P + pz;
@@ -252,7 +252,11 @@ impl Inner {
                     match sec {
                         Some(s) => { self.put(p, row, px, uni.unwrap_or_else(|| s.get(i)), li.raw(i)); }
                         None if above => self.put_class(p, row, px, C_EMPTY, 0, 0xF0),
-                        None => self.put_class(p, row, px, C_OPAQUE, u32::MAX, 0),
+                        None => {
+                            // hides faces like a solid, but casts no AO and continues the light of the nearest known cell
+                            let near = px.clamp(1, 32) + pz.clamp(1, 32) * P + py.clamp(1, 32) * P * P;
+                            self.pc[p] = u32::MAX; self.cls[p] = C_OPAQUE; self.oc[p] = 0; self.lt[p] = self.lt[near]; self.m_opq[row] |= 1 << px;
+                        }
                     }
                 }
             } }
@@ -390,7 +394,7 @@ fn emit_rect(a: &Inner, out: &mut MeshOutput, bb: &mut Bounds, f: usize, p0: usi
         let o = |c: u32| (aux >> (2 * c)) & 3; let (a03, a12) = (o(0) + o(3), o(1) + o(2));
         // Convex edges: nothing beside the rim cell in the face plane and nothing in front of that neighbour.
         let (uo, vo, no) = (U_OFF[f], V_OFF[f], N_OFF[f]);
-        let open = |i: usize| a.oc[i] == 0 && a.oc[at(i, no)] == 0;
+        let open = |i: usize| a.cls[i] != C_OPAQUE && a.cls[at(i, no)] != C_OPAQUE;
         let (w1, h1) = (w as isize - 1, h as isize - 1);
         if (0..h as isize).all(|j| open(at(p0, j * vo - uo))) { aux |= 1 << 8; }
         if (0..h as isize).all(|j| open(at(p0, j * vo + (w1 + 1) * uo))) { aux |= 2 << 8; }
@@ -413,9 +417,8 @@ fn emit_shapes(inner: &Inner, pos: SectionPos, out: &mut MeshOutput, bb: &mut Bo
         let (mut nb_opq, mut conn) = (0u8, 0u8);
         for f in 0..6 {
             let q = at(p, N_OFF[f]); let c = inner.cls[q];
-            if c == C_OPAQUE { nb_opq |= 1 << f; conn |= 1 << f; }
-            else if c == C_SHAPE && inner.info(inner.pc[q]).shape == info.shape { conn |= 1 << f; }
-            else if info.shape == Shape::Pane && (c == C_TRANS || c == C_CUTOUT) { conn |= 1 << f; }
+            if c == C_OPAQUE { nb_opq |= 1 << f; }
+            if c == C_OPAQUE || (c == C_SHAPE && inner.info(inner.pc[q]).shape == info.shape) || (info.shape == Shape::Pane && (c == C_TRANS || c == C_CUTOUT)) { conn |= 1 << f; }
         }
         let lt = inner.lt[p]; let sides = (nb_opq & 0b110011).count_ones() as u8;
         let dst = if info.bits & B_TRANS != 0 { &mut out.translucent } else { &mut out.cutout };

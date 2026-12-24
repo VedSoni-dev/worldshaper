@@ -6,11 +6,13 @@ publish.workspace = true
 
 [dependencies]
 ws-types.workspace = true
-ws-content.workspace = true
 cpal.workspace = true
 crossbeam-channel.workspace = true
 log.workspace = true
 glam.workspace = true
+
+[dev-dependencies]
+png.workspace = true
 
 [lints]
 workspace = true

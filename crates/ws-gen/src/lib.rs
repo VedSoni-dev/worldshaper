@@ -152,7 +152,7 @@ impl Generator {
         let mut buf = SCRATCH.with(|s| s.borrow_mut().take()).unwrap_or_else(|| ColumnBuf::new(pos));
         self.fill(pos, &mut buf);
         let mut col = Column::empty(pos);
-        for (s, cells) in buf.cells.chunks_exact(SECTION_VOLUME).enumerate() {
+        for (s, cells) in buf.cells.as_chunks::<SECTION_VOLUME>().0.iter().enumerate() {
             let first = cells[0];
             col.sections[s] = Arc::new(if cells.iter().all(|c| *c == first) { Section::uniform(first) } else { Section::from_cells(cells) });
         }
@@ -190,3 +190,4 @@ impl Generator {
 }
 
 #[cfg(test)] mod tests;
+#[cfg(test)] mod feature_tests;

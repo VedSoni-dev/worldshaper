@@ -1,0 +1,146 @@
+//! The menus driven like a player would: pointer and keys in, actions out.
+use super::*;
+use crate::*;
+use ws_types::*;
+
+struct Rig { ui: Ui, home: HomeUi, data: HomeData, app: AppSettings, size: [f32; 2], out: Vec<UiAction>, items: usize }
+impl Rig {
+    fn new(size: [f32; 2]) -> Rig {
+        let mut app = AppSettings::default(); app.last_world = "hollow-vale".into();
+        Rig { ui: Ui::new(), home: HomeUi::with_entropy(7), data: demo_data(), app, size, out: Vec::new(), items: 0 }
+    }
+    /// One frame. `mouse` in canvas points.
+    fn frame(&mut self, mouse: [f32; 2], down: bool, pressed: bool, released: bool, keys: &[UiKey], text: &str) {
+        let s = ui_scale_for(self.size, 1.0);
+        let input = UiInput { size: self.size, scale: 1.0, dt: 1.0 / 60.0, mouse: [mouse[0] * s, mouse[1] * s], down: [down, false, false], pressed: [pressed, false, false], released: [released, false, false], keys: keys.to_vec(), text: text.into(), ..Default::default() };
+        self.ui.begin_frame(&input, &A11y::from_settings(&self.app));
+        let a = self.home.frame(&mut self.ui, &self.data, &mut self.app);
+        self.out.extend(a.into_iter().filter(|a| !matches!(a, UiAction::Sound(_))));
+        self.items = self.ui.end_frame().draw.items.len();
+    }
+    fn idle(&mut self, n: usize) { for _ in 0..n { self.frame([-50.0, -50.0], false, false, false, &[], ""); } }
+    fn click(&mut self, p: [f32; 2]) { self.frame(p, false, false, false, &[], ""); self.frame(p, true, true, false, &[], ""); self.frame(p, false, false, true, &[], ""); self.idle(1); }
+    fn key(&mut self, k: UiKey) { self.frame([-50.0, -50.0], false, false, false, &[k], ""); }
+    fn open(&mut self, s: Screen) { self.home.open(s); self.idle(40); }
+    fn foot(&self, sidebar: bool) -> Rect { let s = ui_scale_for(self.size, 1.0); main::inner(&sheet_rects(Rect::new(0.0, 0.0, self.size[0] / s, self.size[1] / s), sidebar), sidebar).foot }
+    fn take(&mut self) -> Vec<UiAction> { std::mem::take(&mut self.out) }
+}
+
+#[test]
+fn home_menu_opens_every_sheet_and_escape_returns() {
+    let mut r = Rig::new([1280.0, 720.0]);
+    r.idle(2);
+    for (i, s) in [(1, Screen::NewWorld), (2, Screen::MyWorlds), (3, Screen::Import), (4, Screen::Creations), (5, Screen::Settings)] {
+        r.click([120.0, 264.0 + i as f32 * 44.0 + 22.0]);
+        assert_eq!(r.home.screen(), Some(s));
+        r.idle(30); r.key(UiKey::Escape); r.idle(40);
+        assert_eq!(r.home.screen(), None, "Esc closes {s:?}");
+    }
+    r.click([120.0, 264.0 + 22.0]);
+    assert!(matches!(r.take().as_slice(), [UiAction::Play]), "Play continues the last world");
+    // With another world more recent than `last_world` missing, Play opens the newest by id.
+    r.app.last_world = "gone".into(); r.idle(1); r.take();
+    r.click([120.0, 264.0 + 22.0]);
+    assert!(matches!(r.take().as_slice(), [UiAction::OpenWorld(id)] if id == "hollow-vale"));
+    // No worlds: plain Play starts Classic.
+    r.data.worlds.clear(); r.click([120.0, 264.0 + 22.0]);
+    assert!(matches!(r.take().as_slice(), [UiAction::Play]));
+}
+
+#[test]
+fn every_screen_draws_at_both_sizes_with_hostile_data_inside_the_budget() {
+    for size in [[1280.0, 720.0], [1920.0, 1080.0], [1024.0, 640.0]] {
+        let mut r = Rig::new(size);
+        let nasty = format!("<b>{}\u{202E}\0\n{}", "W".repeat(300), "é".repeat(10_000));
+        r.data.worlds[0].name = nasty.clone(); r.data.worlds[0].history = vec![nasty.clone(); 40]; r.data.worlds[0].truth = nasty.clone();
+        r.data.creations[0].name = nasty.clone(); r.data.creations[0].behaviours = vec![nasty.clone(); 9]; r.data.creations[0].limits = vec![nasty.clone(); 9];
+        r.data.import = ImportView { file: nasty.clone(), steps: vec![(nasty.clone(), StepState::Failed, nasty.clone()), ("Read header".into(), StepState::Ok, String::new())], world: String::new(), warnings: vec![nasty.clone(); 9] };
+        for _ in 0..60 { r.data.worlds.push(WorldCard { id: format!("w{}", r.data.worlds.len()), name: "Filler".into(), ..Default::default() }); }
+        for i in 0..500 { r.data.creations.push(CreationCard { thing: Thing::block(Sym::new(&format!("made_{i}"))), name: format!("Made {i}"), ..Default::default() }); }
+        r.idle(3);
+        for s in Screen::ALL {
+            r.home.close_all(); r.open(s);
+            let t = std::time::Instant::now(); r.idle(60); let ms = t.elapsed().as_secs_f64() * 1000.0 / 60.0;
+            assert!(r.items > 20 && r.items < 4000, "{s:?} at {size:?}: {} draw items", r.items);
+            assert!(ms < 1.5 || cfg!(debug_assertions), "{s:?} at {size:?}: {ms:.2} ms per frame");
+            println!("{s:?} {}x{}: {} items, {ms:.3} ms", size[0], size[1], r.items);
+        }
+        // Every settings tab and every player tab.
+        for t in 0..7 { r.home.close_all(); r.home.open_settings(t); r.idle(3); assert!(r.items < 4000); }
+    }
+}
+
+#[test]
+fn create_world_sends_one_action_with_legal_settings() {
+    let mut r = Rig::new([1280.0, 720.0]);
+    r.open(Screen::NewWorld);
+    let f = r.foot(false);
+    r.click([f.right() - 80.0, f.y + 20.0]);
+    let a = r.take();
+    let [UiAction::CreateWorld { name, settings, words }] = a.as_slice() else { panic!("{a:?}") };
+    assert!(!name.is_empty() && words.is_empty());
+    assert_eq!(**settings, WorldSettings::default(), "Classic is the default start");
+    assert_eq!(r.home.screen(), None);
+    // Cancel emits nothing.
+    r.open(Screen::NewWorld); r.click([f.right() - 160.0 - 16.0 - 52.0, f.y + 20.0]); r.idle(30);
+    assert!(r.take().is_empty()); assert_eq!(r.home.screen(), None);
+}
+
+#[test]
+fn starts_shape_the_world_that_is_created() {
+    let mut h = HomeUi::with_entropy(3);
+    h.open(Screen::NewWorld);
+    // Strange truth keeps the valley and adds the sentence.
+    h.nw.start = Start::Truth; h.nw.settings.strange_truth = TRUTHS[0].into();
+    let UiAction::CreateWorld { settings, .. } = h.nw.create(3) else { panic!() };
+    assert!(settings.classic_valley && settings.strange_truth == TRUTHS[0] && settings.seed == CLASSIC_SEED);
+    // Classic never carries a truth, whatever was typed before.
+    h.nw.start = Start::Classic;
+    let UiAction::CreateWorld { settings, .. } = h.nw.create(3) else { panic!() };
+    assert!(settings.strange_truth.is_empty());
+    // Leaving the valley without choosing a seed still gets a seed of its own, and an empty name gets one too.
+    h.nw.settings.classic_valley = false; h.nw.settings.sea_level = 255; h.nw.name = "  ".into();
+    let UiAction::CreateWorld { settings, name, .. } = h.nw.create(3) else { panic!() };
+    assert!(settings.seed != CLASSIC_SEED && settings.sea_level == 176 && !name.is_empty());
+}
+
+#[test]
+fn delete_asks_first_and_only_then_sends_the_action() {
+    let mut r = Rig::new([1280.0, 720.0]);
+    r.open(Screen::MyWorlds);
+    let f = r.foot(false);
+    let trash = [f.right() - 120.0 - 8.0 - 88.0 - 8.0 - 96.0 - 8.0 - 66.0, f.y + 20.0];
+    r.click(trash); r.idle(40);
+    assert!(r.take().is_empty(), "nothing is deleted by the first click");
+    // Find the confirm button inside the modal (right side of its button row).
+    let mut y = 300.0;
+    while y < 420.0 && !r.out.iter().any(|a| matches!(a, UiAction::DeleteWorld(_))) { r.click([790.0, y]); y += 8.0; }
+    let a = r.take();
+    assert!(matches!(a.as_slice(), [UiAction::DeleteWorld(id)] if id == "hollow-vale"), "{a:?}");
+    // Esc on the question cancels the question, not the sheet.
+    r.data.worlds.remove(0); r.idle(40);
+    r.click(trash); r.idle(40); r.key(UiKey::Escape); r.idle(40);
+    assert!(r.take().is_empty()); assert_eq!(r.home.screen(), Some(Screen::MyWorlds));
+}
+
+#[test]
+fn settings_changes_reach_the_app_once_per_change() {
+    let mut r = Rig::new([1280.0, 720.0]);
+    r.idle(3); assert!(r.take().is_empty(), "no Settings action when nothing changed");
+    r.app.fov = 90; r.idle(3);
+    let a = r.take();
+    assert!(matches!(a.as_slice(), [UiAction::Settings(s)] if s.fov == 90), "{a:?}");
+    // A broken profile is repaired and reported.
+    r.app.profile.look.hat = 203; r.idle(2);
+    assert!(matches!(r.take().as_slice(), [UiAction::Settings(s)] if (s.profile.look.hat as usize) < HATS.len()));
+}
+
+#[test]
+fn a_dropped_file_brings_up_import_and_same_input_draws_the_same() {
+    let mut r = Rig::new([1280.0, 720.0]);
+    r.idle(2); r.data.import.file = "salt-reach.world".into(); r.idle(2);
+    assert_eq!(r.home.screen(), Some(Screen::Import));
+    // Determinism: two rigs fed the same input produce the same number of draw items every frame.
+    let run = || { let mut r = Rig::new([1920.0, 1080.0]); let mut v = Vec::new(); r.home.open(Screen::NewWorld); for i in 0..50 { r.frame([300.0 + i as f32 * 9.0, 200.0 + i as f32 * 5.0], i % 7 == 3, i % 7 == 3, i % 7 == 4, &[], ""); v.push(format!("{:?}", r.ui.draw_list().items)); } v };
+    assert!(run() == run());
+}

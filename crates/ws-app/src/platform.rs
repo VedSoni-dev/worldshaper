@@ -223,3 +223,13 @@ pub fn document_kind(p: &Path) -> Option<&'static str> {
         Some("world") => Some("world"), Some("wscreation") => Some("wscreation"), _ => None,
     }
 }
+
+/// Put text on the system clipboard.
+pub fn set_clipboard(text: &str) {
+    let Some(cls) = AnyClass::get(c"NSPasteboard") else { return };
+    unsafe {
+        let pb: Retained<AnyObject> = msg_send![cls, generalPasteboard];
+        let _: isize = msg_send![&*pb, clearContents];
+        let _: bool = msg_send![&*pb, setString: &*ns(text), forType: &*ns("public.utf8-plain-text")];
+    }
+}

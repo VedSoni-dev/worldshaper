@@ -104,9 +104,11 @@ impl SceneParams {
 }
 pub fn srgb(c: u32) -> Vec3 { Vec3::new(((c >> 16) & 255) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32).map(|v| (v / 255.0).powf(2.2)) }
 /// Reverse-Z infinite perspective, right-handed, looking down -Z.
-pub fn perspective(fov_y: f32, aspect: f32, near: f32) -> Mat4 { Mat4::perspective_infinite_reverse_rh(fov_y, aspect, near) }
+pub fn perspective(fov_y: f32, aspect: f32, near: f32) -> Mat4 { let f = 1.0 / (fov_y * 0.5).tan(); Mat4::from_cols_array(&[f / aspect, 0.0, 0.0, 0.0, 0.0, f, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, near, 0.0]) }
 /// Reverse-Z orthographic.
-pub fn ortho(half_w: f32, half_h: f32, near: f32, far: f32) -> Mat4 { Mat4::orthographic_rh(-half_w, half_w, -half_h, half_h, far, near) }
+pub fn ortho(half_w: f32, half_h: f32, near: f32, far: f32) -> Mat4 { let r = 1.0 / (far - near); Mat4::from_cols_array(&[1.0 / half_w, 0.0, 0.0, 0.0, 0.0, 1.0 / half_h, 0.0, 0.0, 0.0, 0.0, r, 0.0, 0.0, 0.0, r * far, 1.0]) }
+/// Right-handed view matrix looking from `eye` to `target`.
+pub fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 { let f = (target - eye).normalize(); let s = f.cross(up).normalize(); let u = s.cross(f); Mat4::from_cols(s.extend(0.0), u.extend(0.0), (-f).extend(0.0), glam::Vec4::W).transpose() * Mat4::from_translation(-eye) }
 
 // ---------- GPU side ----------
 #[repr(C)] #[derive(Clone, Copy, Pod, Zeroable)] struct MeshVert { corner: [i8; 4], normal: [i8; 4] }
@@ -120,12 +122,12 @@ fn rounded_box() -> (Vec<MeshVert>, Vec<u16>, Range<u32>, Range<u32>) {
     }
     let v = |o: usize, k: usize| (o * 7 + k) as u16;
     let mid = |a: usize, b: usize| match (a.min(b), a.max(b)) { (0, 1) => 3, (1, 2) => 4, _ => 5 };
-    let mut tri = |out: &mut Vec<u16>, a: u16, b: u16, c: u16| {
+    let tri = |out: &mut Vec<u16>, a: u16, b: u16, c: u16| {
         let (pa, pb, pc) = (pos[a as usize], pos[b as usize], pos[c as usize]);
         let g = (pb - pa).cross(pc - pa); let n = nrm[a as usize] + nrm[b as usize] + nrm[c as usize];
         if g.dot(n) >= 0.0 { out.extend([a, b, c]) } else { out.extend([a, c, b]) }
     };
-    let mut build = |hi: bool| {
+    let build = |hi: bool| {
         let mut ix = Vec::new();
         for a in 0..3 { let (b, c) = ((a + 1) % 3, (a + 2) % 3); for sa in 0..2usize {
             let o = |sb: usize, sc: usize| (sa << a) | (sb << b) | (sc << c);
@@ -172,7 +174,7 @@ impl PartGpu {
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("part"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         const INST: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Float32x4, 3 => Float32x3, 4 => Uint32, 5 => Uint32x4];
         const MESH: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![6 => Snorm8x4, 7 => Snorm8x4];
-        let buffers = [wgpu::VertexBufferLayout { array_stride: 64, step_mode: wgpu::VertexStepMode::Instance, attributes: &INST }, wgpu::VertexBufferLayout { array_stride: 8, step_mode: wgpu::VertexStepMode::Vertex, attributes: &MESH }];
+        let buffers = [Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: wgpu::VertexStepMode::Instance, attributes: &INST }), Some(wgpu::VertexBufferLayout { array_stride: 8, step_mode: wgpu::VertexStepMode::Vertex, attributes: &MESH })];
         let make = |label: &str, vs: &str, fs: Option<&str>, fmt: Option<wgpu::TextureFormat>, dfmt: wgpu::TextureFormat, write: bool, blend: wgpu::BlendState, samples: u32, cull: Option<wgpu::Face>, bias: i32| {
             let targets = [fmt.map(|format| wgpu::ColorTargetState { format, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })];
             let mut ds = depth_state(dfmt, write, reverse_z); ds.bias = wgpu::DepthBiasState { constant: bias, slope_scale: bias as f32, clamp: 0.0 };
@@ -215,6 +217,12 @@ impl PartGpu {
         pass.set_pipeline(&self.blob); self.bind(pass, view, batch); pass.draw_indexed(self.lo.clone(), 0, range);
     }
 }
+/// A scene uniform usable with every pipeline of this crate that takes a `PartView`.
+pub fn scene_view(device: &wgpu::Device) -> PartView {
+    let buf = buffer(device, "scene", std::mem::size_of::<SceneParams>() as u64, wgpu::BufferUsages::UNIFORM);
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("scene"), layout: &scene_layout(device), entries: &[wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() }] });
+    PartView { buf, bind }
+}
 impl PartView { pub fn set(&self, queue: &wgpu::Queue, s: &SceneParams) { queue.write_buffer(&self.buf, 0, bytemuck::bytes_of(s)); } }
 impl PartBatch {
     /// Copies as many parts as fit; never reallocates.
@@ -222,8 +230,8 @@ impl PartBatch {
 }
 
 // ---------- model building ----------
-#[derive(Clone, Copy, Debug)] pub struct Xf { pub q: Quat, pub t: Vec3 }
-impl Xf { pub const ID: Xf = Xf { q: Quat::IDENTITY, t: Vec3::ZERO }; #[inline] pub fn mul(self, o: Xf) -> Xf { Xf { q: self.q * o.q, t: self.t + self.q * o.t } } }
+#[derive(Clone, Copy, Debug)] pub struct Xf { pub q: Quat, pub t: Vec3, pub s: f32 }
+impl Xf { pub const ID: Xf = Xf { q: Quat::IDENTITY, t: Vec3::ZERO, s: 1.0 }; #[inline] pub fn new(q: Quat, t: Vec3) -> Xf { Xf { q, t, s: 1.0 } } #[inline] pub fn mul(self, o: Xf) -> Xf { Xf { q: self.q * o.q, t: self.t + self.q * (o.t * self.s), s: self.s * o.s } } }
 #[inline] pub fn rx(a: f32) -> Quat { Quat::from_rotation_x(a) }
 #[inline] pub fn ry(a: f32) -> Quat { Quat::from_rotation_y(a) }
 #[inline] pub fn rz(a: f32) -> Quat { Quat::from_rotation_z(a) }
@@ -251,7 +259,7 @@ impl P {
 
 /// Immediate-mode model writer with a small transform stack. Never allocates.
 pub struct Builder<'a> {
-    pub out: &'a mut Vec<PartInst>, pub cap: usize, st: [Xf; 24], top: usize, base: usize,
+    pub out: &'a mut Vec<PartInst>, pub cap: usize, st: [Xf; 32], top: usize, base: usize,
     /// Entity frame -> camera-relative world.
     pub root: Xf,
     /// Entity-space scale (size, squash and stretch).
@@ -265,27 +273,29 @@ pub struct Builder<'a> {
     pub flags: u32,
 }
 impl<'a> Builder<'a> {
-    pub fn new(out: &'a mut Vec<PartInst>, cap: usize, root: Xf, scale: f32) -> Self { let base = out.len(); Builder { out, cap, st: [Xf::ID; 24], top: 0, base, root, scl: Vec3::splat(scale), lod: 0, sky: 255, block: 0, fade: 255, flash: 0, tint: 0, glow: 0, reveal: f32::MAX, flags: 0 } }
+    pub fn new(out: &'a mut Vec<PartInst>, cap: usize, root: Xf, scale: f32) -> Self { let base = out.len(); Builder { out, cap, st: [Xf::ID; 32], top: 0, base, root, scl: Vec3::splat(scale), lod: 0, sky: 255, block: 0, fade: 255, flash: 0, tint: 0, glow: 0, reveal: f32::MAX, flags: 0 } }
     pub fn count(&self) -> usize { self.out.len() - self.base }
     /// Run `f` inside a child frame.
-    #[inline] pub fn at(&mut self, t: Vec3, q: Quat, f: impl FnOnce(&mut Self)) { if self.top + 1 >= self.st.len() { return; } self.st[self.top + 1] = self.st[self.top].mul(Xf { q, t }); self.top += 1; f(self); self.top -= 1; }
+    #[inline] pub fn at(&mut self, t: Vec3, q: Quat, f: impl FnOnce(&mut Self)) { self.at_s(t, q, 1.0, f) }
+    /// Child frame with its own uniform scale (held things, icons).
+    #[inline] pub fn at_s(&mut self, t: Vec3, q: Quat, s: f32, f: impl FnOnce(&mut Self)) { if self.top + 1 >= self.st.len() { return; } self.st[self.top + 1] = self.st[self.top].mul(Xf { q, t, s }); self.top += 1; f(self); self.top -= 1; }
     /// Current frame in entity space.
     pub fn frame(&self) -> Xf { self.st[self.top] }
     /// Entity-space point -> camera-relative world.
-    pub fn world(&self, p: Vec3) -> Vec3 { let x = self.st[self.top]; self.root.t + self.root.q * ((x.t + x.q * p) * self.scl) }
+    pub fn world(&self, p: Vec3) -> Vec3 { let x = self.st[self.top]; self.root.t + self.root.q * ((x.t + x.q * (p * x.s)) * self.scl) }
     pub fn put(&mut self, p: P) {
         if (p.detail && self.lod >= 1) || self.out.len() >= self.cap { return; }
         let uni = self.scl.x == self.scl.y && self.scl.y == self.scl.z;
-        if self.lod >= 2 && p.h.max_element() * self.scl.x < 0.06 { return; }
+        let x = self.st[self.top];
+        if self.lod >= 2 && p.h.max_element() * self.scl.x * x.s < 0.06 { return; }
         let i = (self.out.len() - self.base) as f32;
         if i >= self.reveal { return; }
         let pop = if i + 1.0 > self.reveal { let k = self.reveal - i; 1.0 + 0.35 * (k * 3.2).sin() * (1.0 - k) - (1.0 - k).powi(3) } else { 1.0 };
-        let x = self.st[self.top];
         let qe = x.q * p.q;
-        let pos = self.root.t + self.root.q * ((x.t + x.q * p.c) * self.scl);
+        let pos = self.root.t + self.root.q * ((x.t + x.q * (p.c * x.s)) * self.scl);
         let q = (self.root.q * qe).normalize();
         let s = self.scl;
-        let half = if uni { p.h * s.x } else { Vec3::new(((qe * Vec3::X) * s).length(), ((qe * Vec3::Y) * s).length(), ((qe * Vec3::Z) * s).length()) * p.h } * pop.max(0.0);
+        let half = if uni { p.h * s.x } else { Vec3::new(((qe * Vec3::X) * s).length(), ((qe * Vec3::Y) * s).length(), ((qe * Vec3::Z) * s).length()) * p.h } * (pop.max(0.0) * x.s);
         let emis = p.emis.max(if p.emis > 0 { self.glow } else { 0 });
         self.out.push(PartInst { pos: pos.into(), tr: ((p.taper.clamp(0.0, 15.9) * 4096.0) as u32) | (((p.round.clamp(0.0, 1.0) * 65535.0) as u32) << 16), quat: q.into(), half: half.into(), params: u32::from_le_bytes(p.params.map(|v| v as u8)),
             color: rgb(mul(p.col, self.tint)), color2: (rgb(mul(p.col2, self.tint)) & 0xFF_FFFF) | ((p.contrast as u32 * 255 / 100).min(255) << 24), flags: p.flags | self.flags | ((self.flash as u32) << 17),
@@ -376,7 +386,7 @@ impl Entities {
             let seed = hash(e.id.0);
             let dy = (e.yaw - e.yaw_prev + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
             let yaw = e.yaw_prev + dy * f.alpha;
-            let st = self.st.entry(e.id.0).or_insert_with(|| { let mut w = [0.0; ANIMS]; w[e.anim as usize] = 1.0; St { seen: 0, born: f.time, phase: hash01(seed ^ 9) * 6.28, w, blink_at: f.time + 1.0 + hash01(seed) * 4.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos }; });
+            let st = self.st.entry(e.id.0).or_insert_with(|| { let mut w = [0.0; ANIMS]; w[e.anim as usize] = 1.0; St { seen: 0, born: f.time, phase: hash01(seed ^ 9) * 6.28, w, blink_at: f.time + 1.0 + hash01(seed) * 4.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos } });
             if st.seen == 0 { for s in &self.sites { if f.time - s.1 < 1.5 && s.0.distance_squared(pos) < 16.0 { st.assemble = f.time; } } }
             st.seen = self.frame;
             // gait
@@ -407,7 +417,7 @@ impl Entities {
             let mut p = pos - f.cam;
             p.x += (pose.t * 75.0).sin() * 0.01 * fear; p.y += (pose.t * 7.0).sin().abs() * 0.09 * joy * scale * (1.0 - pose.a(Anim::Sleep));
             let n0 = self.parts.len();
-            let mut b = Builder::new(&mut self.parts, cap, Xf { q: yaw_quat(yaw), t: p }, 1.0);
+            let mut b = Builder::new(&mut self.parts, cap, Xf::new(yaw_quat(yaw), p), 1.0);
             b.scl = scl; b.lod = lod; b.sky = sky * 17; b.block = blk * 17; b.tint = e.tint;
             b.flash = if e.hurt < 6 { 255 - e.hurt * 42 } else { 0 };
             if st.assemble >= 0.0 { b.reveal = (f.time - st.assemble) / 0.07; } else if f.time - st.born < 0.25 { b.fade = (((f.time - st.born) / 0.25) * 255.0) as u8; }
@@ -422,7 +432,7 @@ impl Entities {
                     if lod >= 3 { b.put(bx([0.0, dims.y * 0.5, 0.0], dims.into(), pal.body).r(0.4)); } else { body::creature(&mut b, &d.body, &pal, &pose); }
                 },
                 EntKind::Villager => {
-                    let look = f.people.get(e.look as usize).copied().unwrap_or_default();
+                    let look = f.people.get(e.look as usize).cloned().unwrap_or_default();
                     top = person::height(&look); blob = 0.3;
                     if lod >= 3 { b.put(bx([0.0, top * 0.5, 0.0], [0.4, top, 0.3], look.top).r(0.4)); } else {
                         let held = if e.thing.key.is_some() { Some((e.thing, self.sil.get(&e.thing.key).copied().unwrap_or_else(|| f.registry.item(e.thing.key).map(items::silhouette).unwrap_or(items::Sil::Lump)))) } else { None };
@@ -432,14 +442,15 @@ impl Entities {
                 EntKind::Item => {
                     let sil = if e.thing.kind == ThingKind::Item { f.registry.item(e.thing.key).map(items::silhouette).unwrap_or(items::Sil::Lump) } else { items::Sil::Lump };
                     let bob = 0.22 + (pose.t * 2.2).sin() * 0.05;
-                    b.at(v3(0.0, bob, 0.0), ry(pose.t * 1.3) * rz(0.25), |b| { b.scl *= 0.34; items::thing(b, f.registry, e.thing, sil, seed); });
-                    b.scl = scl; top = 0.5; blob = 0.16;
+                    b.at_s(v3(0.0, bob, 0.0), ry(pose.t * 1.3) * rz(0.25), 0.34, |b| items::thing(b, f.registry, e.thing, sil, seed));
+                    top = 0.5; blob = 0.16;
                 },
                 EntKind::Projectile => {
                     let v = e.pos - e.prev; let sil = if e.thing.kind == ThingKind::Item { f.registry.item(e.thing.key).map(items::silhouette).unwrap_or(items::Sil::Arrow) } else { items::Sil::Lump };
                     let dir = if v.length_squared() > 1e-6 { v.normalize() } else { yaw_forward(yaw) };
-                    b.root.q = Quat::from_rotation_arc(Vec3::Y, dir); b.scl *= 0.4;
-                    if matches!(sil, items::Sil::Arrow | items::Sil::Spear | items::Sil::Blade) { items::thing(&mut b, f.registry, e.thing, sil, seed); } else { b.at(Vec3::ZERO, rx(pose.t * 9.0), |b| items::thing(b, f.registry, e.thing, sil, seed)); }
+                    b.root.q = Quat::from_rotation_arc(Vec3::Y, dir);
+                    let spin = if matches!(sil, items::Sil::Arrow | items::Sil::Spear | items::Sil::Blade) { Quat::IDENTITY } else { rx(pose.t * 9.0) };
+                    b.at_s(Vec3::ZERO, spin, 0.4, |b| items::thing(b, f.registry, e.thing, sil, seed));
                     top = 0.3; blob = 0.0;
                 },
                 EntKind::FallingBlock => { b.root.q = Quat::IDENTITY; b.at(v3(0.0, 0.5, 0.0), Quat::IDENTITY, |b| items::thing(b, f.registry, e.thing, items::Sil::Lump, seed)); top = 1.0; blob = 0.55; },
@@ -475,7 +486,7 @@ impl Entities {
         st.seen = self.frame; w = st.w; st.top = pos + Vec3::Y * (person::height(look) + 0.25);
         let pose = Pose { t: f.time, phase: st.phase, stride: (0.55 * w[Anim::Walk as usize] + w[Anim::Run as usize] + 0.7 * w[Anim::Swim as usize]).min(1.0), w, mood: Mood::Content, mood_k: 0.0, blink: (f.time >= st.blink_at) as u8 as f32, head_pitch: pitch, head_yaw: 0.0, seed: 1 };
         let sil = self.silhouette(f.registry, held);
-        let mut b = Builder::new(&mut self.parts, f.part_cap.min(MAX_PARTS), Xf { q: yaw_quat(yaw), t: pos - f.cam }, 1.0);
+        let mut b = Builder::new(&mut self.parts, f.part_cap.min(MAX_PARTS), Xf::new(yaw_quat(yaw), pos - f.cam), 1.0);
         b.sky = sky * 17; b.block = blk * 17; b.flash = (pv.hurt_flash.clamp(0.0, 1.0) * 255.0) as u8;
         person::person(&mut b, look, &pose, if held.key.is_some() { Some((held, sil)) } else { None }, f.registry);
         if self.blobs.len() < MAX_BLOBS && pv.on_ground { self.blobs.push(PartInst { pos: (pos - f.cam + Vec3::Y * 0.02).into(), tr: 4096, quat: [0.0, 0.0, 0.0, 1.0], half: [0.32, 0.01, 0.32], params: 0, color: 140 << 24, color2: 0, flags: 0, light: (sky as u32 * 17) | 0xFF00_0000 }); }
@@ -497,7 +508,7 @@ impl Entities {
         let walk = if bob && pv.on_ground { (pv.speed / 4.3).min(1.3) } else { 0.0 };
         let ph = f.time * 8.5;
         let off = v3(0.36 + ph.cos() * 0.012 * walk, -0.34 - (ph * 2.0).sin().abs() * 0.014 * walk - (1.0 - self.hand_swap).powi(2) * 0.5 + (f.time * 1.3).sin() * 0.004, -0.62);
-        let mut b = Builder::new(out, 256, Xf { q: ry(-0.12) * rx(0.12), t: off }, 1.0);
+        let mut b = Builder::new(out, 256, Xf::new(ry(-0.12) * rx(0.12), off), 1.0);
         b.sky = sky * 17; b.block = blk * 17; b.flash = (pv.hurt_flash.clamp(0.0, 1.0) * 120.0) as u8; b.flags = F_NO_SHADOW;
         b.at(v3(-hit * 0.22, -hit * 0.10, -hit * 0.24), rx(-hit * 1.15) * rz(hit * 0.35), |b| person::first_person_arm(b, look, held, sil, f.registry));
     }

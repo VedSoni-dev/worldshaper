@@ -1,0 +1,12 @@
+// Finds in the wild (docs/design/progression.md 12). One candidate per `spacing` x `spacing` block square, kept with chance_pct.
+// biomes empty = anywhere. y_min / y_max = allowed ground height (0 = any), or the floor depth range when underground.
+// Structures tagged "water" sit on the sea floor; all others need dry, fairly level ground. Nothing spawns inside the authored valley.
+[
+(structure: "stranger_cairn", spacing: 200, chance_pct: 70),
+(structure: "waystone_mound", spacing: 400, chance_pct: 80, y_min: 108),
+(structure: "sunken_hull", biomes: ["shore", "open_sea"], spacing: 600, chance_pct: 75),
+(structure: "old_kiln_works", spacing: 500, chance_pct: 80, y_min: 40, y_max: 74, underground: true),
+(structure: "hermit_tower", biomes: ["paleleaf_wood", "pinehold", "highcrag"], spacing: 900, chance_pct: 85),
+(structure: "standing_circle", biomes: ["dry_steppe", "snowfell"], spacing: 1200, chance_pct: 85),
+(structure: "ruined_cottage", biomes: ["paleleaf_wood", "dry_steppe", "fen", "pinehold"], spacing: 700, chance_pct: 60),
+]

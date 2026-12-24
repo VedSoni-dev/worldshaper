@@ -41,7 +41,7 @@ pub struct Contact { pub slow_pct: u8, pub sticky: u8, pub heat: u8, pub cold: u
     let b = c.block();
     if w.reg.bprops(b).get(Prop::Solid) < 50 { return 0.0; }
     let d = w.reg.block(b);
-    match d.shape { Shape::Slab => 0.5, Shape::Carpet => 0.0, Shape::Door if c.level() & 1 == 1 => 0.0, _ => 1.0 }
+    match d.shape { Shape::Slab => if c.level() & 1 == 1 { 1.0 } else { 0.5 }, Shape::Carpet => 0.0, Shape::Door if c.level() & 4 != 0 => 0.0, _ => 1.0 }
 }
 
 /// True when the box overlaps no solid cell.

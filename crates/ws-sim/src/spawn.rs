@@ -1,10 +1,238 @@
 //! OWNER: creatures agent. Natural spawning, despawning, abstract populations.
-use crate::world::World;
+//!
+//! The world is cut into 64 m cells. Each cell holds a small table of animals that exist but are not loaded
+//! (`CellPop`), filled from the habitats of the species that fit its biome. Animals are drawn from the table
+//! when the player comes near and folded back into it when they are left behind, so hunting a place empty
+//! is remembered and it refills slowly.
+use crate::{entity::{self, bit, fire, flush_fires, refresh_body, State, CAT_DARK, CAT_GRAZER, CAT_PREDATOR}, path::{Grid, P_FLUID, P_HARM, P_SOLID}, world::{Entity, World}};
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 use ws_types::*;
-/// Called by the lead: tick phase "spawn/despawn" (after ops were applied, before dead entities are swept).
-pub fn step(_w: &mut World) {}
+
+/// Loaded animals allowed per cell at 100 % creature density: grazers, predators, dark (progression.md 13).
+pub const CELL_CAPS: [u32; 3] = [12, 3, 8];
+/// Loaded animals of one species allowed per 32 m section, and per cell when they breed.
+pub const PER_SECTION: u32 = 6;
+pub const BRED_PER_CELL: u32 = 12;
+pub const SPAWN_MIN: f32 = 24.0;
+pub const SPAWN_MAX: f32 = 96.0;
+pub const DESPAWN: f32 = 128.0;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PopRow { pub species: Sym, /** not loaded right now */ pub n: u8, /** what the cell carries */ pub cap: u8 }
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CellPop { pub rows: Vec<PopRow>, /** species known when the table was last filled */ pub species_seen: u16 }
+
+#[inline] pub fn cell_of(x: i32, z: i32) -> (i32, i32) { (x >> 6, z >> 6) }
+#[inline] fn cell_of_pos(p: Vec3) -> (i32, i32) { cell_of(p.x.floor() as i32, p.z.floor() as i32) }
+
+/// Cap of a category after the world option and the law dials.
+pub fn cat_cap(w: &World, cat: u8) -> u32 {
+    let c = CELL_CAPS[cat.min(2) as usize] * w.settings.creature_pct as u32 * w.dial(Dial::CreatureRate) / 10_000;
+    match cat { CAT_PREDATOR => c * w.dial(Dial::PredatorRate) / 100, CAT_DARK => c * w.dial(Dial::DarkRate) / 100, _ => c }
+}
+/// Loaded creatures of every species.
+pub fn creature_total(w: &World) -> u32 { let n = w.creatures.kinds.len(); w.ents.census.iter().take(n).sum() }
+
+/// Make one creature. Checks the hard caps (species, total, per section; per cell when `bred`).
+pub(crate) fn make(w: &mut World, def: u16, at: Vec3, baby: bool, bred: bool) -> Option<EntityId> {
+    let k = *w.creatures.kinds.get(def as usize)?;
+    if !at.is_finite() || w.ents.census.get(def as usize).copied().unwrap_or(0) >= limits::PER_SPECIES as u32 || creature_total(w) >= limits::CREATURES as u32 { return None; }
+    let sec = BlockPos::from_vec(at).section(); let cell = cell_of_pos(at);
+    let (mut in_sec, mut in_cell) = (0, 0);
+    w.ents.for_near(at, 48.0, |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { if o.block_pos().section() == sec { in_sec += 1; } if cell_of_pos(o.pos) == cell { in_cell += 1; } } });
+    if in_sec >= PER_SECTION || (bred && in_cell >= BRED_PER_CELL) { return None; }
+    let reg = w.reg.clone(); let d = reg.species.get(def as usize)?;
+    let mut rng = w.rng(w.ents.next_id as u64, 0x6d6b);
+    let mut e = Entity::new(EntKind::Creature, at);
+    e.def = def; e.species = d.key; e.props = reg.eff_species.get(def as usize).copied().unwrap_or(d.props);
+    e.brain.set(bit::BABY, baby); e.brain.home = BlockPos::from_vec(at); e.brain.air = 300;
+    e.hp_max = 0; refresh_body(&mut e, &k); e.hp = e.hp_max;
+    // hunters start peckish so that some hunt soon, grazers start fed
+    e.brain.food = if baby { 7000 } else if k.cat == CAT_PREDATOR { rng.range(2200, 6500) as u16 } else { rng.range(4500, 9500) as u16 };
+    e.hunger_pct = (e.brain.food / 100) as u8;
+    e.yaw = rng.frange(-3.1, 3.1);
+    // wild animals are met at every age
+    let life = if e.props.has(Prop::Aging) { (101 - e.props.get(Prop::Aging).min(100) as u64) * 2400 } else { 0 };
+    e.born = if bred || baby || life == 0 { w.tick } else { w.tick.saturating_sub(rng.below((life / 2) as u32) as u64) };
+    if !bred && !baby { e.brain.breed_at = w.tick + rng.below((w.settings.ticks_per_day() / 2) as u32) as u64; }
+    let id = w.ents.spawn(e)?;
+    w.creatures.spawned += 1;
+    fire(w, &Trigger::Born, id, BlockPos::from_vec(at), EntityId::NONE);
+    Some(id)
+}
+
 /// Called by the lead (Op::Spawn, Effect::Spawn, creative): make one creature. None at a cap or unknown species.
-pub fn spawn_creature(_w: &mut World, _species: Sym, _at: Vec3) -> Option<EntityId> { None }
+pub fn spawn_creature(w: &mut World, species: Sym, at: Vec3) -> Option<EntityId> {
+    if !w.creatures.ready { crate::creatures::rebuild(w); }
+    let def = *w.reg.species_ix.get(&species)?;
+    let id = make(w, def, at, false, false);
+    flush_fires(w);
+    id
+}
+
 /// Called by the lead: a column became active (`loaded`) or is about to be dropped (fold its entities away).
-pub fn on_column(_w: &mut World, _c: ColumnPos, _loaded: bool) {}
+pub fn on_column(w: &mut World, c: ColumnPos, loaded: bool) {
+    if loaded { return; }
+    for i in 0..w.ents.list.len() {
+        let e = &w.ents.list[i];
+        if e.alive && e.kind == EntKind::Creature && !e.persist && e.owner.is_none() && e.block_pos().column() == c { fold(w, i); }
+        else if e.alive && e.kind == EntKind::Projectile && e.block_pos().column() == c { w.ents.list[i].alive = false; }
+    }
+}
+
+/// Put a loaded animal back into its cell's table and remove it without a trace.
+fn fold(w: &mut World, i: usize) {
+    let (species, cell, dead) = { let e = &w.ents.list[i]; (e.species, cell_of_pos(e.pos), e.brain.state == State::Dead) };
+    if !dead && let Some(p) = w.creatures.pops.get_mut(&cell) && let Some(r) = p.rows.iter_mut().find(|r| r.species == species) && r.n < r.cap.max(1) { r.n += 1; }
+    w.ents.list[i].alive = false; w.creatures.folded += 1;
+    if w.player.mounted == w.ents.list[i].id { w.player.mounted = EntityId::NONE; }
+}
+
+fn habitat_fits(h: &Habitat, biome: Sym) -> bool { h.weight > 0 && (h.biomes.is_empty() || h.biomes.contains(&biome)) }
+
+/// Fill (or top up for species invented since) the table of a cell from the habitats that fit `biome`.
+fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
+    let n_species = w.reg.species.len() as u16;
+    let seen = w.creatures.pops.get(&cell).map(|p| p.species_seen);
+    if seen == Some(n_species) || (seen.is_none() && w.creatures.pops.len() >= 4096) { return; }
+    let reg = w.reg.clone(); let first = seen.unwrap_or(0) as usize;
+    let mut rng = Rng::new(w.seed, first as u64, rng::hash_pos(0x706f, cell.0, first as i32, cell.1), 0x706f70);
+    let mut pop = w.creatures.pops.remove(&cell).unwrap_or_default();
+    for cat in [CAT_GRAZER, CAT_PREDATOR, CAT_DARK] {
+        let cap = cat_cap(w, cat);
+        let mut total: u32 = pop.rows.iter().filter(|r| reg.species_ix.get(&r.species).and_then(|d| w.creatures.kinds.get(*d as usize)).is_some_and(|k| k.cat == cat)).map(|r| r.cap as u32).sum();
+        let mut weights: arrayvec::ArrayVec<(u16, u32), 64> = arrayvec::ArrayVec::new();
+        for (i, d) in reg.species.iter().enumerate().skip(first) { if w.creatures.kinds.get(i).is_some_and(|k| k.cat == cat) && habitat_fits(&d.habitat, biome) && !weights.is_full() { weights.push((i as u16, d.habitat.weight as u32)); } }
+        let sum: u32 = weights.iter().map(|x| x.1).sum();
+        if sum == 0 { continue; }
+        // a species invented later only sometimes settles in a cell that is already full of others
+        let picks = if seen.is_some() { 1 } else { 6 };
+        for _ in 0..picks {
+            if total >= cap { break; }
+            if seen.is_some() && rng.below(60) >= sum { break; }
+            let mut r = rng.below(sum); let mut def = weights[0].0;
+            for &(i, wt) in &weights { if r < wt { def = i; break; } r -= wt; }
+            let d = &reg.species[def as usize];
+            let lo = d.habitat.group_min.max(1) as i32; let n = (rng.range(lo, (d.habitat.group_max as i32).max(lo)) as u32).min(cap - total).min(PER_SECTION) as u8;
+            match pop.rows.iter_mut().find(|r| r.species == d.key) { Some(r) => { r.n = r.n.saturating_add(n); r.cap = r.cap.saturating_add(n); } None => if pop.rows.len() < 12 { pop.rows.push(PopRow { species: d.key, n, cap: n }); } else { break; } }
+            total += n as u32;
+        }
+    }
+    pop.species_seen = n_species;
+    w.creatures.pops.insert(cell, pop);
+}
+
+/// Where a species with this habitat can stand in the column of cells at (x, z).
+fn place(w: &World, d: &SpeciesDef, props: &Props, x: i32, z: i32, rng: &mut Rng) -> Option<Vec3> {
+    let h = &d.habitat;
+    if !habitat_fits(h, w.biome_at(x, z)) { return None; }
+    let top = w.stand_y(x, z)?;
+    let (y_min, y_max) = (h.y_min as i32, if h.y_max == 0 { WORLD_HEIGHT - 1 } else { h.y_max as i32 });
+    let free = |p: BlockPos| w.flags(p) & (P_SOLID | P_FLUID | P_HARM) == 0;
+    let y = if h.in_caves {
+        let hi = (top - 6).min(y_max); let lo = y_min.max(2); if hi <= lo { return None; }
+        let start = rng.range(lo, hi); let mut found = None;
+        for dy in 0..24 { let q = BlockPos::new(x, start - dy, z); if q.y < lo { break; } if free(q) && free(q.up()) && w.flags(q.down()) & P_SOLID != 0 && !w.sees_sky(q) { found = Some(q.y); break; } }
+        found?
+    } else if h.in_water {
+        if w.flags(BlockPos::new(x, top, z)) & P_FLUID == 0 { return None; }
+        let mut depth = 1; while depth < 24 && w.flags(BlockPos::new(x, top + depth, z)) & P_FLUID != 0 { depth += 1; }
+        top + rng.range(0, (depth - 2).max(0))
+    } else {
+        if !free(BlockPos::new(x, top, z)) || w.flags(BlockPos::new(x, top - 1, z)) & P_HARM != 0 { return None; }
+        let fly = props.get(Prop::Flying) as i32;
+        if fly >= 15 { (top + 1 + fly / 5).max(y_min) } else { top }
+    };
+    if y < y_min || y > y_max { return None; }
+    let p = BlockPos::new(x, y, z);
+    if !h.in_water && !free(p.up()) && props.get(Prop::Size) >= 20 { return None; }
+    let l = w.light_at(p); let l_max = if h.light_max == 0 { 15 } else { h.light_max };
+    if l < h.light_min || l > l_max { return None; }
+    Some(Vec3::new(x as f32 + 0.5, y as f32 + if h.in_water { 0.2 } else { 0.0 }, z as f32 + 0.5))
+}
+
+/// Called by the lead: tick phase "spawn/despawn" (after ops were applied, before dead entities are swept).
+pub fn step(w: &mut World) {
+    if !w.creatures.ready || !w.tick.is_multiple_of(10) { return; }
+    let pp = w.player.pos; let round = w.tick / 10;
+    // leave behind what is far away
+    let phase = (round % 8) as usize;
+    for i in (phase..w.ents.list.len()).step_by(8) {
+        let e = &w.ents.list[i];
+        if !e.alive || e.kind != EntKind::Creature || e.persist || e.owner.is_some() || e.brain.state == State::Dead || e.brain.has(bit::FORCED) { continue; }
+        if (e.pos.x - pp.x).abs().max((e.pos.z - pp.z).abs()) > DESPAWN { fold(w, i); }
+    }
+    if round.is_multiple_of(60) { regrow(w); }
+    if w.settings.creature_pct == 0 { return; }
+    for a in 0..2u64 {
+        let mut rng = w.rng(0x7370, a);
+        let ang = rng.f32() * std::f32::consts::TAU; let dist = rng.frange(SPAWN_MIN, SPAWN_MAX);
+        let (x, z) = ((pp.x + ang.cos() * dist).floor() as i32, (pp.z + ang.sin() * dist).floor() as i32);
+        if !w.is_loaded(BlockPos::new(x, 0, z)) { continue; }
+        let cell = cell_of(x, z);
+        ensure_pop(w, cell, w.biome_at(x, z));
+        let Some(pop) = w.creatures.pops.get(&cell) else { continue };
+        let sum: u32 = pop.rows.iter().map(|r| r.n as u32).sum(); if sum == 0 { continue; }
+        let mut r = rng.below(sum); let mut row = 0;
+        for (i, x) in pop.rows.iter().enumerate() { if r < x.n as u32 { row = i; break; } r -= x.n as u32; }
+        let (species, avail) = (pop.rows[row].species, pop.rows[row].n as u32);
+        let Some(&def) = w.reg.species_ix.get(&species) else { continue };
+        let reg = w.reg.clone(); let d = &reg.species[def as usize]; let props = reg.eff_species.get(def as usize).copied().unwrap_or(d.props);
+        let Some(k) = w.creatures.kinds.get(def as usize).copied() else { continue };
+        if k.cat == CAT_DARK && !w.time.is_night() && !d.habitat.in_caves { continue; }
+        let Some(at) = place(w, d, &props, x, z, &mut rng) else { continue };
+        // room left in this cell for its category
+        let mut loaded = 0;
+        { let kinds = &w.creatures.kinds; w.ents.for_near(Vec3::new((cell.0 * 64 + 32) as f32, at.y, (cell.1 * 64 + 32) as f32), 96.0, |_, o| { if o.kind == EntKind::Creature && o.brain.state != State::Dead && cell_of_pos(o.pos) == cell && kinds.get(o.def as usize).is_some_and(|x| x.cat == k.cat) { loaded += 1; } }); }
+        let room = cat_cap(w, k.cat).saturating_sub(loaded); if room == 0 { continue; }
+        let lo = d.habitat.group_min.max(1) as i32;
+        let group = (rng.range(lo, (d.habitat.group_max as i32).max(lo)) as u32).min(avail).min(room).min(PER_SECTION);
+        let mut made = 0;
+        for g in 0..group {
+            let pos = if g == 0 { Some(at) } else { place(w, d, &props, x + rng.range(-4, 4), z + rng.range(-4, 4), &mut rng) };
+            if let Some(p) = pos && cell_of_pos(p) == cell && make(w, def, p, false, false).is_some() { made += 1; }
+        }
+        if made > 0 && let Some(p) = w.creatures.pops.get_mut(&cell) && let Some(r) = p.rows.get_mut(row) { r.n = r.n.saturating_sub(made); }
+    }
+    flush_fires(w);
+}
+
+/// Every 600 ticks: unloaded populations breed back toward what their cell carries, the dark returns at
+/// night, and cells far from the player are forgotten (they refill from the seed when visited again).
+fn regrow(w: &mut World) {
+    let pc = cell_of_pos(w.player.pos); let night = w.time.is_night(); let reg = w.reg.clone();
+    let mut pops = std::mem::take(&mut w.creatures.pops);
+    pops.retain(|c, _| (c.0 - pc.0).abs() <= 24 && (c.1 - pc.1).abs() <= 24);
+    for (cell, pop) in pops.iter_mut() {
+        let near = (cell.0 - pc.0).abs() <= 4 && (cell.1 - pc.1).abs() <= 4;
+        for (ri, r) in pop.rows.iter_mut().enumerate() {
+            let Some(&def) = reg.species_ix.get(&r.species) else { r.n = 0; r.cap = 0; continue };
+            let mut loaded = 0u32;
+            if near { for e in &w.ents.list { if e.alive && e.kind == EntKind::Creature && e.def == def && cell_of_pos(e.pos) == *cell { loaded += 1; } } }
+            let total = r.n as u32 + loaded; if total >= r.cap as u32 { continue; }
+            if w.creatures.kinds.get(def as usize).is_some_and(|k| k.cat == CAT_DARK) { if night { r.n = (r.cap as u32 - loaded) as u8; } continue; }
+            let breeds = reg.eff_species.get(def as usize).map(|p| p.get(Prop::Breeds)).unwrap_or(0) as u32;
+            let pct = if total >= 2 { 10 + breeds / 2 } else { 6 };
+            let mut rng = Rng::new(w.seed, w.tick, rng::hash_pos(0x7267, cell.0, ri as i32, cell.1), 0x726567);
+            if rng.below(100) < pct { r.n += 1; }
+        }
+    }
+    w.creatures.pops = pops;
+}
+
+/// Group spawn for tests, the bench and creative tools: up to `count` of a species around `at`.
+pub fn spawn_group(w: &mut World, species: Sym, at: Vec3, count: u32, r: i32) -> u32 {
+    if !w.creatures.ready { crate::creatures::rebuild(w); }
+    let Some(&def) = w.reg.species_ix.get(&species) else { return 0 };
+    let mut rng = w.rng(w.ents.next_id as u64, 0x6772); let mut n = 0;
+    for _ in 0..count {
+        let (x, z) = ((at.x.floor() as i32) + rng.range(-r, r), (at.z.floor() as i32) + rng.range(-r, r));
+        let y = entity_stand(w, x, at.y.floor() as i32, z);
+        if make(w, def, Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5), false, false).is_some() { n += 1; }
+    }
+    flush_fires(w);
+    n
+}
+fn entity_stand(w: &World, x: i32, y: i32, z: i32) -> i32 { crate::path::settle(w, BlockPos::new(x, y, z), &crate::path::Caps::BEAST).map(|p| p.y).unwrap_or(y) }
+#[allow(unused_imports)] use entity as _;

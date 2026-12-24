@@ -1,0 +1,89 @@
+// ---- fx.wgsl : targeted-block highlight with dig cracks, and stateless weather particles ----
+struct TOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) rel: vec3<f32>, @location(2) @interpolate(flat) face: u32 };
+
+@vertex fn vs_target(@builtin(vertex_index) vi: u32) -> TOut {
+    var o: TOut;
+    let face = vi / 6u;
+    let c = (3492u >> (2u * (vi % 6u))) & 3u;
+    let cu = f32(c & 1u); let cv = f32(c >> 1u);
+    let axis = face >> 1u;
+    let pos_side = (face & 1u) == 0u;
+    var nn = vec3<f32>(1.0, 0.0, 0.0); var uu = vec3<f32>(0.0, 0.0, 1.0); var vv = vec3<f32>(0.0, 1.0, 0.0);
+    if (axis == 1u) { nn = vec3<f32>(0.0, 1.0, 0.0); uu = vec3<f32>(1.0, 0.0, 0.0); vv = vec3<f32>(0.0, 0.0, 1.0); }
+    if (axis == 2u) { nn = vec3<f32>(0.0, 0.0, 1.0); uu = vec3<f32>(1.0, 0.0, 0.0); vv = vec3<f32>(0.0, 1.0, 0.0); }
+    var local = uu * cu + vv * cv + nn * select(0.0, 1.0, pos_side);
+    local = (local - 0.5) * 1.006 + 0.5;
+    let rel = G.target_block.xyz + local;
+    o.rel = rel;
+    o.uv = vec2<f32>(cu, cv);
+    o.face = face;
+    o.clip = G.main_view_proj * vec4<f32>(rel, 1.0);
+    return o;
+}
+@fragment fn fs_target(v: TOut) -> @location(0) vec4<f32> {
+    let dig = clamp(G.target_block.w, 0.0, 1.0);
+    let e = min(min(v.uv.x, 1.0 - v.uv.x), min(v.uv.y, 1.0 - v.uv.y));
+    let n1 = textureSample(noise_tex, repeat_samp, v.uv * 0.31 + vec2<f32>(f32(v.face) * 0.37, 0.11)).a;
+    // a chalk line: uneven width, slightly broken
+    let wdt = 0.022 + 0.018 * n1;
+    let line = (1.0 - smoothstep(wdt * 0.5, wdt, e)) * smoothstep(0.12, 0.3, n1 + 0.25);
+    // cracks grow from fine to wide as digging goes on
+    let cr = textureSample(patterns, repeat_samp, v.uv * 0.42 + vec2<f32>(f32(v.face) * 0.21, 0.4), 6).r;
+    let crack = smoothstep(0.93 - dig * 0.62, 0.99 - dig * 0.5, cr) * step(0.02, dig);
+    let dark = max(crack * 0.82, 0.0);
+    let light = line * 0.5;
+    let glow = (G.ambient_sky.rgb + G.key_color.rgb * 0.3 + vec3<f32>(0.25)) * 1.2;
+    // premultiplied: darken with the cracks, add the chalk
+    let a = clamp(dark + light * 0.25, 0.0, 1.0);
+    return vec4<f32>(glow * light * (1.0 - dark) + vec3<f32>(0.02, 0.018, 0.03) * dark, a) * (1.0 - fog_amount(v.rel));
+}
+
+// Weather: every particle's position is a pure function of its index and the time, wrapped in a box around the camera.
+struct WOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) @interpolate(flat) shade: vec4<f32>, @location(2) rel: vec3<f32> };
+const BOX: vec3<f32> = vec3<f32>(36.0, 28.0, 36.0);
+
+@vertex fn vs_weather(@builtin(vertex_index) vi: u32) -> WOut {
+    var o: WOut;
+    let id = vi / 6u;
+    let c = (3492u >> (2u * (vi % 6u))) & 3u;
+    let cu = f32(c & 1u) - 0.5; let cv = f32(c >> 1u);
+    let kind = u32(G.misc.x);
+    let t = G.cam_frac.w;
+    let fi = f32(id);
+    let seed = vec3<f32>(hash11(fi * 0.731 + 0.17), hash11(fi * 1.377 + 3.1), hash11(fi * 0.913 + 7.7));
+    var speed = 15.0 + 5.0 * seed.x; var len = 0.55; var width = 0.014;
+    if (kind == 1u) { speed = 1.3 + 0.7 * seed.x; len = 0.05; width = 0.05; }
+    if (kind == 2u) { speed = 0.7 + 0.5 * seed.x; len = 0.035; width = 0.035; }
+    var vel = vec3<f32>(G.wind.x * 0.6, -speed, G.wind.y * 0.6);
+    if (kind != 0u) { vel += vec3<f32>(sin(t * 0.9 + fi), 0.0, cos(t * 0.7 + fi * 1.3)) * 0.5 + vec3<f32>(G.wind.x, 0.0, G.wind.y) * 0.8; }
+    // world-anchored: subtract the camera so drops do not travel with the player
+    let world = seed * BOX + vel * t - vec3<f32>(G.cam_wrap.x, f32(G.cam_block.y & 255) + G.cam_frac.y, G.cam_wrap.z);
+    let p = (fract(world / BOX) - 0.5) * BOX;
+    let dir = normalize(vel);
+    let side = normalize(cross(dir, p + dir * 0.01));
+    let rel = p + side * (cu * width) + dir * (-cv * len);
+    o.rel = rel;
+    o.uv = vec2<f32>(cu + 0.5, cv);
+    let edge = 1.0 - smoothstep(0.34, 0.5, max(abs(p.x) / BOX.x, max(abs(p.y) / BOX.y, abs(p.z) / BOX.z)));
+    let near = smoothstep(0.4, 1.6, length(p));
+    o.shade = vec4<f32>(f32(kind), edge * near, seed.z, 0.0);
+    o.clip = G.main_view_proj * vec4<f32>(rel, 1.0);
+    if (f32(id) >= G.misc.y) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+    return o;
+}
+@fragment fn fs_weather(v: WOut) -> @location(0) vec4<f32> {
+    let kind = u32(v.shade.x);
+    let light = G.ambient_sky.rgb * 1.6 + G.key_color.rgb * 0.35 * G.key_dir.w + vec3<f32>(0.5, 0.65, 1.0) * G.ambient_ground.w * 2.0;
+    var a = v.shade.y;
+    var c = light;
+    if (kind == 0u) {
+        a *= (1.0 - abs(v.uv.x - 0.5) * 2.0) * smoothstep(0.0, 0.25, v.uv.y) * smoothstep(1.0, 0.6, v.uv.y) * (0.16 + 0.16 * v.shade.z);
+        c = light * vec3<f32>(0.75, 0.85, 1.0);
+    } else {
+        let r = length(v.uv - vec2<f32>(0.5));
+        a *= smoothstep(0.5, 0.22, r) * select(0.55, 0.85, kind == 1u);
+        if (kind == 2u) { c = mix(vec3<f32>(0.10, 0.09, 0.09), vec3<f32>(1.6, 0.6, 0.15), step(0.82, v.shade.z)) * mix(light, vec3<f32>(1.0), step(0.82, v.shade.z)); }
+    }
+    a *= (1.0 - G.post.w) * (1.0 - fog_amount(v.rel) * 0.7);
+    return vec4<f32>(c * a, a);
+}

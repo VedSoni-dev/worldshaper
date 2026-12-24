@@ -8,7 +8,8 @@ pub(crate) const RESPONSE_MAX: u64 = 256 * 1024;
 
 /// Why a call gave no usable text. Carries no response text and no request data.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Fail { Transport, Timeout, Status { code: u16, retry_after: Option<Duration> }, TooLarge, Shape, Refused, Truncated }
+pub(crate) enum Fail { Transport, Timeout, Status { code: u16, retry_after: Option<Duration> }, TooLarge, Shape, Refused, Truncated,
+    /** The agent is still starting or has stopped. */ NotReady, /** The agent is not signed in. */ Auth, /** The agent tried to use a tool or asked for a permission. */ Tool }
 
 impl Fail {
     pub fn retryable(&self) -> bool {
@@ -16,14 +17,14 @@ impl Fail {
     }
     /// The service could not be reached or is not answering: counts towards `AiStatus::Offline`.
     pub fn is_outage(&self) -> bool {
-        match self { Fail::Transport | Fail::Timeout => true, Fail::Status { code, .. } => matches!(code, 401 | 403 | 408 | 429 | 500..=599), _ => false }
+        match self { Fail::Transport | Fail::Timeout | Fail::NotReady | Fail::Auth => true, Fail::Status { code, .. } => matches!(code, 401 | 403 | 408 | 429 | 500..=599), _ => false }
     }
     pub fn class(&self) -> AiError {
         match self {
-            Fail::Transport => AiError::Network, Fail::Timeout => AiError::Timeout,
-            Fail::Status { code: 401 | 403, .. } => AiError::Auth, Fail::Status { code: 429, .. } => AiError::RateLimited,
+            Fail::Transport | Fail::NotReady => AiError::Network, Fail::Timeout => AiError::Timeout,
+            Fail::Status { code: 401 | 403, .. } | Fail::Auth => AiError::Auth, Fail::Status { code: 429, .. } => AiError::RateLimited,
             Fail::Status { code: 500..=599, .. } => AiError::Server, Fail::Status { .. } => AiError::Rejected,
-            Fail::TooLarge | Fail::Shape | Fail::Truncated => AiError::BadReply, Fail::Refused => AiError::Refused,
+            Fail::TooLarge | Fail::Shape | Fail::Truncated => AiError::BadReply, Fail::Refused | Fail::Tool => AiError::Refused,
         }
     }
 }
@@ -37,6 +38,14 @@ pub(crate) fn valid_base_url(url: &str) -> bool {
     let host = rest.split('/').next().unwrap_or("");
     let name = host.strip_prefix("[::1]").map(|_| "[::1]").unwrap_or_else(|| host.split(':').next().unwrap_or(""));
     matches!(name, "127.0.0.1" | "localhost" | "[::1]")
+}
+/// Ollama is only ever spoken to on this machine.
+pub(crate) fn is_local_url(url: &str) -> bool { url.starts_with("http://") && valid_base_url(url) }
+
+/// An agent for plain http on this machine: no proxy, no redirects.
+pub(crate) fn local_agent() -> ureq::Agent {
+    ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).max_redirects_will_error(false)
+        .timeout_connect(Some(Duration::from_millis(500))).proxy(None).user_agent("worldshaper-game").build().into()
 }
 
 pub(crate) struct Http { agent: ureq::Agent, url: String }
@@ -67,7 +76,7 @@ impl Http {
     }
 }
 
-fn fail_of(e: &ureq::Error) -> Fail {
+pub(crate) fn fail_of(e: &ureq::Error) -> Fail {
     match e { ureq::Error::Timeout(_) => Fail::Timeout, ureq::Error::BodyExceedsLimit(_) => Fail::TooLarge, _ => Fail::Transport }
 }
 

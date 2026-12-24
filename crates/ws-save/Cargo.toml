@@ -11,9 +11,10 @@ ws-voxel.workspace = true
 serde.workspace = true
 postcard.workspace = true
 zstd.workspace = true
-crc32fast.workspace = true
 blake3.workspace = true
-png.workspace = true
+ron.workspace = true
+libc.workspace = true
+objc2-foundation.workspace = true
 thiserror.workspace = true
 log.workspace = true
 

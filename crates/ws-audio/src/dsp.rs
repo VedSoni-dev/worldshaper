@@ -55,7 +55,7 @@ impl Xs {
 }
 /// Saw in -1..1 for a phase in 0..1.
 #[inline] pub fn saw(ph: f32, w: f32) -> f32 { 2.0 * ph - 1.0 - blep(ph, w) }
-#[inline] pub fn pulse(ph: f32, w: f32) -> f32 { let p2 = if ph >= 0.5 { ph - 0.5 } else { ph + 0.5 }; 0.5 * (saw(ph, w) - saw(p2, w)) * 2.0 }
+#[inline] pub fn pulse(ph: f32, w: f32) -> f32 { let p2 = if ph >= 0.5 { ph - 0.5 } else { ph + 0.5 }; saw(ph, w) - saw(p2, w) }
 
 /// State variable filter (trapezoidal). `bp` is normalised to unity gain at the centre.
 #[derive(Clone, Copy, Default, Debug)]
@@ -106,6 +106,7 @@ impl Reverb {
         self.t60 = t60;
         for i in 0..FDN { self.g[i] = 10f32.powf(-3.0 * self.lines[i].len() as f32 / (self.sr * t60.max(0.05))); }
     }
+    pub fn buffers(&mut self) -> impl Iterator<Item = &mut Vec<f32>> { self.quiet = 0; self.cleared = false; self.lp = [0.0; FDN]; self.lines.iter_mut().chain(self.ap.iter_mut()) }
     /// Adds the wet signal to `ol`/`or`. Costs nothing while the input and the tail are silent.
     pub fn process(&mut self, il: &[f32], ir: &[f32], ol: &mut [f32], or: &mut [f32], wet: f32) {
         let n = il.len();
@@ -121,7 +122,8 @@ impl Reverb {
         let s = 0.353_553_4; // 1/sqrt(8)
         for i in 0..n {
             let mut xl = il[i]; let mut xr = ir[i];
-            for (j, x) in [(0usize, &mut xl), (1, &mut xl), (2, &mut xr), (3, &mut xr)] {
+            for j in 0..4 {
+                let x = if j < 2 { &mut xl } else { &mut xr };
                 let b = &mut self.ap[j]; let k = self.ap_i[j];
                 let d = b[k]; let y = d - 0.6 * *x; b[k] = *x + 0.6 * y; *x = y;
                 self.ap_i[j] = if k + 1 >= b.len() { 0 } else { k + 1 };

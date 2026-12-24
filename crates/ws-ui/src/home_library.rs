@@ -22,6 +22,10 @@ pub struct Library {
     buf: String,
 }
 
+impl Library {
+    pub(super) fn stage_delete(&mut self, creation: bool) { if creation { self.confirm_cdelete = true } else { self.confirm_delete = true } }
+}
+
 const INSPECTOR: f32 = 320.0;
 
 /// Label over value, the quiet way facts are listed in both inspectors.
@@ -54,8 +58,9 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
     }
     // Something is always selected: the inspector never jumps in and out.
     if !lib.order.iter().any(|&i| w[i].id == lib.selected) {
+        // A question about a world that is gone goes with it.
+        if !lib.selected.is_empty() || lib.order.is_empty() { lib.confirm_delete = false; }
         lib.selected = lib.order.iter().find(|&&i| w[i].id == app.last_world).or(lib.order.first()).map(|&i| w[i].id.clone()).unwrap_or_default();
-        lib.confirm_delete = false;
     }
     let sel = w.iter().find(|x| x.id == lib.selected);
     if lib.rename_for != lib.selected { lib.rename_for.clone_from(&lib.selected); lib.rename = sel.map(|x| safe(&x.name, 32)).unwrap_or_default(); }
@@ -69,7 +74,7 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
             if ui.put(Rect::new(c[0] - 80.0, c[1] + 16.0, 160.0, 40.0)).button("New World", ButtonKind::Primary).clicked { go = Some(Screen::NewWorld); }
         } else {
             let gw = b.w - INSPECTOR - 24.0;
-            ui.put(Rect::new(b.x, b.y, 280.0, 28.0)).search_field("world_search", &mut lib.query, "Search");
+            ui.put(Rect::new(b.x, b.y + 4.0, 280.0, 28.0)).search_field("world_search", &mut lib.query, "Search");
             ui.put(Rect::new(b.x + gw - 240.0, b.y, 240.0, 28.0)).segmented("", &mut lib.sort, &["Recent", "Name", "Size"]);
             let grid = Rect::new(b.x, b.y + 44.0, gw, b.h - 44.0);
             if lib.order.is_empty() {
@@ -263,7 +268,7 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
     lib.corder.clear();
     lib.corder.extend((0..cs.len()).filter(|&i| kind.is_none_or(|k| cs[i].thing.kind == k) && (lib.cquery.is_empty() || matches(&cs[i].name, &lib.cquery))));
     lib.corder.sort_unstable_by(|&a, &b| cs[a].name.to_lowercase().cmp(&cs[b].name.to_lowercase()).then(a.cmp(&b)));
-    if !lib.corder.iter().any(|&i| Some(cs[i].thing) == lib.cselected) { lib.cselected = lib.corder.first().map(|&i| cs[i].thing); lib.confirm_cdelete = false; }
+    if !lib.corder.iter().any(|&i| Some(cs[i].thing) == lib.cselected) { if lib.cselected.is_some() || lib.corder.is_empty() { lib.confirm_cdelete = false; } lib.cselected = lib.corder.first().map(|&i| cs[i].thing); }
     let sel = lib.cselected.and_then(|t| cs.iter().find(|c| c.thing == t));
     let last_world = data.worlds.iter().find(|w| w.id == app.last_world).or_else(|| data.worlds.iter().max_by_key(|w| w.last_played));
 
@@ -271,17 +276,15 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         let th = ui.th;
         let Inner { body: b, side, foot } = inner(rc, true);
         ui.area(side, |ui| {
-            for (i, (label, k)) in KINDS.iter().enumerate() {
+            for (i, (label, _)) in KINDS.iter().enumerate() {
                 if ui.sidebar_row(label, None, lib.kind == i).clicked { lib.kind = i; }
-                let n = cs.iter().filter(|c| k.is_none_or(|k| c.thing.kind == k)).count();
-                if n > 0 { ui.tooltip(if n == 1 { "1 saved" } else { "Several saved" }); }
             }
         });
         if cs.is_empty() {
             empty_state(ui, b, "Nothing saved yet", "Fuse or describe something in a world, then choose Save to Creations.");
         } else {
             let gw = b.w - INSPECTOR - 24.0;
-            ui.put(Rect::new(b.x, b.y, 280.0, 28.0)).search_field("creation_search", &mut lib.cquery, "Search");
+            ui.put(Rect::new(b.x, b.y + 4.0, 280.0, 28.0)).search_field("creation_search", &mut lib.cquery, "Search");
             let grid = Rect::new(b.x, b.y + 44.0, gw, b.h - 44.0);
             if lib.corder.is_empty() { empty_state(ui, grid, "Nothing here", "Try another kind or fewer letters."); }
             let cols = ((gw + 12.0) / (148.0 + 12.0)).floor().max(1.0) as u32;

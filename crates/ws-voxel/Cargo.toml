@@ -6,7 +6,6 @@ publish.workspace = true
 
 [dependencies]
 ws-types.workspace = true
-ws-content.workspace = true
 glam.workspace = true
 bytemuck.workspace = true
 rustc-hash.workspace = true

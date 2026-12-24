@@ -1,9 +1,330 @@
-//! OWNER: rule engine agent. Native behaviour of properties (falling, heat, cold, corrosion, explosions...).
+//! OWNER: rule engine agent. Native behaviour of properties that is not fire, fluid or growth: heat, cold,
+//! porous, corrosion, loose and floating blocks, charge and conduction, explosions.
+//! Natives read effective properties only, so a law that changes a property changes the physics.
+use crate::rules::{core::*, eval::{ignited, is_wet, stores_level}, index::*, with};
 use crate::world::World;
-use ws_types::*;
+use ws_types::{glam::Vec3, limits as l, rng::mix, *};
+
 /// Called by the lead: tick phase "falling" and other per-tick natives, after fluids and fire.
-pub fn step(_w: &mut World) {}
+pub fn step(w: &mut World) { with(w, |e, w| e.step_natives(w)) }
 /// Called by the lead (Op::Ignite, strikers): set a cell burning if it can burn. True when it caught.
-pub fn ignite(_w: &mut World, _at: BlockPos, _by: EntityId) -> bool { false }
+pub fn ignite(w: &mut World, at: BlockPos, by: EntityId) -> bool { with(w, |e, w| e.ignite(w, at, by)) }
 /// Called by the lead (Op::Explode): budgeted explosion.
-pub fn explode(_w: &mut World, _at: BlockPos, _r: u8, _power: u8, _by: EntityId) {}
+pub fn explode(w: &mut World, at: BlockPos, r: u8, power: u8, by: EntityId) { with(w, |e, _| e.explode_at(at, r, power, by)) }
+
+/// Ticks between support checks of a charged cell.
+const CHARGE_CHECK: u64 = 6;
+
+impl Engine {
+    /// Random tick of one cell: every native that works on random ticks, in a fixed order. Edits are deferred.
+    pub(crate) fn native_tick<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos, c: Cell) {
+        if c.has(Flag::Burning) { return; } // the fire step owns burning cells
+        let p = *ix.bprops(c.block());
+        let h = roll(self.env.seed, self.env.now, cell_key(pos), 0x9A71);
+        use Prop::*;
+        if p.has(Growth) && !p.has(Fluid) { self.grow(ix, w, pos, c, &p, mix(h ^ 1)); }
+        if p.has(Spread) { self.spread(ix, w, pos, c, &p, mix(h ^ 2)); }
+        if p.has(Porous) { self.soak(ix, w, pos, c, &p, mix(h ^ 3)); }
+        if p.has(Heat) { self.heat(ix, w, pos, p.get(Heat), mix(h ^ 4)); }
+        if p.has(Cold) { self.cold(ix, w, pos, p.get(Cold)); }
+        if p.has(Corrosive) { self.corrode(ix, w, pos, c, p.get(Corrosive), mix(h ^ 5)); }
+        if p.has(Decay) { self.decay(ix, w, pos, c, &p, mix(h ^ 6)); }
+        if p.has(Sunfed) || p.has(Thirsty) { self.wither(ix, w, pos, c, &p, mix(h ^ 7)); }
+        if c.has(Flag::Wet) && !p.has(Wet) && mix(h ^ 8) & 3 == 0 && !self.wet_beside(ix, w, pos) { self.edit(w, pos, EditOp::Flag(Flag::Wet, false), Subject::None); }
+    }
+    /// Random tick of an entity: hot, cold and wet bodies act on the cells around their feet.
+    pub(crate) fn native_entity_tick<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, e: &EntRef) {
+        let h = roll(self.env.seed, self.env.now, e.id.0 as u64, 0x9A72);
+        if e.props.has(Prop::Heat) || e.flags & Flag::Burning as u8 != 0 { self.heat(ix, w, e.cell(), e.props.get(Prop::Heat).max(if e.flags & Flag::Burning as u8 != 0 { 60 } else { 0 }), h); }
+        if e.props.has(Prop::Cold) { self.cold(ix, w, e.cell(), e.props.get(Prop::Cold)); }
+        if e.props.has(Prop::Wet) || e.flags & Flag::Wet as u8 != 0 {
+            for f in Face::ALL { let q = e.cell().step(f); if w.cell(q).has(Flag::Burning) { self.edit(w, q, EditOp::Flag(Flag::Burning, false), Subject::Ent(e.id)); } }
+        }
+    }
+    fn wet_beside<W: Sim>(&self, ix: &RuleIndex, w: &W, pos: BlockPos) -> bool {
+        Face::ALL.iter().any(|f| { let n = w.cell(pos.step(*f)); !n.is_air() && is_wet(n, ix.bprops(n.block())) })
+    }
+    pub(crate) fn can_light(&self, at: BlockPos) -> bool {
+        self.burning < FIRE_ACTIVE_CAP && self.burning_in.get(&RegionId::of(at)).copied().unwrap_or(0) < FIRE_REGION_CAP
+    }
+    /// Heat v at `pos`: lights one neighbour, melts what melts, dries what is wet.
+    fn heat<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos, v: u8, h: u64) {
+        let lit = Face::ALL[(h % 6) as usize];
+        for f in Face::ALL {
+            let q = pos.step(f);
+            let n = w.cell(q);
+            if n.is_air() { continue; }
+            let (nb, np) = (n.block(), ix.bprops(n.block()));
+            if np.has(Prop::Meltable) && np.get(Prop::Meltable) as u32 + v as u32 >= 100 && ix.reg.form(nb, Form::Melted) != nb {
+                self.edit(w, q, EditOp::Block(ix.reg.form(nb, Form::Melted)), Subject::None);
+                continue;
+            }
+            if n.has(Flag::Wet) { self.edit(w, q, EditOp::Flag(Flag::Wet, false), Subject::None); }
+            let dried = ix.reg.form(nb, Form::Dried);
+            if dried != nb && is_wet(n, np) && (h >> 20) & 1 == 0 { self.edit(w, q, EditOp::Block(dried), Subject::None); continue; }
+            if f == lit && self.env.fire_spreads && ignited(ix, n).is_some() {
+                let chance = v as u64 * np.get(Prop::Flammable) as u64; // percent x 100
+                if (h >> 8) % 10_000 < chance && self.can_light(q) && !self.edits_full() && self.charge_native(q, 2) && self.edit(w, q, EditOp::Flag(Flag::Burning, true), Subject::None) {
+                    self.stats.ignitions += 1;
+                    self.note(w, q, EventKind::Ignited { block: ix.reg.block(nb).key });
+                }
+            }
+        }
+    }
+    /// Cold v at `pos`: puts out neighbours and freezes what freezes.
+    fn cold<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos, v: u8) {
+        for f in Face::ALL {
+            let q = pos.step(f);
+            let n = w.cell(q);
+            if n.is_air() { continue; }
+            if n.has(Flag::Burning) { self.edit(w, q, EditOp::Flag(Flag::Burning, false), Subject::None); continue; }
+            let (nb, np) = (n.block(), ix.bprops(n.block()));
+            // only still fluid freezes, or thin sheets of flow would turn into full blocks
+            if np.has(Prop::Freezable) && np.get(Prop::Freezable) as u32 + v as u32 >= 100 && ix.reg.form(nb, Form::Frozen) != nb && (!np.has(Prop::Fluid) || n.level() == 15) {
+                self.edit(w, q, EditOp::Block(ix.reg.form(nb, Form::Frozen)), Subject::None);
+            }
+        }
+    }
+    fn soak<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos, c: Cell, p: &Props, h: u64) {
+        if is_wet(c, p) || h % 100 >= p.get(Prop::Porous) as u64 || !self.wet_beside(ix, w, pos) { return; }
+        let soaked = ix.reg.form(c.block(), Form::Soaked);
+        if p.get(Prop::Porous) >= 50 && soaked != c.block() { self.edit(w, pos, EditOp::Block(soaked), Subject::None); }
+        else { self.edit(w, pos, EditOp::Flag(Flag::Wet, true), Subject::None); }
+    }
+    fn corrode<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos, c: Cell, v: u8, h: u64) {
+        let q = pos.step(Face::ALL[(h % 6) as usize]);
+        let n = w.cell(q);
+        if n.is_air() || n.block() == c.block() { return; }
+        let np = ix.bprops(n.block());
+        if np.get(Prop::Hard) >= v || np.has(Prop::Fluid) || np.has(Prop::Corrosive) || self.edits_full() || !self.charge_native(q, 2) { return; }
+        if self.edit(w, q, EditOp::Block(BlockId::AIR), Subject::Cell(pos)) && self.fizzles < 8 { self.fizzles += 1; w.fx(q, sym!("fizzle"), Sym::NONE); }
+    }
+
+    // ------------------------------------------------------------ ignition and explosions
+    /// Light a cell by hand or by op. Not budgeted: someone meant it.
+    pub fn ignite<W: Sim>(&mut self, w: &mut W, at: BlockPos, by: EntityId) -> bool {
+        let ix = self.ix.clone();
+        let c = w.cell(at);
+        let Some(lit) = ignited(&ix, c) else { return false };
+        if !self.write(w, at, lit) { return false; }
+        self.stats.ignitions += 1;
+        w.emit(at, by, EventKind::Ignited { block: ix.reg.block(c.block()).key });
+        true
+    }
+    /// Queue a budgeted explosion; it goes off in the next natives phase.
+    pub fn explode_at(&mut self, at: BlockPos, r: u8, power: u8, by: EntityId) {
+        self.boom(Boom { pos: at, r: r.clamp(1, l::EFFECT_RADIUS), power: power.min(100), depth: 0, by, paid: false, tries: 0 });
+    }
+    fn step_booms<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W) {
+        if self.booms.is_empty() { return; }
+        let booms = std::mem::take(&mut self.booms);
+        let mut later: ArrayVec<Boom, 256> = ArrayVec::new();
+        for mut b in booms {
+            if self.edits_full() { later.push(b); continue; }
+            if !b.paid && !self.charge_native(b.pos, (b.r as u32).pow(3)) {
+                b.tries += 1;
+                if b.tries < 60 { later.push(b); } else { let c = w.cell(b.pos); if ix.bprops(c.block()).has(Prop::Explosive) { self.write(w, b.pos, Cell::AIR); } } // a dud
+                continue;
+            }
+            self.explode_now(ix, w, b);
+        }
+        for b in later { self.boom(b); }
+    }
+    fn explode_now<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, b: Boom) {
+        let c0 = w.cell(b.pos);
+        if !c0.is_air() && ix.bprops(c0.block()).has(Prop::Explosive) { self.write(w, b.pos, Cell::AIR); }
+        let r = b.r as i32;
+        let (rf, power) = (r as f32, b.power as f32);
+        let h = roll(self.env.seed, self.env.now, cell_key(b.pos), 0xB003);
+        for dy in -r..=r { for dz in -r..=r { for dx in -r..=r {
+            let d2 = dx * dx + dy * dy + dz * dz;
+            if d2 > r * r || d2 == 0 { continue; }
+            let p = b.pos.offset(dx, dy, dz);
+            if !p.in_height() { continue; }
+            let c = w.cell(p);
+            if c.is_air() { continue; }
+            let pr = ix.bprops(c.block());
+            if pr.has(Prop::Fluid) || pr.get(Prop::Hard) >= 100 { continue; }
+            let s = power * (rf - (d2 as f32).sqrt()) / rf;
+            if pr.has(Prop::Explosive) {
+                // caught in the blast: goes off next tick, until the chain is four deep
+                if b.depth < l::CHAIN_DEPTH { let v = pr.get(Prop::Explosive); self.boom(Boom { pos: p, r: (v / 12).clamp(1, 8), power: v, depth: b.depth + 1, by: b.by, paid: false, tries: 0 }); }
+                else if !self.edits_full() { self.write(w, p, Cell::AIR); }
+                continue;
+            }
+            if (pr.get(Prop::Hard) as f32 + pr.get(Prop::Armor) as f32 * 0.5) < s && !self.edits_full() {
+                if mix(h ^ cell_key(p)) & 3 == 0 { w.drop_loot(p, c.block()); }
+                if ix.mask_block(c.block()) & (1 << 3) != 0 { self.push(Ev::cell(Trig::Broken, p).by(if b.by.is_none() { Subject::Cell(b.pos) } else { Subject::Ent(b.by) }).slot(c.block().0 as u32)); }
+                self.write(w, p, Cell::AIR);
+            }
+        } } }
+        let mut ids = std::mem::take(&mut self.ids); ids.clear();
+        let center = b.pos.center();
+        w.near(center, rf + 1.0, 64, &mut ids);
+        for id in &ids {
+            let Some(x) = w.ent(*id) else { continue };
+            let to = x.pos + Vec3::new(0.0, 0.5, 0.0) - center;
+            let d = to.length();
+            if d >= rf { continue; }
+            let k = (rf - d) / rf;
+            let dmg = (power * 0.25 * k) as u16;
+            if dmg > 0 { w.hurt(*id, dmg, DamageKind::Blunt, b.by); }
+            w.push(*id, (if d > 0.01 { to / d } else { Vec3::Y } + Vec3::new(0.0, 0.3, 0.0)) * power * k);
+        }
+        ids.clear(); self.ids = ids;
+        self.stats.explosions += 1;
+        w.emit(b.pos, b.by, EventKind::Exploded { r: b.r });
+        w.fx(b.pos, sym!("crumble"), sym!("explode"));
+    }
+
+    // ------------------------------------------------------------ loose blocks
+    fn step_falling<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W) {
+        let now = self.env.now;
+        let due = self.fall.take(now);
+        let mut i = 0;
+        while i < due.len() {
+            if self.stats.falling as usize >= FALL_CELLS_PER_TICK || self.edits_full() { break; }
+            let p = due[i]; i += 1;
+            let fell = self.fall.pop(p);
+            self.stats.falling += 1;
+            self.fall_cell(ix, w, p, fell);
+        }
+        self.fall.done(now, due, i);
+    }
+    fn open<W: Sim>(ix: &RuleIndex, w: &W, p: BlockPos) -> bool {
+        if !p.in_height() || !w.loaded(p) { return false; }
+        let c = w.cell(p);
+        c.is_air() || { let pr = ix.bprops(c.block()); pr.get(Prop::Solid) < 50 && !pr.has(Prop::Fluid) && pr.get(Prop::Hard) <= 10 }
+    }
+    fn fall_cell<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, p: BlockPos, fell: u8) {
+        let c = w.cell(p);
+        if c.is_air() { return; }
+        let pr = *ix.bprops(c.block());
+        let loose = pr.get(Prop::Loose);
+        if loose == 0 { return; }
+        let now = self.env.now;
+        for f in Face::ALL { let n = w.cell(p.step(f)); if !n.is_air() && ix.bprops(n.block()).has(Prop::Sticky) { return; } }
+        let up = pr.get(Prop::Levity) > 50;
+        let is_fluid = |x: Cell| !x.is_air() && ix.bprops(x.block()).has(Prop::Fluid);
+        // floats: rises through fluid instead of resting under it
+        if pr.get(Prop::Buoyant) >= 50 && !up {
+            let a = w.cell(p.up());
+            if is_fluid(a) && w.loaded(p.up()) { self.write(w, p.up(), c); self.write(w, p, a); self.fall.push(now, 4, p.up(), 0, WATER_ACTIVE_CAP); return; }
+            if is_fluid(w.cell(p.down())) { return; }
+        }
+        let q = if up { p.up() } else { p.down() };
+        if Self::open(ix, w, q) {
+            self.write(w, q, c); self.write(w, p, Cell::AIR);
+            self.fall.push(now, 2, q, fell.saturating_add(1).min(200), WATER_ACTIVE_CAP);
+            return;
+        }
+        let t = w.cell(q);
+        if is_fluid(t) && q.in_height() && w.loaded(q) && !up {
+            // sinks: trades places with the fluid, one cell every four ticks
+            self.write(w, q, c); self.write(w, p, t);
+            self.fall.push(now, 4, q, 1, WATER_ACTIVE_CAP);
+            return;
+        }
+        if fell > 0 && !t.is_air() {
+            let impulse = (pr.get(Prop::Mass) as u32 * fell as u32 / 4).min(100);
+            let dmg = (pr.get(Prop::Mass) / 5) as u16;
+            if dmg > 0 {
+                let mut ids = std::mem::take(&mut self.ids); ids.clear();
+                w.near(p.center(), 0.9, 8, &mut ids);
+                for id in &ids { w.hurt(*id, dmg, DamageKind::Blunt, EntityId::NONE); }
+                ids.clear(); self.ids = ids;
+            }
+            if fell >= 2 && self.fizzles < 8 { self.fizzles += 1; w.fx(p, sym!("dust"), Sym::NONE); }
+            let tp = ix.bprops(t.block());
+            if tp.has(Prop::Brittle) && impulse + tp.get(Prop::Brittle) as u32 > 100 && tp.get(Prop::Hard) < 100 {
+                self.shatter(ix, w, q, t);
+                self.fall.push(now, 2, p, fell, WATER_ACTIVE_CAP);
+                return;
+            }
+            if pr.has(Prop::Brittle) && impulse + pr.get(Prop::Brittle) as u32 > 100 { self.shatter(ix, w, p, c); return; }
+        }
+        // slides off a pillar: the side and the cell under it are open
+        if loose >= 70 && !up {
+            let h = roll(self.env.seed, now, cell_key(p), 0x511D);
+            for k in 0..4 {
+                let s = p.step(Face::SIDES[(k + (h % 4) as usize) % 4]);
+                if Self::open(ix, w, s) && Self::open(ix, w, s.down()) && w.cell(s).is_air() {
+                    self.write(w, s, c); self.write(w, p, Cell::AIR);
+                    self.fall.push(now, 2, s, fell, WATER_ACTIVE_CAP);
+                    return;
+                }
+            }
+        }
+    }
+    /// A brittle block breaks without drops; an explosive one goes off.
+    fn shatter<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, p: BlockPos, c: Cell) {
+        let pr = ix.bprops(c.block());
+        self.write(w, p, Cell::AIR);
+        if ix.mask_block(c.block()) & (1 << 3) != 0 { self.push(Ev::cell(Trig::Broken, p).slot(c.block().0 as u32)); }
+        if pr.has(Prop::Explosive) { let v = pr.get(Prop::Explosive); self.boom(Boom { pos: p, r: (v / 12).clamp(1, 8), power: v, depth: 0, by: EntityId::NONE, paid: false, tries: 0 }); }
+    }
+
+    // ------------------------------------------------------------ charge
+    fn charge_level(ix: &RuleIndex, c: Cell) -> u8 { if stores_level(ix.bprops(c.block())) && !c.has(Flag::Burning) { c.level() } else { 0 } }
+    fn charged(ix: &RuleIndex, n: Cell, range: u8) -> Cell {
+        let np = ix.bprops(n.block());
+        let c = n.set_flag(Flag::Charged, true);
+        if stores_level(np) && !n.has(Flag::Burning) { c.set_level(range.min(np.get(Prop::Conductive) / 5).min(15)) } else { c }
+    }
+    fn step_charge<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W) {
+        let now = self.env.now;
+        // a fresh charge hops to conductive neighbours, one cell per tick, losing one step of range each hop
+        let due = self.hop.take(now);
+        for &p in &due {
+            self.hop.pop(p);
+            let c = w.cell(p);
+            if !c.has(Flag::Charged) { continue; }
+            let range = Self::charge_level(ix, c);
+            if range == 0 { continue; }
+            for f in Face::ALL {
+                let q = p.step(f);
+                let n = w.cell(q);
+                if n.is_air() || n.has(Flag::Charged) || !ix.bprops(n.block()).has(Prop::Conductive) || self.edits_full() { continue; }
+                self.write(w, q, Self::charged(ix, n, range - 1));
+            }
+        }
+        self.hop.done(now, due, usize::MAX);
+        // a charge lasts while a source or a stronger charged neighbour feeds it
+        let due = self.chk.take(now);
+        for &p in &due {
+            self.chk.pop(p);
+            let c = w.cell(p);
+            if !c.has(Flag::Charged) { continue; }
+            let mine = Self::charge_level(ix, c);
+            let fed = ix.bprops(c.block()).has(Prop::Charged) || Face::ALL.iter().any(|f| { let n = w.cell(p.step(*f)); !n.is_air() && (ix.bprops(n.block()).has(Prop::Charged) || (n.has(Flag::Charged) && Self::charge_level(ix, n) > mine)) });
+            if fed { self.chk.push(now, CHARGE_CHECK, p, 0, WATER_ACTIVE_CAP); } else { self.write(w, p, Self::apply_op(ix, c, EditOp::Flag(Flag::Charged, false))); }
+        }
+        self.chk.done(now, due, usize::MAX);
+        // blocks with the Charged property feed their conductive neighbours every 10 ticks
+        let due = self.src.take(now);
+        for &p in &due {
+            self.src.pop(p);
+            let c = w.cell(p);
+            if c.is_air() || !ix.bprops(c.block()).has(Prop::Charged) { continue; }
+            for f in Face::ALL {
+                let q = p.step(f);
+                let n = w.cell(q);
+                if n.is_air() || n.has(Flag::Charged) || !ix.bprops(n.block()).has(Prop::Conductive) || self.edits_full() { continue; }
+                self.write(w, q, Self::charged(ix, n, 15));
+            }
+            self.src.push(now, 10, p, 0, WATER_ACTIVE_CAP);
+        }
+        self.src.done(now, due, usize::MAX);
+    }
+
+    /// Tick phase "falling": loose blocks, charge, explosions.
+    pub fn step_natives<W: Sim>(&mut self, w: &mut W) {
+        let ix = self.ix.clone();
+        self.sync(w);
+        self.step_falling(&ix, w);
+        self.step_charge(&ix, w);
+        self.sync(w);
+        self.step_booms(&ix, w);
+        self.sync(w);
+    }
+}

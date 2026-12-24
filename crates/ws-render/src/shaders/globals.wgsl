@@ -23,7 +23,7 @@ struct Globals {
     ambient_ground: vec4<f32>,     // rgb bounce from below, w night floor
     block_light: vec4<f32>,        // rgb colour of block light (torches), w strength
     fog_color: vec4<f32>,          // rgb tint over the sky colour (1 = none), w density per metre
-    fog_params: vec4<f32>,         // x height falloff, y world y where fog starts thinning, z far fade start, w far fade end
+    fog_params: vec4<f32>,         // x height falloff per metre, y camera height above the fog floor, z far fade start, w far fade end
     weather: vec4<f32>,            // x wetness, y snow, z precipitation strength, w lightning flash
     wind: vec4<f32>,               // xy wind (m/s), zw cloud scroll offset (world metres, wrapped)
     grass_tint: vec4<f32>,         // rgb multiplier for living greens, w strength
@@ -35,7 +35,9 @@ struct Globals {
     ripple: vec4<f32>,             // xyz centre in render space, w radius (<= 0: none)
     ripple_color: vec4<f32>,       // rgb, w strength
     target_block: vec4<f32>,       // xyz min corner of the targeted block in render space, w dig progress (< 0: none)
-    extra: vec4<f32>,              // x brightness, y sea level - camera y, z shadow fade distance, w cloud height - camera y
+    extra: vec4<f32>,              // x brightness gamma, y sea level - camera y, z 1 when the final target encodes sRGB itself, w cloud height - camera y
+    misc: vec4<f32>,               // x precipitation kind (0 rain, 1 snow, 2 ash), y weather particle count, z anti-aliasing on, w sharpen amount
+    post2: vec4<f32>,              // x colour vision mode (0 off, 1 protan, 2 deutan, 3 tritan), yzw unused
 };
 @group(0) @binding(0) var<uniform> G: Globals;
 
@@ -74,7 +76,7 @@ fn sky_base(d: vec3<f32>) -> vec3<f32> {
 // 0 = clear, 1 = fully fogged. `rel` is the fragment in render space.
 fn fog_amount(rel: vec3<f32>) -> f32 {
     let d = length(rel);
-    let y = rel.y * 0.5 + G.cam_wrap.y * 0.0 + G.fog_params.y;
+    let y = rel.y * 0.5 + G.fog_params.y;
     let thin = exp(-max(y, 0.0) * G.fog_params.x);
     let x = d * G.fog_color.w * mix(0.35, 1.0, thin);
     let f = 1.0 - exp(-x * x);

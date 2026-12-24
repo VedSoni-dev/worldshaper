@@ -1,7 +1,7 @@
 //! Renders maps of generated terrain to PNG so the shape can be judged by eye.
 //!   cargo run --release -p ws-gen --example map -- <out_dir> [key=value ...]
 //! Keys: style (classic, rolling, jagged, flat, archipelago, floating, canyon, hollow), mix, size, seed, sea, x, z (centre),
-//! scale (blocks per pixel of the top view), px (image size), valley (1 = with the Classic valley), full (1 = all passes in sections).
+//! scale (blocks per pixel of the top view), px (image size), fixture (1 = built-in test registry instead of shipped content), valley (1 = with the Classic valley), full (1 = all passes in sections).
 //! Writes top.png (hill-shaded top view), climate.png (biomes), section.png (a west-east cut through the centre).
 use std::{collections::HashMap, fs::File, io::BufWriter, path::Path};
 use ws_gen::*;
@@ -29,7 +29,7 @@ fn main() {
     if let Some(v) = kv.get("style") { st.terrain = pick(TerrainStyle::ALL, |s| format!("{s:?}"), v); }
     if let Some(v) = kv.get("mix") { st.biomes = pick(BiomeMix::ALL, |s| format!("{s:?}"), v); }
     if let Some(v) = kv.get("size") { st.size = pick(WorldSize::ALL, |s| format!("{s:?}"), v); }
-    let reg = fixture::best_registry();
+    let reg = if num("fixture", 0) == 1 { std::sync::Arc::new(fixture::registry()) } else { fixture::best_registry() };
     let g = Generator::new(&st, reg.clone());
     let (cx, cz, scale, px) = (num("x", 0) as i32, num("z", 0) as i32, num("scale", 2) as i32, num("px", 768) as usize);
     let color = |b: BlockId| rgb(reg.block(b).look.base);
@@ -97,7 +97,7 @@ fn main() {
     println!("{:?} {:?} {:?} seed {} | y {}..{} | water {:.0}% | surface() {:.2} us | column {:.2} ms", st.terrain, st.biomes, st.size, st.seed, lo, hi, wet as f64 * 100.0 / (px * px) as f64, per, col_ms);
     let total = (px * px) as f64;
     let mut list: Vec<(usize, usize)> = counts.iter().copied().enumerate().filter(|c| c.1 > 0).collect();
-    list.sort_by(|a, b| b.1.cmp(&a.1));
+    list.sort_by_key(|c| std::cmp::Reverse(c.1));
     for (i, n) in list { println!("  {:>5.1}%  {}", n as f64 * 100.0 / total, reg.biomes.get(i).map(|b| b.key.as_str()).unwrap_or("-")); }
     println!("spawn {:?}", g.spawn());
 }

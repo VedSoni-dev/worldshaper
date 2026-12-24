@@ -1,6 +1,6 @@
 //! The World struct and everything the three ws-sim agents share: column storage, cell access with dirty
 //! tracking, entity storage with a spatial grid, events, render events. Read docs/build/sim-internals.md first.
-use crate::{creatures::CreatureState, entity::Brain, inventory::Inventory, light::LightQueues, player::Player, rules::RuleState, time::TimeState};
+use crate::{creatures::CreatureState, entity::Brain, inventory::Inventory, light::Light, player::Player, rules::RuleState, time::TimeState};
 use glam::Vec3;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
@@ -69,7 +69,7 @@ impl ColumnMap {
 
 /// One cell edit of this tick, in the order they happened. The rule engine drains `World::changes`
 /// (neighbour triggers, active cells, census); nothing else may clear it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CellChange { pub pos: BlockPos, pub old: Cell, pub new: Cell }
 
 /// An edited section of a column that is not loaded right now (read-your-writes for headless runs and for
@@ -216,7 +216,7 @@ impl Entities {
 
 /// A creation that is still forming in the world (fusion.md 8).
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct FormingJob { pub id: u32, pub creation: Creation, pub at: BlockPos, pub done_at: u64, pub deadline: u64, pub how: Verb, pub words: String, pub color: u32, pub instability: u8, pub waiting_ai: bool, pub count: u16 }
+pub struct FormingJob { pub id: u32, pub creation: Creation, pub at: BlockPos, pub done_at: u64, pub deadline: u64, pub how: Verb, pub words: String, pub color: u32, pub instability: u8, pub waiting_ai: bool, pub count: u16, /** given back if it is cancelled */ pub inputs: Vec<ItemStack>, pub from: Vec3, pub started: u64, /** the result already exists in this world */ pub known: bool }
 /// A structure being stamped a few blocks per tick.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StampJob { pub structure: Sym, pub at: BlockPos, pub turn: u8, pub rate: u16, pub next: u32, pub by: EntityId }
@@ -245,7 +245,7 @@ pub struct World {
     pub cols: ColumnMap,
     pub changes: Vec<CellChange>,
     pub edits_this_tick: u32,
-    pub lightq: LightQueues,
+    pub lightq: Light,
     pub parked: BTreeMap<SectionPos, Parked>,
     /// Columns that were active when the world was saved and must be back before the first tick.
     pub must_have: Vec<ColumnPos>,
@@ -266,8 +266,15 @@ pub struct World {
     pub(crate) law_sig: u64,
     pub bases: Vec<(BlockPos, u16, u32)>,
     // ---- lead-owned gameplay state
-    pub forming: Vec<FormingJob>, pub stamps: Vec<StampJob>,
+    pub forming: Vec<FormingJob>, pub(crate) forming_serial: u32, pub stamps: Vec<StampJob>,
     pub chests: BTreeMap<BlockPos, Chest>,
+    /// Creations the player retired: still defined, no longer offered or spreading.
+    pub retired: Vec<Thing>,
+    /// Ticks still to run without input (Command::SkipTicks).
+    pub skip: u32,
+    pub(crate) stations: Vec<StationKind>, pub(crate) pressures: Vec<Pressure>, pub(crate) pressures_at: u64,
+    pub(crate) settings_ver: u32, pub(crate) settings_arc: Arc<WorldSettings>,
+    pub(crate) history_arc: Arc<Vec<HistoryEntry>>, pub(crate) history_len: usize, pub(crate) history_sig: u64,
     pub people: Vec<Appearance>, pub(crate) people_dirty: bool,
     pub(crate) hud: Arc<HudView>, pub(crate) hud_dirty: bool, pub(crate) hud_sig: u64,
     pub(crate) registry_dirty: bool,
@@ -334,7 +341,7 @@ impl World {
         }
         self.edits_this_tick += 1;
         self.changes.push(CellChange { pos: p, old, new: c });
-        if old.block() != c.block() { crate::light::on_block_change(self, p, old.block(), c.block()); }
+        self.lightq.engine.edit(p, old, c);
         Some(old)
     }
     /// Replace only the block id, keeping level 0 and no flags.
@@ -350,7 +357,7 @@ impl World {
         match self.cols.get(p.column()) { Some(l) => l.col.light[(p.y >> SECTION_BITS) as usize].raw(p.local()), None => 0xF0 }
     }
     /// 0..=15: block light and sky light scaled by the time of day and weather.
-    #[inline] pub fn light_at(&self, p: BlockPos) -> u8 { let r = self.light_raw(p); let sky = ((r >> 4) as u32 * self.time.sky_light as u32 / 15) as u8; sky.max(r & 15) }
+    #[inline] pub fn light_at(&self, p: BlockPos) -> u8 { ws_voxel::effective_light(self.light_raw(p), 15 - self.time.sky_light.min(15)) }
     /// y of the highest non-air cell + 1, None when not loaded.
     #[inline] pub fn height_at(&self, x: i32, z: i32) -> Option<i32> { self.cols.get(ColumnPos::new(x >> 5, z >> 5)).map(|l| l.col.height[((x & 31) | ((z & 31) << 5)) as usize] as i32) }
     /// Feet y of the highest place to stand in this column of cells (solid below, not solid there).
@@ -371,6 +378,8 @@ impl World {
     pub fn emit(&mut self, pos: BlockPos, actor: EntityId, kind: EventKind) {
         if self.events.len() < limits::EVENTS_PER_TICK { self.events.push(Event { tick: self.tick, pos, actor, kind }); }
     }
+    /// Events emitted so far during this tick.
+    #[inline] pub fn events_this_tick(&self) -> &[Event] { &self.events[self.carry.min(self.events.len())..] }
     /// Every event emitted during the previous tick, each exactly once.
     #[inline] pub fn last_events(&self) -> &[Event] { &self.events_prev[self.carry_prev.min(self.events_prev.len())..] }
     pub fn fx(&mut self, at: Vec3, fx: Sym, color: u32, n: u8) { self.render.push(RenderEvent::Fx { at, fx, color, n }); }

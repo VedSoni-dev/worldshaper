@@ -15,9 +15,8 @@ pub(super) fn inner(rc: &SheetRects, sidebar: bool) -> Inner {
     let o = rc.outer;
     let top = rc.header.bottom() + 16.0;
     let h = rc.footer.y - 16.0 - top;
-    let side_w = if sidebar { 216.0 } else { 0.0 };
-    let side = Rect::new(o.x + 16.0, top, side_w - 16.0, h);
-    let x = o.x + if sidebar { side_w + 24.0 } else { 24.0 };
+    let side = Rect::new(rc.sidebar.x + 12.0, top, (rc.sidebar.w - 24.0).max(0.0), h);
+    let x = if sidebar { rc.sidebar.right() + 24.0 } else { o.x + 24.0 };
     Inner { body: Rect::new(x, top, o.right() - 24.0 - x, h), side, foot: Rect::new(o.x + 24.0, rc.footer.y + 12.0, o.w - 48.0, 40.0) }
 }
 
@@ -154,11 +153,33 @@ impl HomeUi {
     /// The open sheet for a settings tab (used by Pause -> Settings).
     pub fn open_settings(&mut self, tab: usize) { self.set.tab = tab; self.open(Screen::Settings); }
 
+    /// Put the menus into a named state. For screenshots and tests only: real players get there by clicking.
+    #[doc(hidden)]
+    pub fn stage(&mut self, scene: &str) {
+        self.close_all();
+        let (name, arg) = scene.split_once(':').unwrap_or((scene, ""));
+        let n: usize = arg.parse().unwrap_or(0);
+        match name {
+            "new" => { self.open(Screen::NewWorld); self.nw.name = "Hollow Vale".into(); }
+            "new_truth" => { self.open(Screen::NewWorld); self.nw.name = "Lantern Fen".into(); self.nw.pick = Some(1); self.nw.set_start(Start::Truth); }
+            "new_describe" => { self.open(Screen::NewWorld); self.nw.name = "Salt Reach".into(); self.nw.words = "a drowned world of storms where villagers worship lighthouses".into(); self.nw.set_start(Start::Describe); self.nw.reread(); }
+            "new_adv" => { self.open(Screen::NewWorld); self.nw.name = "Far Crossing".into(); self.nw.editor.advanced = true; self.nw.editor.tab = n; if n == 0 { self.nw.settings.classic_valley = false; self.nw.settings.seed = 4_815_162_342; self.nw.settings.terrain = TerrainStyle::Archipelago; self.nw.settings.sea_level = 112; } }
+            "player" => { self.open(Screen::Player); self.player.tab = n; }
+            "worlds" => self.open(Screen::MyWorlds),
+            "worlds_delete" => { self.open(Screen::MyWorlds); self.lib.stage_delete(false); }
+            "import" => self.open(Screen::Import),
+            "creations" => self.open(Screen::Creations),
+            "creations_delete" => { self.open(Screen::Creations); self.lib.stage_delete(true); }
+            "settings" => self.open_settings(n),
+            _ => {}
+        }
+    }
+
     fn reset_new_world(&mut self) {
         let n = &mut self.nw;
         n.names += 1;
         n.start = Start::Classic; n.settings = WorldSettings::default(); n.name = world_name(self.entropy ^ n.names);
-        n.editor = OptionEditor { entropy: self.entropy, ..OptionEditor::default() };
+        n.editor = OptionEditor::default(); n.editor.entropy = self.entropy;
         n.pick = None; n.own_truth.clear(); n.words.clear(); n.read_words.clear(); n.chips.clear();
     }
 
@@ -227,11 +248,11 @@ impl HomeUi {
         if ui.put(Rect::new(48.0, c.h - 52.0, 80.0, 28.0)).button("Quit", ButtonKind::Quiet).clicked { ui.emit(UiAction::QuitApp); }
         // AI status and version: a dot, a word, never colour alone.
         self.buf.clear();
-        self.buf.push_str(data.ai.line());
+        self.buf.push_str(data.ai_line());
         if !data.version.is_empty() { self.buf.push_str("  ·  "); self.buf.push_str(&data.version); }
         let w = ui.measure(&self.buf, TextStyle::Caption);
         let r = Rect::new(c.w - 24.0 - w, c.h - 52.0, w, 28.0);
-        let dot = match data.ai { AiState::Ready | AiState::Busy => th.good, AiState::Capped => th.warn, _ => th.ink3 };
+        let dot = if data.ai_live() { th.good } else { th.ink3 };
         ui.fill(Rect::new(r.x - 14.0, r.y + 11.0, 6.0, 6.0), 3.0, dot);
         ui.text_in(r, &self.buf, TextStyle::Caption, th.ink2, Align::Left);
     }
@@ -259,14 +280,16 @@ impl HomeUi {
             ];
             for (i, (st, title, blurb)) in STARTS.iter().enumerate() {
                 let r = Rect::new(b.x, b.y + i as f32 * 96.0, 320.0, 88.0);
-                let resp = tile(ui, title, r, nw.start == *st, 12.0, |ui, r, _| {
+                // Classic means the shared valley: once the land is your own, no card claims it.
+                let chosen = nw.start == *st && (*st != Start::Classic || nw.settings.classic_valley);
+                let resp = tile(ui, title, r, chosen, 12.0, |ui, r, _| {
                     ui.text(r.x + 16.0, r.y + 14.0, title, TextStyle::Headline, th.ink1);
                     ui.text_wrap(Rect::new(r.x + 16.0, r.y + 40.0, r.w - 32.0, 36.0), blurb, TextStyle::Callout, th.ink2, 2);
                 });
-                if resp.clicked && nw.start != *st { nw.set_start(*st); ui.sound("click"); }
+                if resp.clicked && !chosen { nw.set_start(*st); ui.sound("click"); }
             }
             let sy = b.y + 3.0 * 96.0 + 12.0;
-            ui.text(b.x + 4.0, sy, "THIS WORLD", TextStyle::Caption, th.ink3);
+            ui.text(b.x + 4.0, sy, "This world", TextStyle::Caption, th.ink3);
             let lines = ((b.bottom() - sy - 22.0) / ui.line_h(TextStyle::Callout)).floor().max(1.0) as u32;
             ui.text_wrap(Rect::new(b.x + 4.0, sy + 22.0, 312.0, b.bottom() - sy - 22.0), summary_text, TextStyle::Callout, th.ink2, lines);
 
@@ -293,7 +316,7 @@ impl HomeUi {
                 if ui.dropdown("Preset", &mut pick, &names[..=PRESETS.len()]).changed && pick < PRESETS.len() { apply_preset(&mut nw.settings, pick); }
                 ui.label(PRESETS.get(now).map_or("Your own mix", |p| p.blurb), TextStyle::Caption, th.ink3);
                 ui.space(8.0);
-                let cx = EditorCtx { biomes, in_game: false, ai: data.ai };
+                let cx = EditorCtx { biomes, in_game: false, ai_line: data.ai_line() };
                 world_options(ui, &mut nw.editor, &mut nw.settings, &cx);
                 ui.space(16.0);
             });
@@ -325,8 +348,7 @@ impl HomeUi {
             let th = ui.th;
             let Inner { body: b, foot, .. } = inner(rc, false);
             let stage = Rect::new(b.x, b.y, 360.0, b.h);
-            ui.fill(stage, 12.0, th.fill0);
-            ui.viewport("player_view", stage.inset(8.0), &p.look);
+            ui.viewport("player_view", stage, &p.look);
             ui.tooltip("Drag to turn");
             let x = b.x + 384.0;
             ui.put(Rect::new(x, b.y, (b.right() - x).min(480.0), 28.0)).segmented("", &mut ed.tab, &["Body", "Face", "Clothing", "Colours", "Start"]);
@@ -447,7 +469,7 @@ impl NewWorld {
                 self.chips[i].on = !self.chips[i].on;
                 self.rebuild_from_chips();
             }
-            ui.label(match data.ai { AiState::Ready | AiState::Busy if self.settings.ai_enabled => "The AI will enrich this while the world forms.", _ => "Read by the built-in imagination." }, TextStyle::Caption, th.ink3);
+            ui.label(if data.ai_live() && self.settings.ai_enabled { "The AI will enrich this while the world forms." } else { "Read by the built-in imagination." }, TextStyle::Caption, th.ink3);
         }
     }
 

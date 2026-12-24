@@ -12,7 +12,10 @@ pub struct HomeData {
     /// Newest first or any order; My Worlds sorts.
     pub worlds: Vec<WorldCard>,
     pub creations: Vec<CreationCard>,
-    pub ai: AiState,
+    /// One row per provider that ws-ai knows about: (provider, usable now, plain status or the reason it is not).
+    pub ai: Vec<(AiProvider, bool, String)>,
+    /// What is answering right now (`Off` = the built-in imagination). Never `Auto`.
+    pub ai_in_use: AiProvider,
     /// Last four characters of the stored key, "" when the key came from GAME_AI_KEY or there is none.
     pub key_tail: String,
     /// True when the key comes from the GAME_AI_KEY environment variable (cannot be removed here).
@@ -64,18 +67,36 @@ pub struct CreationCard {
     pub limits: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AiState { #[default] NoKey, Ready, Busy, Offline, Capped }
-impl AiState {
-    pub const fn line(self) -> &'static str {
-        match self {
-            AiState::NoKey => "No key: built-in imagination",
-            AiState::Ready => "AI ready",
-            AiState::Busy => "AI thinking",
-            AiState::Offline => "AI offline: built-in imagination",
-            AiState::Capped => "AI limit reached this month",
+/// One plain line per provider: what choosing it means.
+pub const fn ai_blurb(p: AiProvider) -> &'static str {
+    match p {
+        AiProvider::Auto => "Uses the best one that is ready: this Mac first, then your API key, else built-in.",
+        AiProvider::Local => "Free and private. Runs on this Mac, nothing leaves it.",
+        AiProvider::Claude => "Uses your own signed-in Claude account and its allowance.",
+        AiProvider::ChatGpt => "Uses your own signed-in ChatGPT account and its allowance.",
+        AiProvider::ApiKey => "Your own API key. You pay per use.",
+        AiProvider::Off => "No AI. The game is complete without it.",
+    }
+}
+impl HomeData {
+    /// (usable, status text) of one provider as reported by ws-app; unknown providers read as not checked yet.
+    pub fn ai_row(&self, p: AiProvider) -> (bool, &str) {
+        match self.ai.iter().find(|r| r.0 == p) {
+            Some(r) => (r.1, r.2.as_str()),
+            None => (matches!(p, AiProvider::Auto | AiProvider::Off), ""),
         }
     }
+    /// The short line for the Home corner and the world option: what is imagining right now.
+    pub fn ai_line(&self) -> &'static str {
+        match self.ai_in_use {
+            AiProvider::Local => "Imagination: Qwen on this Mac",
+            AiProvider::Claude => "Imagination: Claude",
+            AiProvider::ChatGpt => "Imagination: ChatGPT",
+            AiProvider::ApiKey => "Imagination: API key",
+            AiProvider::Auto | AiProvider::Off => "Imagination: built-in",
+        }
+    }
+    pub fn ai_live(&self) -> bool { !matches!(self.ai_in_use, AiProvider::Auto | AiProvider::Off) }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -651,6 +672,43 @@ pub fn world_line(w: &WorldCard, out: &mut String) {
 pub fn matches(hay: &str, query: &str) -> bool {
     let h = hay.to_lowercase();
     query.split_whitespace().all(|q| h.contains(&q.to_lowercase()))
+}
+
+/// A believable library for screenshots, tests and running the menus before any save exists.
+pub fn demo_data() -> HomeData {
+    let now = 1_798_000_000u64;
+    let w = |id: &str, name: &str, day: u32, laws: u32, hours: u32, mode: GameMode, mb: u64, ago_s: u64, fork: &str, truth: &str, hist: &[&str]| WorldCard {
+        id: id.into(), name: name.into(), thumb: rng::hash_str(id) | 1, day, laws, play_secs: hours * 3600 + 900, mode, bytes: mb * 1_000_000 + 340_000, last_played: now - ago_s, now,
+        forked_from: fork.into(), truth: truth.into(), history: hist.iter().map(|s| s.to_string()).collect(),
+    };
+    let c = |kind: ThingKind, key: &str, name: &str, origin: &str, from: &str, props: &[(Prop, u8)], does: &[&str], limits: &[&str]| CreationCard {
+        thing: Thing { kind, key: Sym::new(key) }, name: name.into(), origin: origin.into(), made_from: from.into(), props: props.to_vec(),
+        behaviours: does.iter().map(|s| s.to_string()).collect(), limits: limits.iter().map(|s| s.to_string()).collect(),
+    };
+    HomeData {
+        worlds: vec![
+            w("hollow-vale", "Hollow Vale", 41, 17, 6, GameMode::Survival, 48, 5400, "", "", &["Wolves hunt in the dark", "The paleleaf woods fear axes", "Maren told the village the moon is a god", "Glass wolves joined the valley", "First frost came early"]),
+            w("lantern-fen", "Lantern Fen", 12, 5, 2, GameMode::Peaceful, 19, 90_000, "", "The moon is listening.", &["Villagers leave bread out at night", "The moon is listening"]),
+            w("salt-reach", "Salt Reach", 96, 44, 21, GameMode::Survival, 211, 400_000, "Hollow Vale", "", &["The sea is leaving", "Shorepinchers walk inland", "Wrenfold split in two"]),
+            w("quiet-garden", "Quiet Garden", 7, 1, 1, GameMode::Creative, 8, 1_300_000, "", "", &["Bees learned the paths"]),
+            w("ember-barrow", "Ember Barrow", 230, 81, 55, GameMode::Survival, 512, 2_600_000, "", "Fire is afraid of song.", &["The choir keeps the hearths", "Stonehusks sleep through winter"]),
+        ],
+        creations: vec![
+            c(ThingKind::Creature, "glass_wolf", "Glass Wolf", "Hollow Vale", "Fused from wolf and clearpane", &[(Prop::Brittle, 80), (Prop::Sharp, 70), (Prop::Aggressive, 65), (Prop::Speed, 60), (Prop::Glow, 30), (Prop::Social, 30)], &["Hunts at night in packs of three.", "Shatters when it falls more than four blocks."], &["At most 48 alive at once"]),
+            c(ThingKind::Block, "ashbark", "Ashbark", "Hollow Vale", "Described: \u{201C}a tree that is already burnt\u{201D}", &[(Prop::Hard, 55), (Prop::Fuel, 90), (Prop::Fearful, 40)], &["Burns twice as long as char.", "Grows only where a fire has been."], &["Spreads up to 40 blocks per region"]),
+            c(ThingKind::Item, "moon_bread", "Moon Bread", "Lantern Fen", "Fused from bread and lumen dust", &[(Prop::Edible, 85), (Prop::Glow, 45), (Prop::Sacred, 35)], &["Feeds you and lights your way for a minute."], &[]),
+            c(ThingKind::Spell, "hush", "Hush", "Ember Barrow", "Learned from Oswin the magician", &[(Prop::Magic, 70), (Prop::Loud, 5)], &["Silences everything within eight blocks."], &["Costs 12 sway"]),
+            c(ThingKind::Building, "reed_watch", "Reed Watch", "Salt Reach", "Saved from a 9 by 14 by 9 selection", &[], &["A lookout on stilts with a lantern room."], &[]),
+            c(ThingKind::Block, "singing_stone", "Singing Stone", "Ember Barrow", "Fused from stone and bell", &[(Prop::Hard, 70), (Prop::Loud, 60), (Prop::Sacred, 20)], &["Hums when someone walks over it."], &[]),
+            c(ThingKind::Creature, "lantern_hen", "Lantern Hen", "Lantern Fen", "Fused from fenhen and lantern", &[(Prop::Glow, 75), (Prop::Fearful, 60), (Prop::Edible, 40)], &["Follows whoever carries seed.", "Lays warm eggs."], &["At most 48 alive at once"]),
+        ],
+        ai: vec![
+            (AiProvider::Auto, true, "Using Qwen on this Mac".into()), (AiProvider::Local, true, "qwen3:14b is running".into()), (AiProvider::Claude, true, "Signed in".into()),
+            (AiProvider::ChatGpt, false, "Not signed in on this Mac".into()), (AiProvider::ApiKey, false, "No key saved".into()), (AiProvider::Off, true, String::new()),
+        ],
+        ai_in_use: AiProvider::Local, key_tail: String::new(), key_from_env: false, version: "0.1.0".into(), import: ImportView::default(),
+        bindings: Action::ALL.iter().map(|a| (*a, crate::key_label(*a).to_string())).collect(), listening: None, in_game: false,
+    }
 }
 
 #[cfg(test)]

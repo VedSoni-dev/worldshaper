@@ -1,6 +1,401 @@
-//! Section meshes on the GPU, visibility and draw lists.
-use ws_types::SectionPos;
-pub struct Sections {}
+//! Section meshes on the GPU: the quad arena, the section table, uploads, visibility (frustum + connectivity flood) and draw lists.
+use crate::{arena::Arena, gpu::Gpu, hooks::Frustum};
+use glam::{IVec3, Vec3};
+use rustc_hash::FxHashMap;
+use ws_types::{ColumnPos, SectionPos};
+use ws_voxel::{faces_connected, MeshOutput, Quad, ALL_CONNECTED};
+
+pub const MAX_SLOTS: usize = 4096;
+/// Bytes per quad in the arena.
+pub const QUAD_BYTES: u64 = 12;
+const START_QUADS: u32 = 2 * 1024 * 1024;
+const MAX_QUADS: u32 = 8 * 1024 * 1024;
+/// Seconds a new column waits before it starts to fade in, and how long the fade lasts.
+pub const FADE_DELAY: f32 = 0.10;
+pub const FADE_TIME: f32 = 0.45;
+const WIN: i32 = 32;
+const WIN_Y: i32 = 8;
+const CELLS: usize = (WIN * WIN * WIN_Y) as usize;
+const NONE: u32 = u32::MAX;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+struct SectionGpu { origin: [i32; 3], fade_t0: f32 }
+
+#[derive(Clone, Copy, Default)]
+struct Slot {
+    pos: SectionPos,
+    used: bool,
+    off: u32,
+    len: u32,
+    /// Absolute quad index where each opaque face group starts; [6] = end of opaque.
+    face: [u32; 7],
+    cutout: (u32, u32),
+    water: (u32, u32),
+    translucent: (u32, u32),
+    conn: u16,
+    aabb_min: [u8; 3],
+    aabb_max: [u8; 3],
+    fade_t0: f32,
+    seen: u64,
+    /// Has geometry, so its column counts as covered by full detail.
+    counted: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Draw { pub first: u32, pub count: u32, pub slot: u32 }
+
+#[derive(Default)]
+pub struct DrawLists {
+    pub opaque: Vec<Draw>,
+    /// Opaque quads of sections that are still fading in: drawn with the dithered pipeline.
+    pub fading: Vec<Draw>,
+    pub cutout: Vec<Draw>,
+    /// Back to front.
+    pub water: Vec<Draw>,
+    pub translucent: Vec<Draw>,
+    pub quads: u32,
+    pub sections: u32,
+}
+impl DrawLists {
+    fn clear(&mut self) { self.opaque.clear(); self.fading.clear(); self.cutout.clear(); self.water.clear(); self.translucent.clear(); self.quads = 0; self.sections = 0; }
+    pub fn draws(&self) -> u32 { (self.opaque.len() + self.fading.len() + self.cutout.len() + self.water.len() + self.translucent.len()) as u32 }
+}
+
+#[derive(Clone, Copy, Default)]
+struct ColInfo { count: u16, fade_t0: f32 }
+
+pub struct Sections {
+    arena: Arena,
+    pub(crate) quad_buf: wgpu::Buffer,
+    pub(crate) table_buf: wgpu::Buffer,
+    pub(crate) layout: wgpu::BindGroupLayout,
+    pub(crate) bind: wgpu::BindGroup,
+    slots: Vec<Slot>,
+    free_slots: Vec<u32>,
+    map: FxHashMap<SectionPos, u32>,
+    cols: FxHashMap<ColumnPos, ColInfo>,
+    /// Toroidal window over section space for O(1) neighbour lookups in the flood.
+    grid: Vec<u32>,
+    pending: Vec<MeshOutput>,
+    frame: u64,
+    // flood scratch
+    mark: Vec<u64>,
+    entered: Vec<u8>,
+    queue: Vec<u32>,
+    vis: Vec<u32>,
+    sort: Vec<(f32, Draw)>,
+    pub lists: DrawLists,
+    pub shadow: [Vec<Draw>; 2],
+    /// Set when geometry changed since the far cascade was last drawn.
+    pub shadow_dirty: bool,
+    pub uploaded_bytes: u64,
+}
+
+#[inline] fn cell_index(p: SectionPos) -> usize { ((p.x & (WIN - 1)) + (p.z & (WIN - 1)) * WIN + p.y * WIN * WIN) as usize }
+
 impl Sections {
-    pub fn is_visible(&self, _p: SectionPos) -> bool { true }
+    pub fn new(gpu: &Gpu) -> Self {
+        let layout = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sections"), entries: &[
+            crate::gpu::storage_entry(0, wgpu::ShaderStages::VERTEX), crate::gpu::storage_entry(1, wgpu::ShaderStages::VERTEX)] });
+        let quad_buf = Self::make_quads(gpu, START_QUADS);
+        let table_buf = gpu.buffer("section table", (MAX_SLOTS * 16) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
+        let bind = Self::make_bind(gpu, &layout, &quad_buf, &table_buf);
+        Sections {
+            arena: Arena::new(START_QUADS), quad_buf, table_buf, layout, bind,
+            slots: vec![Slot::default(); MAX_SLOTS], free_slots: (0..MAX_SLOTS as u32).rev().collect(), map: FxHashMap::default(), cols: FxHashMap::default(),
+            grid: vec![NONE; CELLS], pending: Vec::with_capacity(256), frame: 1,
+            mark: vec![0; CELLS], entered: vec![0; CELLS], queue: Vec::with_capacity(CELLS * 6), vis: Vec::with_capacity(MAX_SLOTS), sort: Vec::with_capacity(1024),
+            lists: DrawLists { opaque: Vec::with_capacity(4096), fading: Vec::with_capacity(1024), cutout: Vec::with_capacity(2048), water: Vec::with_capacity(1024), translucent: Vec::with_capacity(1024), quads: 0, sections: 0 },
+            shadow: [Vec::with_capacity(2048), Vec::with_capacity(4096)], shadow_dirty: true, uploaded_bytes: 0,
+        }
+    }
+    fn make_quads(gpu: &Gpu, quads: u32) -> wgpu::Buffer {
+        gpu.buffer("quad arena", quads as u64 * QUAD_BYTES, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC)
+    }
+    fn make_bind(gpu: &Gpu, layout: &wgpu::BindGroupLayout, quads: &wgpu::Buffer, table: &wgpu::Buffer) -> wgpu::BindGroup {
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("sections"), layout, entries: &[crate::gpu::bind_buf(0, quads), crate::gpu::bind_buf(1, table)] })
+    }
+    pub fn gpu_bytes(&self) -> u64 { self.arena.capacity() as u64 * QUAD_BYTES + (MAX_SLOTS * 16) as u64 }
+    pub fn arena_used(&self) -> (u32, u32) { (self.arena.used(), self.arena.capacity()) }
+    pub fn pending(&self) -> usize { self.pending.len() }
+    pub fn loaded(&self) -> usize { self.map.len() }
+
+    /// Queue a mesh; the newest version of a section replaces an older one still waiting.
+    pub fn submit(&mut self, m: MeshOutput) {
+        if let Some(p) = self.pending.iter_mut().find(|p| p.pos == m.pos) { if m.version.wrapping_sub(p.version) < u32::MAX / 2 { *p = m; } } else { self.pending.push(m); }
+    }
+    pub fn remove(&mut self, pos: SectionPos) {
+        self.pending.retain(|p| p.pos != pos);
+        if let Some(i) = self.map.remove(&pos) { self.release(i); }
+    }
+    fn release(&mut self, i: u32) {
+        let s = self.slots[i as usize];
+        self.arena.free(s.off, s.len);
+        let c = cell_index(s.pos);
+        if self.grid[c] == i { self.grid[c] = NONE; }
+        if s.counted { self.uncount(s.pos.column()); }
+        self.slots[i as usize] = Slot::default();
+        self.free_slots.push(i);
+        self.shadow_dirty = true;
+    }
+    fn uncount(&mut self, col: ColumnPos) {
+        if let Some(ci) = self.cols.get_mut(&col) { ci.count = ci.count.saturating_sub(1); if ci.count == 0 { self.cols.remove(&col); } }
+    }
+    pub fn clear(&mut self) {
+        self.pending.clear(); self.map.clear(); self.cols.clear(); self.arena.clear();
+        self.slots.iter_mut().for_each(|s| *s = Slot::default());
+        self.free_slots.clear(); self.free_slots.extend((0..MAX_SLOTS as u32).rev());
+        self.grid.fill(NONE); self.lists.clear(); self.shadow[0].clear(); self.shadow[1].clear(); self.shadow_dirty = true;
+    }
+    /// When the column started fading in (None = no full-detail geometry there). The LOD layer fades out against it.
+    pub fn column_fade(&self, c: ColumnPos) -> Option<f32> { self.cols.get(&c).map(|c| c.fade_t0) }
+
+    /// Upload queued meshes, nearest to the camera first, until a budget is hit. `max_sections = usize::MAX` drains everything.
+    pub fn flush(&mut self, gpu: &Gpu, cam: Vec3, now: f32, max_sections: usize, max_bytes: u64) -> usize {
+        let (mut n, mut bytes) = (0usize, 0u64);
+        while !self.pending.is_empty() && n < max_sections && bytes < max_bytes {
+            let mut best = (0usize, f32::MAX);
+            for (i, p) in self.pending.iter().enumerate() {
+                let c = Vec3::new(p.pos.x as f32 * 32.0 + 16.0, p.pos.y as f32 * 32.0 + 16.0, p.pos.z as f32 * 32.0 + 16.0);
+                let d = c.distance_squared(cam);
+                if d < best.1 { best = (i, d); }
+            }
+            let m = self.pending.swap_remove(best.0);
+            bytes += self.upload(gpu, &m, now);
+            n += 1;
+        }
+        self.uploaded_bytes = bytes;
+        n
+    }
+
+    fn upload(&mut self, gpu: &Gpu, m: &MeshOutput, now: f32) -> u64 {
+        let total = m.quad_count() as u32;
+        let old = self.map.get(&m.pos).copied();
+        let prev = old.map(|i| (self.slots[i as usize].fade_t0, self.slots[i as usize].counted));
+        if let Some(i) = old { let s = self.slots[i as usize]; self.arena.free(s.off, s.len); self.slots[i as usize].len = 0; }
+        let off = match self.arena.alloc(total) {
+            Some(o) => o,
+            None => {
+                if !self.grow(gpu, total) { log::warn!("quad arena full ({} quads); dropping section {:?}", self.arena.capacity(), m.pos); if let Some(i) = old { self.map.remove(&m.pos); self.slots[i as usize].len = 0; self.release(i); } return 0; }
+                match self.arena.alloc(total) { Some(o) => o, None => return 0 }
+            }
+        };
+        let i = match old { Some(i) => i, None => match self.free_slots.pop() { Some(i) => i, None => { self.arena.free(off, total); return 0; } } };
+        let col = m.pos.column();
+        let counted = total > 0;
+        let fade_t0 = match (prev, counted) {
+            (Some((t, true)), true) => t,
+            (Some((t, true)), false) => { self.uncount(col); t }
+            (p, true) => {
+                let ci = self.cols.entry(col).or_insert(ColInfo { count: 0, fade_t0: now + FADE_DELAY });
+                ci.count += 1;
+                // A section joining a column that is already on screen appears at once.
+                if p.is_some() { ci.fade_t0.min(now - FADE_TIME) } else { ci.fade_t0 }
+            }
+            (p, false) => p.map(|x| x.0).unwrap_or(now),
+        };
+        let mut at = off;
+        let mut face = [0u32; 7];
+        for (f, slot) in face.iter_mut().enumerate() { *slot = off + m.face_start[f].min(m.opaque.len() as u32); }
+        let mut put = |q: &[Quad]| -> (u32, u32) {
+            let r = (at, q.len() as u32);
+            if !q.is_empty() { gpu.queue.write_buffer(&self.quad_buf, at as u64 * QUAD_BYTES, bytemuck::cast_slice(q)); }
+            at += q.len() as u32;
+            r
+        };
+        put(&m.opaque);
+        let cutout = put(&m.cutout);
+        let water = put(&m.water);
+        let translucent = put(&m.translucent);
+        let empty = m.aabb_max == [0; 3];
+        let s = Slot { pos: m.pos, used: true, off, len: total, face, cutout, water, translucent, conn: m.connectivity & ALL_CONNECTED,
+            aabb_min: if empty { [0; 3] } else { m.aabb_min }, aabb_max: if empty { [32; 3] } else { m.aabb_max }, fade_t0, seen: self.slots[i as usize].seen, counted };
+        self.slots[i as usize] = s;
+        if old.is_none() { self.map.insert(m.pos, i); }
+        let o = m.pos.origin();
+        gpu.queue.write_buffer(&self.table_buf, i as u64 * 16, bytemuck::bytes_of(&SectionGpu { origin: [o.x, o.y, o.z], fade_t0 }));
+        if m.pos.in_height() { self.grid[cell_index(m.pos)] = i; }
+        self.shadow_dirty = true;
+        total as u64 * QUAD_BYTES
+    }
+
+    /// Double the arena (bounded), keeping contents. One GPU copy; rare.
+    fn grow(&mut self, gpu: &Gpu, need: u32) -> bool {
+        let limit = (gpu.device.limits().max_storage_buffer_binding_size / QUAD_BYTES).min(MAX_QUADS as u64) as u32;
+        let cap = self.arena.capacity();
+        let mut new_cap = cap;
+        while new_cap < limit && new_cap - self.arena.used() < need.saturating_mul(2).max(cap / 2) { new_cap = (new_cap.saturating_mul(2)).min(limit); }
+        if new_cap == cap { return false; }
+        let new_buf = Self::make_quads(gpu, new_cap);
+        let mut enc = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("arena grow") });
+        enc.copy_buffer_to_buffer(&self.quad_buf, 0, &new_buf, 0, Some(cap as u64 * QUAD_BYTES));
+        gpu.queue.submit([enc.finish()]);
+        self.quad_buf = new_buf;
+        self.bind = Self::make_bind(gpu, &self.layout, &self.quad_buf, &self.table_buf);
+        self.arena.grow(new_cap);
+        log::info!("quad arena grown to {} MB", new_cap as u64 * QUAD_BYTES / (1 << 20));
+        true
+    }
+
+    /// True when the section was drawn in the last frame, or nothing is known about it.
+    pub fn is_visible(&self, p: SectionPos) -> bool {
+        match self.map.get(&p) { Some(&i) => self.slots[i as usize].seen + 1 >= self.frame, None => true }
+    }
+
+    #[inline] fn slot_at(&self, p: SectionPos) -> Option<&Slot> {
+        let i = self.grid[cell_index(p)];
+        if i == NONE { return None; }
+        let s = &self.slots[i as usize];
+        if s.used && s.pos == p { Some(s) } else { None }
+    }
+
+    /// Flood from the camera section through connected faces, frustum-testing as it goes, then build the draw lists.
+    /// `cam_block` + `cam_frac` is the camera; `radius` is the view distance in sections.
+    pub fn cull(&mut self, cam_block: IVec3, cam_frac: Vec3, frustum: &Frustum, radius: i32, now: f32, occlusion: bool) {
+        self.frame += 1;
+        let frame = self.frame;
+        self.vis.clear(); self.queue.clear(); self.lists.clear();
+        let radius = radius.clamp(1, WIN / 2 - 1);
+        let cs = SectionPos::new(cam_block.x >> 5, cam_block.y >> 5, cam_block.z >> 5);
+        let start = SectionPos::new(cs.x, cs.y.clamp(0, WIN_Y - 1), cs.z);
+        let rel_min = |p: SectionPos| Vec3::new(((p.x << 5) - cam_block.x) as f32, ((p.y << 5) - cam_block.y) as f32, ((p.z << 5) - cam_block.z) as f32) - cam_frac;
+        // queue entry: cell index | from face (0..5, 6 = none) << 16 | travelled directions << 20
+        let c0 = cell_index(start);
+        self.mark[c0] = frame; self.entered[c0] = 0x40;
+        self.queue.push(c0 as u32 | 6 << 16);
+        let mut head = 0;
+        while head < self.queue.len() {
+            let e = self.queue[head]; head += 1;
+            let (ci, from, dirs) = ((e & 0xFFFF) as usize, ((e >> 16) & 7) as usize, (e >> 20) & 63);
+            let y = (ci as i32) / (WIN * WIN);
+            // recover the absolute position from the window cell: nearest to the camera section
+            let wx = (ci as i32) & (WIN - 1); let wz = ((ci as i32) / WIN) & (WIN - 1);
+            let px = cs.x + (((wx - cs.x) & (WIN - 1)) ^ (WIN / 2)) - WIN / 2;
+            let pz = cs.z + (((wz - cs.z) & (WIN - 1)) ^ (WIN / 2)) - WIN / 2;
+            let p = SectionPos::new(px, y, pz);
+            let conn = if occlusion { self.slot_at(p).map(|s| s.conn).unwrap_or(ALL_CONNECTED) } else { ALL_CONNECTED };
+            for f in 0..6usize {
+                let opp = f ^ 1;
+                if dirs >> opp & 1 != 0 { continue; }
+                if from < 6 && !faces_connected(conn, from, f) { continue; }
+                let d = ws_types::Face::ALL[f].dir();
+                let n = SectionPos::new(p.x + d.x, p.y + d.y, p.z + d.z);
+                if n.y < 0 || n.y >= WIN_Y || (n.x - cs.x).abs() > radius || (n.z - cs.z).abs() > radius { continue; }
+                let ni = cell_index(n);
+                if self.mark[ni] != frame { self.mark[ni] = frame; self.entered[ni] = 0; }
+                if self.entered[ni] >> opp & 1 != 0 { continue; }
+                let first = self.entered[ni] == 0;
+                if first {
+                    let mn = rel_min(n);
+                    if !frustum.aabb(mn, mn + Vec3::splat(32.0)) { self.entered[ni] = 0x80; continue; }
+                } else if self.entered[ni] & 0x80 != 0 { continue; }
+                self.entered[ni] |= 1 << opp;
+                self.queue.push(ni as u32 | (opp as u32) << 16 | (dirs | 1 << f) << 20);
+                if first { let gi = self.grid[ni]; if gi != NONE && self.slots[gi as usize].used && self.slots[gi as usize].pos == n { self.vis.push(gi); } }
+            }
+        }
+        // the start cell itself
+        { let gi = self.grid[c0]; if gi != NONE && self.slots[gi as usize].used && self.slots[gi as usize].pos == start { self.vis.push(gi); } }
+
+        self.sort.clear();
+        for k in 0..self.vis.len() {
+            let i = self.vis[k];
+            let s = &mut self.slots[i as usize];
+            if s.len == 0 { s.seen = frame; continue; }
+            let base = rel_min(s.pos);
+            let mn = base + Vec3::new(s.aabb_min[0] as f32, s.aabb_min[1] as f32, s.aabb_min[2] as f32) - Vec3::splat(0.5);
+            let mx = base + Vec3::new(s.aabb_max[0] as f32, s.aabb_max[1] as f32, s.aabb_max[2] as f32) + Vec3::splat(0.5);
+            if !frustum.aabb(mn, mx) { continue; }
+            s.seen = frame;
+            let s = *s;
+            self.lists.sections += 1;
+            // A face group can only be seen from its own side of the geometry bounds.
+            let vis_face = [mn.x < 0.0, mx.x > 0.0, mn.y < 0.0, mx.y > 0.0, mn.z < 0.0, mx.z > 0.0];
+            let fading = now < s.fade_t0 + FADE_TIME;
+            let out = if fading { &mut self.lists.fading } else { &mut self.lists.opaque };
+            let mut run: Option<(u32, u32)> = None;
+            for f in 0..6 {
+                let (a, b) = (s.face[f], s.face[f + 1]);
+                if b <= a { continue; }
+                if vis_face[f] {
+                    run = match run { Some((ra, rb)) if a - rb <= 96 => Some((ra, b)), Some((ra, rb)) => { out.push(Draw { first: ra, count: rb - ra, slot: i }); self.lists.quads += rb - ra; Some((a, b)) }, None => Some((a, b)) };
+                }
+            }
+            if let Some((ra, rb)) = run { out.push(Draw { first: ra, count: rb - ra, slot: i }); self.lists.quads += rb - ra; }
+            if s.cutout.1 > 0 { self.lists.cutout.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); self.lists.quads += s.cutout.1; }
+            if s.water.1 > 0 || s.translucent.1 > 0 {
+                let c = (mn + mx) * 0.5;
+                if s.water.1 > 0 { self.sort.push((c.length_squared(), Draw { first: s.water.0, count: s.water.1, slot: i })); self.lists.quads += s.water.1; }
+                if s.translucent.1 > 0 { self.sort.push((-1.0 - c.length_squared(), Draw { first: s.translucent.0, count: s.translucent.1, slot: i })); self.lists.quads += s.translucent.1; }
+            }
+        }
+        // water has positive keys, glass negative: one sort, far to near within each kind
+        self.sort.sort_unstable_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        for (k, d) in &self.sort { if *k >= 0.0 { self.lists.water.push(*d); } else { self.lists.translucent.push(*d); } }
+    }
+
+    /// Casters for one cascade: every loaded section whose bounds reach the cascade's light-space disc.
+    /// `center` is the cascade centre in render space, `light` points to the light.
+    pub fn shadow_casters(&mut self, cascade: usize, cam_block: IVec3, cam_frac: Vec3, center: Vec3, radius: f32, light: Vec3) {
+        let out = &mut self.shadow[cascade];
+        out.clear();
+        let lit = [light.x > 0.02, light.x < -0.02, light.y > 0.02, light.y < -0.02, light.z > 0.02, light.z < -0.02];
+        for (&pos, &i) in &self.map {
+            let s = &self.slots[i as usize];
+            if s.len == 0 { continue; }
+            let c = Vec3::new(((pos.x << 5) - cam_block.x) as f32 + 16.0, ((pos.y << 5) - cam_block.y) as f32 + 16.0, ((pos.z << 5) - cam_block.z) as f32 + 16.0) - cam_frac - center;
+            let along = c.dot(light);
+            let perp = (c - light * along).length();
+            if perp > radius + 27.8 || along < -(radius + 27.8) { continue; }
+            let mut run: Option<(u32, u32)> = None;
+            for f in 0..6 {
+                let (a, b) = (s.face[f], s.face[f + 1]);
+                if b <= a || !lit[f] { continue; }
+                run = match run { Some((ra, rb)) if a - rb <= 64 => Some((ra, b)), Some((ra, rb)) => { out.push(Draw { first: ra, count: rb - ra, slot: i }); Some((a, b)) }, None => Some((a, b)) };
+            }
+            if let Some((ra, rb)) = run { out.push(Draw { first: ra, count: rb - ra, slot: i }); }
+            if s.cutout.1 > 0 { out.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); }
+        }
+        // deterministic order regardless of hash iteration
+        out.sort_unstable_by_key(|d| d.first);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Mat4;
+
+    fn frustum_all() -> Frustum { Frustum { planes: [glam::Vec4::new(0.0, 0.0, 0.0, 1.0); 5] } }
+
+    #[test]
+    fn window_cells_are_unique_within_reach() {
+        let mut seen = std::collections::HashSet::new();
+        for x in -15..=15 { for z in -15..=15 { for y in 0..8 { assert!(seen.insert(cell_index(SectionPos::new(1000 + x, y, -77 + z)))); } } }
+    }
+
+    #[test]
+    fn frustum_matches_brute_force() {
+        let vp = Mat4::perspective_infinite_reverse_rh(1.2, 16.0 / 9.0, 0.05) * Mat4::look_to_rh(Vec3::ZERO, Vec3::new(0.3, -0.2, -1.0).normalize(), Vec3::Y);
+        let f = Frustum::from_view_proj(&vp);
+        let mut r = 12345u32;
+        let mut rnd = || { r = r.wrapping_mul(1664525).wrapping_add(1013904223); (r >> 8) as f32 / 16_777_216.0 };
+        let (mut inside, mut total) = (0, 0);
+        for _ in 0..10_000 {
+            let mn = Vec3::new(rnd() * 600.0 - 300.0, rnd() * 300.0 - 150.0, rnd() * 600.0 - 300.0);
+            let mx = mn + Vec3::splat(32.0);
+            // brute force: any of a dense grid of points in the box projects inside the clip volume
+            let mut any = false;
+            'o: for i in 0..=8 { for j in 0..=8 { for k in 0..=8 {
+                let p = mn + Vec3::new(i as f32, j as f32, k as f32) * 4.0;
+                let c = vp * p.extend(1.0);
+                if c.w > 0.0 && c.x.abs() <= c.w && c.y.abs() <= c.w && c.z >= 0.0 { any = true; break 'o; }
+            } } }
+            total += 1;
+            if any { inside += 1; assert!(f.aabb(mn, mx), "box with a visible point was culled: {mn:?}"); }
+        }
+        assert!(inside > 500 && inside < total - 500, "test covers both cases: {inside}/{total}");
+        let _ = frustum_all();
+    }
 }

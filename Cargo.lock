@@ -3519,7 +3519,7 @@ dependencies = [
  "crossbeam-channel",
  "glam",
  "log",
- "ws-content",
+ "png",
  "ws-types",
 ]
 
@@ -3605,10 +3605,11 @@ name = "ws-save"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "crc32fast",
+ "libc",
  "log",
- "png",
+ "objc2-foundation 0.3.2",
  "postcard",
+ "ron",
  "serde",
  "thiserror 2.0.24",
  "ws-content",
@@ -3676,7 +3677,6 @@ dependencies = [
  "glam",
  "parking_lot",
  "rustc-hash 2.1.5",
- "ws-content",
  "ws-types",
 ]
 

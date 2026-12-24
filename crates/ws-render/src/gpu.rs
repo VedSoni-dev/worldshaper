@@ -27,10 +27,10 @@ pub struct Gpu {
 pub(crate) struct GpuInit {
     pub gpu: Gpu,
     pub surface: Option<wgpu::Surface<'static>>,
-    pub surface_caps: Option<wgpu::SurfaceCapabilities>,
+    pub config: Option<wgpu::SurfaceConfiguration>,
 }
 
-pub(crate) fn init(window: Option<Arc<winit::window::Window>>) -> Result<GpuInit, String> {
+pub(crate) fn init(window: Option<Arc<winit::window::Window>>, w: u32, h: u32) -> Result<GpuInit, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let surface = match window {
         Some(w) => Some(instance.create_surface(w).map_err(|e| format!("surface: {e}"))?),
@@ -56,16 +56,20 @@ pub(crate) fn init(window: Option<Arc<winit::window::Window>>) -> Result<GpuInit
     }))
     .map_err(|e| format!("device: {e}"))?;
     let hdr_format = if want.contains(wgpu::Features::RG11B10UFLOAT_RENDERABLE) { wgpu::TextureFormat::Rg11b10Ufloat } else { wgpu::TextureFormat::Rgba16Float };
-    let (surface_caps, out_format) = match &surface {
+    let (config, out_format) = match &surface {
         Some(s) => {
             let caps = s.get_capabilities(&adapter);
             let f = caps.formats.iter().copied().find(|f| f.is_srgb()).or(caps.formats.first().copied()).ok_or("surface has no formats")?;
-            (Some(caps), f)
+            let mut c = s.get_default_config(&adapter, w.max(1), h.max(1)).ok_or("surface is not supported by the adapter")?;
+            c.format = f;
+            c.present_mode = wgpu::PresentMode::Fifo;
+            c.desired_maximum_frame_latency = 2;
+            (Some(c), f)
         }
         None => (None, wgpu::TextureFormat::Rgba8UnormSrgb),
     };
     let gpu = Gpu { info: adapter.get_info(), features: want, hdr_format, out_format, out_srgb: out_format.is_srgb(), timestamps: want.contains(wgpu::Features::TIMESTAMP_QUERY), device, queue };
-    Ok(GpuInit { gpu, surface, surface_caps })
+    Ok(GpuInit { gpu, surface, config })
 }
 
 impl Gpu {

@@ -19,13 +19,12 @@ impl<'a> Emit<'a> {
     /// Parallelepiped with right-handed edges a, b, c. Faces in `Face` order (+a, -a, +b, -b, +c, -c), all facing outward; `skip` drops faces.
     fn prism(&mut self, o: V3, a: V3, b: V3, c: V3, skip: u8) {
         let add = |p: V3, q: V3| [p[0] + q[0], p[1] + q[1], p[2] + q[2]];
-        if skip & 1 == 0 { self.quad(add(o, a), b, c); } if skip & 2 == 0 { self.quad(o, c, b); }
-        if skip & 4 == 0 { self.quad(add(o, b), c, a); } if skip & 8 == 0 { self.quad(o, a, c); }
-        if skip & 16 == 0 { self.quad(add(o, c), a, b); } if skip & 32 == 0 { self.quad(o, b, a); }
+        let faces = [(add(o, a), b, c), (o, c, b), (add(o, b), c, a), (o, a, c), (add(o, c), a, b), (o, b, a)];
+        for (i, (p, u, v)) in faces.into_iter().enumerate() { if skip >> i & 1 == 0 { self.quad(p, u, v); } }
     }
     /// Axis-aligned box. Faces lying on the cell boundary against an opaque cube are dropped.
     fn bx(&mut self, lo: V3, hi: V3, mut skip: u8) {
-        for a in 0..3 { if hi[a] >= 16 { skip |= self.nb_opq & (1 << (2 * a)); } if lo[a] <= 0 { skip |= self.nb_opq & (2 << (2 * a)); } }
+        for a in 0..3 { let on = (hi[a] >= 16) as u8 | ((lo[a] <= 0) as u8) << 1; skip |= self.nb_opq & (on << (2 * a)); }
         self.prism(lo, [hi[0] - lo[0], 0, 0], [0, hi[1] - lo[1], 0], [0, 0, hi[2] - lo[2]], skip);
     }
     /// Box given for facing +X, turned to side `f`. `skip` may only name the Y faces or be symmetric.

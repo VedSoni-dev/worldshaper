@@ -1,6 +1,6 @@
 //! Settings: Graphics, Performance, Controls (with rebinding), Audio, Accessibility, AI, General.
 //! Every `AppSettings` field has exactly one control here (the profile lives in the Player sheet).
-use super::{main::{inner, HomeUi, Inner, Screen}, model::*};
+use super::{main::{inner, tile, HomeUi, Inner, Screen}, model::*};
 use crate::*;
 use ws_types::*;
 
@@ -13,7 +13,7 @@ pub struct SettingsEd {
 
 pub const TABS: [(&str, Icon); 7] = [
     ("Graphics", Icon::Sun), ("Performance", Icon::Bolt), ("Controls", Icon::Hand), ("Audio", Icon::Sound),
-    ("Accessibility", Icon::Eye), ("AI", Icon::Spark), ("General", Icon::Gear),
+    ("Accessibility", Icon::Eye), ("Imagination", Icon::Spark), ("General", Icon::Gear),
 ];
 
 const FPS: [u16; 5] = [30, 60, 90, 120, 0];
@@ -47,7 +47,7 @@ pub fn reset_tab(app: &mut AppSettings, tab: usize) {
         2 => { app.mouse_sensitivity_pct = d.mouse_sensitivity_pct; app.invert_y = d.invert_y; app.toggle_sprint = d.toggle_sprint; app.toggle_crouch = d.toggle_crouch; app.keys.clear(); }
         3 => { app.vol_master = d.vol_master; app.vol_music = d.vol_music; app.vol_world = d.vol_world; app.vol_voices = d.vol_voices; app.vol_ui = d.vol_ui; }
         4 => { app.ui_scale_pct = d.ui_scale_pct; app.large_text = d.large_text; app.high_contrast = d.high_contrast; app.reduce_motion = d.reduce_motion; app.reduce_flashes = d.reduce_flashes; app.color_vision = d.color_vision; app.captions = d.captions; app.view_bob = d.view_bob; }
-        5 => app.ai_model = d.ai_model,
+        5 => { app.ai_provider = d.ai_provider; app.ai_model = d.ai_model; }
         _ => {}
     }
 }
@@ -165,7 +165,7 @@ fn controls(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSett
                     ui.text_in(Rect::new(rest.right() - 160.0, rest.y, 152.0, rest.h), note, TextStyle::Caption, th.warn, Align::Left);
                 }
                 let label = if listening { "Press a key\u{2026}" } else { key.unwrap_or("Not set") };
-                if ui.put(b).button(label, if listening { ButtonKind::Primary } else { ButtonKind::Normal }).clicked { ui.emit(UiAction::Rebind(a)); }
+                if ui.put(b.inset_xy(0.0, 4.0)).button(label, if listening { ButtonKind::Primary } else { ButtonKind::Normal }).clicked { ui.emit(UiAction::Rebind(a)); }
             });
         });
     }
@@ -179,42 +179,73 @@ fn controls(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSett
 
 fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) {
     let th = ui.th;
-    ui.paragraph("The whole game works without AI: fusing, describing, talk and the Director use the built-in imagination. A key lets a model enrich them. It only ever returns checked data, never code.", TextStyle::Callout, th.ink2);
+    ui.paragraph("Fusing, describing, talk and the Director all work with the built-in imagination. A model can enrich them. It only ever returns checked data, never code, and nothing waits for it.", TextStyle::Callout, th.ink2);
     ui.space(4.0);
-    let r = ui.alloc(ui.avail().w, 36.0);
-    ui.fill(r, 8.0, th.fill0);
-    let dot = match data.ai { AiState::Ready | AiState::Busy => th.good, AiState::Capped => th.warn, AiState::Offline => th.bad, AiState::NoKey => th.ink3 };
-    ui.fill(Rect::new(r.x + 14.0, r.y + 15.0, 6.0, 6.0), 3.0, dot);
-    ui.text_in(Rect::new(r.x + 32.0, r.y, r.w - 44.0, r.h), data.ai.line(), TextStyle::Callout, th.ink1, Align::Left);
-    ui.section("Key");
-    if data.key_from_env {
-        ui.label("Using the key in the GAME_AI_KEY environment variable.", TextStyle::Callout, th.ink2);
-    } else if !data.key_tail.is_empty() {
-        ed.buf.clear();
-        ed.buf.push_str("\u{2022}\u{2022}\u{2022}\u{2022} \u{2022}\u{2022}\u{2022}\u{2022} ");
-        ed.buf.push_str(&safe(&data.key_tail, 4));
-        let shown = &ed.buf;
-        let mut remove = false;
-        ui.setting_row("Saved key", |ui, r| {
-            let (b, rest) = r.split_right(120.0);
-            ui.text_in(Rect::new(rest.x, rest.y, rest.w - 12.0, rest.h), shown, TextStyle::Num, th.ink1, Align::Right);
-            remove = ui.put(b).button("Remove Key", ButtonKind::Normal).clicked;
+    // One row per choice. Choices that cannot work right now stay visible and say why; picking one is still
+    // allowed (it is a preference), the game falls back to built-in until it is ready.
+    for &p in AiProvider::ALL {
+        let (ok, status) = data.ai_row(p);
+        let sel = app.ai_provider == p;
+        let in_use = data.ai_in_use == p || (p == AiProvider::Off && !data.ai_live() && sel);
+        let r = ui.alloc(ui.avail().w, 60.0);
+        let mut clicked = false;
+        ui.push_id(("ai_provider", p as u8), |ui| {
+            clicked = tile(ui, "row", r, sel, 12.0, |ui, r, sel| {
+                // Radio mark: ring, filled when chosen.
+                let c = Rect::new(r.x + 16.0, r.y + 21.0, 18.0, 18.0);
+                ui.stroke(c, 9.0, if sel { th.accent } else { th.ink3 }, 1.5);
+                if sel { ui.fill(c.inset(4.5), 4.5, th.accent); }
+                let (ink, ink_b) = if ok { (th.ink1, th.ink2) } else { (th.ink2, th.ink3) };
+                ui.text(r.x + 48.0, r.y + 10.0, p.label(), TextStyle::Headline, ink);
+                // Status on the right: a word and a dot, never colour alone.
+                let word = if !status.is_empty() { status } else if in_use { "In use" } else if ok { "Ready" } else { "Not available" };
+                let color = if in_use { th.good } else if ok { th.ink2 } else { th.warn };
+                let w = ui.measure(word, TextStyle::Caption).min(r.w * 0.45);
+                let sr = Rect::new(r.right() - 16.0 - w, r.y + 10.0, w, 22.0);
+                ui.fill(Rect::new(sr.x - 12.0, sr.y + 8.0, 6.0, 6.0), 3.0, color);
+                ui.text_in(sr, word, TextStyle::Caption, color, Align::Left);
+                ui.text_in(Rect::new(r.x + 48.0, r.y + 33.0, r.w - 64.0, 18.0), ai_blurb(p), TextStyle::Callout, ink_b, Align::Left);
+            }).clicked;
         });
-        if remove { ui.emit(UiAction::ClearAiKey); }
-    } else {
-        let r = ui.alloc(ui.avail().w, 36.0);
-        let (b, field) = r.split_right(104.0);
-        let f = ui.put(Rect::new(field.x, field.y, field.w - 8.0, field.h)).text_field("ai_key", &mut ed.key, "Paste your API key", 200, true);
-        let ready = ed.key.trim().len() >= 8;
-        let mut save = f.submitted && ready;
-        ui.disabled(if ready { "" } else { "Paste a key first" }, |ui| { save |= ui.put(b).button("Save Key", ButtonKind::Primary).clicked; });
-        if save { ui.emit(UiAction::SetAiKey(ed.key.trim().to_string())); ed.key.clear(); }
+        if clicked && !sel { app.ai_provider = p; ui.sound("click"); }
     }
-    ui.label("Kept in your Mac's Keychain. Never written into a world or an export.", TextStyle::Caption, th.ink3);
-    ui.section("Model");
-    let model = &mut app.ai_model;
-    ui.setting_row("Model name", |ui, r| { ui.put(r).text_field("ai_model", model, "claude-haiku-5-5", 64, false); });
-    ui.label("Leave empty for the default. Each world can switch AI off in its own options.", TextStyle::Caption, th.ink3);
+    if matches!(app.ai_provider, AiProvider::Claude | AiProvider::ChatGpt) {
+        ui.label("Starts your signed-in agent as a helper with no tools: it cannot read files or run anything.", TextStyle::Caption, th.ink3);
+    }
+    if app.ai_provider == AiProvider::ApiKey {
+        ui.section("Key");
+        if data.key_from_env {
+            ui.label("Using the key in the GAME_AI_KEY environment variable.", TextStyle::Callout, th.ink2);
+        } else if !data.key_tail.is_empty() {
+            ed.buf.clear();
+            ed.buf.push_str("\u{2022}\u{2022}\u{2022}\u{2022} \u{2022}\u{2022}\u{2022}\u{2022} ");
+            ed.buf.push_str(&safe(&data.key_tail, 4));
+            let shown = &ed.buf;
+            let mut remove = false;
+            ui.setting_row("Saved key", |ui, r| {
+                let (b, rest) = r.split_right(120.0);
+                ui.text_in(Rect::new(rest.x, rest.y, rest.w - 12.0, rest.h), shown, TextStyle::Num, th.ink1, Align::Right);
+                remove = ui.put(b).button("Remove Key", ButtonKind::Normal).clicked;
+            });
+            if remove { ui.emit(UiAction::ClearAiKey); }
+        } else {
+            let r = ui.alloc(ui.avail().w, 36.0);
+            let (b, field) = r.split_right(104.0);
+            let f = ui.put(Rect::new(field.x, field.y, field.w - 8.0, field.h)).text_field("ai_key", &mut ed.key, "Paste your API key", 200, true);
+            let ready = ed.key.trim().len() >= 8;
+            let mut save = f.submitted && ready;
+            ui.disabled(if ready { "" } else { "Paste a key first" }, |ui| { save |= ui.put(b).button("Save Key", ButtonKind::Primary).clicked; });
+            if save { ui.emit(UiAction::SetAiKey(ed.key.trim().to_string())); ed.key.clear(); }
+        }
+        ui.label("Kept in your Mac's Keychain. Never written into a world or an export.", TextStyle::Caption, th.ink3);
+    }
+    if !matches!(app.ai_provider, AiProvider::Off) {
+        ui.section("Model");
+        let hint = match app.ai_provider { AiProvider::Local => "Largest installed Qwen that fits", AiProvider::ApiKey => "claude-haiku-5-5", _ => "The provider's default" };
+        let model = &mut app.ai_model;
+        ui.setting_row("Model name", |ui, r| { ui.put(r).text_field("ai_model", model, hint, 64, false); });
+        ui.label("Optional. Leave empty for the default. Each world can switch AI off in its own options.", TextStyle::Caption, th.ink3);
+    }
 }
 
 #[cfg(test)]
@@ -227,10 +258,11 @@ mod tests {
         let mut v = serde_json::to_value(&d).unwrap();
         for (k, x) in v.as_object_mut().unwrap() {
             if matches!(k.as_str(), "profile" | "last_world" | "keys") { continue; }
-            *x = match x { serde_json::Value::Bool(b) => (!*b).into(), serde_json::Value::Number(n) => (n.as_u64().unwrap() + 1).into(), serde_json::Value::String(_) if k == "ai_model" => "x".into(), o => o.clone() };
+            let flipped = match &*x { serde_json::Value::Bool(b) => (!*b).into(), serde_json::Value::Number(n) => (n.as_u64().unwrap() + 1).into(), serde_json::Value::String(_) if k == "ai_model" => "x".into(), o => o.clone() };
+            *x = flipped;
         }
         let mut s: AppSettings = serde_json::from_value(v).unwrap();
-        s.keys.push((Action::Jump, 7)); s.quality = Quality::Low; s.color_vision = ColorVision::Tritan;
+        s.keys.push((Action::Jump, 7)); s.quality = Quality::Low; s.color_vision = ColorVision::Tritan; s.ai_provider = AiProvider::Claude;
         for t in 0..TABS.len() { reset_tab(&mut s, t); }
         assert_eq!(s, d);
     }

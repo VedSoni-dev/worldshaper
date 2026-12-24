@@ -76,6 +76,10 @@ impl Patch {
             if l.wave == Wave::Noise { l.cut0 *= m; l.cut1 *= m; } else { l.cut0 *= c; l.cut1 *= c; }
         }
     }
+    /// Rough peak of the summed layers at the onset, used to level patches built from parts.
+    pub fn est_peak(&self) -> f32 {
+        self.layers[..self.n as usize].iter().filter(|l| l.delay < 0.03).map(|l| l.gain * match (l.wave, l.filt) { (Wave::Noise, Filt::Bp) => 0.4, (Wave::Noise, Filt::Hp) => 0.5, (Wave::Noise, _) => 0.3, (_, Filt::Off) => 1.0, _ => 0.6 }).sum()
+    }
     /// Upper bound of the audible length in seconds.
     pub fn dur(&self) -> f32 { self.layers[..self.n as usize].iter().map(|l| l.len()).fold(0.0, f32::max) }
 }
@@ -83,7 +87,7 @@ impl Patch {
 const WAIT: u8 = 0; const ATT: u8 = 1; const HOLD: u8 = 2; const DEC: u8 = 3; const IDLE: u8 = 4; const DONE: u8 = 5;
 
 #[derive(Clone, Copy, Default)]
-struct LayerSt { stage: u8, rep: u8, next_in: i32, hold_left: i32, t: f32, env: f32, att_inc: f32, kd: f32, ph: f32, mph: f32, vph: f32, tph: f32, w: f32, mul_f: f32, mul_g: f32, mul_c: f32, svf: Svf }
+struct LayerSt { stage: u8, rep: u8, next_in: i32, hold_left: i32, t: f32, env: f32, att_inc: f32, kd: f32, ph: f32, mph: f32, vph: f32, tph: f32, w: f32, mul_f: f32, mul_g: f32, mul_c: f32, cut: f32, svf: Svf }
 
 /// A playing patch. Spatial state lives here too; the engine fills it in.
 #[derive(Clone, Copy)]
@@ -159,7 +163,8 @@ impl Voice {
             }
             if l.filt != Filt::Off {
                 let cut = if l.cut_glide > 0.0 { l.cut1 + (l.cut0 - l.cut1) * (-s.t / l.cut_glide).exp() } else { l.cut0 };
-                s.svf.set((cut * s.mul_c).clamp(25.0, 0.45 * sr), l.q, sr);
+                let cut = (cut * s.mul_c).clamp(25.0, 0.45 * sr);
+                if cut != s.cut { s.cut = cut; s.svf.set(cut, l.q, sr); }
                 match l.filt {
                     Filt::Lp => for x in tmp.iter_mut() { *x = s.svf.lp(*x); },
                     Filt::Bp => for x in tmp.iter_mut() { *x = s.svf.bp(*x); },

@@ -18,7 +18,7 @@ pub struct Sample {
     pub heat: f32, pub wet: f32, pub weird: f32,
     /// 0..1, how mountainous.
     pub rough: f32,
-    /// 0..=100 for biome matching: about 38 at sea level, 100 at y = sea + 104, 0 on the deep sea floor.
+    /// 0..=100 for biome matching: 50 at sea level, rising fast over the first few blocks (so `shore` stays a thin band), 100 on the highest peaks, 0 on the deep sea floor.
     pub height: f32,
     pub bed: Bed,
     /// Open cells below the ground (`void_lo..void_hi`): the gap under a floating isle, a hollow-world cavern.
@@ -49,28 +49,36 @@ struct Params {
     /// Stepped cliffs inland, sea cliffs, undercut ledges.
     terrace: f32, cliffs: f32, overhang: f32,
     river: f32, fens: f32, lakes: bool,
+    /// How much mountains suppress terraces (1 = ridges stay clean, 0 = stepped mesas).
+    crest: f32,
+    /// Climate offset of the style.
+    heat: f32, wet: f32,
 }
-const CLASSIC: Params = Params { cont_len: 2600.0, cont_bias: 0.10, origin: 0.5, land: 1.0, plateau: 0.0, mount_bias: 0.0, mount_amp: 1.0, hill: 1.0, detail: 1.0, terrace: 0.6, cliffs: 1.0, overhang: 1.0, river: 1.0, fens: 1.0, lakes: true };
+const CLASSIC: Params = Params { cont_len: 3600.0, cont_bias: 0.14, origin: 0.5, land: 1.0, plateau: 0.0, mount_bias: 0.0, mount_amp: 1.0, hill: 1.0, detail: 1.0, terrace: 0.6, cliffs: 1.0, overhang: 1.0, river: 1.0, fens: 1.0, lakes: true, crest: 0.85, heat: 0.0, wet: 0.0 };
 fn params(style: TerrainStyle) -> Params {
     match style {
         TerrainStyle::Classic => CLASSIC,
         TerrainStyle::Rolling => Params { mount_bias: -0.12, mount_amp: 0.24, hill: 1.7, terrace: 0.12, cliffs: 0.3, overhang: 0.3, ..CLASSIC },
-        TerrainStyle::Jagged => Params { mount_bias: 0.28, mount_amp: 1.22, hill: 1.3, detail: 1.7, terrace: 1.0, cliffs: 1.5, overhang: 1.6, ..CLASSIC },
-        TerrainStyle::Flat => Params { cont_bias: 0.45, land: 0.3, mount_amp: 0.0, hill: 0.1, detail: 0.3, terrace: 0.0, cliffs: 0.0, overhang: 0.0, fens: 0.6, ..CLASSIC },
+        TerrainStyle::Jagged => Params { mount_bias: 0.28, mount_amp: 1.22, hill: 1.3, detail: 1.7, terrace: 0.8, cliffs: 1.5, overhang: 1.6, ..CLASSIC },
+        TerrainStyle::Flat => Params { cont_bias: 0.45, land: 0.3, plateau: 4.0, mount_amp: 0.0, hill: 0.1, detail: 0.3, terrace: 0.0, cliffs: 0.0, overhang: 0.0, fens: 0.6, ..CLASSIC },
         TerrainStyle::Archipelago => Params { cont_len: 760.0, cont_bias: -0.3, origin: 0.55, mount_bias: 0.3, mount_amp: 0.6, hill: 0.8, cliffs: 1.3, ..CLASSIC },
         TerrainStyle::Floating => Params { cont_len: 700.0, cont_bias: -0.42, origin: 0.15, mount_amp: 0.2, hill: 0.6, terrace: 0.0, cliffs: 0.0, overhang: 0.0, river: 0.0, fens: 0.0, lakes: false, ..CLASSIC },
-        TerrainStyle::Canyon => Params { cont_bias: 0.3, plateau: 34.0, mount_bias: -0.15, mount_amp: 0.35, hill: 0.55, terrace: 1.0, cliffs: 1.2, overhang: 1.4, fens: 0.0, ..CLASSIC },
+        TerrainStyle::Canyon => Params { cont_bias: 0.3, plateau: 34.0, mount_bias: -0.15, mount_amp: 0.35, hill: 0.55, terrace: 1.0, cliffs: 1.2, overhang: 1.4, fens: 0.0, crest: 0.0, heat: 16.0, wet: -12.0, ..CLASSIC },
         TerrainStyle::Hollow => Params { mount_amp: 0.85, ..CLASSIC },
     }
 }
 /// Elevation above sea level against continentalness.
-const COAST: [(f32, f32); 9] = [(-1.2, -62.0), (-0.5, -44.0), (-0.2, -17.0), (-0.07, -3.5), (0.0, 1.8), (0.1, 6.0), (0.35, 13.0), (0.7, 22.0), (1.2, 30.0)];
-const LAKE_CELL: i32 = 512;
+const COAST: [(f32, f32); 9] = [(-1.2, -62.0), (-0.5, -44.0), (-0.2, -17.0), (-0.07, -3.5), (0.0, 2.0), (0.05, 6.5), (0.14, 10.0), (0.4, 16.0), (0.8, 24.0)];
+/// Biome `height` above 50 against blocks above the sea.
+const LAND_HEIGHT: [(f32, f32); 6] = [(0.0, 0.0), (1.5, 3.5), (3.0, 6.0), (12.0, 8.5), (40.0, 20.0), (104.0, 50.0)];
+const LAKE_CELL: i32 = 1024;
+/// Water level inside hollow-world caverns.
+const CAVERN_WATER: i32 = 24;
 
 #[derive(Clone, Copy, Debug)]
 struct Lake { x: f32, z: f32, r: f32, depth: f32, /** y of the top water cell */ level: i32 }
 
-struct Land { cont: f32, landm: f32, mount: f32, base: f32, e: f32, detail: f32, wx: f64, wz: f64 }
+struct Land { landm: f32, mount: f32, base: f32, e: f32, detail: f32, wx: f64, wz: f64 }
 
 pub struct Terrain {
     s: [u32; 40], p: Params, style: TerrainStyle, mix: BiomeMix,
@@ -109,14 +117,28 @@ impl Terrain {
         }
         let mut base = curve(&COAST, cont);
         if base > 0.0 { base = base * p.land + p.plateau * smoothstep(0.0, 0.22, cont); }
-        let inland = smoothstep(0.04, 0.42, cont);
+        let inland = smoothstep(0.03, 0.32, cont);
         let landm = smoothstep(-0.1, 0.04, cont);
         let mut mount = 0.0; let mut peak = 0.0;
         if p.mount_amp > 0.0 && inland > 0.0 {
-            mount = smoothstep(0.02, 0.5, fbm2(s[4], wx / 1500.0, wz / 1500.0, 3) * 1.3 + p.mount_bias) * inland;
+            mount = smoothstep(-0.06, 0.4, fbm2(s[4], wx / 1500.0, wz / 1500.0, 3) * 1.3 + p.mount_bias) * inland;
             if mount > 0.0 {
-                let ridge = ridged2(s[5], wx / 460.0, wz / 460.0, 5);
-                peak = mount * (14.0 + 92.0 * ridge * (0.5 + 0.5 * ridge)) * p.mount_amp;
+                // Mountain fronts rise sharply out of the lowland; crests are ridged, flanks cut by gullies.
+                mount = mount * mount * (3.0 - 2.0 * mount);
+                let ridge = ridged2(s[5], wx / 480.0, wz / 480.0, 5);
+                let gully = noise2(s[22], xf / 58.0, zf / 58.0).abs() + 0.5 * noise2(s[23], xf / 23.0, zf / 23.0).abs();
+                peak = mount * (12.0 + 104.0 * ridge * (0.45 + 0.55 * ridge) - 9.0 * gully * (0.3 + ridge)) * p.mount_amp;
+            }
+        }
+        // The Classic valley is a bowl: ring it with highland so its rim meets ground of its own height, and leave
+        // a pass north of the Gap (x 10, z -200).
+        if self.classic {
+            let sq = x.abs().max(z.abs()) as f32;
+            let ring = smoothstep(170.0, 330.0, sq) * (1.0 - smoothstep(650.0, 1250.0, r));
+            if ring > 0.0 {
+                let gx = (x as f32 - 10.0 - 70.0 * noise2(s[16], zf / 170.0, 0.5)) / 85.0;
+                let pass = if z < 0 { 1.0 - 0.75 / (1.0 + gx * gx * gx * gx) } else { 1.0 };
+                base += ring * pass * (30.0 + 12.0 * noise2(s[17], xf / 260.0, zf / 260.0) + 34.0 * ridged2(s[5], xf / 330.0, zf / 330.0, 4));
             }
         }
         let hills = fbm2(s[6], xf / 210.0, zf / 210.0, 4);
@@ -128,26 +150,29 @@ impl Terrain {
             let tm = smoothstep(0.08, 0.42, fbm2(s[14], wx / 800.0, wz / 800.0, 2) * 1.3 + (p.terrace - 0.6) * 0.5) * p.terrace.min(1.0);
             if tm > 0.0 {
                 let step = 13.0 + 5.0 * noise2(s[16], xf / 900.0, zf / 900.0);
-                let q = (e - 5.0) / step; let qi = q.floor(); let rise = smoothstep(0.32, 0.68, q - qi);
+                let q = (e - 5.0) / step; let qi = q.floor(); let rise = smoothstep(0.44, 0.56, q - qi);
                 let stepped = 5.0 + (qi + rise * rise * (3.0 - 2.0 * rise)) * step;
-                e = lerp(e, stepped, tm * 0.88 * smoothstep(5.0, 9.0, e));
+                // Crests stay sharp: the steps fade out where the mountains are in full swing.
+                e = lerp(e, stepped, tm * 0.88 * smoothstep(5.0, 9.0, e) * (1.0 - p.crest * mount));
             }
         }
         // Sea cliffs: some coasts jump straight up from the beach.
         if p.cliffs > 0.0 && e > 0.4 && e < 44.0 {
             let cm = smoothstep(0.12, 0.45, fbm2(s[15], xf / 620.0, zf / 620.0, 2) * 1.3);
-            e += cm * 12.0 * p.cliffs * smoothstep(0.4, 2.6, e) * (1.0 - smoothstep(26.0, 44.0, e));
+            e += cm * 12.0 * p.cliffs * smoothstep(0.9, 1.7, e) * (1.0 - smoothstep(26.0, 44.0, e));
         }
-        Land { cont, landm, mount, base, e, detail, wx, wz }
+        Land { landm, mount, base, e, detail, wx, wz }
     }
 
     fn make_lake(&self, cx: i32, cz: i32) -> Option<Lake> {
         let h = hash2(self.s[18], cx, cz);
-        if h % 100 >= 58 { return None; }
-        let r = 20.0 + unit(hash2(self.s[19], cx, cz)) * 36.0;
+        if h % 100 >= 62 { return None; }
+        // Mostly ponds and tarns, now and then a real lake.
+        let u = unit(hash2(self.s[19], cx, cz));
+        let r = 24.0 + u * u * 84.0;
         // Centres stay far enough from the cell border that a lake and its rim never leave the cell.
-        let x = cx * LAKE_CELL + 150 + (hash2(self.s[20], cx, cz) % 212) as i32;
-        let z = cz * LAKE_CELL + 150 + (hash2(self.s[21], cx, cz) % 212) as i32;
+        let x = cx * LAKE_CELL + 310 + (hash2(self.s[20], cx, cz) % 404) as i32;
+        let z = cz * LAKE_CELL + 310 + (hash2(self.s[21], cx, cz) % 404) as i32;
         if self.classic && x.abs() < 520 && z.abs() < 520 { return None; }
         let c = self.land(x, z);
         if c.e < 4.0 || c.e > 72.0 || c.mount > 0.55 { return None; }
@@ -174,13 +199,14 @@ impl Terrain {
         // Climate.
         let cf = if self.mix == BiomeMix::Strange { 2.6 } else { 1.0 };
         let (hb, wb, sb) = match self.mix { BiomeMix::Lush => (4.0, 22.0, 0.0), BiomeMix::Arid => (14.0, -28.0, 0.0), BiomeMix::Frozen => (-34.0, 0.0, 0.0), BiomeMix::Strange => (0.0, 0.0, 35.0), _ => (0.0, 0.0, 0.0) };
-        let heat0 = 50.0 + 55.0 * fbm2(s[8], l.wx * cf / 2300.0, l.wz * cf / 2300.0, 3) + hb;
-        let mut wet = 50.0 + 55.0 * fbm2(s[9], l.wx * cf / 1700.0, l.wz * cf / 1700.0, 3) + wb;
+        let heat0 = 50.0 + 55.0 * fbm2(s[8], l.wx * cf / 2300.0, l.wz * cf / 2300.0, 3) + hb + p.heat;
+        let mut wet = 50.0 + 55.0 * fbm2(s[9], l.wx * cf / 1700.0, l.wz * cf / 1700.0, 3) + wb + p.wet;
         let weird = ((fbm2(s[10], l.wx * cf / 1200.0, l.wz * cf / 1200.0, 2) * 1.3 - 0.28).max(0.0) * 150.0 + sb).min(100.0);
 
         // Rivers run where a slow noise crosses zero. Their beds sit just under sea level in the lowlands and climb
         // into dry passes through the mountains, so all open water shares one level.
         let mut e_bio = e;
+        let mut river_t = 1.0;
         if p.river > 0.0 && l.landm > 0.0 {
             let mw = (noise2(s[11], xf / 90.0, zf / 90.0) * 16.0) as f64;
             let d = fbm2(s[12], (l.wx + mw) / 1400.0, (l.wz - mw) / 1400.0, 2).abs();
@@ -189,10 +215,10 @@ impl Terrain {
             let smooth_e = l.base + l.mount * 46.0 * p.mount_amp;
             let canyon = self.style == TerrainStyle::Canyon;
             let floor_e = -3.4 + (smooth_e - if canyon { 60.0 } else { 26.0 }).max(0.0) * 0.8 + (1.0 - present) * 16.0;
-            let mut carve = |d: f32, core: f32, width: f32, floor_e: f32, e: &mut f32| -> f32 {
+            let carve = |d: f32, core: f32, width: f32, floor_e: f32, e: &mut f32| -> f32 {
                 let t = smoothstep(core, core + width, d);
                 if *e > floor_e {
-                    let k = if canyon { let q = t * 3.0; let qi = q.floor().min(2.0); (qi + smoothstep(0.5, 0.86, q - qi)) / 3.0 } else { t * t };
+                    let k = if canyon { let q = t * 3.0; let qi = q.floor().min(2.0); (qi + smoothstep(0.62, 0.8, q - qi)) / 3.0 } else { t * t };
                     *e = lerp(*e, floor_e + (*e - floor_e) * k, l.landm * p.river.min(1.0));
                 }
                 t
@@ -204,11 +230,12 @@ impl Terrain {
                 carve(d2, 0.008, 0.07, floor_e.max(7.0) + 4.0, &mut e);
             }
             wet += 14.0 * (1.0 - t);
+            river_t = t;
             if t < 0.3 && e < 0.0 { bed = Bed::River; }
         }
         // Fens: wet lowland flattened to the water table, a mosaic of pools, mud and hummocks.
         if p.fens > 0.0 && wet > 60.0 && e > -5.0 && e < 12.0 {
-            let m = smoothstep(60.0, 74.0, wet) * (1.0 - smoothstep(0.02, 0.2, l.mount)) * smoothstep(-5.0, -1.5, e) * (1.0 - smoothstep(6.0, 12.0, e)) * p.fens;
+            let m = smoothstep(60.0, 74.0, wet) * (1.0 - smoothstep(0.02, 0.2, l.mount)) * smoothstep(-5.0, -1.5, e) * (1.0 - smoothstep(6.0, 12.0, e)) * smoothstep(0.02, 0.4, river_t) * p.fens;
             if m > 0.0 {
                 let fe = -0.75 + 1.5 * noise2(s[25], xf / 11.0, zf / 11.0) + 0.6 * noise2(s[26], xf / 4.3, zf / 4.3);
                 e = lerp(e, fe, m); e_bio = e;
@@ -223,9 +250,9 @@ impl Terrain {
         // Lakes: a bowl with its own water level and a raised lip on the low side.
         if p.lakes && let Some(lk) = self.lake(x, z) {
             let (dx, dz) = (x as f32 - lk.x, z as f32 - lk.z);
-            let reach = lk.r * 2.6;
+            let reach = lk.r * 2.85;
             if dx.abs() < reach && dz.abs() < reach {
-                let dn = (dx * dx + dz * dz).sqrt() / (lk.r * (0.82 + 0.3 * noise2(s[27], xf / 31.0, zf / 31.0)));
+                let dn = (dx * dx + dz * dz).sqrt() / (lk.r * (0.8 + 0.42 * fbm2(s[27], xf / (lk.r as f64 * 1.3), zf / (lk.r as f64 * 1.3), 3)));
                 let (lvl, lip) = (lk.level as f32 + 0.6, lk.level as f32 + 1.7);
                 if dn < 1.0 {
                     h = lvl - lk.depth * (1.0 - dn * dn) + l.detail * 0.6 * (1.0 - dn);
@@ -236,6 +263,7 @@ impl Terrain {
             }
         }
         let (mut void_lo, mut void_hi, mut void_water) = (0, 0, -1);
+        let mut no_sea = false;
         match self.style {
             TerrainStyle::Floating => {
                 // Isles hang over an open sea: a top surface and a tapering underside, both plain height functions.
@@ -258,13 +286,17 @@ impl Terrain {
                 let k = smoothstep(-0.12, 0.16, cm);
                 if k > 0.0 {
                     let mut floor = 27.0 + 9.0 * fbm2(s[29], xf / 150.0, zf / 150.0, 2) + l.detail * 2.0;
-                    let sink = smoothstep(0.5, 0.57, fbm2(s[30], l.wx / 380.0, l.wz / 380.0, 2) * 1.3 + 0.35 * k) * l.landm;
-                    if sink > 0.0 && h > floor { h = lerp(h, floor + 1.0, sink); if h < self.sea { bed = Bed::Land; } }
+                    let sink = smoothstep(0.5, 0.57, fbm2(s[30], l.wx / 380.0, l.wz / 380.0, 2) * 1.3 + 0.35 * k) * smoothstep(6.0, 12.0, h - self.sea);
+                    if sink > 0.0 && water < 0 {
+                        // The pit is far below the sea but not joined to it; it shares the cavern's own water.
+                        h = lerp(h, floor + 1.0, sink); no_sea = true; bed = Bed::Land;
+                        if (h.floor() as i32) < CAVERN_WATER { water = CAVERN_WATER; bed = Bed::Lake; }
+                    }
                     let crust = 7.0 + 4.0 * noise2(s[31], xf / 40.0, zf / 40.0) + 2.0 * noise2(s[32], xf / 6.0, zf / 6.0).abs();
                     let mut ceil = (h - crust).min(floor + k * (52.0 + 34.0 * fbm2(s[33], xf / 260.0, zf / 260.0, 2)) - 3.0 * noise2(s[34], xf / 13.0, zf / 13.0).abs());
                     let pillar = smoothstep(0.3, 0.42, fbm2(s[35], xf / 64.0, zf / 64.0, 2));
                     if pillar > 0.0 { let mid = (floor + ceil) * 0.5; floor = lerp(floor, mid, pillar); ceil = lerp(ceil, mid, pillar); }
-                    if ceil - floor >= 3.0 { void_lo = floor.floor() as i32 + 1; void_hi = ceil.floor() as i32; void_water = 24; }
+                    if ceil - floor >= 3.0 { void_lo = floor.floor() as i32 + 1; void_hi = ceil.floor() as i32; void_water = CAVERN_WATER; }
                 }
             }
             _ => {}
@@ -279,17 +311,18 @@ impl Terrain {
             if w >= 1.0 { authored = true; water = a.water; bed = Bed::River; }
             else if a.water > h.floor() as i32 { water = water.max(a.water); bed = Bed::River; }
             if w > 0.6 { void_lo = 0; void_hi = 0; }
-            if w >= 0.5 { force_biome = a.biome; }
+            // The biome edge wanders instead of following the straight side of the authored rect.
+            if w >= 1.0 || w + 0.3 * noise2(s[36], xf / 21.0, zf / 21.0) >= 0.5 { force_biome = a.biome; }
         }
         h = h.clamp(3.0, 250.0);
         let y = h.floor() as i32;
         let sea_y = self.sea as i32 - 1;
-        if water < 0 && y < sea_y && !authored { water = sea_y; if bed == Bed::Land { bed = Bed::Sea; } }
+        if water < 0 && y < sea_y && !authored && !no_sea { water = sea_y; if bed == Bed::Land { bed = Bed::Sea; } }
         if water <= y { water = -1; if bed != Bed::Fen { bed = Bed::Land; } }
         if void_hi > void_lo { void_lo = void_lo.clamp(2, 250); void_hi = void_hi.min(y - 1); if void_hi <= void_lo { void_lo = 0; void_hi = 0; } }
-        let height = if e_bio >= 0.0 { 38.0 + e_bio * 0.6 } else { 38.0 + e_bio * 0.63 }.clamp(0.0, 100.0);
-        let heat = (heat0 - e_bio.max(0.0) * 0.30).clamp(0.0, 100.0);
-        Sample { h, water, heat, wet: wet.clamp(0.0, 100.0), weird, rough: l.mount, height, bed, void_lo, void_hi, void_water, force_biome }
+        let height = if e_bio >= 0.0 { 50.0 + curve(&LAND_HEIGHT, e_bio) } else { 50.0 + e_bio * 0.8 }.clamp(0.0, 100.0);
+        let heat = (heat0 - e_bio.max(0.0) * 0.36).clamp(0.0, 100.0);
+        Sample { h, water, heat, wet: wet.clamp(0.0, 100.0), weird, rough: l.mount * p.mount_amp.min(1.0), height, bed, void_lo, void_hi, void_water, force_biome }
     }
 }
 
@@ -320,6 +353,8 @@ pub fn classify(g: &Generator, x: i32, z: i32, s: &Sample, steep: i32) -> Ground
     } else {
         top = b.surface; under = b.under;
     }
+    // Bitter cold lays snow on any ground that is not a rock face: the snow line on a mountain, the plains of a frozen world.
+    let top = if s.water <= y && steep <= 2 && s.heat + (h >> 20 & 7) as f32 * 0.4 < 11.0 && !ids.snow.is_air() && s.bed != Bed::Fen { ids.snow } else { top };
     Ground { y, water: if s.water > y { s.water } else { -1 }, biome, top, under, steep: steep.clamp(0, 255) as u8, heat: s.heat as u8, wet: s.wet as u8, rough: (s.rough * 100.0) as u8 }
 }
 
@@ -349,7 +384,7 @@ pub fn fill(g: &Generator, buf: &mut ColumnBuf) {
         let mut gy = [0i16; N * N];
         for (o, s) in gy.iter_mut().zip(grid.iter()) { *o = s.y() as i16; }
         let ids = &g.ids;
-        let (stone_c, deep_c, water_c) = (Cell::new(ids.stone), Cell::new(ids.deepstone), Cell::new(ids.water));
+        let (stone_c, deep_c, root_c, water_c) = (Cell::new(ids.stone), Cell::new(ids.deepstone), Cell::new(ids.rootstone), Cell::new(ids.water));
         let salt = g.terrain.s[38];
         for lz in 0..32 { for lx in 0..32 {
             let c = (lz + M) * N + lx + M;
@@ -363,7 +398,9 @@ pub fn fill(g: &Generator, buf: &mut ColumnBuf) {
             let b = &g.biomes.list[gr.biome as usize];
             let h = hash2(salt, x, z);
             let rock = if b.stone.is_air() { stone_c } else { Cell::new(b.stone) };
-            let deep_top = 19 + (h & 3) as i32 + (h >> 2 & 3) as i32;
+            // Deepstone below y 48 and rootstone at the very bottom, both with a ragged edge.
+            let deep_top = 44 + (h & 3) as i32 + (h >> 2 & 3) as i32;
+            let root_top = 3 + (h >> 12 & 1) as i32;
             let soil = (3 + (h >> 5 & 1) as i32 - steep).max(0);
             let (top_c, under_c) = (Cell::new(gr.top), Cell::new(gr.under));
             let cells = &mut buf.cells;
@@ -375,7 +412,7 @@ pub fn fill(g: &Generator, buf: &mut ColumnBuf) {
                     while yy < s.void_hi { if yy <= s.void_water { cells[i | (yy as usize) << 10] = water_c; } yy += 1; }
                     continue;
                 }
-                cells[i | (yy as usize) << 10] = if yy == y { top_c } else if yy >= y - soil { under_c } else if yy < deep_top { deep_c } else { rock };
+                cells[i | (yy as usize) << 10] = if yy == y { top_c } else if yy >= y - soil { under_c } else if yy < root_top { root_c } else if yy < deep_top { deep_c } else { rock };
                 yy += 1;
             }
             if gr.water > y {
@@ -386,7 +423,7 @@ pub fn fill(g: &Generator, buf: &mut ColumnBuf) {
             // Small plants.
             if y < WORLD_HEIGHT - 2 {
                 let waterside = gr.water < 0 && [c - 1, c + 1, c - N, c + N].iter().any(|n| grid[*n].water > gy[*n] as i32 && (y - grid[*n].water).abs() <= 1);
-                if let Some((plant, at)) = g.biomes.plant(&gr, s, x, z, waterside) { cells[i | (at as usize) << 10] = Cell::new(plant); }
+                if let Some((plant, at, tall)) = g.biomes.plant(&gr, s, x, z, waterside) { for k in 0..tall { cells[i | ((at + k) as usize) << 10] = Cell::new(plant); } }
             }
         } }
         if g.terrain.p.overhang > 0.0 { undercut(g, buf, &grid, &gy); }
@@ -422,9 +459,14 @@ fn undercut(g: &Generator, buf: &mut ColumnBuf, grid: &[Sample], gy: &[i16; N * 
             let band = value1(s_band, (yy as f32 + phase) / 5.0);
             let mag = strength * ((band - 0.45) / 0.55).max(0.0);
             if mag < 1.0 { continue; }
-            let (tx, tz) = ((lx + M) as i32 + (ux * mag).round() as i32, (lz + M) as i32 + (uz * mag).round() as i32);
-            let t = tz as usize * N + tx as usize;
-            if (gy[t] as i32) < yy { buf.cells[i | (yy as usize) << 10] = if grid[t].water >= yy { water_c } else { air }; }
+            // Walk outwards from the cell. Positions still well above this height are the lip and are cut the same way;
+            // the first one below it is open air, so the cut shows. A top only just above would leave a thin skin: stop.
+            for k in 1..=mag.round() as i32 {
+                let t = ((lz + M) as i32 + (uz * k as f32).round() as i32) as usize * N + ((lx + M) as i32 + (ux * k as f32).round() as i32) as usize;
+                let ty = gy[t] as i32;
+                if ty < yy { buf.cells[i | (yy as usize) << 10] = if grid[t].water >= yy { water_c } else { air }; break; }
+                if ty - yy < 3 { break; }
+            }
         }
     } }
 }

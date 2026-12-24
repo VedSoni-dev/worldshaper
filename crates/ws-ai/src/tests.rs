@@ -1,5 +1,5 @@
 //! Everything runs against a mock HTTP server on 127.0.0.1 started here. No real key, no Keychain, no network.
-use crate::{http, parse, prompt::{self, Kind}, secret::{KeyStore, Secret}, Ai, AiError, AiStatus, Config, KeySource};
+use crate::{http, parse, prompt::{self, Kind, Style}, provider, secret::{KeyStore, Secret}, Ai, AiError, AiStatus, Config, KeySource};
 use serde_json::{json, Value};
 use std::{io::{Read, Write}, net::TcpListener, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use ws_types::*;
@@ -74,23 +74,30 @@ impl KeyStore for MemStore {
     fn delete(&mut self) -> bool { *self.0.lock().unwrap() = None; true }
 }
 
-fn tmp(name: &str) -> PathBuf {
+/// A scratch directory that is removed again when the test ends.
+struct Tmp(PathBuf);
+impl std::ops::Deref for Tmp { type Target = PathBuf; fn deref(&self) -> &PathBuf { &self.0 } }
+impl Drop for Tmp { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+fn tmp(name: &str) -> Tmp {
     let d = std::env::temp_dir().join(format!("ws-ai-test-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
-    d
+    Tmp(d)
 }
-fn cfg(url: &str, dir: &PathBuf, key: Option<&str>) -> Config {
-    Config { model: crate::DEFAULT_MODEL.into(), cache_dir: dir.clone(), base_url: url.into(), key: key.map(|k| Secret::parse(k).unwrap()), store: Box::new(MemStore::default()),
-        daily_cap: 500, cache_entries: 2000, attempts: 3, backoff_ms: 10, cooloff_ms: 0, timeout_ms: Some(3000) }
+fn cfg(url: &str, dir: &std::path::Path, key: Option<&str>) -> Config {
+    // Nothing listens on the Ollama address and no program is "installed", unless a test says so.
+    Config { provider: AiProvider::ApiKey, model: String::new(), cache_dir: dir.to_path_buf(), base_url: url.into(), ollama_url: dead_url(), key: key.map(|k| Secret::parse(k).unwrap()), store: Box::new(MemStore::default()),
+        daily_cap: 500, cache_entries: 2000, attempts: 3, backoff_ms: 10, cooloff_ms: 0, timeout_ms: Some(3000), tools: Some(provider::Tools::default()), agent: None, ram: 16 << 30, env: Vec::new() }
 }
-fn start(m: &Mock, name: &str) -> (Ai, PathBuf) { let d = tmp(name); (Ai::start_with(cfg(&m.url, &d, Some(TEST_KEY))), d) }
+/// An address on this machine where nothing listens.
+fn dead_url() -> String { let l = TcpListener::bind("127.0.0.1:0").unwrap(); format!("http://{}", l.local_addr().unwrap()) }
+fn start(m: &Mock, name: &str) -> (Ai, Tmp) { let d = tmp(name); (Ai::start_cfg(cfg(&m.url, &d, Some(TEST_KEY))), d) }
 fn wait(ai: &Ai) -> AiReply {
     let t = Instant::now();
     loop { if let Some(r) = ai.poll() { return r; } assert!(t.elapsed() < Duration::from_secs(20), "no reply"); std::thread::sleep(Duration::from_millis(2)); }
 }
 fn until(what: &str, f: impl Fn() -> bool) { let t = Instant::now(); while !f() { assert!(t.elapsed() < Duration::from_secs(10), "never: {what}"); std::thread::sleep(Duration::from_millis(2)); } }
 fn failed(r: &AiReply) -> bool { matches!(r, AiReply::Failed { .. }) }
-fn files(dir: &PathBuf) -> Vec<PathBuf> {
+fn files(dir: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(rd) = std::fs::read_dir(dir) else { return out };
     for e in rd.flatten() { if e.path().is_dir() { out.extend(files(&e.path())); } else { out.push(e.path()); } }
@@ -119,13 +126,15 @@ fn enrich_text(v: Value) -> String {
 const SAY_OK: &str = r#"{"say":"Two loaves, and not a crumb more."}"#;
 const FLAVOR_OK: &str = r#"{"title":"The Thinning River","text":"34 trees fell by the river, and the water took offence."}"#;
 
+mod providers;
+
 // ---------- no key ----------
 
 #[test]
 fn no_key_is_nokey_and_everything_fails_at_once() {
     let m = mock(|_, _| message(SAY_OK));
     let d = tmp("nokey");
-    let ai = Ai::start_with(cfg(&m.url, &d, None));
+    let ai = Ai::start_cfg(cfg(&m.url, &d, None));
     assert_eq!(ai.status(), AiStatus::NoKey);
     assert_eq!(ai.key_source(), KeySource::None);
     assert!(ai.key_hint().is_none());
@@ -296,7 +305,7 @@ fn every_kind_of_creation_can_be_enriched() {
     ];
     for draft in all {
         let req = AiRequest::Enrich { id: 5, words: "glass".into(), draft: Box::new(draft.clone()) };
-        assert!(prompt::prepare(&req).is_some());
+        assert!(prompt::prepare(&req, Style::Full).is_some() && prompt::prepare(&req, Style::Small).is_some());
         let Some(AiReply::Enriched { creation, .. }) = parse::parse(&req, &text) else { panic!() };
         assert_eq!((creation.name(), creation.thing()), ("Glasswork", draft.thing()));
         match (&creation, &draft) {
@@ -386,7 +395,7 @@ fn overload_is_retried_with_backoff_and_a_bad_request_is_not() {
 fn a_slow_server_times_out_and_the_game_goes_offline_until_it_answers_again() {
     let m = mock(|n, _| if n == 0 { message(SAY_OK).delay(1500) } else { message(SAY_OK) });
     let d = tmp("timeout");
-    let ai = Ai::start_with(Config { attempts: 1, timeout_ms: Some(150), ..cfg(&m.url, &d, Some(TEST_KEY)) });
+    let ai = Ai::start_cfg(Config { attempts: 1, timeout_ms: Some(150), ..cfg(&m.url, &d, Some(TEST_KEY)) });
     let t = Instant::now();
     ai.request(say_req(1, "first"));
     assert!(failed(&wait(&ai)));
@@ -400,9 +409,9 @@ fn a_slow_server_times_out_and_the_game_goes_offline_until_it_answers_again() {
 
 #[test]
 fn after_an_outage_requests_fail_fast_instead_of_each_waiting() {
-    let dead = { let l = TcpListener::bind("127.0.0.1:0").unwrap(); format!("http://{}", l.local_addr().unwrap()) };
+    let dead = dead_url();
     let d = tmp("outage");
-    let ai = Ai::start_with(Config { attempts: 1, cooloff_ms: 60_000, ..cfg(&dead, &d, Some(TEST_KEY)) });
+    let ai = Ai::start_cfg(Config { attempts: 1, cooloff_ms: 60_000, ..cfg(&dead, &d, Some(TEST_KEY)) });
     ai.request(say_req(1, "anyone?"));
     assert!(failed(&wait(&ai)));
     assert_eq!((ai.status(), ai.last_error(), ai.stats().sent_today), (AiStatus::Offline, AiError::Network, 1));
@@ -417,7 +426,7 @@ fn after_an_outage_requests_fail_fast_instead_of_each_waiting() {
 fn a_rejected_key_is_reported_and_a_new_key_is_tried_at_once() {
     let m = mock(|_, s| if s.header("x-api-key").as_deref() == Some(TEST_KEY) { Resp::status(401) } else { message(SAY_OK) });
     let d = tmp("auth");
-    let ai = Ai::start_with(Config { cooloff_ms: 60_000, ..cfg(&m.url, &d, Some(TEST_KEY)) });
+    let ai = Ai::start_cfg(Config { cooloff_ms: 60_000, ..cfg(&m.url, &d, Some(TEST_KEY)) });
     ai.request(say_req(1, "hi"));
     assert!(failed(&wait(&ai)));
     assert_eq!((m.hits(), ai.last_error(), ai.status()), (1, AiError::Auth, AiStatus::Offline), "a refused key is not retried");
@@ -481,7 +490,7 @@ fn the_same_request_is_answered_from_disk_and_the_cache_holds_no_secrets() {
     assert!(matches!(first, AiReply::Enriched { id: 1, creation: c } if c == creation));
     assert_eq!((m.hits(), ai.stats().from_cache, ai.stats().sent_today), (1, 1, 1));
     drop(ai);
-    let ai = Ai::start_with(cfg(&m.url, &d, Some(TEST_KEY)));
+    let ai = Ai::start_cfg(cfg(&m.url, &d, Some(TEST_KEY)));
     ai.request(enrich_req(3, words));
     assert!(matches!(wait(&ai), AiReply::Enriched { id: 3, .. }));
     assert_eq!(m.hits(), 1, "the cache outlives the run");
@@ -507,7 +516,7 @@ fn the_same_request_is_answered_from_disk_and_the_cache_holds_no_secrets() {
 fn the_cache_forgets_the_least_recently_used() {
     let m = mock(|_, _| message(SAY_OK));
     let d = tmp("lru");
-    let ai = Ai::start_with(Config { cache_entries: 10, ..cfg(&m.url, &d, Some(TEST_KEY)) });
+    let ai = Ai::start_cfg(Config { cache_entries: 10, ..cfg(&m.url, &d, Some(TEST_KEY)) });
     for i in 0..25 { ai.request(say_req(i, &format!("line {i}"))); if i % 8 == 7 { for _ in 0..8 { wait(&ai); } } }
     wait(&ai);
     let n = crate::lock(&ai.shared.cache).len();
@@ -519,14 +528,14 @@ fn the_cache_forgets_the_least_recently_used() {
 fn the_daily_cap_stops_sending_and_survives_a_restart() {
     let m = mock(|_, _| message(FLAVOR_OK));
     let d = tmp("cap");
-    let ai = Ai::start_with(Config { daily_cap: 2, ..cfg(&m.url, &d, Some(TEST_KEY)) });
+    let ai = Ai::start_cfg(Config { daily_cap: 2, ..cfg(&m.url, &d, Some(TEST_KEY)) });
     for i in 0..2 { ai.request(flavor_req(i, &format!("You felled 34 trees by {}.", ["the river", "the mill"][i as usize]))); assert!(!failed(&wait(&ai))); }
     assert_eq!(ai.status(), AiStatus::Capped);
     ai.request(flavor_req(2, "You felled 34 trees by the bell."));
     assert!(failed(&wait(&ai)));
     assert_eq!((m.hits(), ai.stats().sent_today, ai.stats().daily_cap), (2, 2, 2));
     drop(ai);
-    let ai = Ai::start_with(Config { daily_cap: 2, ..cfg(&m.url, &d, Some(TEST_KEY)) });
+    let ai = Ai::start_cfg(Config { daily_cap: 2, ..cfg(&m.url, &d, Some(TEST_KEY)) });
     assert_eq!(ai.status(), AiStatus::Capped, "quitting does not reset the day");
     ai.request(flavor_req(3, "You felled 34 trees by the river."));
     assert!(!failed(&wait(&ai)), "answers already on disk cost nothing and are still served");
@@ -548,7 +557,7 @@ fn the_key_is_set_cleared_and_never_repeated() {
     let m = mock(|_, _| message(SAY_OK));
     let d = tmp("key");
     let store = MemStore::default();
-    let ai = Ai::start_with(Config { store: Box::new(store.clone()), ..cfg(&m.url, &d, None) });
+    let ai = Ai::start_cfg(Config { store: Box::new(store.clone()), ..cfg(&m.url, &d, None) });
     for bad in ["", "   ", "tiny1", "has a space in the-middle-of-it", "line\nbreak-in-the-key-000000", &"k".repeat(600), "kéy-with-accents-0000000000"] {
         let err = ai.set_key(bad).unwrap_err();
         assert!(bad.trim().len() < 5 || !err.contains(bad.trim()), "the message never repeats the input");
@@ -569,12 +578,12 @@ fn the_key_is_set_cleared_and_never_repeated() {
     ai.set_key(TEST_KEY).unwrap(); ai.clear_key();
     drop(ai);
     assert!(store.0.lock().unwrap().is_none());
-    let ai = Ai::start_with(Config { store: Box::new(store.clone()), ..cfg(&m.url, &d, None) });
+    let ai = Ai::start_cfg(Config { store: Box::new(store.clone()), ..cfg(&m.url, &d, None) });
     ai.set_key(TEST_KEY).unwrap();
     drop(ai);
     assert_eq!(store.0.lock().unwrap().as_deref(), Some(TEST_KEY));
     // Next run: no environment key, so the stored one is found on an AI thread.
-    let ai = Ai::start_with(Config { store: Box::new(store.clone()), ..cfg(&m.url, &d, None) });
+    let ai = Ai::start_cfg(Config { store: Box::new(store.clone()), ..cfg(&m.url, &d, None) });
     until("the stored key is loaded", || ai.status() == AiStatus::Ready);
     assert_eq!(ai.key_source(), KeySource::Keychain);
     for f in files(&d) { assert!(!std::fs::read_to_string(&f).unwrap().contains(TEST_KEY), "{f:?}"); }
@@ -584,17 +593,18 @@ fn the_key_is_set_cleared_and_never_repeated() {
 #[test]
 fn the_environment_gives_the_key_the_endpoint_and_the_cap() {
     let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|p| p.0 == k).map(|p| p.1.to_owned());
-    let c = Config::from_env("", PathBuf::from("x"), &env(&[]));
-    assert_eq!((c.model.as_str(), c.base_url.as_str(), c.daily_cap, c.key.is_none()), ("claude-haiku-5-5", "https://api.anthropic.com", 500, true));
-    let c = Config::from_env("claude-sonnet-5-5", PathBuf::from("x"), &env(&[("GAME_AI_KEY", " test-key-from-env-0000 "), ("GAME_AI_BASE_URL", "http://127.0.0.1:4010/"), ("GAME_AI_DAILY_CAP", "40")]));
-    assert_eq!((c.model.as_str(), c.base_url.as_str(), c.daily_cap, c.key.as_ref().map(|k| k.expose())), ("claude-sonnet-5-5", "http://127.0.0.1:4010", 40, Some("test-key-from-env-0000")));
-    let c = Config::from_env("bad model\nname", PathBuf::from("x"), &env(&[("GAME_AI_KEY", "   "), ("GAME_AI_BASE_URL", "http://evil.example"), ("GAME_AI_DAILY_CAP", "lots")]));
-    assert_eq!((c.model.as_str(), c.base_url.as_str(), c.daily_cap, c.key.is_none()), ("claude-haiku-5-5", "https://api.anthropic.com", 500, true));
+    let c = Config::from_env(AiProvider::Auto, "", PathBuf::from("x"), &env(&[]));
+    assert_eq!((crate::api_model(&c.model).as_str(), c.base_url.as_str(), c.ollama_url.as_str(), c.daily_cap, c.key.is_none()), ("claude-haiku-5-5", "https://api.anthropic.com", "http://127.0.0.1:11434", 500, true));
+    let c = Config::from_env(AiProvider::ApiKey, " claude-sonnet-5-5 ", PathBuf::from("x"), &env(&[("GAME_AI_KEY", " test-key-from-env-0000 "), ("GAME_AI_BASE_URL", "http://127.0.0.1:4010/"), ("GAME_AI_DAILY_CAP", "40")]));
+    assert_eq!((crate::api_model(&c.model).as_str(), c.base_url.as_str(), c.daily_cap, c.key.as_ref().map(|k| k.expose())), ("claude-sonnet-5-5", "http://127.0.0.1:4010", 40, Some("test-key-from-env-0000")));
+    let c = Config::from_env(AiProvider::ApiKey, "bad model\nname", PathBuf::from("x"), &env(&[("GAME_AI_KEY", "   "), ("GAME_AI_BASE_URL", "http://evil.example"), ("GAME_AI_DAILY_CAP", "lots")]));
+    assert_eq!((crate::api_model(&c.model).as_str(), c.base_url.as_str(), c.ollama_url.as_str(), c.daily_cap, c.key.is_none()), ("claude-haiku-5-5", "https://api.anthropic.com", "http://127.0.0.1:11434", 500, true));
     // An environment key wins over the stored one and reports its source.
     let m = mock(|_, _| message(SAY_OK));
     let store = MemStore::default();
     *store.0.lock().unwrap() = Some("stored-key-0000-not-real".into());
-    let ai = Ai::start_with(Config { store: Box::new(store), ..cfg(&m.url, &tmp("env"), Some(TEST_KEY)) });
+    let d = tmp("env");
+    let ai = Ai::start_cfg(Config { store: Box::new(store), ..cfg(&m.url, &d, Some(TEST_KEY)) });
     ai.request(say_req(1, "hi"));
     wait(&ai);
     assert_eq!((ai.key_source(), m.seen(0).header("x-api-key").as_deref()), (KeySource::Env, Some(TEST_KEY)));

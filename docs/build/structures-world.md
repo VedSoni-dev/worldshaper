@@ -1,49 +1,70 @@
-# Finds of the wild: structures/world.ron, structures/dungeons.ron, structure_spawns/world.ron
+# Finds of the wild: structures, their loot, and how the sim asks about them
 
-64 structures built only from base blocks: 45 on the surface (`world.ron`), 19 with a way down (`dungeons.ron`), one spawn rule each.
-Every structure has a `//` line above it in the RON saying what happened there; the layout is meant to say the same thing without it.
+Content: `structures/world.ron` (64 surface finds), `structures/dungeons.ron` (21 places with a way down), `structure_spawns/world.ron` (85 rules),
+`loot/world.ron` (96 tables), `items/relics.ron` (22 relics). Code: `crates/ws-gen/src/structures.rs`, `crates/ws-gen/examples/finds.rs`.
+Every structure has a `lore` line (240 characters at most) saying what happened there; the layout is meant to say the same thing without it.
 
 ## How to change one
-Recipes are Python, one function per structure, in `docs/build/gen_world_structs/part_a..e.py`. The decorator holds the spawn rule.
-`python3 docs/build/gen_world_structs/build.py . check` (problems), `write` (regenerates the three RON files), `density` (finds per km2 per biome),
-`text <key> [layers]`, `xsec <key> <x>`, `zsec <key> <z>` (layouts as text), `sheet <part or key,key> ["" | cut | yN] [px] [cols]` (isometric PNG).
-`check` refuses: unknown blocks, lamps/bells/hives with nothing above, ladders with no wall, leaves more than 5 from a trunk, loose blocks over air,
-liquids that can leak, and lists every sealed air pocket so an unreachable room shows up. The sealed pockets left are all meant (listed below).
+Recipes are Python, one function per structure, in `docs/build/gen_world_structs/part_a..f.py`; the decorator holds the spawn rule. Loot is `loot.py`, long lore is `lore.py`.
+`python3 docs/build/gen_world_structs/build.py . check` (problems), `write` (regenerates structures, spawns and loot), `density` (finds per km2 per biome),
+`text <key> [layers]`, `xsec <key> <x>`, `zsec <key> <z>` (layouts as text), `sheet <part or key,key> ["" | cut | yN] [px] [cols]` (isometric PNG of the layout alone).
+`check` refuses: unknown blocks, hanging things with nothing above, standing things with nothing below, ladders with no wall, leaves more than 5 from a trunk,
+loose blocks over air, liquids that can leak, loot keys that do not exist, a dungeon with no relic or no crate, and lists every sealed air pocket.
 Layouts are hand-placed plans; the only dice are a seeded `Random(key)` for weathering, so output is stable.
 
-## Placement
-- Biome lists are written for the 10 base biomes and widened in `build.py` (`KIN`) to the 20 swarm biomes by likeness (fig_jungle gets paleleaf finds, black_mire gets fen finds, and so on).
-- Density before terrain rejects: 6 to 14 surface finds per km2 depending on biome, 2 in open sea, plus 6.5 per km2 underground anywhere. Any one structure repeats about every 1 to 2 km.
-- Surface dungeons carry their own depth with `sink` (3 to 31 layers below ground), so they always have an entrance. Sealed ones use `underground: true` with a floor range:
-  crypt of the smiths y10-30, the Choir y6-20, the mine gallery y12-40, the rest y30-84. Each has a stub passage to its edge for a cave or a pick to find.
-- `sky_stair`, `signal_beacon`, `anchorite_cell`, `star_observatory`, `inland_ark`, `terrace_house` need high ground (`y_min` 104 to 114).
-- Cost: wild column 0.89 ms with these rules and 0.89 ms with the file emptied (same run, M-series, release).
+## Seeing them in the world
+`scripts/cargo-lock.sh run --release -p ws-gen --example finds -- <out_dir> [px=5] [seed=N] [key ...]`
+finds the site of each rule nearest the origin, generates the ground round it and writes `<key>.png`: the whole site, and the same with the south half cut away.
+It also prints where each site is and what its first three crates hold. All 92 rules have a site within 12 km of the origin on the default seed.
+Sea-floor finds are hidden by the water in these pictures; look at the cut half.
 
-## Traps and hazards (all from native block behaviour, none can spread)
+## What the placement pass does (structures.rs)
+- **A find makes its own clearing.** Trunks on the footprint (and one block outside it) and leaves within 4 blocks are removed before stamping. Before this, half the forest finds were under canopy.
+- **Two finds never share ground.** Where footprints plus 6 blocks of two surface sites, or of two underground sites, meet, the rule that comes first in `structure_spawns` keeps the place.
+- **Liquids are stamped as sources** (level 15), so a pool stays a pool and an opened pocket keeps pouring.
+- Biome lists written for the 10 base biomes are widened in `build.py` (`KIN`) to the swarm biomes by likeness; part F names its biomes directly.
+- Density before terrain rejects: 7 to 18 surface finds per km2 by biome, 3 in open sea, 6.5 per km2 underground. Any one structure repeats about every 1 to 2 km.
+- Cost: wild column 0.79 to 0.96 ms over two runs with 92 rules (0.89 ms before round two; the machine was shared).
+
+## Loot (for the sim: one call)
+`Generator::crate_loot(pos) -> Vec<ItemStack>`: what the crate at `pos` holds the first time it is opened. Pure, same answer every time, empty outside structures.
+- The crate rolls the table named like its structure, else the table named like one of the structure's tags, **last tag first** (`["find", "camp"]` tries `camp`, then `find`).
+- `<structure>_relic` is given whole, once, to the structure's **chief crate**: its strongbox if the layout has one, else its lowest crate. Every dungeon has one, placed past the risk.
+- A stack whose thing is a `Spell` is a page: learn it when taken, do not store it. 88 different spells are spread over the tables by theme.
+- Wrenfold: houses use `home`, and the bakery, barn, forge, stall, cellar and magician's hut have their own modest tables. They belong to somebody; the sim may want to treat taking as theft.
+- Fill each position once and never for a crate the player placed. `Generator::structure_at(pos) -> Option<Sym>` gives the structure key for the book.
+- Shelves count as crates. The library has 138 bookshelves, so its table rolls 0 to 1 and is mostly cord and cloth, with about 5 pages in the whole building; the market's 23 counters and baskets roll 0 to 2.
+
+## Relics (`items/relics.ron`)
+One per dungeon, all through `Used`, all bounded by cooldowns and budgets: crown (armour for half a minute), twin wick (heals two), queen's veil (bees follow),
+sleeper's breath (freezes water near you), winder's watch (stops one creature 5 s), shutter (stealth), well's voice (an animal follows), prisoner's spoon (digs soft stone),
+auditor's bell (finds valuables), tide bell (rain, once a day), unreturned book (curiosity), burial mask (dread), first hammer (ore to metal in place), dry cup (removes water),
+thirty-first cup (mead twice a day), canary lamp (finds loose roof), night trowel (soil to peat), choir fork (hurts deep things), clew (glowcap breadcrumbs),
+tomb brush (paints plaster), miser's key (lifts furniture whole), ice saw (ice as blocks).
+
+## Traps and hazards (native block behaviour only)
 | Where | What | Bound |
 |---|---|---|
-| `kings_barrow` | plank shoring holds a 4-block gravel chimney in the passage; the lumen in the niche is the stopper of a 2-block emberflow pocket (glasstone frame and ash are the warning) | 4 gravel; 2 emberflow cells, reach 2 |
-| `sunken_library`, `ember_crypt`, `singing_vault` | a saltglass plank or floor (Brittle 60): walking is safe, landing on it from a jump breaks it. Drop: 4 blocks with a ladder out / emberflow 1 deep, 3 wide / quicksilt (Toxic 30) | one plank each |
-| `frost_tomb` | ice floor (Slick 85) with two pits, 3 deep, ladder in each | fall of 3 |
-| `honey_barrow`, `beekeeper_cottage`, `tower_mill_ruin`, `walled_orchard` | hives over or beside the prize; hit one and 3 hum-bees come | the hive's own cooldown 600 |
-| `sky_stair`, `storm_lectern` | saltglass above y110 charges in storms; russet floor and the bell conduct it | storm only, saltglass rule cooldown |
-| `smuggler_cellar`, `last_gallery`, `robbed_tomb` | rubble or gravel stacked in a chimney over a blocked passage: digging the bottom brings the rest down | 5 to 12 blocks |
-| `cistern` | the wen ore block in the keeper's ceiling is the drain plug of the tank above | the tank, into one room |
-| `hedge_maze`, `stone_labyrinth` | bramble in dead ends (2 damage on touch) | bramble's own spread cap |
+| `kings_barrow` | plank shoring holds a 4-block gravel chimney; the lumen in the niche is the stopper of a 2-block emberflow pocket (glasstone frame and ash warn) | 4 gravel; emberflow reach 2 |
+| `sunken_library`, `ember_crypt`, `singing_vault` | a saltglass plank or floor (Brittle 60): walking is safe, landing from a jump breaks it | one plank each |
+| `frost_tomb` | ice floor with two pits, 3 deep, a ladder in each | fall of 3 |
+| `painted_tomb` | tread plate before the strongbox, wire, sulk spring: the grate shuts while you stand there and opens when you step off | harmless |
+| `lever_vault` | bar grate on a twitch spring, lever behind a curtain | puzzle |
+| `launch_tower` | lever cocks a kick plate that throws you to the landing 12 up; no stairs | fall if you miss |
+| `chalk_chapel`, `careful_camp` | tread plate or trip cord wired to a clapper bell | noise |
+| `honey_barrow`, `beekeeper_cottage`, `tower_mill_ruin`, `walled_orchard` | hives by the prize | hive cooldown 600 |
+| `sky_stair`, `storm_lectern`, `storm_mill` | saltglass or a storm spire charges in storms; metal conducts it | storm only |
+| `smuggler_cellar`, `last_gallery`, `robbed_tomb`, `sunken_library` | rubble or gravel stacked over a blocked passage | 5 to 12 blocks |
+| `cistern` | the wen ore in the keeper's ceiling is the drain plug; the tank is now a source | floods the keeper's rooms |
+| `loft_quarry` | loft blocks and skypods held down by the roof: open it and they leave | the stockpile |
+| `hedge_maze`, `stone_labyrinth`, `mushroom_ring` | bramble in dead ends, puffcaps in the ring | plants' own caps |
 
-Sealed on purpose: the barrow behind its shoring, the cellar behind the fall, the mine camp behind the fall, the library pit, the crypt under the false floor of `robbed_tomb` (one wooden slab in a stone floor).
-
-## Reasons to go in
-Waystones: `drowned_causeway`, `floating_shrine`, `stone_labyrinth`. Resonators: `storm_lectern`, `sunken_library`, `singing_vault`. Altars: `giant_hand`.
-Bells: `toppled_watchtower`, `sky_stair`, `beached_cog`, `deep_wreck`, `buried_clock`, `kings_barrow`, `drowned_hall`, `feast_hall`.
-Keening shards (Hard 85, so a prize for late tools): `giant_ribs`, `whisper_well`, `frost_tomb`, `robbed_tomb`, `sunken_library`, `last_gallery`, `singing_vault`.
-Forges, kilns, looms, hives, elder saplings, ripe crops, lumen, harrow, wen, russet, saltglass and salt in the rest.
+Sealed on purpose: the barrow behind its shoring, the cellar and the mine camp behind their falls, the library pit, the crypt under the wooden paving stone of `robbed_tomb`.
 
 ## Known gaps
-- Not seen in the running game. Checked: content test `all_content_is_valid`, ws-gen tests (18 pass), my own layout checks and renders. The one 512 x 512 wild preview held none of them.
-- Crates are empty: nothing fills a stamped crate, so every prize here is a block. A loot table per structure tag would make the crates worth opening.
-- `stamp` writes liquids with level 0. The flow code treats that as unfed flow, so a stamped pool that gets disturbed drains instead of flowing. For the traps this gives a short surge, which suits them; pools (salt pans, the drowned hall, the cistern) would be better as sources (level 15).
-- A structure has no lore field, so the story lines live in RON comments and in the names.
-- Blocks from the swarm files (building.ron, sea.ron and the rest) are not used; these were built while those were still moving.
-- Large footprints (hamlet 33 x 31, hedge maze 31 x 31, the Long Sleeper 17 x 43) need level corners and will be rare in rough biomes.
-- `canonical_keys_exist` in ws-content fails on the biome count (32, expects 12). Not from these files.
+- Not seen in the running game, only in `finds` pictures and layout renders. Machines (plates, springs, grates, kick plate) are wired from the block rules as written; `docs/build/machines.md` is referenced by machines.ron but is not on disk, so none of them has been run.
+- With liquids as sources, `kings_barrow` leaves a permanent emberflow puddle (reach 2) and the cistern floods its lower rooms for good. Intended, but worth a look in play.
+- Creatures cannot be placed by a structure. The careful camp's bait stakes and the moth lamp attract them through block rules; nothing guarantees an inhabitant.
+- Loot uses items as they are today; 22 relics are new and have no recipe by design. `economy_check.py` has not been run over them.
+- `feature_tests::sight_lines_are_clear` fails on sight line 2 at the magician's rock: valley.rs is being edited by someone else. The other 20 ws-gen tests pass.
+- Large footprints (hamlet, hedge maze, the Long Sleeper) need level corners and stay rare in rough biomes.

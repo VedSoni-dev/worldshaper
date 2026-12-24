@@ -40,6 +40,9 @@ pub mod layout {
     pub fn pause(c: Rect) -> Rect { Rect::new(64.0, 160.0, 280.0, (c.h - 224.0).max(200.0)) }
 }
 
+/// What the world asks for a thing about to be made, from `ws_create`: its worth, what is offered so far, the wonder it takes,
+/// and the lines the page shows (a refusal, a substitution: "You have never seen keening. The world guesses: glass.").
+#[derive(Clone, Debug, Default, PartialEq)] pub struct Offer { pub worth: u32, pub offered: u32, pub wonder: u16, pub lines: Vec<String> }
 pub(crate) struct Banner { pub title: String, pub line: String, pub kind: CauseKind, pub age: f32, pub hold: f32 }
 pub(crate) struct Whisper { pub text: String, pub kind: Option<CauseKind>, pub age: f32 }
 pub(crate) struct Caption { pub text: String, pub age: f32, /** radians from straight ahead; None = speech */ pub dir: Option<f32> }
@@ -69,6 +72,9 @@ pub struct GameUi {
     // options, settings
     pub(crate) opts: Option<Box<WorldSettings>>, pub(crate) opts_tab: usize, pub(crate) app_edit: Option<Box<AppSettings>>, pub(crate) set_tab: usize,
     pub(crate) death_line: String,
+    // valley style and gifts
+    pub(crate) book_page: usize, pub(crate) page_cool: f32, pub(crate) gifts_seen: [u8; 9], pub(crate) gifts_init: bool, pub(crate) bloom: Option<(Gift, u8, f32)>, pub(crate) wonder_seen: u16, pub(crate) wonder_age: f32,
+    pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) plain: bool,
 }
 impl Default for GameUi { fn default() -> Self { Self::new() } }
 
@@ -80,7 +86,7 @@ impl GameUi {
             held: None, inspect: 255, craft_search: String::new(), craft_sel: Sym::NONE, craft_n: 1, craft_can: false, craft_material: 255, fuse: [255; 3], made_seen: usize::MAX, made: None, waiting: 0.0,
             describe: String::new(), describe_kind: 0, describe_words: Vec::new(), describe_for: String::new(), spell_sel: 0, spell_tab: 0, comp: [0, 0, 0], comp_power: 40.0, comp_name: String::new(),
             say: String::new(), talk_mode: 0, book_tab: 0, book_sel: EntryId(0), book_law: LawId(0), book_search: String::new(), book_filter: 0, book_rows: Vec::new(), book_key: (usize::MAX, 0, 0, 0), confirm: None, also: 0, pressure_sel: 0,
-            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(),
+            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, plain: false,
         }
     }
     /// Call on `RenderEvent::Registry`.

@@ -19,7 +19,7 @@ use std::sync::Arc;
 use ws_ai::{Ai, AiStatus};
 use ws_audio::{Audio, Scene};
 use ws_gen::Generator;
-use ws_render::{Camera, FrameInput, FrameStats, Renderer};
+use ws_render::{FrameInput, FrameStats, Renderer};
 use ws_save::{Thumb, THUMB_H, THUMB_W};
 use ws_sim::VoxelEvent;
 use ws_types::*;
@@ -359,7 +359,9 @@ impl Game {
             let snap = match &self.session { Some(s) => s.snap.get(), None => &self.idle_snap };
             let name = self.session.as_ref().map(|s| s.name.as_str()).unwrap_or("");
             let mode = match self.mode { Mode::Home => UiMode::Home, Mode::Loading { .. } => UiMode::Loading { name, progress }, Mode::Playing => UiMode::Playing };
-            let under: &[ws_ui::Draw] = if self.mode == Mode::Home { self.hero.draws() } else { &[] };
+            // Never a blank screen behind the menu: the sky shows at once and terrain fills in. So the backdrop's
+            // opaque launch cover (its last draw while `cover() > 0`) is left out; its dissolves between shots stay.
+            let under: &[ws_ui::Draw] = if self.hero_on { let d = self.hero.draws(); if self.hero.cover() > 0.003 && !d.is_empty() { &d[..d.len() - 1] } else { d } } else { &[] };
             let view = UiView { mode, snap, yaw: self.look.yaw, pitch: self.look.pitch, debug: self.show_debug.then_some(self.debug.as_str()), under };
             self.ui_out = self.ui.frame(&self.ui_in, &view, &mut self.settings, &mut self.actions);
         }
@@ -393,7 +395,8 @@ impl Game {
         }
 
         // ---- sound ----
-        self.audio.listener(cam.pos, cam.yaw);
+        // ws-audio's own yaw turns the other way; a direction vector cannot be misread.
+        self.audio.listener_facing(cam.pos, crate::camera::forward(cam.yaw, cam.pitch));
         {
             let snap = match &self.session { Some(s) => s.snap.get(), None => &self.idle_snap };
             let sky = &snap.sky;

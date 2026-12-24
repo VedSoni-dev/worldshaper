@@ -439,8 +439,10 @@ impl Director {
             self.deeds.mark(sym!("profiteer"), Sym::NONE, f.at, 1, tick);
         }
         // The player fed it: the next stage comes now.
-        let worse = def.is_some_and(|d| done(&d.worsen, f.worsen));
+        let mut worse = def.is_some_and(|d| done(&d.worsen, f.worsen));
         if worse { f.worsen = 0; f.worsen_bits = 0; }
+        // At its height it cannot get worse, only last longer.
+        if worse && f.stage == FeudStage::Reckoning { f.last_step = tick; worse = false; }
         if !worse && (tick.saturating_sub(f.last_step) < FEUD_STEP || self.phase == DPhase::Release) { return true; }
         let next = match f.stage { FeudStage::Slight => FeudStage::Cold, FeudStage::Cold => { if w.settings().mode == GameMode::Peaceful { return true; } FeudStage::Open } FeudStage::Open => FeudStage::Reckoning, _ => FeudStage::Settled };
         f.stage = next; f.last_step = tick;

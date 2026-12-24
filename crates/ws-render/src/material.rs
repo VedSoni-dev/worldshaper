@@ -43,10 +43,13 @@ fn from_oklab(c: [f32; 3]) -> [f32; 3] {
     [(4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s).max(0.0), (-1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s).max(0.0), (-0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s).max(0.0)]
 }
 /// Gouache keeps natural colours quiet so that glowing and magical things stand out: soft cap on OKLab chroma.
-pub fn paint(c: u32, natural: bool) -> [f32; 3] {
+pub fn paint(c: u32, natural: bool) -> [f32; 3] { paint_as(c, natural, false) }
+/// `stone`: rock is kept close to neutral grey, so the cool shadow light tints it instead of stacking on a violet base.
+pub fn paint_as(c: u32, natural: bool, stone: bool) -> [f32; 3] {
     let lin = srgb_to_linear(c);
     if !natural { return lin; }
     let mut lab = to_oklab(lin);
+    if stone { lab[1] = lab[1] * 0.3 + 0.002; lab[2] = lab[2] * 0.3 + 0.004; }
     let ch = (lab[1] * lab[1] + lab[2] * lab[2]).sqrt();
     const KNEE: f32 = 0.105;
     if ch > KNEE { let k = (KNEE + (ch - KNEE) * 0.45) / ch; lab[1] *= k; lab[2] *= k; }
@@ -56,16 +59,18 @@ pub fn paint(c: u32, natural: bool) -> [f32; 3] {
 fn pattern_scale(p: Pattern) -> f32 {
     match p {
         Pattern::Planks | Pattern::Bricks | Pattern::Tiles | Pattern::Weave | Pattern::Runes | Pattern::Scales | Pattern::Rings | Pattern::Dots => 0.5,
+        // leaves are drawn at their real size, about a hand long
+        Pattern::Leaves => 1.0,
         // 2.67 m per tile: fine enough to stay crisp underfoot, and out of step with the block grid so no block repeats its neighbour
         _ => 0.375,
     }
 }
 
-struct Tags { metal: Sym, crystal: Sym, glass: Sym, ice: Sym, leaf: Sym, plant: Sym, grass: Sym, crop: Sym, flower: Sym, sapling: Sym, magic: Sym, light: Sym, cloth: Sym, natural: Sym, fungus: Sym, liquid: Sym, built: Sym }
+struct Tags { stone: Sym, ore: Sym, metal: Sym, crystal: Sym, glass: Sym, ice: Sym, leaf: Sym, plant: Sym, grass: Sym, crop: Sym, flower: Sym, sapling: Sym, magic: Sym, light: Sym, cloth: Sym, natural: Sym, fungus: Sym, liquid: Sym, built: Sym }
 impl Tags {
     fn new() -> Self {
         let s = Sym::new;
-        Tags { metal: s("metal"), crystal: s("crystal"), glass: s("glass"), ice: s("ice"), leaf: s("leaf"), plant: s("plant"), grass: s("grass"), crop: s("crop"), flower: s("flower"), sapling: s("sapling"), magic: s("magic"), light: s("light"), cloth: s("cloth"), natural: s("natural"), fungus: s("fungus"), liquid: s("liquid"), built: s("built") }
+        Tags { stone: s("stone"), ore: s("ore"), metal: s("metal"), crystal: s("crystal"), glass: s("glass"), ice: s("ice"), leaf: s("leaf"), plant: s("plant"), grass: s("grass"), crop: s("crop"), flower: s("flower"), sapling: s("sapling"), magic: s("magic"), light: s("light"), cloth: s("cloth"), natural: s("natural"), fungus: s("fungus"), liquid: s("liquid"), built: s("built") }
     }
 }
 
@@ -76,8 +81,9 @@ pub fn material_of(def: &BlockDef, props: &Props, t: &TagsRef) -> MaterialGpu {
     let heat = props.get(Prop::Heat) as f32 / 100.0;
     let special = glow > 0.1 || has(t.crystal) || has(t.magic) || has(t.light) || props.get(Prop::Magic) > 20;
     let look = def.look;
-    let a = paint(look.base, !special);
-    let b = paint(look.accent, !special);
+    let stone = has(t.stone) && !has(t.ore);
+    let a = paint_as(look.base, !special, stone);
+    let b = paint_as(look.accent, !special, stone);
     let top = if look.top & 0xFF_FFFF != 0 { let c = paint(look.top, !special); [c[0], c[1], c[2], 1.0] } else { [0.0; 4] };
     let living = has(t.leaf) || has(t.plant) || has(t.grass) || has(t.crop) || has(t.sapling);
     let fluid = props.get(Prop::Fluid) > 50 || def.shape == Shape::Liquid || has(t.liquid);

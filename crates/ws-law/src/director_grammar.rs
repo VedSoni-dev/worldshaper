@@ -6,7 +6,7 @@ use ws_types::*;
 /// Lines, titles and names. History texts (`x.`, `av.`, `lore.`, `*.x`, `*.text`) may run to the book's 240.
 pub const MAX_LEN: usize = 160;
 pub const MAX_TEXT: usize = 240;
-pub fn limit(symbol: &str) -> usize { if symbol.starts_with("x.") || symbol.starts_with("av.") || symbol.starts_with("lore.") || symbol.ends_with(".x") || symbol.ends_with(".text") { MAX_TEXT } else { MAX_LEN } }
+pub fn limit(symbol: &str) -> usize { if symbol.starts_with("x.") || symbol.starts_with("b.") || symbol.contains(".bio") || symbol.starts_with("av.") || symbol.starts_with("lore.") || symbol.ends_with(".x") || symbol.ends_with(".text") { MAX_TEXT } else { MAX_LEN } }
 const MAX_DEPTH: u8 = 4;
 const ENTITY: u64 = 0xD1;
 

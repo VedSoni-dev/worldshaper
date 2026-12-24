@@ -92,7 +92,7 @@ pub fn construct(s: &Spec, reg: &Registry) -> Built {
             if hut { for i in 0..=(w + 1) / 2 { let y = h + 1 + i; let (a, b) = (x0 - 1 + i, x1 + 1 - i); if a > b { break; } c.fill((a, y, z0 - 1 + i), (b, y, z1 + 1 - i), roof); if a + 1 < b { c.fill((a + 1, y, z0 + i), (b - 1, y, z1 - i), air); } top = y; } }
             else { for i in 0..=(d + 1) / 2 { let y = h + 1 + i; let (a, b) = (z0 - 1 + i, z1 + 1 - i); if a > b { break; } c.fill((x0 - 1, y, a), (x1 + 1, y, a), roof); c.fill((x0 - 1, y, b), (x1 + 1, y, b), roof); if a + 1 < b { c.fill((x0, y, a + 1), (x0, y, b - 1), wall); c.fill((x1, y, a + 1), (x1, y, b - 1), wall); c.fill((x0 + 1, y, a + 1), (x1 - 1, y, b - 1), air); } top = y; } }
             let cx = x0 + w / 2;
-            if !no(PartKind::Door) { let dw = if barn { 1 } else { 0 }; c.fill((cx - dw, 1, z0), (cx + dw, if barn { 3 } else { 2 }, z0), if barn { air } else { door }); feats.push("door"); }
+            if !no(PartKind::Door) { let dw = if barn { 1 } else { 0 }; c.fill((cx - dw, 1, z0), (cx + dw, if barn { 3 } else { 2 }, z0), if barn { air } else { door }); feats.push("a door"); }
             if !no(PartKind::Window) && h >= 2 { for (x, z) in [(x0, z0 + d / 2), (x1, z0 + d / 2), (cx - 2, z1), (cx + 2, z1)] { if x >= x0 && x <= x1 && c.get(x, 2, z) == wall { c.set(x, 2, z, glass); } } if !hut { for x in [cx - 2, cx + 2] { if x > x0 && x < x1 { c.set(x, 2, z0, glass); } } } feats.push("windows"); }
             if has(PartKind::Chimney) || (s.tpl == House && !no(PartKind::Chimney) && has(PartKind::Hearth)) { let ch = c.ix(first(reg, &["brick", "stonework", "stone"])); let hearth = c.ix(first(reg, &["hearth"])); c.fill((x1 - 1, 1, z1 - 1), (x1 - 1, top + 1, z1 - 1), ch); c.set(x1 - 1, 1, z1 - 1, hearth); c.set(x1 - 1, 2, z1 - 1, air); feats.push("chimney and hearth"); }
             if lit { c.set(x0 + 1, 1, z0 + 1, light); feats.push("a light"); }
@@ -111,7 +111,7 @@ pub fn construct(s: &Spec, reg: &Registry) -> Built {
             for y in (4..h).step_by(4) { c.fill((x0 + 1, y, z0 + 1), (x1 - 1, y, z1 - 1), floor); if lit && y + 1 < h { c.set(x1 - 1 - i32::from(w >= 7), y + 1, cz, light); } }
             c.fill((x0 + 1, 1, cz), (x0 + 1, h, cz), ladder);
             for y in (2..h).step_by(4) { let side = (y / 4) % 4; let (x, z) = match side { 0 => (cx, z1), 1 => (x1, cz), 2 => (cx, z0), _ => (x0, cz) }; if c.get(x, y, z) == wall { c.set(x, y, z, if no(PartKind::Window) { wall } else { glass }); } }
-            if !no(PartKind::Door) { c.fill((cx, 1, z0), (cx, 2, z0), door); feats.push("door"); }
+            if !no(PartKind::Door) { c.fill((cx, 1, z0), (cx, 2, z0), door); feats.push("a door"); }
             feats.push("ladder and floors");
             match s.tpl {
                 Lighthouse => { c.fill((x0, h, z0), (x1, h, z1), floor); c.set(x0 + 1, h, cz, ladder); c.shell((x0, h + 1, z0), (x1, h + 2, z1), glass); c.fill((x0 + 1, h + 1, z0 + 1), (x1 - 1, h + 2, z1 - 1), air); let lamp = c.ix(first(reg, &["lumen", "lantern", "torch"])); c.fill((cx, h + 1, cz), (cx, h + 2, cz), lamp); c.fill((x0, h + 3, z0), (x1, h + 3, z1), roof); c.fill((x0 + 1, h + 4, z0 + 1), (x1 - 1, h + 4, z1 - 1), roof); feats.push("a lamp room"); }

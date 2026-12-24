@@ -526,7 +526,7 @@
  rules: [
   (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
   (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
-  (on: Touched(by: (kinds: 14)), do: [Push(who: Other, dir: Up, force: 100), Fx(fx: "dust", sound: "twang")], cooldown: 20),
+  (on: Touched(by: (kinds: 14)), do: [Push(who: Other, dir: Up, force: 100), Push(who: Other, dir: Up, force: 100), Push(who: Other, dir: Up, force: 100), Fx(fx: "dust", sound: "twang")], cooldown: 20),
  ]),
 
 (key: "gust_vent", name: "Gust vent", lore: "A reed grille over a hide lung that is not breathing. You can walk straight through it, and for now nothing happens to your hat.",
@@ -547,7 +547,8 @@
  rules: [
   (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
   (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Withered))], budget: (cap: 32, regen: 30)),
-  (on: Touched(by: (kinds: 14)), do: [Push(who: Other, dir: Up, force: 60), Fx(fx: "leaves", sound: "wind")], cooldown: 4),
+  (on: Touched(by: (kinds: 14)), do: [Push(who: Other, dir: Up, force: 60), Push(who: Other, dir: Up, force: 60)]),
+  (on: Touched(by: (kinds: 14)), do: [Fx(fx: "leaves", sound: "wind")], cooldown: 20),
  ]),
 
 (key: "mist_head", name: "Mist head", lore: "A russet rose on a pipe, dry. It is thinking about rain the way a cat thinks about a bath.",
@@ -676,7 +677,7 @@
  forms: [(Burnt, "ash")],
  rules: [
   (on: FlagSet(Charged), do: [Emit(signal: "fling_call", r: 2), Fx(fx: "dust", sound: "twang")], cooldown: 20, budget: (cap: 16, regen: 12)),
-  (on: Signal("loaf_here"), do: [Push(who: Other, dir: Up, force: 70), Push(who: Other, dir: Away, force: 100)]),
+  (on: Signal("loaf_here"), do: [Push(who: Other, dir: Up, force: 100), Push(who: Other, dir: Away, force: 100), Push(who: Other, dir: Away, force: 100)]),
  ]),
 
 (key: "thunder_keg", name: "Thunder keg", lore: "Char, salt and resin packed in a small barrel by somebody steady. A spark or a flame opens a room in the hillside. The quarrymen call it the short shift.",

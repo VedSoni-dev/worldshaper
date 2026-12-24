@@ -2,7 +2,7 @@
 //! Sampled with trilinear filtering over 2..4 m per tile, so they read as paint, never as pixels.
 use ws_types::Pattern;
 
-pub const SIZE: usize = 128;
+pub const SIZE: usize = 256;
 pub const LAYERS: usize = 25;
 pub const LAYER_BRUSH: usize = 24;
 pub const NOISE_SIZE: usize = 256;
@@ -147,10 +147,33 @@ fn sample(p: usize, u: f32, v: f32) -> f32 {
             0.18 + 0.2 * fbm(u, v, 10, 30, 2, s + 4) + 0.6 * groove
         }
         x if x == Pattern::Leaves as usize => {
-            let (f1, f2, id) = worley(u + 0.02 * (fbm(u, v, 8, 8, 2, s) - 0.5), v, 8, 8, s + 1);
-            // leaf clusters are bright, the gaps between them dark: the same layer cuts the holes in foliage
-            let blob = sstep(0.60, 0.36, f1) * sstep(0.0, 0.07, f2 - f1 + 0.03);
-            0.07 + blob * (0.38 + 0.55 * id)
+            // Small pointed leaves, two per cell at random angles; bright = leaf (tone varies per leaf), dark = the gap between.
+            // The same layer cuts foliage silhouettes: thresholds pick out all leaves, or only the brighter ones.
+            const N: i32 = 9;
+            let (gx, gy) = (u * N as f32, v * N as f32);
+            let (ci, cj) = (gx.floor() as i32, gy.floor() as i32);
+            let mut best = 0.0f32;
+            for dj in -1..=1 { for di in -1..=1 { for k in 0..2u32 {
+                let (wi, wj) = ((ci + di).rem_euclid(N), (cj + dj).rem_euclid(N));
+                let h = hash(wi, wj, s + k * 7919);
+                let cx = (ci + di) as f32 + 0.5 + ((h & 255) as f32 / 255.0 - 0.5) * 0.9;
+                let cy = (cj + dj) as f32 + 0.5 + (((h >> 8) & 255) as f32 / 255.0 - 0.5) * 0.9;
+                let ang = ((h >> 16) & 255) as f32 / 255.0 * TAU;
+                let (sn, cs) = ang.sin_cos();
+                let (px, py) = (gx - cx, gy - cy);
+                let (a, b) = (px * cs + py * sn, -px * sn + py * cs);
+                let len = 0.62 + 0.2 * ((h >> 24) & 15) as f32 / 15.0;
+                let t = a / len;
+                if t.abs() >= 1.0 { continue; }
+                // pointed at both ends, widest a little behind the middle
+                let half = 0.30 * (1.0 - t * t) * (1.0 + 0.25 * t);
+                let edge = half - b.abs();
+                if edge <= 0.0 { continue; }
+                let tone = 0.32 + 0.66 * ((h >> 28) & 15) as f32 / 15.0;
+                let rib = 1.0 - 0.22 * (1.0 - sstep(0.0, 0.05, b.abs()));
+                best = best.max(tone * rib * sstep(0.0, 0.05, edge).max(0.9));
+            } } }
+            0.05 + 0.95 * best
         }
         x if x == Pattern::Fur as usize => 0.2 + 0.6 * fbm(u, v, 40, 6, 3, s) + 0.15 * (fbm(u, v, 4, 4, 2, s + 1) - 0.5),
         x if x == Pattern::Runes as usize => {
@@ -270,7 +293,7 @@ mod tests {
             assert!(mx - mn > 20, "layer {p} is flat: {mn}..{mx}");
             // Wrap seam: the jump across the tile edge is no larger than jumps inside the tile.
             let seam: u32 = (0..SIZE).map(|y| (l[y * SIZE] as i32 - l[y * SIZE + SIZE - 1] as i32).unsigned_abs()).sum();
-            let inner: u32 = (0..SIZE).map(|y| (l[y * SIZE + 64] as i32 - l[y * SIZE + 63] as i32).unsigned_abs()).sum();
+            let inner: u32 = (0..SIZE).map(|y| (l[y * SIZE + SIZE / 2] as i32 - l[y * SIZE + SIZE / 2 - 1] as i32).unsigned_abs()).sum();
             assert!(seam <= inner * 4 + 600, "layer {p} seam {seam} vs inner {inner}");
         }
     }

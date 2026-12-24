@@ -26,18 +26,22 @@ pub const FALL_CELLS_PER_TICK: usize = 1024;
 pub const WATER_ACTIVE_CAP: usize = 65_536;
 pub const FIRE_ACTIVE_CAP: u32 = 16_384;
 pub const FIRE_REGION_CAP: u32 = 4096;
+/// Ticks between support checks of a charged cell.
+pub const CHARGE_CHECK: u64 = 6;
 const GLOBAL_CAP: u32 = l::GLOBAL_UNITS_PER_SEC;
 /// Bucket units per token: 1200 ticks per minute x 16, so that fatigue can halve the refill four times exactly.
 const TOKEN: u32 = 1200 * 16;
 /// Section lanes refill fully in 1200 ticks.
 const LANE: u32 = 1200;
 const SEC_REFILL_TICKS: u64 = 1200;
+/// Running cooldowns kept at once (cell rules keep one per cell).
+pub(crate) const COOLDOWNS: usize = 65_536;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Change { pub pos: BlockPos, pub old: Cell, pub new: Cell }
 
 /// Anything a rule can be hosted by or act on.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash, Serialize, Deserialize)]
 pub enum Subject {
     #[default] None,
     Cell(BlockPos),
@@ -75,7 +79,7 @@ pub struct EntRef {
 impl EntRef { #[inline] pub fn cell(&self) -> BlockPos { BlockPos::from_vec(self.pos) } }
 
 /// A trigger that happened, with the payload the matching `Trigger` variant is compared against.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Trig {
     RandomTick, Every, Placed, Broken, NeighborChanged, Touched, Hit, Strikes, Used, Eaten, Ate, FlagSet(Flag), FlagCleared(Flag), LevelMax,
     Born, Hurt, Died, Killed, Sees, Hears(u8), DayPhase(Phase), Weather(WeatherKind), Counter { key: CounterKey, old: i32, new: i32 }, Spoken(Sym), Signal(Sym),
@@ -96,17 +100,19 @@ impl Trig {
 
 /// One queued trigger. `host == None` is a broadcast: to everything within `r` of `pos`, or (r = 0) to the
 /// region of `pos` when `region` is set, else to the whole simulated area.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ev {
     pub trig: Trig, pub host: Subject, pub other: Subject, pub target: Subject, pub pos: BlockPos,
     /// Definition slot to use when the host no longer exists (broken block, dead creature). u32::MAX = look it up.
     pub slot: u32,
     /// The same for `other` (the creature that was killed).
     pub oslot: u32,
+    /// Definition slot of a thing that took part besides `other` (what was eaten). u32::MAX = none.
+    pub thing: u32,
     pub r: u8, pub region: bool, pub depth: u8,
 }
 impl Ev {
-    pub fn on(trig: Trig, host: Subject, pos: BlockPos) -> Ev { Ev { trig, host, other: Subject::None, target: Subject::None, pos, slot: u32::MAX, oslot: u32::MAX, r: 0, region: false, depth: 0 } }
+    pub fn on(trig: Trig, host: Subject, pos: BlockPos) -> Ev { Ev { trig, host, other: Subject::None, target: Subject::None, pos, slot: u32::MAX, oslot: u32::MAX, thing: u32::MAX, r: 0, region: false, depth: 0 } }
     pub fn cell(trig: Trig, pos: BlockPos) -> Ev { Ev::on(trig, Subject::Cell(pos), pos) }
     pub fn all(trig: Trig) -> Ev { Ev::on(trig, Subject::None, BlockPos::default()) }
     pub fn area(trig: Trig, pos: BlockPos, r: u8) -> Ev { Ev { r: r.max(1), ..Ev::on(trig, Subject::None, pos) } }
@@ -114,6 +120,7 @@ impl Ev {
     pub fn aim(mut self, target: Subject) -> Ev { self.target = target; self }
     pub fn slot(mut self, slot: u32) -> Ev { self.slot = slot; self }
     pub fn oslot(mut self, slot: u32) -> Ev { self.oslot = slot; self }
+    pub fn thing(mut self, slot: u32) -> Ev { self.thing = slot; self }
     pub fn depth(mut self, d: u8) -> Ev { self.depth = d; self }
 }
 
@@ -132,8 +139,8 @@ pub trait Sim {
     fn light(&self, p: BlockPos) -> u8;
     /// Sky in the high nibble, block light in the low nibble, not scaled by the time of day.
     fn light_raw(&self, p: BlockPos) -> u8;
-    /// True while some law changes properties in a place only (`LawScope::Region` / `Sphere`).
-    fn has_scoped(&self) -> bool { false }
+    /// The places where some law changes properties locally (`LawScope::Region` / `Sphere` with PropMods). Appends to `out`.
+    fn scopes(&self, _out: &mut Vec<LawScope>) {}
     /// Apply those laws to the effective properties of block `b` standing at `at`.
     fn scoped_props(&self, _at: BlockPos, _b: BlockId, _props: &mut Props) {}
 
@@ -189,6 +196,9 @@ pub trait Sim {
     /// A fact for the ledger, minds, Director and audio.
     fn emit(&mut self, at: BlockPos, actor: EntityId, kind: EventKind);
     fn history(&mut self, title: String, text: String, at: BlockPos, thing: Sym);
+    /// A loose block starts to fall: take it out of the grid and let it fall as a body the player can watch.
+    /// False = not here (too far away, too many already): the engine then moves it cell by cell.
+    fn fall_entity(&mut self, _at: BlockPos, _c: Cell, _up: bool) -> bool { false }
     /// Blocks of a grown tree rooted at `at` (the sapling's cell), trunk first.
     fn tree(&self, tree: u16, at: BlockPos, out: &mut Vec<(BlockPos, BlockId)>);
 }
@@ -277,6 +287,15 @@ impl Wheel {
     /// Remove a due cell from the bookkeeping and return its tag.
     pub fn pop(&mut self, p: BlockPos) -> u8 { self.queued.remove(&p).unwrap_or(0) }
     /// `rest` were due but over the cap: they go first in the next slot.
+    /// Slot by slot with each cell's tag, for the save.
+    pub fn snapshot(&self) -> Vec<Vec<(BlockPos, u8)>> { self.slots.iter().map(|s| s.iter().map(|p| (*p, self.queued.get(p).copied().unwrap_or(0))).collect()).collect() }
+    pub fn restore(v: Vec<Vec<(BlockPos, u8)>>) -> Wheel {
+        let mut w = Wheel::default();
+        if v.len() != 64 { return w; }
+        w.ensure();
+        for (i, slot) in v.into_iter().enumerate() { for (p, tag) in slot { if w.queued.len() < WATER_ACTIVE_CAP && w.queued.insert(p, tag).is_none() { w.slots[i].push(p); } } }
+        w
+    }
     pub fn done(&mut self, now: u64, mut due: Vec<BlockPos>, from: usize) {
         if from < due.len() { let next = &mut self.slots[((now + 1) & 63) as usize]; next.splice(0..0, due.drain(from..)); }
         due.clear();
@@ -290,11 +309,31 @@ pub(crate) enum EditOp { Block(BlockId), Flag(Flag, bool), Level(i8), Break { dr
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Edit { key: u64, idx: u16, seq: u32, inv: u32, pos: BlockPos, op: EditOp, by: Subject }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Boom { pub pos: BlockPos, pub r: u8, pub power: u8, pub depth: u8, pub by: EntityId, pub paid: bool, pub tries: u8 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Boom { pub pos: BlockPos, pub r: u8, pub power: u8, pub depth: u8, pub by: EntityId, pub paid: bool, pub tries: u8 }
 
 #[derive(Clone, Copy, Debug)]
 struct Sweep { ev: Ev, cursor: usize }
+
+/// One section's budget lanes and tick flags, as saved.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct SecSave { pub pos: SectionPos, pub mask: u32, pub ticking: bool, pub rule_acc: u32, pub nat_acc: u32, pub tick: u64 }
+/// Everything that is under way: queued triggers, sweeps, the wheels of cells to revisit, pending explosions.
+/// Saved with `Saved`, so that a loaded world goes on exactly as if it had never been saved.
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Queues {
+    pub events: Vec<Ev>, pub sweeps: Vec<(Ev, u32)>,
+    /// water, fire, falling, charge hop, charge check, charge source: 64 slots each of (cell, tag).
+    pub wheels: Vec<Vec<Vec<(BlockPos, u8)>>>,
+    pub every: Vec<Vec<(BlockPos, u64)>>,
+    pub booms: Vec<Boom>, pub boom_waiting: bool, pub matured: Vec<BlockPos>, pub water_slow: bool,
+    pub scan_q: Vec<SectionPos>, pub catch_q: Vec<(SectionPos, u64)>, pub rt_cursor: u32,
+    pub secs: Vec<SecSave>, pub stale: bool, pub rescan: bool,
+}
+
+/// Effective properties of a block where it stands: the registry's, or a local copy changed by laws that hold there.
+pub(crate) enum Pr<'a> { G(&'a Props), L(Props) }
+impl std::ops::Deref for Pr<'_> { type Target = Props; #[inline] fn deref(&self) -> &Props { match self { Pr::G(p) => p, Pr::L(p) => p } } }
 
 /// Per-tick copy of the settings the natives read.
 #[derive(Clone, Copy, Debug)]
@@ -341,6 +380,12 @@ pub struct Engine {
     pub lifecycle_from_events: bool,
     /// The index was recompiled: section masks are refreshed at the start of the next rule phase.
     stale: bool, rescan: bool,
+    /// Freshly loaded from a save: the first compile and the restored columns must not rescan or recount.
+    from_save: bool, restored: BTreeMap<SectionPos, SecSave>,
+    /// Where laws change properties locally, refreshed every tick.
+    pub(crate) scopes: Vec<LawScope>,
+    /// Count per rule uid: got past trigger and chance, fired, effects that did something (law audit; off by default).
+    pub audit: bool, pub hits: BTreeMap<u64, [u32; 3]>,
     pub(crate) starved: bool, pub(crate) fizzles: u8, notes: u8,
     /// A scan ran into the probe budget: the rule being evaluated cannot know and does not fire.
     pub(crate) scan_cut: bool,
@@ -388,10 +433,11 @@ impl Engine {
         let new = RuleIndex::compile(reg, laws);
         // cells that host an `Every` rule or are charge sources are found by scanning: only when that set moved
         let keep = 1 << T_EVERY | BIT_SOURCE;
-        self.rescan |= (0..new.nb.max(self.ix.nb)).any(|b| (new.mask_block(BlockId(b as u16)) ^ self.ix.mask_block(BlockId(b as u16))) & keep != 0);
+        let moved = (0..new.nb.max(self.ix.nb)).any(|b| (new.mask_block(BlockId(b as u16)) ^ self.ix.mask_block(BlockId(b as u16))) & keep != 0);
         self.ix = SharedIndex(Arc::new(new));
         if self.census.len() < self.ix.nb as usize { self.census.resize(self.ix.nb as usize, 0); }
-        self.stale = true;
+        // the first compile after a load sees the definitions the save was made with: nothing to refresh
+        if self.from_save { self.from_save = false; } else { self.stale = true; self.rescan |= moved; }
         self.sanitize();
     }
     /// Clamp loaded state so that a hostile save cannot break invariants.
@@ -399,7 +445,7 @@ impl Engine {
         let sv = &mut self.sv;
         for b in sv.buckets.values_mut() { b.fatigue = b.fatigue.min(4); b.acc = b.acc.min(l::BUDGET_CAP as u32 * TOKEN); }
         while sv.buckets.len() > 8192 { sv.buckets.pop_last(); }
-        while sv.cool.len() > 32_768 { sv.cool.pop_last(); }
+        while sv.cool.len() > COOLDOWNS { sv.cool.pop_last(); }
         while sv.counters.len() > 8192 { sv.counters.pop_last(); }
         while sv.learned.len() > l::ENTITIES { sv.learned.pop_last(); }
         for v in sv.learned.values_mut() { v.truncate(4); }
@@ -411,6 +457,57 @@ impl Engine {
         sv.born.sort_unstable(); sv.born.dedup(); sv.born.truncate(4 * l::ENTITIES);
         sv.died.sort_unstable(); sv.died.dedup(); sv.died.truncate(4 * l::ENTITIES);
         while sv.left.len() > 4096 { sv.left.pop_first(); }
+    }
+
+    /// What is under way, for the save.
+    pub fn queues(&self) -> Queues {
+        let mut secs: Vec<SecSave> = self.secs.iter().filter(|s| s.live).map(|s| SecSave { pos: s.pos, mask: s.mask, ticking: s.ticking, rule_acc: s.rule_acc, nat_acc: s.nat_acc, tick: s.tick }).collect();
+        secs.sort_unstable_by_key(|s| s.pos);
+        Queues {
+            events: self.events.iter().chain(&self.incoming).copied().collect(), sweeps: self.sweeps.iter().map(|s| (s.ev, s.cursor as u32)).collect(),
+            wheels: [&self.water, &self.fire, &self.fall, &self.hop, &self.chk, &self.src].iter().map(|w| w.snapshot()).collect(),
+            every: self.every.clone(), booms: self.booms.clone(), boom_waiting: self.boom_waiting, matured: self.matured.clone(), water_slow: self.water_slow,
+            scan_q: self.scan_q.iter().copied().collect(), catch_q: self.catch_q.iter().copied().collect(), rt_cursor: self.rt_cursor as u32,
+            secs, stale: self.stale, rescan: self.rescan,
+        }
+    }
+    /// An engine that continues from saved state. Sizes are clamped: the bytes may be hostile.
+    pub fn from_saved(sv: Saved, mut q: Queues) -> Engine {
+        let mut e = Engine { sv, from_save: true, ..Engine::default() };
+        q.events.truncate(2 * l::EVENTS_PER_TICK);
+        e.events = q.events.into();
+        e.sweeps = q.sweeps.into_iter().take(8).map(|(ev, c)| Sweep { ev, cursor: c as usize }).collect();
+        let mut wheels = q.wheels.into_iter().map(Wheel::restore);
+        let mut next = || wheels.next().unwrap_or_default();
+        (e.water, e.fire, e.fall, e.hop, e.chk, e.src) = (next(), next(), next(), next(), next(), next());
+        if q.every.len() == 256 {
+            let mut left = WATER_ACTIVE_CAP;
+            for slot in &mut q.every { slot.truncate(left); left -= slot.len(); for (p, _) in slot.iter() { e.every_set.insert(*p); } }
+            e.every = q.every;
+        }
+        q.booms.truncate(256); q.matured.truncate(256); q.scan_q.truncate(4096); q.catch_q.truncate(4096); q.secs.truncate(8192);
+        for b in &mut q.booms { b.r = b.r.clamp(1, l::EFFECT_RADIUS); b.power = b.power.min(100); }
+        (e.booms, e.boom_waiting, e.matured, e.water_slow) = (q.booms, q.boom_waiting, q.matured, q.water_slow);
+        (e.scan_q, e.catch_q, e.rt_cursor) = (q.scan_q.into(), q.catch_q.into_iter().map(|(s, t)| (s, t.min(24_000))).collect(), q.rt_cursor as usize);
+        e.restored = q.secs.into_iter().map(|s| (s.pos, s)).collect();
+        (e.stale, e.rescan) = (q.stale, q.rescan);
+        e.sanitize();
+        e
+    }
+
+    // ------------------------------------------------------------ properties where a block stands
+    /// Effective properties of block `b` at `at`, with laws that hold only there.
+    #[inline] pub(crate) fn props<'a, W: Sim>(&self, ix: &'a RuleIndex, w: &W, at: BlockPos, b: BlockId) -> Pr<'a> {
+        if self.scopes.is_empty() || b.is_air() || !self.scopes.iter().any(|s| s.contains(at)) { return Pr::G(ix.bprops(b)); }
+        let mut p = *ix.bprops(b);
+        w.scoped_props(at, b, &mut p);
+        Pr::L(p)
+    }
+    /// The block's mask at `at`: a local law can make stone loose or wood wet, which changes what must tick.
+    #[inline] pub(crate) fn mask<W: Sim>(&self, ix: &RuleIndex, w: &W, at: BlockPos, b: BlockId) -> u32 {
+        let m = ix.mask_block(b);
+        if self.scopes.is_empty() || b.is_air() || !self.scopes.iter().any(|s| s.contains(at)) { return m; }
+        (m & !(BIT_NATIVE | BIT_FLUID | BIT_LOOSE | BIT_SOURCE)) | native_bits(&self.props(ix, w, at, b))
     }
 
     // ------------------------------------------------------------ sections
@@ -454,6 +551,12 @@ impl Engine {
         }
         self.pal = pal;
         if burning > 0 { self.burning += burning; *self.burning_in.entry(RegionId::of(s.origin())).or_default() += burning; }
+        // a section that comes back from a save continues with what it had: its wheels were saved too
+        let mut away_ticks = away_ticks;
+        if let Some(old) = self.restored.remove(&s) {
+            (sec.mask, sec.ticking, sec.rule_acc, sec.nat_acc, sec.tick) = (old.mask, old.ticking, old.rule_acc.min(l::SECTION_RULE_UNITS * LANE), old.nat_acc.min(l::SECTION_NATIVE_UNITS * LANE), old.tick.min(now));
+            scan = false; away_ticks = 0;
+        }
         let i = match self.sec_free.pop() { Some(i) => { self.secs[i as usize] = sec; i } None => { self.secs.push(sec); self.secs.len() as u32 - 1 } };
         self.sec_ix.insert(s, i);
         self.order_dirty = true;
@@ -640,8 +743,7 @@ impl Engine {
         true
     }
     /// What a cell becomes under one edit. Shared by deferred edits and direct natives.
-    pub(crate) fn apply_op(ix: &RuleIndex, cur: Cell, op: EditOp) -> Cell {
-        let p = ix.bprops(cur.block());
+    pub(crate) fn apply_op<W: Sim>(&self, ix: &RuleIndex, w: &W, at: BlockPos, cur: Cell, op: EditOp) -> Cell {
         let free = ix.free_level(cur.block());
         // putting a fire out forgets the fuel count, but never the facing of a door or stair
         let out = |c: Cell| { let c = c.set_flag(Flag::Burning, false); if free { c.set_level(0) } else { c } };
@@ -649,15 +751,15 @@ impl Engine {
             EditOp::Block(b) => if b == cur.block() { cur } else { Cell::new(b) },
             EditOp::Break { .. } => Cell::AIR,
             EditOp::Level(d) => cur.set_level((cur.level() as i32 + d as i32).clamp(0, 15) as u8),
-            EditOp::Flag(Flag::Burning, true) => eval::ignited(ix, cur).unwrap_or(cur),
+            EditOp::Flag(Flag::Burning, true) => eval::ignited(self, ix, w, at, cur).unwrap_or(cur),
             EditOp::Flag(Flag::Burning, false) => if cur.has(Flag::Burning) { out(cur) } else { cur },
             EditOp::Flag(Flag::Wet, true) => { let c = cur.set_flag(Flag::Wet, true); if c.has(Flag::Burning) { out(c) } else { c } }
             EditOp::Flag(Flag::Charged, true) => {
                 if cur.is_air() || cur.has(Flag::Charged) { cur }
-                else if eval::stores_level(ix, cur) { cur.set_flag(Flag::Charged, true).set_level((p.get(Prop::Conductive) / 5).min(15)) }
+                else if eval::stores_level(self, ix, w, at, cur) { cur.set_flag(Flag::Charged, true).set_level((self.props(ix, w, at, cur.block()).get(Prop::Conductive) / 5).min(15)) }
                 else { cur.set_flag(Flag::Charged, true) }
             }
-            EditOp::Flag(Flag::Charged, false) => if cur.has(Flag::Charged) { let c = cur.set_flag(Flag::Charged, false); if eval::stores_level(ix, cur) { c.set_level(0) } else { c } } else { cur },
+            EditOp::Flag(Flag::Charged, false) => if cur.has(Flag::Charged) { let c = cur.set_flag(Flag::Charged, false); if eval::stores_level(self, ix, w, at, cur) { c.set_level(0) } else { c } } else { cur },
             EditOp::Flag(f, on) => if cur.is_air() { cur } else { cur.set_flag(f, on) },
         }
     }
@@ -679,7 +781,7 @@ impl Engine {
                         if drop { w.drop_loot(e.pos, cur.block()); }
                         self.push(Ev::cell(Trig::Broken, e.pos).by(e.by).slot(cur.block().0 as u32));
                     }
-                    cur = Self::apply_op(&ix, cur, e.op);
+                    cur = self.apply_op(&ix, w, e.pos, cur, e.op);
                 }
                 j += 1;
             }
@@ -703,8 +805,8 @@ impl Engine {
     pub(crate) fn fire_delay(&self, p: BlockPos) -> u64 { ((10 + roll(self.env.seed, self.env.now, cell_key(p), 0xF12E) % 21) * 100 / self.env.fire.clamp(25, 400) as u64).clamp(2, 60) }
     fn on_change<W: Sim>(&mut self, ix: &RuleIndex, w: &W, ch: Change) {
         let (ob, nb, now, pos) = (ch.old.block(), ch.new.block(), self.env.now, ch.pos);
-        let nm = ix.mask_block(nb);
-        let np = ix.bprops(nb);
+        let nm = self.mask(ix, w, pos, nb);
+        let np = self.props(ix, w, pos, nb);
         let block_changed = ob != nb;
         if block_changed {
             if let Some(x) = self.census.get_mut(ob.0 as usize) { *x = x.saturating_sub(1); }
@@ -719,9 +821,9 @@ impl Engine {
                 let q = pos.step(f);
                 let c = w.cell(q);
                 if c.is_air() { continue; }
-                let m = ix.mask_block(c.block());
+                let m = self.mask(ix, w, q, c.block());
                 if block_changed && m & (1 << T_NEIGHBOR) != 0 { self.push(Ev::cell(Trig::NeighborChanged, q).by(Subject::Cell(pos))); }
-                if m & BIT_FLUID != 0 { let d = self.water_delay(ix.bprops(c.block()).get(Prop::Fluid)); self.water.push(now, d, q, 0, WATER_ACTIVE_CAP); }
+                if m & BIT_FLUID != 0 { let d = self.water_delay(self.props(ix, w, q, c.block()).get(Prop::Fluid)); self.water.push(now, d, q, 0, WATER_ACTIVE_CAP); }
                 if m & BIT_LOOSE != 0 { self.fall.push(now, 2, q, 0, WATER_ACTIVE_CAP); }
             }
         }
@@ -739,7 +841,7 @@ impl Engine {
             if ch.new.has(Flag::Burning) { self.burning += 1; *r += 1; } else { self.burning = self.burning.saturating_sub(1); *r = r.saturating_sub(1); }
         }
         if gained & Flag::Burning as u8 != 0 { let d = self.fire_delay(pos); self.fire.push(now, d, pos, 0, usize::MAX); }
-        if gained & Flag::Charged as u8 != 0 { self.hop.push(now, 1, pos, 0, WATER_ACTIVE_CAP); self.chk.push(now, 10, pos, 0, WATER_ACTIVE_CAP); }
+        if gained & Flag::Charged as u8 != 0 { self.hop.push(now, 1, pos, 0, WATER_ACTIVE_CAP); self.chk.push(now, CHARGE_CHECK, pos, 0, WATER_ACTIVE_CAP); }
         if gained & (Flag::Burning as u8 | Flag::Charged as u8) != 0 && np.has(Prop::Explosive) {
             let v = np.get(Prop::Explosive);
             self.boom(Boom { pos, r: (v / 12).clamp(1, 8), power: v, depth: 0, by: EntityId::NONE, paid: false, tries: 0 });
@@ -799,6 +901,10 @@ impl Engine {
         let s = &mut self.stats;
         (s.evals, s.fired, s.events, s.edits, s.picks, s.probes, s.water, s.fire, s.falling) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
         self.starved = false; self.fizzles = 0; self.notes = 0; self.seq = 0; self.copies = 0;
+        self.scopes.clear();
+        w.scopes(&mut self.scopes);
+        self.scopes.truncate(32);
+        if !self.restored.is_empty() { self.restored.clear(); }
         self.refresh_order(w);
     }
     /// Tick phase "rule engine": last tick's triggers, timers, world-wide sweeps, random ticks, entity ticks,
@@ -855,16 +961,22 @@ impl Engine {
     pub(crate) fn ctx<W: Sim>(&self, ix: &RuleIndex, w: &W, ev: &Ev) -> Option<eval::Ctx> {
         let mut cx = match ev.host {
             Subject::None => return None,
-            Subject::Cell(p) => { let c = w.cell(p); let slot = if ev.slot != u32::MAX { ev.slot } else { c.block().0 as u32 }; if slot == 0 { return None; } eval::Ctx { slot, ..eval::Ctx::cell(p, c) } }
+            Subject::Cell(p) => {
+                // a block that is gone by now (Broken) still stands in for itself: `Me` and `Form` mean what it was
+                let c = w.cell(p);
+                let c = if ev.slot != u32::MAX && ev.slot != c.block().0 as u32 && ev.slot < ix.nb { Cell::new(BlockId(ev.slot as u16)) } else { c };
+                if c.is_air() { return None; }
+                eval::Ctx::cell(p, c)
+            }
             Subject::Ent(id) => match w.ent(id) {
-                Some(e) => eval::Ctx { host: ev.host, slot: ix.slot_ent(e.kind, e.def), pos: e.cell(), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, cell: Cell::AIR, me: Some(e) },
-                None if ev.slot != u32::MAX => eval::Ctx { host: ev.host, slot: ev.slot, pos: ev.pos, key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, cell: Cell::AIR, me: None },
+                Some(e) => eval::Ctx { host: ev.host, slot: ix.slot_ent(e.kind, e.def), pos: e.cell(), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, thing: u32::MAX, cell: Cell::AIR, me: Some(e) },
+                None if ev.slot != u32::MAX => eval::Ctx { host: ev.host, slot: ev.slot, pos: ev.pos, key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, thing: u32::MAX, cell: Cell::AIR, me: None },
                 None => return None,
             },
-            Subject::Held { holder, item } => eval::Ctx { host: ev.host, slot: ix.slot_item(item), pos: w.ent(holder).map(|e| e.cell()).unwrap_or(ev.pos), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, cell: Cell::AIR, me: None },
-            Subject::Spell { caster, spell } => eval::Ctx { host: ev.host, slot: ix.slot_spell(spell), pos: w.ent(caster).map(|e| e.cell()).unwrap_or(ev.pos), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, cell: Cell::AIR, me: None },
+            Subject::Held { holder, item } => eval::Ctx { host: ev.host, slot: ix.slot_item(item), pos: w.ent(holder).map(|e| e.cell()).unwrap_or(ev.pos), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, thing: u32::MAX, cell: Cell::AIR, me: None },
+            Subject::Spell { caster, spell } => eval::Ctx { host: ev.host, slot: ix.slot_spell(spell), pos: w.ent(caster).map(|e| e.cell()).unwrap_or(ev.pos), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, thing: u32::MAX, cell: Cell::AIR, me: None },
         };
-        cx.other = ev.other; cx.target = ev.target; cx.depth = ev.depth; cx.oslot = ev.oslot;
+        cx.other = ev.other; cx.target = ev.target; cx.depth = ev.depth; cx.oslot = ev.oslot; cx.thing = ev.thing;
         if cx.target == Subject::None && let Some(e) = &cx.me && !e.target.is_none() { cx.target = Subject::Ent(e.target); }
         Some(cx)
     }
@@ -961,14 +1073,16 @@ impl Engine {
         let (now, seed) = (self.env.now, self.env.seed);
         let start = self.rt_cursor % n;
         let (mut ticking, mut cut) = (0, None);
+        let scoped = !self.scopes.is_empty();
         let (mut idx, mut cells) = ([0u16; l::RANDOM_TICKS_PER_SECTION as usize], [Cell::AIR; l::RANDOM_TICKS_PER_SECTION as usize]);
         for k in 0..n {
             let si = self.order[(start + k) % n] as usize;
             let sec = &self.secs[si];
-            if !sec.live || !sec.ticking { continue; }
+            // with local property laws around, any block may tick there: look everywhere
+            if !sec.live || !(sec.ticking || scoped) { continue; }
             ticking += 1;
             let (spos, key) = (sec.pos, sec.key);
-            if (now + si as u64) & 2047 == 0 { self.recheck(w, si); }
+            if (now + key) & 2047 == 0 { self.recheck(w, si); }
             let h = hash2(hash2(seed, now), key);
             for (i, x) in idx.iter_mut().enumerate() { *x = (mix(h.wrapping_add(i as u64)) & 32_767) as u16; }
             if !w.section_cells(spos, &idx, &mut cells) { continue; }
@@ -977,10 +1091,10 @@ impl Engine {
             for i in 0..idx.len() {
                 let c = cells[i];
                 if c.is_air() { continue; }
-                let m = ix.mask_block(c.block());
-                if m & (BIT_NATIVE | 1 << T_RANDOM) == 0 && c.flags() == 0 { continue; }
                 let (x, y, z) = local_from_index(idx[i] as usize);
                 let pos = origin.offset(x as i32, y as i32, z as i32);
+                let m = if scoped { self.mask(ix, w, pos, c.block()) } else { ix.mask_block(c.block()) };
+                if m & (BIT_NATIVE | 1 << T_RANDOM) == 0 && c.flags() == 0 { continue; }
                 self.inv += 1;
                 // natives never starve; rules do once the evaluation cap of the tick is reached
                 if m & BIT_NATIVE != 0 || c.flags() != 0 { self.native_tick(ix, w, pos, c); }
@@ -1005,9 +1119,9 @@ impl Engine {
             let m = ix.mask_of(slot);
             let random = roll(seed, now, id.0 as u64, 0xE471) & 63 == 0;
             let every = m & (1 << T_EVERY) != 0 && ix.rules_of(slot, T_EVERY).iter().any(|ri| if let Trigger::Every { ticks } = ix.rules[*ri as usize].rule.on { let t = ticks.max(l::MIN_EVERY) as u64; (now + id.0 as u64 % t).is_multiple_of(t) } else { false });
-            // creatures and villagers touch the cell they stand in, or else the one under their feet (the player's
-            // touches are raised by the player code)
-            if touchy && kind.0 & (Kinds::CREATURE.0 | Kinds::VILLAGER.0) != 0 && (now + id.0 as u64) & 3 == 0 && let Some(e) = w.ent(id) {
+            // creatures, villagers and things lying about touch the cell they are in, or else the one under them
+            // (the player's touches are raised by the player code)
+            if touchy && kind.0 & (Kinds::CREATURE.0 | Kinds::VILLAGER.0 | Kinds::ITEM.0) != 0 && (now + id.0 as u64) & 3 == 0 && let Some(e) = w.ent(id) {
                 let feet = BlockPos::from_vec(e.pos + Vec3::new(0.0, 0.1, 0.0));
                 for p in [feet, feet.down()] {
                     let c = w.cell(p);
@@ -1042,16 +1156,16 @@ impl Engine {
             let origin = s.origin();
             for (i, &c) in buf.iter().enumerate() {
                 if c.is_air() { continue; }
-                let m = ix.mask_block(c.block());
-                let active = c.flags() & (Flag::Burning as u8 | Flag::Charged as u8) != 0 || m & (1 << T_EVERY | BIT_SOURCE) != 0 || (m & BIT_FLUID != 0 && c.level() != 0);
-                if !active { continue; }
                 let (x, y, z) = local_from_index(i);
                 let p = origin.offset(x as i32, y as i32, z as i32);
+                let m = if self.scopes.is_empty() { ix.mask_block(c.block()) } else { self.mask(ix, w, p, c.block()) };
+                let active = c.flags() & (Flag::Burning as u8 | Flag::Charged as u8) != 0 || m & (1 << T_EVERY | BIT_SOURCE) != 0 || (m & BIT_FLUID != 0 && c.level() != 0);
+                if !active { continue; }
                 if c.has(Flag::Burning) { let d = self.fire_delay(p); self.fire.push(now, d, p, 0, usize::MAX); }
-                if c.has(Flag::Charged) { self.chk.push(now, 10, p, 0, WATER_ACTIVE_CAP); }
+                if c.has(Flag::Charged) { self.chk.push(now, CHARGE_CHECK, p, 0, WATER_ACTIVE_CAP); }
                 if m & (1 << T_EVERY) != 0 { self.enrol_every(ix, p, c.block()); }
                 if m & BIT_SOURCE != 0 { self.src.push(now, 10, p, 0, WATER_ACTIVE_CAP); }
-                if m & BIT_FLUID != 0 && c.level() != 0 { let d = self.water_delay(ix.bprops(c.block()).get(Prop::Fluid)); self.water.push(now, d, p, 0, WATER_ACTIVE_CAP); }
+                if m & BIT_FLUID != 0 && c.level() != 0 { let d = self.water_delay(self.props(ix, w, p, c.block()).get(Prop::Fluid)); self.water.push(now, d, p, 0, WATER_ACTIVE_CAP); }
             }
         }
         self.buf = buf;
@@ -1063,8 +1177,8 @@ impl Engine {
             let name = name_of(&ix.reg, cr.owner);
             w.history("The valley pushes back".into(), format!("The valley pushes back against {name}: it tried to multiply faster than the land allows, and the land has stopped listening."), BlockPos::default(), cr.owner);
         }
+        if now & 63 == 0 { self.sv.cool.retain(|_, ready| *ready > now); }
         if now & 255 == 0 {
-            self.sv.cool.retain(|_, ready| *ready > now);
             if self.burning == 0 { self.burning_in.clear(); }
         }
         if now & 1023 == 0 {

@@ -58,6 +58,40 @@ pub struct RuleIndex {
     pub law_rules: u32,
 }
 
+/// The mask bits that follow from properties alone.
+pub(crate) fn native_bits(p: &Props) -> u32 {
+    use Prop::*;
+    let mut m = 0;
+    if [Heat, Cold, Growth, Spread, Porous, Corrosive, Decay, Sunfed, Thirsty].iter().any(|x| p.has(*x)) { m |= BIT_NATIVE; }
+    if p.has(Fluid) { m |= BIT_FLUID; }
+    if p.has(Loose) { m |= BIT_LOOSE; }
+    if p.has(Charged) { m |= BIT_SOURCE; }
+    m
+}
+/// Rules that close a signal loop: a rule on `Signal(a)` that emits `b` is an edge a -> b, and a rule whose
+/// edge lies on a cycle would feed itself for ever. Returns the indices of those rules in `rules`.
+/// Depends on nothing but the rule types, so validation can run it over a definition's or a law's rules
+/// together with those already in the world.
+pub fn signal_loops<'a>(rules: impl IntoIterator<Item = &'a Rule>) -> Vec<usize> {
+    let edges: Vec<(Sym, Sym, usize)> = rules.into_iter().enumerate().flat_map(|(i, r)| {
+        let from = if let Trigger::Signal(a) = r.on { Some(a) } else { None };
+        r.effects.iter().filter_map(move |e| match (from, e) { (Some(a), Effect::Emit { signal, .. }) => Some((a, *signal, i)), _ => None }).collect::<Vec<_>>()
+    }).collect();
+    let mut out = Vec::new();
+    for &(a, b, i) in &edges {
+        let (mut seen, mut stack) = (vec![b], vec![b]);
+        let mut cyc = a == b;
+        while let (false, Some(x)) = (cyc, stack.pop()) {
+            for &(p, q, _) in &edges {
+                if p != x { continue; }
+                if q == a { cyc = true; break; }
+                if !seen.contains(&q) { seen.push(q); stack.push(q); }
+            }
+        }
+        if cyc && !out.contains(&i) { out.push(i); }
+    }
+    out
+}
 fn air_registry() -> Arc<Registry> {
     let mut r = Registry::default();
     r.insert_block_at(BlockId::AIR, BlockDef { key: Sym::new("air"), name: "Air".into(), ..Default::default() });
@@ -182,23 +216,12 @@ impl RuleIndex {
         }
         let law_rules = (rules.len() - first_law_rule) as u32;
 
-        // Signal graph: a rule on Signal(a) that emits b is an edge a -> b. Rules on a cycle never run.
+        // Rules on a signal cycle never run.
         let mut rejected = Vec::new();
-        let edges: Vec<(Sym, Sym, usize)> = rules.iter().enumerate().flat_map(|(i, r)| {
-            let from = if let Trigger::Signal(a) = r.rule.on { Some(a) } else { None };
-            r.rule.effects.iter().filter_map(move |e| match (from, e) { (Some(a), Effect::Emit { signal, .. }) => Some((a, *signal, i)), _ => None }).collect::<Vec<_>>()
-        }).collect();
-        for &(a, b, i) in &edges {
-            let (mut seen, mut stack) = (vec![b], vec![b]);
-            let mut cyc = a == b;
-            while let (false, Some(x)) = (cyc, stack.pop()) {
-                for &(p, q, _) in &edges {
-                    if p != x { continue; }
-                    if q == a { cyc = true; break; }
-                    if !seen.contains(&q) { seen.push(q); stack.push(q); }
-                }
-            }
-            if cyc && !rules[i].dead { rules[i].dead = true; rejected.push(format!("{}: signal {} feeds itself, rule dropped", rules[i].owner, a)); }
+        for i in signal_loops(rules.iter().map(|r| &r.rule)) {
+            rules[i].dead = true;
+            let Trigger::Signal(a) = rules[i].rule.on else { continue };
+            rejected.push(format!("{}: signal {} feeds itself, rule dropped", rules[i].owner, a));
         }
 
         let (mut flat, mut start, mut offs, mut mask) = (Vec::new(), Vec::with_capacity(total), Vec::with_capacity(total), vec![0u32; total]);
@@ -217,11 +240,7 @@ impl RuleIndex {
         signal_blocks.sort(); signal_blocks.dedup();
         let mut any_block = 0;
         for (i, p) in reg.eff_blocks.iter().enumerate().take(nb).skip(1) {
-            use Prop::*;
-            if [Heat, Cold, Growth, Spread, Porous, Corrosive, Decay, Sunfed, Thirsty].iter().any(|x| p.has(*x)) { mask[i] |= BIT_NATIVE; }
-            if p.has(Fluid) { mask[i] |= BIT_FLUID; }
-            if p.has(Loose) { mask[i] |= BIT_LOOSE; }
-            if p.has(Charged) { mask[i] |= BIT_SOURCE; }
+            mask[i] |= native_bits(p);
             if matches!(reg.blocks[i].shape, Shape::Slab | Shape::Stairs | Shape::Door | Shape::Ladder) { mask[i] |= BIT_ORIENT; }
             any_block |= mask[i];
         }

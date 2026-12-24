@@ -64,5 +64,7 @@ fn main() {
         println!("memory: {:.1} MB -> {:.1} MB ({:+.1} MB per hour)", mean(a, |r| r.1), mean(b, |r| r.1), (mean(b, |r| r.1) - mean(a, |r| r.1)) / hrs.max(0.01) );
         println!("tick p99: {:.3} ms -> {:.3} ms; median {:.3} ms -> {:.3} ms", mean(a, |r| r.3), mean(b, |r| r.3), mean(a, |r| r.2), mean(b, |r| r.2));
     }
+    let mut blobs: Vec<(String, usize)> = w.save().state.into_iter().map(|s| (s.0, s.1.len())).collect(); blobs.sort_by(|a, b| b.1.cmp(&a.1));
+    println!("saved state by part (bytes): {}", blobs.iter().map(|b| format!("{} {}", b.0, b.1)).collect::<Vec<_>>().join(", "));
     println!("state hash: {:016x}", w.state_hash());
 }

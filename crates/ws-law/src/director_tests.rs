@@ -53,7 +53,7 @@ impl WorldRead for Mock {
 #[derive(Clone, Debug)]
 struct Fired { tick: u64, template: Sym, kind: EvKind, tier: EvTier, harmful: bool, warned: u32, need: u32, faded: bool, scale: u8, hp: u8, since_death: Option<u64>, key: u64 }
 #[derive(Default)]
-struct Log { blocks: Vec<(u64, BlockPos, Sym, bool)>, spawned: u32, speeches: Vec<(u64, String)>, proposals: Vec<Law>, stamps: Vec<(Sym, BlockPos)>, fired: Vec<Fired>, max_temp: usize, max_inst: usize, refused: u32 }
+struct Log { gifts: u32, villagers: u32, blocks: Vec<(u64, BlockPos, Sym, bool)>, spawned: u32, speeches: Vec<(u64, String)>, proposals: Vec<Law>, stamps: Vec<(Sym, BlockPos)>, fired: Vec<Fired>, max_temp: usize, max_inst: usize, refused: u32 }
 
 struct Sim { w: Mock, law: LawState, dir: Director, inbox: Vec<Event>, next_law: u32, next_ent: u32, log: Log, bot: Bot, nanos: Vec<u32>, time: bool }
 impl Sim {
@@ -112,6 +112,8 @@ impl Sim {
             Op::SetBlock { at, to, soft } => { assert!(self.w.reg.block_ix.contains_key(&to)); self.log.blocks.push((tick, at, to, soft)); }
             Op::Stamp { structure, at, .. } => { assert!(self.w.reg.structure_ix.contains_key(&structure), "stamp of unknown structure"); assert!(rails::in_base(&self.w.bases, at, 0).is_none()); self.log.stamps.push((structure, at)); }
             Op::Speech { text, .. } => self.log.speeches.push((tick, text)),
+            Op::GiveItem { to, thing, count } => { assert!(to == EntityId::PLAYER && self.w.reg.exists(thing) && count > 0); self.log.gifts += count as u32; }
+            Op::SpawnVillager(v) => { assert!(!v.name.is_empty() && !v.bio.is_empty() && v.key.is_some(), "a stranger without a name"); self.log.villagers += 1; let at = BlockPos::new(v.home.0, v.home.1, v.home.2); self.w.ents.push(Mock::ent(self.next_ent, Kinds::VILLAGER, sym!("villager"), at, Props::EMPTY)); self.next_ent += 1; }
             Op::Emit(e) => self.inbox.push(*e),
             Op::Kill { .. } | Op::Hurt { .. } | Op::Explode { .. } | Op::Ignite { .. } => panic!("the Director never hurts anything directly"),
             _ => {}
@@ -225,7 +227,7 @@ fn content_parses_and_resolves() {
 }
 #[test]
 fn every_symbol_expands_within_its_limit() {
-    let lib = library(); let mut worst = (0usize, String::new());
+    let lib = library(); let mut worst = (0usize, String::new()); let mut long: BTreeMap<String, String> = BTreeMap::new();
     // Long but plausible slot values.
     let s = grammar::Slots { actor: "Brannoc Tull".into(), victim: "Wessa Quill".into(), species: "branchdeer".into(), species_pl: "branchdeer".into(), other: "shorepinchers".into(), place: "Crooked Deepwood".into(), block: "hullgrain".into(), belief: "the moon is a lantern someone forgot to put out".into(), count: 1284, ago: "12 days ago".into(), title: "the Maker of Odd Things".into(), name: "skittish foundling".into(), event: "The winter the branchdeer were eaten".into(), law: "The long frost at Crooked Deepwood".into(), god: "Old Ysmer of the Lamps".into() };
     for sym in lib.grammar.keys() {
@@ -233,11 +235,12 @@ fn every_symbol_expands_within_its_limit() {
             for tone in [Tone::Any, Tone::Grim, Tone::Warm] {
                 let out = grammar::render(lib, sym, 0xC0FFEE, id, tone, &s); let n = out.chars().count();
                 assert!(!out.is_empty() && !out.contains('{') && !out.contains('}'), "{sym}: {out:?}");
-                assert!(n <= grammar::limit(sym) && !out.ends_with('…'), "{sym} runs to {n} characters: {out}");
+                if n > grammar::limit(sym) || out.ends_with('…') { long.insert(sym.clone(), out.clone()); }
                 if n * 240 / grammar::limit(sym) > worst.0 { worst = (n * 240 / grammar::limit(sym), format!("{sym} ({n})")); }
             }
         }
     }
+    assert!(long.is_empty(), "{} symbols run past their limit:\n{}", long.len(), long.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n"));
     // Same event, same sentence.
     assert_eq!(grammar::render(lib, "o.di_sinkhole.1", 5, 77, Tone::Grim, &s), grammar::render(lib, "o.di_sinkhole.1", 5, 77, Tone::Grim, &s));
     assert_eq!(grammar::plural("wolf"), "wolves"); assert_eq!(grammar::plural("branchdeer"), "branchdeer"); assert_eq!(grammar::plural("dusk sprite"), "dusk sprites");
@@ -247,8 +250,13 @@ fn every_symbol_expands_within_its_limit() {
 fn names_are_stable_and_distinct() {
     let sim = Sim::new(3, DirectorKind::Balanced, Profile::Idle); let lib = library();
     assert_eq!(grammar::place_name(lib, &sim.w, RegionId { x: 0, z: 0 }), "Wrenfold");
-    let a = grammar::place_name(lib, &sim.w, RegionId { x: 2, z: -1 }); assert_eq!(a, grammar::place_name(lib, &sim.w, RegionId { x: 2, z: -1 })); assert!(a.contains(' '), "{a}");
-    let names: std::collections::BTreeSet<String> = (0..40).map(|i| grammar::place_name(lib, &sim.w, RegionId { x: i, z: i * 3 })).collect(); assert!(names.len() >= 20, "only {} distinct place names in 40", names.len());
+    let a = grammar::place_name(lib, &sim.w, RegionId { x: 2, z: -1 }); assert_eq!(a, grammar::place_name(lib, &sim.w, RegionId { x: 2, z: -1 })); assert!(!a.is_empty() && a != "Wrenfold", "{a}");
+    let names: std::collections::BTreeSet<String> = (0..40).map(|i| grammar::place_name(lib, &sim.w, RegionId { x: i, z: i * 3 })).collect(); assert!(names.len() >= 34, "only {} distinct place names in 40", names.len());
+    // Neighbours never share a name: every 5 x 5 block of regions is distinct.
+    for (cx, cz) in [(0, 0), (40, -17), (-300, 9)] { let mut near = std::collections::BTreeSet::new(); for x in -2..=2 { for z in -2..=2 { near.insert(grammar::place_name(lib, &sim.w, RegionId { x: cx + x, z: cz + z })); } } assert_eq!(near.len(), 25, "{near:?}"); }
+    let people: std::collections::BTreeSet<String> = (0..200u64).map(|i| grammar::person_name(lib, 3, i)).collect(); assert!(people.len() >= 190, "only {} distinct names in 200", people.len());
+    let gods: std::collections::BTreeSet<String> = (0..40).map(|i| grammar::god_name(lib, 3, Sym::new(&format!("topic_{i}")))).collect(); assert!(gods.len() >= 34, "{gods:?}");
+    println!("names: e.g. {:?}; {:?}; {:?}", names.iter().take(6).collect::<Vec<_>>(), people.iter().take(6).collect::<Vec<_>>(), gods.iter().take(5).collect::<Vec<_>>());
     let mut taken = vec![];
     for i in 0..30 { let (k, n) = grammar::species_name(lib, 9, i, &[Prop::Nocturnal, Prop::Fearful], "wolf", &|k| taken.contains(&k)); assert!(k.is_some() && !taken.contains(&k), "{n}"); taken.push(k); }
 }
@@ -381,12 +389,12 @@ fn the_director_learns_what_the_player_throws_back() {
     let run = |revert: bool| { let mut s = Sim::new(21, DirectorKind::Balanced, Profile::Life); if revert { s.bot.revert = Some(EvKind::Species); } s.run(5 * HOUR); s };
     let (plain, vetoed) = (run(false), run(true));
     assert_eq!(vetoed.bot.reverted, 3, "the bot found only {} species laws to revert", vetoed.bot.reverted);
-    // Share of species among the 20 events after the third revert, against the same stretch of the untouched run.
+    // Species in the hour after the third revert, against the same hour of the untouched run.
     let cut = *vetoed.bot.revert_ticks.last().unwrap();
-    let share = |s: &Sim| { let next: Vec<_> = s.log.fired.iter().filter(|f| f.tick > cut).take(20).collect(); (next.iter().filter(|f| f.kind == EvKind::Species).count(), next.len()) };
+    let share = |s: &Sim| { let next: Vec<_> = s.log.fired.iter().filter(|f| f.tick > cut && f.tick <= cut + HOUR).collect(); (next.iter().filter(|f| f.kind == EvKind::Species).count(), next.len()) };
     let (a, b) = (share(&plain), share(&vetoed));
-    println!("veto: species were {}/{} of the next 20 events untouched, {}/{} after three reverts (reverted at {:?})", a.0, a.1, b.0, b.1, vetoed.bot.revert_ticks);
-    assert!(a.0 > 0 && b.0 * 2 <= a.0 && b.1 == 20, "species share after three reverts: {}/{} against {}/{} untouched", b.0, b.1, a.0, a.1);
+    println!("veto: species were {} of {} events in the next hour untouched, {} of {} after three reverts (reverted at {:?})", a.0, a.1, b.0, b.1, vetoed.bot.revert_ticks);
+    assert!(a.0 > 0 && b.0 * 2 <= a.0, "species after three reverts: {}/{} against {}/{} untouched", b.0, b.1, a.0, a.1);
     // A reverted (template, binding) pair stays away for 72000 ticks.
     for (i, f) in vetoed.log.fired.iter().enumerate() { if let Some(p) = vetoed.dir.past.iter().find(|p| p.reverted && p.bind_key == f.key && p.template == f.template) { for g in &vetoed.log.fired[i + 1..] { assert!(!(g.template == f.template && g.key == f.key && g.tick < p.tick + 72_000), "{} came back {} ticks after it was thrown back", g.template, g.tick - p.tick); } } }
 }
@@ -436,19 +444,39 @@ fn a_new_species_is_composed_validated_registered_and_spawned() {
     // Thrown back: the kind is marked as dying out and the Director learns.
     let id = law.id; s.revert(id); s.run(200); assert!(s.dir.made[0].reverted && s.dir.veto[EvKind::Species.ix()] == 25);
 }
+fn envy() -> Sim {
+    let mut s = Sim::new(4, DirectorKind::Trickster, Profile::Only(Do::Gift));
+    for _ in 0..6000 { s.step(); if !s.dir.feuds.is_empty() { break; } if s.w.tick == 2500 { assert!(s.force("fe_gift_envy")); } }
+    assert_eq!(s.dir.feuds.len(), 1, "no feud: {:?}", s.log.fired); s.bot.profile = Profile::Idle; s
+}
+fn gift(s: &mut Sim, to: EntityId) { s.inbox.push(Event { tick: s.w.tick, pos: VILLAGE, actor: EntityId::PLAYER, kind: EventKind::Gave { to, thing: Thing::item(sym!("bread")), count: 1 } }); }
 #[test]
 fn a_feud_escalates_until_the_player_mends_it() {
-    let mut s = Sim::new(4, DirectorKind::Trickster, Profile::Only(Do::Gift)); s.run(4000); if s.dir.feuds.is_empty() { assert!(s.force("fe_gift_envy")); } s.run(1000);
-    assert_eq!(s.dir.feuds.len(), 1, "no feud: {:?}", s.log.fired); let (a, b) = (s.dir.feuds[0].a, s.dir.feuds[0].b); assert!(a == EntityId(101) && b != a && !b.is_none());
-    s.bot.profile = Profile::Idle; s.run(2 * 3600 + 2400);
+    let mut s = envy(); let (a, b) = (s.dir.feuds[0].a, s.dir.feuds[0].b); assert!(a == EntityId(101) && b != a && !b.is_none());
+    s.run(2 * 3600 + 2400);
     assert!(s.dir.feuds[0].stage >= FeudStage::Open && s.law.history.iter().filter(|e| e.kind == EntryKind::Feud).count() >= 2, "stage {:?}", s.dir.feuds[0].stage);
-    // A gift to each side settles it and makes the harvest eligible.
-    for to in [a, b] { s.inbox.push(Event { tick: s.w.tick, pos: VILLAGE, actor: EntityId::PLAYER, kind: EventKind::Gave { to, thing: Thing::item(sym!("bread")), count: 1 } }); }
-    s.run(200); assert!(s.dir.feuds.is_empty() && s.law.history.iter().any(|e| e.title.contains("peace") || e.title.contains("mended")));
+    // Its own words, not the common ones.
+    assert!(s.law.history.iter().any(|e| e.kind == EntryKind::Feud && e.title.contains("says it out loud")), "{:?}", s.law.history.iter().filter(|e| e.kind == EntryKind::Feud).map(|e| &e.title).collect::<Vec<_>>());
+    // This quarrel ends with a parcel for the one who was passed over, and that makes the harvest eligible.
+    gift(&mut s, b); s.run(200);
+    assert!(s.dir.feuds.is_empty() && s.law.history.iter().any(|e| e.title.contains("A parcel for")), "not mended");
     assert!(s.force("mi_golden_harvest")); s.run(3000); assert!(s.log.proposals.iter().any(|l| l.key == sym!("golden_harvest")));
     // Peaceful worlds: feuds stop at Cold, disasters never start.
     let mut p = Sim::new(4, DirectorKind::Tragedian, Profile::Only(Do::Gift)); p.w.s.mode = GameMode::Peaceful; p.run(4000); p.force("fe_gift_envy"); p.bot.profile = Profile::Busy; p.run(HOUR);
     assert!(p.dir.feuds.iter().all(|f| f.stage <= FeudStage::Cold) && p.count_kind(EvKind::Disaster) == 0);
+}
+#[test]
+fn a_feud_can_be_worsened_or_turned_to_profit() {
+    // Two more gifts to the favourite: the next stage comes at once, in the quarrel's own words.
+    let mut s = envy(); let (a, b) = (s.dir.feuds[0].a, s.dir.feuds[0].b); let stage = s.dir.feuds[0].stage;
+    gift(&mut s, a); gift(&mut s, a); s.run(200);
+    assert!(s.dir.feuds[0].stage > stage, "gifts to the favourite did not worsen it");
+    // Trading with the envious one pays, once, and the book says so.
+    let before = s.log.gifts;
+    for _ in 0..2 { s.inbox.push(Event { tick: s.w.tick, pos: VILLAGE, actor: EntityId::PLAYER, kind: EventKind::Traded { with: b, thing: Thing::item(sym!("bread")) } }); }
+    s.run(200); assert!(s.dir.feuds[0].profited && s.log.gifts > before && s.law.history.iter().any(|e| e.title.contains("buys you off")), "no profit");
+    for _ in 0..2 { s.inbox.push(Event { tick: s.w.tick, pos: VILLAGE, actor: EntityId::PLAYER, kind: EventKind::Traded { with: b, thing: Thing::item(sym!("bread")) } }); }
+    let again = s.log.gifts; s.run(200); assert_eq!(s.log.gifts, again, "profit paid twice");
 }
 #[test]
 fn legends_show_believed_beside_true() {

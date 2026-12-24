@@ -78,7 +78,9 @@ impl Bot {
         match self.doing {
             Do::Idle => Self::look(out, 0.0, 0.0, 0.0),
             Do::Away => { Self::look(out, 0.7, 0.0, 1.0); }
-            Do::Fell | Do::Mine | Do::Farm if self.doing != Do::Farm || s % 600 > 300 => {
+            // Farming alternates: sow for a while, then cut what is ripe.
+            Do::Farm if s % 600 <= 300 => { if s.is_multiple_of(12) { self.yaw += 0.37; out.push(Command::SelectSlot(SLOT_SEED)); Self::look(out, self.yaw, -0.75, if s.is_multiple_of(96) { 1.0 } else { 0.0 }); out.push(Command::Use); } }
+            Do::Fell | Do::Mine | Do::Farm => {
                 // Hold the tool on one block until it is gone, then find the next.
                 let fell = self.doing == Do::Fell; let farm = self.doing == Do::Farm;
                 if self.target.is_none_or(|q| w.get_cell(q).is_air()) || s.is_multiple_of(400) {
@@ -90,7 +92,6 @@ impl Bot {
                 let q = self.target.unwrap(); let (yaw, pitch) = Self::aim(w, q.center());
                 out.push(Command::SelectSlot(if fell { SLOT_AXE } else if farm { SLOT_BLADE } else { SLOT_PICK })); Self::look(out, yaw, pitch, 0.0); out.push(Command::Dig(true));
             }
-            Do::Farm => { if s.is_multiple_of(12) { self.yaw += 0.37; out.push(Command::SelectSlot(SLOT_SEED)); Self::look(out, self.yaw, -0.75, if s.is_multiple_of(96) { 1.0 } else { 0.0 }); out.push(Command::Use); } }
             Do::Replant => { if s.is_multiple_of(20) { self.yaw += 0.9; out.push(Command::SelectSlot(SLOT_SAPLING)); Self::look(out, self.yaw, -0.6, 1.0); out.push(Command::Place); } }
             Do::Build => { if s.is_multiple_of(6) { self.yaw += 0.21; out.push(Command::SelectSlot(SLOT_BLOCK)); Self::look(out, self.yaw, -0.55 + ((s / 180) % 3) as f32 * 0.25, 0.0); out.push(Command::Place); } }
             Do::Hunt => {

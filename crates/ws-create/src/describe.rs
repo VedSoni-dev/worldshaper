@@ -507,7 +507,7 @@ fn rain_of(d: &mut Draft, n: &'static Lex, lx: &Lexicon, reg: &Registry) {
     if !matches!(d.c, Creation::Spell(_)) { for (act, val) in make::payload(&make::props(&mc), make::Via::Spell).into_iter().take(1) { let mut cl = Clause::of(act, val); cl.whens.push((When::Rain, None)); cl.ambient = true; d.behave(&cl, reg, true); } }
 }
 /// A creature or a carried thing changing itself at some hour or in some weather.
-fn self_mod(w: When, sel: Option<Sel>, prop: Prop, dv: i16, kind: ThingKind, reg: &Registry) -> Option<Rule> {
+pub(crate) fn self_mod(w: When, sel: Option<Sel>, prop: Prop, dv: i16, kind: ThingKind, reg: &Registry) -> Option<Rule> {
     let v = dv.unsigned_abs().min(100) as u8; let op = if dv >= 0 { Math::Add } else { Math::Sub };
     let fxs = Effect::Fx { fx: Sym::new("glow_motes"), sound: Sym::NONE };
     let host = acts::Host { kind, role: ItemRole::Material, slot: ArmorSlot::None, form: SpellForm::Touch, radius: 0, reg };

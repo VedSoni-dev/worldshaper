@@ -510,6 +510,15 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
         if gain(P::Glow) > 0.0 { l.base = color::lighten(l.base, gain(P::Glow) / 600.0); }
         l.base = color::clamp_chroma(l.base, if p.get(P::Glow) > 0 { 0.17 } else { 0.12 });
     }
+    // A spell with no element of its own takes the colour of what it does.
+    if kind == ThingKind::Spell && d.colours.is_empty() && color::dist(l.base, d.base_look.base) < 0.03 {
+        let tint = all.iter().flat_map(|r| r.effects.iter()).find_map(|e| Some(match e {
+            Effect::Damage { kind: DamageKind::Fire, .. } | Effect::SetFlag { flag: Flag::Burning, on: true, .. } => 0xD8703Au32, Effect::Damage { kind: DamageKind::Cold, .. } | Effect::SetBlock { to: BlockRef::Form(Form::Frozen), .. } => 0x8FC4E0,
+            Effect::Damage { kind: DamageKind::Shock, .. } => 0xE8E08A, Effect::Damage { kind: DamageKind::Poison, .. } => 0x9AB84A, Effect::Damage { .. } | Effect::Explode { .. } => 0xB04A4A, Effect::Heal { .. } => 0x9ADCA0, Effect::SetLevel { .. } => 0x6AAA5A,
+            Effect::Feel { mood: Mood::Fear, .. } => 0x3E3550, Effect::Feel { mood: Mood::Joy | Mood::Awe, .. } => 0xE8D080, Effect::Feel { .. } => 0x8A5A6A, Effect::Goal { goal: GoalKind::Sleep, .. } => 0x4A5A9A, Effect::Push { .. } | Effect::Teleport { .. } => 0xC8D4E0,
+            Effect::Transform { .. } | Effect::SetBlock { .. } => 0xC89AD8, Effect::Weather { .. } => 0x6A8AA8, Effect::ModProp { op: Math::Sub, .. } => 0x6A5A7A, Effect::ModProp { .. } => 0xA8D8C8, _ => return None }));
+        if let Some(t) = tint { l.base = color::mix(l.base, t, 0.65); }
+    }
     l.accent = if let Some(c) = d.colours.get(1) { color::clamp_chroma(*c, 0.17) } else if reacted > 0 || d.colours.len() == 1 { color::lighten(color::rotate(l.base, 30.0), if color::lightness(l.base) > 0.62 { -0.16 } else { 0.16 }) } else if color::dist(l.accent, l.base) < 0.06 || l.base != d.base_look.base { color::lighten(l.base, if color::lightness(l.base) > 0.62 { -0.15 } else { 0.15 }) } else { l.accent };
     if p.get(P::Glow) >= 40 && d.colours.len() < 2 { l.accent = color::lighten(l.accent, 0.12); }
     if changed && d.colours.is_empty() && color::dist(l.base, d.base_look.base) < 0.03 { l.base = color::lighten(l.base, if color::lightness(l.base) > 0.6 { -0.05 } else { 0.05 }); }

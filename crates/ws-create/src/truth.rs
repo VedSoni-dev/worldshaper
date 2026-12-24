@@ -99,7 +99,7 @@ fn abstract_truth(w: &[String], lx: &Lexicon, o: &mut Out) -> bool {
         if a.dial == Dial::GrowthRate && w.len() > 6 { continue; }
         if a.dial == Dial::Gravity && has("weightless") { o.dial(a.dial, 25, "Gravity falls to a quarter.".into()); did = true; continue; }
         let v = a.v[l as usize]; o.dial(a.dial, v, format!("{} {}.", a.what, pct_word(v))); did = true;
-        if when.is_some() { o.says.push("It holds at every hour: this cannot follow the clock.".into()); }
+        if when.is_some_and(|w| w != When::Always) { o.says.push("It holds at every hour: this cannot follow the clock.".into()); }
         break;
     }
     did
@@ -145,18 +145,21 @@ fn thing_truth(w: &[String], lx: &'static Lexicon, reg: &Registry, o: &mut Out) 
             }
         }
     }
+    // "everything glows in the dark": blocks cannot follow the clock, so living things carry the timed half of a universal truth.
+    let timed: Vec<(When, Prop, i16, String)> = if universal && kind == ThingKind::Block { p.clauses.iter().filter(|c| c.verb.is_none() && !c.causative && !c.whens.is_empty()).flat_map(|c| c.adjs.iter().filter(|u| !u.neg).filter_map(|u| u.e.d.iter().copied().max_by_key(|x| x.1.abs()).map(|(k, v)| (c.whens[0].0, k, v, u.e.word().to_string())))).collect() } else { vec![] };
+    for (w, prop, dv, word) in &timed { if let Some(r) = describe::self_mod(*w, None, *prop, *dv, ThingKind::Creature, reg) && o.rule(acts::living(), r) { o.says.push(format!("Living things are {word} only {}.", w.label("", ThingKind::Creature))); did = true; } }
     let d = describe::sketch(&p, kind, reg, lx);
     // property changes become modifiers on everything the subject matches, now and later
     let mut said: Vec<String> = Vec::new();
     for (prop, op, v) in &d.ops {
-        let s = if universal && !make::legal(ThingKind::Block, *prop) { acts::living() } else if universal && !make::legal(ThingKind::Creature, *prop) { Sel::kind(Kinds::BLOCK) } else if universal && kind == ThingKind::Block { Sel::default() } else { sel.clone() };
+        let s = if universal && !make::legal(ThingKind::Block, *prop) { acts::living() } else if universal && (!make::legal(ThingKind::Creature, *prop) || timed.iter().any(|t| t.1 == *prop)) { Sel::kind(Kinds::BLOCK) } else if universal && kind == ThingKind::Block { Sel::default() } else { sel.clone() };
         if o.modp(s, *prop, *op, *v) { said.push(match op { Math::Set if *v == 0 => format!("no {}", prop.name()), Math::Set => format!("{} {v}", prop.name()), Math::Sub => format!("{} -{v}", prop.name()), _ => format!("{} +{v}", prop.name()) }); did = true; }
     }
     if !said.is_empty() { o.says.push(format!("{label}: {}.", said.join(", "))); }
     for r in d.explicit { let mut r = r; if r.budget.cap < 24 { r.budget = Budget { cap: 24, regen: 12 }; }
         if o.rule(sel.clone(), r) { did = true; } }
     for s in &d.does { o.says.push(format!("{label} {}.", if is_plural(&label) { plural_verb(s) } else { s.clone() })); }
-    if d.notes.iter().any(|n| n.starts_with("A block cannot change with the hour")) { o.says.push("It holds at every hour: only living things can follow the clock.".into()); }
+    if d.notes.iter().any(|n| n.starts_with("A block cannot change with the hour")) { o.says.push(if timed.is_empty() { "It holds at every hour: blocks cannot follow the clock." } else { "Blocks cannot follow the clock, so for them it holds at every hour." }.into()); }
     did
 }
 /// Truths whose subject is a weather or an hour: "rain makes creatures grow", "the sun burns the undead", "moonlight heals".

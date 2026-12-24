@@ -10,12 +10,12 @@ use std::hash::Hasher;
 use std::sync::Arc;
 use ws_types::*;
 
-const HEADER: u32 = u32::MAX;
+pub(crate) const HEADER: u32 = u32::MAX;
 const CAUSES: [CauseKind; 9] = [CauseKind::Deed, CauseKind::Words, CauseKind::Creation, CauseKind::Neglect, CauseKind::Belief, CauseKind::Magic, CauseKind::Director, CauseKind::Setting, CauseKind::Origin];
 
-fn day_of(tick: u64, s: &WorldSettings) -> u64 { tick / s.ticks_per_day().max(1) + 1 }
+pub(crate) fn day_of(tick: u64, s: &WorldSettings) -> u64 { tick / s.ticks_per_day().max(1) + 1 }
 fn status_word(s: LawStatus) -> &'static str { match s { LawStatus::Active => "ACTIVE", LawStatus::Locked => "LOCKED", LawStatus::Reverted => "REVERTED", LawStatus::Expired => "FADED" } }
-fn dial_sentence(d: &DialMod) -> crate::game::Tmp {
+pub(crate) fn dial_sentence(d: &DialMod) -> crate::game::Tmp {
     let l = d.dial.label();
     if matches!(d.dial, Dial::SkyTint | Dial::GrassTint | Dial::WaterTint) { tmp!("The {l} changes.") } else if d.v == 0 { tmp!("There is no more {l}.") } else if d.v > 100 { tmp!("More {l}: {}%.", d.v) } else { tmp!("Less {l}: {}%.", d.v) }
 }
@@ -23,7 +23,8 @@ fn dial_sentence(d: &DialMod) -> crate::game::Tmp {
 impl GameUi {
     pub(crate) fn book(&mut self, ui: &mut Ui, snap: &Snapshot, hud: &HudView) {
         let open = self.overlay == Overlay::History; let r = layout::book(ui.canvas());
-        let resp = ui.overlay("book", r, Material::Paper, open, 0.22, |ui, r| self.book_body(ui, r, snap, hud));
+        let resp = if ui.valley() { let area = Rect::new(r.x - 12.0, r.y - 12.0, r.w + 112.0, r.h + 24.0); ui.overlay("book", area, Material::None, open, 0.42, |ui, _| ui.with_rot(-0.018, r.center(), |ui| self.v_book_body(ui, r, snap, hud))) }
+            else { ui.overlay("book", r, Material::Paper, open, 0.22, |ui, r| self.book_body(ui, r, snap, hud)) };
         if !resp.visible { self.confirm = None; return; }
         if resp.close && self.confirm.is_none() { self.close(); ui.sound("page"); }
         // Revert asks first, and says what else leans on this law.
@@ -50,7 +51,7 @@ impl GameUi {
         if go || cancel || m.close { self.confirm = None; self.also = 0; }
     }
 
-    fn rebuild_rows(&mut self, hud: &HudView) {
+    pub(crate) fn rebuild_rows(&mut self, hud: &HudView) {
         let mut h = rustc_hash::FxHasher::default(); h.write(self.book_search.as_bytes()); h.write_usize(self.book_tab); h.write_usize(hud.laws.len());
         let key = (Arc::as_ptr(&hud.history) as usize, hud.history.len(), self.book_filter, h.finish());
         if key == self.book_key { return; }

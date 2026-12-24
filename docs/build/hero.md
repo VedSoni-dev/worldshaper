@@ -71,3 +71,6 @@ Rules the hero relies on:
 ## State
 Hooked in and running. Launch: a dawn haze (`DAWN` in hero.rs, never black) covers the scene until the 5 x 5 columns round the first camera are meshed, then lifts over 1.6 s. First run: `HeroIn::greeting` moves the word up and right, because the "Who goes there?" card and the traveller stand in the lower left.
 River mist uses `steam` with n > 8, which draws puffs only; n <= 8 (a pot, a vent) also gets brushed curls.
+
+## The title (round 3)
+Two rows, WORLD on a turfed bank behind SHAPER (`ROWS`, `RISE`, `STEP_BACK`), W eight columns wide because at six it read as an H. `Fit::camera` solves distance, aim and lens so that all eight corners of the name stay inside the free part of the frame (right of the signpost, or above the first-run card) at every moment of the path and in every window; the test `the_name_stays_in_its_part_of_the_frame_in_every_window` holds it there.

@@ -130,7 +130,7 @@ impl GpuTimer {
 struct Thumb { tex: wgpu::Texture, view: wgpu::TextureView, buf: wgpu::Buffer, requested: bool, state: Arc<AtomicU8>, ready: Option<Vec<u8>> }
 
 /// Features that a quality step takes away or gives back fade over a second instead of blinking.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Soft { contact: f32, air: f32, mirrors: f32, far_shadow: f32, shadow: f32, far: f32 }
 impl Soft {
     fn of(q: &QualityState) -> Soft { let b = |on: bool| if on { 1.0 } else { 0.0 }; Soft { contact: b(q.contact), air: b(q.air), mirrors: b(q.mirrors), far_shadow: b(q.far_shadows), shadow: b(q.shadows), far: q.far } }
@@ -144,7 +144,7 @@ impl Soft {
 }
 
 /// What a frame costs at each quality step, as a share of step 0 (measured, docs/build/renderer.md).
-const STEP_COST: [f32; 6] = [1.0, 0.84, 0.62, 0.45, 0.36, 0.33];
+const STEP_COST: [f32; 6] = [1.0, 0.85, 0.64, 0.46, 0.34, 0.34];
 /// The best step whose frame fits `budget_ms` when step 0 costs `full_ms`.
 fn fitting_step(full_ms: f32, budget_ms: f32) -> u8 { (0..6u8).find(|k| full_ms * STEP_COST[*k as usize] <= budget_ms).unwrap_or(5) }
 /// Finds the quality a slower chip should start with. In a window, on Auto, the GPU time of the first forty frames that show land
@@ -518,7 +518,8 @@ impl Renderer {
         // a slower chip finds its own step in the first second of land, then keeps to it
         if self.surface.is_some() && self.gpu.timestamps && self.settings.quality == Quality::Auto && self.stats.sections > 12 {
             let fps = if self.settings.fps_cap == 0 { 60.0 } else { (self.settings.fps_cap as f32).clamp(30.0, 60.0) };
-            if self.timer.fresh && self.auto.feed(self.timer.last_ms, self.quality.step, 1000.0 / fps * 0.62) {
+            // not while features still fade: such a frame belongs to neither step
+            if self.timer.fresh && self.soft == Soft::of(&self.quality) && self.auto.feed(self.timer.last_ms, self.quality.step, 1000.0 / fps * 0.62) {
                 log::info!("quality: step {} fits this machine (gpu {:.1} ms at step {})", self.auto.step, self.timer.last_ms, self.quality.step);
                 self.apply_quality();
             }
@@ -768,8 +769,8 @@ impl Renderer {
             if q.step <= 2 && !secs.lists.shells.is_empty() {
                 // near crowns again, twice, lifted off the blocks: slot in the low bits of the instance, layer above
                 rp.set_pipeline(&pipes.shell);
-                for d in &secs.lists.shells { for k in 1..=2u32 { let i = d.slot | k << 16; rp.draw(d.first * 6..(d.first + d.count) * 6, i..i + 1); } }
-                draws += secs.lists.shells.len() as u32 * 2;
+                for (list, k) in [(&secs.lists.shells_near, 2u32), (&secs.lists.shells, 1)] { for d in list { let i = d.slot | k << 16; rp.draw(d.first * 6..(d.first + d.count) * 6, i..i + 1); } }
+                draws += (secs.lists.shells.len() + secs.lists.shells_near.len()) as u32;
             }
             if grass_n > 0 { rp.set_pipeline(&pipes.grass); rp.set_bind_group(2, &self.grass.bind, &[]); rp.draw(0..(crate::grass::BLADES + 2) * 3, 0..grass_n); draws += 1; }
             if !self.lod.solid.is_empty() || !self.lod.fading.is_empty() {

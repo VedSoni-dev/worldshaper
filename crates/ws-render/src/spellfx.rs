@@ -100,7 +100,7 @@ impl Vfx {
         let subj = subject.map(|p| p as u8).unwrap_or((seed % 61) as u8);
         let cast = Cast { by: by.0, form, verb, subj, mat, c1, c2: st.c2, from, to, power: power.max(def.map(|d| d.power).unwrap_or(0)).max(10), seed };
         match stage {
-            SpellStage::Charge => { self.note_charge(by.0, now); self.spell_charge(&cast, now, 0.5, parts); ents.pop(by, -0.5); }
+            SpellStage::Charge => { self.note_charge(by.0, now); self.spell_charge(&cast, now, if cast.power >= 65 { 0.7 } else { 0.4 }, parts); ents.pop(by, -0.5); }
             SpellStage::Release => {
                 // cast in one breath: the sigil is dashed off as it is let go
                 if !self.charged(by.0, now) { self.spell_charge(&cast, now, 0.16, parts); }

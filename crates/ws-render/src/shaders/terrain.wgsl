@@ -135,7 +135,8 @@ fn make(vi: u32, slot: u32, water: bool, cull_back: bool) -> VOut {
     o.qsize = vec3<f32>(d.qsize, clamp((t - sec.fade_t0) / FADE_TIME, 0.0, 1.0));
     o.clip = G.view_proj * vec4<f32>(rel, 1.0);
     // Leaf blocks keep their back faces: through the bites in a crown's outline you see its shaded inside, not the sky.
-    let keep_back = cull_back && (d.flags & F_DETAIL) == 0u && u32(materials[d.mat].params2.z) == 1u;
+    // (only close by: from further off those bites are a few pixels, and half the faces of a wood are saved)
+    let keep_back = cull_back && (d.flags & F_DETAIL) == 0u && dot(rel, rel) < 1300.0 && u32(materials[d.mat].params2.z) == 1u;
     if (cull_back && !keep_back && (d.flags & F_TWO_SIDED) == 0u) {
         // One-sided quads in a pipeline without back-face culling: drop the ones facing away.
         if (dot(d.n, section_rel(sec, d.cull_ref)) > 0.0) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
@@ -221,22 +222,22 @@ fn cut_caster(vi: u32, slot: u32, only_leaves: bool) -> CutOut {
     o.at = vec2<f32>(dot(wp, right), dot(wp, up));
     o.leaf = select(0.0, 1.0, leaf);
     o.clip = G.view_proj * vec4<f32>(rel, 1.0);
-    if (d.no_shadow || (only_leaves && !leaf)) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+    // of a crown only the faces towards the light: they cast the same shadow as all six
+    if (d.no_shadow || (only_leaves && !leaf) || (leaf && dot(d.n, G.key_dir.xyz) <= 0.0)) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
     return o;
 }
 @vertex fn vs_shadow_cut(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> CutOut { return cut_caster(vi, slot, false); }
 @vertex fn vs_shadow_leaf_open(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> CutOut { return cut_caster(vi, slot, true); }
 @fragment fn fs_shadow_cut(v: CutOut) {
     if (v.leaf < 0.5) { return; }
-    let open = G.post2.w;
-    for (var k = 0; k < 2; k++) {
-        let s = select(1.7, 0.75, k == 1);
-        let p = v.at / s + f32(k) * 17.3; let c = floor(p);
-        let h = hash22(c + 0.5);
-        let q = p - c - 0.5 - (h - 0.5) * 0.5;
-        let r = (0.10 + 0.30 * fract(h.x * 7.1 + h.y * 3.3)) * open;
-        if (fract(h.x * 13.7) < 0.62 && dot(q, q * vec2<f32>(1.0, 1.0 + h.y)) < r * r) { discard; }
-    }
+    let p = v.at / 1.25 + sin(v.at.yx * 2.7) * 0.09; let c = floor(p);
+    let h = hash22(c + 0.5);
+    let q = p - c - 0.5 - (h - 0.5) * 0.55;
+    let g = fract(h.x * 7.1 + h.y * 3.3);
+    // most cells have an opening, large or small, and a little one beside it
+    let r = (0.10 + 0.30 * g) * G.post2.w;
+    let q2 = q - (h.yx - 0.5) * 0.9;
+    if ((fract(h.x * 13.7) < 0.74 && dot(q, q * vec2<f32>(1.0, 1.0 + h.y)) < r * r) || dot(q2, q2) < 0.008 * G.post2.w) { discard; }
 }
 // Casters from the see-through stream: leaves only.
 @vertex fn vs_shadow_leaf(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> ShadowOut {
@@ -550,40 +551,48 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     let mat = v.info.x;
     let shell = f32((v.info.y >> F_SHELL_SHIFT) & 3u);
     let dist = length(v.rel);
-    let m2 = materials[mat].params2;
-    let cell = vec3<i32>(floor(v.wp - v.n * 0.5));
-    let h = cell_hash(cell);
-    GREEN = green_at(v.rel);
-    var s = material_surface(mat, v.wp, v.n, h, false);
     // each layer keeps fewer leaves than the one below, from its own part of the pattern; all thin out with distance
-    let uv = face_uv(v.wp, v.n) * m2.x + vec2<f32>(0.37, 0.61) * shell;
-    let lm = textureSample(patterns, repeat_samp, uv, i32(materials[mat].params3.z)).r;
-    let thin = smoothstep(30.0, 50.0, dist);
+    let luv = face_uv(v.wp, v.n);
+    let sheet = textureSample(patterns, repeat_samp, luv * materials[mat].params2.x + vec2<f32>(0.37, 0.61) * shell, i32(materials[mat].params3.z));
+    let lm = sheet.r;
+    let thin = max(smoothstep(27.0, 45.0, dist), smoothstep(15.0, 26.0, dist) * (shell - 1.0));
     // seen edge-on a layer of leaves would stack up into a solid sheet: let it thin out instead
     let vd = -v.rel / max(dist, 1e-4);
     let graze = 1.0 - smoothstep(0.08, 0.42, abs(dot(v.n, vd)));
     if (lm < mix(0.56, 0.78, shell - 1.0) + thin * 0.6 + graze * 0.45) { discard; }
-    s.albedo *= 1.0 + 0.09 * shell;
+    let ca = materials[mat].color_a.rgb; let cb = materials[mat].color_b.rgb;
+    let bough = textureSampleLevel(noise_tex, repeat_samp, luv / 16.0 + vec2<f32>(0.13, 0.57), 0.0).r;
+    let other = smoothstep(0.46, 0.66, bough);
+    // every leaf keeps its own tone (the sheet holds one per leaf), darker along the rib and towards its rim
+    let leaf_tone = fract(lm * 9.7 + sheet.a * 0.3);
+    let curl = (sheet.gb - 0.50196) * 2.0;
+    var s: Surf;
+    s.albedo = mix(ca, cb, clamp(other * 0.7 + (leaf_tone - 0.5) * 0.5, 0.0, 1.0)) * (0.80 + 0.12 * shell + 0.26 * (leaf_tone - 0.5)) * (1.0 - 0.45 * clamp(length(curl) * 2.0, 0.0, 1.0));
+    s.albedo *= mix(vec3<f32>(1.0), green_at(v.rel), materials[mat].params2.y * G.grass_tint.w);
+    s.albedo *= mix(vec3<f32>(1.0), vec3<f32>(1.10, 1.02, 0.80), leaf_tone);
+    s.emissive = materials[mat].emissive.rgb * smoothstep(0.5, 0.9, lm) * 0.8;
+    s.emissive = mix(s.emissive, luma(s.emissive) * 1.4 * cb / max(luma(cb), 0.05), other * 0.8) * mix(1.0, 0.4, G.ambient_sky.w);
+    s.rough = 0.62; s.kind = SURF_LEAFY; s.alpha = 1.0; s.bump = vec3<f32>(0.0); s.hollow = 1.0;
     var li: LightIn;
     li.sky = v.light.x; li.block = v.light.y; li.ao = mix(v.light.z, 1.0, 0.4 * shell);
     li.shadow = 1.0;
     if (li.sky > 0.02 && G.key_dir.w > 0.01) { li.shadow = shadow_at(v.rel + v.n * 0.2, v.n) * cloud_shadow(v.rel); }
-    let vdir = vd;
-    find_lamp(v.rel, v.n);
-    s.emissive *= smoothstep(0.5, 0.9, lm);
-    // leaves tilt every way: light them as if half turned to the sky
-    let tilt = vec3<f32>(fract(lm * 7.31), fract(lm * 13.7), fract(lm * 3.17)) - 0.5;
-    let n = normalize(v.n + vec3<f32>(0.0, 0.5, 0.0) + tilt * 1.1);
-    var c = light_surface(s, n, vdir, li);
+    if (li.block > 0.02) { find_lamp(v.rel, v.n); }
+    // a leaf is a shallow cup held at its own angle, not a paper cut-out lying in the plane of the block
+    let tilt = vec3<f32>(fract(leaf_tone * 7.31), fract(leaf_tone * 13.7), fract(leaf_tone * 3.17)) - 0.5;
+    let n = normalize(v.n + vec3<f32>(0.0, 0.5, 0.0) + tilt * 1.2 - face_vec(v.n, curl) * 1.6);
+    var c = light_surface(s, n, vd, li);
     c += s.albedo * (held_light(v.rel, n) + dynamic_light(v.rel, n));
     c += law_ripple(v.rel);
-    return vec4<f32>(apply_fog(c, v.rel), 1.0);
+    return vec4<f32>(undither(apply_fog(c, v.rel), v.clip.xy), 1.0);
 }
 
 // Glass, ice, clear crystal: premultiplied over the scene.
 @fragment fn fs_translucent(v: VOut, @builtin(front_facing) facing: bool) -> @location(0) vec4<f32> {
     let s = shade(v, facing);
-    if (v.qsize.z < 1.0 && dither(v.clip.xy) >= v.qsize.z) { discard; }
+    if (cover_at(v, facing) < 0.5 || (v.qsize.z < 1.0 && dither(v.clip.xy) >= v.qsize.z)) { discard; }
+    // a plant of ice is a plant first: its blades are solid, only the space between them is clear
+    if ((v.info.y & (F_DETAIL | F_ALPHA)) == (F_DETAIL | F_ALPHA)) { return vec4<f32>(s.color, 1.0); }
     let vdir = normalize(-v.rel);
     let fres = pow(1.0 - abs(dot(v.n, vdir)), 3.0);
     var a = clamp(s.alpha + fres * 0.45, 0.0, 0.96) * s.cover;

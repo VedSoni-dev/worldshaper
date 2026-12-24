@@ -107,7 +107,7 @@ fn main() {
     let falls_near = Vec3::new(fx.x, gy(fx.x as i32, fx.z as i32).max(generator.ground(fx.x as i32, fx.z as i32).water as f32 + 1.0) + 1.7, fx.z);
     let shots = [
         Shot { name: "01_sunrise_spawn", time: 0.035, eye, look: eye + Vec3::new(0.05, -0.10, -1.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.35, snow: 0.0, fov: 75.0, target: None, underwater: false, lightning: 0.0, glow: 0, lights: 0 },
-        Shot { name: "02_morning_valley", time: 0.12, eye: sp + Vec3::new(34.0, 30.0, 52.0), look: sp + Vec3::new(-10.0, -6.0, -70.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 65.0, target: None, underwater: false, lightning: 0.0, glow: 0, lights: 0 },
+        Shot { name: "02_morning_valley", time: 0.08, eye: sp + Vec3::new(34.0, 30.0, 52.0), look: sp + Vec3::new(-10.0, -6.0, -70.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 65.0, target: None, underwater: false, lightning: 0.0, glow: 0, lights: 0 },
         Shot { name: "03_noon_village", time: 0.25, eye: village + Vec3::new(26.0, 9.0, 30.0), look: village, weather: WeatherKind::Clear, strength: 0.0, cloud: 0.25, snow: 0.0, fov: 70.0, target: None, underwater: false, lightning: 0.0, glow: 0, lights: 0 },
         Shot { name: "04_noon_ground", time: 0.22, eye: Vec3::new(8.5, gy(8, -30) + 1.62, -30.5), look: Vec3::new(-10.0, gy(-10, -80) + 2.0, -80.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.4, snow: 0.0, fov: 75.0, target: None, underwater: false, lightning: 0.0, glow: 0, lights: 0 },
         Shot { name: "05_golden_hour", time: 0.44, eye: sp + Vec3::new(-30.0, 14.0, 10.0), look: sp + Vec3::new(-120.0, -2.0, -40.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.45, snow: 0.0, fov: 70.0, target: None, underwater: false, lightning: 0.0, glow: 0, lights: 0 },
@@ -194,7 +194,7 @@ fn main() {
             let s = &shots[view];
             for step in 0..=5u8 {
                 r.quality_step(step);
-                run(&mut r, &mut snap, s, 20, &mut clock);
+                run(&mut r, &mut snap, s, 130, &mut clock); // features fade over 1.2 s, the far edge over 2
                 let (st, best, wall) = cost(&mut r, &mut snap, s, &mut clock);
                 let q = r.quality();
                 let px = r.capture(w, h);
@@ -213,7 +213,7 @@ fn main() {
             for (what, q) in [("everything", full), ("no contact", ws_render::QualityState { contact: false, ..full }), ("no lit air", ws_render::QualityState { air: false, ..full }), ("no mirrors", ws_render::QualityState { mirrors: false, ..full }),
                 ("no far shadow", ws_render::QualityState { far_shadows: false, ..full }), ("no shadow", ws_render::QualityState { far_shadows: false, shadows: false, ..full }), ("no bloom", ws_render::QualityState { bloom: false, ..full }), ("everything", full)] {
                 r.override_quality(q);
-                run(&mut r, &mut snap, s, 20, &mut clock);
+                run(&mut r, &mut snap, s, 130, &mut clock);
                 let (_, best, wall) = cost(&mut r, &mut snap, s, &mut clock);
                 println!("feature {vi:<16} {what:<14} best {best:.2} ms, frame {wall:.2} ms");
             }

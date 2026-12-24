@@ -32,7 +32,7 @@ pub(crate) struct Targets {
     pub hdr_tex: wgpu::Texture,
     /// The opaque scene copied before water is drawn: what water and puddles mirror and bend.
     pub copy_tex: wgpu::Texture,
-    /// Half resolution contact darkness (raw, then smoothed), quarter resolution air (mist, shafts, glow round lamps).
+    /// Contact darkness at a third of the resolution (raw, then smoothed), quarter resolution air (mist, shafts, glow round lamps).
     pub ao_view: wgpu::TextureView,
     pub ao_soft_view: wgpu::TextureView,
     pub air_view: wgpu::TextureView,
@@ -71,8 +71,9 @@ impl Targets {
         let hdr = gpu.texture("hdr", render.0, render.1, 1, 1, gpu.hdr_format, rt | wgpu::TextureUsages::COPY_SRC);
         let copy_tex = gpu.texture("scene copy", render.0, render.1, 1, 1, gpu.hdr_format, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
         let (hw, hh) = ((render.0 / 2).max(1), (render.1 / 2).max(1));
-        let ao_view = view(&gpu.texture("contact", hw, hh, 1, 1, wgpu::TextureFormat::R8Unorm, rt));
-        let ao_soft_view = view(&gpu.texture("contact soft", hw, hh, 1, 1, wgpu::TextureFormat::R8Unorm, rt));
+        let (cw, ch) = ((render.0 / 3).max(1), (render.1 / 3).max(1));
+        let ao_view = view(&gpu.texture("contact", cw, ch, 1, 1, wgpu::TextureFormat::R8Unorm, rt));
+        let ao_soft_view = view(&gpu.texture("contact soft", cw, ch, 1, 1, wgpu::TextureFormat::R8Unorm, rt));
         let air_view = view(&gpu.texture("air", (hw / 2).max(1), (hh / 2).max(1), 1, 1, wgpu::TextureFormat::Rgba16Float, rt));
         bytes += (render.0 * render.1) as u64 * hdr_bpp + (hw * hh) as u64 * 4;
         let depth = gpu.texture("depth", render.0, render.1, 1, 1, DEPTH_FORMAT, rt);

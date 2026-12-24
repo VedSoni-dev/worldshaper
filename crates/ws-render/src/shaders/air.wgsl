@@ -1,4 +1,4 @@
-// ---- air.wgsl : what happens between surfaces. Contact darkness (half resolution), lit air (quarter resolution), and the mirrors
+// ---- air.wgsl : what happens between surfaces. Contact darkness (a third of the resolution), lit air (quarter resolution), and the mirrors
 // in puddles. Group 2 = view (scene depth, a picture, sampler); the air and puddle passes also read group 1. ----
 @group(2) @binding(0) var scene_depth: texture_depth_2d;
 @group(2) @binding(1) var scene_color: texture_2d<f32>;
@@ -26,15 +26,17 @@ fn face_at(px: vec2<i32>, p: vec3<f32>) -> vec3<f32> {
 
 const AO_REACH: f32 = 1.1;
 @fragment fn fs_contact(v: FsTri) -> @location(0) vec4<f32> {
-    let px = vec2<i32>(v.pos.xy) * 2;
+    let px = vec2<i32>(v.pos.xy) * 3 + 1;
     let raw = textureLoad(scene_depth, px, 0);
     let lin = linear_depth(raw);
     // nothing behind the horizon, nothing for the hand in front of the eye
     if (raw <= 0.0 || lin < 0.3 || lin > 90.0) { return vec4<f32>(1.0); }
     let p = place_px(px);
-    let n = face_at(px, p);
+    // (from the derivatives: wrong for a pixel or two along an edge, which the smoothing takes care of)
+    let across = cross(dpdy(p), dpdx(p));
+    let n = across / max(length(across), 1e-9);
     // reach in full-resolution pixels
-    let reach = clamp(AO_REACH / (lin * G.cam_right.w * 2.0) * G.screen.y, 6.0, 150.0);
+    let reach = clamp(AO_REACH / (lin * G.cam_right.w * 2.0) * G.screen.y, 6.0, 84.0);
     let turn = dither(v.pos.xy) * PI;
     let start = fract(dither(v.pos.yx + 31.0) * 7.0);
     var occ = 0.0;
@@ -43,8 +45,8 @@ const AO_REACH: f32 = 1.1;
         let dir = vec2<f32>(cos(ang), sin(ang));
         for (var side = -1.0; side < 2.0; side += 2.0) {
             var top = 0.0;
-            for (var k = 0; k < 3; k++) {
-                let r = (f32(k) + 0.35 + 0.65 * start) / 3.0;
+            for (var k = 0; k < 2; k++) {
+                let r = (f32(k) + 0.35 + 0.65 * start) / 2.0;
                 let q = place_px(px + vec2<i32>(dir * side * (r * r * reach + 1.5))) - p;
                 let d2 = dot(q, q);
                 let up = dot(q, n) / max(sqrt(d2), 1e-3);
@@ -58,14 +60,14 @@ const AO_REACH: f32 = 1.1;
 // 4 x 4 box over the noise tile, keeping to the same surface.
 @fragment fn fs_contact_soft(v: FsTri) -> @location(0) vec4<f32> {
     let px = vec2<i32>(v.pos.xy);
-    let here = linear_depth(textureLoad(scene_depth, px * 2, 0));
+    let here = linear_depth(textureLoad(scene_depth, px * 3 + 1, 0));
     let dim = vec2<i32>(textureDimensions(scene_color));
     var sum = 0.0; var w = 0.0;
     // eight of the sixteen, laid out like a chess board: the noise tile still cancels
     for (var i = 0; i < 8; i++) {
         let o = vec2<i32>((i & 3) - 2, ((i >> 2u) * 2 - 2) + (i & 1));
         let q = clamp(px + o, vec2<i32>(0), dim - 1);
-        let d = linear_depth(textureLoad(scene_depth, q * 2, 0));
+        let d = linear_depth(textureLoad(scene_depth, q * 3 + 1, 0));
         let k = clamp(1.0 - abs(d - here) / (0.08 * here + 0.10), 0.0, 1.0) + 1e-4;
         sum += textureLoad(scene_color, q, 0).r * k; w += k;
     }
@@ -77,15 +79,15 @@ const AO_REACH: f32 = 1.1;
     let raw = textureLoad(scene_depth, px, 0);
     let lin = linear_depth(raw);
     if (raw <= 0.0 || lin > 90.0) { discard; }
-    // four half-resolution neighbours at once; one that lies on another surface does not count
+    // four coarse neighbours at once; one that lies on another surface does not count
     let uv = v.pos.xy * G.screen.zw;
     let ao4 = textureGather(0, scene_color, view_samp, uv);
     let dim = vec2<f32>(textureDimensions(scene_color));
     let f = fract(uv * dim - 0.5);
     let b4 = vec4<f32>((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y)) + 0.03;
     let q0 = vec2<i32>(floor(uv * dim - 0.5)); let top = vec2<i32>(G.screen.xy) - 1;
-    let d4 = vec4<f32>(textureLoad(scene_depth, clamp((q0 + vec2<i32>(0, 1)) * 2, vec2<i32>(0), top), 0), textureLoad(scene_depth, clamp((q0 + vec2<i32>(1, 1)) * 2, vec2<i32>(0), top), 0),
-        textureLoad(scene_depth, clamp((q0 + vec2<i32>(1, 0)) * 2, vec2<i32>(0), top), 0), textureLoad(scene_depth, clamp(q0 * 2, vec2<i32>(0), top), 0));
+    let d4 = vec4<f32>(textureLoad(scene_depth, clamp((q0 + vec2<i32>(0, 1)) * 3 + 1, vec2<i32>(0), top), 0), textureLoad(scene_depth, clamp((q0 + vec2<i32>(1, 1)) * 3 + 1, vec2<i32>(0), top), 0),
+        textureLoad(scene_depth, clamp((q0 + vec2<i32>(1, 0)) * 3 + 1, vec2<i32>(0), top), 0), textureLoad(scene_depth, clamp(q0 * 3 + 1, vec2<i32>(0), top), 0));
     // reverse depth: relative difference of depths = relative difference of the stored values
     let k4 = b4 * clamp(1.0 - abs(d4 / raw - 1.0) * 14.0, vec4<f32>(0.0), vec4<f32>(1.0));
     let w = dot(k4, vec4<f32>(1.0));

@@ -18,7 +18,8 @@ const RUN_GAP: u32 = 256;
 /// Depth-only quads are nearly free, draw calls are not: shadow casters go out as one run per section.
 const SHADOW_RUN_GAP: u32 = 8192;
 /// Foliage shells are drawn for sections with geometry this close, metres.
-pub const SHELL_RANGE: f32 = 52.0;
+pub const SHELL_RANGE: f32 = 46.0;
+const SHELL_NEAR: f32 = 26.0;
 /// Waterfall feet remembered per section, and mist emitters drawn at once.
 const MAX_FALLS: usize = 3;
 pub const MAX_MIST: usize = 24;
@@ -68,6 +69,8 @@ pub struct DrawLists {
     pub translucent: Vec<Draw>,
     /// Cut-out ranges of sections close enough for foliage shells.
     pub shells: Vec<Draw>,
+    /// Those near enough for the second, outer shell.
+    pub shells_near: Vec<Draw>,
     /// See-through ranges again, for the pass that draws the leaves among them solid.
     pub leaves: Vec<Draw>,
     /// Waterfall feet near the camera: render-space position, width, height, seed.
@@ -76,7 +79,7 @@ pub struct DrawLists {
     pub sections: u32,
 }
 impl DrawLists {
-    fn clear(&mut self) { self.opaque.clear(); self.fading.clear(); self.cutout.clear(); self.water.clear(); self.translucent.clear(); self.shells.clear(); self.leaves.clear(); self.falls.clear(); self.quads = 0; self.sections = 0; }
+    fn clear(&mut self) { self.opaque.clear(); self.fading.clear(); self.cutout.clear(); self.water.clear(); self.translucent.clear(); self.shells.clear(); self.shells_near.clear(); self.leaves.clear(); self.falls.clear(); self.quads = 0; self.sections = 0; }
     pub fn draws(&self) -> u32 { (self.opaque.len() + self.fading.len() + self.cutout.len() + self.water.len() + self.translucent.len()) as u32 }
 }
 
@@ -132,7 +135,7 @@ impl Sections {
             slots: vec![Slot::default(); MAX_SLOTS], free_slots: (0..MAX_SLOTS as u32).rev().collect(), map: FxHashMap::default(), cols: FxHashMap::default(),
             grid: vec![NONE; CELLS], pending: Vec::with_capacity(256), frame: 1,
             mark: vec![0; CELLS], entered: vec![0; CELLS], queue: Vec::with_capacity(CELLS * 6), vis: Vec::with_capacity(MAX_SLOTS), sort: Vec::with_capacity(1024),
-            lists: DrawLists { opaque: Vec::with_capacity(4096), fading: Vec::with_capacity(1024), cutout: Vec::with_capacity(2048), water: Vec::with_capacity(1024), translucent: Vec::with_capacity(1024), shells: Vec::with_capacity(256), leaves: Vec::with_capacity(1024), falls: Vec::with_capacity(256), quads: 0, sections: 0 },
+            lists: DrawLists { opaque: Vec::with_capacity(4096), fading: Vec::with_capacity(1024), cutout: Vec::with_capacity(2048), water: Vec::with_capacity(1024), translucent: Vec::with_capacity(1024), shells: Vec::with_capacity(256), shells_near: Vec::with_capacity(128), leaves: Vec::with_capacity(1024), falls: Vec::with_capacity(256), quads: 0, sections: 0 },
             shadow: [Vec::with_capacity(2048), Vec::with_capacity(4096), Vec::with_capacity(512)], shadow_leaf: [Vec::with_capacity(512), Vec::with_capacity(1024), Vec::with_capacity(256)], shadow_cut: [Vec::with_capacity(512), Vec::with_capacity(1024), Vec::with_capacity(256)], shadow_dirty: true, rain_dirty: true, resync: Vec::with_capacity(512), uploaded_bytes: 0,
         }
     }
@@ -394,7 +397,9 @@ impl Sections {
             if s.cutout.1 > 0 {
                 self.lists.cutout.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); self.lists.quads += s.cutout.1;
                 // nearest point of the bounds within reach of the foliage shells
-                if mn.max(Vec3::ZERO).min(mx).length_squared() < SHELL_RANGE * SHELL_RANGE && !fading { self.lists.shells.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); }
+                let d2 = mn.max(Vec3::ZERO).min(mx).length_squared();
+                let d = Draw { first: s.cutout.0, count: s.cutout.1, slot: i };
+                if d2 < SHELL_RANGE * SHELL_RANGE && !fading { self.lists.shells.push(d); if d2 < SHELL_NEAR * SHELL_NEAR { self.lists.shells_near.push(d); } }
             }
             for f in &s.falls[..s.n_falls as usize] {
                 let p = base + Vec3::new(f[0], f[1], f[2]);
@@ -407,7 +412,8 @@ impl Sections {
                     let d = Draw { first: s.translucent.0, count: s.translucent.1, slot: i };
                     self.sort.push((-1.0 - c.length_squared(), d)); self.lists.quads += s.translucent.1;
                     self.lists.leaves.push(d);
-                    if mn.max(Vec3::ZERO).min(mx).length_squared() < SHELL_RANGE * SHELL_RANGE && !fading { self.lists.shells.push(d); }
+                    let d2 = mn.max(Vec3::ZERO).min(mx).length_squared();
+                    if d2 < SHELL_RANGE * SHELL_RANGE && !fading { self.lists.shells.push(d); if d2 < SHELL_NEAR * SHELL_NEAR { self.lists.shells_near.push(d); } }
                 }
             }
         }

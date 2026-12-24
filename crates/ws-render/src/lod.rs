@@ -39,6 +39,8 @@ pub struct Lod {
     pub fading: Vec<Draw>,
     /// Far trees of the same tiles.
     pub trees_solid: Vec<Draw>,
+    /// The same with their distance, for drawing the nearest wood first: it hides most of those behind it.
+    near_first: Vec<(f32, Draw)>,
     pub trees_fading: Vec<Draw>,
     pub quads: u32,
 }
@@ -65,7 +67,7 @@ impl Lod {
         for _ in 0..MAX_TILES { tiles.push(Tile { used: false, data: blank(), land: blank(), tree_off: 0, tree_len: 0, off: 0, len: 0, y_min: 0.0, y_max: 0.0, step: 1, dirty: false, gpu_t0: NEVER, gpu_off: 0.0 }); }
         Lod { arena: Arena::new(LOD_QUADS), buf, table, layout, bind, tiles, free: (0..MAX_TILES as u32).rev().collect(), map: FxHashMap::default(), dirty: Vec::with_capacity(MAX_TILES),
             scratch: LodMesh::default(), trees: Vec::with_capacity(256), params: LodParams { sea_level: ws_types::DEFAULT_SEA_LEVEL, water: ws_types::BlockId::AIR, leaf: ws_types::BlockId::AIR, step: 1, edge_drop: 24 }, have_params: false,
-            solid: Vec::with_capacity(MAX_TILES), fading: Vec::with_capacity(512), trees_solid: Vec::with_capacity(MAX_TILES), trees_fading: Vec::with_capacity(512), quads: 0 }
+            solid: Vec::with_capacity(MAX_TILES), fading: Vec::with_capacity(512), trees_solid: Vec::with_capacity(MAX_TILES), near_first: Vec::with_capacity(MAX_TILES), trees_fading: Vec::with_capacity(512), quads: 0 }
     }
     pub fn gpu_bytes(&self) -> u64 { LOD_QUADS as u64 * QUAD_BYTES + (MAX_TILES * 16) as u64 }
     pub fn loaded(&self) -> usize { self.map.len() }
@@ -142,7 +144,7 @@ impl Lod {
     /// Mesh what changed (bounded per frame), drop tiles that fell far behind, and list what to draw.
     pub fn update(&mut self, gpu: &Gpu, secs: &Sections, cam_block: IVec3, cam_frac: Vec3, frustum: &Frustum, far: f32, now: f32, budget: usize) {
         let cam_col = ColumnPos::new(cam_block.x >> 5, cam_block.z >> 5);
-        self.solid.clear(); self.fading.clear(); self.trees_solid.clear(); self.trees_fading.clear(); self.quads = 0;
+        self.solid.clear(); self.fading.clear(); self.trees_solid.clear(); self.trees_fading.clear(); self.near_first.clear(); self.quads = 0;
         let mut done = 0;
         while done < budget {
             let Some(i) = self.dirty.pop() else { break };
@@ -187,9 +189,11 @@ impl Lod {
             if t.tree_len > 0 && y_off == 0.0 {
                 let d = Draw { first: t.tree_off, count: t.tree_len, slot: i };
                 self.quads += t.tree_len;
-                if fade == NEVER { self.trees_solid.push(d); } else { self.trees_fading.push(d); }
+                if fade == NEVER { self.near_first.push((dist, d)); } else { self.trees_fading.push(d); }
             }
         }
+        self.near_first.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        self.trees_solid.extend(self.near_first.iter().map(|k| k.1));
         if let Some(i) = evict { self.drop_tile(i); }
     }
     /// The low ground round a column: a height that a fifth of the land nearby lies under.

@@ -472,7 +472,8 @@ impl Ui {
     pub fn person(&mut self, r: Rect, look: &Appearance, yaw: f32) { if !self.vis(r) { return; } let d = Draw::Person { r: self.xr(r), look: Box::new(look.clone()), yaw, clip: self.xclip() }; self.push(d); }
     /// The material alone: shadow, blurred backdrop + tint (or solid), hairline.
     pub fn surface(&mut self, r: Rect, radius: f32, m: Material) {
-        if !self.vis(r.inset(-32.0)) { return; }
+        if !self.vis(r.inset(-32.0)) && self.m == IDENTITY { return; }
+        if self.style == UiStyle::Valley { self.vp_surface(r, m); return; }
         let hair = self.th.hairline; let hw = self.hair() * if self.th.high_contrast { 2.0 } else { 1.0 };
         match m {
             Material::None => {}
@@ -603,7 +604,7 @@ impl Ui {
         let tip = std::mem::take(&mut self.tip); let w = self.measure(&tip, TextStyle::Caption).min(320.0) + 20.0; let c = self.canvas();
         let x = (self.tip_at.center()[0] - w * 0.5).clamp(8.0, (c.w - w - 8.0).max(8.0)); let mut y = self.tip_at.bottom() + 8.0; if y + 26.0 > c.h { y = self.tip_at.y - 34.0; }
         let r = Rect::new(x.round(), y.round(), w, 26.0); let (old, clip) = (self.layer, self.clip_r); self.layer = Layer::Tip as usize; self.clip_r = Rect::EVERYTHING;
-        self.shadow(r.offset(0.0, 3.0), 7.0, 8.0, rgba(0x000000, 0.25)); let (s, h, ink) = (rgba(0x26282E, 0.98), self.th.hairline, self.th.ink1); let hw = self.hair(); self.boxed(r, 7.0, s, h, hw);
+        let ink = self.th.ink1; if self.style == UiStyle::Valley { self.vp_surface(r, Material::Thin); } else { self.shadow(r.offset(0.0, 3.0), 7.0, 8.0, rgba(0x000000, 0.25)); let (s, h) = (rgba(0x26282E, 0.98), self.th.hairline); let hw = self.hair(); self.boxed(r, 7.0, s, h, hw); }
         self.text_in(r.inset_xy(10.0, 0.0), &tip, TextStyle::Caption, ink, Align::Left);
         self.layer = old; self.clip_r = clip; self.tip = tip;
     }

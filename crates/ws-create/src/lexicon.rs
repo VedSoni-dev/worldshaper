@@ -117,7 +117,8 @@ pub fn tokens(text: &str, max: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new(); let mut cur = String::new();
     for ch in text.chars() {
         let c = fold(ch);
-        if c.is_ascii_alphanumeric() { if cur.len() < 24 { cur.push(c.to_ascii_lowercase()); } } else if c == '\'' { } else { if !cur.is_empty() { out.push(std::mem::take(&mut cur)); } if matches!(c, ',' | '.' | ';' | '!' | '?' | ':') && out.last().is_some_and(|l| l != ",") { out.push(",".into()); } }
+        if c.is_ascii_alphanumeric() { if cur.len() < 24 { cur.push(c.to_ascii_lowercase()); } } else if c == '\'' { } else { if !cur.is_empty() { out.push(std::mem::take(&mut cur)); }
+            if matches!(c, ',' | '.' | ';' | '!' | '?' | ':') && out.last().is_some_and(|l| l != ",") { out.push(",".into()); } }
         if out.len() >= max { break; }
     }
     if !cur.is_empty() && out.len() < max { out.push(cur); }

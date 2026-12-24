@@ -2,6 +2,7 @@
 use crate::draw::*;
 use crate::icons::Icon;
 use crate::text::TextStyle;
+use crate::controls_valley::seed_of;
 use crate::widgets::*;
 use arrayvec::ArrayString;
 use std::fmt::Write;
@@ -52,6 +53,7 @@ impl Ui {
         let w = (tw + 32.0 + if icon.is_some() { 22.0 } else { 0.0 }).max(if label.is_empty() { 36.0 } else { 72.0 }).ceil();
         let r = self.alloc(w, 36.0); let resp = self.interact(id, r);
         let (hv, ps) = (self.hover_t(id, resp.hovered), self.press_t(id, resp.held)); let (bg, fg) = self.button_colors(kind, hv, ps);
+        if self.valley() { self.vp_tag(r, label, icon, kind, hv, ps, seed_of(id)); if resp.hovered { self.cursor = Cursor::Pointer; } if resp.clicked { self.sound("click"); } self.describe(id, "Button", label, ""); return resp; }
         let hc = self.th.high_contrast && kind != ButtonKind::Primary; let (hair, hw) = (self.th.hairline, self.hair() * 2.0);
         self.with_scale(1.0 - 0.03 * ps, r.center(), |ui| {
             ui.boxed(r, 8.0, bg, if hc { hair } else { CLEAR }, hw);
@@ -66,7 +68,7 @@ impl Ui {
     pub fn icon_button(&mut self, icon: Icon, spoken: &str) -> Response {
         let id = self.id(spoken); let r = self.alloc(32.0, 32.0); let resp = self.interact_r(id, r, 16.0);
         let (hv, ps) = (self.hover_t(id, resp.hovered), self.press_t(id, resp.held)); let (bg, fg) = self.button_colors(ButtonKind::Quiet, hv, ps);
-        self.with_scale(1.0 - 0.05 * ps, r.center(), |ui| { ui.fill(r, r.h * 0.5, bg); ui.icon(r.centered(18.0, 18.0), icon, fg); });
+        if self.valley() { self.vp_icon_button(r, icon, hv, ps, seed_of(id)); } else { self.with_scale(1.0 - 0.05 * ps, r.center(), |ui| { ui.fill(r, r.h * 0.5, bg); ui.icon(r.centered(18.0, 18.0), icon, fg); }); }
         if resp.hovered { self.cursor = Cursor::Pointer; }
         if resp.clicked { self.sound("click"); }
         self.describe(id, "Button", spoken, ""); self.tooltip(spoken); resp
@@ -81,6 +83,7 @@ impl Ui {
         if t >= 1.0 { resp.clicked = true; t = 0.0; self.sound("click"); }
         if t > 0.0 || resp.held { self.hold = (id, t); } else if self.hold.0 == id { self.hold = (Id(0), 0.0); }
         let hv = self.hover_t(id, resp.hovered); let (bg, fg) = self.button_colors(kind, hv, 0.0); let fillc = if kind == ButtonKind::Danger { fade(self.th.bad, 0.55) } else { fade(self.th.accent, 0.6) };
+        if self.valley() { self.vp_hold(r, label, kind, hv, t, seed_of(id)); if resp.hovered { self.cursor = Cursor::Pointer; } self.describe(id, "Hold button", label, ""); return resp; }
         self.fill(r, 8.0, bg);
         if t > 0.0 { self.clip(Rect::new(r.x, r.y, r.w * t.min(1.0), r.h), |ui| ui.fill(r, 8.0, fillc)); }
         let fg = if t > 0.5 { self.th.ink1 } else { fg }; self.text_in(r.inset_xy(8.0, 0.0), label, TextStyle::CalloutEm, fg, Align::Center);
@@ -91,6 +94,7 @@ impl Ui {
     pub fn menu_row(&mut self, label: &str) -> Response {
         let id = self.id(label); let r = self.alloc(0.0, 44.0); let resp = self.interact_r(id, r, -1.0);
         let on = resp.hovered || (resp.focused && self.input_kind() != InputKind::Mouse); let t = self.hover_t(id, on);
+        if self.valley() { self.vp_board(r, label, t, seed_of(id)); if resp.hovered { self.cursor = Cursor::Pointer; } if resp.clicked { self.sound("click"); } self.describe(id, "Menu item", label, ""); return resp; }
         let (accent, c) = (self.th.accent, mix(self.th.ink2, self.th.ink1, t));
         if t > 0.01 { self.fill(Rect::new(r.x - 16.0, r.y + 10.0, 3.0, r.h - 20.0), 1.5, fade(accent, t)); }
         self.text_in(Rect::new(r.x + 4.0 * t, r.y, r.w - 4.0, r.h), label, TextStyle::Title2, c, Align::Left);
@@ -111,17 +115,19 @@ impl Ui {
     /// Label on the left, your control in the rect on the right.
     pub fn setting_row(&mut self, label: &str, f: impl FnOnce(&mut Ui, Rect)) { let (_, c) = self.labeled(label, 36.0); f(self, c); }
     /// Small heading for a group of rows.
-    pub fn section(&mut self, title: &str) { self.space(8.0); let c = self.th.ink3; let r = self.alloc(0.0, 18.0); self.text_in(r, title, TextStyle::Caption, c, Align::Left); }
+    pub fn section(&mut self, title: &str) { self.space(8.0); let c = self.th.ink3; let r = self.alloc(0.0, 18.0); if self.valley() { self.vp_section(r, title); return; } self.text_in(r, title, TextStyle::Caption, c, Align::Left); }
     pub fn toggle(&mut self, label: &str, v: &mut bool) -> Response {
         let id = self.id(label); let (row, c) = self.labeled_w(label, 36.0, 54.0);
         let sw = Rect::new(c.right() - 42.0, c.y + 6.0, 42.0, 24.0); let mut resp = self.interact_r(id, if label.is_empty() { sw } else { row }, if label.is_empty() { 12.0 } else { 8.0 });
         if resp.clicked { *v = !*v; resp.changed = true; self.sound("click"); }
         let t = self.spring_id(id.0 ^ 0x70, if *v { 1.0 } else { 0.0 }, if *v { 1.0 } else { 0.0 }, 0.22, 0.85); let hv = self.hover_t(id, resp.hovered);
+        if self.valley() { self.vp_peg(sw, t, hv, seed_of(id)); } else {
         let track = mix(mix(self.th.fill_press, self.th.fill_hover, hv), self.th.accent, t.clamp(0.0, 1.0));
         self.fill(sw, 12.0, track); if self.th.high_contrast { let (h, w) = (self.th.hairline, self.hair() * 2.0); self.stroke(sw, 12.0, h, w); }
         let kx = sw.x + 2.0 + (sw.w - 24.0) * t.clamp(-0.05, 1.05); let stretch = if resp.held { 4.0 } else { 0.0 };
         self.shadow(Rect::new(kx, sw.y + 3.0, 20.0, 20.0), 10.0, 3.0, rgba(0x000000, 0.3));
         self.fill(Rect::new(kx - if *v { stretch } else { 0.0 }, sw.y + 2.0, 20.0 + stretch, 20.0), 10.0, rgb(0xFBFAF6));
+        }
         if resp.hovered { self.cursor = Cursor::Pointer; }
         self.describe(id, "Switch", label, if *v { "on" } else { "off" }); resp
     }
@@ -144,10 +150,12 @@ impl Ui {
         resp.changed = (*v - old).abs() > 1e-6;
         let (hv, ps) = (self.hover_t(id, resp.hovered || resp.held), self.press_t(id, resp.held)); let x = kx(*v);
         let (t0, acc) = (self.th.fill_press, self.th.accent);
+        if self.valley() { self.vp_bead(track, x, hv, ps, seed_of(id)); } else {
         self.fill(track, 2.0, t0); self.fill(Rect::new(track.x, track.y, (x - track.x).max(0.0), 4.0), 2.0, acc);
         let kr = 8.0 + 1.0 * hv + 1.5 * ps.clamp(0.0, 1.0);
         self.shadow(Rect::new(x - kr, track.y + 2.0 - kr + 1.5, kr * 2.0, kr * 2.0), kr, 4.0, rgba(0x000000, 0.35));
         self.fill(Rect::new(x - kr, track.y + 2.0 - kr, kr * 2.0, kr * 2.0), kr, rgb(0xFBFAF6));
+        }
         let mut s = ArrayString::<32>::new(); fmt.write(*v, &mut s); let ink = self.th.ink2;
         self.text_in(Rect::new(c.right() - val_w, c.y, val_w, c.h), &s, if matches!(fmt, Fmt::Named(_)) { TextStyle::Callout } else { TextStyle::Num }, ink, Align::Right);
         if resp.hovered { self.cursor = Cursor::Pointer; }
@@ -155,11 +163,11 @@ impl Ui {
     }
     pub fn stepper(&mut self, label: &str, v: &mut i32, range: RangeInclusive<i32>) -> Response {
         let id = self.id(label); let (row, c) = self.labeled_w(label, 36.0, 116.0); let old = *v; let mut resp = Response { rect: row, ..Default::default() };
-        let b = Rect::new(c.right() - 104.0, c.y + 4.0, 104.0, 28.0); let (f0, ink, off) = (self.th.fill0, self.th.ink1, self.th.ink_off); self.fill(b, 8.0, f0);
+        let b = Rect::new(c.right() - 104.0, c.y + 4.0, 104.0, 28.0); let (f0, ink, off) = (self.th.fill0, self.th.ink1, self.th.ink_off); if !self.valley() { self.fill(b, 8.0, f0); }
         for (k, icon, d) in [(0x1u64, Icon::Minus, -1), (0x2, Icon::Plus, 1)] {
             let br = if d < 0 { Rect::new(b.x, b.y, 32.0, 28.0) } else { Rect::new(b.right() - 32.0, b.y, 32.0, 28.0) }; let bid = Id(id.0 ^ k.wrapping_mul(0x9E37_79B9));
             let can = if d < 0 { *v > *range.start() } else { *v < *range.end() }; let r = self.interact(bid, br); let hv = self.hover_t(bid, r.hovered && can);
-            let fh = fade(self.th.fill_hover, hv); self.fill(br.inset(2.0), 6.0, fh); self.icon(br.centered(14.0, 14.0), icon, if can { ink } else { off });
+            let fh = fade(self.th.fill_hover, hv); if self.valley() { if hv > 0.05 { self.stroke_ellipse(&crate::valley::Pen::pencil(1.0).progress(hv), br.inset(4.0)); } } else { self.fill(br.inset(2.0), 6.0, fh); } self.icon(br.centered(14.0, 14.0), icon, if can { ink } else { off });
             if r.clicked && can { *v += d; self.sound("click"); }
             resp.hovered |= r.hovered; resp.focused |= r.focused; self.describe(bid, "Stepper", label, if d < 0 { "decrease" } else { "increase" });
         }
@@ -170,13 +178,14 @@ impl Ui {
         let id = self.id(if label.is_empty() { items.first().copied().unwrap_or("seg") } else { label }); let (row, c) = self.labeled(label, 36.0); let n = items.len().max(1);
         let mut resp = Response { rect: row, ..Default::default() }; let old = *v;
         let w = if label.is_empty() { c.w } else { c.w.min(n as f32 * 104.0) }; let b = Rect::new(c.right() - w, c.y + 4.0, w, 28.0); let sw = (b.w - 4.0) / n as f32;
-        let (f0, sel, ink1, ink2) = (self.th.fill0, self.th.fill_press, self.th.ink1, self.th.ink2); self.fill(b, 8.0, f0);
+        let (f0, sel, ink1, ink2) = (self.th.fill0, self.th.fill_press, self.th.ink1, self.th.ink2); let valley = self.valley(); if !valley { self.fill(b, 8.0, f0); }
         let t = self.spring_id(id.0 ^ 0x5E6, *v as f32, *v as f32, 0.22, 1.0);
-        let thumb = Rect::new(b.x + 2.0 + t * sw, b.y + 2.0, sw, 24.0); self.shadow(thumb.offset(0.0, 1.0), 6.0, 3.0, rgba(0x000000, 0.2)); self.fill(thumb, 6.0, sel);
+        let thumb = Rect::new(b.x + 2.0 + t * sw, b.y + 2.0, sw, 24.0); if !valley { self.shadow(thumb.offset(0.0, 1.0), 6.0, 3.0, rgba(0x000000, 0.2)); self.fill(thumb, 6.0, sel); }
         for (i, it) in items.iter().enumerate() {
             let r = Rect::new(b.x + 2.0 + i as f32 * sw, b.y, sw, 28.0); let sid = Id(id.0 ^ (i as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A)); let rr = self.interact_r(sid, r, 6.0);
             if rr.clicked && *v != i { *v = i; self.sound("click"); }
-            self.text_in(r.inset_xy(6.0, 0.0), it, if *v == i { TextStyle::CalloutEm } else { TextStyle::Callout }, if *v == i || rr.hovered { ink1 } else { ink2 }, Align::Center);
+            self.text_in(r.inset_xy(6.0, 0.0), it, if *v == i && !valley { TextStyle::CalloutEm } else { TextStyle::Callout }, if *v == i || rr.hovered { ink1 } else { ink2 }, Align::Center);
+            if valley && *v == i { let tw = self.measure(it, TextStyle::Callout).min(r.w - 8.0); self.vp_choice_ring(r.centered(tw + 22.0, 25.0), seed_of(sid)); }
             if rr.hovered { self.cursor = Cursor::Pointer; } resp.hovered |= rr.hovered; resp.focused |= rr.focused; self.describe(sid, "Option", it, if *v == i { "selected" } else { "" });
         }
         resp.changed = *v != old; resp
@@ -186,7 +195,7 @@ impl Ui {
         let w = if label.is_empty() { c.w } else { c.w.min(240.0) }; let b = Rect::new(c.right() - w, c.y + 4.0, w, 28.0);
         let mut resp = self.interact(id, b); let hv = self.hover_t(id, resp.hovered); let open = self.popup == id;
         let (bg, ink1, ink2) = (mix(self.th.fill0, self.th.fill_hover, hv.max(if open { 1.0 } else { 0.0 })), self.th.ink1, self.th.ink2);
-        self.fill(b, 8.0, bg); let cur = items.get(*v).copied().unwrap_or("");
+        if self.valley() { let y = b.bottom() - 3.0; self.stroke_path(&crate::valley::Pen::ink(0.9).color(mix(self.th.ink3, self.th.ink1, hv)).seed(seed_of(id)), &[[b.x + 4.0, y], [b.center()[0], y + 0.8], [b.right() - 2.0, y]]); } else { self.fill(b, 8.0, bg); } let cur = items.get(*v).copied().unwrap_or("");
         self.text_in(Rect::new(b.x + 10.0, b.y, b.w - 34.0, b.h), cur, TextStyle::Callout, ink1, Align::Left); self.icon(Rect::new(b.right() - 22.0, b.y + 7.0, 14.0, 14.0), Icon::ChevronDown, ink2);
         if resp.hovered { self.cursor = Cursor::Pointer; }
         if resp.clicked && !open { self.popup = id; self.sound("open"); let first = Id(id.0 ^ (*v as u64 + 1).wrapping_mul(0xA24B_AED4_963E)); self.focus[Layer::Popup as usize] = first; }
@@ -198,12 +207,12 @@ impl Ui {
             let pr = Rect::new(px, if below { b.bottom() + 4.0 } else { (b.y - 4.0 - ph).max(8.0) }, pw, ph); let old = *v; let mut close = false;
             let origin = [b.center()[0], if below { pr.y } else { pr.bottom() }];
             self.layer(Layer::Popup, |ui| ui.with_alpha(p, |ui| ui.with_scale(0.96 + 0.04 * p, origin, |ui| {
-                ui.shadow(pr.offset(0.0, 6.0), 10.0, 12.0, rgba(0x000000, 0.25)); let (hair, hw) = (ui.th.hairline, ui.hair()); ui.boxed(pr, 10.0, rgba(0x25272D, 0.985), hair, hw);
+                if ui.valley() { ui.vp_popup(pr, seed_of(id)); } else { ui.shadow(pr.offset(0.0, 6.0), 10.0, 12.0, rgba(0x000000, 0.25)); let (hair, hw) = (ui.th.hairline, ui.hair()); ui.boxed(pr, 10.0, rgba(0x25272D, 0.985), hair, hw); }
                 let body = pr.inset_xy(4.0, 4.0);
                 let draw = |ui: &mut Ui| for (i, it) in items.iter().enumerate() {
                     let iid = Id(id.0 ^ (i as u64 + 1).wrapping_mul(0xA24B_AED4_963E)); let r = ui.alloc(0.0, 28.0); let rr = ui.interact_r(iid, r, 6.0);
                     let on = rr.hovered || (rr.focused && ui.input_kind() != InputKind::Mouse);
-                    let (acc, on_acc, ink) = (ui.th.accent, ui.th.on_accent, ui.th.ink1); if on { ui.fill(r, 6.0, acc); }
+                    let (acc, on_acc, ink) = (ui.th.accent, if ui.valley() { ui.th.accent } else { ui.th.on_accent }, ui.th.ink1); if on && !ui.valley() { ui.fill(r, 6.0, acc); }
                     if i == *v { ui.icon(Rect::new(r.x + 6.0, r.y + 7.0, 14.0, 14.0), Icon::Check, if on { on_acc } else { ink }); }
                     ui.text_in(Rect::new(r.x + 26.0, r.y, r.w - 32.0, r.h), it, TextStyle::Callout, if on { on_acc } else { ink }, Align::Left);
                     if rr.clicked { *v = i; close = true; }
@@ -225,6 +234,7 @@ impl Ui {
     fn chip_at(&mut self, id: Id, r: Rect, label: &str, icon: Option<Icon>, selected: bool) -> Response {
         let resp = self.interact_r(id, r, 14.0); let (hv, ps) = (self.hover_t(id, resp.hovered), self.press_t(id, resp.held));
         let (bg, fg) = if selected { (fade(self.th.accent, 0.2 + 0.06 * hv), self.th.accent) } else { (mix(self.th.fill0, self.th.fill_hover, hv), mix(self.th.ink2, self.th.ink1, hv)) };
+        if self.valley() { self.vp_slip(r, label, icon, selected, hv, ps, seed_of(id)); if resp.hovered { self.cursor = Cursor::Pointer; } if resp.clicked { self.sound("click"); } self.describe(id, "Chip", label, if selected { "on" } else { "off" }); return resp; }
         let (hc, hair, hw) = (self.th.high_contrast, if selected { self.th.accent } else { self.th.hairline }, self.hair() * 2.0);
         self.with_scale(1.0 - 0.03 * ps.clamp(0.0, 1.0), r.center(), |ui| {
             ui.boxed(r, 14.0, bg, if hc { hair } else { CLEAR }, hw); let mut x = r.x + 12.0;
@@ -260,8 +270,9 @@ impl Ui {
         let cell = |i: usize| Rect::new(c0.x + (i % per_row) as f32 * 28.0, c0.y + 7.0 + (i / per_row) as f32 * 28.0, 22.0, 22.0);
         for (i, col) in palette.iter().enumerate() {
             let r = cell(i); let sid = Id(id.0 ^ (i as u64 + 1).wrapping_mul(0x1656_67B1_9E37)); let rr = self.interact_r(sid, r.inset(-3.0), 14.0); let hv = self.hover_t(sid, rr.hovered);
+            if self.valley() { self.blot(r.inset(-1.5 - hv), rgb(*col), 0.12, i as u32 + 1); if *v == *col { self.vp_choice_ring(r.inset(-4.0), i as u32); } } else {
             self.fill(r.inset(-hv), 12.0, rgb(*col)); let h = self.hair(); self.stroke(r.inset(-hv), 12.0, rgba(0x000000, 0.25), h);
-            if *v == *col { self.stroke(r.inset(-3.0), 14.0, ink, 2.0); }
+            if *v == *col { self.stroke(r.inset(-3.0), 14.0, ink, 2.0); } }
             if rr.clicked { *v = *col; self.sound("click"); }
             if rr.hovered { self.cursor = Cursor::Pointer; } resp.hovered |= rr.hovered; resp.focused |= rr.focused;
         }
@@ -274,7 +285,7 @@ impl Ui {
                 let cv = self.canvas(); let pr = Rect::new((r.right() - 260.0).clamp(8.0, cv.w - 268.0), if r.bottom() + 150.0 < cv.h { r.bottom() + 8.0 } else { r.y - 150.0 }, 260.0, 140.0); let mut close = false;
                 let (mut h, mut s, mut b) = (self.value(Id(id.0 ^ 1), 0.0), self.value(Id(id.0 ^ 2), 50.0), self.value(Id(id.0 ^ 3), 80.0));
                 self.layer(Layer::Popup, |ui| {
-                    ui.shadow(pr.offset(0.0, 6.0), 12.0, 12.0, rgba(0x000000, 0.25)); let (hair, hw) = (ui.th.hairline, ui.hair()); ui.boxed(pr, 12.0, rgba(0x25272D, 0.985), hair, hw);
+                    if ui.valley() { ui.vp_popup(pr, 5); } else { ui.shadow(pr.offset(0.0, 6.0), 12.0, 12.0, rgba(0x000000, 0.25)); let (hair, hw) = (ui.th.hairline, ui.hair()); ui.boxed(pr, 12.0, rgba(0x25272D, 0.985), hair, hw); }
                     ui.push_id(id.0, |ui| ui.area_gap(pr.inset_xy(14.0, 10.0), 4.0, |ui| { ui.slider("Hue", &mut h, 0.0..=360.0, 1.0, Fmt::Deg); ui.slider("Colour", &mut s, 0.0..=100.0, 1.0, Fmt::Pct); ui.slider("Light", &mut b, 0.0..=100.0, 1.0, Fmt::Pct); }));
                     if ui.key(UiKey::Escape) || (ui.input.pressed[0] && !pr.contains(ui.mouse) && !r.contains(ui.mouse)) { close = true; }
                 });
@@ -351,7 +362,7 @@ impl Ui {
     fn text_input_draw(&mut self, id: Id, r: Rect, inner: Rect, s: &str, hint: &str, secret: bool, multi: bool, icon: Option<Icon>, resp: Response) -> Response {
         let st = TextStyle::Body; let lh = self.line_h(st); let focused = resp.focused; let hv = self.hover_t(id, resp.hovered);
         let (well, hair, acc, ink1, ink3) = (self.th.well, mix(self.th.hairline, self.th.ink3, hv * 0.5), self.th.accent, self.th.ink1, self.th.ink3); let hw = self.hair();
-        self.boxed(r, 8.0, well, if focused { acc } else { hair }, if focused { 1.5 } else { hw });
+        if self.valley() { let n = if multi { ((inner.h + 1.0) / lh).round() as u32 } else { 1 }; self.vp_ruled(r, inner, n, lh, focused, hv, seed_of(id)); } else { self.boxed(r, 8.0, well, if focused { acc } else { hair }, if focused { 1.5 } else { hw }); }
         if let Some(i) = icon { self.icon(Rect::new(r.x + 10.0, r.y + (r.h - 16.0) * 0.5, 16.0, 16.0), i, ink3); }
         let mut shown = std::mem::take(&mut self.tmp); shown.clear();
         if secret { for _ in s.chars() { shown.push('\u{2022}'); } } else { shown.push_str(s); }
@@ -390,8 +401,8 @@ impl Ui {
         let r = self.alloc(w, ih + 56.0); let resp = self.interact_r(id, r, 12.0); let (hv, ps) = (self.hover_t(id, resp.hovered), self.press_t(id, resp.held));
         let (bg, acc, ink1, ink2, hair) = (mix(self.th.fill0, self.th.fill_hover, hv), self.th.accent, self.th.ink1, self.th.ink2, self.th.hairline); let hw = self.hair();
         self.with_scale(1.0 - 0.02 * ps.clamp(0.0, 1.0), r.center(), |ui| {
-            ui.boxed(r, 12.0, bg, if selected { acc } else { hair }, if selected { 2.0 } else { hw });
-            let ir = Rect::new(r.x + 4.0, r.y + 4.0, r.w - 8.0, r.h - 60.0);
+            if ui.valley() { ui.stuff(r, Stuff::Paper).edge(Edge::Deckle).radius(2.0).lift(2.5 + 2.5 * hv).curl(0.3).seed(seed_of(id)).draw(); if selected { ui.vp_choice_ring(r.inset(-4.0), seed_of(id)); } } else { ui.boxed(r, 12.0, bg, if selected { acc } else { hair }, if selected { 2.0 } else { hw }); }
+            let ir = if ui.valley() { Rect::new(r.x + 9.0, r.y + 9.0, r.w - 18.0, r.h - 68.0) } else { Rect::new(r.x + 4.0, r.y + 4.0, r.w - 8.0, r.h - 60.0) };
             match image { Some(i) => ui.image(ir, i, 9.0), None => { ui.fill(ir, 9.0, rgba(0x000000, 0.22)); ui.icon(ir.centered(28.0, 28.0), Icon::Globe, fade(ink2, 0.5)); } }
             ui.text_in(Rect::new(r.x + 12.0, r.bottom() - 50.0, r.w - 24.0, 22.0), title, TextStyle::Headline, ink1, Align::Left);
             ui.text_in(Rect::new(r.x + 12.0, r.bottom() - 28.0, r.w - 24.0, 16.0), sub, TextStyle::Caption, ink2, Align::Left);
@@ -403,7 +414,7 @@ impl Ui {
     pub fn list_row(&mut self, key: &str, icon: Option<Icon>, title: &str, sub: &str, trailing: &str) -> Response { self.list_row_sel(key, icon, title, sub, trailing, false) }
     pub fn list_row_sel(&mut self, key: &str, icon: Option<Icon>, title: &str, sub: &str, trailing: &str, selected: bool) -> Response {
         let id = self.id(key); let two = !sub.is_empty(); let r = self.alloc(0.0, if two { 52.0 } else { 44.0 }); let resp = self.interact(id, r); let hv = self.hover_t(id, resp.hovered);
-        let (bg, ink1, ink2, ink3) = (if selected { self.th.fill_press } else { fade(self.th.fill0, hv) }, self.th.ink1, self.th.ink2, self.th.ink3); self.fill(r, 8.0, bg);
+        let (bg, ink1, ink2, ink3) = (if selected { self.th.fill_press } else { fade(self.th.fill0, hv) }, self.th.ink1, self.th.ink2, self.th.ink3); if self.valley() { self.vp_row_marks(r, selected, hv, seed_of(id)); } else { self.fill(r, 8.0, bg); }
         let mut x = r.x + 12.0; if let Some(i) = icon { self.icon(Rect::new(x, r.y + (r.h - 20.0) * 0.5, 20.0, 20.0), i, ink2); x += 32.0; }
         let tw = if trailing.is_empty() { 0.0 } else { self.measure(trailing, TextStyle::Callout).min(r.w * 0.4) + 12.0 };
         let tr = Rect::new(x, r.y, (r.right() - 12.0 - tw - x).max(0.0), r.h);
@@ -415,7 +426,7 @@ impl Ui {
     }
     pub fn sidebar_row(&mut self, label: &str, icon: Option<Icon>, selected: bool) -> Response {
         let id = self.id(label); let r = self.alloc(0.0, 32.0); let resp = self.interact(id, r); let hv = self.hover_t(id, resp.hovered);
-        let (bg, fg, ic) = (if selected { self.th.fill_press } else { fade(self.th.fill0, hv) }, if selected { self.th.ink1 } else { mix(self.th.ink2, self.th.ink1, hv) }, if selected { self.th.accent } else { self.th.ink2 }); self.fill(r, 8.0, bg);
+        let (bg, fg, ic) = (if selected { self.th.fill_press } else { fade(self.th.fill0, hv) }, if selected { self.th.ink1 } else { mix(self.th.ink2, self.th.ink1, hv) }, if selected { self.th.accent } else { self.th.ink2 }); if self.valley() { self.vp_row_marks(r, selected, hv, seed_of(id)); } else { self.fill(r, 8.0, bg); }
         let mut x = r.x + 10.0; if let Some(i) = icon { self.icon(Rect::new(x, r.y + 7.0, 18.0, 18.0), i, ic); x += 26.0; }
         self.text_in(Rect::new(x, r.y, r.right() - 8.0 - x, r.h), label, if selected { TextStyle::CalloutEm } else { TextStyle::Callout }, fg, Align::Left);
         if resp.hovered { self.cursor = Cursor::Pointer; }
@@ -425,6 +436,7 @@ impl Ui {
 
     // ---------- meters ----------
     pub fn meter(&mut self, v: f32, color: Color, r: Rect) {
+        if self.valley() { self.vp_meter(r, v, color, (r.x as u32).wrapping_mul(7) ^ r.y as u32); return; }
         let t = self.th.fill_press; self.fill(r, r.h * 0.5, t); let w = (r.w * v.clamp(0.0, 1.0)).max(if v > 0.0 { r.h } else { 0.0 });
         if w > 0.0 { self.fill(Rect::new(r.x, r.y, w, r.h), r.h * 0.5, color); }
     }
@@ -432,7 +444,9 @@ impl Ui {
     pub fn progress(&mut self, label: &str, v: Option<f32>) {
         let (ink, acc, track) = (self.th.ink2, self.th.accent, self.th.fill_press);
         if !label.is_empty() { self.label(label, TextStyle::Callout, ink); }
-        let r = self.alloc(0.0, 4.0); self.fill(r, 2.0, track);
+        let r = self.alloc(0.0, 4.0);
+        if self.valley() { let t = match v { Some(v) => v, None => if self.a11y().reduce_motion { 0.5 } else { (self.time() * 0.5).fract() } }; self.vp_meter(r.inset_xy(0.0, -2.0), t, acc, 5); return; }
+        self.fill(r, 2.0, track);
         match v { Some(v) => self.fill(Rect::new(r.x, r.y, r.w * v.clamp(0.0, 1.0), 4.0), 2.0, acc),
             None => { let t = if self.a11y().reduce_motion { 0.3 } else { (self.time() * 0.6).fract() }; let w = r.w * 0.3; let x = r.x + (r.w + w) * t - w; self.clip(r, |ui| ui.fill(Rect::new(x, r.y, w, 4.0), 2.0, acc)); } }
     }
@@ -443,7 +457,10 @@ impl Ui {
     fn prop_row(&mut self, name: &str, lo: u8, hi: u8) {
         let r = self.alloc(0.0, 18.0); let paper = self.on_paper; let (ink, bar, track) = if paper { (self.th.paper_ink2, self.th.paper_ink, self.th.paper_rule) } else { (self.th.ink2, self.th.ink1, self.th.fill_press) };
         self.text_in(Rect::new(r.x, r.y, 88.0, r.h), name, TextStyle::Caption, ink, Align::Left);
-        let tr = Rect::new(r.x + 92.0, r.y + 7.0, (r.w - 92.0 - 44.0).max(8.0), 4.0); self.fill(tr, 2.0, track);
+        let tr = Rect::new(r.x + 92.0, r.y + 7.0, (r.w - 92.0 - 44.0).max(8.0), 4.0);
+        if self.valley() { let y = tr.y + 2.0; let (a, b) = (lo.min(hi) as f32 / 100.0, lo.max(hi) as f32 / 100.0); self.stroke_line(&crate::valley::Pen::ink(0.8).color(self.th.hairline).wobble(0.0), [tr.x, y], [tr.right(), y]); self.stroke_line(&crate::valley::Pen::ink(2.6).seed(lo as u32 + 3).wobble(0.2), [tr.x, y], [tr.x + (tr.w * a).max(3.0), y]); if hi != lo { self.stroke_line(&crate::valley::Pen::pencil(2.6).seed(hi as u32), [tr.x + tr.w * a, y], [tr.x + tr.w * b, y]); }
+            let mut s = ArrayString::<32>::new(); let _ = if lo == hi { write!(s, "{hi}") } else { write!(s, "{}\u{2013}{}", lo.min(hi), lo.max(hi)) }; self.text_in(Rect::new(r.right() - 44.0, r.y, 44.0, r.h), &s, TextStyle::NumSmall, ink, Align::Right); return; }
+        self.fill(tr, 2.0, track);
         let (a, b) = (lo.min(hi) as f32 / 100.0, lo.max(hi) as f32 / 100.0);
         if lo == hi { self.fill(Rect::new(tr.x, tr.y, (tr.w * b).max(4.0), 4.0), 2.0, fade(bar, 0.85)); }
         else { self.fill(Rect::new(tr.x, tr.y, (tr.w * a).max(4.0), 4.0), 2.0, fade(bar, 0.85)); self.fill(Rect::new(tr.x + tr.w * a, tr.y, (tr.w * (b - a)).max(4.0), 4.0), 2.0, fade(bar, 0.35)); }
@@ -456,8 +473,9 @@ impl Ui {
     pub fn slot(&mut self, key: &str, v: &SlotView) -> Response {
         let id = self.id(key); let r = self.alloc(48.0, 48.0); let resp = self.interact_r(id, r, 10.0); let hv = self.hover_t(id, resp.hovered);
         let (well, hair, acc, ink1) = (mix(self.th.well, rgba(0xFFFFFF, 0.14), hv * 0.6), self.th.hairline, self.th.accent, self.th.ink1); let hw = self.hair();
+        if self.valley() { self.vp_pocket(r, v.selected, hv, seed_of(id)); } else {
         self.boxed(r, 10.0, well, hair, hw);
-        if v.selected { self.stroke(r.inset(-1.0), 11.0, acc, 2.0); }
+        if v.selected { self.stroke(r.inset(-1.0), 11.0, acc, 2.0); } }
         if v.count > 0 && v.thing.key.is_some() {
             let pad = (r.w * 0.14).round(); self.thing(r.inset(pad), v.thing, v.dim);
             if v.count > 1 { let mut s = ArrayString::<32>::new(); let _ = write!(s, "{}", v.count); self.with_text_shadow(|ui| ui.text_in(Rect::new(r.x, r.bottom() - 17.0, r.w - 5.0, 14.0), &s, TextStyle::NumSmall, if v.dim { fade(ink1, 0.5) } else { ink1 }, Align::Right)); }
@@ -480,6 +498,7 @@ impl Ui {
         let w = (self.measure(text, TextStyle::Caption) + 12.0).max(22.0).ceil(); let r = self.alloc(w, 20.0); self.key_cap_at(r, text);
     }
     pub fn key_cap_at(&mut self, r: Rect, text: &str) {
+        if self.valley() { self.vp_key(r, text); return; }
         let (f, h, ink) = (rgba(0xFFFFFF, 0.14), self.th.hairline, self.th.ink1); let hw = self.hair();
         self.boxed(r, 5.0, f, h, hw); self.text_in(r, text, TextStyle::Caption, ink, Align::Center);
     }
@@ -496,7 +515,7 @@ impl Ui {
         let mut close = false; let was_top = self.prev_block <= layer as usize;
         self.layer(layer, |ui| {
             ui.ids.push(id.0);
-            if dim > 0.0 { let c = ui.canvas(); ui.fill(c, 0.0, rgba(0x000000, dim * p)); }
+            if dim > 0.0 { if ui.valley() { ui.vignette(rgba(0x120C06, (dim * 1.5 * p).min(0.85)), 0.25, 1.15); let c = ui.canvas(); ui.fill(c, 0.0, rgba(0x120C06, dim * 0.35 * p)); } else { let c = ui.canvas(); ui.fill(c, 0.0, rgba(0x000000, dim * p)); } }
             if open && was_top && ui.input.pressed[0] && !r.contains(ui.mouse) && ui.active.0 == 0 { close = true; }
             if r.contains(ui.mouse) { ui.hit_any = true; }
             let paper = m == Material::Paper; let old_paper = ui.on_paper; let old_th = ui.th; ui.on_paper = paper; if paper { ui.th = old_th.on_paper(); }
@@ -526,6 +545,7 @@ impl Ui {
         let id = self.id(key); let hid = Id(id.0 ^ 0x4D0D); let h = self.value(hid, 200.0); let c = self.canvas(); let w = 440.0f32.min(c.w - 32.0);
         let r = Rect::new(((c.w - w) * 0.5).round(), ((c.h - h) * 0.45).round().max(16.0), w, h); let mut content = h;
         let resp = self.overlay_on(Layer::Modal, key, r, Material::Thick, open, 0.35, |ui, r| {
+            if ui.valley() { ui.vp_pin([r.center()[0], r.y + 9.0]); }
             let ink = ui.th.ink1; let th = ui.text_wrap(Rect::new(r.x + 24.0, r.y + 22.0, r.w - 48.0, 0.0), title, TextStyle::Title2, ink, 3);
             ui.begin_area(Rect::new(r.x + 24.0, r.y + 22.0 + th + 10.0, r.w - 48.0, 1.0e5), 8.0); f(ui); content = 22.0 + th + 10.0 + ui.end_area() + 24.0;
         });

@@ -153,7 +153,8 @@ fn thing_truth(w: &[String], lx: &'static Lexicon, reg: &Registry, o: &mut Out) 
         if o.modp(s, *prop, *op, *v) { said.push(match op { Math::Set if *v == 0 => format!("no {}", prop.name()), Math::Set => format!("{} {v}", prop.name()), Math::Sub => format!("{} -{v}", prop.name()), _ => format!("{} +{v}", prop.name()) }); did = true; }
     }
     if !said.is_empty() { o.says.push(format!("{label}: {}.", said.join(", "))); }
-    for r in d.explicit { let mut r = r; if r.budget.cap < 24 { r.budget = Budget { cap: 24, regen: 12 }; } if o.rule(sel.clone(), r) { did = true; } }
+    for r in d.explicit { let mut r = r; if r.budget.cap < 24 { r.budget = Budget { cap: 24, regen: 12 }; }
+        if o.rule(sel.clone(), r) { did = true; } }
     for s in &d.does { o.says.push(format!("{label} {}.", if is_plural(&label) { plural_verb(s) } else { s.clone() })); }
     if d.notes.iter().any(|n| n.starts_with("A block cannot change with the hour")) { o.says.push("It holds at every hour: only living things can follow the clock.".into()); }
     did
@@ -197,7 +198,7 @@ fn is_plural(label: &str) -> bool { let l = label.to_lowercase(); (l.ends_with('
 fn plural_verb(s: &str) -> String {
     let mut it = s.splitn(2, ' '); let v = it.next().unwrap_or(""); let rest = it.next().unwrap_or("");
     let rest = &rest.replace("touches it", "touches them").replace("it strikes", "they strike").replace("strikes it", "strikes them").replace("it meets", "they meet").replace("it sees", "they see").replace("eats it", "eats them").replace("when it dies", "when they die").replace("hurt it", "hurt them").replace("breaks it", "breaks them");
-    let base = if v == "never" { return format!("never {}", plural_verb(rest)); } else if v == "does" { "do".to_string() } else if v == "is" { "are".to_string() } else if v == "has" { "have".to_string() } else if v.ends_with("ies") { format!("{}y", &v[..v.len() - 3]) } else if v.ends_with("shes") || v.ends_with("ches") || v.ends_with("sses") || v.ends_with("zes") && !v.ends_with("ezes") { v[..v.len() - 2].to_string() } else if v.ends_with('s') && !v.ends_with("ss") { v[..v.len() - 1].to_string() } else { v.to_string() };
+    let base = if v == "never" { return format!("never {}", plural_verb(rest)); } else if v == "does" { "do".to_string() } else if v == "is" { "are".to_string() } else if v == "has" { "have".to_string() } else if let Some(x) = v.strip_suffix("ies") { format!("{x}y") } else if v.ends_with("shes") || v.ends_with("ches") || v.ends_with("sses") || v.ends_with("zes") && !v.ends_with("ezes") { v[..v.len() - 2].to_string() } else if v.ends_with('s') && !v.ends_with("ss") { v[..v.len() - 1].to_string() } else { v.to_string() };
     if rest.is_empty() { base } else { format!("{base} {rest}") }
 }
 

@@ -7,7 +7,7 @@ fn new_world() -> World { World::new(WorldSettings { powers: Powers::Given, ..De
 fn settle(w: &mut World) { while !w.ready() { w.pump_sync(); } }
 fn run(w: &mut World, ticks: u64) { let mut c = Vec::new(); for _ in 0..ticks { settle(w); script::scripted(w, &mut c); w.advance(&c); } }
 /// A quiet world with the player standing still, for exact number checks.
-fn still_world() -> World { let s = WorldSettings { villager_count: 0, creature_pct: 0, weather: WeatherMode::Off, ai_enabled: false, powers: Powers::Given, ..Default::default() }; let mut w = World::new(s, &PlayerProfile::default()); settle(&mut w); w.advance(&[]); w }
+fn still_world() -> World { let s = WorldSettings { villager_count: 0, creature_pct: 0, weather: WeatherMode::Off, ai_enabled: false, ..Default::default() }; let mut w = World::new(s, &PlayerProfile::default()); settle(&mut w); w.advance(&[]); w }
 
 #[test]
 fn two_runs_give_the_same_hash() {
@@ -203,6 +203,8 @@ fn skip_ticks_and_options() {
 #[test]
 fn describing_forms_a_thing_after_the_delay() {
     let mut w = still_world();
+    let given = WorldSettings { powers: Powers::Given, ..w.settings().clone() };
+    w.advance(&[Command::SetOptions(Box::new(given))]);
     if ws_create::describe("a glowing blue mushroom", w.registry()).is_err() { return; }
     w.advance(&[Command::Describe { words: "a glowing blue mushroom".into() }]);
     assert_eq!(w.forming.len(), 1);

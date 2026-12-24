@@ -38,7 +38,8 @@ pub fn tail(w: &str) -> String {
     w[from..].to_string()
 }
 fn join(a: &str, b: &str) -> String {
-    if a.is_empty() { return b.to_string(); } if b.is_empty() { return a.to_string(); }
+    if a.is_empty() { return b.to_string(); }
+        if b.is_empty() { return a.to_string(); }
     let (la, fb) = (a.as_bytes()[a.len() - 1], b.as_bytes()[0]);
     if la == fb && a.len() > 3 && b.len() > 3 { format!("{a}{}", &b[1..]) } else { format!("{a}{b}") }
 }

@@ -182,7 +182,7 @@ pub fn noun_sel(e: &'static Lex, lx: &Lexicon, reg: &Registry) -> (Sel, bool) {
     let tags: Vec<Sym> = r.tags.iter().chain(&e.tags).copied().collect();
     if let Some(t) = tags.first() { s.tag = *t; return (s, living); }
     const ID: &[Prop] = &[P::Heat, P::Cold, P::Fluid, P::Glow, P::Flammable, P::Toxic, P::Value, P::Edible, P::Charged, P::Flying, P::Swimming, P::Aggressive, P::Hard];
-    let mut top: Vec<(Prop, u8)> = ID.iter().map(|k| (*k, arch.get(*k))).filter(|x| x.1 >= 40).collect(); top.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut top: Vec<(Prop, u8)> = ID.iter().map(|k| (*k, arch.get(*k))).filter(|x| x.1 >= 40).collect(); top.sort_by_key(|x| std::cmp::Reverse(x.1));
     for (k, v) in top.into_iter().take(2) { s = s.needs(k, Cmp::Ge, v / 2); }
     (s, living)
 }
@@ -305,9 +305,7 @@ fn run(words: &str, reg0: &Registry, deep: bool) -> Result<(Made, Vec<Made>), St
         let nk = lx.kind_of(n); let plain = np.adjs.is_empty() && np.colours.is_empty() && np.nouns.len() == 1;
         let have = known(n, lx, reg);
         if plain && let Some(t) = have { things[ci] = Some(t); continue; }
-        if deep && parts.len() < 2 && matches!(nk, ThingKind::Block | ThingKind::Item | ThingKind::Creature) {
-            if let Ok((m, _)) = run(&np.label(), reg, false) { let t = m.creation.thing(); let mut r2 = ext.take().unwrap_or_else(|| reg0.clone()); r2.insert(m.creation.clone(), true); r2.rebuild(&[]); ext = Some(r2); things[ci] = Some(t); parts.push(m); continue; }
-        }
+        if deep && parts.len() < 2 && matches!(nk, ThingKind::Block | ThingKind::Item | ThingKind::Creature) && let Ok((m, _)) = run(&np.label(), reg, false) { let t = m.creation.thing(); let mut r2 = ext.take().unwrap_or_else(|| reg0.clone()); r2.insert(m.creation.clone(), true); r2.rebuild(&[]); ext = Some(r2); things[ci] = Some(t); parts.push(m); continue; }
         let want = match act { Some(Act::Spawn) => ThingKind::Creature, Some(Act::Trail) => ThingKind::Block, _ => if nk == ThingKind::Creature { ThingKind::Creature } else if nk == ThingKind::Block { ThingKind::Block } else { ThingKind::Item } };
         if let Some(t) = have.or_else(|| nearest(n, want, lx, reg)) { notes.push(format!("There is no {} in this world yet, so it uses {} instead.", np.label(), reg.name(t).to_lowercase())); things[ci] = Some(t); }
     }
@@ -448,11 +446,12 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         let tnoun = c.target.nouns.last().copied();
         let mut target = target_of(&c.target, lx, reg); let mut into = target_of(&c.into, lx, reg); let mut ambient = false; let mut stem = Stem::new(a, b);
         // "fears the dark", "worships the moon": some nouns are times and weathers, not things.
-        if matches!(act.style(), Style::Seeker) || matches!(act, Act::Sing | Act::Howl) { if let Some(w) = tnoun.and_then(|n| n.when) { if kind == ThingKind::Block && matches!(act, Act::Follow | Act::Worship) && matches!(w, When::Day | When::Lit) { d.add(P::Sunfed, 40); d.does.push("turns to the light and needs it".into()); d.mods.push((3, 50, Stem::one("sun"))); continue; } whens.push((if act == Act::Worship && w == When::Night { When::Moonrise } else if act == Act::Worship && w == When::Day { When::Dawn } else { w }, None)); target = None; } }
+        if (matches!(act.style(), Style::Seeker) || matches!(act, Act::Sing | Act::Howl)) && let Some(w) = tnoun.and_then(|n| n.when) { if kind == ThingKind::Block && matches!(act, Act::Follow | Act::Worship) && matches!(w, When::Day | When::Lit) { d.add(P::Sunfed, 40); d.does.push("turns to the light and needs it".into()); d.mods.push((3, 50, Stem::one("sun"))); continue; } whens.push((if act == Act::Worship && w == When::Night { When::Moonrise } else if act == Act::Worship && w == When::Day { When::Dawn } else { w }, None)); target = None; }
         // What only a creature can do becomes its nearest meaning for other things.
         if kind != ThingKind::Creature { let was = act; act = match act { Act::Flee => Act::Scare, Act::Follow => Act::Pull, Act::Worship => Act::Awe, Act::Guard => Act::Mod(P::Armor, 45), a => a }; if act != was { stem = Stem::one(match act { Act::Scare => "dread", Act::Pull => "lode", Act::Awe => "awe", _ => "aegis" }); } }
         // "lights up caves", "freezes water": acting on blocks happens around it, now and then.
-        if target.as_ref().is_some_and(|t| t.block) { if let Act::Mod(prop, dv) = act { d.add(prop, dv as i16); d.mods.push((3, 50, stem)); continue; } if act.style() == Style::Directed && kind != ThingKind::Spell { ambient = true; } }
+        if target.as_ref().is_some_and(|t| t.block) { if let Act::Mod(prop, dv) = act { d.add(prop, dv as i16); d.mods.push((3, 50, stem)); continue; }
+            if act.style() == Style::Directed && kind != ThingKind::Spell { ambient = true; } }
         match act {
             Act::Fertilize if things[ci].is_some() => act = Act::Drop,
             Act::Fertilize if target.is_none() && kind != ThingKind::Spell && kind != ThingKind::Item => { d.mods.push((3, 50, stem)); continue; }
@@ -552,7 +551,8 @@ fn building_from(p: &Parsed, head: Option<(&'static Lex, &str)>, mods: &[(&'stat
         else { notes.push(format!("\"{}\" does not change a building.", u.e.word())); continue; }
         label = Some(u.e.word().to_string());
     }
-    for (m, surf) in mods { if lx.kind_of(m) == ThingKind::Creature { s.figure = match make::archetype(m, lx, reg) { Creation::Species(sp) => sp.body.plan, _ => BodyPlan::Person }; if tpl == Tpl::Statue { label = Some(typed(m, surf, lx).unwrap_or_else(|| m.word().to_string())); } continue; } if let Some(b) = block_of(m, &mut notes) { s.wall = Some(b); mat_word = Some(typed(m, surf, lx).unwrap_or_else(|| m.word().to_string())); } }
+    for (m, surf) in mods { if lx.kind_of(m) == ThingKind::Creature { s.figure = match make::archetype(m, lx, reg) { Creation::Species(sp) => sp.body.plan, _ => BodyPlan::Person }; if tpl == Tpl::Statue { label = Some(typed(m, surf, lx).unwrap_or_else(|| m.word().to_string())); } continue; }
+        if let Some(b) = block_of(m, &mut notes) { s.wall = Some(b); mat_word = Some(typed(m, surf, lx).unwrap_or_else(|| m.word().to_string())); } }
     if s.wall.is_none() && let Some(c) = p.head.colours.first() && let Some(b) = building::nearest_by_colour(*c, reg) { s.wall = Some(b); notes.push(format!("{} is the closest building block to that colour.", reg.name(Thing::block(b)))); mat_word = p.toks.iter().find(|t| t.lex.is_some_and(|e| e.c == Class::Colour)).map(|t| t.text.clone()); }
     for pu in &p.parts {
         let Some(part) = pu.e.part else { continue };

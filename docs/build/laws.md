@@ -83,3 +83,9 @@ The checks were proven live by breaking a draft nine ways (radius over the limit
 5. **ws-sim**: a Swim event (and Light) so the two verbs can feed.
 6. **ws-mind**: lines for the speech keys; act on the three hook signals.
 7. **ws-law tests**: point one bot run (`twenty_four_styles_five_hours`) at `content().laws`.
+
+## Changed after the 24-style run (by ws-law, see docs/build/law.md)
+All 80 laws were run through `LawState` with 24 scripted play styles for five simulated hours each (`crates/ws-law/tests/pacing.rs`, `shipped_laws_five_hours`). Two hand edits to `base.ron`, both ported to `laws_gen.py` (it still reproduces the file byte for byte):
+- `proof_demanded`: aspect `speech` -> `belief`. It shared ground with `rumour_mill` (Major) and could never enact once the mill ran.
+- `second_moon`: wild 4 -> 2. No Epochal law was reachable below Unhinged. Counts are now wild 1: 41, wild 2: 28, wild 3: 9, wild 4: 2.
+Requests 1 to 3 above are done in ws-law: belief feeds apply their selector (a belief about you only feeds a feed that asks for you), `budget.cap` is never scaled below a rule's cost, and ws-mind proposes no laws (beliefs no template covers become built-in customs, `crates/ws-law/src/customs.rs`). Request 7 is done. Also now true: no omen shows while a gate is unmet; a law and its `next` no longer take ground from each other; a missed night is worth 900 points.

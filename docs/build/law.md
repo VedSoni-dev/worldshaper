@@ -54,11 +54,11 @@ Beliefs become laws only here, from `ConvictionSpread { topic, text, holders, of
 - Verbs with no event behind them yet: Swim, Light, Worship. There is no "awake all night" verb.
 
 ## The shipped laws under 24 players (`shipped_laws_five_hours`)
-All 68 templates of wildness <= 2 are fed, show an omen and become law for at least one of the 24 scripted styles; the 12 wilder ones are not reachable in a Normal world by design. Found and fixed on the way:
+All 69 templates of wildness <= 2 are fed, show an omen and become law for at least one of the 24 scripted styles; the 11 wilder ones are not reachable in a Normal world by design. Found and fixed on the way:
 | Where | Problem | Fix |
 |---|---|---|
 | `laws/base.ron:1088` proof_demanded | shared aspect `speech` with `rumour_mill` (Major): once the mill ran, "Nobody Takes Your Word" could never enact | aspect -> `belief` (also in `laws_gen.py`) |
-| `laws/base.ron:927` second_moon (and 1401, 1588) | all three Epochal laws were wild 4, so no Normal or Wild world could ever have one | second_moon -> wild 2 (also in `laws_gen.py`) |
+| `laws/base.ron:926` second_moon (and 1401, 1588) | all three Epochal laws were wild 4, so no Normal or Wild world could ever have one | second_moon -> wild 2 (also in `laws_gen.py`) |
 | `laws/base.ron:847` dark_thickens | 150 points per missed night against a 20-minute half-life tops out near 300; a Major needs 2500 | engine: a missed night is 900, uncapped, undecayed until the next night |
 | `laws/base.ron:502` scarecrows_work_nights, `:1441` things_want_owners | omen about a scarecrow / crate shown to players who own neither (gate unmet) | engine: no omen until gates are met |
 | `laws/base.ron:1661/1679` unwatched_grows / still_as_a_stone, and every other bound chain | a law and its own next stage (same aspect, both fed by the same deed) took the ground from each other every 30 minutes | engine: next stage = growing up, lineage kept |
@@ -70,7 +70,7 @@ Still true of the content, not changed: `stars_come_out` (Minor, `:868`) can onl
 - 24 styles x 360 000 ticks: 0.7 s wall on the test templates, 2.0 s on the shipped laws (24 threads).
 - `LawState::step`, one thread, speedrunner style, shipped laws: mean 0.06 us, p99 0.4 us, p99.99 15 us, max 35..530 us over 360 000 ticks (varies with what else the machine is building). Budget: mean 100 us, max 1000 us.
 - First whisper 15..45 s in every style; first law at 10:00 (tick 12 000) in every style, 5:00 at Fast, 2:30 at Frantic, 20:00 at Slow, never when Frozen; non-Classic lumberjack 8:00, idle 9:30.
-- Shipped laws, mixed play (speedrunner, casual, curator): 4..6 laws at 1 h, 19..22 at 5 h, 15..19 in force. Single-minded play: 3..17 at 5 h (statue 3, brute 4, farmer 16, shepherd 17).
+- Shipped laws, mixed play (speedrunner, casual, curator): 4..6 laws at 1 h, 19..22 at 5 h, 16..19 in force. Single-minded play: 3..17 at 5 h (statue 3, brute 4, farmer 16, shepherd 17).
 - Distance from the First Valley at 5 h, mixed play: 53..58 of 100 (laws 22..23 of 35, props 10 of 20, the rest from the mock's own ecology, belief and terrain stand-ins). Target is 60: see "weak".
 - Every enacted law in both sweeps (about 500) has 1..4 cause lines whose counts equal what the scripted player really did between the record's first tick and enactment, shares summing to 100, and an omen entry at least 60 s older.
 - Determinism: same script twice, and with save/load at tick 50 000: identical state hash and history bytes. 10 000 damaged saves: 956 still parse, none panics or exceeds a cap.

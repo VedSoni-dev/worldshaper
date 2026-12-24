@@ -2,7 +2,7 @@
 // (weight, tone, text). Slots: {actor} {victim} {species} {other} {place} {block} {belief} {count} {ago} {title} {name} {event} {law};
 // modifiers .a .pl .cap; any other {symbol} expands another rule (depth 4, 160 characters).
 [(rules: {
-  "place.adj": [(1, Any, "low"), (1, Any, "split"), (1, Any, "long"), (1, Any, "far"), (1, Any, "grey"), (1, Any, "hollow"), (1, Any, "old"), (1, Any, "quiet"), (1, Any, "crooked"), (1, Any, "high"), (1, Any, "thin"), (1, Any, "broad"), (1, Any, "cold"), (1, Any, "burnt"), (1, Any, "green"), (1, Any, "pale"), (1, Any, "sunk"), (1, Any, "windy"), (1, Any, "black"), (1, Any, "white"), (1, Any, "lost"), (1, Any, "hidden"), (1, Any, "narrow"), (1, Any, "soft")],
+  "place.adj": [(1, Any, "low"), (1, Any, "split"), (1, Any, "long"), (1, Any, "far"), (1, Any, "grey"), (1, Any, "hollow"), (1, Any, "old"), (1, Any, "quiet"), (1, Any, "crooked"), (1, Any, "high"), (1, Any, "thin"), (1, Any, "broad"), (1, Any, "cold"), (1, Any, "burnt"), (1, Any, "green"), (1, Any, "pale"), (1, Any, "sunk"), (1, Any, "windy"), (1, Any, "black"), (1, Any, "white"), (1, Any, "lost"), (1, Any, "hidden"), (1, Any, "narrow"), (1, Any, "soft"), (1, Any, "bright"), (1, Any, "bare"), (1, Any, "deep"), (1, Any, "sour"), (1, Any, "sweet"), (1, Any, "blind"), (1, Any, "leaning")],
   "place.feature": [(1, Any, "reach"), (1, Any, "rise"), (1, Any, "hollow"), (1, Any, "bank"), (1, Any, "stretch"), (1, Any, "meadow"), (1, Any, "slope"), (1, Any, "ground"), (1, Any, "flats"), (1, Any, "corner")],
   "place.feature.home_valley": [(1, Any, "meadow"), (1, Any, "bend"), (1, Any, "field"), (1, Any, "bank"), (1, Any, "common")],
   "place.feature.paleleaf_wood": [(1, Any, "wood"), (1, Any, "copse"), (1, Any, "glade"), (1, Any, "thicket"), (1, Any, "stand")],

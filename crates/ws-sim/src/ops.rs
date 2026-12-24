@@ -402,7 +402,7 @@ pub(crate) fn stamp_step(w: &mut World) {
 pub(crate) fn refuse(w: &mut World, g: Gift, need: u8) {
     let line = crate::gifts::hint(w, g, need);
     inventory::deny(w, &line);
-    if w.tick >= w.player.refused_at + 100 { w.player.refused_at = w.tick; w.render.push(RenderEvent::Toast { title: g.label().to_string(), text: line, icon: sym!("stars"), entry: EntryId(0) }); }
+    if w.player.refused_at == 0 || w.tick >= w.player.refused_at + 100 { w.player.refused_at = w.tick.max(1); w.render.push(RenderEvent::Toast { title: g.label().to_string(), text: line, icon: sym!("stars"), entry: EntryId(0) }); }
 }
 /// Level of a gift needed to bring this kind of thing into being by words or fusion, and which gift it is.
 pub(crate) fn making_needs(c: &Creation, fused: bool) -> [(Gift, u8); 2] {

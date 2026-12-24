@@ -70,6 +70,7 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         ui.scroll("shelves", area, |ui| {
             for (row, chunk) in lib.order.chunks(cols).enumerate() {
                 let rr = ui.alloc(0.0, row_h);
+                if rr.bottom() < area.y - 12.0 || rr.y > area.bottom() + 12.0 { continue; }
                 let shelf_y = rr.y + 12.0 + ph + 9.0;
                 plank(ui, Rect::new(rr.x, shelf_y, rr.w - 6.0, 14.0), if row % 2 == 0 { Wood::Dark } else { Wood::Fresh }, 50 + row as u32);
                 for (c, &i) in chunk.iter().enumerate() {
@@ -282,6 +283,8 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
             ui.scroll("specimen_grid", grid, |ui| {
                 for chunk in lib.corder.chunks(cols) {
                     let rr = ui.alloc(0.0, 158.0);
+                    // Rows out of sight take their space and nothing else (500 specimens stay cheap).
+                    if rr.bottom() < grid.y - 12.0 || rr.y > grid.bottom() + 12.0 { continue; }
                     for (ci, &i) in chunk.iter().enumerate() {
                         let c = &cs[i];
                         let chosen = Some(c.thing) == lib.cselected;

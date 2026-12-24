@@ -126,7 +126,7 @@ pub fn safe(s: &str, max: usize) -> String { ws_types::text::clean(s, max) }
 pub enum Opt {
     Seed, ClassicValley, Size, Terrain, Biomes, SingleBiome, SeaLevel,
     Mode, Difficulty, Gravity, DayMinutes, Seasons, SeasonDays, Weather,
-    Creatures, Villagers, Emotion, Magic, ChangeSpeed, Wildness, Director, Ai,
+    Creatures, Villagers, Emotion, Magic, Powers, ChangeSpeed, Wildness, Director, Ai,
     Rule(u8),
 }
 
@@ -186,6 +186,7 @@ pub const DIRECTOR_HELP: &[&str] = &[
     "Feuds, loss and hard choices", "Keeps things steady, resists change", "New species and living land",
     "Anything, any time", "No hidden hand at all",
 ];
+pub const POWERS: &[&str] = &["Earned", "From the start", "None"];
 pub const WEATHERS: &[&str] = &["Calm", "Natural", "Stormy", "Always clear"];
 pub const SPEED_NAMES: &[(f32, &str)] = &[(0.0, "Still"), (50.0, "Slow"), (100.0, "Normal"), (200.0, "Fast"), (400.0, "Feverish")];
 pub const WILD_NAMES: &[(f32, &str)] = &[(0.0, "Grounded"), (50.0, "Odd"), (100.0, "Strange"), (200.0, "Wild"), (300.0, "Unhinged")];
@@ -235,6 +236,7 @@ pub const OPTIONS: &[OptDef] = &[
     def(Opt::Villagers, "Villagers", "How many people live in Wrenfold at the start", OptTab::People, false, false, Ctl::Stepper { min: 0, max: 64 }),
     def(Opt::Emotion, "Emotion", "How strongly villagers feel and remember", OptTab::People, false, false, slider(0, 300, 10, Unit::Percent, FEEL_NAMES)),
     def(Opt::Magic, "Magic", "Strength of magic. None means no magicians.", OptTab::People, false, false, slider(0, 300, 10, Unit::Percent, MAGIC_NAMES)),
+    def(Opt::Powers, "Powers", "In survival: earned by what you do, yours from the start, or none. Creative has them all.", OptTab::People, false, false, Ctl::Segmented(POWERS)),
     def(Opt::ChangeSpeed, "How fast the world changes", "How soon your deeds become laws", OptTab::Change, true, false, slider(0, 500, 10, Unit::Percent, SPEED_NAMES)),
     def(Opt::Wildness, "How wild changes get", "From sensible consequences to dream logic", OptTab::Change, true, false, slider(0, 300, 10, Unit::Percent, WILD_NAMES)),
     def(Opt::Director, "Director", "The hidden hand that turns events into stories", OptTab::Change, true, false, Ctl::Dropdown(DIRECTORS, DIRECTOR_HELP)),
@@ -266,7 +268,7 @@ pub fn get(s: &WorldSettings, o: Opt) -> i64 {
         Opt::Biomes => ix(BiomeMix::ALL, s.biomes), Opt::SingleBiome => s.single_biome as i64, Opt::SeaLevel => s.sea_level as i64,
         Opt::Mode => ix(GameMode::ALL, s.mode), Opt::Difficulty => ix(Difficulty::ALL, s.difficulty), Opt::Gravity => s.gravity_pct as i64, Opt::DayMinutes => s.day_minutes as i64,
         Opt::Seasons => s.seasons as i64, Opt::SeasonDays => s.season_days as i64, Opt::Weather => ix(WeatherMode::ALL, s.weather), Opt::Creatures => s.creature_pct as i64,
-        Opt::Villagers => s.villager_count as i64, Opt::Emotion => s.emotion_pct as i64, Opt::Magic => s.magic_pct as i64, Opt::ChangeSpeed => s.change_speed_pct as i64,
+        Opt::Villagers => s.villager_count as i64, Opt::Emotion => s.emotion_pct as i64, Opt::Magic => s.magic_pct as i64, Opt::Powers => ix(Powers::ALL, s.powers), Opt::ChangeSpeed => s.change_speed_pct as i64,
         Opt::Wildness => s.change_wildness_pct as i64, Opt::Director => ix(DirectorKind::ALL, s.director), Opt::Ai => s.ai_enabled as i64, Opt::Rule(i) => rule_get(&s.rules, i) as i64,
     }
 }
@@ -280,7 +282,7 @@ pub fn set(s: &mut WorldSettings, o: Opt, v: i64) {
         Opt::Biomes => s.biomes = at(BiomeMix::ALL, c), Opt::SingleBiome => s.single_biome = c as u8, Opt::SeaLevel => s.sea_level = c as u8,
         Opt::Mode => s.mode = at(GameMode::ALL, c), Opt::Difficulty => s.difficulty = at(Difficulty::ALL, c), Opt::Gravity => s.gravity_pct = c as u16, Opt::DayMinutes => s.day_minutes = c as u16,
         Opt::Seasons => s.seasons = c != 0, Opt::SeasonDays => s.season_days = c as u16, Opt::Weather => s.weather = at(WeatherMode::ALL, c), Opt::Creatures => s.creature_pct = c as u16,
-        Opt::Villagers => s.villager_count = c as u16, Opt::Emotion => s.emotion_pct = c as u16, Opt::Magic => s.magic_pct = c as u16, Opt::ChangeSpeed => s.change_speed_pct = c as u16,
+        Opt::Villagers => s.villager_count = c as u16, Opt::Emotion => s.emotion_pct = c as u16, Opt::Magic => s.magic_pct = c as u16, Opt::Powers => s.powers = at(Powers::ALL, c), Opt::ChangeSpeed => s.change_speed_pct = c as u16,
         Opt::Wildness => s.change_wildness_pct = c as u16, Opt::Director => s.director = at(DirectorKind::ALL, c), Opt::Ai => s.ai_enabled = c != 0,
         Opt::Rule(i) => if let Some(b) = rule_ref(&mut s.rules, i) { *b = c != 0 },
     }
@@ -414,6 +416,7 @@ pub fn summary(s: &WorldSettings, biome_names: &[String], out: &mut String) {
     match s.villager_count { 0 => bits.push("Nobody lives here".into()), 1 => bits.push("One villager lives here".into()), n if n != d.villager_count => bits.push(format!("{n} villagers live here")), _ => {} }
     if s.emotion_pct != 100 { bits.push(format!("feelings run {}", name_for(FEEL_NAMES, s.emotion_pct as i32).unwrap_or("normal").to_lowercase())); }
     if s.magic_pct == 0 || !s.rules.magicians { bits.push("there is no magic".into()); } else if s.magic_pct != 100 { bits.push(format!("magic is {}", name_for(MAGIC_NAMES, s.magic_pct as i32).unwrap_or("normal").to_lowercase())); }
+    match s.powers { Powers::Earned => {} Powers::Given => bits.push("you begin with every power".into()), Powers::None => bits.push("you have no powers".into()) }
     sentence(out, &bits);
     // change
     if s.change_speed_pct == 0 || !s.rules.laws_enabled {
@@ -720,7 +723,7 @@ mod tests {
     fn labels_match_the_shared_enums() {
         fn same<T: Copy>(all: &[T], f: impl Fn(T) -> &'static str, l: &[&str]) { assert_eq!(all.iter().map(|x| f(*x)).collect::<Vec<_>>(), l); }
         same(GameMode::ALL, GameMode::label, MODES); same(Difficulty::ALL, Difficulty::label, DIFFICULTIES); same(WorldSize::ALL, WorldSize::label, SIZES);
-        same(TerrainStyle::ALL, TerrainStyle::label, TERRAINS); same(BiomeMix::ALL, BiomeMix::label, BIOME_MIXES); same(DirectorKind::ALL, DirectorKind::label, DIRECTORS); same(WeatherMode::ALL, WeatherMode::label, WEATHERS);
+        same(TerrainStyle::ALL, TerrainStyle::label, TERRAINS); same(BiomeMix::ALL, BiomeMix::label, BIOME_MIXES); same(DirectorKind::ALL, DirectorKind::label, DIRECTORS); same(WeatherMode::ALL, WeatherMode::label, WEATHERS); same(Powers::ALL, Powers::label, POWERS);
         assert_eq!(TERRAINS.len(), TERRAIN_HELP.len()); assert_eq!(BIOME_MIXES.len(), BIOME_HELP.len()); assert_eq!(DIRECTORS.len(), DIRECTOR_HELP.len());
     }
 
@@ -755,7 +758,7 @@ mod tests {
         fn walk(a: &serde_json::Value, b: &serde_json::Value, path: &str) { match (a, b) { (serde_json::Value::Object(x), serde_json::Value::Object(y)) => for (k, v) in x { walk(v, &y[k], k) }, _ => assert_ne!(a, b, "no control changes `{path}`") } }
         walk(&a, &b, "");
         let mut ids = all_opts(); let n = ids.len(); ids.dedup(); assert_eq!(n, ids.len());
-        assert_eq!(n, 22 + 14);
+        assert_eq!(n, 23 + 14);
     }
 
     #[test]

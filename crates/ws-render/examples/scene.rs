@@ -149,6 +149,8 @@ fn main() {
         Shot { name: "12_moonrise", time: 0.62, eye: village + Vec3::new(-20.0, 6.0, -26.0), look: village + Vec3::new(10.0, 22.0, -6.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.25, snow: 0.0, fov: 75.0, target: None, underwater: false },
         Shot { name: "13_dawn_mist", time: 0.012, eye: sp + Vec3::new(-14.0, 5.0, -30.0), look: sp + Vec3::new(60.0, 2.0, -50.0), weather: WeatherKind::Fog, strength: 0.45, cloud: 0.3, snow: 0.0, fov: 70.0, target: None, underwater: false },
         Shot { name: "14_underwater", time: 0.25, eye: wet, look: wet + Vec3::new(-6.0, 0.5, -1.2), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 75.0, target: None, underwater: true },
+        Shot { name: "15_canopy_clouds", time: 0.25, eye: village + Vec3::new(31.0, 3.0, 25.0), look: village + Vec3::new(25.0, 13.0, 10.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.8, snow: 0.0, fov: 75.0, target: None, underwater: false },
+        Shot { name: "16_tower_clouds", time: 0.25, eye: village + Vec3::new(14.0, 1.0, 16.0), look: village + Vec3::new(0.0, 14.0, 0.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.8, snow: 0.0, fov: 75.0, target: None, underwater: false },
     ];
     let mut snap = Snapshot::default();
     let mut clock = 100.0f32;

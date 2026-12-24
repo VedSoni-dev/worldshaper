@@ -145,7 +145,7 @@ pub fn blank(kind: ThingKind, seed: u64) -> Creation {
 pub fn apply_part(b: &mut BodyDef, part: PartKind, n: i16, scale: f32) {
     let pct = |v: u8| ((v as f32 * scale) as u32).clamp(20, 250) as u8;
     match part {
-        PartKind::Wings => b.wings = n > 0, PartKind::Horns => b.horns = n.clamp(0, 4) as u8 * if n == 1 { 1 } else { 1 }, PartKind::Spikes => b.spikes = n > 0, PartKind::Mane | PartKind::Fur => b.mane = n > 0, PartKind::Shell => b.shell = n > 0,
+        PartKind::Wings => b.wings = n > 0, PartKind::Horns => b.horns = n.clamp(0, 4) as u8, PartKind::Spikes => b.spikes = n > 0, PartKind::Mane | PartKind::Fur => b.mane = n > 0, PartKind::Shell => b.shell = n > 0,
         PartKind::Tail => b.tail_pct = if n <= 0 { 0 } else { pct(b.tail_pct.max(100)).max(if scale > 1.0 { 150 } else { 100 }) }, PartKind::Legs => b.leg_pct = if n <= 0 { 20 } else { pct(b.leg_pct) }, PartKind::Neck => b.neck_pct = pct(b.neck_pct.max(100)), PartKind::Head => b.head_pct = pct(b.head_pct),
         PartKind::Eyes => b.eyes = n.clamp(0, 8) as u8, PartKind::Ears => b.ears = if n <= 0 { 0 } else if scale > 1.0 { 2 } else { 1 }, _ => {}
     }
@@ -170,7 +170,8 @@ impl Draft {
         Draft { c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0, ops: vec![] }
     }
     pub fn kind(&self) -> ThingKind { self.c.thing().kind }
-    pub fn add(&mut self, p: Prop, d: i16) { let v = (self.raw.get(p) as i16 + d).clamp(0, 100) as u8; self.raw.set(p, v); if d > 0 { self.negated.retain(|x| *x != p); } if d != 0 { self.ops.push((p, if d > 0 { Math::Add } else { Math::Sub }, d.unsigned_abs().min(100) as u8)); } }
+    pub fn add(&mut self, p: Prop, d: i16) { let v = (self.raw.get(p) as i16 + d).clamp(0, 100) as u8; self.raw.set(p, v); if d > 0 { self.negated.retain(|x| *x != p); }
+        if d != 0 { self.ops.push((p, if d > 0 { Math::Add } else { Math::Sub }, d.unsigned_abs().min(100) as u8)); } }
     pub fn zero(&mut self, p: Prop) { self.raw.set(p, 0); if !self.negated.contains(&p) { self.negated.push(p); } self.ops.push((p, Math::Set, 0)); }
     pub fn set(&mut self, p: Prop, v: u8) { if v == 0 { self.zero(p); } else { self.negated.retain(|x| *x != p); self.raw.set(p, v); self.ops.push((p, Math::Set, v.min(100))); } }
     pub fn host<'a>(&self, reg: &'a Registry) -> Host<'a> {
@@ -232,7 +233,7 @@ pub fn convert_rule(r: &Rule, from: ThingKind, to: ThingKind, role: ItemRole, re
         let strike = to == ThingKind::Creature || (to == ThingKind::Item && matches!(role, ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow));
         if strike || to == ThingKind::Block {
             r.on = if strike { Trigger::Strikes { what: Sel::default() } } else { Trigger::Touched { by: acts::living() } };
-            for c in &mut r.conds { match &mut c.c { Cond::Prop { who, .. } | Cond::Flag { who, .. } | Cond::Level { who, .. } | Cond::Is { who, .. } | Cond::Health { who, .. } | Cond::Holding { who, .. } => if *who == Who::Target { *who = Who::Other }, _ => {} } }
+            for c in &mut r.conds { match &mut c.c { Cond::Prop { who, .. } | Cond::Flag { who, .. } | Cond::Level { who, .. } | Cond::Is { who, .. } | Cond::Health { who, .. } | Cond::Holding { who, .. } if *who == Who::Target => *who = Who::Other, _ => {} } }
             for e in &mut r.effects {
                 let fix = |w: &mut Who| if *w == Who::Target { *w = Who::Other };
                 let fixat = |a: &mut Where| if *a == Where::Target { *a = Where::Other };
@@ -470,9 +471,12 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     match &mut d.c {
         Creation::Species(s) => {
             let b = &mut s.body;
-            if p.get(P::Flying) >= 40 && d.base_props.get(P::Flying) < 40 { b.wings = true; } if p.get(P::Flying) == 0 && neg.contains(&P::Flying) { b.wings = false; }
-            if p.get(P::Sharp) >= 60 && d.base_props.get(P::Sharp) < 60 { b.spikes = true; } if p.get(P::Armor) >= 50 && d.base_props.get(P::Armor) < 50 { b.shell = true; }
-            if p.get(P::Glow) >= 40 { b.glow_eyes = true; } if (p.get(P::Heat) >= 50 && d.base_props.get(P::Heat) < 50) || (p.get(P::Cold) >= 50 && d.base_props.get(P::Cold) < 50) { b.mane = true; }
+            if p.get(P::Flying) >= 40 && d.base_props.get(P::Flying) < 40 { b.wings = true; }
+                if p.get(P::Flying) == 0 && neg.contains(&P::Flying) { b.wings = false; }
+            if p.get(P::Sharp) >= 60 && d.base_props.get(P::Sharp) < 60 { b.spikes = true; }
+                if p.get(P::Armor) >= 50 && d.base_props.get(P::Armor) < 50 { b.shell = true; }
+            if p.get(P::Glow) >= 40 { b.glow_eyes = true; }
+                if (p.get(P::Heat) >= 50 && d.base_props.get(P::Heat) < 50) || (p.get(P::Cold) >= 50 && d.base_props.get(P::Cold) < 50) { b.mane = true; }
             if p.get(P::Aggressive) >= 75 && p.get(P::Strength) >= 50 && b.horns == 0 { b.horns = 2; }
             let (s0, s1) = (d.base_props.get(P::Size) as u32, p.get(P::Size) as u32);
             if s.hp > 0 && s0 != s1 { s.hp = ((s.hp as u32 * (25 + s1 * 2)) / (25 + s0 * 2)).clamp(1, 600) as u16; }

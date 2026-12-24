@@ -44,7 +44,8 @@ pub fn dig_ticks(hardness: u8, class_matches: bool, st: &ToolStats) -> (u32, boo
 }
 /// Damage after the target's guard (progression.md section 10).
 pub fn hit_damage(raw: u16, charged: bool, unaware: bool, guard: u8) -> u16 {
-    let mut r = raw as u32; if charged { r = r * 16 / 10; } if unaware { r *= 2; }
+    let mut r = raw as u32; if charged { r = r * 16 / 10; }
+        if unaware { r *= 2; }
     (r * 60 / (60 + guard as u32)).max(1) as u16
 }
 
@@ -66,7 +67,8 @@ pub fn craft_plan(r: &RecipeDef, count: u8, slots: &[ItemStack], material: Optio
     let mut order: Vec<&(Ingredient, u8)> = r.inputs.iter().collect(); order.sort_by_key(|x| matches!(x.0, Ingredient::Tag(_)));
     for (ing, each) in order {
         let mut need = *each as u32 * n;
-        for (i, s) in slots.iter().enumerate() { if need == 0 { break; } if left[i] > 0 && fits(ing, s, reg) { let t = left[i].min(need); left[i] -= t; take[i] += t; need -= t; } }
+        for (i, s) in slots.iter().enumerate() { if need == 0 { break; }
+            if left[i] > 0 && fits(ing, s, reg) { let t = left[i].min(need); left[i] -= t; take[i] += t; need -= t; } }
         if need > 0 { return None; }
     }
     Some(take.iter().enumerate().filter(|x| *x.1 > 0).map(|(i, t)| (i as u8, *t as u16)).collect())

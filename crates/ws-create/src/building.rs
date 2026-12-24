@@ -10,7 +10,8 @@ pub struct Built { pub def: StructureDef, pub wall: Sym, pub roof: Sym, pub bloc
 struct Canvas { x: i32, y: i32, z: i32, v: Vec<u8>, pal: Vec<Sym> }
 impl Canvas {
     fn new(x: i32, y: i32, z: i32) -> Canvas { let (x, y, z) = (x.clamp(1, 48), y.clamp(1, 48), z.clamp(1, 48)); Canvas { x, y, z, v: vec![0; (x * y * z) as usize], pal: vec![Sym::NONE] } }
-    fn ix(&mut self, k: Sym) -> u8 { if let Some(i) = self.pal.iter().position(|p| *p == k && k.is_some()) { return i as u8; } if self.pal.len() >= 52 { return 1; } self.pal.push(k); (self.pal.len() - 1) as u8 }
+    fn ix(&mut self, k: Sym) -> u8 { if let Some(i) = self.pal.iter().position(|p| *p == k && k.is_some()) { return i as u8; }
+        if self.pal.len() >= 52 { return 1; } self.pal.push(k); (self.pal.len() - 1) as u8 }
     fn set(&mut self, x: i32, y: i32, z: i32, i: u8) { if x >= 0 && y >= 0 && z >= 0 && x < self.x && y < self.y && z < self.z { self.v[(x + z * self.x + y * self.x * self.z) as usize] = i; } }
     fn get(&self, x: i32, y: i32, z: i32) -> u8 { if x >= 0 && y >= 0 && z >= 0 && x < self.x && y < self.y && z < self.z { self.v[(x + z * self.x + y * self.x * self.z) as usize] } else { 0 } }
     fn fill(&mut self, a: (i32, i32, i32), b: (i32, i32, i32), i: u8) { for y in a.1..=b.1 { for z in a.2..=b.2 { for x in a.0..=b.0 { self.set(x, y, z, i); } } } }
@@ -115,7 +116,9 @@ pub fn construct(s: &Spec, reg: &Registry) -> Built {
             match s.tpl {
                 Lighthouse => { c.fill((x0, h, z0), (x1, h, z1), floor); c.set(x0 + 1, h, cz, ladder); c.shell((x0, h + 1, z0), (x1, h + 2, z1), glass); c.fill((x0 + 1, h + 1, z0 + 1), (x1 - 1, h + 2, z1 - 1), air); let lamp = c.ix(first(reg, &["lumen", "lantern", "torch"])); c.fill((cx, h + 1, cz), (cx, h + 2, cz), lamp); c.fill((x0, h + 3, z0), (x1, h + 3, z1), roof); c.fill((x0 + 1, h + 4, z0 + 1), (x1 - 1, h + 4, z1 - 1), roof); feats.push("a lamp room"); }
                 Windmill => { for i in 0..=(w + 1) / 2 { let y = h + 1 + i; if x0 - 1 + i > x1 + 1 - i { break; } c.fill((x0 - 1 + i, y, z0 - 1 + i), (x1 + 1 - i, y, z1 + 1 - i), roof); } let sail = c.ix(first(reg, &["wool", "plank", "thatch"])); let hub = h - 2; c.set(cx, hub, z0 - 1, trim); c.set(cx, hub, z0 - 2, trim); for i in 1..=4.min(hub - 1) { for (dx, dy) in [(i, 0), (-i, 0), (0, i), (0, -i)] { c.set(cx + dx, hub + dy, z0 - 2, if i == 1 { trim } else { sail }); if i > 1 { let (ox, oy) = if dx != 0 { (0, if dx > 0 { 1 } else { -1 }) } else { (if dy > 0 { -1 } else { 1 }, 0) }; c.set(cx + dx + ox, hub + dy + oy, z0 - 2, sail); } } } feats.push("four sails"); }
-                _ => { c.fill((x0, h, z0), (x1, h, z1), floor); c.set(x0 + 1, h, cz, ladder); for x in x0..=x1 { for z in z0..=z1 { if (x == x0 || x == x1 || z == z0 || z == z1) && (x + z) % 2 == 0 { c.set(x, h + 1, z, wall); } } } if has(PartKind::Roof) { for i in 0..=(w + 1) / 2 { let y = h + 2 + i; if x0 + i > x1 - i { break; } c.fill((x0 + i, y, z0 + i), (x1 - i, y, z1 - i), roof); } feats.push("a pointed roof"); } else { feats.push("battlements"); if lit { c.set(cx, h + 1, cz, light); } } if has(PartKind::Bell) { let b = c.ix(first(reg, &["bell"])); c.set(cx, h - 1, cz, b); feats.push("a bell"); } if has(PartKind::Flag) { let f = c.ix(first(reg, &["wool"])); c.fill((x1, h + 1, z1), (x1, h + 4, z1), trim); c.fill((x1 + 1, h + 3, z1), (x1 + 2, h + 4, z1), f); feats.push("a flag"); } }
+                _ => { c.fill((x0, h, z0), (x1, h, z1), floor); c.set(x0 + 1, h, cz, ladder); for x in x0..=x1 { for z in z0..=z1 { if (x == x0 || x == x1 || z == z0 || z == z1) && (x + z) % 2 == 0 { c.set(x, h + 1, z, wall); } } } if has(PartKind::Roof) { for i in 0..=(w + 1) / 2 { let y = h + 2 + i; if x0 + i > x1 - i { break; } c.fill((x0 + i, y, z0 + i), (x1 - i, y, z1 - i), roof); } feats.push("a pointed roof"); } else { feats.push("battlements"); if lit { c.set(cx, h + 1, cz, light); } }
+                    if has(PartKind::Bell) { let b = c.ix(first(reg, &["bell"])); c.set(cx, h - 1, cz, b); feats.push("a bell"); }
+                    if has(PartKind::Flag) { let f = c.ix(first(reg, &["wool"])); c.fill((x1, h + 1, z1), (x1, h + 4, z1), trim); c.fill((x1 + 1, h + 3, z1), (x1 + 2, h + 4, z1), f); feats.push("a flag"); } }
             }
         }
         Wall => {
@@ -128,7 +131,8 @@ pub fn construct(s: &Spec, reg: &Registry) -> Built {
         Bridge => {
             let n = c.x; let fence = c.ix(first(reg, &["fence"])); let rise = 3;
             c.fill((0, rise, 0), (n - 1, rise, 2), floor);
-            for x in 0..n { let e = x.min(n - 1 - x); if e < 2 { c.fill((x, 0, 0), (x, rise - 1, 2), wall); } else if e < 3 { c.fill((x, 1, 0), (x, rise - 1, 2), wall); } else if e < 5 { c.fill((x, 2, 0), (x, rise - 1, 2), wall); } if !no(PartKind::Fence) { c.set(x, rise + 1, 0, fence); c.set(x, rise + 1, 2, fence); } }
+            for x in 0..n { let e = x.min(n - 1 - x); if e < 2 { c.fill((x, 0, 0), (x, rise - 1, 2), wall); } else if e < 3 { c.fill((x, 1, 0), (x, rise - 1, 2), wall); } else if e < 5 { c.fill((x, 2, 0), (x, rise - 1, 2), wall); }
+                if !no(PartKind::Fence) { c.set(x, rise + 1, 0, fence); c.set(x, rise + 1, 2, fence); } }
             if lit { for x in [0, n - 1] { c.set(x, rise + 2, 0, light); c.set(x, rise + 2, 2, light); } }
             sink = rise as u8; feats.push("an arch and railings");
         }
@@ -186,7 +190,9 @@ pub fn construct(s: &Spec, reg: &Registry) -> Built {
         }
         Dome => {
             let r = c.x / 2; for x in 0..c.x { for z in 0..c.z { for y in 0..=r { let d2 = (x - r) * (x - r) + (z - r) * (z - r) + y * y; if d2 <= r * r + r / 2 { c.set(x, y + 1, z, if d2 > (r - 1) * (r - 1) { wall } else { air }); } } if (x - r) * (x - r) + (z - r) * (z - r) <= r * r + r / 2 { c.set(x, 0, z, floor); } } }
-            if !no(PartKind::Door) { c.fill((r, 1, 0), (r, 2, 1), air); feats.push("a doorway"); } if lit { c.set(r, 1, r, light); } if has(PartKind::Window) { c.set(r, r + 1, r, glass); feats.push("a skylight"); }
+            if !no(PartKind::Door) { c.fill((r, 1, 0), (r, 2, 1), air); feats.push("a doorway"); }
+                if lit { c.set(r, 1, r, light); }
+                if has(PartKind::Window) { c.set(r, r + 1, r, glass); feats.push("a skylight"); }
         }
         Tent => { let (w, d) = (c.x, c.z); let pole = trim; for z in 0..d { for x in 0..w { let y = x.min(w - 1 - x) + 1; c.set(x, y, z, wall); if z == d - 1 { for yy in 1..y { c.set(x, yy, z, wall); } } } } c.fill((w / 2, 1, d / 2), (w / 2, w / 2, d / 2), pole); let bed = c.ix(first(reg, &["bedroll"])); c.set(w / 2 - 1, 1, d - 2, bed); if lit { c.set(w / 2 + 1, 1, 1, light); } feats.push("a bedroll inside"); }
         Circle => {
@@ -221,7 +227,8 @@ pub fn construct(s: &Spec, reg: &Registry) -> Built {
         Ship => {
             let (w, l) = (c.x, c.z); let m = w / 2; let sail = c.ix(first(reg, &["wool", "thatch"]));
             for z in 0..l { let e = z.min(l - 1 - z); let half = if e == 0 { 0 } else if e < 3 { 1 } else if e < 5 { 2 } else { 3.min(m) }; c.set(m, 0, z, wall); for x in (m - (half - 1).max(0))..=(m + (half - 1).max(0)) { c.set(x, 1, z, wall); } for x in (m - half)..=(m + half) { let rim = x == m - half || x == m + half || e == 0; c.set(x, 2, z, if rim { wall } else { floor }); if rim { c.set(x, 3, z, wall); } } }
-            c.fill((m, 3, l / 2), (m, 11, l / 2), trim); c.fill((m - 2, 6, l / 2 + 1), (m + 2, 10, l / 2 + 1), sail); if lit { c.set(m, 3, 1, light); } if has(PartKind::Flag) { c.set(m, 12, l / 2, sail); }
+            c.fill((m, 3, l / 2), (m, 11, l / 2), trim); c.fill((m - 2, 6, l / 2 + 1), (m + 2, 10, l / 2 + 1), sail); if lit { c.set(m, 3, 1, light); }
+                if has(PartKind::Flag) { c.set(m, 12, l / 2, sail); }
             sink = 1; feats.push("a mast and a square sail");
         }
     }

@@ -235,8 +235,10 @@ impl Director {
             EffectDef::ProposeLaw { law, site } => {
                 let ok = self.propose(inst, t, *law, *site, None, 0, w, ops, tick);
                 // A lasting law waits its turn in the world's shared queue (ws-law's governor). So that the event is felt
-                // when it happens, a passing copy of the same body runs at once.
-                if ok && !t.is_harmful() { let key = inst.law_key; self.propose(inst, t, *law, *site, Some(rails::TEMP_TICKS), 0, w, ops, tick); inst.law_key = key; }
+                // when it happens, a passing copy of the same body runs at once. In the classic valley nothing may look like a law
+                // before the first one lands at the first sunset, so an early event keeps its copy back.
+                let early = w.settings().classic_valley && !w.laws().iter().any(|l| l.expires.is_none() && !matches!(l.cause.kind, CauseKind::Origin | CauseKind::Setting));
+                if ok && !early && !t.is_harmful() { let key = inst.law_key; self.propose(inst, t, *law, *site, Some(rails::TEMP_TICKS), 0, w, ops, tick); inst.law_key = key; }
             }
             EffectDef::SpawnSpecies { recipe } => {
                 let Some(r) = lib.recipe(*recipe) else { return false };

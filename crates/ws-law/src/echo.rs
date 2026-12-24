@@ -25,7 +25,7 @@ const MAX_SEEDS: usize = 40;
 /// every field has a harmless default, so the engine also runs on events alone.
 pub struct MindView<'a> {
     /// How a villager feels about the player, -100..=100.
-    pub affinity: &'a dyn Fn(EntityId) -> i8, pub grudge: &'a dyn Fn(EntityId) -> u8,
+    /** where one lies, if it lies anywhere near */ pub lying: &'a dyn Fn(Thing) -> Option<BlockPos>, pub affinity: &'a dyn Fn(EntityId) -> i8, pub grudge: &'a dyn Fn(EntityId) -> u8,
     /// Names of people the authored villager list does not know.
     pub about: &'a dyn Fn(EntityId) -> Option<About>,
     /// The thing in the player's hand, how many of a thing the pack holds, and what a thing is worth (`ws_create::worth::of_thing(..).total`).
@@ -42,7 +42,7 @@ pub struct MindView<'a> {
 pub struct Gone { pub who: EntityId, pub at: BlockPos, pub seen: bool, pub blamed: EntityId, pub heir: EntityId, pub successor: EntityId }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] pub enum Bond { #[default] Spared, Orphan, Waits }
 #[derive(Clone, Copy, Debug, Default, PartialEq)] pub struct Beast { pub id: EntityId, pub species: Sym, pub at: BlockPos, pub bond: Bond }
-impl MindView<'static> { pub fn none() -> Self { MindView { graves: &|| Vec::new(), beasts: &|| Vec::new(), affinity: &|_| 0, grudge: &|_| 0, about: &|_| None, held: Thing { kind: ThingKind::Item, key: Sym::NONE }, pack: &|_| 1, worth: &|_| 0 } } }
+impl MindView<'static> { pub fn none() -> Self { MindView { lying: &|_| None, graves: &|| Vec::new(), beasts: &|| Vec::new(), affinity: &|_| 0, grudge: &|_| 0, about: &|_| None, held: Thing { kind: ThingKind::Item, key: Sym::NONE }, pack: &|_| 1, worth: &|_| 0 } } }
 
 /// A carrier, or anything else a line can point at.
 #[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
@@ -314,7 +314,8 @@ impl EchoState {
         let Some(p) = library().pools.iter().find(|p| p.pool.as_str() == pool) else { return }; let tick = w.tick(); let day = w.settings().ticks_per_day().max(1);
         let mut lines = Vec::new(); let n = p.lines.len(); let start = (rng::hash2(w.seed(), rng::hash2(seed.id as u64, tick)) % n.max(1) as u64) as usize;
         for k in 0..n { let t = &p.lines[(start + k) % n]; if lines.len() < 2 && self.fresh(t) { let line = self.fill(w, seed, t); self.tell(t); lines.push(line); } }
-        if lines.is_empty() { return; } if self.remarks.len() >= 16 { self.remarks.remove(0); }
+        if lines.is_empty() { return; }
+        if self.remarks.len() >= 16 { self.remarks.remove(0); }
         self.remarks.push(Remark { about: seed.subject.key, lines, from: tick + 500, until: tick + 4 * day });
     }
     /// Beat: somebody stands by the player and has something to say about them.
@@ -406,7 +407,7 @@ impl EchoState {
             let it = &self.items[i]; if !it.strong || it.thing.kind == ThingKind::Creature { continue; }
             let n = (mind.pack)(it.thing);
             if n == 0 && it.holder == Holder::Player && it.made + 200 < tick {
-                let at = self.player; let wet = (-2..=1).any(|dy| (-3..=3).any(|d| { let reg = w.registry(); reg.bprops(w.cell(at.offset(d, dy, 0)).block()).has(Prop::Fluid) || reg.bprops(w.cell(at.offset(0, dy, d)).block()).has(Prop::Fluid) }));
+                let at = (mind.lying)(it.thing).unwrap_or(self.player); let wet = (-2..=1).any(|dy| (-3..=3).any(|d| { let reg = w.registry(); reg.bprops(w.cell(at.offset(d, dy, 0)).block()).has(Prop::Fluid) || reg.bprops(w.cell(at.offset(0, dy, d)).block()).has(Prop::Fluid) }));
                 self.items[i].holder = if wet { Holder::Water } else { Holder::Ground }; self.items[i].at = at; let key = self.items[i].thing.key;
                 self.trig(When::Drop, EntityId::NONE, key, at);
                 let r = Ref { key, at, alive: true, ..Default::default() }; let wit = self.witnesses(w, at, EntityId::NONE);

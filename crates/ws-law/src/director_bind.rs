@@ -208,7 +208,10 @@ impl Director {
     }
     /// The traceable reason: who, what was counted, where, and which earlier entries it grew out of.
     pub(super) fn cause(&self, w: &dyn WorldRead, t: &EventTemplate, b: &Bindings, event: u32) -> Cause {
-        let lib = library(); let kind = Self::channel_cause(b.ch, t.cause); let slots = self.slots(w, b, "", "");
+        let lib = library(); let mut kind = Self::channel_cause(b.ch, t.cause);
+        // What happened before the world began was not the player's doing. (Not Origin: that is never made to wait for a slot.)
+        if kind == CauseKind::Deed && b.mark.is_some() && b.ch.is_none() && self.deeds.marks.iter().any(|m| m.tag == b.mark && m.bias > 0 && m.at == b.at) { kind = CauseKind::Director; }
+        let slots = self.slots(w, b, "", "");
         let pick = |pre: &str| -> String { let by_id = format!("{pre}.{}", t.id); if lib.has(&by_id) { return by_id; }
         if let Some(ch) = b.ch { let by_ch = format!("{pre}.{}", ch.name().to_ascii_lowercase()); if lib.has(&by_ch) { return by_ch; } } format!("{pre}.any") };
         let mut c = Cause { kind, actor: match kind { CauseKind::Belief => "the faithful".into(), CauseKind::Origin => "the first settlers".into(), CauseKind::Director => "fate".into(), _ => "you".into() }, actor_id: if matches!(kind, CauseKind::Belief | CauseKind::Origin | CauseKind::Director) { EntityId::NONE } else { EntityId::PLAYER },

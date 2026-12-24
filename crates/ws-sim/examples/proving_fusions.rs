@@ -21,7 +21,7 @@ fn main() {
         let next = std::sync::atomic::AtomicUsize::new(0); let all = std::sync::Mutex::new(std::mem::take(&mut found));
         std::thread::scope(|s| for _ in 0..4 { s.spawn(|| { let mut mine: BTreeMap<String, Creation> = BTreeMap::new(); loop { let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed); let Some(a) = firsts.get(i) else { break };
             for b in things.iter().skip(if round == 0 { i } else { 0 }).chain(&spells) { if let Ok(m) = ws_create::fuse(*a, *b, None, &reg) { note(&m.creation, &mut mine); } } }
-            let mut f = all.lock().unwrap(); for (k, v) in mine { let e = f.entry(k).or_insert_with(|| v.clone()); if v.name() < e.name() && !v.name().contains(' ') { *e = v; } } }); });
+            let mut f = all.lock().unwrap(); for (k, v) in mine { let e = f.entry(k).or_insert_with(|| v.clone()); if v.name() < e.name() && !v.name().contains(' ') && !table.iter().any(|r| r.secret && k_id(&v, e, &r.mark())) { *e = v; } } }); });
         found = all.into_inner().unwrap(); println!("round {round}: {} of {} ({n} things)", table.iter().filter(|r| found.keys().any(|k| k.split('|').next() == Some(&r.id))).count(), table.len());
     }
     let mut base = ws_content::content().registry.clone(); base.rebuild(&[]); let mut g = Ground::new(Arc::new(base), vec![]);
@@ -35,4 +35,6 @@ fn main() {
     }
     ms.sort_by(f32::total_cmp); println!("{} results over {} reactions; {good} came through with everything kept, {refused} refused; promises {k0} -> {k1} of {asked}; median {:.0} ms", found.len(), table.len(), ms.get(ms.len() / 2).copied().unwrap_or(0.0));
 }
+/// Both carry a secret's mark: keep the first, which is the secret pair itself.
+fn k_id(v: &Creation, e: &Creation, m: &Sym) -> bool { tags(v).contains(m) && tags(e).contains(m) }
 fn tags(c: &Creation) -> &[Sym] { match c { Creation::Block(d) => &d.tags, Creation::Item(d) => &d.tags, Creation::Species(d) => &d.tags, Creation::Spell(d) => &d.tags, Creation::Building(d) => &d.tags } }

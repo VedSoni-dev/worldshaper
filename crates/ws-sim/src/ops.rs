@@ -357,6 +357,8 @@ pub(crate) fn enrich_forming(w: &mut World, id: u32, reply: Option<Creation>) {
     let tick = w.tick; let reg = w.reg.clone(); let creative = w.settings.mode == GameMode::Creative;
     let mut capped: Option<(Creation, Creation)> = None;
     let Some(j) = w.forming.iter_mut().find(|j| j.id == id && j.waiting_ai) else { return };
+    // its rules may name things that come with it
+    let reg = crate::proving::with_parts(&reg, &j.parts);
     j.waiting_ai = false;
     if let Some(mut c) = reply && std::mem::discriminant(&c) == std::mem::discriminant(&j.creation) {
         match (&mut c, &j.creation) { (Creation::Block(d), Creation::Block(o)) => { d.key = o.key; d.origin = o.origin.clone(); } (Creation::Item(d), Creation::Item(o)) => { d.key = o.key; d.origin = o.origin.clone(); } (Creation::Species(d), Creation::Species(o)) => { d.key = o.key; d.origin = o.origin.clone(); } (Creation::Spell(d), Creation::Spell(o)) => { d.key = o.key; d.origin = o.origin.clone(); } (Creation::Building(d), Creation::Building(o)) => { d.key = o.key; d.origin = o.origin.clone(); } _ => {} }
@@ -364,7 +366,7 @@ pub(crate) fn enrich_forming(w: &mut World, id: u32, reply: Option<Creation>) {
         if validate::creation(&mut c, &reg).is_ok() { let paid = j.creation.clone(); capped = Some((paid, c)); }
     }
     j.done_at = j.done_at.max(tick + if creative { 1 } else { 27 });
-    if let Some((paid, mut c)) = capped { crate::gifts::enrich_cap(w, &paid, &mut c); if let Some(j) = w.forming.iter_mut().find(|j| j.id == id) { j.creation = c; } }
+    if let Some((paid, mut c)) = capped { if !crate::gifts::free(w) { ws_create::worth::clamp_to(&mut c, ws_create::worth::of_creation(&paid, &reg), &reg); } if let Some(j) = w.forming.iter_mut().find(|j| j.id == id) { j.creation = c; } }
 }
 
 pub(crate) fn forming_step(w: &mut World) {
@@ -530,7 +532,8 @@ pub(crate) fn cast(w: &mut World, key: Sym) {
     crate::gifts::spend(w, wonder);
     show_cast(w, EntityId::PLAYER, &def, eye + dir * 0.6 - Vec3::Y * 0.25, at, &plan);
     for h in &plan.hits { rules::run(w, &plan.rules, Fire::new(&Trigger::Used, Host::Spell { caster: EntityId::PLAYER, spell: key }, me).by(EntityId::PLAYER).aim(h.who, h.at), plan.power); }
-    if !plan.once.is_empty() { rules::run(w, &plan.once, Fire::new(&Trigger::Used, Host::Spell { caster: EntityId::PLAYER, spell: key }, me).by(EntityId::PLAYER).aim(target, at), plan.power); }
+    if !plan.once.is_empty() { // budgets and cooldowns of their own, not those of the first aimed rule
+        rules::run(w, &plan.once, Fire::new(&Trigger::Used, Host::Spell { caster: EntityId::PLAYER, spell: Sym::try_new(&format!("{}.once", key.as_str())).unwrap_or(key) }, me).by(EntityId::PLAYER).aim(target, at), plan.power); }
     w.ops.extend(plan.ops);
     w.player.spell_cd = def.cooldown.max(10); w.player.swing = w.player.swing.wrapping_add(1);
     w.sound(eye, if plan.clean { sym!("cast") } else { sym!("miscast") }, 0.9, 1.0);
@@ -559,6 +562,14 @@ pub(crate) fn npc_casts(w: &mut World) {
 // ------------------------------------------------------------------ dropped items
 
 /// Dropped stacks fall, float, drift to the player and are picked up.
+/// Whoever slipped out of the bottom of the world and must not be lost stands at the player's bed again.
+pub(crate) fn fallen(w: &mut World) {
+    let home = w.player.spawn;
+    for e in &mut w.ents.list { if e.alive && e.pos.y < -24.0 { if e.persist || e.kind == EntKind::Villager { e.pos = home; e.prev = home; e.vel = Vec3::ZERO; } else { e.alive = false; } }
+        let l = WORLD_LIMIT - 1; let g = &mut e.goal_at; (g.x, g.y, g.z) = (g.x.clamp(-l, l), g.y.clamp(-64, 512), g.z.clamp(-l, l));
+        // and nothing thrown or floating leaves by the top
+        if e.pos.y > 480.0 { e.pos.y = 480.0; e.vel.y = e.vel.y.min(0.0); } }
+}
 pub(crate) fn items_step(w: &mut World) {
     let g = physics::gravity(w);
     let (ppos, pdead) = (w.player.pos + Vec3::new(0.0, 0.9, 0.0), w.player.dead);
@@ -622,6 +633,7 @@ pub(crate) fn items_step(w: &mut World) {
         // pushed out of a block that was placed on top of it
         if !physics::box_free(w, b.pos, b.half_w, b.height) { b.pos.y += 0.25; b.vel = Vec3::ZERO; }
         let e = &mut w.ents.list[i];
+        for v in [&mut b.vel.x, &mut b.vel.z] { if v.abs() < 1e-3 { *v = 0.0; } }
         e.prev = e.pos; e.pos = b.pos; e.vel = b.vel; e.on_ground = b.on_ground; e.in_water = b.in_fluid;
         if e.pos.y < -16.0 { e.alive = false; }
     }

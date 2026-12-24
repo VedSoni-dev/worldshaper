@@ -1,13 +1,13 @@
-//! Three lives of five simulated hours, played through Commands only, to be read as a player would: what the book, the
+//! Five lives of five simulated hours, played through Commands only, to be read as a player would: what the book, the
 //! errands and the echoes had to say, and when. Prints the story, then fails loudly if a life was silent.
-//! Usage: scripts/cargo-lock.sh run --release -p ws-sim --example echo_lives -- [friend|killer|maker|finale|all] [hours=5] [--seed N] [--cards]
+//! Usage: scripts/cargo-lock.sh run --release -p ws-sim --example echo_lives -- [friend|killer|maker|finale|sword|healer|all] [hours=5] [--seed N] [--cards]
 use glam::Vec3;
 use ws_law::{echo::SeedState, story::defs::{story_lib, Find}};
 use ws_sim::World;
 use ws_types::*;
 
-#[derive(Clone, Copy, PartialEq, Debug)] enum Life { Friend, Killer, Maker, Finale }
-struct Bot { life: Life, block: u64, spot: usize, said: usize, prey: EntityId, travels: usize, victim: Option<EntityId>, links: usize, fail: u32 }
+#[derive(Clone, Copy, PartialEq, Debug)] enum Life { Friend, Killer, Maker, Finale, Sword, Healer }
+struct Bot { life: Life, block: u64, spot: usize, said: usize, prey: EntityId, travels: usize, victim: Option<EntityId>, links: usize, fail: u32, ilka: EntityId, sword: Option<Thing>, lent: bool, drowned: bool, still: u64 }
 
 fn item(k: &str, n: u16) -> ItemStack { let s = Sym::new(k); let t = if ws_content::content().registry.item_ix.contains_key(&s) { Thing::item(s) } else { Thing::block(s) }; ItemStack::new(t, n) }
 fn kit(w: &mut World) {
@@ -24,6 +24,8 @@ impl Bot {
     /// What a curious player does with an open bloom or errand: the first way out they can take, by name.
     fn answer(&mut self, w: &World, out: &mut Vec<Command>) -> bool {
         let Some((b, seed)) = w.echo.blooming() else { return false };
+        // the one who let another be blamed goes on saying nothing
+        if self.life == Life::Healer && seed.deed == ws_law::echo::defs::Deed::KilledPerson { if let Some(k) = seed.carriers.iter().find(|c| c.0 == ws_law::echo::defs::Slot::Blamed).map(|c| c.1.id) && w.tick.is_multiple_of(100) { beside(w, k, out); } return true; }
         use ws_law::echo::defs::{By, Slot};
         let t = w.tick; let kind = self.life != Life::Killer || seed.id.is_multiple_of(2);
         // people answer some way or other, not always the first: this life's own habit
@@ -38,20 +40,55 @@ impl Bot {
             Some(By::Hurt(s) | By::Kill(s)) => if let Some(id) = slot(*s) { beside(w, id, out); out.push(Command::SelectSlot(0)); if t.is_multiple_of(12) { out.push(Command::Attack); } },
             Some(By::Stay(s, _)) => match slot(*s) { Some(id) => { if t.is_multiple_of(100) { beside(w, id, out); } } None => if t.is_multiple_of(200) { let at = seed.carriers.iter().find(|c| c.0 == *s).map(|c| c.1.at).unwrap_or(seed.at); out.push(Command::Teleport { x: at.x as f32 + 1.5, y: ground(w, at.x as f32 + 1.5, at.z as f32), z: at.z as f32 }); } },
             Some(By::Build(tag, _)) => { let s = if tag.as_str() == "light" { 3 } else { 2 }; if t.is_multiple_of(10) { out.push(Command::SelectSlot(s)); out.push(Command::Move(MoveInput { yaw: t as f32 * 0.07, pitch: -0.7, ..Default::default() })); out.push(Command::Place); } }
+            Some(By::Use) => if let Some(i) = self.sword_slot(w) { self.swing(w, i, 40.0, out); },
             Some(By::Plant(_)) if t.is_multiple_of(10) => { out.push(Command::SelectSlot(4)); out.push(Command::Move(MoveInput { yaw: t as f32 * 0.09, pitch: -0.6, ..Default::default() })); out.push(Command::Place); },
             _ => {}
         }
         true
     }
+    fn sword_slot(&self, w: &World) -> Option<usize> { let t = self.sword?; w.inv.slots[..ARMOR_AT].iter().position(|x| !x.is_empty() && x.thing == t) }
+    /// Swing it at whatever animal is nearest, in front of whoever is there.
+    fn swing(&mut self, w: &World, slot: usize, r: f32, out: &mut Vec<Command>) {
+        if slot >= HOTBAR { out.push(Command::MoveStack { from: slot as u8, to: 7, count: 1 }); return; }
+        if w.ents.get(self.prey).is_none() { self.prey = w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::Creature && e.owner.is_none() && e.pos.distance(w.player.pos) < r).min_by(|a, b| a.pos.distance(w.player.pos).total_cmp(&b.pos.distance(w.player.pos))).map(|e| e.id).unwrap_or(EntityId::NONE); }
+        if beside(w, self.prey, out) { out.push(Command::SelectSlot(slot as u8)); if w.tick.is_multiple_of(12) { out.push(Command::Attack); } }
+    }
+    /// A godlike sword: made on the first day, shown to everybody, lent on the fourth evening, thrown in the lake after that.
+    fn sword_day(&mut self, w: &World, session: u64, s: u64, people: &[(EntityId, Sym, Vec3)], out: &mut Vec<Command>) {
+        let key = |k: &str| people.iter().find(|p| p.1.as_str() == k).copied(); let day = w.tick / w.settings.ticks_per_day();
+        if self.sword.is_none() { if s == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); } if s % 300 == 60 { out.push(Command::Describe { words: "a godlike sword of black lightning that burns and never dulls".into() }); } self.sword = w.creations.iter().map(|c| c.1.thing()).next(); return; }
+        let have = self.sword_slot(w); let lake = BlockPos::new(100, 0, 41);
+        // lent, on the fourth evening, to whoever has been looking at it
+        if day >= 5 && !self.lent && let Some(i) = have { let who = w.echo.stories().iter().flat_map(|x| &x.carriers).find(|c| c.0 == ws_law::echo::defs::Slot::Holder && w.ents.get(c.1.id).is_some()).map(|c| c.1.id).or(people.first().map(|p| p.0)); if let Some(id) = who { beside(w, id, out); if s % 40 == 20 { out.push(Command::Give { to: id, slot: i as u8, count: 1 }); println!("{}    [lent] the sword to {:?}", clock(w, w.tick), w.villager_keys.get(&id.0)); self.lent = true; } } return; }
+        // two days on, asked for; sometimes it has to be asked for again
+        if day >= 7 && self.lent && !self.drowned && have.is_none() && let Some(ws_law::echo::Holder::Villager(id)) = w.echo.things().iter().find(|i| Some(i.thing) == self.sword).map(|i| i.holder) { beside(w, id, out); if s % 200 == 100 { out.push(Command::Say { to: id, words: "I would like my sword back now.".into() }); println!("{}    [asked] for it back", clock(w, w.tick)); } return; }
+        // and into Glasswater, once it has come back and been used again
+        if day >= 11 && self.lent && !self.drowned && let Some(i) = have { if s < 40 { if s == 5 { out.push(Command::Teleport { x: lake.x as f32, y: w.height_at(lake.x, lake.z).unwrap_or(100) as f32 + 1.0, z: lake.z as f32 }); } } else { println!("{}    [thrown] into Glasswater, at {:?}", clock(w, w.tick), w.player.pos); out.push(Command::DropSlot { slot: i as u8, all: true }); self.drowned = true; self.still = w.tick + 300; } return; }
+        match session % 6 {
+            0 | 3 => { if s < 20 { if s == 3 && let Some(p) = key("sela").or(people.first().copied()) { out.push(Command::Teleport { x: p.2.x + 1.0, y: p.2.y + 0.1, z: p.2.z }); } return; } if let Some(i) = have { self.swing(w, i, 28.0, out); } }
+            1 | 4 => { let Some(p) = (if session % 12 < 6 { key("dov") } else { None }).or(people.get((session as usize + (s / 300) as usize) % people.len()).copied()) else { return }; beside(w, p.0, out); if s % 300 == 200 { self.said += 1; out.push(Command::Say { to: p.0, words: ["Look what I have made. Would you like to hold it?", "Nothing can stand up to this.", "Is anything wrong?", "What are you making?"][self.said % 4].into() }); } }
+            2 => if self.drowned { if s % 400 == 5 { out.push(Command::Teleport { x: lake.x as f32 - 6.0, y: ground(w, lake.x as f32 - 6.0, lake.z as f32), z: lake.z as f32 }); } } else if let Some(i) = have { self.hunt_with(w, s, i as u8, out); },
+            _ => if s % 600 == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); }
+        }
+    }
+    /// Kills the healer where nobody can see it, then lives next door to what follows.
+    fn healer_day(&mut self, w: &World, session: u64, s: u64, people: &[(EntityId, Sym, Vec3)], out: &mut Vec<Command>) {
+        let ilka = people.iter().find(|p| p.1.as_str() == "ilka");
+        if let Some(p) = ilka && w.tick > 20_000 { let alone = !people.iter().any(|q| q.0 != p.0 && q.2.distance(p.2) < 26.0 && w.ents.get(q.0).is_some_and(|e| e.goal != GoalKind::Sleep)); if alone { self.ilka = p.0; beside(w, p.0, out); out.push(Command::SelectSlot(0)); if s.is_multiple_of(12) { out.push(Command::Attack); } return; } if self.ilka == p.0 { if s.is_multiple_of(20) { out.push(Command::Teleport { x: p.2.x + 40.0, y: ground(w, p.2.x + 40.0, p.2.z), z: p.2.z }); } return; } }
+        let n = people.len(); let p = people[((session * 3 + s / 300) as usize) % n]; if session % 6 == 5 { if s % 600 == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); } return; } beside(w, p.0, out);
+        if s % 300 == 200 { self.said += 1; out.push(Command::Say { to: p.0, words: ["Good day.", "I saw nothing. I was at home.", "What do you know about Ilka?", "Terrible. Who would do that?", "Is anything wrong?"][self.said % 5].into() }); }
+    }
     fn play(&mut self, w: &World, out: &mut Vec<Command>) {
         out.clear(); let t = w.tick; if w.player.dead { if t.is_multiple_of(40) { out.push(Command::Respawn); } return; }
         // the book, read once in a while: tie what belongs together
         if t.is_multiple_of(1800) { let st = &w.story; let cards: Vec<Sym> = st.cards.iter().map(|c| c.key).collect(); if let Some(th) = story_lib().threads.iter().filter(|th| cards.contains(&th.a) && cards.contains(&th.b) && !st.links.contains(&(th.a, th.b))).nth(0) { self.links += 1; out.push(Command::LinkClues { a: th.a, b: if self.links.is_multiple_of(4) { cards[self.links % cards.len()] } else { th.b } }); } }
-        if self.answer(w, out) { return; }
+        if t < self.still || self.answer(w, out) { return; }
         let session = t / 1200; let s = t % 1200; if s < 3 || (self.life == Life::Finale && !matches!(session % 6, 0 | 4) && w.player.digging) { out.push(Command::Dig(false)); } let people = folk(w); if people.is_empty() { return; }
         let key = |k: &str| people.iter().find(|p| p.1.as_str() == k).copied();
         let pal = |n: usize| people.get(n % people.len()).copied();
+        match self.life { Life::Sword => { self.sword_day(w, session, s, &people, out); if s == 1190 { self.prey = EntityId::NONE; } return; } Life::Healer => { self.healer_day(w, session, s, &people, out); return; } _ => {} }
         match (self.life, session % 6) {
+            (Life::Sword | Life::Healer, _) => {}
             // an afternoon in the village: gifts for two people, words for the rest
             (Life::Friend, 0 | 3) | (Life::Maker, 3) | (Life::Killer, 0) | (Life::Finale, 3) => { let fav = if session % 12 < 6 { "sela" } else { "pip" }; let Some(p) = key(fav).or(pal(session as usize)) else { return }; beside(w, p.0, out); if s % 300 == 150 && self.life != Life::Killer { out.push(Command::Give { to: p.0, slot: 1, count: 1 }); }
             if s % 300 == 250 { const LINES: [&str; 6] = ["What are you making?", "You want to hold it like this. Try it.", "Who was the founder of this place?", "I promise I will come back tomorrow.", "Why do you do that?", "Look, this is how a trap works."]; self.said += 1; out.push(Command::Say { to: p.0, words: LINES[self.said % LINES.len()].into() }); } }
@@ -109,14 +146,16 @@ impl Bot {
 fn clock(w: &World, tick: u64) -> String { let d = w.settings.ticks_per_day(); let h = ((tick % d) as f32 / d as f32 * 24.0 + 6.0) % 24.0; format!("{:>2}:{:02} d{:<2} {:02}h", tick / 72_000, tick / 1200 % 60, tick / d + 1, h as u32) }
 fn run(life: Life, hours: f64, seed: Option<u64>, show_cards: bool) -> bool {
     let mut set = WorldSettings { powers: Powers::Given, ai_enabled: false, ..Default::default() }; if let Some(s) = seed { set.seed = s; }
-    let mut w = World::new(set, &PlayerProfile::default()); let mut b = Bot { life, block: 0, spot: 0, said: 0, prey: EntityId::NONE, travels: 0, victim: None, links: 0, fail: 0 };
-    let (mut cmds, mut ren) = (Vec::new(), Vec::new()); let ticks = (hours * 72_000.0) as u64; let mut hist = 0; let mut toasts = 0u32; let mut cost = 0u128; let mut asked = 0;
+    let mut w = World::new(set, &PlayerProfile::default()); let mut b = Bot { life, block: 0, spot: 0, said: 0, prey: EntityId::NONE, travels: 0, victim: None, links: 0, fail: 0, ilka: EntityId::NONE, sword: None, lent: false, drowned: false, still: 0 };
+    let (mut cmds, mut ren) = (Vec::new(), Vec::new()); let ticks = (hours * 72_000.0) as u64; let mut hist = 0; let mut toasts = 0u32; let mut cost = 0u128; let mut asked = 0; let mut talk: Vec<String> = Vec::new(); let mut told = 0;
     println!("\n================ {life:?}: {hours} hours, seed {:x}", w.seed);
     for _ in 0..ticks {
         while !w.ready() { w.pump_sync(); }
         if w.tick.is_multiple_of(400) { kit(&mut w); w.gifts.wonder = w.gifts.wonder.max(400); if w.inv.slots[8].is_empty() { w.inv.slots[8] = item("history_book", 1); } }
+        if w.tick % 100 == 85 { for l in w.echo.unsaid() { if !talk.iter().any(|t| t == l) { talk.push(l.to_string()); } } }
         b.play(&w, &mut cmds); let t0 = std::time::Instant::now(); w.advance(&cmds); cost += t0.elapsed().as_nanos(); ren.clear(); w.render_events(&mut ren); if w.tick.is_multiple_of(600) { w.take_dirty(); }
         for r in &ren { match r {
+            RenderEvent::Bubble { who, text, .. } if talk.contains(text) => { told += 1; println!("{}  > {} says: {text}", clock(&w, w.tick), w.mind.name(*who).unwrap_or("somebody")); }
             RenderEvent::Toast { title, text, .. } => { let mine = w.story.cards.last().is_some_and(|c| c.tick + 400 > w.tick); toasts += 1; if !(mine && !show_cards) && !title.is_empty() && !title.starts_with(char::is_lowercase) { println!("{}  | {title}: {text}", clock(&w, w.tick)); } }
             RenderEvent::Title { text, sub, .. } => println!("{}  === {text} / {sub}", clock(&w, w.tick)), _ => {} } }
         for e in w.events_this_tick() { if let EventKind::Hurt { who, kind, amount, .. } = &e.kind && w.villager_keys.contains_key(&who.0) && e.actor != EntityId::PLAYER && w.ents.get(*who).is_none_or(|x| x.hp <= *amount) { println!("{}    [neighbour down] {:?} hurt {:?} for {amount} by {:?} {:?}", clock(&w, w.tick), w.villager_keys.get(&who.0), kind, e.actor, w.ents.get(e.actor).map(|x| x.species)); } }
@@ -136,6 +175,16 @@ fn run(life: Life, hours: f64, seed: Option<u64>, show_cards: bool) -> bool {
     let secs = cost as f64 / 1e9; println!("{done} echoes answered of {} planted; {} errands ended; {toasts} notes in {hours} h; {:.3} ms a tick; save parts: story {} B, echo {} B; failures {}", w.echo.stories().len(), w.story.errands.closed.len(), secs * 1000.0 / ticks as f64, postcard_len(&w, "story"), postcard_len(&w, "echo"), b.fail);
     // the same life must go on after a save
     let (a, q) = (w.story.state_hash(), w.echo.state_hash()); let l = World::load(w.save()).expect("loads"); if l.story.state_hash() != a || l.echo.state_hash() != q { println!("!! SAVE AND LOAD CHANGED THE {}", if l.story.state_hash() != a { "STORY" } else { "ECHOES" }); return false; }
+    println!("---------------- neighbours: {} down, {} saved by you, {} by their own, {} lost; {} alive; {told} things said to your face", w.village.fallen, w.village.saved_by_you, w.village.saved_by_them, w.village.lost, folk(&w).len());
+    // no line of the book twice in one life
+    let mut lines: Vec<&str> = w.echo.stories().iter().flat_map(|s| s.thread.iter().skip(1)).map(|l| l.text.as_str()).filter(|t| !t.starts_with("Nothing was left")).collect(); let n = lines.len(); lines.sort_unstable(); let twice: Vec<&str> = lines.windows(2).filter(|p| p[0] == p[1]).map(|p| p[0]).collect(); println!("{n} lines in the threads, {} twice {twice:?}", twice.len()); if !twice.is_empty() { return false; }
+    if life == Life::Sword {
+        use ws_law::echo::defs::Force; println!("---------------- power has gravity:"); let mut all = true;
+        for t in w.echo.things().iter().filter(|t| t.strong) { println!("  {} notoriety {} uses {} seen {} now {:?}", t.thing.key, t.notoriety, t.uses, t.seen, t.holder); }
+        for f in [Force::Want, Force::Copy, Force::Adapt, Force::Cost, Force::Wake] { let by: Vec<&str> = w.echo.stories().iter().filter_map(|s| ws_law::echo::defs::library().blooms.iter().find(|b| b.id == s.bloom && b.force == f)).map(|b| b.id.as_str()).collect(); println!("  {f:?}: {by:?}"); all &= !by.is_empty(); }
+        println!("  lent {} thrown away {}", b.lent, b.drowned); if hours >= 5.0 && !(all && b.lent && b.drowned) { println!("!! A FORCE NEVER CAME"); return false; }
+    }
+    if life == Life::Healer { let g = w.mind.graves().into_iter().find(|g| g.killed_by_player); println!("---------------- the healer: {g:?}"); if hours >= 5.0 && !(g.is_some_and(|g| !g.seen && g.blamed.is_some()) && w.echo.stories().iter().any(|s| s.bloom.as_str() == "k_wrong_neck")) { println!("!! NOBODY WAS BLAMED FOR IT"); return false; } }
     let ok = done >= 1 || hours < 3.0; if !ok { println!("!! A LIFE WITH NOTHING COMING BACK"); } ok
 }
 fn postcard_len(w: &World, n: &str) -> usize { w.save().state.iter().find(|s| s.0 == n).map(|s| s.1.len()).unwrap_or(0) }
@@ -143,6 +192,6 @@ fn postcard_len(w: &World, n: &str) -> usize { w.save().state.iter().find(|s| s.
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect(); let hours = a.iter().filter_map(|x| x.parse::<f64>().ok()).next().unwrap_or(5.0); let seed = a.iter().position(|x| x == "--seed").and_then(|i| a.get(i + 1)).and_then(|s| s.parse().ok());
     let which = a.first().map(String::as_str).unwrap_or("all"); let cards = a.iter().any(|x| x == "--cards");
-    let lives: Vec<Life> = match which { "friend" => vec![Life::Friend], "killer" => vec![Life::Killer], "maker" => vec![Life::Maker], "finale" => vec![Life::Finale], _ => vec![Life::Friend, Life::Killer, Life::Maker] };
+    let lives: Vec<Life> = match which { "friend" => vec![Life::Friend], "killer" => vec![Life::Killer], "maker" => vec![Life::Maker], "finale" => vec![Life::Finale], "sword" => vec![Life::Sword], "healer" => vec![Life::Healer], _ => vec![Life::Friend, Life::Killer, Life::Maker, Life::Sword, Life::Healer] };
     let mut ok = true; for l in lives { ok &= run(l, hours, seed, cards); } if !ok { std::process::exit(1); }
 }

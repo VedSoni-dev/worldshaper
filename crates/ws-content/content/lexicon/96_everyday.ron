@@ -16,4 +16,11 @@
 (w: "thinks|believes|secretly|probably|obviously|apparently|kinda|kindof|sorta", c: Glue),
 (w: "job|jobs|briefcase", c: Glue),
 (w: "rude|sassy|sarcastic", c: Adj, s: "cheek", d: [(Aggressive, 15), (Loud, 25)]),
+// seasons come as their weather: the world has no rule that waits for a month
+(w: "in autumn|in fall|in the fall|in the autumn|every autumn|in spring|in the spring|every spring", c: When, when: Rain),
+(w: "in summer|in the summer|every summer|all summer", c: When, when: Clear),
+(w: "every winter|all winter|in the winter", c: When, when: Snow),
+(w: "each night|once it is dark", c: When, when: Night),
+(w: "plants trees|plants a tree|plants forests|sows trees|plants flowers|sows flowers|plants mushrooms", c: Verb, act: Trail, s: "sow"),
+(w: "carries me|carries you|carries people|carries passengers|you can ride|i can ride|gives rides|lets me ride|lets you ride|rideable|carries travellers", c: Adj, s: "saddle", set: [(Size, 48)], d: [(Tameable, 60), (Strength, 25), (Aggressive, -40)]),
 ]

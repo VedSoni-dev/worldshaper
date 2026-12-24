@@ -90,7 +90,8 @@ impl GameUi {
             }));
         }
         // Whispers: a handwritten line each on a torn strip, wrapped so it never reaches the belt. The newest is lowest.
-        if !quiet || self.overlay.is_bench() {
+        // They wait while a giant is being fought.
+        if (!quiet || self.overlay.is_bench()) && hud.boss.is_none() {
             let mut bottom = l.whisper.bottom() + 2.0;
             for (i, w) in self.whispers.iter().enumerate().rev() {
                 let hold = whisper_life(&w.text); let a = (w.age / 0.25).min(1.0) * ((hold - w.age) / 0.4).clamp(0.0, 1.0); let lead = if w.kind.is_some() { 24.0 } else { 0.0 }; let room = l.whisper.w - 34.0 - lead;

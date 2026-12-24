@@ -271,12 +271,12 @@ impl Ai {
             Route::Local { model } | Route::Server { model, small: true, .. } => {
                 let tag = model.split(':').nth(1).unwrap_or("");
                 let size: f32 = tag.trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse().unwrap_or(0.0);
-                if tag.ends_with('m') || (size > 0.0 && size < 4.0) { format!("{model}: quick and private. Good for names, one-line flavour and picking behaviours; not for whole packs or keeping secrets.") }
-                else { format!("{model}: private and free. Good for names, flavour and dialogue; packs are picked from a menu, not composed.") }
+                if tag.ends_with('m') || (size > 0.0 && size < 4.0) { format!("{model}: quick and private. Good for names and one-line stories in about a second; the game builds the thing. Not for whole mods or secrets.") }
+                else { format!("{model}: private and free. Good for names, stories and dialogue; the game still builds the thing.") }
             }
             Route::Server { .. } => "Your server writes names, dialogue, history and whole packs. Quality depends on the model you run there.".to_owned(),
             Route::ApiKey { .. } => "Claude Haiku: best all-round. Writes whole packs, keeps secrets in dialogue, answers in about a second.".to_owned(),
-            Route::Agent { provider: AiProvider::Claude, .. } => "Claude: writes whole packs and keeps secrets in dialogue. Uses your subscription; a pack takes several seconds.".to_owned(),
+            Route::Agent { provider: AiProvider::Claude, .. } => "Claude: best at whole small mods, with parts and laws that fit together, and it keeps secrets. About 10 seconds each, on your account.".to_owned(),
             Route::Agent { .. } => "Your agent writes names, dialogue, history and whole packs. Slower than an API, and it uses your own account.".to_owned(),
         }
     }

@@ -515,7 +515,7 @@ pub fn place(w: &mut World, block: Option<Sym>) -> bool {
     let key = match block { Some(k) => k, None => match w.inv.get(sel) { Some(s) if s.thing.kind == ThingKind::Block => s.thing.key, _ => return false } };
     let id = w.reg.block_id(key); if id.is_air() { return false; }
     let at = if w.replaceable(hit) && !w.get_cell(hit).is_air() && w.block(hit) != id { hit } else { hit.step(face) };
-    if !at.in_height() || !w.is_loaded(at) || !w.replaceable(at) { return false; }
+    if !at.in_height() || at.x.unsigned_abs() >= WORLD_LIMIT as u32 || at.z.unsigned_abs() >= WORLD_LIMIT as u32 || !w.is_loaded(at) || !w.replaceable(at) { return false; }
     let reg = w.reg.clone(); let def = reg.block(id);
     let solid = reg.bprops(id).get(Prop::Solid) >= 50;
     if solid {

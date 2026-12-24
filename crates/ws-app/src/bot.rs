@@ -172,6 +172,7 @@ impl Bot {
             "catch" => { let name = c.get(2).cloned().ok_or("catch <event> <name>")?; let (after, timeout, before, every) = (opt(c, 3, 14usize), opt(c, 4, 20.0f64), opt(c, 5, 2usize), opt(c, 6, 1usize)); self.strip(&name, Some(a1), after, every, before, timeout)?; }
             // Turn to the nearest creature and keep striking it: `fight on|off [seconds between blows]`.
             "fight" => { self.fight = if a1 == "off" { 0.0 } else { opt(c, 2, 0.35) }; self.foe = c.get(3).and_then(|k| self.off.game.registry()?.species_ix.get(&Sym::try_new(k)?).copied()); }
+            "wound" => { let k = Sym::try_new(a1).ok_or("wound <species> <pct>")?; self.off.game.wound(k, num(c, 2)?); self.off.frame(); }
             "calm" => { self.off.game.settings.reduce_motion = a1 == "motion" || a1 == "both"; self.off.game.settings.reduce_flashes = a1 == "flashes" || a1 == "both"; self.off.frame(); }
             "plain" => { self.off.game.settings.plain_ui = a1 != "off"; self.off.frame(); }
             "third" => { self.off.game.look.third_person = a1 != "off"; self.off.frame(); }
@@ -198,10 +199,10 @@ impl Bot {
                 let (yaw, pitch) = crate::camera::aim(eye, e.pos + glam::Vec3::Y * 0.5 * e.scale.clamp(0.4, 3.0));
                 let snap_jump = snap.player.speed < 0.6 && snap.player.on_ground;
                 g.look.yaw = yaw; g.look.pitch = pitch;
-                let far = glam::Vec3::new(e.pos.x - eye.x, 0.0, e.pos.z - eye.z).length(); let walk = if far > 1.6 { 1.0 } else { 0.0 };
-                g.auto_move = Some(MoveInput { dir: [0.0, walk], yaw, pitch, jump: far > 1.6 && snap_jump, sprint: far > 3.0, crouch: false, rise: 0.0 });
+                let far = glam::Vec3::new(e.pos.x - eye.x, 0.0, e.pos.z - eye.z).length(); let stand = 1.6 + (0.45 * e.scale).min(1.3); let walk = if far > stand { 1.0 } else { 0.0 };
+                g.auto_move = Some(MoveInput { dir: [0.0, walk], yaw, pitch, jump: far > stand && snap_jump, sprint: far > 3.0, crouch: false, rise: 0.0 });
                 // a foe that runs is caught up with
-                if far > 3.2 && now >= self.next_hop { self.next_hop = now + 0.5; let d = glam::Vec3::new(eye.x - e.pos.x, 0.0, eye.z - e.pos.z).normalize_or(glam::Vec3::Z) * (1.5 + e.scale.min(3.0) * 0.4); self.off.game.command(Command::Teleport { x: e.pos.x + d.x, y: e.pos.y + 0.1, z: e.pos.z + d.z }); }
+                if far > stand + 1.6 && now >= self.next_hop { self.next_hop = now + 0.5; let d = glam::Vec3::new(eye.x - e.pos.x, 0.0, eye.z - e.pos.z).normalize_or(glam::Vec3::Z) * (stand - 0.1); self.off.game.command(Command::Teleport { x: e.pos.x + d.x, y: e.pos.y + 0.1, z: e.pos.z + d.z }); }
                 if now >= self.next_blow && self.off.game.snapshot().player.target_entity == e.id { let g = &mut self.off.game; self.next_blow = now + self.fight; self.blows += 1; g.command(Command::Attack); }
             } else { g.auto_move = None; }
         } else if let Some(id) = self.watch.filter(|_| self.off.game.snapshot().hud.talk.is_none()) {

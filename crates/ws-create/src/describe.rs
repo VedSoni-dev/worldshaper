@@ -166,7 +166,7 @@ pub fn parse(words: &[String], lx: &'static Lexicon) -> Parsed {
     if let Some(c) = pend_col { p.head.colours.push(c); }
     if !pend_whens.is_empty() { if let Some(c) = p.clauses.first_mut() { c.whens.append(&mut pend_whens); } else { p.loose_whens = pend_whens; } }
     // "healing rain", "fire rain": weather with nothing else to be is a rain spell.
-    if p.kind.is_none() && p.head.nouns.is_empty() && p.clauses.len() == 1 && p.clauses[0].verb.is_some_and(|v| v.act == Some(Act::Rain)) && p.clauses[0].target.is_empty() && !p.clauses[0].causative && (!p.head.adjs.is_empty() || !p.materials.is_empty()) && let Some(k) = lx.exact("rain of") { p.kind = Some(k); p.clauses.clear(); }
+    if p.kind.is_none_or(|k| k.k == Some(ThingKind::Spell) && k.form.is_none()) && p.head.nouns.is_empty() && p.clauses.len() == 1 && p.clauses[0].verb.is_some_and(|v| v.act == Some(Act::Rain)) && p.clauses[0].target.is_empty() && !p.clauses[0].causative && (!p.head.adjs.is_empty() || !p.materials.is_empty() || !p.of_adjs.is_empty()) && let Some(k) = lx.exact("rain of") { p.kind = Some(k); p.clauses.clear(); }
     // "freezes water nearby", "heals everyone nearby": where, not when
     for c in p.clauses.iter_mut().filter(|c| c.verb.is_some() || c.causative) { c.whens.retain(|w| !(w.0 == When::Near && w.1.is_empty() && !c.target.is_empty())); }
     p.toks = toks; for (t, u) in p.toks.iter_mut().zip(used) { t.used = u; }
@@ -200,6 +200,8 @@ pub(crate) fn target_of(np: &Np, lx: &Lexicon, reg: &Registry) -> Option<Target>
     for u in np.adjs.iter().take(2) { if let Some((p, c, v)) = adj_need(u) { sel = sel.needs(p, c, v); if np.nouns.is_empty() && np.group.is_none() && np.kind.is_none() { living = make::legal(ThingKind::Creature, p) && !make::legal(ThingKind::Block, p); } } }
     Some(Target { sel, thing: np.nouns.last().and_then(|n| known(n, lx, reg)), label: np.label(), who, living, block })
 }
+/// What "plants trees" and "sows flowers" put into the ground.
+pub(crate) fn sown(said: &str, reg: &Registry) -> Option<Thing> { let k = if said.contains("tree") || said.contains("forest") { "paleleaf_sapling" } else if said.contains("flower") { "daisy" } else if said.contains("mushroom") { "mushroom" } else { return None }; Some(Thing::block(Sym::new(k))).filter(|t| reg.exists(*t)) }
 /// The closest existing thing of a kind to what a noun means.
 fn nearest(e: &'static Lex, want: ThingKind, lx: &Lexicon, reg: &Registry) -> Option<Thing> {
     let a = make::archetype(e, lx, reg); let ap = make::props(&a); let al = make::look(&a);
@@ -307,7 +309,7 @@ fn run_clean(w: &[String], name: Option<String>, reg0: &Registry, deep: bool, to
     let content = p.toks.iter().filter(|t| !t.comma && !t.lex.is_some_and(|e| matches!(e.c, Class::Glue | Class::Link))).count();
     let matched = p.toks.iter().filter(|t| !t.comma && t.lex.is_some_and(|e| !matches!(e.c, Class::Glue | Class::Link))).count();
     let usable = !p.head.nouns.is_empty() || p.kind.is_some() || !p.clauses.is_empty() || !p.head.adjs.is_empty() || !p.materials.is_empty() || !p.parts.is_empty() || !p.head.colours.is_empty();
-    if content == 0 || !usable || (matched as f32) < 0.34 * content as f32 { return curio(&text, &p.toks, reg0).map(|m| (m, vec![])); }
+    if content == 0 || !usable || ((matched as f32) < 0.34 * content as f32 && p.head.nouns.is_empty()) { return curio(&text, &p.toks, reg0).map(|m| (m, vec![])); }
     let seed = rng::hash_str(&text);
 
     // What is it?
@@ -333,6 +335,7 @@ fn run_clean(w: &[String], name: Option<String>, reg0: &Registry, deep: bool, to
         let act = c.verb.and_then(|v| v.act);
         let np = match act { Some(Act::Transform) => if c.into.is_empty() { &c.target } else { &c.into }, Some(Act::Drop | Act::Spawn | Act::Trail) => &c.target, Some(Act::Fertilize) if c.target.nouns.last().is_some_and(|n| growable(n, lx)) => &c.target, None if c.causative && c.result.is_none() && c.verb.is_none() && c.result_noun.is_none() => &c.target, _ => continue };
         let Some(n) = np.nouns.last().copied() else { continue };
+        if act == Some(Act::Transform) && c.target.nouns.last().is_some_and(|n| n.when.is_some()) { continue; }
         let reg: &Registry = ext.as_ref().unwrap_or(reg0);
         if weather_act(n).is_some() || (act != Some(Act::Transform) && act != Some(Act::Trail) && element(n, lx, reg).is_some()) { continue; }
         let nk = lx.kind_of(n); let plain = np.adjs.is_empty() && np.colours.is_empty() && np.nouns.len() == 1;
@@ -491,6 +494,8 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         if v.act.is_none() && kind == ThingKind::Creature && !whens.is_empty() && v.d.iter().any(|x| x.0 == P::Jump && x.1 > 0) { let mut cl = Clause::of(Act::Hop, 60); cl.whens = whens; cl.chance = c.chance; if d.behave(&cl, reg, true) { d.mods.push((2, 80, Stem::new(a, b))); } continue; }
         for (k, dv) in &v.d { d.add(*k, (*dv as f32 * if c.mult > 0.0 { c.mult } else { 1.0 }) as i16); }
         let Some(mut act) = v.act else { d.mods.push((2, 50, Stem::new(a, b))); if v.d.iter().all(|x| !make::legal(kind, x.0)) && !v.d.is_empty() { d.notes.push(format!("{} cannot {}.", capital(&acts::article(&kname)), v.word())); } continue };
+        // "plants trees": the phrase holds its own noun
+        if act == Act::Trail && c.target.is_empty() && things[ci].is_none() && let Some(t) = sown(&c.said, reg) { let mut cl = Clause::of(Act::Trail, 60); cl.whens = whens.clone(); cl.target = Some(Target { thing: Some(t), label: reg.name(t).to_lowercase(), ..Default::default() }); if d.behave(&cl, reg, true) { d.mods.push((2, 85, Stem::new(a, b))); } continue; }
         let tnoun = c.target.nouns.last().copied();
         let mut target = target_of(&c.target, lx, reg); let mut into = target_of(&c.into, lx, reg); let mut ambient = false; let mut stem = Stem::new(a, b);
         // "fears the dark", "worships the moon": some nouns are times and weathers, not things.
@@ -503,6 +508,8 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         match act {
             Act::Fertilize if things[ci].is_some() => act = Act::Drop,
             Act::Fertilize if target.is_none() && kind != ThingKind::Spell && kind != ThingKind::Item => { d.mods.push((2, 60, stem)); continue; }
+            // the hours answer to nobody: the sky is cleared instead, which is as near as it gets
+            Act::Transform if tnoun.is_some_and(|n| n.when.is_some()) => { d.notes.push("The sun does not take orders. It clears the sky instead, which is as near as it gets.".into()); act = Act::Clear; target = None; into = None; }
             Act::Transform if into.is_none() && target.is_some() => { into = target.take(); }
             Act::Launch | Act::Squeak | Act::Drop | Act::Soak | Act::Howl if tnoun.is_some_and(|n| things[ci].is_none() && element(n, lx, reg).is_some()) => { ambient = act != Act::Launch && act != Act::Soak; act = element(tnoun.unwrap(), lx, reg).unwrap(); target = None; let (x, y) = tnoun.unwrap().stem(); stem = Stem::new(x, y); }
             _ => {}

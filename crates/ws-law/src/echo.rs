@@ -66,7 +66,7 @@ pub struct Run { pub seed: u32, pub bloom: Sym, pub start: u64, pub at: BlockPos
 pub enum Holder { #[default] Player, Villager(EntityId), Ground, Water, Gone }
 /// A made thing the world has noticed. Kept per kind of thing: ws-sim has no identity per stack yet.
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub struct ItemRow { pub thing: Thing, pub made: u64, pub worth: u32, pub strong: bool, pub uses: u16, pub seen: u16, pub notoriety: u8, pub name: String, pub holder: Holder, pub at: BlockPos, pub last_use: u64, pub prey: Sym, /** forces it has already been felt by, a bit each */ pub felt: u8 }
+pub struct ItemRow { pub thing: Thing, pub made: u64, pub worth: u32, pub strong: bool, pub uses: u16, pub seen: u16, pub notoriety: u8, pub name: String, pub holder: Holder, pub at: BlockPos, pub last_use: u64, pub prey: Sym, /** forces it has already been felt by, a bit each */ pub felt: u8, /** times it has been asked for back, and when it was handed over */ pub asks: u8, pub lent: u64 }
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Person { pub key: Sym, pub id: EntityId, pub name: String, pub at: BlockPos, pub alive: bool, pub gifts: u16, pub said: u16, pub hurt_day: u64, pub promise: u64, pub affinity: i8, pub job: Sym, pub age: u8, pub secret: String, pub ties: Vec<(Sym, i8, Sym, i16)> }
 /// Something worth a neighbour's breath: lines ready to be said, and by when they are stale.
@@ -119,6 +119,10 @@ impl EchoState {
     pub fn state_hash(&self) -> u64 { postcard::to_allocvec(self).map(|b| b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, x| (h ^ *x as u64).wrapping_mul(0x100_0000_01b3))).unwrap_or(0) }
     /// Every echo of this life, oldest first: the deed, its carriers, what was shown and how it ended.
     pub fn stories(&self) -> &[Seed] { &self.seeds }
+    /// The made things the echoes follow: where each is, how well known, and which forces have found it.
+    pub fn things(&self) -> &[ItemRow] { &self.items }
+    /// What neighbours mean to say to the player's face, not said yet.
+    pub fn unsaid(&self) -> impl Iterator<Item = &str> { self.remarks.iter().flat_map(|r| r.lines.iter().map(|l| l.as_str())) }
     /// The bloom the player is standing in, if any: (shape, seed).
     /// The bloom as an entry of the Errands ribbon: what is at the door, and what could be done about it.
     pub fn quest(&self, w: &dyn WorldRead) -> Option<QuestView> {
@@ -136,7 +140,7 @@ impl EchoState {
 
     /// Once per tick, after the Director. Reads the world, asks for changes through ops.
     pub fn step(&mut self, w: &dyn WorldRead, _law: &crate::LawState, mind: &MindView, events: &[Event], ops: &mut Vec<Op>) {
-        for ev in events { self.observe(w, mind, ev); }
+        for ev in events { self.observe(w, mind, ev, ops); }
         match w.tick() % BEAT { 30 => self.sense(w, mind), 50 => self.grow(w, ops), 70 => self.bloom_beat(w, mind, ops), 90 => self.speak(w, ops), _ => {} }
     }
 
@@ -173,7 +177,7 @@ impl EchoState {
     }
 
     // ---------- every tick: what the player did ----------
-    fn observe(&mut self, w: &dyn WorldRead, mind: &MindView, ev: &Event) {
+    fn observe(&mut self, w: &dyn WorldRead, mind: &MindView, ev: &Event, ops: &mut Vec<Op>) {
         use EventKind::*;
         let me = ev.actor == EntityId::PLAYER; let reg = w.registry(); let (at, tick) = (ev.pos, ev.tick); let day = w.settings().ticks_per_day().max(1);
         self.answer(w, mind, ev);
@@ -231,7 +235,7 @@ impl EchoState {
                 let (gifts, key, promise) = (p.gifts, p.key, p.promise); let r = Ref { id: *to, key, at, alive: true };
                 if promise != 0 { if let Some(p) = self.people.iter_mut().find(|p| p.id == *to) { p.promise = 0; } let wit = self.witnesses(w, at, *to); self.plant(w, Deed::PromiseKept, true, 55, r, at, wit, &[], 0); }
                 else if gifts == 5 { let wit = self.witnesses(w, at, *to); self.plant(w, Deed::Gifted, true, 45, r, at, wit, &[], 0); }
-                if let Some(i) = self.items.iter().position(|i| i.thing == *thing && i.strong) { self.items[i].holder = Holder::Villager(*to); self.items[i].at = at; let wit = self.witnesses(w, at, *to); self.plant(w, Deed::GavePower, true, 70, Ref { key: thing.key, at, alive: true, ..Default::default() }, at, wit, &[(Slot::Item, Ref { key: thing.key, at, alive: true, ..Default::default() }), (Slot::Holder, r)], 0); }
+                if let Some(i) = self.items.iter().position(|i| i.thing == *thing && i.strong) { self.items[i].holder = Holder::Villager(*to); self.items[i].at = at; self.items[i].asks = 0; self.items[i].lent = tick; let wit = self.witnesses(w, at, *to); self.plant(w, Deed::GavePower, true, 70, Ref { key: thing.key, at, alive: true, ..Default::default() }, at, wit, &[(Slot::Item, Ref { key: thing.key, at, alive: true, ..Default::default() }), (Slot::Holder, r)], 0); }
             }
             Traded { with, thing } if me => self.trig(When::Trade, *with, thing.key, at),
             Said { to, words } if me && !to.is_none() => {
@@ -239,6 +243,7 @@ impl EchoState {
                 let Some(p) = self.person(*to, Sym::NONE, at) else { return }; p.said = p.said.saturating_add(1);
                 let (said, key) = (p.said, p.key);
                 if run::says(words, &["i promise", "i swear", "you have my word"]) && p.promise == 0 { p.promise = tick + 2 * day; }
+                if run::says(words, &["back", "return it", "return my"]) { self.hand_back(w, *to, ops); }
                 // Five things said to a child is a lesson, whatever was meant.
                 if said == 5 && self.is_child(key) { let wit = self.witnesses(w, at, *to); self.plant(w, Deed::Taught, true, 55, Ref { id: *to, key, at, alive: true }, at, wit, &[(Slot::Child, Ref { id: *to, key, at, alive: true })], 0); }
             }
@@ -316,7 +321,7 @@ impl EchoState {
     fn speak(&mut self, w: &dyn WorldRead, ops: &mut Vec<Op>) {
         let tick = w.tick(); self.remarks.retain(|r| r.until > tick && !r.lines.is_empty()); if tick < self.next_remark || self.remarks.is_empty() || self.phase == 2 { return; }
         let Some(p) = w.entity(EntityId::PLAYER) else { return }; self.scratch.clear(); w.near(p.pos, 7.0, 12, &mut self.scratch);
-        let who = self.scratch.iter().filter(|e| e.kind == Kinds::VILLAGER && e.hp_pct > 30 && !matches!(e.goal, GoalKind::Sleep | GoalKind::Flee | GoalKind::Attack)).find_map(|e| self.remarks.iter().position(|r| r.from <= tick && (r.about.is_none() || r.about != e.species)).map(|i| (e.id, i)));
+        let who = self.scratch.iter().filter(|e| e.kind == Kinds::VILLAGER && !self.people.iter().any(|p| p.id == e.id && self.is_child(p.key)) && e.hp_pct > 30 && !matches!(e.goal, GoalKind::Sleep | GoalKind::Flee | GoalKind::Attack)).find_map(|e| self.remarks.iter().position(|r| r.from <= tick && (r.about.is_none() || r.about != e.species)).map(|i| (e.id, i)));
         let Some((id, i)) = who else { return }; let r = &mut self.remarks[i]; let text = r.lines.remove(0); r.from = tick + w.settings().ticks_per_day() / 2;
         self.next_remark = tick + 1500; ops.push(Op::Speech { who: id, text: text.clone(), mood: Mood::Content, reply: false }); self.said.push((id, text));
     }
@@ -329,15 +334,27 @@ impl EchoState {
         if says { if let Some(Sign::Say(_, v)) = &st.sign { for t in v { offer(1, t); } } } else { for t in st.note.split(" | ") { offer(1, t); } }
         best.map(|b| b.2)
     }
+    /// Something strong was lent, and is asked for. The longer they have had it the harder it is to let go of.
+    fn hand_back(&mut self, w: &dyn WorldRead, to: EntityId, ops: &mut Vec<Op>) {
+        let Some(i) = self.items.iter().position(|i| i.strong && i.holder == Holder::Villager(to)) else { return }; let tick = w.tick();
+        let it = &mut self.items[i]; it.asks = it.asks.saturating_add(1); let days = tick.saturating_sub(it.lent) / w.settings().ticks_per_day().max(1); let give = it.asks as u64 > (days / 2).min(2); let thing = it.thing; if give { it.holder = Holder::Player; it.asks = 0; }
+        if give { ops.push(Op::GiveItem { to: EntityId::PLAYER, thing, count: 1 }); }
+        let Some(pool) = library().pools.iter().find(|p| p.pool.as_str() == if give { "thing_returned" } else { "thing_kept" }) else { return }; let n = pool.lines.len(); if n == 0 { return; }
+        let start = (rng::hash2(w.seed(), tick) % n as u64) as usize; let t = (0..n).map(|k| &pool.lines[(start + k) % n]).find(|t| self.fresh(t)).unwrap_or(&pool.lines[start]);
+        let who = self.people.iter().find(|p| p.id == to).map(|p| Ref { id: to, key: p.key, at: p.at, alive: true }).unwrap_or_default(); let r = Ref { key: thing.key, at: who.at, alive: true, ..Default::default() };
+        let mut s = Seed { subject: r, at: who.at, tick, village: self.village.clone(), count: 1, ..Default::default() }; s.carriers.push((Slot::Item, r)); s.carriers.push((Slot::Holder, who));
+        let line = self.fill(w, &s, t); self.tell(t); ops.push(Op::Speech { who: to, text: line.clone(), mood: Mood::Content, reply: true }); self.said.push((to, line));
+    }
     /// A blow struck with a made thing in hand: notoriety comes from use before witnesses, not from what the thing is.
     fn used_thing(&mut self, w: &dyn WorldRead, mind: &MindView, at: BlockPos, prey: Sym, killed: bool) {
         let Some(i) = self.items.iter().position(|i| i.thing == mind.held && i.strong) else { return };
         let seen = !self.witnesses(w, at, EntityId::NONE).is_empty(); let tick = w.tick();
         let it = &mut self.items[i]; it.uses = it.uses.saturating_add(1); it.last_use = tick; if killed { it.prey = prey; }
         if seen { it.seen = it.seen.saturating_add(1); it.notoriety = it.notoriety.saturating_add(if killed { 6 } else { 2 }).min(100); } else { it.notoriety = it.notoriety.saturating_add(1).min(100); }
-        let key = it.thing.key; let first = it.uses == 3;
+        let key = it.thing.key; let uses = it.uses; let first = it.uses == 3 || it.uses.is_multiple_of(40); // a habit goes on being a deed
         self.trig(When::Use, EntityId::NONE, key, at);
-        if first { let wit = self.witnesses(w, at, EntityId::NONE); let r = Ref { key, at, alive: true, ..Default::default() }; self.plant(w, Deed::UsedPower, true, 65, r, at, wit, &[(Slot::Item, r), (Slot::Pack, Ref { key: prey, at, alive: true, ..Default::default() })], 0); }
+        if first { let wit = self.witnesses(w, at, EntityId::NONE); let r = Ref { key, at, alive: true, ..Default::default() }; let id = self.plant(w, Deed::UsedPower, true, 65, r, at, wit, &[(Slot::Item, r), (Slot::Pack, Ref { key: prey, at, alive: true, ..Default::default() })], 0);
+            if uses > 3 && let Some(id) = id { self.reword(w, id, match uses { 40 => "By {day} you had used {item} forty times. The first three had felt like something.", 80 => "By {day} it was eighty times that you had used {item}. You had not been counting. I had.", _ => "By {day} you had used {item} so often that nobody would have called it using. It was just what your arm did." }); } }
     }
 
     // ---------- beat: where everyone is, what time it is, what has been left behind ----------

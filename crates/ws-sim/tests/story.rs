@@ -1,5 +1,5 @@
 //! The mystery, the errands and the echoes in the real world: noticed, answered, saved, ended.
-use ws_law::story::{defs::story_lib, Card, Stage};
+use ws_law::story::{defs::story_lib, pages::{page_of, Where}, Card, Stage};
 use ws_sim::World;
 use ws_types::*;
 
@@ -10,6 +10,8 @@ fn go(w: &mut World, x: f32, y: f32, z: f32) { step(w, &[Command::Teleport { x, 
 fn folk(w: &World, key: &str) -> EntityId { let k = Sym::new(key); EntityId(*w.villager_keys.iter().find(|v| *v.1 == k).expect(key).0) }
 fn beside(w: &mut World, id: EntityId) { let p = w.ents.get(id).expect("alive").pos; step(w, &[Command::Teleport { x: p.x + 0.8, y: p.y + 0.1, z: p.z }]); }
 fn hold(w: &mut World, slot: usize, t: Thing, n: u16) { w.inv.slots[slot] = ItemStack::new(t, n); w.inv.touch(); }
+fn page(leaf: Sym) -> Thing { Thing::item(page_of(leaf)) }
+fn spot(w: &World, leaf: Sym) -> Where { w.story.page(leaf).expect("issued").place }
 fn hud(w: &World) -> std::sync::Arc<HudView> { let mut s = Snapshot::default(); w.snapshot(&mut s); s.hud }
 
 #[test]
@@ -39,7 +41,7 @@ fn an_errand_opens_by_itself_and_ends_by_facts() {
 }
 /// Nine leaves in the pack, the book open on its desk: the question, and each of its three answers.
 fn hearing() -> (World, BlockPos) {
-    let mut w = world(); for c in story_lib().leaves() { w.story.cards.push(Card { key: c.key, tick: 1 }); }
+    let mut w = world(); for (i, c) in story_lib().leaves().enumerate() { w.story.cards.push(Card { key: c.key, tick: 1 }); w.story.issue(c.key, BlockPos::default(), 1); hold(&mut w, 9 + i, page(c.key), 1); }
     run(&mut w, 1200); assert_eq!(w.story.act, 3);
     let p = w.generator.story_place(sym!("the_struck_page")).expect("the great book"); go(&mut w, p.x as f32 + 2.5, p.y as f32 + 1.0, p.z as f32 + 4.5);
     w.player.flying = true; let mut n = 0; while w.story.hearing.stage != Stage::Question { run(&mut w, 20); n += 1; assert!(n < 1200, "the Hearing never came to its question: {:?}", w.story.hearing); }
@@ -90,7 +92,30 @@ fn every_leaf_can_be_had() {
             // something in the way that a pick would get through
             if let Some((q, _)) = w.player.target && q != at && w.bprops(q).get(Prop::Hard) < 60 { w.set_block(q, BlockId::AIR); } run(&mut w, 5); }
         if !got { e.push(format!("{}: cannot open from {f:?}, looking at {:?}", c.key, w.player.target.map(|t| w.def_at(t.0).key))); continue; }
-        run(&mut w, 700); if !w.story.has(c.key) { e.push(format!("{}: opened, but no page", c.key)); }
+        // the page itself lies in the box; taking it is finding it
+        let t = page(c.key); let Some(slot) = w.chests.get(&at).and_then(|b| b.slots.iter().position(|s| s.thing == t && !s.is_empty())) else { e.push(format!("{}: opened, but no page", c.key)); continue };
+        run(&mut w, 100); if w.story.has(c.key) { e.push(format!("{}: found without being taken", c.key)); }
+        w.inv.slots[8] = ItemStack::default(); step(&mut w, &[Command::CrateMove { crate_at: at, from_crate: true, slot: slot as u8, count: 1 }]); run(&mut w, 700);
+        if w.inv.count(t) != 1 || !w.story.has(c.key) { e.push(format!("{}: {} in the pack, known {}", c.key, w.inv.count(t), w.story.has(c.key))); }
+        w.inv.slots.iter_mut().filter(|s| s.thing == t).for_each(|s| *s = ItemStack::default()); // the pack must not fill up
     }
     assert!(e.is_empty(), "{}", e.join("\n"));
+}
+/// A Leaf is a thing: held, dropped, hidden, given away, asked for, thrown where nobody can get it; and there is only ever one.
+#[test]
+fn a_page_can_be_held_lost_hidden_and_given() {
+    let mut w = world(); let leaf = sym!("leaf_heat"); let t = page(leaf); assert!(w.reg.exists(t));
+    w.story.cards.push(Card { key: leaf, tick: 1 }); assert!(w.story.issue(leaf, BlockPos::default(), 1) && !w.story.issue(leaf, BlockPos::default(), 2), "one of each");
+    go(&mut w, 3.0, 102.0, -70.0); hold(&mut w, 8, t, 1); run(&mut w, 40); assert_eq!(spot(&w, leaf), Where::Pack);
+    step(&mut w, &[Command::DropSlot { slot: 8, all: true }]); run(&mut w, 12); w.player.pos.x += 9.0; run(&mut w, 110); assert_eq!(spot(&w, leaf), Where::Ground);
+    // it does not rot away where it lies, and it is there after a save
+    let mut w = World::load(w.save()).expect("loads"); run(&mut w, 110); assert_eq!(spot(&w, leaf), Where::Ground);
+    let id = w.ents.list.iter().find(|e| e.alive && e.stack.thing == t).expect("lying there").id; w.ents.get_mut(id).unwrap().alive = false; hold(&mut w, 8, t, 1); run(&mut w, 40); assert_eq!(spot(&w, leaf), Where::Pack);
+    // given away: they say something, keep it, and give it back when they are asked
+    let sela = folk(&w, "sela"); beside(&mut w, sela); step(&mut w, &[Command::Give { to: sela, slot: 8, count: 1 }]); run(&mut w, 30); assert!(matches!(spot(&w, leaf), Where::With(id, _) if id == sela), "{:?}", spot(&w, leaf)); assert_eq!(w.inv.count(t), 0);
+    beside(&mut w, sela); step(&mut w, &[Command::Say { to: sela, words: "May I have the page back?".into() }]); run(&mut w, 40); assert_eq!(w.inv.count(t), 1); assert_eq!(spot(&w, leaf), Where::Pack);
+    // gone altogether: a day later it has come ashore somewhere it can be found
+    w.inv.slots.iter_mut().filter(|s| s.thing == t).for_each(|s| *s = ItemStack::default()); w.inv.touch(); run(&mut w, 110); assert_eq!(spot(&w, leaf), Where::Lost);
+    let far = w.settings.ticks_per_day(); go(&mut w, 120.0, 108.0, 41.0); w.player.flying = true; w.player.vel = glam::Vec3::ZERO; for _ in 0..(far / 100 + 6) { run(&mut w, 100); if spot(&w, leaf) == Where::Ground { break; } }
+    assert_eq!(spot(&w, leaf), Where::Ground, "nothing is lost for good");
 }

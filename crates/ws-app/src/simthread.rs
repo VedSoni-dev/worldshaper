@@ -37,6 +37,8 @@ pub enum SimCtl {
     Save { thumb: Option<Thumb> },
     /// Give an unsaved world a folder on disk.
     Persist { name: String },
+    /// Bots only: leave the nearest of a species with this much of its health.
+    Wound { species: Sym, pct: u8 },
     Export { to: PathBuf },
     Fork { name: String },
     /// Final checkpoint, wait for the disk, end the thread.
@@ -302,6 +304,7 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
             match c {
                 SimCtl::Pause(p) => { if paused && !p { next = now_ns(); } paused = p; sh.paused.store(p, Relaxed); need_snapshot = true; }
                 SimCtl::Save { thumb } => { saver.checkpoint(&mut world, thumb, &sh, &mut out); }
+                SimCtl::Wound { species, pct } => { if !world.wound(species, pct) { log::warn!("wound: no {species} here"); } }
                 SimCtl::Persist { name: n } => {
                     if saver.store.is_none() {
                         let parts = to_world_parts(world.save());

@@ -188,6 +188,8 @@ impl Game {
     pub fn open_file(&mut self, p: PathBuf) { if self.opens.len() < 8 { self.opens.push_back(p); } }
     /// Send a command to the running world (bots).
     pub fn command(&mut self, c: Command) { if let Some(s) = &mut self.session { s.sim.send(c); } }
+    /// Bots: hurt the nearest of a species down to `pct` of its health.
+    pub fn wound(&mut self, species: Sym, pct: u8) { if self.opts.automation && let Some(s) = &self.session { s.sim.ctl(SimCtl::Wound { species, pct }); } }
     pub fn ui_action(&mut self, a: UiAction) { self.actions.push(a); }
     /// Window lost or gained focus, or was hidden.
     pub fn set_attention(&mut self, a: Attention) {

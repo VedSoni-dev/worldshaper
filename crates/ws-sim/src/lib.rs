@@ -121,6 +121,8 @@ impl World {
         let col_before = self.player_column();
         if !self.player.populated { ops::populate(self); }
 
+        // bodies were swept since the last count; whoever asks "what is near" before the creatures move needs a fresh one
+        self.ents.rebuild_grid(self.player.pos);
         commands::run(self, cmds);
         prof.mark(self, "commands");
         if self.is_loaded(BlockPos::from_vec(self.player.pos)) { player::step(self); } else { self.player.prev = self.player.pos; }
@@ -177,6 +179,7 @@ impl World {
 
         spawn::step(self);
         prof.mark(self, "spawn");
+        ops::fallen(self);
         self.ents.sweep();
         ops::settle_step(self);
         if self.tick.is_multiple_of(1200) && !self.villager_keys.is_empty() { let (ents, settled) = (&self.ents, &self.settled); self.villager_keys.retain(|id, _| ents.get(EntityId(*id)).is_some() || settled.values().any(|s| s.stored.iter().any(|e| e.id.0 == *id))); }

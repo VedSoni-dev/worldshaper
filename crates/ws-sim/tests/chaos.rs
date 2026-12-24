@@ -80,6 +80,8 @@ fn torture(seed: u64, ticks: u64, every: u64) -> Result<String, String> {
         // soon after a load is when a forgotten field shows
         let save = t >= due && b.light_settled() && a.light_settled(); if t > due + 2000 { return Err(format!("seed {seed} tick {t}: the light never settles")); }
         if last > 0 && t - last == 1 { let l = a.light_state(&b); if l.1 > 0 { return Err(format!("seed {seed} tick {t}: light differs after loading: {l:?} {:?}", l.2.map(|x| (a.registry().block(a.block(x.0)).key, a.block_neighbours(x.0))))); } }
+        // after a jump one twin may still have the new place in its pocket and the other not: both arrive before they are compared
+        settle(&mut a); settle_from(&mut b, &store);
         if save || t % every == 0 || (last > 0 && matches!(t - last, 1 | 2 | 5 | 20 | 60 | 200 | 600)) {
             let (pa, pb) = (a.state_hash_parts(), b.state_hash_parts());
             if pa != pb { let diff: Vec<&str> = pa.iter().zip(&pb).filter(|(x, y)| x != y).map(|(x, _)| x.0.as_str()).collect(); return Err(format!("seed {seed} tick {t} (world tick {} / {}): last load {last}: differs in {diff:?}; {}", a.tick, b.tick, explain(&a, &b))); }
@@ -94,6 +96,8 @@ fn torture(seed: u64, ticks: u64, every: u64) -> Result<String, String> {
 }
 fn cols(a: &World, b: &World) -> Vec<(ColumnPos, bool)> { let near = |w: &World, c: ColumnPos| w.is_loaded(c.origin()); let p = BlockPos::from_vec(a.player.pos).column(); let mut v = Vec::new(); for x in -12..=12 { for z in -12..=12 { let c = ColumnPos::new(p.x + x, p.z + z); if near(a, c) != near(b, c) { v.push((c, near(a, c))); } } } v.truncate(12); v }
 fn first(g: &str, h: &str) -> String { let i = g.bytes().zip(h.bytes()).position(|(x, y)| x != y).unwrap_or(g.len().min(h.len())); let c = |s: &str| s.chars().skip(i.saturating_sub(90)).take(220).collect::<String>(); format!("\n  {}\n  {}", c(g), c(h)) }
+/// Fields of a printed struct that differ.
+fn fields(g: &str, h: &str) -> String { let (x, y): (Vec<&str>, Vec<&str>) = (g.split(", ").collect(), h.split(", ").collect()); x.iter().zip(&y).filter(|(p, q)| p != q).take(16).map(|(p, q)| format!("[{p} | {q}] ")).collect() }
 /// The first thing that is different, in words.
 fn explain(a: &World, b: &World) -> String {
     if a.player.pos != b.player.pos { return format!("player at {:?} / {:?}; columns {:?}", a.player.pos, b.player.pos, cols(a, b).len()); }
@@ -102,9 +106,10 @@ fn explain(a: &World, b: &World) -> String {
     let bytes = |e: &ws_sim::Entity| postcard::to_allocvec(e).unwrap_or_default();
     for (x, y) in a.ents.list.iter().zip(&b.ents.list) { if bytes(x) != bytes(y) { let (g, h) = (format!("{x:?}"), format!("{y:?}")); let i = g.bytes().zip(h.bytes()).position(|(x, y)| x != y).unwrap_or(0); let c = |s: &str| s.chars().skip(i.saturating_sub(90)).take(220).collect::<String>(); return format!("entity {} {:?}\n  {}\n  {}", x.species, x.kind, c(&g), c(&h)); } }
     let d: Vec<_> = a.core_parts().iter().zip(&b.core_parts()).filter(|(x, y)| x != y).map(|(x, _)| x.0).collect(); let cells = a.cell_diff(b, 6); let n = |c: Cell| a.registry().block(c.block()).key;
-    if d.contains(&"player") { let v = |w: &World| format!("{:?}", w.player); let (g, h) = (v(a), v(b)); let i = g.bytes().zip(h.bytes()).position(|(x, y)| x != y).unwrap_or(0); let c = |s: &str| s.chars().skip(i.saturating_sub(80)).take(200).collect::<String>(); println!("player\n  {}\n  {}", c(&g), c(&h)); }
+    if d.contains(&"player") { return format!("player: {}", fields(&format!("{:?}", a.player), &format!("{:?}", b.player))); }
     if !d.is_empty() || !cells.is_empty() { return format!("sim {d:?}; columns {:?} player {:?}; light {:?}; cells {:?}", cols(a, b), a.player.pos, (a.light_state(b), ["stone", "meadow_turf", "loam", "deepstone"].map(|k| { let i = |w: &World| { let r = w.registry(); r.bprops(r.block_id(Sym::new(k))).get(Prop::Opaque) }; (i(a), i(b)) }), a.law.laws.len()), cells.iter().map(|(p, x, y)| (*p, n(*x), x.level(), x.flags(), n(*y), y.level(), y.flags())).collect::<Vec<_>>()); }
     if a.ents.list.len() != b.ents.list.len() { return format!("{} / {} entities", a.ents.list.len(), b.ents.list.len()); }
+    let g = fields(&format!("{:?}", a.guide), &format!("{:?}", b.guide)); if !g.is_empty() { return format!("guide {g}"); }
     let mut o = String::new(); for ((n, x), (_, y)) in a.rule_parts().iter().zip(&b.rule_parts()) { if x != y { o += &format!("rules {n} {} ", first(x, y)); } } o
 }
 fn law_diff(a: &World, b: &World) -> Option<String> {

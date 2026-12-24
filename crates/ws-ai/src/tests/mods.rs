@@ -141,7 +141,8 @@ impl<T> Pipe for T {}
 
 #[test]
 fn a_small_model_names_the_draft_and_picks_from_the_menu() {
-    let r = request(1, "a frog", PackLimits::default());
+    // a plain draft for words that ask for more: the menu may fill the gap, and only the gap
+    let r = PackRequest { words: "a frog that explodes when touched and sings at night".into(), ..request(1, "a frog", PackLimits::default()) };
     let before = r.draft[0].clone();
     let p = pack::prepare(&r, Style::Small, 0, &[], None).unwrap();
     assert!(p.user.len() < 600 && prompt::system_for(&p).len() < 1500 && !p.user.contains("known"), "short: {} + {}", p.user.len(), prompt::system_for(&p).len());
@@ -152,6 +153,8 @@ fn a_small_model_names_the_draft_and_picks_from_the_menu() {
     assert_eq!(b.note, "Named, and 2 of its habits picked from the menu");
     let (kept, all, failed) = judged("a frog that explodes when touched and sings at night", &b.things[0]);
     assert_eq!((kept, all), (2, 2), "{failed:?}");
+    let stray = pack::build(&r, Style::Small, r##"{"name":"Mildfrog","lore":"Quiet.","base":"","accent":"","behaviours":[{"do":"Ignite","when":"Touched"},{"do":"Storm","when":"Always"}]}"##, 0).unwrap();
+    assert_eq!(make::rules(&stray.things[0]), make::rules(&before), "habits nobody asked for are not taken from a small model");
     assert!(pack::build(&r, Style::Small, r#"{"name":"","lore":"","behaviours":[]}"#, 0).is_none(), "nothing changed is not an answer");
     assert!(pack::build(&r, Style::Small, r#"{"name":"Popfrog","lore":"x","behaviours":[],"rules":["{}"]}"#, 0).is_none(), "a small model cannot write rules");
 }
@@ -273,7 +276,7 @@ fn settings_gets_one_honest_line_about_the_provider_in_use() {
     let d = tmp("advice-local");
     let ai = Ai::start_cfg(Config { provider: AiProvider::Local, ollama_url: o.url.clone(), ram: 8 << 30, ..cfg("http://127.0.0.1:9", &d, None) });
     until("ready", || ai.status() == AiStatus::Ready);
-    assert_eq!(ai.advice(), "qwen2.5:1.5b: quick and private. Good for names, one-line flavour and picking behaviours; not for whole packs or keeping secrets.");
+    assert_eq!(ai.advice(), "qwen2.5:1.5b: quick and private. Good for names and one-line stories in about a second; the game builds the thing. Not for whole mods or secrets.");
     ai.set_provider(AiProvider::Local, "qwen2.5:7b");
     until("the bigger model", || ai.model_in_use() == "qwen2.5:7b");
     assert!(ai.advice().starts_with("qwen2.5:7b: private and free."));

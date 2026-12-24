@@ -272,7 +272,10 @@ impl Sim for World {
         old != *flags
     }
     fn set_ent_prop(&mut self, id: EntityId, p: Prop, v: u8) {
-        if id == EntityId::PLAYER { self.player.props.set(p, v); } else if let Some(e) = self.ents.get_mut(id) { e.props.set(p, v); }
+        if id == EntityId::PLAYER { self.player.props.set(p, v); } else {
+            let kinds = &self.creatures.kinds;
+            if let Some(e) = self.ents.get_mut(id) { e.props.set(p, v); if p == Prop::Size && e.kind == EntKind::Creature && let Some(k) = kinds.get(e.def as usize) { crate::entity::refresh_body(e, k); } }
+        }
     }
     fn hurt(&mut self, id: EntityId, amount: u16, kind: DamageKind, by: EntityId) { World::hurt(self, id, amount, kind, by); }
     fn heal(&mut self, id: EntityId, amount: u16) { World::heal(self, id, amount); }

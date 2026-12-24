@@ -933,8 +933,9 @@ impl Engine {
         self.begin_tick(w);
         if self.stale {
             // one palette read per active section, once per law or definition change
-            for i in 0..self.secs.len() {
-                if !self.secs[i].live { continue; }
+            // in the order of the land: slots are handed out by arrival, which a load does not repeat
+            let mut all: Vec<(u64, usize)> = self.secs.iter().enumerate().filter(|(_, s)| s.live).map(|(i, s)| (s.key, i)).collect(); all.sort_unstable();
+            for (_, i) in all {
                 self.recheck(w, i);
                 if self.rescan && self.secs[i].mask & (1 << T_EVERY | BIT_SOURCE) != 0 { let p = self.secs[i].pos; if !self.scan_q.contains(&p) { self.scan_q.push_back(p); } }
             }

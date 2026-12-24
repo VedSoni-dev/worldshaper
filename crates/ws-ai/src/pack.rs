@@ -412,7 +412,11 @@ fn pick(r: &PackRequest, text: &str) -> Option<Built> {
     if let Some(v) = parse::colour(&out.accent) { look.accent = v; }
     make::set_look(&mut c, look);
     let mut inherited = make::rules(&c).len();
-    let picked = behave(&mut c, &out.behaviours, reg, &mut inherited);
+    // Measured (docs/build/ai.md): a 1.5b model picks habits almost at random. One is taken only where the built-in draft
+    // left a promise without a rule, and only if it is the act that promise names.
+    let missing: Vec<ws_create::promise::Deed> = ws_create::promise::read(&r.words, c.thing().kind, reg).promises.into_iter().filter_map(|p| if let ws_create::promise::Check::Deed(d) = p.check { Some(d) } else { None }).filter(|d| !d.not && repair::rules_for(&c, d).is_empty()).collect();
+    let useful: Vec<BehaviourOut> = out.behaviours.into_iter().filter(|b| serde_json::from_value::<Act>(json!(b.r#do.trim())).is_ok_and(|a| missing.iter().any(|d| repair::same_act(d.act, a) || d.alt.iter().any(|x| repair::same_act(*x, a))))).collect();
+    let picked = behave(&mut c, &useful, reg, &mut inherited);
     hold(&mut c, limit_power(r), r.limits.value);
     let _ = worth::tame(&mut c, reg);
     validate::creation(&mut c, reg).ok()?;

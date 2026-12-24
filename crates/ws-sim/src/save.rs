@@ -28,8 +28,11 @@ fn enc<T: Serialize>(v: &T) -> Vec<u8> { postcard::to_allocvec(v).unwrap_or_defa
 /// Every saved blob, by name. `state_hash` hashes exactly these bytes.
 pub(crate) fn blobs(w: &World) -> Vec<(&'static str, Vec<u8>)> {
     vec![("sim", enc(&core_of(w))), ("entities", enc(&w.ents.list)), ("rules", enc(&w.rules)), ("creatures", enc(&w.creatures)), ("gifts", enc(&w.gifts)), ("guide", enc(&w.guide)), ("moves", enc(&w.moves)), ("proving", w.proving.save()), ("story", enc(&w.story)), ("echo", enc(&w.echo)), ("village", enc(&w.village)),
-        ("mind", enc(&w.mind)), ("law", enc(&w.law)), ("magic", enc(&w.magic)), ("director", enc(&w.director))]
+        ("mind", enc(&w.mind)), ("law", enc(&w.law)), ("magic", enc(&w.magic)), ("director", enc(&w.director)), ("seen", enc(&seen_of(w)))]
 }
+/// What was looked up a moment ago and is looked up again only now and then: the forming laws the guide speaks of, the benches in reach.
+type Seen = (Vec<(String, String, u8, CauseKind)>, u64, u64, Vec<StationKind>);
+fn seen_of(w: &World) -> Seen { (w.pressures.iter().map(|p| (p.title.clone(), p.hint.clone(), p.pct, p.kind)).collect(), w.pressures_at, w.pressures_sig, w.stations.clone()) }
 
 pub(crate) fn save(w: &World) -> SimParts {
     SimParts { settings: w.settings.clone(), tick: w.tick, creations: w.creations.clone(), laws: w.law.laws.clone(), history: w.law.history.clone(), state: blobs(w).into_iter().map(|(n, b)| (n.to_string(), b)).collect() }
@@ -37,7 +40,7 @@ pub(crate) fn save(w: &World) -> SimParts {
 
 fn blob<'a>(p: &'a SimParts, name: &str) -> Option<&'a [u8]> { p.state.iter().find(|s| s.0 == name).map(|s| &s.1[..]) }
 fn dec<T: for<'de> Deserialize<'de>>(p: &SimParts, name: &str) -> Option<T> { blob(p, name).and_then(|b| postcard::from_bytes(b).ok()) }
-fn finite(v: glam::Vec3) -> bool { v.is_finite() && v.x.abs() < WORLD_LIMIT as f32 && v.z.abs() < WORLD_LIMIT as f32 && (-64.0..=512.0).contains(&v.y) }
+fn finite(v: glam::Vec3) -> bool { v.is_finite() && v.x.abs() <= WORLD_LIMIT as f32 && v.z.abs() <= WORLD_LIMIT as f32 && (-64.0..=512.0).contains(&v.y) }
 
 /// One entity from a file: false = drop it.
 fn clean_entity(reg: &Registry, e: &mut Entity) -> bool {
@@ -53,7 +56,7 @@ fn clean_entity(reg: &Registry, e: &mut Entity) -> bool {
     }
 
 /// Positions from a file must be inside the world before any arithmetic touches them.
-fn ok_pos(p: &BlockPos) -> bool { p.x.unsigned_abs() < WORLD_LIMIT as u32 && p.z.unsigned_abs() < WORLD_LIMIT as u32 && (-64..=512).contains(&p.y) }
+fn ok_pos(p: &BlockPos) -> bool { (-WORLD_LIMIT..WORLD_LIMIT).contains(&p.x) && (-WORLD_LIMIT..WORLD_LIMIT).contains(&p.z) && (-64..=512).contains(&p.y) }
 
 fn clean_stack(reg: &Registry, s: &mut ItemStack) { clean_stack_in(reg, s, false) }
 /// `page`: a spell page may lie here (crates), never in the pack.
@@ -111,7 +114,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         pl.hp_max = pl.hp_max.clamp(1000, 300_000); pl.hp = pl.hp.clamp(0, pl.hp_max); pl.food = pl.food.clamp(0, crate::player::FULL); pl.stamina = pl.stamina.clamp(0, crate::player::FULL); pl.breath = pl.breath.clamp(0, 300);
         pl.selected = pl.selected.min(HOTBAR as u8 - 1); pl.props.sanitize(); pl.eff.sanitize(); pl.cairns.truncate(8); pl.felling.truncate(32); pl.landmarks.truncate(4096); pl.landmarks.sort(); pl.landmarks.dedup();
         while pl.placed.len() > 4096 { pl.placed.pop_last(); }
-        pl.placed.retain(|k, v| k.0.unsigned_abs() < (WORLD_LIMIT >> 4) as u32 && k.1.unsigned_abs() < (WORLD_LIMIT >> 4) as u32 && v.0 > 0 && v.0 < 10_000_000);
+        pl.placed.retain(|k, v| [k.0, k.1].iter().all(|v| (-(WORLD_LIMIT >> 4)..WORLD_LIMIT >> 4).contains(v)) && v.0 > 0 && v.0 < 10_000_000);
         pl.cairns.retain(ok_pos); pl.felling.retain(ok_pos); if !ok_pos(&pl.marks_at) { pl.marks_at = BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1); }
         if pl.bed.is_some_and(|b| !ok_pos(&b)) { pl.bed = None; }
         if pl.dig_at.is_some_and(|b| !ok_pos(&b)) { pl.dig_at = None; pl.dig_progress = 0; }
@@ -165,6 +168,11 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     crate::ops::refresh_laws(&mut w, true);
     w.render.clear();
     w.render.push(RenderEvent::Registry(w.reg.clone()));
+    if let Some((pr, at, sig, st)) = dec::<Seen>(&p, "seen") {
+        w.pressures = pr.into_iter().take(12).map(|(title, hint, pct, kind)| Pressure { title: ws_types::text::clean(&title, 400), hint: ws_types::text::clean(&hint, 1024), pct: pct.min(100), kind }).collect();
+        (w.pressures_at, w.pressures_sig) = (at, sig); w.stations = st; w.stations.truncate(16);
+        if !w.stations.contains(&StationKind::Hand) { w.stations.push(StationKind::Hand); }
+    }
     w.people_dirty = true; w.hud_dirty = true;
     Ok(w)
 }

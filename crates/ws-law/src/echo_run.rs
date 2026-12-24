@@ -147,9 +147,9 @@ impl EchoState {
         for (si, seed) in self.seeds.iter().enumerate().filter(|(_, s)| s.state == SeedState::Growing) {
             for (bi, b) in lib.blooms.iter().enumerate() {
                 // a deed needs time to become something: two days for a large one, one for a small
-                let age = tick.saturating_sub(seed.tick); if age < if b.big { 2 * day } else { day } { continue; }
+                let age = tick.saturating_sub(seed.tick); if age < if b.big { 2 * day } else if seed.weight >= 90 && big_ok { 4 * day } else { day } { continue; } // the heaviest wait for something of their own size
                 if (b.big && !big_ok) || (!b.big && !small_ok) || self.used.contains(&b.id) || !self.shape_fits(w, seed, b) { continue; }
-                let score = seed.ripe as u32 + seed.weight as u32 / 2 + b.weight as u32 + lean(seed.good) + (rng::hash2(rng::hash2(w.seed(), seed.id as u64), b.id.stable_hash()) % 16) as u32 + if b.big { 10 } else { 0 } + self.pull(seed, b);
+                let score = seed.ripe as u32 + seed.weight as u32 / 2 + b.weight as u32 + lean(seed.good) + (rng::hash2(rng::hash2(w.seed(), seed.id as u64), b.id.stable_hash()) % 16) as u32 + if b.big { 10 } else { 0 } + self.pull(seed, b) + if b.has.contains(&Slot::Blamed) { 40 } else { 0 };
                 if best.is_none_or(|x| score > x.0) { best = Some((score, si, bi)); }
             }
         }
@@ -219,7 +219,7 @@ impl EchoState {
         ops.push(Op::Emit(Box::new(Event { tick, pos: self.player, actor: EntityId::PLAYER, kind: EventKind::SignalFired { signal: sym!("echo_out") } })));
         self.write(w, &mut seed, b, ops);
         // people saw how that went
-        if matches!(out.kind, OutKind::Kind | OutKind::Fair | OutKind::Hard) && out.id.is_some() { let pool = format!("{}.{}", seed.deed.name(), if out.kind == OutKind::Hard { "hard" } else { "kind" }); self.gossip(w, &pool, &seed); }
+        if matches!(out.kind, OutKind::Kind | OutKind::Fair | OutKind::Hard) && out.id.is_some() { let pool = format!("{}.{}", seed.deed.name().to_ascii_lowercase(), if out.kind == OutKind::Hard { "hard" } else { "kind" }); self.gossip(w, &pool, &seed); }
         self.seeds[si] = seed;
     }
     /// Only now does the book speak: the thread, page by page, from the day it began.

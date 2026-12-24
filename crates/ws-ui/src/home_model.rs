@@ -90,13 +90,13 @@ impl Default for AiTest { fn default() -> Self { AiTest { state: TestState::Idle
 pub const fn ai_blurb(p: AiProvider) -> &'static str {
     match p {
         AiProvider::Auto => crate::os_str!("Whichever is ready: this Mac, then your key, else built-in.", "Uses the best one that is ready: this PC first, then your API key, else built-in."),
-        AiProvider::Local => crate::os_str!("Free and private. Runs on this Mac, nothing leaves it.", "Free and private. Runs on this PC, nothing leaves it."),
-        AiProvider::Claude => "Uses your own signed-in Claude account and its allowance.",
-        AiProvider::ChatGpt => "Uses your own signed-in ChatGPT account and its allowance.",
-        AiProvider::Agent => "Any AI agent on this computer that speaks ACP, with its own account.",
+        AiProvider::Local => crate::os_str!("Free and private. Good for names and one-line stories; the game still builds the thing.", "Free and private. Good for names and one-line stories; the game still builds the thing."),
+        AiProvider::Claude => "Best at whole small mods: a thing, what goes with it, a law. About 10 s each, on your account.",
+        AiProvider::ChatGpt => "Writes whole small mods, on your account. Not tried by us yet.",
+        AiProvider::Agent => "Any ACP agent here, with its own account. As good as the model behind it.",
         AiProvider::Server => "Any server that speaks the common chat API, here or online.",
-        AiProvider::ApiKey => "Your own API key. You pay per use.",
-        AiProvider::Off => "No AI. The game is complete without it.",
+        AiProvider::ApiKey => "Your own key, paid per use. Whole small mods and talk; the quickest of the strong ones.",
+        AiProvider::Off => "No AI. Instant, and keeps what you ask for just as well; plainer words.",
     }
 }
 impl HomeData {

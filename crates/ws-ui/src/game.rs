@@ -143,6 +143,7 @@ impl GameUi {
             RenderEvent::Forming { kind, ticks, .. } => { if self.forming.len() < 3 { self.forming.push(FormingRow { label: format!("Forming: a new {}", kind.label().to_lowercase()), left: *ticks as f32 / TPS as f32 + 0.5 }); } }
             RenderEvent::Died => { self.open(Overlay::Death); }
             RenderEvent::Title { text, sub, style } => { self.title = Some(crate::valley_story::TitleCard::new(text, sub, *style)); }
+            RenderEvent::Impact { .. } | RenderEvent::Telegraph { .. } => if let Some(t) = &mut self.title { t.hurry(); },
             RenderEvent::Saved => self.whisper("World saved", None),
             RenderEvent::Registry(r) => self.reg = r.clone(),
             _ => {}
@@ -168,7 +169,7 @@ impl GameUi {
         self.settings(ui, app);
         self.pause(ui, snap, &hud, app);
         self.death(ui, snap, &hud);
-        { let ctx = crate::guide::GuideCtx { overlay: self.overlay != Overlay::None, pack: self.overlay.is_bench(), book: self.overlay == Overlay::History, map: self.overlay == Overlay::Map, talk: self.overlay == Overlay::Talk, quiet: (self.hud_hidden && self.overlay == Overlay::None) || matches!(self.overlay, Overlay::Pause | Overlay::Death | Overlay::Options | Overlay::Settings) };
+        { let ctx = crate::guide::GuideCtx { overlay: self.overlay != Overlay::None, pack: self.overlay.is_bench(), book: self.overlay == Overlay::History, map: self.overlay == Overlay::Map, talk: self.overlay == Overlay::Talk, quiet: hud.boss.is_some() || (self.hud_hidden && self.overlay == Overlay::None) || matches!(self.overlay, Overlay::Pause | Overlay::Death | Overlay::Options | Overlay::Settings) };
             let reg = self.reg.clone(); if self.guide.frame(ui, snap, app, &reg, ctx) { self.close(); } }
         if ui.valley() { self.v_bloom(ui, &hud); } else if let Some((g, _, age)) = self.bloom && age < 0.02 { self.whisper(&format!("A gift: {}", g.label()), None); }
         ui.take_actions()
@@ -176,7 +177,7 @@ impl GameUi {
 
     fn tick(&mut self, dt: f32, hud: &HudView, snap: &Snapshot) {
         if let Some(b) = self.banners.front_mut() { b.age += dt; if b.age > b.hold + 0.75 { self.banners.pop_front(); } }
-        for w in &mut self.whispers { w.age += dt; } self.whispers.retain(|w| w.age < crate::valley_hud::whisper_life(&w.text));
+        if hud.boss.is_none() { for w in &mut self.whispers { w.age += dt; } } self.whispers.retain(|w| w.age < crate::valley_hud::whisper_life(&w.text));
         for c in &mut self.captions { c.age += dt; } self.captions.retain(|c| c.age < 4.0 + c.text.len() as f32 * 0.04);
         for f in &mut self.forming { f.left -= dt; } self.forming.retain(|f| f.left > 0.0);
         if hud.selected != self.sel_seen { self.sel_seen = hud.selected; self.sel_age = 0.0; } else { self.sel_age += dt; }

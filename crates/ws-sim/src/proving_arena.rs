@@ -46,6 +46,8 @@ pub struct Lab {
     /// Peaks of the rule engine while the trial ran.
     pub peak_evals: u32, pub peak_edits: u32,
     pub cmds: Vec<Command>,
+    /// The animal that plays the enemy: a sheep, unless the thing is particular about whom it acts on.
+    pub prey: Sym,
 }
 
 pub fn pocket_settings() -> WorldSettings {
@@ -87,7 +89,7 @@ impl Lab {
         let you = Track { id: EntityId::PLAYER, role: Role::You, pos: w.player.pos, vel: Vec3::ZERO, hp: 0, flags: 0, goal: GoalKind::Idle, target: EntityId::NONE, props: w.player.eff, species: Sym::NONE, mood: Mood::Content, alive: true };
         let ctx = Ctx { stim: Stim::Made, phase: None, night: false, weather: WeatherKind::Clear };
         let (hp, food) = (w.player.hp, w.player.food);
-        let mut l = Lab { w, log: Vec::new(), ctx, subject: Thing::default(), subs: vec![], cells: vec![], slot: 0, folk: EntityId::NONE, beast: EntityId::NONE, tracks: vec![], you, you_hp: hp, you_food: food, scan_lo: at(-9, -3, -9), scan: Vec::new(), seen_ents: 0, walked: 0.0, air: 0, ticks: 0, denied: vec![], peak_evals: 0, peak_edits: 0, cmds: vec![] };
+        let mut l = Lab { w, log: Vec::new(), ctx, subject: Thing::default(), subs: vec![], cells: vec![], slot: 0, folk: EntityId::NONE, beast: EntityId::NONE, tracks: vec![], you, you_hp: hp, you_food: food, scan_lo: at(-9, -3, -9), scan: Vec::new(), seen_ents: 0, walked: 0.0, air: 0, ticks: 0, denied: vec![], peak_evals: 0, peak_edits: 0, cmds: vec![], prey: sym!("woolback") };
         l.w.step(&[]);
         l.rescan(false);
         l
@@ -136,11 +138,18 @@ impl Lab {
     pub fn role(&self, id: EntityId) -> Role { if id == EntityId::PLAYER { Role::You } else if id.is_none() { Role::Nobody } else { self.tracks.iter().find(|t| t.id == id).map(|t| t.role).unwrap_or(Role::Other) } }
     pub fn sub(&self) -> Option<&crate::world::Entity> { self.subs.iter().find_map(|id| self.w.ents.get(*id).filter(|e| e.alive)) }
     pub fn sub_pos(&self) -> Vec3 { self.sub().map(|e| e.pos).or_else(|| self.cells.first().map(|c| feet(*c))).unwrap_or_else(|| feet(at(0, 0, 0))) }
+    /// Cast the enemy to suit the rules ("burns monsters", "scares wolves").
+    pub fn cast_prey(&mut self, c: &Creation) {
+        let reg = self.w.reg.clone(); let fits = |s: &Sel, d: &SpeciesDef| s.matches(Kinds::CREATURE, d.key, &d.tags, &reg.props(Thing::creature(d.key)));
+        let picky = ws_create::make::rules(c).iter().flat_map(|r| r.conds.iter().filter_map(|x| if let Cond::Is { who: Who::Target | Who::Other, sel } = &x.c && !x.not { Some(sel.clone()) } else { None }).chain(match &r.on { Trigger::Strikes { what: s } | Trigger::Sees { what: s } | Trigger::Touched { by: s } => Some(s.clone()), _ => None }))
+            .find(|s| s.kinds.0 & Kinds::CREATURE.0 != 0 && (s.id.is_some() || s.tag.is_some() || !s.need.is_empty()) && reg.species(self.prey).is_some_and(|d| !fits(s, d)));
+        if let Some(s) = picky && let Some(d) = reg.species.iter().filter(|d| d.origin == Origin::Core && d.body.plan == BodyPlan::Quadruped && d.props.get(Prop::Size) <= 45 && fits(&s, d)).min_by_key(|d| (d.hp, d.key)) { self.prey = d.key; }
+    }
     /// A grazer to be the "enemy", the "animal", the one struck.
     pub fn bring_beast(&mut self, d: (i32, i32)) -> EntityId {
         if !self.beast.is_none() && self.w.ents.get(self.beast).is_some_and(|e| e.alive) { return self.beast; }
         let p = feet(at(d.0, 0, d.1));
-        if let Some(id) = crate::spawn::spawn_creature(&mut self.w, sym!("woolback"), p) { if let Some(e) = self.w.ents.get_mut(id) { e.persist = true; } self.beast = id; self.watch(id, Role::Beast); }
+        if let Some(id) = crate::spawn::spawn_creature(&mut self.w, self.prey, p) { if let Some(e) = self.w.ents.get_mut(id) { e.persist = true; } self.beast = id; self.watch(id, Role::Beast); }
         self.beast
     }
     pub fn bring_folk(&mut self, d: (i32, i32)) -> EntityId {

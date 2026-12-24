@@ -382,6 +382,8 @@ impl MagicState {
         let mut miss = (base.clamp(1, 90) as u32 * wild / 100).min(100);
         if mode == Mode::Innate { miss = (tune::INNATE_MISS * wild / 100).min(100); }
         if npc && !set.rules.magicians { miss = 0; }
+        // a giant's spell is a move it telegraphed, not a gamble: no rifts and hiccups trailing out of every arena
+        if mode == Mode::Innate && me.as_ref().is_some_and(|e| reg.species(e.species).is_some_and(|d| d.tags.contains(&sym!("giant")))) { miss = 0; }
         let mut rng = Rng::new(w.seed(), tick, caster.0 as u64, 0x4D01);
         #[allow(unused_mut)] let (mut roll, mut d100) = (rng.below(100), rng.below(100) + 1);
         #[cfg(test)] if let Some((a, b)) = self.rig { roll = a; d100 = b; }

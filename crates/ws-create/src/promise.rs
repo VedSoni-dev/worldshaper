@@ -42,7 +42,7 @@ pub fn kin(act: Act) -> &'static [Act] {
     use Act::*;
     match act {
         Follow => &[Pull, Befriend], Flee => &[Scare], Worship => &[Awe, Halo], Guard => &[Mod(P::Armor, 45), Hunt, Harm], Launch => &[Push, Thump, Hop], Push => &[Launch, Thump], Thump => &[Launch, Push, Hop], Hop => &[Thump, Launch],
-        Sing => &[Chime, Howl, Squeak], Howl => &[Sing, Squeak], Squeak => &[Sing, Chime], Chime => &[Sing, Squeak], Drop => &[Spawn, Trail], Spawn => &[Drop, Split], Split => &[Spawn], Trail => &[Ooze, Drop], Ooze => &[Trail, Soak],
+        Sing => &[Chime, Howl, Squeak], Howl => &[Sing, Squeak], Squeak => &[Sing, Chime], Chime => &[Sing, Squeak], Drop => &[Spawn, Trail], Spawn => &[Drop, Split], Split => &[Spawn], Trail => &[Ooze, Drop, Transform], Ooze => &[Trail, Soak],
         Hunt => &[Harm, Eat], Eat => &[Break, Hunt, Absorb], Break => &[Corrode, Eat, Explode], Corrode => &[Break], Fertilize => &[Bloom, Drop, Spread], Bloom => &[Fertilize, Spread], Spread => &[Bloom], Scare => &[Haunt, Flee], Haunt => &[Scare],
         Awe => &[Halo, Worship], Halo => &[Awe], Harm => &[Thorn, Hunt], Thorn => &[Harm], Douse => &[Soak, Absorb], Soak => &[Douse, Ooze], Absorb => &[Douse], Ignite => &[Melt, Smoke], Melt => &[Ignite], Smoke => &[Ignite, Steam], Steam => &[Smoke],
         Vanish => &[Teleport, Die], Steal => &[Heal, Harm], Transform => &[Spawn], Heal => &[Fertilize], Teleport => &[Vanish], Befriend => &[Follow, Cheer], Cheer => &[Befriend, Sing], Sleep => &[Mod(P::Speed, -40)], Pull => &[Follow], Die => &[Vanish], Sparkle => &[Mod(P::Glow, 40)], _ => &[],
@@ -131,6 +131,7 @@ fn clause_promises(c: &ClauseP, kind: ThingKind, lx: &Lexicon, reg: &Registry, o
     let mut whom = whom_of(&c.target, lx, reg); let mut whens = whens; let mut alt: Vec<Act> = Vec::new();
     if kind == ThingKind::Item && act == Act::Steal { whom = Whom::Any; }
     let tnoun = c.target.nouns.last().copied();
+    if act == Act::Transform && tnoun.is_some_and(|n| n.when.is_some()) { act = Act::Clear; whom = Whom::Any; }
     // "fears the dark", "howls at the moon": the noun is an hour or a weather
     if (matches!(act.style(), crate::acts::Style::Seeker) || matches!(act, Act::Sing | Act::Howl)) && let Some(w) = tnoun.and_then(|n| n.when) { whens.push(w); whom = Whom::Any; }
     if kind != ThingKind::Creature { let was = act; act = match act { Act::Flee => Act::Scare, Act::Follow => Act::Pull, Act::Worship => Act::Awe, Act::Guard => Act::Mod(P::Armor, 45), a => a }; if act != was { alt.push(was); } }

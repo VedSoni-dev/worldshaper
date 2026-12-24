@@ -20,7 +20,7 @@
   (id: "fled", kind: Away, by: Leave(400), text: "You got your sleeve back and left. It is told as a story now: how the two of you met, and which one had the better of it.", then: [Law("echo_lamps", 4000)]),
  ],
  after: 3000, silence: (text: "You looked at the goat, and the goat looked at you. {subject} said that there was a resemblance. Neither of you could see it.")),
-(id: "c_smith_gets_it", deeds: [MadePower, UsedPower], has: [Item, Smith], place: Village, min_ripe: 45, weight: 10,
+(id: "c_smith_gets_it", force: Copy, deeds: [MadePower, UsedPower], has: [Item, Smith], place: Village, min_ripe: 45, weight: 10,
  title: "{smith} has worked something out",
  text: ["{smith} has been staring at {item} for days, and has understood one thing about it. Only one. It was how the handle is fixed. {smith} has gone round and fixed every handle in {village} like that, and is standing among the handles."],
  open: [Mood(Smith, Joy, 80), Law("echo_steady_hands", 6000)],

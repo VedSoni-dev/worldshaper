@@ -16,12 +16,14 @@ const BRUSH: u32 = 0x0D0A08;
 fn h01(i: u32, k: u32) -> f32 { crate::soft::hash2(i as i32, k as i32, 91) }
 
 /// Words across the sky, from `RenderEvent::Title`.
-pub(crate) struct TitleCard { pub text: String, pub sub: String, /** 0 a law, 1 an act of the story, 2 a boss */ pub style: u8, pub age: f32 }
+pub(crate) struct TitleCard { pub text: String, pub sub: String, /** 0 a law, 1 an act of the story, 2 a boss */ pub style: u8, pub age: f32, /** seconds it takes to go */ pub out: f32 }
 impl TitleCard {
     pub fn new(text: &str, sub: &str, style: Sym) -> TitleCard {
         let s = style.as_str(); let style = if ["boss", "giant", "nemesis"].iter().any(|w| s.contains(w)) { 2 } else if ["act", "story", "leaf", "ending"].iter().any(|w| s.contains(w)) { 1 } else { 0 };
-        TitleCard { text: ws_types::text::clean(text, 60), sub: ws_types::text::clean(sub, 96), style, age: 0.0 }
+        TitleCard { text: ws_types::text::clean(text, 60), sub: ws_types::text::clean(sub, 96), style, age: 0.0, out: 0.9 }
     }
+    /// The fight has begun: a name that has been read makes way for it.
+    pub fn hurry(&mut self) { if self.style == 2 && self.age > 0.9 && self.age < self.life() - 0.3 { self.age = self.life() - 0.3; self.out = 0.3; } }
     pub fn life(&self) -> f32 { if self.style == 2 { 5.4 } else { 4.8 } }
 }
 
@@ -50,9 +52,11 @@ impl GameUi {
     pub(crate) fn making_shown(&self, hud: &HudView) -> Option<MakingView> { hud.making.as_ref().or(self.made_page.as_ref()).filter(|m| Self::making_sig(m) != self.making_seen).cloned() }
 
     // ---------- Lettering across the sky ----------
+    /// Thinned ink laid on the sky before pale letters, so they read at noon and over sand.
+    fn wash(ui: &mut Ui, cx: f32, cy: f32, w: f32, h: f32) { for k in 0..2u32 { let g = 1.0 - 0.22 * k as f32; ui.blot(Rect::new(cx - w * 0.5 * g, cy - h * 0.5 * g, w * g, h * g), rgba(BRUSH, 0.36), 0.95, 71 + k); } }
     pub(crate) fn v_title(&mut self, ui: &mut Ui) {
         let Some(t) = &self.title else { return }; let c = ui.canvas(); let still = ui.a11y().reduce_motion; let life = t.life();
-        let a = (t.age / 0.25).min(1.0) * ((life - t.age) / 0.9).clamp(0.0, 1.0); let wr = if still { 1.0 } else { ((t.age - 0.2) / 1.0).clamp(0.0, 1.0) };
+        let a = (t.age / 0.25).min(1.0) * ((life - t.age) / t.out).clamp(0.0, 1.0); let wr = if still { 1.0 } else { ((t.age - 0.2) / 1.0).clamp(0.0, 1.0) };
         let cx = (c.w * 0.5).round(); let y = (c.h * 0.17).round(); let cream = rgb(CREAM); let later = if still { 1.0 } else { ((t.age - 1.1) / 0.5).clamp(0.0, 1.0) };
         ui.with_alpha(a, |ui| match t.style {
             2 => {
@@ -71,6 +75,7 @@ impl GameUi {
             1 => {
                 // An act of the story: small capitals over the name, a rule either side.
                 let size = 52.0f32; let tw = ui.face_measure(&t.text, Typeface::Fell, size).min(c.w - 160.0);
+                Self::wash(ui, cx, y + 38.0, tw + 340.0, 120.0);
                 ui.with_text_shadow(|ui| {
                     if !t.sub.is_empty() { ui.write_in(Rect::new(cx - 400.0, y - 6.0, 800.0, 24.0), &t.sub, Typeface::FellSc, 18.0, rgba(CREAM, 0.92), Align::Center); }
                     ui.write_wrap(Rect::new(cx - tw * 0.5, y + 20.0, tw + 12.0, 0.0), &t.text, Typeface::Fell, size, size * 1.1, cream, 1, wr);
@@ -80,7 +85,8 @@ impl GameUi {
             }
             _ => {
                 // A law: written across the sky as the book writes it, and underlined once in red.
-                let size = 46.0f32; let tw = ui.face_measure(&t.text, Typeface::Fell, size).min(c.w - 120.0);
+                let size = 46.0f32; let tw = ui.face_measure(&t.text, Typeface::Fell, size).min(c.w - 120.0); let sw = ui.face_measure(&t.sub, Typeface::TextItalic, 19.0);
+                Self::wash(ui, cx, y + if t.sub.is_empty() { 30.0 } else { 46.0 }, tw.max(sw) + 240.0, if t.sub.is_empty() { 110.0 } else { 140.0 });
                 ui.with_text_shadow(|ui| { ui.write_wrap(Rect::new(cx - tw * 0.5, y, tw + 12.0, 0.0), &t.text, Typeface::Fell, size, size * 1.1, cream, 1, wr); });
                 ui.stroke_path(&Pen::new(InkKind::Wet, 3.4, rgb(0xB8372B)).seed(9).wobble(0.9).progress(later), &[[cx - tw * 0.5 - 8.0, y + 58.0], [cx - tw * 0.1, y + 61.0], [cx + tw * 0.2, y + 56.0], [cx + tw * 0.5 + 14.0, y + 59.0]]);
                 if !t.sub.is_empty() { ui.with_alpha(later, |ui| ui.with_text_shadow(|ui| ui.write_in(Rect::new(cx - 420.0, y + 68.0, 840.0, 28.0), &t.sub, Typeface::TextItalic, 19.0, rgba(CREAM, 0.95), Align::Center))); }
@@ -96,6 +102,9 @@ impl GameUi {
         if self.title.as_ref().is_some_and(|t| t.style == 2) { return; }
         let Some(b) = &hud.boss else { return }; let c = ui.canvas(); let cx = (c.w * 0.5).round(); let w = (c.w * 0.46).clamp(260.0, 640.0); let y = 70.0; let x0 = cx - w * 0.5;
         let target = b.hp_pct.min(100) as f32 / 100.0; let hp = ui.spring("boss-hp", target, 0.55, 1.0).clamp(0.0, 1.0); let n = b.phases.clamp(1, 6) as u32; let cream = rgb(CREAM);
+        // the name on one stroke of the brush, the epithet on thinned ink
+        let nw = ui.face_measure(&b.name, Typeface::Fell, 26.0); ui.stroke_path(&Pen::new(InkKind::Ink, 27.0, rgba(BRUSH, 0.85)).seed(12).wobble(1.2), &[[cx - nw * 0.5 - 22.0, y - 27.0], [cx, y - 29.0], [cx + nw * 0.5 + 26.0, y - 26.0]]);
+        if !b.epithet.is_empty() { let ew = ui.face_measure(&b.epithet, Typeface::TextItalic, 17.0); Self::wash(ui, cx, y + 23.0, ew + 90.0, 40.0); }
         ui.with_text_shadow(|ui| { ui.write_in(Rect::new(cx - 320.0, y - 44.0, 640.0, 32.0), &b.name, Typeface::Fell, 26.0, cream, Align::Center); if !b.epithet.is_empty() { ui.write_in(Rect::new(cx - 320.0, y + 12.0, 640.0, 20.0), &b.epithet, Typeface::TextItalic, 17.0, cream, Align::Center); } });
         let cut = x0 + w * hp;
         for k in 0..n {

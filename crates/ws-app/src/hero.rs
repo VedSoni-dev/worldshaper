@@ -1,6 +1,7 @@
 //! The live cinematic behind the Home menu: a director that walks a list of shots over the real world.
 //! It only decides (camera, sky, who is on stage, what forms); terrain, light, creatures and effects are drawn by the
 //! ordinary renderer from the ordinary data. Hook-in and tuning: docs/build/hero.md.
+#![allow(dead_code)] // a few readers are only used by the frame checks in hero_check.rs
 #[path = "hero_cast.rs"] pub mod cast;
 #[path = "hero_shots.rs"] pub mod shots;
 #[path = "hero_title.rs"] pub mod title;

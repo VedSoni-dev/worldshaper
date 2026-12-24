@@ -115,7 +115,7 @@ fn check(lib: &Library, e: &mut Vec<String>) {
     for s in &lib.steps {
         let w = format!("step {}", s.id);
         if s.id.is_none() || !seen.insert(("step", s.id)) { e.push(format!("{w}: missing or duplicate id")); }
-        if s.note.is_empty() && (s.sign.is_some() || s.adds.is_some() || s.ripen > 10) { e.push(format!("{w}: needs a note for the book")); } slots_in(&s.note, e, &w); if s.note.contains('|') && s.note.split(" | ").any(|n| n.is_empty()) { e.push(format!("{w}: empty note")); }
+        if s.note.is_empty() && !lib.lines.iter().any(|l| l.step == s.id && !l.notes.is_empty()) && (s.sign.is_some() || s.adds.is_some() || s.ripen > 10) { e.push(format!("{w}: needs a note for the book")); } slots_in(&s.note, e, &w); if s.note.contains('|') && s.note.split(" | ").any(|n| n.is_empty()) { e.push(format!("{w}: empty note")); }
         if let Some(Sign::Say(_, lines)) = &s.sign { if lines.is_empty() { e.push(format!("{w}: nothing to say")); } for l in lines { slots_in(l, e, &w); } }
         if s.sign.is_none() && s.adds.is_none() && s.ripen == 0 { e.push(format!("{w}: does nothing")); }
     }

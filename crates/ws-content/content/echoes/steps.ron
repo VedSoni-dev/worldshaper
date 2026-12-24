@@ -70,6 +70,6 @@
 (id: "s_you_died", when: Died, ripen: 8, note: ""),
 (id: "s_law_turned", when: Law, ripen: 8, chance: 60, note: ""),
 (id: "s_storm", when: Storm, ripen: 8, chance: 60, note: ""),
-(id: "s_day1", when: Day1, ripen: 12, note: "A day went by. That is all it did. Most of what happens to a deed is that a day goes by and it is still there. | By the next morning you had stopped thinking about it. That made one of you. | Nothing came of it that day, or not where you could see."),
-(id: "s_day7", when: Day7, ripen: 25, note: "A week later nobody spoke of it. That is not the same as its being over. That is when it gets into the wood. | By the week's end it was an old story, which is to say that it had stopped changing."),
+(id: "s_day1", when: Day1, ripen: 12, note: ""),
+(id: "s_day7", when: Day7, ripen: 25, note: ""),
 ]

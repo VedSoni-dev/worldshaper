@@ -61,7 +61,8 @@ fn arrive(w: &mut World) {
     if w.moves.casts.asked.is_none_or(|a| a.dist2(at) > 40 * 40) { w.moves.casts.asked = Some(at); }
     else if w.moves.casts.todo.is_empty() { return; }
     let mut places = w.generator.places_near(at.x, at.z, MAKE); settlements(&w.generator, at, &mut places);
-    places.retain(|p| !w.moves.casts.done.contains(&p.anchor));
+    let inside = |p: &BlockPos| p.x.unsigned_abs() < WORLD_LIMIT as u32 - 64 && p.z.unsigned_abs() < WORLD_LIMIT as u32 - 64;
+    places.retain(|p| inside(&p.anchor) && !w.moves.casts.done.contains(&p.anchor));
     w.moves.casts.todo = places.iter().take(16).map(|p| p.anchor).collect();
     let bodies: usize = w.moves.casts.out.values().map(|c| c.who.iter().filter(|m| m.id != 0 && c.stored.is_empty()).count()).sum();
     if bodies >= MAX_BODIES { return; }
@@ -224,8 +225,8 @@ fn distance(w: &mut World) {
 
 /// Hostile save data: positions inside the world, sizes inside the limits.
 pub(crate) fn sanitize(s: &mut CastState) {
-    let ok = |p: &BlockPos| p.x.abs() < WORLD_LIMIT && p.z.abs() < WORLD_LIMIT && p.in_height();
-    s.done.retain(ok); while s.done.len() > MAX_DONE { s.done.pop_last(); } s.todo.truncate(16); if s.asked.is_some_and(|p| !ok(&p)) { s.asked = None; }
+    let ok = |p: &BlockPos| p.x.unsigned_abs() < WORLD_LIMIT as u32 && p.z.unsigned_abs() < WORLD_LIMIT as u32 && p.in_height();
+    s.done.retain(ok); while s.done.len() > MAX_DONE { s.done.pop_last(); } s.todo.truncate(16); if s.asked.is_some_and(|p| p.x.unsigned_abs() > WORLD_LIMIT as u32 || p.z.unsigned_abs() > WORLD_LIMIT as u32 || p.y.unsigned_abs() > 1024) { s.asked = None; }
     s.out.retain(|k, c| ok(k) && ok(&c.lo) && ok(&c.hi) && c.hi.x >= c.lo.x && c.hi.z >= c.lo.z && c.hi.y >= c.lo.y && c.hi.x - c.lo.x < 96 && c.hi.z - c.lo.z < 96); while s.out.len() > MAX_CASTS { s.out.pop_last(); }
     for c in s.out.values_mut() { c.who.truncate(MAX_WHO); c.stored.truncate(MAX_WHO); c.who.retain(|m| m.at.iter().all(|v| v.is_finite()) && m.yaw.is_finite()); }
 }

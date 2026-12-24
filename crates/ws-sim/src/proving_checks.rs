@@ -53,6 +53,11 @@ fn hands_on(lab: &mut Lab, kind: ThingKind, short: bool) {
             lab.rest(); lab.ctx.stim = Stim::Use; lab.stand(from, Some(look)); lab.tick(); lab.act(Command::Use); lab.run(5);
             lab.rest(); lab.ctx.stim = Stim::Hit; lab.stand(from, Some(look)); lab.tick(); lab.act(Command::Dig(true)); lab.run(if short { 4 } else { 8 }); lab.act(Command::Dig(false)); lab.run(4);
         }
+        ThingKind::Item => {
+            let me = feet(at(0, 0, 0)); lab.stand(me, Some(at(1, -1, 1).center())); lab.ctx.stim = Stim::Use; lab.act(Command::Use); lab.run(6);
+            let b = lab.bring_beast((0, -2)); if let Some(e) = lab.w.ents.get_mut(b) { let p = feet(at(0, 0, -2)); e.pos = p; e.prev = p; e.vel = Vec3::ZERO; } let tp = lab.w.ents.get(b).map(|e| e.center()).unwrap_or(me);
+            lab.ctx.stim = Stim::Strike; lab.stand(me, Some(tp)); lab.tick(); lab.act(Command::Attack); lab.run(8);
+        }
         _ => {}
     }
     lab.heal_you(); lab.park();
@@ -62,11 +67,11 @@ fn night_and_weather(lab: &mut Lab, n: &Needs, kind: ThingKind) {
     if n.folk && (n.dark() || n.day_marks()) { lab.bring_folk((-3, 3)); }
     if n.dark() {
         lab.ctx.stim = Stim::Idle;
-        for ph in [Phase::Dusk, Phase::Night, Phase::Moonrise, Phase::Midnight] { lab.rest(); lab.pass(ph, if ph == Phase::Night { 45 } else { 8 }); }
+        for (ph, w) in [(Phase::Dusk, When::Dusk), (Phase::Night, When::Night), (Phase::Moonrise, When::Moonrise), (Phase::Midnight, When::Midnight)] { lab.rest(); lab.pass(ph, if ph == Phase::Night || n.has(&[w]) { 45 } else { 8 }); }
         hands_on(lab, kind, true);
         lab.ctx.stim = Stim::Idle; lab.run(20);
     }
-    if n.dark() || n.day_marks() { lab.ctx.stim = Stim::Idle; for ph in [Phase::Dawn, Phase::Day, Phase::Noon] { lab.rest(); lab.revive(); if n.day_marks() || ph == Phase::Dawn { lab.pass(ph, 10); } } lab.morning(); }
+    if n.dark() || n.day_marks() { lab.ctx.stim = Stim::Idle; for ph in [Phase::Dawn, Phase::Day, Phase::Noon] { lab.rest(); lab.revive(); if n.day_marks() || ph == Phase::Dawn { lab.pass(ph, if ph == Phase::Noon && n.has(&[When::Noon]) || ph == Phase::Dawn && n.has(&[When::Dawn]) { 45 } else { 10 }); } } lab.morning(); }
     for (w, k) in [(When::Rain, WeatherKind::Rain), (When::Storm, WeatherKind::Storm), (When::Snow, WeatherKind::Snow), (When::Fog, WeatherKind::Fog)] {
         if !n.has(&[w]) && !(w == When::Rain && n.has(&[When::Wet])) { continue; }
         lab.rest(); lab.ctx.stim = Stim::Idle; lab.weather(k, 45); hands_on(lab, kind, true); lab.ctx.stim = Stim::Idle; lab.run(10);
@@ -77,7 +82,7 @@ fn night_and_weather(lab: &mut Lab, n: &Needs, kind: ThingKind) {
 /// The whole trial of one thing. `c` is the eager copy, already registered in the lab's world.
 pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
     let mut f = Facts { ran: true, ..Default::default() };
-    lab.dress_stage();
+    lab.dress_stage(); lab.cast_prey(c);
     match c {
         Creation::Species(d) => {
             lab.ctx.stim = Stim::Made;
@@ -195,8 +200,9 @@ pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
             let me = feet(at(0, 0, 0)); let b = lab.bring_beast((0, -4)); if n.folk { lab.bring_folk((2, -4)); }
             lab.ctx.stim = Stim::Idle; lab.stand(me, None); lab.run(6);
             lab.ctx.stim = Stim::Cast;
-            let before = lab.log.len();
+            let before = lab.log.len(); let clears = d.rules.iter().any(|r| r.effects.iter().any(|e| matches!(e, Effect::Weather { kind: WeatherKind::Clear, .. })));
             for round in 0..3 {
+                if clears { crate::time::set_weather(&mut lab.w, WeatherKind::Rain, 4000); lab.ctx.weather = WeatherKind::Rain; lab.run(2); }
                 lab.master(); lab.wound(); lab.rest();
                 if let Some(e) = lab.w.ents.get_mut(b) { let p = feet(at(0, 0, -4)); e.pos = p; e.prev = p; e.vel = Vec3::ZERO; }
                 let tp = if round == 1 { at(-3, 0, 1).center() } else { lab.w.ents.get(b).map(|e| e.center()).unwrap_or(me) };
@@ -295,6 +301,8 @@ pub fn judge_deed(lab: &Lab, d: &Deed, c: &Creation) -> (Verdict, Option<repair:
     let has_rule = !repair::rules_for(c, d).is_empty();
     // a sound or a sparkle may be anybody's: it only counts for a thing that has a rule for it
     let showy = matches!(d.act, Act::Sing | Act::Howl | Act::Chime | Act::Squeak | Act::Sparkle | Act::Smoke | Act::Steam | Act::Hop);
+    // what it puts down or turns things into is its own doing only when it has a rule for it
+    if seen && !has_rule && matches!(d.act, Act::Trail | Act::Transform | Act::Spawn | Act::Spread) { return (Verdict::Broken("nothing in it does that".into()), Some(repair::Miss::NoRule)); }
     let shows_off = make::rules(c).iter().any(|r| r.effects.iter().any(|e| matches!(e, Effect::Fx { .. } | Effect::Push { who: Who::Me, .. })));
     if seen && (has_rule || shows_off || !showy) { return (Verdict::Kept, None); }
     // noises, heights and depths are not on the stage

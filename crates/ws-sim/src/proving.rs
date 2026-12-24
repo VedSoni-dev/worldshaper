@@ -123,7 +123,7 @@ impl Ground {
     /// The whole gate for one draft: validate, measure, mend what failed, measure again, say what is left.
     pub fn prove(&mut self, words: &str, draft: &Creation, parts: &[Creation], paid: Option<&Creation>) -> Proof {
         let t0 = std::time::Instant::now();
-        let reg = self.reg.clone();
+        let reg = with_parts(&self.reg, parts);
         let mut c = draft.clone();
         if let Err(e) = validate::creation(&mut c, &reg) { return Proof { creation: c, rows: vec![], repairs: vec![], unknown: vec![], score: -10_000, refused: Some(format!("its plan is not sound ({})", e.0)), ms: 0.0, trials: 0, denied: vec![] }; }
         let (promises, reading) = self.promises(words, &c);
@@ -189,6 +189,18 @@ impl Ground {
     }
 }
 
+/// This world with the other pieces of a mod in it: a rule that names one of them is sound there, and only there.
+pub(crate) fn with_parts(reg: &Arc<Registry>, parts: &[Creation]) -> Arc<Registry> {
+    if parts.is_empty() { return reg.clone(); }
+    let mut r = Registry::clone(reg); for p in parts { r.insert(p.clone(), true); } r.rebuild(&[]); Arc::new(r)
+}
+/// A rule that harms, and that no promise accounts for.
+fn uncalled(r: &Rule, asked: &[Promise]) -> bool {
+    use ws_create::acts::Act::*;
+    let Some(d) = promise::deed_of(r) else { return false };
+    if !matches!(d.act, Explode | Ignite | Shock | Poison | Harm | Freeze | Break | Corrode | Wither | Storm | Launch | Teleport | Steal | Thorn | Hunt) { return false; }
+    !asked.iter().any(|p| match &p.check { Check::Deed(x) => !x.not && (repair::same_act(x.act, d.act) || x.alt.iter().any(|a| repair::same_act(*a, d.act))), Check::Prop(k, promise::Want::AtLeast(_) | promise::Want::About(_)) => matches!((k, d.act), (Prop::Aggressive | Prop::Dread, _) | (Prop::Heat | Prop::Flammable, Ignite) | (Prop::Cold, Freeze) | (Prop::Charged, Shock) | (Prop::Toxic, Poison) | (Prop::Explosive, Explode) | (Prop::Sharp, Harm | Thorn)), _ => false })
+}
 /// Take out of a thing whatever can wreck blocks or multiply, as a last resort.
 fn defang(c: &mut Creation) {
     if let Some(p) = make::props_mut(c) { for k in [Prop::Explosive, Prop::Corrosive, Prop::Spread, Prop::Breeds] { p.set(k, 0); } p.set(Prop::Heat, p.get(Prop::Heat).min(30)); p.set(Prop::Aggressive, p.get(Prop::Aggressive).min(20)); p.set(Prop::Toxic, p.get(Prop::Toxic).min(15)); }
@@ -259,8 +271,13 @@ impl Ground {
             let Some(main_ix) = (match paid { Some(p) => d.iter().position(|c| std::mem::discriminant(c) == std::mem::discriminant(p)), None => if d.is_empty() { None } else { Some(0) } }) else { continue };
             n += 1;
             let mut main_c = d[main_ix].clone();
-            if let Some(p) = paid { rekey(&mut main_c, p); ws_create::worth::clamp_to(&mut main_c, ws_create::worth::of_creation(p, &self.reg), &self.reg); }
+            if let Some(p) = paid { rekey(&mut main_c, p); }
+            // what the draft in play already does for a promise, a richer one must not lose
+            if !words.trim().is_empty() && let Some(p) = paid { for q in promise::read(words, main_c.thing().kind, &self.reg).promises { if let Check::Deed(x) = &q.check && !x.not && repair::rules_for(&main_c, x).is_empty() { for i in repair::rules_for(p, x) { let r = make::rules(p)[i].clone(); if let Some(v) = make::rules_mut(&mut main_c) { if v.len() >= limits::RULES_PER_DEF { v.pop(); } v.insert(0, r); } } } } }
+            // nobody asked for it to blow up: dangerous habits a model added on its own are left out
+            if !words.trim().is_empty() && let Some(p) = paid { let asked = promise::read(words, main_c.thing().kind, &self.reg).promises; let had = make::rules(p).to_vec(); if let Some(r) = make::rules_mut(&mut main_c) { r.retain(|r| had.contains(r) || !uncalled(r, &asked)); } }
             let others: Vec<Creation> = d.iter().enumerate().filter(|(i, c)| *i != main_ix && c.thing() != main_c.thing() && !self.reg.exists(c.thing())).map(|x| x.1.clone()).take(5).collect();
+            if let Some(p) = paid { let reg = with_parts(&self.reg, &others); ws_create::worth::clamp_to(&mut main_c, ws_create::worth::of_creation(p, &reg), &reg); }
             let main = self.prove(words, &main_c, &others, paid);
             let extras: Vec<Proof> = others.iter().map(|c| self.prove("", c, &[], None)).collect();
             let o = Outcome { id, main, extras, laws: vec![], notes: vec![], ms: 0.0, drafts: 0 };

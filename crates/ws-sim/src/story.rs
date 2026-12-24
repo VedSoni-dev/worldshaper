@@ -58,7 +58,7 @@ fn pages(w: &mut World) {
     for i in 0..w.story.pages.len() {
         let p = w.story.pages[i]; if matches!(p.place, Where::With(..) | Where::Tray) { continue; } let t = Thing::item(page_of(p.leaf)); let here = BlockPos::from_vec(w.player.pos);
         let (place, at) = if w.inv.count(t) > 0 { (Where::Pack, here) }
-            else if !w.tick.is_multiple_of(100) && w.tick % 100 != 9 && p.place != Where::Pack { continue }
+            else if w.tick % 100 != 9 && p.place != Where::Pack { continue }
             else if let Some(e) = w.ents.list.iter_mut().find(|e| e.alive && e.stack.thing == t && !e.stack.is_empty()) { let at = e.block_pos(); if e.kind == EntKind::Item { e.persist = true; (Where::Ground, at) } else { (Where::Beast(e.species), at) } }
             else if let Some((at, _)) = w.chests.iter().find(|(_, c)| c.slots.iter().any(|s| s.thing == t && !s.is_empty())) { (Where::Crate, *at) }
             else if !w.is_loaded(p.at) && p.place != Where::Lost { continue } // left somewhere far off; it will still be there

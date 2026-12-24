@@ -68,3 +68,12 @@
   - app: `soundscape.rs`, `RenderEvent::Title`: a style that contains `grief` or `wonder` (`boss_grief`, `boss_wonder_felled`) should cue `Cue::Grief` / `Cue::Wonder` instead of `Cue::Boss`. Until then those bosses play the boss piece.
   - story: `EventKind::Recorded { kind }` is `boss_met:<key>`, `boss_trick:<key>`, `boss_felled:<key>`, `boss_spared:<key>`; story keys are `echo reflection weight hour tide author`, each in `arena_<key>`. `BossDef::leaf` names the Leaf it stands before; opening the strongbox does not yet depend on it.
   - gen: nothing places a guardian in a ruin (`keeper`, `vacant`, `mimic` tags are ready for a structure -> species table).
+
+- [ ] **boss film, first look** (bosses agent; bot in survival, night bosses at 15600, frames in contact sheets):
+  - Superb already, leave alone: the ink frame on a heavy hit, the brushed band behind the arrival title (at night), the health bar with phase notches, the yellow-and-violet stroke of the tyrant's slam.
+  - entities.rs (O4): **the hurt flash paints the whole body** (`flash = 255 - hurt * 42`). On anything over about 2.5 m at arm's length the screen turns flat pink for 6 ticks at every blow, and the telegraph, the pattern and the wound disappear. Ask: scale it by size (full up to 1.5 m, a quarter at 4 m), or light only the part that was struck.
+  - vfx (O5): on a pale sky or pale sand the title, the epithet, the phase title ("It has noticed the shade") and the name over the bar cannot be read: phase titles and the bar's name need the ink band or an ink outline too.
+  - vfx/ui (O5): the arrival title stays while blows are exchanged and covers the face of the boss. Once the first blow lands or a telegraph starts, let it go in 0.3 s; the bar takes over.
+  - ui (O5): while `HudView` has a boss, hold back guide hints, omens and toasts; three slips of paper cover the left third during the telegraph.
+  - entities (O4): Moonmoth's body is a blown-out white disc with four sticks: its glow needs a cap so the wing pattern shows. Noon Tyrant's legs are white on a white floor: a darker shin or an ink edge would separate them.
+  - bot (O5): `fight` walks to 1.6 m from the CENTRE, which is inside a giant. Please stop at `half_w + 1.6` and aim at the nearest part of the body. New door for you: `World::wound(species, pct)` leaves the nearest one with that much health; a verb `wound <species> <pct>` shows phases and endings in seconds.

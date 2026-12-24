@@ -178,6 +178,7 @@ pub fn fix_deed(c: &mut Creation, d: &Deed, miss: Miss, attempt: u8, reg: &Regis
         if attempt > 0 && mine.is_empty() && miss == Miss::Silent { return None; }
         // write it as said, trying each reading
         for act in std::iter::once(d.act).chain(d.alt.iter().copied()) {
+            if d.act == Act::Trail && act == Act::Ooze && kind != ThingKind::Creature { continue; } // a wet patch is not a tree
             if let (Act::Mod(k, dv), Whom::Itself) = (act, d.whom) {
                 let mut made = false;
                 for w in &d.whens { if let Some(r) = crate::describe::self_mod(*w, None, k, dv as i16, kind, reg) { push_rule(c, r); made = true; } }
@@ -221,7 +222,7 @@ pub fn fix_deed(c: &mut Creation, d: &Deed, miss: Miss, attempt: u8, reg: &Regis
 }
 fn effect_who(e: &Effect) -> Option<Who> { match e { Effect::Damage { who, .. } | Effect::Heal { who, .. } | Effect::ModProp { who, .. } | Effect::Push { who, .. } | Effect::Teleport { who, .. } | Effect::Transform { who, .. } | Effect::Goal { who, .. } => Some(*who), Effect::SetFlag { at: Where::Other, .. } | Effect::Feel { at: Where::Other, .. } => Some(Who::Other), _ => None } }
 fn trigger_word(t: &Trigger) -> &'static str { match t { Trigger::Used => "when used", Trigger::Sees { .. } => "when you come close", Trigger::Hurt => "when hurt", Trigger::Hit { .. } => "when struck", Trigger::Every { .. } => "now and then", Trigger::Touched { .. } => "on touch", Trigger::Died { .. } => "when it dies", Trigger::Broken { .. } => "when broken", Trigger::Strikes { .. } => "with a strike", Trigger::Placed => "when placed", Trigger::Eaten => "when eaten", _ => "another moment" } }
-fn push_rule(c: &mut Creation, r: Rule) { if let Some(rules) = make::rules_mut(c) { if rules.len() >= limits::RULES_PER_DEF { rules.pop(); } rules.insert(0, r); } }
+fn push_rule(c: &mut Creation, r: Rule) { if let Some(rules) = make::rules_mut(c) { if rules.contains(&r) { return; } if rules.len() >= limits::RULES_PER_DEF { rules.pop(); } rules.insert(0, r); } }
 fn drop_rules(c: &mut Creation, ix: &[usize]) { if let Some(rules) = make::rules_mut(c) { let mut i = 0; rules.retain(|_| { i += 1; !ix.contains(&(i - 1)) }); } }
 
 // ---------------------------------------------------------------- what any thing must manage

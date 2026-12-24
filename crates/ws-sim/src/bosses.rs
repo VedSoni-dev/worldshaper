@@ -597,3 +597,13 @@ pub fn view(w: &World) -> Option<BossView> {
     let (name, line) = moves::elite_name(w, id)?;
     Some(BossView { who: id, name, epithet: line, hp_pct: hp, phase: 1, phases: 1 })
 }
+
+impl World {
+    /// For the bot and for tests: the nearest `species` is left with `pct` of its health, so that its phases and its end can be seen
+    /// without a five-minute fight. The fight itself notices as it would after any blow.
+    pub fn wound(&mut self, species: Sym, pct: u8) -> bool {
+        let at = self.player.pos;
+        let Some(e) = self.ents.list.iter_mut().filter(|e| e.alive && e.species == species).min_by(|a, b| a.pos.distance_squared(at).total_cmp(&b.pos.distance_squared(at))) else { return false };
+        e.hp = ((e.hp_max as i64 * pct.min(100) as i64) / 100).max(1) as _; true
+    }
+}

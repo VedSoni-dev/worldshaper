@@ -133,7 +133,8 @@ pub fn bill(d: &StructureDef, reg: &Registry) -> Vec<(Thing, u32)> {
 
 // ---------------------------------------------------------------- nothing gives for ever
 
-fn common(t: Thing, reg: &Registry) -> bool { let w = of_thing(t, reg); w.value <= COMMON_VALUE as u32 * VALUE_MOTES && w.hard <= COMMON_HARD as u32 }
+/// Common enough to be handed out for ever. A seedling counts: what it grows into still has to grow.
+fn common(t: Thing, reg: &Registry) -> bool { if t.key.as_str().ends_with("_sapling") { return true; } let w = of_thing(t, reg); w.value <= COMMON_VALUE as u32 * VALUE_MOTES && w.hard <= COMMON_HARD as u32 }
 fn replicates(c: &Creation) -> bool {
     let p = make::props(c);
     (matches!(c, Creation::Block(_)) && p.get(P::Spread) > 0) || (matches!(c, Creation::Species(_)) && p.get(P::Breeds) > 0) || make::rules(c).iter().any(|r| r.effects.iter().any(copies_self))

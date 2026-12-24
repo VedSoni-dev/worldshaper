@@ -13,6 +13,7 @@ glam.workspace = true
 
 [dev-dependencies]
 png.workspace = true
+ws-content.workspace = true
 
 [lints]
 workspace = true

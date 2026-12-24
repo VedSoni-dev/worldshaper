@@ -93,6 +93,7 @@ impl GameUi {
 
     // ---------- Pause ----------
     pub(crate) fn pause(&mut self, ui: &mut Ui, snap: &Snapshot, hud: &HudView, app: &AppSettings) {
+        if ui.valley() { return self.v_pause(ui, snap, hud, app); }
         let open = self.overlay == Overlay::Pause; let p = ui.presence("pause", open); if p <= 0.002 && !open { return; }
         let mut next = None;
         ui.layer(Layer::Sheet, |ui| ui.with_alpha(p, |ui| {
@@ -178,7 +179,7 @@ impl GameUi {
                         ui.section("INTERFACE"); pct8(ui, "Interface size", &mut s.ui_scale_pct, 80.0, 150.0, 5.0, Fmt::Pct); }
                     1 => { ui.section("LOOKING AND MOVING"); pct(ui, "Mouse sensitivity", &mut s.mouse_sensitivity_pct, 10.0, 300.0, 5.0, Fmt::Pct); ui.toggle("Invert vertical look", &mut s.invert_y); ui.toggle("Sprint stays on", &mut s.toggle_sprint); ui.toggle("Crouch stays on", &mut s.toggle_crouch); ui.toggle("Camera bob", &mut s.view_bob); }
                     2 => { ui.section("VOLUME"); for (l, v) in [("Everything", &mut s.vol_master), ("Music", &mut s.vol_music), ("World", &mut s.vol_world), ("Voices", &mut s.vol_voices), ("Interface", &mut s.vol_ui)] { pct8(ui, l, v, 0.0, 100.0, 5.0, Fmt::Pct); } ui.toggle("Captions", &mut s.captions); }
-                    _ => { ui.section("SEEING"); ui.toggle("Larger text", &mut s.large_text); ui.toggle("High contrast", &mut s.high_contrast); pick(ui, "Colour vision", &mut s.color_vision, ColorVision::ALL, &["Off", "Protan", "Deutan", "Tritan"], true);
+                    _ => { ui.section("SEEING"); let mut plain = ui.style() == crate::valley::UiStyle::Plain; if ui.toggle("Plain interface", &mut plain).changed { self.style_want = Some(if plain { crate::valley::UiStyle::Plain } else { crate::valley::UiStyle::Valley }); } ui.toggle("Larger text", &mut s.large_text); ui.toggle("High contrast", &mut s.high_contrast); pick(ui, "Colour vision", &mut s.color_vision, ColorVision::ALL, &["Off", "Protan", "Deutan", "Tritan"], true);
                         ui.section("MOTION"); ui.toggle("Reduce motion", &mut s.reduce_motion); ui.toggle("Limit flashes", &mut s.reduce_flashes); pct8(ui, "Particles", &mut s.particles_pct, 0.0, 100.0, 10.0, Fmt::Pct); }
                 }
                 ui.space(16.0);
@@ -193,6 +194,7 @@ impl GameUi {
 
     // ---------- Death ----------
     pub(crate) fn death(&mut self, ui: &mut Ui, snap: &Snapshot, hud: &HudView) {
+        if ui.valley() { return self.v_death(ui, snap, hud); }
         let open = self.overlay == Overlay::Death; let c = ui.canvas(); let r = c.centered(440.0, 252.0); let mut act = 0;
         let resp = ui.overlay("death", r, Material::Thick, open, 0.5, |ui, r| {
             let th = ui.th; let inner = r.inset(28.0); let _ = snap;

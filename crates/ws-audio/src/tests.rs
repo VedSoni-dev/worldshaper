@@ -58,7 +58,7 @@ fn music_only(seed: u32, s: Scene, strange: f32, secs: f32) -> Vec<f32> { let mu
     let c = at(0.0, -5.0); assert!((rms(&chan(&c, 0)) / rms(&chan(&c, 1)) - 1.0).abs() < 0.05, "centre");
     assert!(rms(&at(0.0, -3.0)) > 1.5 * rms(&at(0.0, -15.0)) && peak(&at(0.0, -500.0)) < 1e-9, "distance");
     // turning the listener to face +X puts a sound at -Z on the left
-    let mut o = Offline::dry(4); o.listener(Vec3::ZERO, -std::f32::consts::FRAC_PI_2); o.play(Some(Vec3::new(0.0, 0.0, -5.0)), sym!("dig_wood"), 1.0, 1.0);
+    let mut o = Offline::dry(4); o.listener(Vec3::ZERO, std::f32::consts::FRAC_PI_2); o.play(Some(Vec3::new(0.0, 0.0, -5.0)), sym!("dig_wood"), 1.0, 1.0);
     let t = o.render(1.0); assert!(rms(&chan(&t, 0)) > 2.0 * rms(&chan(&t, 1)), "yaw");
     let tail = |cave: f32| { let mut o = Offline::new(4); o.music(false).ambience(false); o.scene(Scene { cave, ..Default::default() }); o.play(Some(Vec3::new(2.0, 0.0, -3.0)), sym!("dig_stone"), 1.0, 1.0); rms(&o.render(2.5)[48_000..]) };
     assert!(tail(1.0) > 50.0 * tail(0.0).max(1e-9), "cave tail {} vs {}", tail(1.0), tail(0.0));

@@ -135,6 +135,8 @@ pub fn classic(g: &Generator) -> Stage {
     let top = |x: i32, z: i32| g.ground_y(x, z) as f32;
     // ---- the word ----
     let (tx, tz) = CLASSIC_TITLE;
+    #[cfg(test)]
+    let (tx, tz) = std::env::var("HERO_TITLE").ok().and_then(|s| { let (a, b) = s.split_once(',')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) }).unwrap_or((tx, tz));
     let base = (0..WORD_LEN).map(|i| g.ground_y(tx + i, tz)).max().unwrap_or(100) + 1;
     let title = Placement { origin: BlockPos::new(tx, base, tz), along: (1, 0), back: (0, -1) };
     let mut s = Vec::new();

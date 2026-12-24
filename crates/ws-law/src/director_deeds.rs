@@ -159,7 +159,7 @@ impl Deeds {
                     self.verb(Verb::Kill, 1); self.add(Channel::Hunt, pos, 1, *species, tick); self.tagged(Verb::Kill, &d.tags, 1);
                     let predator = has(&d.tags, sym!("predator")); let region = RegionId::of(pos); let left = w.count_species(*species);
                     let total = match self.species_row(*species) { Some(r) => { r.kills = r.kills.saturating_add(16); r.total += 1; r.last_kill = tick; r.region = region; r.at = pos; r.total } None => 0 };
-                    if predator { self.key_add(Verb::Kill, sym!("predator"), 1); if self.tally(Verb::Kill, sym!("predator")) >= 6 { self.mark(sym!("predator_scarce"), *species, pos, 1, tick); } }
+                    if predator { self.key_add(Verb::Kill, sym!("predator"), 1); let n = self.tally(Verb::Kill, sym!("predator")); if n >= 6 { self.mark(sym!("predator_scarce"), *species, pos, 0, tick).n = n; } }
                     if total >= 10 && (left <= 3 || total >= 16) { self.mark(sym!("species_wiped"), *species, pos, 1, tick); }
                     else if let Some(m) = self.marks.iter_mut().find(|m| m.tag == sym!("species_wiped") && m.what == *species) { m.tick = tick; m.bias = 0; m.n += 1; }
                     let row = self.row_mut(region, tick); row.kills += 1; let k = row.kills; if k >= 20 { self.mark(sym!("kill_ground"), Sym::new("ground"), pos, 0, tick).n = k; }

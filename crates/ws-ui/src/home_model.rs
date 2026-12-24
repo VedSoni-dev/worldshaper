@@ -26,6 +26,10 @@ pub struct HomeData {
     pub bindings: Vec<(Action, String)>,
     /// The action waiting for a key press after `UiAction::Rebind`.
     pub listening: Option<Action>,
+    /// ACP agents found on this computer (ws-ai `detect_agents()`), for the "Any ACP agent" choice.
+    pub agents: Vec<AgentChoice>,
+    /// The last "Try it" (ws-ai `test_provider()`), for the provider it was run on.
+    pub ai_test: AiTest,
     /// Bundles the player tied up with `UiAction::SavePreset` (name, settings), kept by ws-app. Up to 8 are shown.
     pub presets: Vec<(String, WorldSettings)>,
     /// Nothing has ever been played on this Mac: Home shows the first-run moment (name, look, go) instead of the signpost.
@@ -71,6 +75,17 @@ pub struct CreationCard {
     pub limits: Vec<String>,
 }
 
+/// An agent on this computer that can speak ACP on stdio.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AgentChoice { pub name: String, /** what `AppSettings::ai_target` becomes when picked */ pub command: String, pub ready: bool, /** plain words: "Ready", "Sign in first", "Not installed" */ pub status: String }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TestState { #[default] Idle, Running, Passed, Failed }
+/// What "Try it" found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiTest { pub state: TestState, /** the provider it was run on; a result for another choice is not shown */ pub provider: AiProvider, pub millis: u32, /** a sample line it wrote, or the plain reason it failed */ pub line: String }
+impl Default for AiTest { fn default() -> Self { AiTest { state: TestState::Idle, provider: AiProvider::Off, millis: 0, line: String::new() } } }
+
 /// One plain line per provider: what choosing it means.
 pub const fn ai_blurb(p: AiProvider) -> &'static str {
     match p {
@@ -78,6 +93,8 @@ pub const fn ai_blurb(p: AiProvider) -> &'static str {
         AiProvider::Local => crate::os_str!("Free and private. Runs on this Mac, nothing leaves it.", "Free and private. Runs on this PC, nothing leaves it."),
         AiProvider::Claude => "Uses your own signed-in Claude account and its allowance.",
         AiProvider::ChatGpt => "Uses your own signed-in ChatGPT account and its allowance.",
+        AiProvider::Agent => "Any AI agent on this computer that speaks ACP, with its own account.",
+        AiProvider::Server => "Any server that speaks the common chat API, here or online.",
         AiProvider::ApiKey => "Your own API key. You pay per use.",
         AiProvider::Off => "No AI. The game is complete without it.",
     }
@@ -96,6 +113,8 @@ impl HomeData {
             AiProvider::Local => crate::os_str!("Imagination: Qwen on this Mac", "Imagination: Qwen on this PC"),
             AiProvider::Claude => "Imagination: Claude",
             AiProvider::ChatGpt => "Imagination: ChatGPT",
+            AiProvider::Agent => "Imagination: your agent",
+            AiProvider::Server => "Imagination: your server",
             AiProvider::ApiKey => "Imagination: API key",
             AiProvider::Auto | AiProvider::Off => "Imagination: built-in",
         }
@@ -723,10 +742,16 @@ pub fn demo_data() -> HomeData {
         ],
         ai: vec![
             (AiProvider::Auto, true, "Using Qwen on this Mac".into()), (AiProvider::Local, true, "qwen3:14b is running".into()), (AiProvider::Claude, true, "Signed in".into()),
-            (AiProvider::ChatGpt, false, "Not signed in on this Mac".into()), (AiProvider::ApiKey, false, "No key saved".into()), (AiProvider::Off, true, String::new()),
+            (AiProvider::ChatGpt, false, "Not signed in on this Mac".into()), (AiProvider::Agent, true, "Ready".into()), (AiProvider::Server, false, "No address yet".into()), (AiProvider::ApiKey, false, "No key saved".into()), (AiProvider::Off, true, String::new()),
         ],
         ai_in_use: AiProvider::Local, key_tail: String::new(), key_from_env: false, version: "0.1.0".into(), import: ImportView::default(),
         bindings: Action::ALL.iter().map(|a| (*a, crate::key_label(*a).to_string())).collect(), listening: None, in_game: false, presets: Vec::new(), first_run: false,
+        agents: vec![
+            AgentChoice { name: "Gemini CLI".into(), command: "gemini --acp".into(), ready: true, status: "Ready".into() },
+            AgentChoice { name: "Goose".into(), command: "goose acp".into(), ready: false, status: "Sign in first".into() },
+            AgentChoice { name: "Kiro".into(), command: "kiro acp".into(), ready: false, status: "Not installed".into() },
+        ],
+        ai_test: AiTest::default(),
     }
 }
 

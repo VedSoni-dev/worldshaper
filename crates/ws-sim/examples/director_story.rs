@@ -87,7 +87,7 @@ impl Bot {
                 let fell = self.doing == Do::Fell; let farm = self.doing == Do::Farm;
                 if self.target.is_none_or(|q| w.get_cell(q).is_air()) || s.is_multiple_of(400) {
                     out.push(Command::Dig(false));
-                    self.target = if fell { Self::find_block(w, 24, |d| d.tags.contains(&sym!("trunk"))) } else if farm { Self::find_block(w, 8, |d| d.tags.contains(&sym!("ripe"))) } else { let q = BlockPos::from_vec(p).down(); (q.y > 24).then_some(q) };
+                    self.target = if fell { Self::find_block(w, 24, |d| d.tags.contains(&sym!("trunk"))) } else if farm { Self::find_block(w, 8, |d| d.tags.contains(&sym!("ripe"))) } else { let q = BlockPos::from_vec(p).down(); (q.y > 24 && !w.player.in_water).then_some(q) };
                     match self.target { Some(q) if fell || farm => { Self::go(w, out, q.x as f32 + 1.6, q.z as f32 + 0.5); self.note(if fell { "trees found" } else { "crops cut" }); } None if fell => Self::go(w, out, p.x + 37.0, p.z + 11.0), None if !farm => Self::go(w, out, p.x + 6.0, p.z + 3.0), _ => {} }
                     return;
                 }
@@ -128,7 +128,8 @@ impl Bot {
 
 struct Run { style: Style, w: World, bot: Bot, seen: BTreeMap<String, u32>, ops: BTreeMap<&'static str, u32> }
 fn play(style: Style, hours: u64, seed: u64, kind: DirectorKind, quiet: bool) -> Run {
-    let mut s = WorldSettings { director: kind, ai_enabled: false, ..Default::default() }; if seed != 0 { s.seed = seed; s.classic_valley = false; }
+    // Powers are given from the start: the script plays someone who already knows how to cast and to make.
+    let mut s = WorldSettings { director: kind, ai_enabled: false, powers: Powers::Given, ..Default::default() }; if seed != 0 { s.seed = seed; s.classic_valley = false; }
     let mut w = World::new(s, &PlayerProfile::default()); let mut bot = Bot::new(style, seed ^ style as u64); let mut cmds = Vec::new(); let mut seen: BTreeMap<String, u32> = BTreeMap::new();
     let t0 = std::time::Instant::now(); let ticks = hours * 72_000; let mut worst = 0u128;
     for i in 0..ticks {

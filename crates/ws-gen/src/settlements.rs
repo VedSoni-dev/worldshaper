@@ -64,7 +64,7 @@ struct Style {
 }
 use Kind::*;
 const STYLES: &[Style] = &[
-    Style { key: "saltwright", biomes: &["saltflat", "glass_dunes", "stranded_reef"], wall: "plaster_white", base: "dressed_chalk", beam: "chalk_pillar", floor: "chalk_tiles", roof: "brick_tiles", ridge: "brick_slab", kind: Roof::Flat,
+    Style { key: "saltwright", biomes: &["saltflat", "glass_dunes", "stranded_reef", "dry_steppe"], wall: "plaster_white", base: "dressed_chalk", beam: "chalk_pillar", floor: "chalk_tiles", roof: "brick_tiles", ridge: "brick_slab", kind: Roof::Flat,
         window: "saltglass_pane", door: "paleleaf_door", fence: "stone_wall", lamp: "paper_lantern", path: "chalk_tiles", square: "chalk_tiles", bed: "bed", crop: "saltwort_ripe", raise: 0, wet: false, steep: 6,
         core: &[Pan, Hall, Pan, Store, Home, Shrine], fill: &[Home, Pan, Home, Home, Stall], pre: &["Salt", "White", "Brine", "Pan", "Glass", "Crust", "Dry", "Pale"], suf: &["mere", "pans", "reach", "flats", "rake", "wick", "stead", "shine"] },
     Style { key: "stiltfolk", biomes: &["fen", "black_mire", "lantern_marsh"], wall: "willow_plank", base: "willow_plank", beam: "willow_beam", floor: "willow_plank", roof: "reed_thatch", ridge: "reed_thatch", kind: Roof::Gable,
@@ -73,16 +73,16 @@ const STYLES: &[Style] = &[
     Style { key: "terracer", biomes: &["blossom_terraces", "paleleaf_wood", "amber_grove"], wall: "half_timber", base: "cobble", beam: "paleleaf_beam", floor: "paleleaf_plank", roof: "clay_rooftile", ridge: "clay_ridge", kind: Roof::Gable,
         window: "bullseye_pane", door: "paleleaf_door", fence: "paleleaf_fence", lamp: "paper_lantern", path: "cobble", square: "stone_tiles", bed: "bed", crop: "hullgrain_ripe", raise: 0, wet: false, steep: 9,
         core: &[Field, Hall, Bakery, Field, Home, Shrine, Field], fill: &[Home, Field, Home, Store, Home, Pen], pre: &["Blossom", "Step", "Plum", "Amber", "Terrace", "Pale", "Orchard", "Sweet"], suf: &["rise", "steps", "garth", "field", "hollow", "croft", "bank", "ley"] },
-    Style { key: "canopy", biomes: &["fig_jungle", "whorl_wood", "mistwood", "inverted_forest"], wall: "elder_plank", base: "elder_plank", beam: "lanternfig_log", floor: "elder_plank", roof: "lanternfig_leaves", ridge: "lanternfig_leaves", kind: Roof::Flat,
+    Style { key: "canopy", biomes: &["fig_jungle", "whorl_wood", "mistwood", "inverted_forest", "amber_grove"], wall: "elder_plank", base: "elder_plank", beam: "lanternfig_log", floor: "elder_plank", roof: "lanternfig_leaves", ridge: "lanternfig_leaves", kind: Roof::Flat,
         window: "elder_panel", door: "elder_door", fence: "elder_fence", lamp: "moth_lamp", path: "reed_mat", square: "elder_plank", bed: "hammock", crop: "kettleleaf_bush_ripe", raise: 7, wet: false, steep: 8,
         core: &[Home, Hall, Home, Store, Shrine, Rack], fill: &[Home, Home, Home, Field], pre: &["Fig", "High", "Bough", "Mist", "Whorl", "Lamp", "Moss", "Under"], suf: &["nest", "crown", "perch", "roost", "bower", "loft", "hang", "reach"] },
-    Style { key: "cloister", biomes: &["highcrag", "sky_meadow", "rime_spires"], wall: "dressed_stone", base: "dressed_stone", beam: "stone_pillar", floor: "stone_tiles", roof: "pine_shingles", ridge: "stone_slab", kind: Roof::Gable,
+    Style { key: "cloister", biomes: &["highcrag", "sky_meadow", "rime_spires", "snowfell", "pinehold", "heather_moor", "chalk_downs"], wall: "dressed_stone", base: "dressed_stone", beam: "stone_pillar", floor: "stone_tiles", roof: "pine_shingles", ridge: "stone_slab", kind: Roof::Gable,
         window: "stained_pane_blue", door: "pine_door", fence: "stone_wall", lamp: "chandelier", path: "stone_tiles", square: "stone_tiles", bed: "bed", crop: "rimekale_ripe", raise: 0, wet: false, steep: 12,
         core: &[Library, Dorm, Shrine, Dorm, Bakery, Field], fill: &[Dorm, Field, Store, Tower], pre: &["Saint", "High", "Quiet", "Cloud", "Bell", "Stone", "Vigil", "Long"], suf: &["hold", "cloister", "watch", "rest", "silence", "crag", "abbey", "stair"] },
     Style { key: "delver", biomes: &["pinehold", "heather_moor", "singing_mesa"], wall: "pine_beam", base: "cobble", beam: "pine_log", floor: "pine_plank", roof: "pine_shingles", ridge: "pine_slab", kind: Roof::Gable,
         window: "leaded_pane", door: "pine_door", fence: "pine_fence", lamp: "shuttered_lantern", path: "gravel", square: "cobble", bed: "bed", crop: "stormradish_ripe", raise: 0, wet: false, steep: 11,
         core: &[Mine, Forge, Hall, Mine, Store, Home], fill: &[Home, Home, Mine, Home, Pen], pre: &["Pick", "Deep", "Russet", "Char", "Adit", "Hammer", "Slag", "Lode"], suf: &["delve", "shaft", "ton", "works", "pit", "camp", "drift", "bank"] },
-    Style { key: "crossroads", biomes: &["dry_steppe", "flatcrown_veldt", "chalk_downs"], wall: "plaster_ochre", base: "mud_brick", beam: "mud_brick", floor: "brick_tiles", roof: "mud_brick", ridge: "brick_slab", kind: Roof::Flat,
+    Style { key: "crossroads", biomes: &["dry_steppe", "flatcrown_veldt", "chalk_downs", "paleleaf_wood", "singing_mesa"], wall: "plaster_ochre", base: "mud_brick", beam: "mud_brick", floor: "brick_tiles", roof: "mud_brick", ridge: "brick_slab", kind: Roof::Flat,
         window: "paleleaf_panel", door: "paleleaf_door", fence: "stone_wall", lamp: "paper_lantern", path: "path", square: "brick_tiles", bed: "bed", crop: "hullgrain_ripe", raise: 0, wet: false, steep: 7,
         core: &[Stall, Hall, Stall, Store, Stall, Home, Bakery], fill: &[Home, Stall, Home, Pen, Home], pre: &["Four", "Dust", "Market", "Cross", "Way", "Toll", "Camel", "Ochre"], suf: &["ways", "cross", "market", "halt", "well", "meet", "gate", "stop"] },
     Style { key: "boneholt", biomes: &["bone_orchard", "ember_steppe"], wall: "wool_white", base: "bonebed", beam: "great_rib", floor: "hide_rug", roof: "wool_red", ridge: "wool_red", kind: Roof::Gable,
@@ -94,7 +94,7 @@ const STYLES: &[Style] = &[
     Style { key: "shorefolk", biomes: &["shore", "palm_strand"], wall: "tabby", base: "tabby", beam: "drowned_timber", floor: "pine_plank", roof: "thatch_stairs", ridge: "thatch_slab", kind: Roof::Gable,
         window: "bullseye_pane", door: "willow_door", fence: "willow_fence", lamp: "lure_lamp", path: "sand", square: "tabby", bed: "bed", crop: "gourd_ripe", raise: 0, wet: false, steep: 5,
         core: &[Rack, Hall, Rack, Home, Store, Shrine], fill: &[Home, Rack, Home, Home, Stall], pre: &["Gull", "Tide", "Shell", "Net", "Kelp", "Oyster", "Drift", "Spray"], suf: &["haven", "strand", "landing", "cove", "hythe", "sands", "wash", "staithe"] },
-    Style { key: "fellherd", biomes: &["snowfell", "lichen_barrens", "heather_moor"], wall: "cobble", base: "cobble", beam: "pine_log", floor: "pine_plank", roof: "sod_roof", ridge: "sod_roof", kind: Roof::Gable,
+    Style { key: "fellherd", biomes: &["snowfell", "lichen_barrens", "heather_moor", "pinehold"], wall: "cobble", base: "cobble", beam: "pine_log", floor: "pine_plank", roof: "sod_roof", ridge: "sod_roof", kind: Roof::Gable,
         window: "pine_panel", door: "pine_door", fence: "stone_wall", lamp: "shuttered_lantern", path: "gravel", square: "cobble", bed: "bed", crop: "rimekale_ripe", raise: 0, wet: false, steep: 10,
         core: &[Pen, Hall, Pen, Home, Store, Shrine], fill: &[Home, Pen, Home, Forge, Home], pre: &["Wool", "Fell", "Snow", "Heather", "Cold", "Drover", "Rime", "Lamb"], suf: &["fold", "garth", "thwaite", "shiel", "side", "stead", "beck", "pen"] },
 ];
@@ -136,6 +136,8 @@ pub struct Plan {
     spokes: Vec<Spoke>, square_r: i32,
     /// Cells of the little paths from doors to their street.
     walks: Vec<(i32, i32, i32)>,
+    /// Things that stand on the ground wherever it is: (x, z, first and last layer above the ground, block).
+    props: Vec<(i32, i32, i8, i8, Sym)>,
 }
 
 // ---------------------------------------------------------------------------------------------- building a house in a box
@@ -362,7 +364,7 @@ fn site_new(g: &Generator, cx: i32, cz: i32) -> Option<Site> {
     None
 }
 /// The road between two sites, if the ground lets one be built: not through the valley, not across open water.
-fn road_new(g: &Generator, a: &Site, b: &Site) -> Option<Road> {
+fn road_new(g: &Generator, a: &Site, b: &Site) -> Option<Way> {
     let r = Road::new((a.center.x, a.center.z), (b.center.x, b.center.z), a.seed ^ b.seed.rotate_left(7), true);
     let (mut wet, mut run, mut worst) = (0, 0, 0);
     for i in 1..32 {
@@ -371,10 +373,27 @@ fn road_new(g: &Generator, a: &Site, b: &Site) -> Option<Road> {
         let c = g.ground(x as i32, z as i32);
         if c.water > c.y { wet += 1; run += 1; worst = worst.max(run); } else { run = 0; }
     }
-    (wet <= 6 && worst <= 2).then_some(r)
+    (wet <= 6 && worst <= 2).then(|| Way { spans: Arc::new(spans(g, &r)), road: r })
 }
 
-#[derive(Clone)] struct CellInfo { east: Option<Road>, south: Option<Road> }
+/// A stretch of a road over water: from s0 to s1 along it, with the height of the bank at each end.
+type Span = (f32, f32, i32, i32);
+/// A road between two settlements and where it needs bridges.
+#[derive(Clone)] struct Way { road: Road, spans: Arc<Vec<Span>> }
+#[derive(Clone)] struct CellInfo { east: Option<Way>, south: Option<Way> }
+fn spans(g: &Generator, r: &Road) -> Vec<Span> {
+    let mut out = Vec::new();
+    let (mut open, mut last_land) = (None::<(f32, i32)>, g.ground_y(r.a.0 as i32, r.a.1 as i32));
+    let n = (r.len / 2.0) as i32;
+    for i in 0..=n {
+        let s = i as f32 * 2.0;
+        let (x, z) = r.pt(s);
+        let c = g.ground(x.floor() as i32, z.floor() as i32);
+        if c.water > c.y { if open.is_none() { open = Some((s - 2.0, last_land.max(c.water))); } }
+        else { if let Some((s0, y0)) = open.take() { out.push((s0, s + 0.5, y0, c.y.max(y0.min(c.y)))); } last_land = c.y; }
+    }
+    out
+}
 thread_local! {
     static SITES: RefCell<Vec<(u64, i32, i32, Option<Site>)>> = const { RefCell::new(Vec::new()) };
     static CELLS: RefCell<Vec<(u64, i32, i32, Arc<CellInfo>)>> = const { RefCell::new(Vec::new()) };
@@ -425,10 +444,10 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
     // Streets: the roads to the neighbours, then stubs until there are at least two.
     let mut spokes: Vec<Spoke> = Vec::new();
     let here = cell(g, fp, cx, cz);
-    if let Some(r) = here.east { spokes.push(Spoke { road: r, rev: false }); }
-    if let Some(r) = here.south { spokes.push(Spoke { road: r, rev: false }); }
-    if let Some(r) = cell(g, fp, cx - 1, cz).east { spokes.push(Spoke { road: r, rev: true }); }
-    if let Some(r) = cell(g, fp, cx, cz - 1).south { spokes.push(Spoke { road: r, rev: true }); }
+    if let Some(r) = &here.east { spokes.push(Spoke { road: r.road, rev: false }); }
+    if let Some(r) = &here.south { spokes.push(Spoke { road: r.road, rev: false }); }
+    if let Some(r) = &cell(g, fp, cx - 1, cz).east { spokes.push(Spoke { road: r.road, rev: true }); }
+    if let Some(r) = &cell(g, fp, cx, cz - 1).south { spokes.push(Spoke { road: r.road, rev: true }); }
     let want = 2 + (s.seed >> 5 & 1) as usize;
     let mut k = 0u32;
     while spokes.len() < want && k < 8 {
@@ -436,7 +455,7 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
         // Of sixteen directions, the driest and most level one that is not already a street.
         let mut best = (f32::MAX, 0.0f32);
         for i in 0..16 {
-            let a = i as f32 * 0.3927 + (s.seed % 39) as f32 / 100.0;
+            let a = i as f32 * std::f32::consts::FRAC_PI_8 + (s.seed % 39) as f32 / 100.0;
             let (ax, az) = (a.cos(), a.sin());
             if spokes.iter().any(|q| { let o = q.out(); o.0 * ax + o.1 * az > 0.5 }) { continue; }
             let mut cost = (hash2(s.seed, i, k as i32) % 5) as f32;
@@ -471,7 +490,9 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
     rects.push((c.x - square_r, c.z - square_r, c.x + square_r, c.z + square_r));
     if !st.core.contains(&Shrine) || s.seed >> 17 & 1 == 0 { let (bb, _) = special(st, Bell, s.seed); put(bb, Bell, BlockPos::new(c.x + 3, c.y, c.z - 1), 0, &mut built); }
     // Plots along the streets, nearest first.
-    let kinds = st.core.iter().chain(st.fill.iter().cycle()).copied();
+    let bedroom = match st.key { "cloister" => Dorm, "conclave" => Tower, _ => Home };
+    let mut trade = st.core.iter().chain(st.fill.iter().cycle()).copied();
+    let kinds = (0..40).map(move |i| if i >= 2 && i % 2 == 0 { bedroom } else { trade.next().unwrap_or(Home) });
     let mut slots = Vec::new();
     for j in 0..6 { for (i, _) in spokes.iter().enumerate() { for side in [1.0f32, -1.0] { slots.push((i, square_r as f32 + 9.0 + 12.0 * j as f32, side)); } } }
     let mut slot = slots.into_iter();
@@ -522,10 +543,49 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
             break;
         }
     }
+    let mut props: Vec<(i32, i32, i8, i8, Sym)> = Vec::new();
+    let free = |x: i32, z: i32, rects: &[(i32, i32, i32, i32)]| !rects.iter().any(|r| x >= r.0 - 1 && x <= r.2 + 1 && z >= r.1 - 1 && z <= r.3 + 1);
+    match st.key {
+        // The village on the giant: ribs arch over the two oldest streets, and the skull looks down the first.
+        "boneholt" => {
+            let rib = Sym::new("great_rib");
+            for sp in spokes.iter().take(2) {
+                let o = sp.out();
+                let mut d = square_r as f32 + 5.0;
+                while d < STREET - 4.0 {
+                    let (px, pz) = sp.pt(d);
+                    for side in [1.0f32, -1.0] {
+                        let (x, z) = ((px - o.1 * 3.6 * side).floor() as i32, (pz + o.0 * 3.6 * side).floor() as i32);
+                        if free(x, z, &rects[1..]) { props.push((x, z, 1, 6, rib)); }
+                        let (x, z) = ((px - o.1 * 2.5 * side).floor() as i32, (pz + o.0 * 2.5 * side).floor() as i32);
+                        props.push((x, z, 7, 7, rib));
+                    }
+                    props.push((px.floor() as i32, pz.floor() as i32, 8, 8, Sym::new("chalk")));
+                    d += 9.0;
+                }
+            }
+        }
+        // The cloister keeps a wall, with a gap where each street goes out.
+        "cloister" => {
+            let (wall, cap) = (Sym::new("dressed_stone"), Sym::new("stone_wall"));
+            let rw = 44.0f32;
+            let mut last = (i32::MAX, i32::MAX);
+            for i in 0..360 {
+                let a = i as f32 * std::f32::consts::TAU / 360.0;
+                let (x, z) = (c.x + (a.cos() * rw).round() as i32, c.z + (a.sin() * rw).round() as i32);
+                if (x, z) == last { continue; }
+                last = (x, z);
+                if spokes.iter().any(|q| { let (ss, dd) = q.dist(x as f32 + 0.5, z as f32 + 0.5); ss > 0.0 && dd.abs() < 2.6 }) || !free(x, z, &rects[1..]) { continue; }
+                props.push((x, z, 1, 3, wall));
+                if (x + z) & 1 == 0 { props.push((x, z, 4, 4, cap)); }
+            }
+        }
+        _ => {}
+    }
     let square = BlockPos::new(c.x + 1, c.y + 1, c.z + 2);
     let settlement = Settlement { id: (cx as u32 as u64) << 32 | cz as u32 as u64, name: name(st, s.seed), culture: Sym::new(st.key), abandoned: s.abandoned, center: BlockPos::new(c.x, c.y + 1, c.z),
         homes, works, square, bell: bell.unwrap_or(BlockPos::new(c.x, c.y + 1, c.z)) };
-    Plan { site: s, settlement, built, spokes, square_r, walks }
+    Plan { site: s, settlement, built, spokes, square_r, walks, props }
 }
 /// The whole plan of the settlement of a cell.
 pub fn plan(g: &Generator, fp: u64, cx: i32, cz: i32) -> Option<Arc<Plan>> {
@@ -537,7 +597,8 @@ pub fn plan(g: &Generator, fp: u64, cx: i32, cz: i32) -> Option<Arc<Plan>> {
 struct Paint { surf: Cell, deck: Cell, rail: Cell, pier: Cell, width: f32, marks: bool, sign: Cell, marker: Cell }
 
 /// Lay the part of a road between s0 and s1 that crosses this column: a surface on land, a deck on piles over water.
-fn paint_road(g: &Generator, buf: &mut ColumnBuf, r: &Road, s0: f32, s1: f32, p: &Paint, soft: &[u8], keep: &[(i32, i32, i32, i32)]) {
+#[allow(clippy::too_many_arguments)]
+fn paint_road(g: &Generator, buf: &mut ColumnBuf, r: &Road, s0: f32, s1: f32, p: &Paint, soft: &[u8], keep: &[(i32, i32, i32, i32)], spans: &[Span]) {
     let (ox, oz) = buf.origin();
     // Cheap reject: the column against the straight line.
     let (sc, dc) = { let (rx, rz) = (ox as f32 + 16.0 - r.a.0, oz as f32 + 16.0 - r.a.1); (rx * r.dir.0 + rz * r.dir.1, -rx * r.dir.1 + rz * r.dir.0) };
@@ -550,9 +611,11 @@ fn paint_road(g: &Generator, buf: &mut ColumnBuf, r: &Road, s0: f32, s1: f32, p:
         if ad > p.width + 1.3 || in_valley(g, x, z, 16) || keep.iter().any(|k| x >= k.0 && x <= k.2 && z >= k.1 && z <= k.3) { continue; }
         let i = lx | lz << 5;
         let (gy, wy) = (buf.ground[i] as i32, buf.water[i] as i32);
-        if wy > gy {
-            let dy = wy + 1;
-            if ad <= p.width { buf.set(x, dy, z, p.deck); if (s as i32).rem_euclid(6) == 0 && ad < 0.8 { for y in gy + 1..dy { buf.set(x, y, z, p.pier); } } }
+        // A bridge runs level with its banks: from the height of one to the height of the other, never lower than the water.
+        let span = spans.iter().find(|sp| s >= sp.0 && s <= sp.1);
+        if wy > gy || span.is_some_and(|sp| { let t = ((s - sp.0) / (sp.1 - sp.0).max(1.0)).clamp(0.0, 1.0); (sp.2 as f32 + (sp.3 - sp.2) as f32 * t).round() as i32 > gy + 1 }) {
+            let dy = match span { Some(sp) => { let t = ((s - sp.0) / (sp.1 - sp.0).max(1.0)).clamp(0.0, 1.0); ((sp.2 as f32 + (sp.3 - sp.2) as f32 * t).round() as i32).max(wy + 1) } None => wy + 1 };
+            if ad <= p.width { buf.set(x, dy, z, p.deck); for y in dy + 1..=dy + 3 { if !buf.get(x, y, z).is_air() { buf.set(x, y, z, Cell::AIR); } } if (s as i32).rem_euclid(6) == 0 && ad < 0.8 { for y in (buf.ground[i] as i32) + 1..dy { buf.set(x, y, z, p.pier); } } }
             else if ad <= p.width + 1.0 && (s as i32).rem_euclid(3) == 0 { buf.set(x, dy, z, p.deck); buf.set(x, dy + 1, z, p.rail); }
             continue;
         }
@@ -579,7 +642,7 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
     let (ccx, ccz) = ((ox + 16).div_euclid(CELL), (oz + 16).div_euclid(CELL));
     let here = cell(g, fp, ccx, ccz);
     let (west, north) = (cell(g, fp, ccx - 1, ccz), cell(g, fp, ccx, ccz - 1));
-    let roads = [here.east, here.south, west.east, north.south];
+    let roads = [here.east.clone(), here.south.clone(), west.east.clone(), north.south.clone()];
     let mut sm: Option<Arc<Vec<u8>>> = None;
     if roads.iter().any(|r| r.is_some()) {
         let sf = sm.get_or_insert_with(|| soft(reg)).clone();
@@ -587,7 +650,7 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
         let mut keep = Vec::new();
         structures::footprints(g, ox, oz, &mut keep);
         let p = Paint { surf: id("path"), deck: id("pine_slab"), rail: id("pine_fence"), pier: id("pine_beam"), width: 1.5, marks: true, sign: id("signpost"), marker: id("trail_marker") };
-        for r in roads.iter().flatten() { paint_road(g, buf, r, STREET - 2.0, r.len - STREET + 2.0, &p, &sf, &keep); }
+        for w in roads.iter().flatten() { paint_road(g, buf, &w.road, STREET - 2.0, w.road.len - STREET + 2.0, &p, &sf, &keep, &w.spans); }
     }
     // Settlements in reach of this column.
     for cz in (oz - REACH).div_euclid(CELL)..=(oz + 31 + REACH).div_euclid(CELL) { for cx in (ox - REACH).div_euclid(CELL)..=(ox + 31 + REACH).div_euclid(CELL) {
@@ -613,7 +676,7 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
         let surf_is_thin = !matches!(reg.block(p.surf.block()).shape, Shape::Cube);
         for sp in &pl.spokes {
             let (a, b) = if sp.rev { (sp.road.len - STREET, sp.road.len) } else { (0.0, STREET.min(sp.road.len)) };
-            if surf_is_thin { let q = Paint { surf: id("path"), ..p }; paint_road(g, buf, &sp.road, a, b, &q, &sf, &[]); } else { paint_road(g, buf, &sp.road, a, b, &p, &sf, &[]); }
+            if surf_is_thin { let q = Paint { surf: id("path"), ..p }; paint_road(g, buf, &sp.road, a, b, &q, &sf, &[], &[]); } else { paint_road(g, buf, &sp.road, a, b, &p, &sf, &[], &[]); }
         }
         // The square: level, paved, open to the sky.
         let r = pl.square_r;
@@ -645,6 +708,13 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
             if st.raise != 7 { structures::clear_box(buf, b.origin.x, b.origin.z, fx, fz, b.origin.y - 2, &sf); }
             structures::stamp(reg, &b.def, b.origin, b.rot, buf, true);
         }
+        for (x, z, y0, y1, k) in &pl.props {
+            if *x < ox || *x > ox + 31 || *z < oz || *z > oz + 31 { continue; }
+            let i = (*x - ox) as usize | ((*z - oz) as usize) << 5;
+            let gy = (buf.ground[i] as i32).max(buf.water[i] as i32);
+            let cell = Cell::new(reg.block_id(*k));
+            for y in gy + *y0 as i32..=gy + *y1 as i32 { buf.set(*x, y, *z, cell); }
+        }
         // Lamps where the streets leave the square.
         if !s.abandoned {
             let lamp = id("lamp_post");
@@ -661,7 +731,7 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
 pub fn claims(g: &Generator, x0: i32, z0: i32, x1: i32, z1: i32) -> bool {
     let fp = print(g);
     for cz in (z0 - REACH).div_euclid(CELL)..=(z1 + REACH).div_euclid(CELL) { for cx in (x0 - REACH).div_euclid(CELL)..=(x1 + REACH).div_euclid(CELL) {
-        if let Some(s) = site(g, fp, cx, cz) { if s.center.x >= x0 - REACH && s.center.x <= x1 + REACH && s.center.z >= z0 - REACH && s.center.z <= z1 + REACH { return true; } }
+        if let Some(s) = site(g, fp, cx, cz) && s.center.x >= x0 - REACH && s.center.x <= x1 + REACH && s.center.z >= z0 - REACH && s.center.z <= z1 + REACH { return true; }
     } }
     false
 }
@@ -694,7 +764,26 @@ pub fn landmarks(g: &Generator, x: i32, z: i32, r: i32, out: &mut Vec<Landmark>)
     for s in near(g, x, z, r.min(2048)) { out.push(Landmark { key: s.culture, name: s.name, at: s.center, r: REACH as u16 }); }
 }
 
+/// Roads with an end within r of (x, z), as points every 12 blocks from one square to the other.
+pub fn roads(g: &Generator, x: i32, z: i32, r: i32) -> Vec<Vec<(i32, i32)>> {
+    let fp = print(g);
+    let r = r.clamp(0, 8192);
+    let mut out = Vec::new();
+    for cz in (z - r).div_euclid(CELL) - 1..=(z + r).div_euclid(CELL) { for cx in (x - r).div_euclid(CELL) - 1..=(x + r).div_euclid(CELL) {
+        let info = cell(g, fp, cx, cz);
+        for road in [&info.east, &info.south].into_iter().flatten().map(|w| &w.road) {
+            let n = (road.len / 12.0).ceil() as i32;
+            let pts: Vec<(i32, i32)> = (0..=n).map(|i| { let p = road.pt(road.len * i as f32 / n as f32); (p.0.floor() as i32, p.1.floor() as i32) }).collect();
+            let near = |p: &(i32, i32)| ((p.0 - x) as i64).pow(2) + ((p.1 - z) as i64).pow(2) <= (r as i64).pow(2);
+            if pts.first().is_some_and(near) || pts.last().is_some_and(near) { out.push(pts); }
+        }
+    } }
+    out
+}
+
 impl Generator {
+    /// Roads between settlements with an end within `r` of (x, z): each a line of points 12 blocks apart, for maps and for finding the way.
+    pub fn roads_near(&self, x: i32, z: i32, r: i32) -> Vec<Vec<(i32, i32)>> { roads(self, x, z, r) }
     /// Settlements whose centre is within `r` blocks of (x, z), nearest first. Deterministic for a world and cheap: nothing is generated,
     /// a settlement costs about a hundred ground samples the first time a thread asks and nothing after.
     pub fn settlements_near(&self, x: i32, z: i32, r: i32) -> Vec<Settlement> { near(self, x, z, r) }

@@ -85,6 +85,22 @@ fn main() {
     let mut depth = 0;
     for z in -60..0 { for x in -40..40 { let g = generator.ground(x, z); if g.water - g.y > depth { depth = g.water - g.y; wet = Vec3::new(x as f32 + 0.5, g.water as f32 + 0.3, z as f32 + 0.5); } } }
     println!("underwater shot at {wet:?}, {depth} m of water");
+    // Glasswater Falls: stand at the lowest ground within reach and look back up at it
+    let falls = Vec3::new(117.5, 0.0, 84.5);
+    let (mut low, mut low_at, mut high) = (i32::MAX, falls, i32::MIN);
+    for k in 0..48 { for rad in [14.0f32, 20.0, 26.0, 32.0] {
+        let a = k as f32 / 48.0 * std::f32::consts::TAU;
+        let (x, z) = ((falls.x + a.cos() * rad) as i32, (falls.z + a.sin() * rad) as i32);
+        let g = generator.ground(x, z);
+        let y = g.y.max(g.water);
+        high = high.max(y);
+        if y < low { low = y; low_at = Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5); }
+    } }
+    let falls_mid = Vec3::new(falls.x, (low + high) as f32 * 0.5, falls.z);
+    println!("falls: low ground {low} at {low_at:?}, high {high}");
+    // a second look from a third of the way in, standing on whatever ground is there
+    let fx = low_at.lerp(Vec3::new(falls.x, low_at.y, 64.5), 0.4);
+    let falls_near = Vec3::new(fx.x, gy(fx.x as i32, fx.z as i32).max(generator.ground(fx.x as i32, fx.z as i32).water as f32 + 1.0) + 1.7, fx.z);
     let shots = [
         Shot { name: "01_sunrise_spawn", time: 0.035, eye, look: eye + Vec3::new(0.05, -0.10, -1.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.35, snow: 0.0, fov: 75.0, target: None, underwater: false, lightning: 0.0, glow: 0 },
         Shot { name: "02_morning_valley", time: 0.12, eye: sp + Vec3::new(34.0, 30.0, 52.0), look: sp + Vec3::new(-10.0, -6.0, -70.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 65.0, target: None, underwater: false, lightning: 0.0, glow: 0 },
@@ -105,6 +121,10 @@ fn main() {
         Shot { name: "17_foliage", time: 0.2, eye: village + Vec3::new(13.0, 10.0, 15.0), look: village + Vec3::new(6.0, 13.0, 6.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 60.0, target: None, underwater: false, lightning: 0.0, glow: 0 },
         Shot { name: "18_storm_bolt", time: 0.3, eye: village + Vec3::new(24.0, 8.0, 28.0), look: village + Vec3::new(0.0, 12.0, 0.0), weather: WeatherKind::Storm, strength: 1.0, cloud: 0.95, snow: 0.0, fov: 75.0, target: None, underwater: false, lightning: 0.9, glow: 0 },
         Shot { name: "19_torch_night", time: 0.78, eye: Vec3::new(20.5, gy(20, 12) + 1.62, 12.5), look: Vec3::new(14.0, gy(14, 6) + 1.0, 6.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.2, snow: 0.0, fov: 75.0, target: None, underwater: false, lightning: 0.0, glow: 14 },
+        Shot { name: "20_first_minute", time: 0.004, eye, look: eye + Vec3::new(0.05, -0.08, -1.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.35, snow: 0.0, fov: 75.0, target: None, underwater: false, lightning: 0.0, glow: 0 },
+        Shot { name: "21_falls", time: 0.22, eye: low_at + Vec3::new(0.0, 5.0, 0.0), look: falls_mid, weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 70.0, target: None, underwater: false, lightning: 0.0, glow: 0 },
+        Shot { name: "22_falls_close", time: 0.22, eye: falls_near, look: Vec3::new(falls.x, falls_near.y + 6.0, 66.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 70.0, target: None, underwater: false, lightning: 0.0, glow: 0 },
+        Shot { name: "23_trees_mid", time: 0.2, eye: sp + Vec3::new(10.0, 12.0, 30.0), look: sp + Vec3::new(-40.0, 4.0, -60.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 60.0, target: None, underwater: false, lightning: 0.0, glow: 0 },
         Shot { name: "16_tower_clouds", time: 0.25, eye: village + Vec3::new(14.0, 1.0, 16.0), look: village + Vec3::new(0.0, 14.0, 0.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.5, snow: 0.0, fov: 75.0, target: None, underwater: false, lightning: 0.0, glow: 0 },
     ];
     let mut snap = Snapshot::default();
@@ -114,11 +134,13 @@ fn main() {
         snap.player.dig = s.target.map(|t| t.1).unwrap_or(0.0);
         snap.player.glow = s.glow;
         snap.player.pos = s.eye - Vec3::new(0.0, 1.62, 0.0); snap.player.prev = snap.player.pos; snap.player.eye = 1.62;
-        snap.sky = SkyState { time: s.time, lightning: s.lightning, underwater: s.underwater, weather: s.weather, weather_strength: s.strength, cloud: s.cloud, snow: s.snow, wetness: if s.weather == WeatherKind::Storm { 0.9 } else { 0.0 }, moon_phase: 0.42, wind: [0.9, 0.35], ..SkyState::default() };
+        snap.sky = SkyState { time: s.time, lightning: 0.0, underwater: s.underwater, weather: s.weather, weather_strength: s.strength, cloud: s.cloud, snow: s.snow, wetness: if s.weather == WeatherKind::Storm { 0.9 } else { 0.0 }, moon_phase: 0.42, wind: [0.9, 0.35], ..SkyState::default() };
         let cam = cam_at(s.eye, s.look, s.fov);
         let mut st = ws_render::FrameStats::default();
-        for _ in 0..frames {
+        for k in 0..frames {
             *clock += 1.0 / 60.0;
+            // lightning strikes three frames before the picture is taken
+            if k + 3 >= frames { snap.sky.lightning = s.lightning; }
             st = r.frame(&FrameInput { snap, alpha: 1.0, cam, time: *clock, dt: 1.0 / 60.0, ui: None, atlas: &[], hide_hand: true });
         }
         st

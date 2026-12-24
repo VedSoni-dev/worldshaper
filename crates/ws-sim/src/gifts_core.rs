@@ -127,9 +127,10 @@ pub struct GiftState {
     gossip: Vec<(Gift, u8, u64)>, spoke_at: u64,
     /// Tick a law was last written by word.
     pub law_written: u64,
-    /// Levels taken or added by laws in force (derived every step).
-    #[serde(skip)] pub law_adj: [i8; 9],
+    /// Levels taken or added by laws in force (refreshed once a second).
+    pub law_adj: [i8; 9],
     #[serde(skip)] pub(crate) scratch: Vec<EntityInfo>,
+    #[serde(skip)] pub(crate) seen: Vec<(Thing, bool)>,
 }
 
 fn kind_ix(k: Option<ThingKind>) -> u8 { k.map_or(0, |k| k as u8 + 1) }

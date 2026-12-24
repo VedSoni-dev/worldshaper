@@ -53,7 +53,7 @@ impl WorldRead for Mock {
 #[derive(Clone, Debug)]
 struct Fired { tick: u64, template: Sym, kind: EvKind, tier: EvTier, harmful: bool, warned: u32, need: u32, faded: bool, scale: u8, hp: u8, since_death: Option<u64>, key: u64 }
 #[derive(Default)]
-struct Log { gifts: u32, villagers: u32, blocks: Vec<(u64, BlockPos, Sym, bool)>, spawned: u32, speeches: Vec<(u64, String)>, proposals: Vec<Law>, stamps: Vec<(Sym, BlockPos)>, fired: Vec<Fired>, max_temp: usize, max_inst: usize, refused: u32 }
+struct Log { retired: u32, gifts: u32, villagers: u32, blocks: Vec<(u64, BlockPos, Sym, bool)>, spawned: u32, speeches: Vec<(u64, String)>, proposals: Vec<Law>, stamps: Vec<(Sym, BlockPos)>, fired: Vec<Fired>, max_temp: usize, max_inst: usize, refused: u32 }
 
 struct Sim { w: Mock, law: LawState, dir: Director, inbox: Vec<Event>, next_law: u32, next_ent: u32, log: Log, bot: Bot, nanos: Vec<u32>, time: bool }
 impl Sim {
@@ -115,6 +115,7 @@ impl Sim {
             Op::GiveItem { to, thing, count } => { assert!(to == EntityId::PLAYER && self.w.reg.exists(thing) && count > 0); self.log.gifts += count as u32; }
             Op::SpawnVillager(v) => { assert!(!v.name.is_empty() && !v.bio.is_empty() && v.key.is_some(), "a stranger without a name"); self.log.villagers += 1; let at = BlockPos::new(v.home.0, v.home.1, v.home.2); self.w.ents.push(Mock::ent(self.next_ent, Kinds::VILLAGER, sym!("villager"), at, Props::EMPTY)); self.next_ent += 1; }
             Op::Emit(e) => self.inbox.push(*e),
+            Op::Retire(t) => { assert!(self.w.reg.exists(t)); self.log.retired += 1; }
             Op::Kill { .. } | Op::Hurt { .. } | Op::Explode { .. } | Op::Ignite { .. } => panic!("the Director never hurts anything directly"),
             _ => {}
         }
@@ -396,7 +397,7 @@ fn the_director_learns_what_the_player_throws_back() {
         let count = |s: &Sim| s.log.fired.iter().filter(|f| f.tick > cut && f.tick <= cut + HOUR && f.kind == EvKind::Species).count();
         plain_n += count(&plain); veto_n += count(&vetoed);
         // A reverted (template, binding) pair stays away for 72000 ticks.
-        for (i, f) in vetoed.log.fired.iter().enumerate() { if let Some(p) = vetoed.dir.past.iter().find(|p| p.reverted && p.bind_key == f.key && p.template == f.template) { for g in &vetoed.log.fired[i + 1..] { assert!(!(g.template == f.template && g.key == f.key && g.tick < p.tick + 72_000), "{} came back {} ticks after it was thrown back", g.template, g.tick - p.tick); } } }
+        for p in vetoed.dir.past.iter().filter(|p| p.reverted) { for g in &vetoed.log.fired { assert!(!(g.template == p.template && g.key == p.bind_key && g.tick > p.tick && g.tick < p.tick + 72_000), "{} came back {} ticks after it was thrown back", g.template, g.tick - p.tick); } }
     }
     println!("veto: {plain_n} species in the hour after the third revert when nothing was reverted, {veto_n} when three were");
     assert!(plain_n >= 6 && veto_n * 2 <= plain_n, "species after three reverts: {veto_n} against {plain_n} untouched");
@@ -438,14 +439,14 @@ fn a_new_species_is_composed_validated_registered_and_spawned() {
     assert!(s.force("sp_stump_sprite")); let before = s.w.reg.species.len(); s.bot.profile = Profile::Idle; s.bot.stay = Some(FOREST.offset(0, 0, 30)); s.run(12_000);
     assert_eq!(s.w.reg.species.len(), before + 1, "no species registered");
     let m = &s.dir.made[0]; let d = s.w.reg.species(m.key).unwrap(); let parent = s.w.reg.species(m.parent).unwrap();
-    assert!(d.origin == Origin::Director && d.name.to_lowercase().ends_with("sprite") && d.props.get(Prop::Breeds) == 0 && d.habitat.weight == 0 && !d.lore.is_empty(), "{d:?}");
-    let mut base = parent.props; base.set(Prop::Breeds, 0); base.set(Prop::Size, d.props.get(Prop::Size)); assert!(d.props.distance(&base) <= 40 + wildness(&s.w.s) && d.props.distance(&base) > 0);
+    assert!(d.origin == Origin::Director && d.name.to_lowercase().ends_with("sprite") && d.props.get(Prop::Breeds) > 0 && d.rules.len() > parent.rules.len().min(6) && d.habitat.weight == 0 && !d.lore.is_empty(), "{d:?}");
+    let mut base = parent.props; base.set(Prop::Breeds, d.props.get(Prop::Breeds)); base.set(Prop::Size, d.props.get(Prop::Size)); assert!(d.props.distance(&base) <= 40 + wildness(&s.w.s) && d.props.distance(&base) > 0);
     assert!((4..=6).contains(&s.w.count_species(m.key)), "{} founders", s.w.count_species(m.key));
     let law = s.w.laws.iter().find(|l| l.key == m.law_key).expect("its law was not proposed"); assert!(law.mods.iter().any(|x| x.prop == Prop::Breeds && x.sel.id == m.key) && law.expires.is_none() && m.law == Some(law.id));
     assert!(s.law.history.iter().any(|e| e.kind == EntryKind::Birth && e.cause.counts.iter().any(|c| c.1 >= 100)), "no birth entry with the logs counted");
     println!("species: {} from {} ({}), changed {:?}", d.name, parent.name, d.lore, d.props.iter().filter(|(p, v)| parent.props.get(*p) != *v).collect::<Vec<_>>());
     // Thrown back: the kind is marked as dying out and the Director learns.
-    let id = law.id; s.revert(id); s.run(200); assert!(s.dir.made[0].reverted && s.dir.veto[EvKind::Species.ix()] == 25);
+    let id = law.id; s.revert(id); s.run(200); assert!(s.dir.made[0].reverted && s.dir.veto[EvKind::Species.ix()] == 25 && s.log.retired == 1, "a thrown-back kind is retired");
 }
 fn envy() -> Sim {
     let mut s = Sim::new(4, DirectorKind::Trickster, Profile::Only(Do::Gift));

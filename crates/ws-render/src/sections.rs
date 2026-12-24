@@ -18,7 +18,7 @@ const RUN_GAP: u32 = 256;
 /// Depth-only quads are nearly free, draw calls are not: shadow casters go out as one run per section.
 const SHADOW_RUN_GAP: u32 = 8192;
 /// Foliage shells are drawn for sections with geometry this close, metres.
-pub const SHELL_RANGE: f32 = 34.0;
+pub const SHELL_RANGE: f32 = 52.0;
 const WIN: i32 = 32;
 const WIN_Y: i32 = 8;
 const CELLS: usize = (WIN * WIN * WIN_Y) as usize;
@@ -216,7 +216,8 @@ impl Sections {
             (Some((t, true)), true) => t,
             (Some((t, true)), false) => { self.uncount(col); t }
             (p, true) => {
-                let ci = self.cols.entry(col).or_insert(ColInfo { count: 0, fade_t0: now + FADE_DELAY, in_range: false });
+                // (assumed in range until the next cull says otherwise, which happens before anything is drawn)
+                let ci = self.cols.entry(col).or_insert(ColInfo { count: 0, fade_t0: now + FADE_DELAY, in_range: true });
                 ci.count += 1;
                 if ci.count > 1 && now < ci.fade_t0 {
                     // The column is still arriving: wait until its sections stop coming before the distant tile lets go,

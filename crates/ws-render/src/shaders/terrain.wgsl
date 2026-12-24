@@ -10,6 +10,7 @@ const F_DETAIL: u32 = 256u;
 const F_ALPHA: u32 = 512u;
 const F_TWO_SIDED: u32 = 1024u;
 const F_WATER_TOP: u32 = 2048u;
+const F_FLOW: u32 = 16384u;        // water whose surface slopes: it is running
 const F_SHELL_SHIFT: u32 = 12u;  // bits 12-13: foliage shell number (0 = the block face itself)
 const FADE_TIME: f32 = 0.45;
 
@@ -66,6 +67,8 @@ fn decode(vi: u32, water: bool) -> Decoded {
             d.local.y -= f32(7u - code) / 8.0;
             let all = (w2 >> 13u) & 0xFFFu;
             if (face == 2u || all != 0xFFFu) { d.flags |= F_WATER_TOP; }
+            let c0 = all & 7u;
+            if (((all >> 3u) & 7u) != c0 || ((all >> 6u) & 7u) != c0 || ((all >> 9u) & 7u) != c0) { d.flags |= F_FLOW; }
         } else {
             ao = f32((w2 >> (13u + 2u * c)) & 3u) / 3.0;
             d.flags |= (w2 >> 21u) & 15u;
@@ -122,7 +125,9 @@ fn make(vi: u32, slot: u32, water: bool, cull_back: bool) -> VOut {
     o.info = vec2<u32>(d.mat, d.flags);
     o.qsize = vec3<f32>(d.qsize, clamp((t - sec.fade_t0) / FADE_TIME, 0.0, 1.0));
     o.clip = G.view_proj * vec4<f32>(rel, 1.0);
-    if (cull_back && (d.flags & F_TWO_SIDED) == 0u) {
+    // Leaf blocks keep their back faces: through the bites in a crown's outline you see its shaded inside, not the sky.
+    let keep_back = cull_back && (d.flags & F_DETAIL) == 0u && u32(materials[d.mat].params2.z) == 1u;
+    if (cull_back && !keep_back && (d.flags & F_TWO_SIDED) == 0u) {
         // One-sided quads in a pipeline without back-face culling: drop the ones facing away.
         if (dot(d.n, section_rel(sec, d.cull_ref)) > 0.0) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
     }
@@ -294,13 +299,21 @@ fn shade(v: VOut, facing: bool) -> Shaded {
         let edges = flags & F_EDGES;
         let leafy = u32(m2.z) == 1u;
         var leaf_gap = 0.0;
+        var clump = 1.0;
         if (leafy) {
             // The block face is the inside of the crown: the gaps between leaves go dark instead of see-through, so the
-            // shells in front read as leaves over shade. Far away it all settles into one flat tone.
-            let lm = textureSample(patterns, repeat_samp, face_uv(v.wp, ng) * m2.x, 18).r;
-            leaf_gap = (1.0 - smoothstep(0.10, 0.24, lm)) * (1.0 - smoothstep(26.0, 60.0, dist));
-            let near = 1.0 - smoothstep(26.0, 60.0, dist);
-            s.albedo *= mix(1.0, 0.36, leaf_gap) * mix(1.0, 0.86, near);
+            // shells in front read as leaves over shade.
+            let luv = face_uv(v.wp, ng);
+            let lm = textureSample(patterns, repeat_samp, luv * m2.x, 18).r;
+            // the same leaf shapes four times larger stand for clumps of foliage once single leaves are too small to see
+            let c1 = textureSample(patterns, repeat_samp, luv * 0.25 + vec2<f32>(0.31, 0.17), 18).r;
+            let c2 = textureSample(patterns, repeat_samp, luv * 0.5 + vec2<f32>(0.73, 0.41), 18).r;
+            clump = smoothstep(0.08, 0.62, c1 * 0.55 + c2 * 0.45);
+            let near = 1.0 - smoothstep(30.0, 64.0, dist);
+            let mid = smoothstep(18.0, 46.0, dist) * (1.0 - smoothstep(130.0, 220.0, dist));
+            leaf_gap = (1.0 - smoothstep(0.10, 0.24, lm)) * near;
+            s.albedo *= mix(1.0, 0.36, leaf_gap) * mix(1.0, 0.86, near) * mix(1.0, 0.78 + 0.32 * clump, mid);
+            if (!facing) { s.albedo *= 0.45; }
         }
         var uax = vec3<f32>(0.0, 0.0, 1.0); var vax = vec3<f32>(0.0, 1.0, 0.0);
         if (abs(ng.y) > 0.5) { uax = vec3<f32>(1.0, 0.0, 0.0); vax = vec3<f32>(0.0, 0.0, 1.0); }
@@ -316,15 +329,18 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             n = normalize(ng + bend * 0.95);
             let rim = max(max(e0, e1), max(e2, e3));
             s.albedo = mix(s.albedo, s.albedo * 1.16 + vec3<f32>(0.018), rim * 0.55);
-            if (leafy && dist < 36.0) {
-                // at the outer corners of a crown the gaps open up, so its outline is leaves and not a box
-                let wide = 0.17;
-                let c0 = f32(edges & 1u) * (1.0 - smoothstep(0.0, wide, v.quv.x));
-                let c1 = f32((edges >> 1u) & 1u) * (1.0 - smoothstep(0.0, wide, v.qsize.x - v.quv.x));
-                let c2 = f32((edges >> 2u) & 1u) * (1.0 - smoothstep(0.0, wide, v.quv.y));
-                let c3 = f32((edges >> 3u) & 1u) * (1.0 - smoothstep(0.0, wide, v.qsize.y - v.quv.y));
-                if (leaf_gap * max(max(c0, c1), max(c2, c3)) > 0.3) { out.cover = 0.0; }
-            }
+        }
+        if (leafy && edges != 0u && facing && dist < 240.0) {
+            // A crown should not end in the straight edges and square corners of its blocks. Along every outer edge the
+            // outline is bitten back: leaf by leaf up close, clump by clump further off, and the corners are rounded.
+            let du = min(mix(9.0, v.quv.x, f32(edges & 1u)), mix(9.0, v.qsize.x - v.quv.x, f32((edges >> 1u) & 1u)));
+            let dv = min(mix(9.0, v.quv.y, f32((edges >> 2u) & 1u)), mix(9.0, v.qsize.y - v.quv.y, f32((edges >> 3u) & 1u)));
+            let de = min(du, dv);
+            let far = smoothstep(18.0, 40.0, dist);
+            let bite = mix(0.17 * step(0.3, leaf_gap), 0.05 + 0.34 * (1.0 - clump), far);
+            let r = 0.44;
+            let corner = du < r && dv < r && length(vec2<f32>(r - du, r - dv)) > r - 0.10 * clump;
+            if (de < bite || corner) { out.cover = 0.0; }
         }
         // turf and other topped blocks let their top colour hang over the side
         if (materials[mat].color_top.w > 0.5 && abs(ng.y) < 0.5 && ((edges >> 3u) & 1u) == 1u) {
@@ -395,7 +411,7 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     // each layer keeps fewer leaves than the one below, from its own part of the pattern; all thin out with distance
     let uv = face_uv(v.wp, v.n) * m2.x + vec2<f32>(0.37, 0.61) * shell;
     let lm = textureSample(patterns, repeat_samp, uv, 18).r;
-    let thin = smoothstep(20.0, 33.0, dist);
+    let thin = smoothstep(30.0, 50.0, dist);
     // seen edge-on a layer of leaves would stack up into a solid sheet: let it thin out instead
     let vd = -v.rel / max(dist, 1e-4);
     let graze = 1.0 - smoothstep(0.08, 0.42, abs(dot(v.n, vd)));
@@ -484,9 +500,30 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             // foam where the water meets land: a thin bright line at the edge, then broken bands that lap in and out
             let lap = smoothstep(0.25, 0.6, 0.5 + r2.x + r1.y * 0.6 + 0.3 * sin(vdepth * 11.0 - t * 1.6));
             let foam = max((1.0 - smoothstep(0.0, 0.7, vdepth)) * lap, 1.0 - smoothstep(0.03, 0.14, vdepth));
-            let fc = (G.ambient_sky.rgb + G.key_color.rgb * 0.5 * sh * G.key_dir.w) * sky_l * 0.9 + vec3<f32>(0.02);
-            col = mix(col, fc, foam * 0.85);
+            let fcs = (G.ambient_sky.rgb + G.key_color.rgb * 0.5 * sh * G.key_dir.w) * sky_l * 0.9 + vec3<f32>(0.02);
+            col = mix(col, fcs, foam * 0.85);
             alpha = max(alpha, foam * 0.85);
+        }
+        let fc = (G.ambient_sky.rgb + G.key_color.rgb * 0.5 * sh * G.key_dir.w) * sky_l * 0.9 + vec3<f32>(0.02);
+        if (abs(v.n.y) < 0.5) {
+            // the open side of water is water falling: streaks running down, white where it lands
+            let fu = face_uv(v.wp, v.n);
+            // long thin threads at two speeds; nearer the foot they break up into white
+            let s1 = textureSample(noise_tex, repeat_samp, vec2<f32>(fu.x / 2.0, fu.y / 32.0 - t * 0.30)).a;
+            let s2 = textureSample(noise_tex, repeat_samp, vec2<f32>(fu.x + 0.3, fu.y / 16.0 - t * 0.47)).r;
+            let s3 = textureSample(noise_tex, repeat_samp, vec2<f32>(fu.x / 4.0 + 0.7, fu.y / 64.0 - t * 0.19)).g;
+            let fall = clamp(1.0 - v.quv.y / max(v.qsize.y, 1.0), 0.0, 1.0);          // 0 at the lip, 1 at the foot
+            let streak = smoothstep(0.50, 0.66, s1 * 0.5 + s2 * 0.35 + s3 * 0.3 + fall * 0.10);
+            let foot = (1.0 - smoothstep(0.0, 2.2, v.quv.y)) * (0.6 + 0.4 * s2);
+            let lip = 1.0 - smoothstep(0.0, 0.35, v.qsize.y - v.quv.y);
+            let white = clamp(max(0.22 + streak * 0.62, max(foot, lip * 0.8)), 0.0, 1.0);
+            col = mix(col, fc * 1.08, white);
+            alpha = max(alpha, 0.62 + 0.36 * white);
+        } else if (top && (v.info.y & F_FLOW) != 0u) {
+            // a sloping surface is running water: broken white riding on it
+            let churn = smoothstep(0.52, 0.8, 0.5 + r2.x * 1.3 + r1.y * 0.8 + 0.2 * sin(dot(wxz, vec2<f32>(3.1, 2.3)) - t * 5.0));
+            col = mix(col, fc, churn * 0.8);
+            alpha = max(alpha, churn * 0.85);
         }
     } else {
         // seen from below: a bright window to the sky

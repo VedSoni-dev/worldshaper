@@ -12,11 +12,12 @@ mod platform_windows;
 mod prompt;
 mod provider;
 mod secret;
+mod server;
 mod worker;
 #[cfg(test)]
 mod tests;
 
-pub use secret::{KeySource, Secret, KEYCHAIN_ACCOUNT, KEYCHAIN_SERVICE};
+pub use secret::{KeySource, Secret, KEYCHAIN_ACCOUNT, KEYCHAIN_SERVER_ACCOUNT, KEYCHAIN_SERVICE};
 
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use secret::{KeyStore, SharedSecret};
@@ -31,6 +32,8 @@ pub const KEY_ENV: &str = "GAME_AI_KEY";
 pub const BASE_URL_ENV: &str = "GAME_AI_BASE_URL";
 pub const DAILY_CAP_ENV: &str = "GAME_AI_DAILY_CAP";
 pub const OLLAMA_URL_ENV: &str = "GAME_AI_OLLAMA_URL";
+/// The optional key for an OpenAI-compatible server (`AiProvider::Server`), instead of the Keychain.
+pub const SERVER_KEY_ENV: &str = "GAME_AI_SERVER_KEY";
 pub const DEFAULT_DAILY_CAP: u32 = 500;
 /// performance.md `ai_req_q`: a request that does not fit is refused at once.
 pub const QUEUE: usize = 16;
@@ -54,12 +57,22 @@ impl AiError {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct AiStats { /** Requests sent to a paid service today (UTC), retries included. The local model is not counted. */ pub sent_today: u32, pub daily_cap: u32, /** Since start. */ pub answered: u32, pub from_cache: u32, pub failed: u32 }
 
-/// Where requests go right now.
+/// An ACP agent found on this Mac, for the list in Settings. Put `command` into `AppSettings::ai_target` to use it.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) enum Route { Off, ApiKey { model: String }, Local { model: String }, Agent { provider: AiProvider, model: String } }
+pub struct DetectedAgent { pub name: String, /** Absolute program path and its options, exactly as `ai_target` takes it. */ pub command: String, /** False when something it needs is missing; `note` says what. */ pub ready: bool, pub note: String, /** True only for agents that were run for real with this game. */ pub verified: bool }
+
+/// The result of `Ai::test_provider`, for the Settings screen.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub enum ProviderTest { #[default] Idle, Running, Done { ok: bool, millis: u32, /** A line the provider wrote, "" on failure. */ sample: String, /** One plain sentence: what answered and how fast, or what to do about it. */ note: String } }
+
+/// Where requests go right now. `id` is the command or address, so that answers from one are never served as another's.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Route { Off, ApiKey { model: String }, Local { model: String }, Agent { provider: AiProvider, model: String, id: String }, Server { model: String, small: bool, capped: bool, id: String } }
+
+pub(crate) enum Job { Ask(AiRequest), Test }
 
 pub(crate) struct Config {
-    pub provider: AiProvider, /** As given; each provider uses it only if it is one of its own models. */ pub model: String,
+    pub provider: AiProvider, /** As given; each provider uses it only if it is one of its own models. */ pub model: String, /** `AppSettings::ai_target`. */ pub target: String, pub server_key: Option<Secret>,
     pub cache_dir: PathBuf, pub base_url: String, pub ollama_url: String, pub key: Option<Secret>, pub store: Box<dyn KeyStore>,
     pub daily_cap: u32, pub cache_entries: usize, pub attempts: u32, pub backoff_ms: u64, /** First pause after an outage; doubles up to two minutes. */ pub cooloff_ms: u64,
     /** Test override of the per-kind timeouts. */ pub timeout_ms: Option<u64>,
@@ -69,7 +82,7 @@ pub(crate) struct Config {
 
 impl Config {
     /// `var` is the environment, passed in so tests never touch the real one.
-    pub fn from_env(provider: AiProvider, model: &str, cache_dir: PathBuf, var: &dyn Fn(&str) -> Option<String>) -> Config {
+    pub fn from_env(provider: AiProvider, model: &str, target: &str, cache_dir: PathBuf, var: &dyn Fn(&str) -> Option<String>) -> Config {
         let base_url = match var(BASE_URL_ENV) {
             Some(u) if http::valid_base_url(u.trim()) => u.trim().trim_end_matches('/').to_owned(),
             Some(_) => { log::warn!("{BASE_URL_ENV} ignored: it must be https, or http on this machine"); DEFAULT_BASE_URL.to_owned() }
@@ -81,7 +94,7 @@ impl Config {
             None => ollama::DEFAULT_URL.to_owned(),
         };
         Config {
-            provider, model: model.trim().to_owned(), cache_dir, base_url, ollama_url,
+            provider, model: model.trim().to_owned(), target: target.trim().to_owned(), server_key: var(SERVER_KEY_ENV).and_then(|k| Secret::parse(&k).ok()), cache_dir, base_url, ollama_url,
             key: var(KEY_ENV).and_then(|k| Secret::parse(&k).ok()), store: secret::system_store(),
             daily_cap: var(DAILY_CAP_ENV).and_then(|v| v.trim().parse().ok()).unwrap_or(DEFAULT_DAILY_CAP),
             cache_entries: CACHE_ENTRIES, attempts: 3, backoff_ms: 400, cooloff_ms: 5000, timeout_ms: None, tools: None, agent: None, ram: ollama::ram_bytes(),
@@ -100,17 +113,18 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_el
 pub(crate) struct Shared {
     pub attempts: u32, pub backoff_ms: u64, pub cooloff_ms: u64, pub timeout_ms: Option<u64>,
     pub http: http::Http, pub ollama: ollama::Ollama,
-    key: RwLock<Option<SharedSecret>>, key_source: AtomicU8,
+    key: RwLock<Option<SharedSecret>>, key_source: AtomicU8, server_key: RwLock<Option<SharedSecret>>, pub server_key_dirty: AtomicBool, pub server_key_loaded: AtomicBool,
     /// The Keychain is only touched on the AI threads (or at shutdown): `store_dirty` asks for the stored key to be made equal to the one in memory.
     pub store: Mutex<Box<dyn KeyStore>>, pub store_dirty: AtomicBool,
-    pub chosen: Mutex<(AiProvider, String)>, route: RwLock<Route>,
+    pub chosen: Mutex<(AiProvider, String, String)>, route: RwLock<Route>, pub dir: PathBuf,
+    pub detected: Mutex<Vec<DetectedAgent>>, pub server: Mutex<Option<(String, Arc<server::Server>)>>, pub reaped: AtomicBool, pub test: Mutex<ProviderTest>,
     pub available: Mutex<Vec<(AiProvider, bool, String)>>, pub available_at: Mutex<Option<Instant>>,
     /// Children we own. The pids are kept apart so that shutdown can signal them without waiting for a lock.
     pub ollama_child: Mutex<Option<Child>>, pub ollama_pid: AtomicI32, pub agent: Mutex<Option<acp::Acp>>, pub agent_pid: AtomicI32, pub agent_ready: AtomicBool, pub agent_cwd: Mutex<Option<PathBuf>>,
-    pub retry_agent_at: Mutex<Option<(Instant, String)>>, pub retry_ollama_at: Mutex<Option<Instant>>, pub warmed: Mutex<String>,
+    pub retry_agent_at: Mutex<Option<(Instant, String, String)>>, pub retry_ollama_at: Mutex<Option<Instant>>, pub warmed: Mutex<String>,
     pub warming: AtomicBool, pub needs_refresh: AtomicBool, pub closing: AtomicBool, pub refreshing: Mutex<()>,
     pub tools: Option<provider::Tools>, pub agent_spec: Option<acp::AcpSpec>, pub ram: u64, pub env: Vec<(String, String)>,
-    pub in_flight: AtomicU32, pub offline: AtomicBool, pub outages: AtomicU32, pub open_until: Mutex<Option<Instant>>, last_error: AtomicU8,
+    pub in_flight: AtomicU32, pub offline: AtomicBool, pub outages: AtomicU32, pub open_until: Mutex<Option<Instant>>, pub last_error: AtomicU8,
     pub cache: Mutex<cache::Cache>, pub usage: Mutex<cache::Usage>, day: AtomicU64, sent: AtomicU32, daily_cap: AtomicU32,
     pub answered: AtomicU32, pub from_cache: AtomicU32, pub failed: AtomicU32,
     pub replies: Sender<AiReply>, wake: Sender<()>,
@@ -122,6 +136,8 @@ impl Shared {
         *self.key.write().unwrap_or_else(|e| e.into_inner()) = key.map(Arc::new);
         self.key_source.store(source as u8, Relaxed);
     }
+    pub fn server_key(&self) -> Option<SharedSecret> { self.server_key.read().unwrap_or_else(|e| e.into_inner()).clone() }
+    fn put_server_key(&self, key: Option<Secret>) { *self.server_key.write().unwrap_or_else(|e| e.into_inner()) = key.map(Arc::new); }
     pub fn source(&self) -> KeySource { match self.key_source.load(Relaxed) { 1 => KeySource::Env, 2 => KeySource::Keychain, _ => KeySource::None } }
     pub fn route(&self) -> Route { self.route.read().unwrap_or_else(|e| e.into_inner()).clone() }
     pub fn set_route(&self, r: Route) { *self.route.write().unwrap_or_else(|e| e.into_inner()) = r; }
@@ -134,11 +150,12 @@ impl Shared {
         self.day.store(u.now().day, Relaxed); self.sent.store(u.now().count, Relaxed);
         ok
     }
+    pub fn spend_left(&self) -> bool { self.sent_today() < self.daily_cap.load(Relaxed) }
     fn sent_today(&self) -> u32 { if self.day.load(Relaxed) == cache::today() { self.sent.load(Relaxed) } else { 0 } }
     pub fn online(&self) { self.offline.store(false, Relaxed); self.outages.store(0, Relaxed); *lock(&self.open_until) = None; }
     /// The part of choosing a route that needs no probing, so a key or provider change takes effect before the call returns.
     fn quick_route(&self) {
-        let (chosen, wanted) = lock(&self.chosen).clone();
+        let (chosen, wanted, target) = lock(&self.chosen).clone();
         let now = self.route();
         let with_key = || if self.key().is_some() { Route::ApiKey { model: api_model(&wanted) } } else { Route::Off };
         let next = match chosen {
@@ -147,7 +164,8 @@ impl Shared {
             // A local model that is already in use stays; otherwise the key, until the next look says more.
             AiProvider::Auto => if matches!(now, Route::Local { .. }) { now } else { with_key() },
             AiProvider::Local => if matches!(now, Route::Local { .. }) { now } else { Route::Off },
-            AiProvider::Claude | AiProvider::ChatGpt => if matches!(&now, Route::Agent { provider, .. } if *provider == chosen) { now } else { Route::Off },
+            AiProvider::Claude | AiProvider::ChatGpt | AiProvider::Agent => if matches!(&now, Route::Agent { provider, id, .. } if *provider == chosen && *id == target.trim()) { now } else { Route::Off },
+            AiProvider::Server => if matches!(&now, Route::Server { id, .. } if *id == target.trim()) { now } else { Route::Off },
         };
         self.set_route(next);
     }
@@ -155,20 +173,26 @@ impl Shared {
     /// Called once at start by the first AI thread when the environment gave no key.
     pub fn load_stored_key(&self) {
         if self.key().is_some() || self.store_dirty.load(Relaxed) { return; }
-        let found = lock(&self.store).load();
+        let found = lock(&self.store).load(KEYCHAIN_ACCOUNT);
         // A key typed in while the Keychain was being read wins.
         if let Some(k) = found && self.key().is_none() && !self.store_dirty.load(Relaxed) { self.put_key(Some(k), KeySource::Keychain); self.quick_route(); }
     }
     /// Makes the Keychain match memory. Idempotent, so a set followed by a clear always ends cleared.
     pub fn sync_store(&self) {
         let mut store = lock(&self.store);
+        if self.server_key_dirty.swap(false, Relaxed) {
+            let ok = match self.server_key() { Some(k) => store.save(KEYCHAIN_SERVER_ACCOUNT, &k), None => store.delete(KEYCHAIN_SERVER_ACCOUNT) };
+            if !ok && self.server_key().is_some() { self.set_error(AiError::KeyNotSaved); }
+        }
+        // The server's key is only read from the Keychain once a server is the chosen provider.
+        if lock(&self.chosen).0 == AiProvider::Server && !self.server_key_loaded.swap(true, Relaxed) && self.server_key().is_none() && let Some(k) = store.load(KEYCHAIN_SERVER_ACCOUNT) { self.put_server_key(Some(k)); }
         if !self.store_dirty.swap(false, Relaxed) { return; }
-        let ok = match self.key() { Some(k) => store.save(&k), None => store.delete() };
+        let ok = match self.key() { Some(k) => store.save(KEYCHAIN_ACCOUNT, &k), None => store.delete(KEYCHAIN_ACCOUNT) };
         if !ok && self.key().is_some() { self.set_error(AiError::KeyNotSaved); log::warn!("ai: the key could not be saved to the Keychain; it will be forgotten on quit"); }
     }
 }
 
-pub struct Ai { shared: Arc<Shared>, jobs: Sender<AiRequest>, replies: Receiver<AiReply>, _stop: Sender<()> }
+pub struct Ai { shared: Arc<Shared>, jobs: Sender<Job>, replies: Receiver<AiReply>, _stop: Sender<()> }
 
 impl Ai {
     /// The automatic choice: a local model if Ollama is running, else GAME_AI_KEY or the Keychain key, else nothing.
@@ -176,10 +200,14 @@ impl Ai {
     pub fn start(model: &str, cache_dir: PathBuf) -> Ai { Ai::start_with(AiProvider::Auto, model, cache_dir) }
 
     /// `provider` and `model` are `AppSettings::ai_provider` and `ai_model`. Returns at once; programs are looked for and started on the AI threads.
-    pub fn start_with(provider: AiProvider, model: &str, cache_dir: PathBuf) -> Ai { Ai::start_cfg(Config::from_env(provider, model, cache_dir, &|k| std::env::var(k).ok())) }
+    pub fn start_with(provider: AiProvider, model: &str, cache_dir: PathBuf) -> Ai { Ai::start_with_target(provider, model, "", cache_dir) }
+
+    /// The same with `AppSettings::ai_target`: the command of an ACP agent (`Agent`) or the address of an OpenAI-compatible server (`Server`).
+    /// The target must only ever come from what the player typed or picked, never from a world or creation file.
+    pub fn start_with_target(provider: AiProvider, model: &str, target: &str, cache_dir: PathBuf) -> Ai { Ai::start_cfg(Config::from_env(provider, model, target, cache_dir, &|k| std::env::var(k).ok())) }
 
     pub(crate) fn start_cfg(cfg: Config) -> Ai {
-        let (jobs, job_rx) = bounded::<AiRequest>(QUEUE);
+        let (jobs, job_rx) = bounded::<Job>(QUEUE);
         let (reply_tx, replies) = unbounded();
         let (wake, wake_rx) = bounded::<()>(1);
         let (stop, stop_rx) = bounded::<()>(0);
@@ -188,7 +216,9 @@ impl Ai {
         let shared = Arc::new(Shared {
             http: http::Http::new(&cfg.base_url), ollama: ollama::Ollama::new(&cfg.ollama_url), attempts: cfg.attempts.max(1), backoff_ms: cfg.backoff_ms, cooloff_ms: cfg.cooloff_ms, timeout_ms: cfg.timeout_ms,
             key: RwLock::new(cfg.key.map(Arc::new)), key_source: AtomicU8::new(source as u8), store: Mutex::new(cfg.store), store_dirty: AtomicBool::new(false),
-            chosen: Mutex::new((cfg.provider, cfg.model)), route: RwLock::new(Route::Off), available: Mutex::new(Vec::new()), available_at: Mutex::new(None),
+            server_key_loaded: AtomicBool::new(cfg.server_key.is_some()), server_key: RwLock::new(cfg.server_key.map(Arc::new)), server_key_dirty: AtomicBool::new(false),
+            dir: cfg.cache_dir.clone(), detected: Mutex::new(Vec::new()), server: Mutex::new(None), reaped: AtomicBool::new(false), test: Mutex::new(ProviderTest::Idle),
+            chosen: Mutex::new((cfg.provider, cfg.model, cfg.target)), route: RwLock::new(Route::Off), available: Mutex::new(Vec::new()), available_at: Mutex::new(None),
             ollama_child: Mutex::new(None), ollama_pid: AtomicI32::new(0), agent: Mutex::new(None), agent_pid: AtomicI32::new(0), agent_ready: AtomicBool::new(false), agent_cwd: Mutex::new(None),
             retry_agent_at: Mutex::new(None), retry_ollama_at: Mutex::new(None), warmed: Mutex::new(String::new()),
             warming: AtomicBool::new(!matches!(cfg.provider, AiProvider::Off | AiProvider::ApiKey)), needs_refresh: AtomicBool::new(false), closing: AtomicBool::new(false), refreshing: Mutex::new(()),
@@ -213,7 +243,7 @@ impl Ai {
         let id = parse::request_id(&r);
         if self.shared.route() == Route::Off { self.refuse(id); return; }
         self.shared.in_flight.fetch_add(1, Relaxed);
-        if self.jobs.try_send(r).is_err() { self.shared.in_flight.fetch_sub(1, Relaxed); self.refuse(id); }
+        if self.jobs.try_send(Job::Ask(r)).is_err() { self.shared.in_flight.fetch_sub(1, Relaxed); self.refuse(id); }
     }
     fn refuse(&self, id: u32) { self.shared.failed.fetch_add(1, Relaxed); let _ = self.shared.replies.send(AiReply::Failed { id }); }
 
@@ -225,16 +255,18 @@ impl Ai {
         let busy = s.in_flight.load(Relaxed).min(255) as u8;
         let route = s.route();
         if route == Route::Off { return if s.warming.load(Relaxed) { AiStatus::Busy(busy.max(1)) } else { AiStatus::NoKey }; }
-        if !matches!(route, Route::Local { .. }) && s.sent_today() >= s.daily_cap.load(Relaxed) { return AiStatus::Capped; }
+        if !matches!(route, Route::Local { .. } | Route::Server { capped: false, .. }) && s.sent_today() >= s.daily_cap.load(Relaxed) { return AiStatus::Capped; }
         if s.offline.load(Relaxed) { return AiStatus::Offline; }
         if busy == 0 { AiStatus::Ready } else { AiStatus::Busy(busy) }
     }
 
     /// Changes who imagines, from the options screen. Returns at once; a local server or an agent is started on the AI threads,
     /// and `status()` reads `Busy` until it is ready.
-    pub fn set_provider(&self, provider: AiProvider, model: &str) {
+    pub fn set_provider(&self, provider: AiProvider, model: &str) { let target = lock(&self.shared.chosen).2.clone(); self.set_provider_target(provider, model, &target); }
+    /// The same with `AppSettings::ai_target` (an agent's command or a server's address).
+    pub fn set_provider_target(&self, provider: AiProvider, model: &str, target: &str) {
         let s = &self.shared;
-        *lock(&s.chosen) = (provider, model.trim().to_owned());
+        *lock(&s.chosen) = (provider, model.trim().to_owned(), target.trim().to_owned());
         *lock(&s.retry_agent_at) = None; *lock(&s.retry_ollama_at) = None;
         s.quick_route();
         s.warming.store(!matches!(provider, AiProvider::Off | AiProvider::ApiKey), Relaxed);
@@ -242,12 +274,32 @@ impl Ai {
         s.online();
         s.refresh_soon();
     }
+    /// ACP agents found on this Mac, each with the command to store in `ai_target`. Never blocks: the list is made on the AI
+    /// threads at start and whenever `available()` asks for a fresh look. Only the disk is looked at; nothing is started.
+    pub fn detect_agents(&self) -> Vec<DetectedAgent> { lock(&self.shared.detected).clone() }
+    /// Runs one tiny request (a villager's greeting) through the provider in use, skipping the cache. Returns at once;
+    /// read the outcome with `test_result()`, which goes `Running` and then `Done`.
+    pub fn test_provider(&self) {
+        *lock(&self.shared.test) = ProviderTest::Running;
+        if self.jobs.try_send(Job::Test).is_err() { *lock(&self.shared.test) = ProviderTest::Done { ok: false, millis: 0, sample: String::new(), note: "Busy right now. Try again in a moment".to_owned() }; }
+    }
+    pub fn test_result(&self) -> ProviderTest { lock(&self.shared.test).clone() }
+    /// The optional key for an OpenAI-compatible server, kept in the Keychain apart from the Claude key and only ever sent to that server.
+    pub fn set_server_key(&self, key: &str) -> Result<(), String> {
+        let key = Secret::parse(key).map_err(str::to_owned)?;
+        self.shared.put_server_key(Some(key));
+        self.server_key_changed();
+        Ok(())
+    }
+    pub fn clear_server_key(&self) { self.shared.put_server_key(None); self.server_key_changed(); }
+    fn server_key_changed(&self) { let s = &self.shared; s.server_key_loaded.store(true, Relaxed); s.server_key_dirty.store(true, Relaxed); s.online(); s.refresh_soon(); }
+    pub fn server_key_hint(&self) -> Option<String> { self.shared.server_key().map(|k| k.hint()) }
     /// The provider answering requests right now. `Auto` never comes back: it reads as what it chose, `Off` when that is nothing.
     pub fn provider_in_use(&self) -> AiProvider {
-        match self.shared.route() { Route::Off => AiProvider::Off, Route::ApiKey { .. } => AiProvider::ApiKey, Route::Local { .. } => AiProvider::Local, Route::Agent { provider, .. } => provider }
+        match self.shared.route() { Route::Off => AiProvider::Off, Route::ApiKey { .. } => AiProvider::ApiKey, Route::Local { .. } => AiProvider::Local, Route::Agent { provider, .. } => provider, Route::Server { .. } => AiProvider::Server }
     }
     /// The model answering requests right now, "" when none.
-    pub fn model_in_use(&self) -> String { match self.shared.route() { Route::Off => String::new(), Route::ApiKey { model } | Route::Local { model } | Route::Agent { model, .. } => model } }
+    pub fn model_in_use(&self) -> String { match self.shared.route() { Route::Off => String::new(), Route::ApiKey { model } | Route::Local { model } | Route::Agent { model, .. } | Route::Server { model, .. } => model } }
     /// Every provider, whether picking it would work, and one plain sentence saying why or why not.
     /// Never blocks: it returns what the AI threads last found and asks them to look again when that is old.
     pub fn available(&self) -> Vec<(AiProvider, bool, String)> {
@@ -275,7 +327,7 @@ impl Ai {
     /// "…" and the last four characters of the key in use, for the options screen. None without a key.
     pub fn key_hint(&self) -> Option<String> { self.shared.key().map(|k| k.hint()) }
     pub fn last_error(&self) -> AiError { AiError::from_u8(self.shared.last_error.load(Relaxed)) }
-    /// Requests a day to paid services (API key, Claude, ChatGPT). 0 stops all sending; cached answers are still served.
+    /// Requests a day to anything that may cost money (API key, agents, a server that is not on this Mac). 0 stops all sending; cached answers are still served.
     pub fn set_daily_cap(&self, cap: u32) { self.shared.daily_cap.store(cap, Relaxed); }
     pub fn stats(&self) -> AiStats {
         let s = &self.shared;
@@ -292,7 +344,7 @@ impl Drop for Ai {
         s.closing.store(true, Relaxed);
         s.sync_store();
         acp::kill_group(s.agent_pid.swap(0, Relaxed), acp::SIGKILL);
-        match s.ollama_child.try_lock() { Ok(mut child) => provider::stop_child(&mut child, &s.ollama_pid), Err(_) => acp::kill_group(s.ollama_pid.swap(0, Relaxed), acp::SIGTERM) }
+        match s.ollama_child.try_lock() { Ok(mut child) => provider::stop_child(&mut child, &s.ollama_pid, &s.dir), Err(_) => acp::kill_group(s.ollama_pid.swap(0, Relaxed), acp::SIGTERM) }
         if let Ok(mut cwd) = s.agent_cwd.try_lock() && let Some(dir) = cwd.take() { let _ = std::fs::remove_dir(dir); }
     }
 }

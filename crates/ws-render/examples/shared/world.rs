@@ -6,7 +6,8 @@ use ws_gen::Generator;
 use ws_types::*;
 use ws_voxel::{mesh_section, Column, LodTile, MeshInput, MeshOutput, MeshScratch};
 
-pub struct World { pub reg: Arc<Registry>, pub generator: Generator, pub spawn: BlockPos, #[allow(dead_code)] pub centre: ColumnPos, pub meshes: Vec<MeshOutput>, pub tiles: Vec<LodTile> }
+#[allow(dead_code)]
+pub struct World { pub reg: Arc<Registry>, pub generator: Generator, pub spawn: BlockPos, pub centre: ColumnPos, pub meshes: Vec<MeshOutput>, pub tiles: Vec<LodTile> }
 
 /// `radius` columns of full detail around the village, tiles out to 16 columns.
 pub fn build(radius: i32) -> World {

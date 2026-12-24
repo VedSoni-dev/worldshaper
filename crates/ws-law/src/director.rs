@@ -23,7 +23,7 @@ const TABOO_TOLD: u64 = 480_000;
 const DP_CAP: u32 = 20_000;
 /// Quarrels the village can carry at once.
 const MAX_FEUDS: usize = 2;
-const VETO_REST: u64 = 9600;
+const VETO_REST: u64 = 12_000;
 /// One event in this many may be a tale.
 const LEGEND_SHARE: u32 = 8;
 pub(crate) const MAX_STRANGERS: u8 = 8;
@@ -112,7 +112,7 @@ pub struct Director {
     pub entry_cursor: Option<u32>, pub awaiting: ArrayVec<Await, 16>, pub last_entry_tick: u64, pub any_story: bool, pub any_turn: bool, pub g1: bool, pub g2: bool, pub prehistory: bool,
     pub title: String, pub renown: Sym, pub proposed_now: u8, pub last_hp: u8, pub averting: bool, pub harm_last: Option<u64>, /** After a missed veto roll a whole kind rests until this tick. */ pub kind_sleep: [u64; 5],
     /// Lowest and highest villager id seen (names of the authored villagers, arrivals of strangers), strangers brought, names waiting for their bodies.
-    pub first_villager: u32, pub last_villager: u32, pub strangers: u8, pub arrivals: ArrayVec<String, 4>,
+    pub retire: ArrayVec<Sym, 4>, pub first_villager: u32, pub last_villager: u32, pub strangers: u8, pub arrivals: ArrayVec<String, 4>,
     #[serde(skip)] scratch: Vec<EntityInfo>,
 }
 
@@ -175,7 +175,7 @@ impl Director {
     /// A law of ours ended. When the player threw it back: learn it, never repeat it soon. (Laws that only gave way to another are not a veto.)
     fn on_reverted(&mut self, law: LawId, tick: u64, by_player: bool) {
         let lib = library();
-        for m in &mut self.made { if m.law == Some(law) { m.reverted = true; } }
+        for m in &mut self.made { if m.law == Some(law) && !m.reverted { m.reverted = true; let _ = self.retire.try_push(m.key); } }
         let mut hit: Option<(EvKind, u64, u32)> = None;
         if let Some(p) = self.past.iter_mut().find(|p| p.law == Some(law) && !p.reverted) { p.reverted = true; hit = Some((p.kind, p.bind_key, p.id)); }
         else if let Some(i) = self.instances.iter_mut().find(|i| i.law == Some(law) && !i.reverted) && let Some(t) = lib.template(i.template) { i.reverted = true; hit = Some((t.kind, i.bind_key, i.id)); }
@@ -226,7 +226,8 @@ impl Director {
         let mut gain = speed_pct(s) as u32 * (100 + 2 * self.boredom as u32) / 100 + (self.deeds.new_mag / 50).min(3) * 100; self.deeds.new_mag = 0;
         if self.phase == DPhase::Release { gain /= 2; }
         self.dp = (self.dp + gain).min(DP_CAP);
-        if tick > 0 && tick.is_multiple_of(12_000) { for v in &mut self.veto { *v = v.saturating_sub(5); } }
+        // The design forgave 5 points per 12 000 ticks; with events minutes apart that forgot a revert before the next one could stack.
+        if tick > 0 && tick.is_multiple_of(36_000) { for v in &mut self.veto { *v = v.saturating_sub(5); } }
         self.taboo.retain(|t| t.1 > tick);
         self.averting = self.instances.iter().any(|i| i.stage == Stage::Omen);
     }

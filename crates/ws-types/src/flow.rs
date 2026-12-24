@@ -20,6 +20,7 @@ pub enum Command {
     LawStatus { law: LawId, status: LawStatus }, SetOptions(Box<WorldSettings>), SetLook(Box<PlayerProfile>), RetireCreation(Thing), PlaceBuilding { key: Sym, at: BlockPos, turn: u8 }, Import(Box<Creation>), SaveBuilding { a: BlockPos, b: BlockPos, name: String },
     /** AI results arrive as data and are validated like any import. */ Ai(Box<AiReply>),
     /** Creative, or with the matching gift; a plain sentence becomes a law. */ WriteLaw { words: String }, SetWeather(WeatherKind),
+    PinQuest(Sym), DropQuest(Sym), LinkClues { a: Sym, b: Sym }, /** Change something you made, in words: "bigger", "make it follow me". */ Tweak { thing: Thing, words: String }, /** Back to an earlier version. */ Untweak { thing: Thing }, AskHelp,
     /** Debug and playtest bots only. */ Teleport { x: f32, y: f32, z: f32 }, SkipTicks(u32), SetTime(u32),
 }
 
@@ -35,7 +36,7 @@ impl Creation {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum AiRequest { Enrich { id: u32, words: String, draft: Box<Creation> }, Dialogue { id: u32, villager: EntityId, persona: String, context: String, said: String, draft: String }, Flavor { id: u32, entry: EntryId, title: String, text: String }, WorldFromWords { id: u32, words: String } }
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub enum AiReply { Enriched { id: u32, creation: Creation }, Dialogue { id: u32, villager: EntityId, line: String }, Flavor { id: u32, entry: EntryId, title: String, text: String }, World { id: u32, settings: Box<WorldSettings>, truth: String }, Failed { id: u32 } }
+pub enum AiReply { Enriched { id: u32, creation: Creation }, /** A whole small mod, best draft first; every part goes through the Proving Ground. */ Pack { id: u32, drafts: Vec<Vec<Creation>>, laws: Vec<Law>, note: String }, Dialogue { id: u32, villager: EntityId, line: String }, Flavor { id: u32, entry: EntryId, title: String, text: String }, World { id: u32, settings: Box<WorldSettings>, truth: String }, Failed { id: u32 } }
 
 /// Facts about what happened this tick. Read by ws-law (ledger), ws-mind (witnesses), Director, audio and the rule engine.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -97,7 +98,7 @@ pub struct HudView {
     pub hp: u16, pub hp_max: u16, pub food: u16, pub food_max: u16, pub stamina: u16, pub sway: u16, pub sway_max: u16, pub breath: Option<u16>,
     /// 0..9 hotbar, 9..45 bag, 45..49 armour (head, chest, legs, feet).
     pub slots: Vec<ItemStack>, pub selected: u8, pub target_name: String, pub target_note: String, pub mode: GameMode, pub spells: Vec<SpellDef>, pub spell: u8, pub strain: u8,
-    pub known_recipes: Vec<Sym>, pub stations: Vec<StationKind>, pub crafting: Option<(Sym, f32)>, pub crate_open: Option<(BlockPos, Vec<ItemStack>)>, pub talk: Option<TalkView>, pub laws: Vec<Law>, pub history: Arc<Vec<HistoryEntry>>, pub pressures: Vec<Pressure>, pub settings: Arc<WorldSettings>, pub biome: String, pub pos: BlockPos, pub creations: Vec<Thing>, pub hint: String, pub gifts: Vec<GiftView>, pub wonder: u16,
+    pub known_recipes: Vec<Sym>, pub stations: Vec<StationKind>, pub crafting: Option<(Sym, f32)>, pub crate_open: Option<(BlockPos, Vec<ItemStack>)>, pub talk: Option<TalkView>, pub laws: Vec<Law>, pub history: Arc<Vec<HistoryEntry>>, pub pressures: Vec<Pressure>, pub settings: Arc<WorldSettings>, pub biome: String, pub pos: BlockPos, pub creations: Vec<Thing>, pub hint: String, pub gifts: Vec<GiftView>, pub wonder: u16, pub quests: Vec<QuestView>, pub clues: Vec<ClueView>, pub boss: Option<BossView>, pub making: Option<MakingView>, /** three ideas for "what can I do?" */ pub ideas: Vec<String>, /** met things, for the bestiary */ pub met: Arc<Vec<Thing>>,
 }
 pub const HOTBAR: usize = 9; pub const BAG: usize = 36; pub const ARMOR_AT: usize = HOTBAR + BAG; pub const SLOTS: usize = ARMOR_AT + 4;
 /// A law that may be forming, for the book's "Forming" page.
@@ -109,4 +110,17 @@ pub const HOTBAR: usize = 9; pub const BAG: usize = 36; pub const ARMOR_AT: usiz
 pub enum RenderEvent {
     Fx { at: Vec3, fx: Sym, color: u32, n: u8 }, Sound { at: Vec3, sound: Sym, gain: f32, pitch: f32 }, Bubble { who: EntityId, text: String, mood: Mood }, Toast { title: String, text: String, icon: Sym, /** opens the book here */ entry: EntryId },
     Forming { at: Vec3, size: f32, kind: ThingKind, ticks: u16, color: u32 }, Ripple { at: Vec3, color: u32 }, Shake { at: Vec3, power: f32 }, Registry(Arc<Registry>), People(Arc<Vec<Appearance>>), Ai(Box<AiRequest>), Died, Saved,
+    /** A blow landed. power 0..=100; >= 70 earns an impact frame. */ Impact { at: Vec3, dir: Vec3, power: u8, kind: DamageKind, who: EntityId, by: EntityId, kill: bool },
+    /** Weapon swing, step = place in the combo. */ Slash { by: EntityId, weapon: Sym, material: Sym, step: u8 },
+    /** A move is coming: shape on the ground or a body tell. */ Telegraph { by: EntityId, mv: Sym, at: Vec3, dir: Vec3, r: f32, len: f32, ticks: u16, color: u32 },
+    /** One spell stage: charge, release, travel, impact. */ Spell { by: EntityId, spell: Sym, form: SpellForm, verb: SpellVerb, from: Vec3, to: Vec3, stage: SpellStage, power: u8, color: u32 },
+    /** Words across the sky or screen: a boss arrives, a law is born, an act begins. */ Title { text: String, sub: String, style: Sym },
+    /** Tree or structure falls as one piece. */ Topple { at: Vec3, dir: Vec3, height: u8, trunk: Sym, leaf: Sym },
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum SpellStage { Charge, Release, Travel, Impact, Fizzle }
+/// An open errand or mystery thread, for the book.
+#[derive(Clone, Debug, Default, PartialEq)] pub struct QuestView { pub key: Sym, pub title: String, pub text: String, /** (what, done) */ pub steps: Vec<(String, bool)>, pub from: String, pub story: bool, pub at: Option<BlockPos>, pub pinned: bool, pub done: bool }
+#[derive(Clone, Debug, Default, PartialEq)] pub struct ClueView { pub key: Sym, pub title: String, pub text: String, pub sketch: Sym, pub links: Vec<Sym> }
+#[derive(Clone, Debug, Default, PartialEq)] pub struct BossView { pub who: EntityId, pub name: String, pub epithet: String, pub hp_pct: u8, pub phase: u8, pub phases: u8 }
+/// The making page while something is being proven.
+#[derive(Clone, Debug, Default, PartialEq)] pub struct MakingView { pub name: String, pub words: String, /** 0..=100 */ pub pct: u8, /** (promise, None = untested, Some(kept)) */ pub promises: Vec<(String, Option<bool>)>, pub notes: Vec<String>, pub done: bool, pub thing: Option<Thing> }

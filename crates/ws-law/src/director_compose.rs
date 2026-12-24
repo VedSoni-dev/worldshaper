@@ -66,7 +66,7 @@ pub fn species(lib: &Library, reg: &Registry, r: &SpeciesRecipe, parent: &Specie
     if sum > cap { for i in &order { change[*i] = change[*i] * cap / sum; } }
     let mut props = p; for i in &order { props.0[*i] = (p.0[*i] as i32 + change[*i]).clamp(0, 100) as u8; }
     if r.size_pct > 0 { props.set(Prop::Size, (props.get(Prop::Size) as u32 * r.size_pct as u32 / 100).clamp(1, 100) as u8); }
-    // The kind breeds only while its law stands.
+    // Its breeding comes from its recipe's law body, written into the definition when it is registered.
     props.set(Prop::Breeds, 0);
     let top: ArrayVec<Prop, 6> = order.iter().filter(|i| change[**i] > 0).chain(order.iter().filter(|i| change[**i] < 0)).map(|i| Prop::ALL[*i]).collect();
     let mut rules = parent.rules.clone(); rules.truncate(limits::RULES_PER_DEF - 2); let mut added = 0;

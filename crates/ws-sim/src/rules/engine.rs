@@ -331,6 +331,8 @@ pub struct Queues {
     pub booms: Vec<Boom>, pub boom_waiting: bool, pub matured: Vec<BlockPos>, pub water_slow: bool,
     pub scan_q: Vec<SectionPos>, pub catch_q: Vec<(SectionPos, u64)>, pub rt_cursor: u32,
     pub secs: Vec<SecSave>, pub stale: bool, pub rescan: bool,
+    /// Signals rules emitted this tick: they are also world facts, and must not come back in as triggers.
+    pub emitted: Vec<(Sym, BlockPos)>,
 }
 
 /// Effective properties of a block where it stands: the registry's, or a local copy changed by laws that hold there.
@@ -374,6 +376,7 @@ pub struct Engine {
     pub(crate) water: Wheel, pub(crate) fire: Wheel, pub(crate) fall: Wheel, pub(crate) hop: Wheel, pub(crate) chk: Wheel, pub(crate) src: Wheel,
     every: Vec<Vec<(BlockPos, u64)>>, every_set: FxHashSet<BlockPos>,
     pub(crate) booms: Vec<Boom>,
+    pub(crate) emitted: Vec<(Sym, BlockPos)>,
     pub(crate) boom_waiting: bool,
     pub(crate) matured: Vec<BlockPos>,
     pub(crate) water_slow: bool,
@@ -472,7 +475,7 @@ impl Engine {
             wheels: [&self.water, &self.fire, &self.fall, &self.hop, &self.chk, &self.src].iter().map(|w| w.snapshot()).collect(),
             every: self.every.clone(), booms: self.booms.clone(), boom_waiting: self.boom_waiting, matured: self.matured.clone(), water_slow: self.water_slow,
             scan_q: self.scan_q.iter().copied().collect(), catch_q: self.catch_q.iter().copied().collect(), rt_cursor: self.rt_cursor as u32,
-            secs, stale: self.stale, rescan: self.rescan,
+            secs, stale: self.stale, rescan: self.rescan, emitted: self.emitted.clone(),
         }
     }
     /// An engine that continues from saved state. Sizes are clamped: the bytes may be hostile.
@@ -495,6 +498,8 @@ impl Engine {
         (e.scan_q, e.catch_q, e.rt_cursor) = (q.scan_q.into(), q.catch_q.into_iter().map(|(s, t)| (s, t.min(24_000))).collect(), q.rt_cursor as usize);
         e.restored = q.secs.into_iter().map(|s| (s.pos, s)).collect();
         (e.stale, e.rescan) = (q.stale, q.rescan);
+        q.emitted.truncate(64);
+        e.emitted = q.emitted;
         e.sanitize();
         e
     }
@@ -718,6 +723,9 @@ impl Engine {
             EventKind::DayPhase(p) => self.push(Ev::all(Trig::DayPhase(*p))),
             EventKind::WeatherStarted(k) => self.push(Ev::all(Trig::Weather(*k))),
             EventKind::ClaimMade { topic, .. } => self.push(Ev::area(Trig::Spoken(*topic), e.pos, 12).by(actor)),
+            // signals raised outside the rules (lightning, the Director, whispers) are heard like any other;
+            // the ones a rule emitted went out as facts too and are already on their way
+            EventKind::SignalFired { signal } => if !self.emitted.contains(&(*signal, e.pos)) { self.push(Ev::area(Trig::Signal(*signal), e.pos, 16).by(actor)); },
             // the player is nobody's creature: these two always come from the fact list
             EventKind::Hurt { who, .. } if *who == EntityId::PLAYER => self.push(Ev::on(Trig::Hurt, Subject::Ent(*who), e.pos).by(actor)),
             EventKind::PlayerDied { .. } => self.push(Ev::on(Trig::Died, Subject::Ent(EntityId::PLAYER), e.pos).by(actor).slot(ix.slot_player())),
@@ -907,6 +915,7 @@ impl Engine {
         let s = &mut self.stats;
         (s.evals, s.fired, s.events, s.edits, s.picks, s.probes, s.water, s.fire, s.falling) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
         self.starved = false; self.fizzles = 0; self.notes = 0; self.seq = 0; self.copies = 0;
+        self.emitted.clear();
         self.see_scopes(w);
         if !self.restored.is_empty() { self.restored.clear(); }
         self.refresh_order(w);

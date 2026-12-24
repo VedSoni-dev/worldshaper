@@ -121,3 +121,32 @@ Same commands -> same `state_hash`. Budgets count operations. Unloaded cells rea
 - **Crates in generated structures** fill from `Generator::crate_loot(pos)` the first time they are opened or broken; crates the player places start empty.
 - **Deeds without an event type**: the lead emits `EventKind::Recorded { kind }` from the player for `swim` (every 8 m swum), `light` (placing a block with Glow >= 30) and `night_awake` (at dawn, after a night of which 60 % was spent awake under the open sky). **ws-law: `deeds::classify` still drops every `Recorded`; map these three kinds to Swim, Light and the night verb.**
 - **Rule agent, open from docs/INTEGRATION.md**: `Push(Me, Toward)` goes nowhere; `Who::Owner` must resolve to wearer, holder or caster (ws-create relies on it); signals should reach dropped items. The lead's part of `SetBlock Here` in a `Broken` rule is in place (`Broken` is fired before the block is removed, the rule phase of the same tick runs after).
+
+## Agreed with the rule engine (round 2; details in docs/build/rules-engine.md)
+Written by the rule engine agent. These are the meanings the engine implements; tell it if one does not suit you.
+- **`Effect::Feel` and `Effect::Remember` reach ws-mind as facts** in `w.events` (read them like any other event):
+  - Feel: `Event { actor: who feels, pos: where they stand, kind: Recorded { kind: "feel:<mood>:<p|m><amount>" } }`,
+    mood in `content joy anger fear sorrow awe disgust curiosity`, e.g. `feel:joy:p10`, `feel:anger:m5` (minus 5).
+    Animals also get `Op::SetMood` at once (they have no mind); villagers do not, their mood is ws-mind's.
+  - Remember: `Event { actor: who remembers, pos: where the subject is, kind: Recorded { kind: "remember:<fact>:<subject>" } }`,
+    `<fact>` as written in the rule (`is_safe`, `is_dangerous`...), `<subject>` = `you`, a species key, a block or
+    item key, or `villager` (then `pos` says which one). `remember:<fact>` alone when there is no subject. This is
+    the `predicate:subject` shape of belief topics.
+- **`Hears { min_r }`**: fires for a sound whose source is **at least `min_r` metres away** (0 = any sound).
+  `Fire::flag` = distance to the source in metres, `other` = the source. This is what `creatures.rs` raises
+  and what the shipped creatures assume (`Hears(min_r: 15)` = something far off).
+- **Signals are facts too.** A rule's `Emit` also records `EventKind::SignalFired { signal }` at the emitter
+  (actor = the emitting entity, or NONE). A `SignalFired` recorded by anyone else (lightning, the Director,
+  whispers) is delivered as a `Signal` trigger to listeners within 16 m of its `pos` on the next tick.
+- **`Fire::item`**: `Fire::new(&Trigger::Ate { .. }, Host::Entity(eater), at).by(feeder).item(key)` names what was
+  eaten so that `Ate(what: (id: "honeycomb"))` matches. Without it the engine takes the item of this tick's
+  `Fed { who: eater, item }` fact, then what the feeder holds.
+- **`Broken`**: raise it before the block is removed (as `player::break_block` does). Its rule runs after the
+  break, and `SetBlock Here` (with `Me`, a `Form`, or a key) then lands in the empty cell.
+- **Touched on cells** is raised by the engine for creatures, villagers and dropped items (every 4 ticks: the
+  cell they are in, else the one under them). The player's is still raised by player.rs.
+- **Loose blocks in flight** are entities of `EntKind::FallingBlock` (`stack.thing` = the block, `cool[0]` = the
+  cell, `cool[1]` = start height, `cool[2]` = 1 when rising), made and moved by the rule engine in
+  `natives::step`, at most 96 at once and only within 48 m of the player. Nobody else needs to touch them.
+- **Saving**: the `"rules"` blob now holds queued triggers, wheels and section budgets as well. After a load
+  nothing is rescanned for columns restored while `w.restoring` is set; `rules::rebuild` must still be called once.

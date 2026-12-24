@@ -24,7 +24,7 @@ fn margin_note(c: &Cause) -> Tmp {
         CauseKind::Belief => tmp!("They believe it. That is enough."), CauseKind::Magic => tmp!("It went wrong. It usually does."), CauseKind::Director => tmp!("Nobody's fault, for once."), CauseKind::Setting => tmp!("You changed the rules. Noted."), CauseKind::Origin => tmp!("It was always so."),
     }
 }
-fn gift_sketch<'a>(g: Gift, reg: &'a Registry) -> Sketch<'a> {
+pub(crate) fn gift_sketch<'a>(g: Gift, reg: &'a Registry) -> Sketch<'a> {
     match g { Gift::Joining => Sketch::Stone, Gift::Imagining => Sketch::Book, Gift::Kinship => Sketch::of_thing(Thing::creature(Sym::new("wolf")), reg), Gift::Spellcraft => Sketch::Spell, Gift::Raising => Sketch::House,
         Gift::Lightness => Sketch::of_thing(Thing::creature(Sym::new("fenhen")), reg), Gift::Weathering => Sketch::Water, Gift::Voice => Sketch::Person, Gift::Lawspeaking => Sketch::Bell }
 }

@@ -11,6 +11,7 @@ pub enum Elem { Fire, Frost, Water, Earth, Life, Mind, Light, Storm, Rot, Air, A
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Stage { #[default] Cast, Travel, Impact }
 
+impl From<Prop> for Elem { fn from(p: Prop) -> Elem { elem_of(Some(p)) } }
 pub fn elem_of(p: Option<Prop>) -> Elem {
     use Prop::*;
     match p {

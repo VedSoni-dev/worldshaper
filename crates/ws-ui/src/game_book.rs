@@ -221,6 +221,7 @@ impl GameUi {
 
     // ---------- Map ----------
     pub(crate) fn map(&mut self, ui: &mut Ui, snap: &Snapshot, hud: &HudView) {
+        if ui.valley() { return self.v_map(ui, snap, hud); }
         let open = self.overlay == Overlay::Map; let r = layout::book(ui.canvas());
         let resp = ui.overlay("map", r, Material::Paper, open, 0.22, |ui, r| {
             let th = ui.th; let m = Rect::new(r.x + 24.0, r.y + 24.0, r.h - 48.0, r.h - 48.0); let side = Rect::new(m.right() + 28.0, r.y + 22.0, r.right() - m.right() - 56.0, r.h - 44.0);

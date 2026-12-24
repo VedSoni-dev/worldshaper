@@ -45,9 +45,12 @@ pub(crate) fn ignited<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, at: BlockPos, c
 /// Fire steps a block burns for: 1 + 14 x Fuel / 100.
 #[inline] pub(crate) fn fuel_steps(p: &Props) -> u8 { 1 + (14 * p.get(Prop::Fuel) as u32 / 100) as u8 }
 #[inline] pub(crate) fn sel_any(s: &Sel) -> bool { s.kinds.0 == 0 && s.id.is_none() && s.tag.is_none() && s.need.is_empty() }
+#[inline] pub(crate) fn wants_air(s: &Sel) -> bool { s.id == sym!("air") && s.kinds.matches(Kinds::BLOCK) && s.tag.is_none() && s.need.is_empty() }
 #[inline] pub(crate) fn sel_cell<W: Sim>(e: &Engine, ix: &RuleIndex, w: &W, at: BlockPos, s: &Sel, c: Cell) -> bool {
     let b = c.block();
-    if b.is_air() || b.0 as u32 >= ix.nb { return false; }
+    // air is nothing, and matches only a selector that names it: `Adjacent(what: (id: "air"), dirs: below)`
+    if b.is_air() { return wants_air(s); }
+    if b.0 as u32 >= ix.nb { return false; }
     let d = &ix.reg.blocks[b.0 as usize];
     s.matches(Kinds::BLOCK, d.key, &d.tags, &e.props(ix, w, at, b))
 }
@@ -227,7 +230,7 @@ fn count_near<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, sel: &Sel
         }
         // shell by shell from the host outwards: what is asked for is usually close
         // the same cell value matches the same way, unless a local law makes the answer depend on the place
-        let memo = e.scopes.is_empty();
+        let (memo, air) = (e.scopes.is_empty(), wants_air(sel));
         let (mut last, mut last_ok) = (u32::MAX, false);
         'scan: for rr in 1..=r { for dy in -rr..=rr { for dz in -rr..=rr {
             let edge = dy.abs() == rr || dz.abs() == rr;
@@ -237,7 +240,7 @@ fn count_near<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, sel: &Sel
                 e.stats.probes += 1;
                 let q = cx.pos.offset(dx, dy, dz);
                 let c = w.cell(q);
-                if !c.is_air() {
+                if !c.is_air() || (air && w.loaded(q)) {
                     if c.0 != last || !memo { last = c.0; last_ok = sel_cell(e, ix, w, q, sel, c); }
                     if last_ok { n += 1; if n >= stop { break 'scan; } }
                 }
@@ -284,7 +287,7 @@ fn targets<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, at: &Where, 
                     let p = cx.pos.offset(i % side - r, i / (side * side) - r, (i / side) % side - r);
                     if p == cx.pos && matches!(cx.host, Subject::Cell(_)) { continue; }
                     let c = w.cell(p);
-                    if c.is_air() { continue; }
+                    if c.is_air() && !(wants_air(sel) && w.loaded(p)) { continue; }
                     if c.0 != last || !e.scopes.is_empty() { last = c.0; last_ok = sel_cell(e, ix, w, p, sel, c); }
                     if last_ok { out.push(Subject::Cell(p)); if out.len() >= max { break; } }
                 }
@@ -506,6 +509,8 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
             if cx.depth >= l::CHAIN_DEPTH { return Out::Nothing; }
             if !e.charge(cr, cx.pos, Lane::Rule, 1) { return Out::Denied; }
             e.push(Ev::area(Trig::Signal(*signal), cx.pos, (*r).clamp(1, 16)).by(cx.host).depth(cx.depth + 1));
+            // also a fact for the minds, the ledger and the Director
+            if e.emitted.len() < 64 { e.emitted.push((*signal, cx.pos)); w.emit(cx.pos, by, EventKind::SignalFired { signal: *signal }); }
             out = Out::Done;
         }
         Effect::Weather { kind, dur } => { if !e.charge(cr, cx.pos, Lane::Rule, 50) { return Out::Denied; } w.set_weather(*kind, (*dur).max(200)); out = Out::Done; }

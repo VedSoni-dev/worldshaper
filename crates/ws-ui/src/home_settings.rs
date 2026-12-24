@@ -47,7 +47,7 @@ pub fn reset_tab(app: &mut AppSettings, tab: usize) {
         2 => { app.mouse_sensitivity_pct = d.mouse_sensitivity_pct; app.invert_y = d.invert_y; app.toggle_sprint = d.toggle_sprint; app.toggle_crouch = d.toggle_crouch; app.keys.clear(); }
         3 => { app.vol_master = d.vol_master; app.vol_music = d.vol_music; app.vol_world = d.vol_world; app.vol_voices = d.vol_voices; app.vol_ui = d.vol_ui; }
         4 => { app.ui_scale_pct = d.ui_scale_pct; app.large_text = d.large_text; app.high_contrast = d.high_contrast; app.reduce_motion = d.reduce_motion; app.reduce_flashes = d.reduce_flashes; app.color_vision = d.color_vision; app.captions = d.captions; app.view_bob = d.view_bob; }
-        5 => { app.ai_provider = d.ai_provider; app.ai_model = d.ai_model; }
+        5 => { app.ai_provider = d.ai_provider; app.ai_model = d.ai_model; app.ai_target = d.ai_target; }
         _ => {}
     }
 }
@@ -186,7 +186,7 @@ fn controls(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSett
 
 fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) {
     let th = ui.th;
-    ui.paragraph("Fusing, describing, talk and the Director all work with the built-in imagination. A model can enrich them. It only ever returns checked data, never code, and nothing waits for it.", TextStyle::Callout, th.ink2);
+    ui.paragraph("The game is whole without AI. A model only enriches it: checked data, never code, and nothing waits for it.", TextStyle::Callout, th.ink2);
     ui.space(4.0);
     // One row per choice. Choices that cannot work right now stay visible and say why; picking one is still
     // allowed (it is a preference), the game falls back to built-in until it is ready.
@@ -194,34 +194,111 @@ fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) 
         let (ok, status) = data.ai_row(p);
         let sel = app.ai_provider == p;
         let in_use = data.ai_in_use == p || (p == AiProvider::Off && !data.ai_live() && sel);
-        let r = ui.alloc(ui.avail().w, 60.0);
+        // One line each, so the chosen one's own fields and "Try it" stay in sight; what a choice means is written under it once chosen.
+        let r = ui.alloc(ui.avail().w, 38.0);
         let mut clicked = false;
         ui.push_id(("ai_provider", p as u8), |ui| {
             clicked = tile(ui, "row", r, sel, 12.0, |ui, r, sel| {
                 // Radio mark: ring, filled when chosen.
-                let c = Rect::new(r.x + 16.0, r.y + 21.0, 18.0, 18.0);
-                ui.stroke(c, 9.0, if sel { th.accent } else { th.ink3 }, 1.5);
-                if sel { ui.fill(c.inset(4.5), 4.5, th.accent); }
-                let (ink, ink_b) = if ok { (th.ink1, th.ink2) } else { (th.ink2, th.ink3) };
-                let (st1, st2, st3) = if ui.on_paper { (TextStyle::BookEm, TextStyle::BookItalic, TextStyle::BookItalic) } else { (TextStyle::Headline, TextStyle::Callout, TextStyle::Caption) };
-                ui.text(r.x + 48.0, r.y + 8.0, p.label(), st1, ink);
+                let c = Rect::new(r.x + 14.0, r.y + 11.0, 16.0, 16.0);
+                ui.stroke(c, 8.0, if sel { th.accent } else { th.ink3 }, 1.5);
+                if sel { ui.fill(c.inset(4.0), 4.0, th.accent); }
+                let ink = if ok { th.ink1 } else { th.ink2 };
+                let (st1, st3) = if ui.on_paper { (TextStyle::BookEm, TextStyle::BookItalic) } else { (TextStyle::Headline, TextStyle::Caption) };
+                ui.text_in(Rect::new(r.x + 42.0, r.y, r.w * 0.55, r.h), p.label(), st1, ink, Align::Left);
                 // Status on the right: a word and a dot, never colour alone.
                 let word = if !status.is_empty() { status } else if in_use { "In use" } else if ok { "Ready" } else { "Not available" };
                 let color = if in_use { th.good } else if ok { th.ink2 } else { th.warn };
                 let w = ui.measure(word, st3).min(r.w * 0.45);
-                let sr = Rect::new(r.right() - 16.0 - w, r.y + 10.0, w, 22.0);
-                ui.fill(Rect::new(sr.x - 12.0, sr.y + 8.0, 6.0, 6.0), 3.0, color);
+                let sr = Rect::new(r.right() - 16.0 - w, r.y, w, r.h);
+                ui.fill(Rect::new(sr.x - 12.0, sr.y + r.h * 0.5 - 3.0, 6.0, 6.0), 3.0, color);
                 ui.text_in(sr, word, st3, color, Align::Left);
-                ui.text_in(Rect::new(r.x + 48.0, r.y + 31.0, r.w - 60.0, 22.0), ai_blurb(p), st2, ink_b, Align::Left);
             }).clicked;
         });
+        ui.tooltip(ai_blurb(p));
         if clicked && !sel { app.ai_provider = p; ui.sound("click"); }
     }
+    ui.space(2.0);
+    ui.paragraph(ai_blurb(app.ai_provider), TextStyle::BookItalic, th.ink1);
     if matches!(app.ai_provider, AiProvider::Claude | AiProvider::ChatGpt) {
         ui.label("Starts your signed-in agent as a helper with no tools: it cannot read files or run anything.", TextStyle::Caption, th.ink3);
     }
+    if app.ai_provider == AiProvider::Agent {
+        // Agents found on this computer; picking one fills in its command. Or type any command that speaks ACP.
+        ui.section("Agent");
+        if data.agents.is_empty() { ui.label("None found on this computer yet.", TextStyle::Callout, th.ink2); }
+        for (i, a) in data.agents.iter().take(8).enumerate() {
+            let r = ui.alloc(0.0, 40.0);
+            let sel = !a.command.is_empty() && app.ai_target.trim() == a.command.trim();
+            let mut clicked = false;
+            ui.push_id(("agent", i), |ui| {
+                clicked = tile(ui, "a", r, sel, 10.0, |ui, r, _| {
+                    let name = safe(&a.name, 32);
+                    ui.text_in(Rect::new(r.x + 16.0, r.y, r.w * 0.5, r.h), &name, TextStyle::BodyEm, if a.ready { th.ink1 } else { th.ink2 }, Align::Left);
+                    let word = if a.status.is_empty() { if a.ready { "Ready" } else { "Not available" } } else { a.status.as_str() };
+                    let word = safe(word, 40);
+                    let color = if a.ready { th.good } else { th.warn };
+                    let w = ui.measure(&word, TextStyle::Callout).min(r.w * 0.45);
+                    let sr = Rect::new(r.right() - 16.0 - w, r.y, w, r.h);
+                    ui.fill(Rect::new(sr.x - 12.0, sr.y + r.h * 0.5 - 3.0, 6.0, 6.0), 3.0, color);
+                    ui.text_in(sr, &word, TextStyle::Callout, color, Align::Left);
+                }).clicked;
+            });
+            if clicked && !sel { app.ai_target.clone_from(&a.command); ui.sound("click"); }
+        }
+        let target = &mut app.ai_target;
+        ui.setting_row("Command", |ui, r| { ui.put(r).text_field("ai_agent_cmd", target, "gemini --acp", 120, false); });
+        ui.label("Any command that speaks ACP on its standard input and output. It is started with no tools: it cannot read files or run anything.", TextStyle::Caption, th.ink2);
+    }
+    if app.ai_provider == AiProvider::Server {
+        ui.section("Server");
+        let target = &mut app.ai_target;
+        ui.setting_row("Address", |ui, r| { ui.put(r).text_field("ai_server_url", target, "http://localhost:1234/v1", 160, false); });
+        ui.label("The base address of an OpenAI-compatible API. What you describe and say to villagers is sent there.", TextStyle::Caption, th.ink2);
+        ui.section("Key (only if the server asks for one)");
+        key_rows(ui, ed, data);
+    }
     if app.ai_provider == AiProvider::ApiKey {
         ui.section("Key");
+        key_rows(ui, ed, data);
+    }
+    if !matches!(app.ai_provider, AiProvider::Off) {
+        ui.section("Model");
+        let hint = match app.ai_provider { AiProvider::Local => "Largest installed Qwen that fits", AiProvider::ApiKey => "claude-haiku-5-5", AiProvider::Server => "The model name the server expects", _ => "The provider's default" };
+        let model = &mut app.ai_model;
+        ui.setting_row("Model name", |ui, r| { ui.put(r).text_field("ai_model", model, hint, 64, false); });
+        ui.label("Optional. Leave empty for the default. Each world can switch AI off in its own options.", TextStyle::Caption, th.ink3);
+    }
+    if !matches!(app.ai_provider, AiProvider::Off) {
+        // Try it: one small request, timed, with what came back.
+        ui.section("Does it answer?");
+        let r = ui.alloc(0.0, 40.0);
+        let t = &data.ai_test;
+        let mine = t.provider == app.ai_provider;
+        let running = mine && t.state == TestState::Running;
+        let (b, rest) = r.split_left(112.0);
+        ui.enabled_if(!running, "Still asking", |ui| { if ui.put(b.inset_xy(0.0, 2.0)).button("Try it", ButtonKind::Normal).clicked { ui.emit(UiAction::TestAi); } });
+        let tr = Rect::new(rest.x + 14.0, rest.y, rest.w - 14.0, rest.h);
+        if !mine || t.state == TestState::Idle { ui.text_in(tr, "Asks for one line and times it.", TextStyle::Callout, th.ink2, Align::Left); }
+        else if running { ui.text_in(tr, "Asking\u{2026}", TextStyle::Callout, th.info, Align::Left); }
+        else {
+            ed.buf.clear(); use std::fmt::Write;
+            if t.state == TestState::Passed { let _ = if t.millis >= 1000 { write!(ed.buf, "Answered in {}.{} s", t.millis / 1000, t.millis % 1000 / 100) } else { write!(ed.buf, "Answered in {} ms", t.millis) }; } else { ed.buf.push_str("No answer"); }
+            ui.text_in(tr, &ed.buf, TextStyle::BodyEm, if t.state == TestState::Passed { th.good } else { th.bad }, Align::Left);
+            if !t.line.is_empty() {
+                // What it said (or why not), as plain text.
+                let line = safe(&t.line, 200);
+                ed.buf.clear();
+                if t.state == TestState::Passed { ed.buf.push('\u{201C}'); ed.buf.push_str(&line); ed.buf.push('\u{201D}'); } else { ed.buf.push_str(&line); }
+                ui.paragraph(&ed.buf, TextStyle::BookItalic, if t.state == TestState::Passed { th.ink1 } else { th.ink2 });
+            }
+        }
+    }
+}
+
+/// The key field, or the saved key with Remove, or the note that the environment variable is in use.
+fn key_rows(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData) {
+    let th = ui.th;
         if data.key_from_env {
             ui.label("Using the key in the GAME_AI_KEY environment variable.", TextStyle::Callout, th.ink2);
         } else if !data.key_tail.is_empty() {
@@ -246,14 +323,6 @@ fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) 
             if save { ui.emit(UiAction::SetAiKey(ed.key.trim().to_string())); ed.key.clear(); }
         }
         ui.label(crate::os_str!("Kept in your Mac's Keychain. Never written into a world or an export.", "Kept in Windows Credential Manager. Never written into a world or an export."), TextStyle::Caption, th.ink3);
-    }
-    if !matches!(app.ai_provider, AiProvider::Off) {
-        ui.section("Model");
-        let hint = match app.ai_provider { AiProvider::Local => "Largest installed Qwen that fits", AiProvider::ApiKey => "claude-haiku-5-5", _ => "The provider's default" };
-        let model = &mut app.ai_model;
-        ui.setting_row("Model name", |ui, r| { ui.put(r).text_field("ai_model", model, hint, 64, false); });
-        ui.label("Optional. Leave empty for the default. Each world can switch AI off in its own options.", TextStyle::Caption, th.ink3);
-    }
 }
 
 #[cfg(test)]
@@ -266,7 +335,7 @@ mod tests {
         let mut v = serde_json::to_value(&d).unwrap();
         for (k, x) in v.as_object_mut().unwrap() {
             if matches!(k.as_str(), "profile" | "last_world" | "keys") { continue; }
-            let flipped = match &*x { serde_json::Value::Bool(b) => (!*b).into(), serde_json::Value::Number(n) => (n.as_u64().unwrap() + 1).into(), serde_json::Value::String(_) if k == "ai_model" => "x".into(), o => o.clone() };
+            let flipped = match &*x { serde_json::Value::Bool(b) => (!*b).into(), serde_json::Value::Number(n) => (n.as_u64().unwrap() + 1).into(), serde_json::Value::String(_) if k == "ai_model" || k == "ai_target" => "x".into(), o => o.clone() };
             *x = flipped;
         }
         let mut s: AppSettings = serde_json::from_value(v).unwrap();

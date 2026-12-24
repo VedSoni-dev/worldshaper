@@ -291,10 +291,13 @@ mod tests {
             let l = &data[p * SIZE * SIZE..(p + 1) * SIZE * SIZE];
             let (mn, mx) = l.iter().fold((255u8, 0u8), |(a, b), &v| (a.min(v), b.max(v)));
             assert!(mx - mn > 20, "layer {p} is flat: {mn}..{mx}");
-            // Wrap seam: the jump across the tile edge is no larger than jumps inside the tile.
-            let seam: u32 = (0..SIZE).map(|y| (l[y * SIZE] as i32 - l[y * SIZE + SIZE - 1] as i32).unsigned_abs()).sum();
-            let inner: u32 = (0..SIZE).map(|y| (l[y * SIZE + SIZE / 2] as i32 - l[y * SIZE + SIZE / 2 - 1] as i32).unsigned_abs()).sum();
-            assert!(seam <= inner * 4 + 600, "layer {p} seam {seam} vs inner {inner}");
+            // Wrap seam: the step across the tile edge is no rougher than the roughest steps inside the tile.
+            let step = |x0: usize, x1: usize| (0..SIZE).map(|y| (l[y * SIZE + x0] as i32 - l[y * SIZE + x1] as i32).unsigned_abs()).sum::<u32>();
+            let seam = step(0, SIZE - 1).max((0..SIZE).map(|x| (l[x] as i32 - l[(SIZE - 1) * SIZE + x] as i32).unsigned_abs()).sum::<u32>());
+            // (patterns with hard cell borders have such steps inside too, so compare with the largest)
+            let rows = |y0: usize, y1: usize| (0..SIZE).map(|x| (l[y0 * SIZE + x] as i32 - l[y1 * SIZE + x] as i32).unsigned_abs()).sum::<u32>();
+            let inner = (1..SIZE).map(|x| step(x, x - 1).max(rows(x, x - 1))).max().unwrap_or(0);
+            assert!(seam <= inner + inner / 4 + 300, "layer {p} seam {seam} vs largest inner step {inner}");
         }
     }
     #[test]

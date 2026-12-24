@@ -3508,6 +3508,7 @@ dependencies = [
  "glam",
  "log",
  "png",
+ "ws-content",
  "ws-types",
 ]
 

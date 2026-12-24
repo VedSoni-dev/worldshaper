@@ -9,6 +9,8 @@ use ws_types::{limits as l, text::clean, *};
 
 /// fusion.md 7: the reply object is at most 4 KB.
 pub(crate) const REPLY_MAX: usize = 4096;
+/// What an agent may say in total, object and chatter together.
+const TEXT_MAX_AROUND: usize = 64 * 1024;
 pub(crate) const PROPS_MAX: usize = 12;
 pub(crate) const PROP_DRIFT: u8 = 20;
 pub(crate) const NEW_RULES_MAX: usize = 2;
@@ -25,17 +27,26 @@ pub(crate) fn request_id(r: &AiRequest) -> u32 {
     match r { AiRequest::Enrich { id, .. } | AiRequest::Dialogue { id, .. } | AiRequest::Flavor { id, .. } | AiRequest::WorldFromWords { id, .. } => *id }
 }
 
-/// Models without a schema parameter sometimes wrap their one object in a code fence. Nothing else is forgiven.
-fn unfenced(text: &str) -> &str {
-    let t = text.trim();
-    let Some(rest) = t.strip_prefix("```") else { return t };
-    let rest = rest.strip_prefix("json").unwrap_or(rest);
-    rest.strip_suffix("```").map(str::trim).unwrap_or(t)
+/// Agents and plain chat servers talk around their answer: a greeting, a code fence, thinking in tags. The first complete
+/// JSON object in the text is taken and everything else is thrown away; the object itself gets no leniency at all.
+pub(crate) fn first_object(text: &str) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let mut from = 0;
+    while let Some(start) = bytes[from..].iter().position(|b| *b == b'{').map(|i| i + from) {
+        let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+        for (i, b) in bytes[start..].iter().enumerate() {
+            if in_string { if escaped { escaped = false; } else if *b == b'\\' { escaped = true; } else if *b == b'"' { in_string = false; } continue; }
+            match b { b'"' => in_string = true, b'{' => depth += 1, b'}' => { depth -= 1; if depth == 0 { return Some(&text[start..=start + i]); } } _ => {} }
+        }
+        from = start + 1;
+    }
+    None
 }
 
 pub(crate) fn parse(req: &AiRequest, text: &str) -> Option<AiReply> {
+    if text.len() > TEXT_MAX_AROUND { return None; }
+    let text = first_object(text)?;
     if text.len() > REPLY_MAX { return None; }
-    let text = unfenced(text);
     match req {
         AiRequest::Enrich { id, draft, .. } => Some(AiReply::Enriched { id: *id, creation: enrich(text, draft)? }),
         AiRequest::Dialogue { id, villager, .. } => Some(AiReply::Dialogue { id: *id, villager: *villager, line: dialogue(text)? }),

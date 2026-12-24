@@ -1,6 +1,6 @@
 //! Known vocabulary: you can only imagine what you have met. Words for materials, creatures and behaviours the
 //! player has never seen are heard as their closest known cousin, and the page says so.
-use super::core::{act_key, Data, GiftState};
+use super::state::{act_key, Data, GiftState};
 use ws_create::{lexicon::{lexicon, tokens, Class, Lex, Lexicon}, make};
 use ws_types::*;
 
@@ -29,7 +29,7 @@ fn noun_cousin(e: &Lex, lx: &Lexicon, st: &GiftState, reg: &Registry) -> Option<
 fn verb_cousin(e: &Lex, lx: &Lexicon, st: &GiftState, d: &'static Data) -> Option<&'static str> {
     let b = d.behaviour(e.act?)?; if st.acts.contains(&b.key) { return None; }
     for c in &b.cousins {
-        let known = match lx.find(c).map(|h| lx.get(h.ix)).and_then(|x| x.act) { Some(a) => d.behaviour(a).is_none_or(|o| st.acts.contains(&act_key(o.act))), None => true };
+        let known = match lx.exact(c).or_else(|| lx.find(c).map(|h| lx.get(h.ix))).and_then(|x| x.act) { Some(a) => d.behaviour(a).is_none_or(|o| st.acts.contains(&act_key(o.act))), None => true };
         if known { return Some(c.as_str()); }
     }
     None
@@ -48,6 +48,8 @@ pub fn hear(words: &str, st: &GiftState, reg: &Registry, d: &'static Data) -> (S
         }
         let Some((n, e)) = hit else { out.push(&toks[i]); i += 1; continue };
         let typed = toks[i..i + n].join(" ");
+        // a foreign word or a borrowed name stands for the English behind it
+        let e = if matches!(e.c, Class::Alias | Class::Echo) { lx.root(e) } else { e };
         let swap = match e.c { Class::Noun => noun_cousin(e, lx, st, reg).map(|c| (c, format!("You have never seen {typed}. The world guesses: {c}."))), Class::Verb => verb_cousin(e, lx, st, d).map(|c| (c, format!("You have never seen anything {}. The world guesses: {c}.", d.behaviour(e.act.unwrap_or(ws_create::acts::Act::Die)).map_or(typed.as_str(), |b| b.word.as_str())))), _ => None };
         match swap { Some((c, note)) if c != typed => { out.push(c); if !notes.contains(&note) && notes.len() < 6 { notes.push(note); } } _ => for t in &toks[i..i + n] { out.push(t); } }
         i += n;

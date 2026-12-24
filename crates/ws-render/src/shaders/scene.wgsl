@@ -172,10 +172,12 @@ fn light_surface(s: Surf, n: vec3<f32>, v: vec3<f32>, li: LightIn) -> vec3<f32> 
     }
     c += G.key_color.rgb * spec * lit;
     c += s.emissive;
-    // lightning: a cold light from where the bolt stands, for as long as the flash lasts
+    // lightning: for the instant of the flash a cold light from where the bolt stands catches the sides turned to it
     if (G.weather.w > 0.0) {
-        let from = normalize(vec3<f32>(G.bolt.x * 0.8, 0.6, G.bolt.y * 0.8));
-        c += s.albedo * vec3<f32>(0.72, 0.80, 1.0) * (G.weather.w * sky * 1.5 * (0.35 + 0.65 * max(dot(n, from), 0.0)));
+        let bolt_dir = normalize(vec3<f32>(G.bolt.x * 0.85, 0.5, G.bolt.y * 0.85));
+        let toward = max(dot(n, bolt_dir), 0.0);
+        let rim = pow(1.0 - max(dot(n, v), 0.0), 2.0) * max(dot(n, bolt_dir) + 0.35, 0.0);
+        c += s.albedo * vec3<f32>(0.62, 0.74, 1.0) * (G.weather.w * sky * (0.08 + 0.6 * toward + 0.55 * rim));
     }
     return c;
 }

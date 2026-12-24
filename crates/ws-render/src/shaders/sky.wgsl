@@ -8,7 +8,7 @@ fn flash_glow(d: vec3<f32>) -> f32 {
     if (G.weather.w <= 0.0) { return 0.0; }
     let hl = max(length(d.xz), 1e-3);
     let toward = max(dot(d.xz / hl, G.bolt.xy), 0.0);
-    return G.weather.w * (0.18 + 1.1 * pow(toward, 6.0) * (1.0 - 0.5 * clamp(d.y, 0.0, 1.0)));
+    return G.weather.w * (0.05 + 0.42 * pow(toward, 6.0) * (1.0 - 0.5 * clamp(d.y, 0.0, 1.0)));
 }
 
 fn disc(d: vec3<f32>, to: vec3<f32>, radius: f32) -> vec2<f32> {
@@ -167,5 +167,5 @@ fn cloud_layer(d: vec3<f32>, scene: f32) -> CloudHit {
     // lightning strikes far off: in front of the clouds, behind anything nearer than the storm
     let flash = bolt(d) * step(350.0, scene);
     if (cloud.alpha < 0.004 && flash < 0.002) { discard; }
-    return vec4<f32>(cloud.color * cloud.alpha + vec3<f32>(0.75, 0.82, 1.0) * flash * 40.0, cloud.alpha);
+    return vec4<f32>(cloud.color * cloud.alpha + vec3<f32>(0.75, 0.82, 1.0) * flash * 7.0, cloud.alpha);
 }

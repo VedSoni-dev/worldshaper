@@ -46,7 +46,7 @@
   "c.st_pilgrim": [(1, Any, "{count} people came to believe that {belief}.")],
   "n.st_pilgrim": [(1, Any, "believers")],
   "stranger.pilgrim.bio": [(1, Any, "Came on foot to see the shrine after hearing what the village believes. Keeps the bowl filled now and corrects people's prayers.")],
-  "t.st_refugees": [(1, Any, "{name}, from the ruined ground"), (1, Any, "Those the {event} sent")],
+  "t.st_refugees": [(1, Any, "{name}, from the ruined ground"), (1, Any, "{name}, driven out")],
   "x.st_refugees": [(1, Any, "'{event}' did not stop at the edge of what you can see. {name} lost a roof to it and walked here with what could be carried. They have not said whose fault they think it was.")],
   "o.st_refugees.1": [(1, Any, "Thin dogs and a laden cart on the far track, coming slowly from where it happened."), (1, Any, "Smoke from a camp where no one camps, a little nearer each night.")],
   "o.st_refugees.2": [(1, Any, "There are people on the road with everything they own. They are coming from the direction of '{event}'."), (1, Any, "Someone was burned or flooded or shaken out of their home by it. They are asking for the nearest village.")],

@@ -27,6 +27,9 @@ const LIGHT_DIST: f32 = 300.0;
 const MAX_PASSES: usize = 24;
 /// Half size of the rain cover map in metres; it is centred on a 4 m grid so it survives small moves.
 const RAIN_HALF: f32 = 24.0;
+/// A lightning flash lasts this long, and the next cannot start sooner than `FLASH_GAP` after it began (seconds).
+const FLASH_TIME: f32 = 0.26;
+const FLASH_GAP: f32 = 0.34;
 const THUMB: (u32, u32) = (480, 270);
 /// Rows of a texture-to-buffer copy must be a multiple of 256 bytes.
 const THUMB_ROW: u32 = (THUMB.0 * 4).div_ceil(256) * 256;
@@ -158,6 +161,8 @@ pub struct Renderer {
     rain_age: u32,
     bolt: [f32; 3],
     bolt_prev: f32,
+    /// When the current flash began (`FrameInput::time`).
+    flash_t0: f32,
     hook_error: Option<String>,
 }
 
@@ -246,7 +251,7 @@ impl Renderer {
         Ok(Renderer { gpu, surface: init.surface, config: init.config, shared, lay, pipes, targets, sections, lod, passes, settings: s.clone(), q_step: 0, quality, registry: None, materials,
             globals: bytemuck::Zeroable::zeroed(), frame_no: 0, out_size, c1_center: DVec3::ZERO, c1_light: Vec3::Y, c1_valid: false, c1_age: 0, light_prev: Vec3::Y, shake: 0.0, ripple: None, cloud_off: [0.0; 2],
             last: None, timer, thumb, stats: FrameStats::default(), split: CpuSplit::default(), needs_configure: false,
-            rain_center: DVec3::ZERO, rain_valid: false, rain_age: 0, bolt: [0.0, -1.0, 0.0], bolt_prev: 0.0, hook_error })
+            rain_center: DVec3::ZERO, rain_valid: false, rain_age: 0, bolt: [0.0, -1.0, 0.0], bolt_prev: 0.0, flash_t0: -1.0e9, hook_error })
     }
 
     fn rebuild_targets(&mut self) {
@@ -357,7 +362,6 @@ impl Renderer {
         g.cam_up = up.extend(aspect).into();
         g.cam_fwd = fwd.extend(NEAR).into();
         env.write(sky, g);
-        if self.settings.reduce_flashes { g.weather[3] *= 0.15; }
         g.fog_params = [0.011, (cam.pos.y - (sea as f32 + 28.0)).max(-40.0), q.far * 0.74, q.far - 6.0];
         // cloud field position of the camera: world xz plus scroll, wrapped where the cloud noise repeats
         let cloud_at = |i: usize, block: i32, frac: f32| ((block.rem_euclid(1536)) as f64 + frac as f64 + self.cloud_off[i]).rem_euclid(1536.0) as f32;
@@ -491,15 +495,21 @@ impl Renderer {
             let at = pl.prev.lerp(pl.pos, f.alpha.clamp(0.0, 1.0)) + Vec3::new(0.0, pl.eye * 0.8, 0.0) + Vec3::new(fwd.x, 0.0, fwd.z) * 0.3 - cam.pos;
             self.globals.held_light = [at.x, at.y, at.z, 2.5 + pl.glow.min(15) as f32 * 0.85];
         }
-        // a new bolt each time the flash rises; it stays in view of the player, off to one side
-        let flash = sky.lightning.clamp(0.0, 1.0);
-        if flash >= 0.25 && self.bolt_prev < 0.25 {
+        // Lightning. The sim says when; how it looks is decided here: one brief flash with its own bolt, never more
+        // than three a second, and none at all when the player asked for reduced flashes.
+        let level = sky.lightning.clamp(0.0, 1.0);
+        if level >= 0.25 && self.bolt_prev < 0.25 && !self.settings.reduce_flashes && (now - self.flash_t0).abs() >= FLASH_GAP {
+            self.flash_t0 = now;
             let r = ((self.frame_no as f32 * 0.618 + now * 0.37).fract() + 1.0).fract();
-            let a = cam.yaw + (r - 0.5) * 1.5;
+            // in view of the player, off to one side
+            let a = cam.yaw + (r - 0.5) * 1.3;
             self.bolt = [a.sin(), -a.cos(), r * 37.0];
         }
-        self.bolt_prev = flash;
-        self.globals.bolt = [self.bolt[0], self.bolt[1], self.bolt[2], flash * if self.settings.reduce_flashes { 0.3 } else { 1.0 }];
+        self.bolt_prev = level;
+        let age = now - self.flash_t0;
+        let flash = if self.settings.reduce_flashes || !(0.0..FLASH_TIME).contains(&age) { 0.0 } else { let k = 1.0 - age / FLASH_TIME; k * k };
+        self.globals.weather[3] = flash;
+        self.globals.bolt = [self.bolt[0], self.bolt[1], self.bolt[2], flash];
         // where the sun is on screen, for the shafts at dawn and dusk
         self.globals.sun_screen = [0.5, 0.5, 0.0, 0.0];
         let sc = view_proj * env.sun_dir.extend(0.0);

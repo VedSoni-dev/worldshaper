@@ -167,7 +167,7 @@ impl Engine {
         let room_a = 1.0 - (-dtb / 0.5).exp();
         self.enclosed += (self.enclosed_t - self.enclosed) * room_a; self.room += (self.room_t - self.room) * room_a;
         let inv_n = 1.0 / n as f32;
-        let (cave, uw, night) = (self.amb.c.cave, self.amb.c.underwater, self.amb.c.night);
+        let (cave, uw) = (self.amb.c.cave, self.amb.c.underwater);
         let wet = cave.max(self.enclosed * 0.55);
 
         // one-shot voices
@@ -201,7 +201,7 @@ impl Engine {
         self.d_speech = (pk_speech / 0.05).min(1.0).max(self.d_speech * rel);
         self.d_big = (pk_big / 0.1).min(1.0).max(self.d_big * rel);
         self.d_loud = ((pk_loud - 0.12) / 0.25).clamp(0.0, 1.0).max(self.d_loud * rel);
-        let amb_duck = (1.0 - 0.28 * night) * (1.0 - 0.25 * self.d_speech) * (1.0 - 0.35 * self.d_big) * (1.0 - 0.3 * self.d_loud);
+        let amb_duck = (1.0 - 0.25 * self.d_speech) * (1.0 - 0.35 * self.d_big) * (1.0 - 0.3 * self.d_loud);
         let mus_duck = (1.0 - 0.3 * self.d_speech) * (1.0 - 0.3 * self.d_loud);
         self.amb_duck += (amb_duck - self.amb_duck) * (1.0 - (-dtb / 0.08).exp());
         self.mus_duck += (mus_duck - self.mus_duck) * (1.0 - (-dtb / 0.08).exp());

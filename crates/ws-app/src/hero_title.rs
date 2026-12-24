@@ -13,7 +13,7 @@ pub const WORD: &str = "WORLDSHAPER";
 pub const GLYPH_W: i32 = 6;
 pub const GLYPH_H: i32 = 7;
 pub const GAP: i32 = 1;
-pub const DEPTH: i32 = 2;
+pub const DEPTH: i32 = 3;
 /// Blocks from the first column of W to the last of R.
 pub const WORD_LEN: i32 = WORD.len() as i32 * (GLYPH_W + GAP) - GAP;
 

@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 pub const KEYCHAIN_SERVICE: &str = "worldshaper";
 pub const KEYCHAIN_ACCOUNT: &str = "default";
+/// The optional key for the player's own OpenAI-compatible server. Never the same item as the Claude key.
+pub const KEYCHAIN_SERVER_ACCOUNT: &str = "server";
 
 /// An API key. Deliberately implements neither `Debug`, `Display`, `Clone` nor `Serialize`,
 /// so it cannot end up in a log line, an error or a save file by accident.
@@ -38,28 +40,28 @@ pub enum KeySource { None, Env, Keychain }
 
 /// Where a key is remembered between runs. The real one is the Keychain; tests use memory.
 pub(crate) trait KeyStore: Send {
-    fn load(&mut self) -> Option<Secret>;
-    fn save(&mut self, key: &Secret) -> bool;
-    fn delete(&mut self) -> bool;
+    fn load(&mut self, account: &str) -> Option<Secret>;
+    fn save(&mut self, account: &str, key: &Secret) -> bool;
+    fn delete(&mut self, account: &str) -> bool;
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) struct NoStore;
 #[cfg(not(any(target_os = "macos", windows)))]
 impl KeyStore for NoStore {
-    fn load(&mut self) -> Option<Secret> { None }
-    fn save(&mut self, _: &Secret) -> bool { false }
-    fn delete(&mut self) -> bool { true }
+    fn load(&mut self, _: &str) -> Option<Secret> { None }
+    fn save(&mut self, _: &str, _: &Secret) -> bool { false }
+    fn delete(&mut self, _: &str) -> bool { true }
 }
 
 #[cfg(target_os = "macos")]
 pub(crate) struct Keychain;
 #[cfg(target_os = "macos")]
 impl KeyStore for Keychain {
-    fn load(&mut self) -> Option<Secret> {
+    fn load(&mut self, account: &str) -> Option<Secret> {
         use security_framework::item::{ItemClass, ItemSearchOptions, Limit, SearchResult};
         // Items that would need a password prompt are skipped: a game never asks for the login password.
-        let found = ItemSearchOptions::new().class(ItemClass::generic_password()).service(KEYCHAIN_SERVICE).account(KEYCHAIN_ACCOUNT)
+        let found = ItemSearchOptions::new().class(ItemClass::generic_password()).service(KEYCHAIN_SERVICE).account(account)
             .load_data(true).limit(Limit::Max(1)).skip_authenticated_items(true).search().ok()?;
         for item in found {
             if let SearchResult::Data(mut bytes) = item {
@@ -70,12 +72,12 @@ impl KeyStore for Keychain {
         }
         None
     }
-    fn save(&mut self, key: &Secret) -> bool {
-        security_framework::passwords::set_generic_password(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, key.expose().as_bytes()).is_ok()
+    fn save(&mut self, account: &str, key: &Secret) -> bool {
+        security_framework::passwords::set_generic_password(KEYCHAIN_SERVICE, account, key.expose().as_bytes()).is_ok()
     }
-    fn delete(&mut self) -> bool {
+    fn delete(&mut self, account: &str) -> bool {
         const NOT_FOUND: i32 = -25300;
-        match security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT) { Ok(()) => true, Err(e) => e.code() == NOT_FOUND }
+        match security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, account) { Ok(()) => true, Err(e) => e.code() == NOT_FOUND }
     }
 }
 

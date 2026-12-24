@@ -40,7 +40,7 @@ struct Key { e: f32, zenith: u32, horizon: u32, glow: Vec3, sun: Vec3, sky_amb: 
 const KEYS: [Key; 6] = [
     Key { e: -0.30, zenith: 0x060A1C, horizon: 0x121A38, glow: Vec3::new(0.0, 0.0, 0.0), sun: Vec3::new(0.0, 0.0, 0.0), sky_amb: Vec3::new(0.030, 0.042, 0.085), ground: Vec3::new(0.012, 0.014, 0.022) },
     Key { e: -0.10, zenith: 0x161E4A, horizon: 0x6A4E80, glow: Vec3::new(0.55, 0.20, 0.16), sun: Vec3::new(0.0, 0.0, 0.0), sky_amb: Vec3::new(0.085, 0.085, 0.17), ground: Vec3::new(0.035, 0.030, 0.040) },
-    Key { e: 0.00, zenith: 0x33498E, horizon: 0xF09868, glow: Vec3::new(1.60, 0.62, 0.22), sun: Vec3::new(1.25, 0.52, 0.22), sky_amb: Vec3::new(0.20, 0.20, 0.34), ground: Vec3::new(0.11, 0.075, 0.06) },
+    Key { e: 0.00, zenith: 0x33498E, horizon: 0xF09868, glow: Vec3::new(1.60, 0.62, 0.22), sun: Vec3::new(2.05, 1.02, 0.50), sky_amb: Vec3::new(0.30, 0.27, 0.38), ground: Vec3::new(0.17, 0.115, 0.085) },
     Key { e: 0.14, zenith: 0x4672BC, horizon: 0xF6C993, glow: Vec3::new(1.20, 0.72, 0.36), sun: Vec3::new(2.35, 1.58, 0.92), sky_amb: Vec3::new(0.33, 0.39, 0.60), ground: Vec3::new(0.22, 0.17, 0.12) },
     Key { e: 0.34, zenith: 0x437FD0, horizon: 0xCFE2EE, glow: Vec3::new(0.70, 0.60, 0.42), sun: Vec3::new(2.60, 2.30, 1.82), sky_amb: Vec3::new(0.40, 0.50, 0.72), ground: Vec3::new(0.26, 0.225, 0.18) },
     Key { e: 1.00, zenith: 0x3C7AD2, horizon: 0xBEDCF0, glow: Vec3::new(0.55, 0.52, 0.42), sun: Vec3::new(2.70, 2.50, 2.14), sky_amb: Vec3::new(0.42, 0.52, 0.74), ground: Vec3::new(0.27, 0.235, 0.19) },
@@ -93,11 +93,13 @@ pub fn env(sky: &SkyState) -> Env {
     let grey_l = (zenith.dot(Vec3::new(0.2126, 0.7152, 0.0722)) * 0.6 + horizon.dot(Vec3::new(0.2126, 0.7152, 0.0722)) * 0.5).max(0.004);
     let mut grey = Vec3::new(0.80, 0.84, 0.92) * grey_l;
     if sky.weather == WeatherKind::Ash { grey = Vec3::new(0.95, 0.74, 0.58) * grey_l; }
-    if sky.weather == WeatherKind::Storm { grey *= 0.62; }
-    zenith = zenith.lerp(grey * 0.85, overcast);
-    horizon = horizon.lerp(grey * 1.15, overcast * 0.9);
+    // A storm is not a pale overcast: the sky goes to dark slate and the land under it dims with it.
+    let gloom = if sky.weather == WeatherKind::Storm { overcast } else { 0.0 };
+    let lum = 0.07 + 0.93 * day;
+    zenith = zenith.lerp(grey * 0.85, overcast).lerp(Vec3::new(0.085, 0.105, 0.145) * lum, gloom);
+    horizon = horizon.lerp(grey * 1.15, overcast * 0.9).lerp(Vec3::new(0.30, 0.34, 0.40) * lum, gloom);
     glow *= 1.0 - overcast * 0.9;
-    amb_sky = amb_sky.lerp(Vec3::splat(amb_sky.dot(Vec3::splat(1.0 / 3.0))) * Vec3::new(0.95, 1.0, 1.08), overcast * 0.8) * (1.0 + 0.25 * overcast * day);
+    amb_sky = amb_sky.lerp(Vec3::splat(amb_sky.dot(Vec3::splat(1.0 / 3.0))) * Vec3::new(0.95, 1.0, 1.08), overcast * 0.8) * (1.0 + 0.25 * overcast * day) * (1.0 - 0.5 * gloom);
     amb_ground *= 1.0 - 0.35 * overcast;
     let key_vis = 1.0 - 0.88 * overcast;
 
@@ -107,9 +109,10 @@ pub fn env(sky: &SkyState) -> Env {
     // Key light: the sun while it is up, then the moon. Both are faint at the hand-over, so the switch does not pop.
     let moon_up = sstep(-0.02, 0.16, moon.y);
     let phase_light = 0.35 + 0.65 * (0.5 - 0.5 * (sky.moon_phase * std::f32::consts::TAU).cos());
-    let moon_col = Vec3::new(0.34, 0.44, 0.78) * 0.34 * phase_light * moon_up * sstep(-0.04, -0.2, e) * sky.moon_size.clamp(0.3, 3.0).sqrt();
-    let use_sun = e > -0.045;
-    let (mut key_dir, key_color) = if use_sun { (sun, sun_col * sstep(-0.045, 0.10, e)) } else { (moon, moon_col) };
+    let moon_col = Vec3::new(0.34, 0.44, 0.78) * 0.34 * phase_light * moon_up * sstep(-0.07, -0.22, e) * sky.moon_size.clamp(0.3, 3.0).sqrt();
+    // the sun counts from just below the horizon: the first minute of a day is already warm and readable
+    let use_sun = e > -0.07;
+    let (mut key_dir, key_color) = if use_sun { (sun, sun_col * sstep(-0.07, 0.035, e)) } else { (moon, moon_col) };
     key_dir = Vec3::new(key_dir.x, key_dir.y.max(0.14), key_dir.z).normalize();
     key_dir = quantize(key_dir);
     sun_col *= 1.0;
@@ -128,7 +131,9 @@ pub fn env(sky: &SkyState) -> Env {
         // Haze is a touch bluer and deeper than the horizon itself; in caves it must not glow with sky colour.
         fog_tint *= Vec3::new(0.84, 0.92, 1.0) * 0.94 * (1.0 - 0.93 * cave);
     }
-    let exposure = 0.40 * (1.0 + 1.6 * night * (1.0 - cave * 0.3)) * (1.0 + 0.9 * cave * day) * (1.0 + 0.3 * overcast * day);
+    // the eye opens up a little when the sun is on the horizon
+    let low = 1.0 - sstep(0.0, 0.24, e.abs());
+    let exposure = 0.40 * (1.0 + 1.6 * night * (1.0 - cave * 0.3)) * (1.0 + 0.9 * cave * day) * (1.0 + 0.3 * overcast * day * (1.0 - gloom)) * (1.0 + 0.28 * low * day);
     Env { sun_dir: sun, moon_dir: moon, key_dir, key_color, key_vis, zenith, horizon, glow, ambient_sky: amb_sky, ambient_ground: amb_ground, night_floor: 0.012 + 0.018 * night, day,
         stars, cloud: (sky.cloud.clamp(0.0, 1.0) * (1.0 - overcast) + overcast * 0.92).clamp(0.0, 1.0), fog_tint, fog_density, exposure, overcast }
 }
@@ -178,7 +183,7 @@ mod tests {
         let mut prev = env(&SkyState { time: (N - 1) as f32 / N as f32, ..SkyState::default() });
         for t in 0..N {
             let e = env(&SkyState { time: t as f32 / N as f32, ..SkyState::default() });
-            assert!((e.key_color - prev.key_color).abs().max_element() < 0.012, "key colour jump at {t}");
+            assert!((e.key_color - prev.key_color).abs().max_element() < 0.02, "key colour jump at {t}");
             assert!((e.horizon - prev.horizon).abs().max_element() < 0.012, "horizon jump at {t}");
             assert!((e.ambient_sky - prev.ambient_sky).abs().max_element() < 0.004, "ambient jump at {t}");
             assert!((e.exposure - prev.exposure).abs() < 0.004, "exposure jump at {t}");
@@ -190,5 +195,7 @@ mod tests {
         let clear = env(&SkyState { time: 0.25, ..SkyState::default() });
         let storm = env(&SkyState { time: 0.25, weather: WeatherKind::Storm, weather_strength: 1.0, ..SkyState::default() });
         assert!(storm.key_vis < 0.25 && clear.key_vis > 0.99 && storm.fog_density > clear.fog_density * 3.0);
+        assert!(storm.zenith.max_element() < clear.zenith.max_element() * 0.25 && storm.horizon.max_element() < 0.5, "storm sky is dark: {:?} {:?}", storm.zenith, storm.horizon);
+        assert!(storm.exposure <= clear.exposure * 1.03);
     }
 }

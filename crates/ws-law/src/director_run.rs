@@ -28,6 +28,8 @@ impl Director {
     // ---------- beat 60: advance every live event ----------
     pub(super) fn beat_advance(&mut self, w: &dyn WorldRead, ops: &mut Vec<Op>) {
         let tick = w.tick(); let mut i = 0;
+        // A kind whose law was thrown back stops breeding and spreading; what lives, lives out its days.
+        for key in self.retire.drain(..) { ops.push(Op::Retire(Thing::creature(key))); }
         while i < self.instances.len() {
             let mut inst = std::mem::take(&mut self.instances[i]);
             if self.advance(&mut inst, w, ops, tick) { self.instances[i] = inst; i += 1; } else { if self.pending == inst.id { self.pending = 0; } self.instances.remove(i); }
@@ -210,6 +212,11 @@ impl Director {
         let mut l = src.clone(); l.id = LawId(0); l.scope = scope; l.status = LawStatus::Active; l.born = tick; l.expires = ticks.map(|n| tick + n.min(rails::TEMP_TICKS) as u64); l.strength = strength(inst.scale); l.cause = inst.cause.clone();
         for tag in [Some(sym!("director")), ticks.map(|_| sym!("temp"))].into_iter().flatten() { if !l.tags.contains(&tag) { l.tags.push(tag); } }
         if ticks.is_none() { l.key = if inst.made.is_some() { compose::key2(key, inst.made.as_str()) } else { compose::key2(key, &inst.id.to_string()) }; }
+        if inst.made.is_some() && ticks.is_none() {
+            // What the kind does by itself is already in its definition; the law keeps the rest and a small share of its breeding.
+            let bind = Sym::new(BIND); l.rules.retain(|x| x.host.id != bind); l.mods.retain(|m| m.sel.id != bind);
+            l.mods.push(PropMod { sel: Sel { kinds: Kinds::CREATURE, id: inst.made, ..Default::default() }, prop: Prop::Breeds, op: Math::Add, v: 5 });
+        }
         let (a, b2) = if inst.made.is_some() { (inst.made, b.species) } else if b.species.is_some() { (b.species, b.other) } else if b.thing.key.is_some() { (b.thing.key, b.other) } else { (b.belief, b.other) };
         compose::bind_law(&mut l, a, b2);
         if budget > 0 { let cap = (budget as u32 * inst.scale as u32 / 800).clamp(1, limits::BUDGET_CAP as u32) as u8; for r in &mut l.rules { r.rule.budget.cap = cap; } }
@@ -225,7 +232,12 @@ impl Director {
         let lib = library(); let reg = w.registry(); let b = inst.bind; let seed = w.seed();
         match e {
             EffectDef::TempLaw { law, site, ticks, budget } => { self.propose(inst, t, *law, *site, Some(*ticks), *budget, w, ops, tick); }
-            EffectDef::ProposeLaw { law, site } => { self.propose(inst, t, *law, *site, None, 0, w, ops, tick); }
+            EffectDef::ProposeLaw { law, site } => {
+                let ok = self.propose(inst, t, *law, *site, None, 0, w, ops, tick);
+                // A lasting law waits its turn in the world's shared queue (ws-law's governor). So that the event is felt
+                // when it happens, a passing copy of the same body runs at once.
+                if ok && !t.is_harmful() { let key = inst.law_key; self.propose(inst, t, *law, *site, Some(rails::TEMP_TICKS), 0, w, ops, tick); inst.law_key = key; }
+            }
             EffectDef::SpawnSpecies { recipe } => {
                 let Some(r) = lib.recipe(*recipe) else { return false };
                 if !allow(&Intent::Species, &self.inst_ctx(w, inst, t)).ok() { return false; }
@@ -236,6 +248,14 @@ impl Director {
                 inst.bind.species = pk; inst.name = n.def.name.to_lowercase(); inst.made = n.def.key;
                 let slots = self.slots(w, &inst.bind, &inst.name, ""); let by_recipe = format!("lore.{}", r.key);
                 n.def.lore = self.say(w, if lib.has(&by_recipe) { &by_recipe } else { "lore.species" }, inst, t, &slots);
+                // The kind carries its own breeding and habits (the parts of its law that are about itself), so it lives
+                // whether or not the law has had its turn. The law is the handle History can revert: that retires the kind.
+                if let Some(law) = lib.law(r.law) {
+                    let bind = Sym::new(BIND); let mut own = law.clone(); own.rules.retain(|x| x.host.id == bind);
+                    for m in law.mods.iter().filter(|m| m.sel.id == bind) { n.def.props.apply(m.prop, m.op, m.v); }
+                    compose::bind_law(&mut own, n.def.key, pk);
+                    for x in own.rules { if n.def.rules.len() < limits::RULES_PER_DEF { n.def.rules.push(x.rule); } }
+                }
                 let mut c = Creation::Species(n.def); if validate::creation(&mut c, reg).is_err() { return false; }
                 inst.founders = 4 + Rng::new(seed, tick, ENTITY, inst.id as u64).below(3) as u8;
                 inst.site = match r.founders { Near::Place => b.at, Near::Player => self.probe.pos, Near::Base => w.bases().iter().min_by_key(|x| flat2(x.0, self.probe.pos)).map(|x| x.0).unwrap_or(b.at), Near::Villagers => self.deeds.people.iter().min_by_key(|p| (flat2(p.at, self.probe.pos), p.id)).map(|p| p.at).unwrap_or(b.at) };

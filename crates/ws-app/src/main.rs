@@ -26,6 +26,7 @@ mod pool;
 mod shelf;
 mod simthread;
 mod soak;
+#[allow(dead_code)] mod soundscape;
 mod stats;
 mod syncworld;
 mod triple;

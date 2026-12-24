@@ -142,7 +142,7 @@ impl Ambience {
         for i in 0..n { nl[i] = self.rng.white(); nr[i] = self.rng.white(); }
 
         // --- air and wind
-        let wind_eff = (0.1 + 0.9 * c.wind) * out * (1.0 + 0.9 * c.height);
+        let wind_eff = (0.1 + 0.9 * c.wind) * out * (1.0 + 0.9 * c.height) * (1.0 - 0.3 * c.night);
         if wind_eff > 1e-4 {
             let fc = 250.0 + 520.0 * g + 220.0 * c.wind;
             self.wind[0].set(fc, 1.1, sr); self.wind[1].set(fc * 1.13, 1.1, sr);
@@ -197,7 +197,7 @@ impl Ambience {
         }
 
         // --- running water and bubbles
-        let water = c.water * (1.0 - 0.7 * c.underwater);
+        let water = c.water * (1.0 - 0.7 * c.underwater) * (1.0 - 0.2 * c.night);
         if water > 1e-3 {
             self.brook_wait -= dt;
             if self.brook_wait <= 0.0 {

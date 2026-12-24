@@ -88,7 +88,7 @@ fn main() {
     let mut scenes: Vec<String> = ["home", "home_empty", "new", "new_truth", "new_describe", "worlds", "worlds_delete", "import", "import_busy", "import_done", "import_failed", "creations", "creations_delete", "creations_bring", "first", "loading", "new_bundle"].iter().map(|s| s.to_string()).collect();
     for i in 0..5 { scenes.push(format!("new_adv:{i}")); scenes.push(format!("player:{i}")); }
     for i in 0..7 { scenes.push(format!("settings:{i}")); }
-    scenes.push("settings_key:5".into());
+    scenes.push("settings_key:5".into()); scenes.push("settings_agent:5".into()); scenes.push("settings_server:5".into());
     for size in [[1280usize, 720usize], [1920, 1080]] {
         for scene in scenes.iter().filter(|s| want.is_empty() || want.iter().any(|w| s.starts_with(w.as_str()))) {
             let (mut ui, mut home, mut data, mut app) = (Ui::new(), HomeUi::with_entropy(11), demo_data(), AppSettings::default());
@@ -104,6 +104,8 @@ fn main() {
                 "import_done" => { stage = "import"; data.import = ImportView { file: "salt-reach.world".into(), steps: ["Read header", "Check size limits", "Decompress", "Validate laws and content", "Validate chunks", "Build thumbnail"].iter().map(|n| step(n, StepState::Ok, "")).collect(), world: "salt-reach".into(), warnings: vec!["3 laws were clamped to this version's limits".into()] }; }
                 "import_failed" => { stage = "import"; data.import = ImportView { file: "huge.world".into(), steps: vec![step("Read header", StepState::Ok, ""), step("Check size limits", StepState::Failed, "History is larger than the 8 MB limit"), step("Decompress", StepState::Pending, "")], ..Default::default() }; }
                 "settings_key:5" => { stage = "settings:5"; app.ai_provider = AiProvider::ApiKey; }
+                "settings_agent:5" => { stage = "settings:5"; app.ai_provider = AiProvider::Agent; app.ai_target = "gemini --acp".into(); data.ai_test = AiTest { state: TestState::Passed, provider: AiProvider::Agent, millis: 1840, line: "A lantern that hums when wolves are near.".into() }; }
+                "settings_server:5" => { stage = "settings:5"; app.ai_provider = AiProvider::Server; data.ai_test = AiTest { state: TestState::Failed, provider: AiProvider::Server, millis: 0, line: "Nothing is listening at that address.".into() }; }
                 "settings:2" => { data.bindings[4].1 = "W".into(); data.listening = Some(Action::Sprint); }
                 _ => {}
             }

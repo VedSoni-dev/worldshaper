@@ -128,6 +128,7 @@ fn stills() {
     while !rig.hero.running() && frames < 3000 { rig.frame(1.0 / 30.0); frames += 1; std::thread::sleep(std::time::Duration::from_millis(2)); }
     eprintln!("hero: scene ready after {frames} frames, {:.2} s wall", t0.elapsed().as_secs_f32());
     rig.settle(1500);
+    if let Ok(t) = std::env::var("HERO_TUNE") { rig.hero.tune(&t); }
     if let Ok(cam) = std::env::var("HERO_CAM") {
         let v: Vec<f32> = cam.split(',').filter_map(|x| x.trim().parse().ok()).collect();
         assert!(v.len() >= 8, "HERO_CAM=x,y,z,lx,ly,lz,fov,time");

@@ -137,9 +137,8 @@ impl Hero {
         let pick = |keys: &[&str]| keys.iter().map(|k| reg.block_id(Sym::new(k))).find(|b| *b != BlockId::AIR).map(Cell::new);
         self.builds = [None, None];
         if let (Some(p), Some(block)) = (&stage.title, pick(&["chalk", "stonework", "stone"])) {
-            let foot = pick(&["stonework", "stone"]).unwrap_or(block);
             let ground = |x: i32, z: i32| g.ground_y(x, z);
-            self.builds[0] = Some(Build::new(title::word(p, block, foot, &ground), reg));
+            self.builds[0] = Some(Build::new(title::word(p, block, block, &ground), reg));
         }
         if let (Some(base), Some(wall)) = (stage.tower, pick(&["stonework", "brick", "stone"])) {
             let cap = pick(&["plank", "stonework"]).unwrap_or(wall);
@@ -392,10 +391,39 @@ impl Hero {
     #[cfg(test)]
     pub fn seek(&mut self, shot: usize, t: f32) {
         self.phase = Phase::Running; self.at = shot; self.t = t; self.fade = 1.0; self.came_by_cut = false; self.lift = 0.0; self.arm();
-        if let Some(b) = &mut self.builds[0] { if shot != 0 { b.finish(); } }
+        if let Some(b) = &mut self.builds[0] { if shot != 0 { b.finish(); } else if t == 0.0 { b.restart(); } }
     }
     #[cfg(test)]
     pub fn shots(&self) -> usize { self.stage.as_ref().map_or(0, |s| s.shots.len()) }
+    /// Change shots without recompiling while looking for a framing: "shot key numbers; ...". Keys: time, fx, fov, secs, cloud, fog,
+    /// eye and look (3, 6, 9 or 12 numbers: hold, line, via, bezier), teye / tlook (the same relative to the word:
+    /// along, front, up).
+    #[cfg(test)]
+    pub fn tune(&mut self, spec: &str) {
+        use shots::Curve;
+        let Some(stage) = &mut self.stage else { return };
+        let title = stage.title;
+        for cmd in spec.split(';') {
+            let mut it = cmd.split_whitespace();
+            let (Some(shot), Some(key)) = (it.next().and_then(|s| s.parse::<usize>().ok()), it.next()) else { continue };
+            let v: Vec<f32> = it.filter_map(|x| x.parse().ok()).collect();
+            let Some(s) = stage.shots.get_mut(shot) else { continue };
+            let rel = key.starts_with('t') && key != "time";
+            let p = |i: usize| { let a = Vec3::new(v[i], v[i + 1], v[i + 2]); match (&title, rel) { (Some(t), true) => t.centre() + t.reading() * a.x + t.front() * a.y + Vec3::Y * a.z, _ => a } };
+            let curve = |n: usize| match n { 3 => Some(Curve::hold(p(0))), 6 => Some(Curve::line(p(0), p(3))), 9 => Some(Curve::via(p(0), p(3), p(6))), 12 => Some(Curve([p(0), p(3), p(6), p(9)])), _ => None };
+            match (key, v.len()) {
+                ("time", 2) => s.sky.time = (v[0], v[1]),
+                ("fx", 1) => s.frame_x = v[0],
+                ("fov", 2) => s.fov = (v[0], v[1]),
+                ("secs", 1) => s.secs = v[0],
+                ("cloud", 1) => s.sky.cloud = v[0],
+                ("fog", 1) => s.sky.fog = v[0],
+                ("eye" | "teye", n) => if let Some(c) = curve(n) { s.eye = c },
+                ("look" | "tlook", n) => if let Some(c) = curve(n) { s.look = c },
+                _ => eprintln!("hero tune: cannot read {cmd:?}"),
+            }
+        }
+    }
 }
 
 fn flat(r: Rect, c: [u8; 3], a: f32) -> Draw {

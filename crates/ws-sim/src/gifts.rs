@@ -54,7 +54,8 @@ pub fn offer(w: &mut World, c: &Creation, offered: &[ItemStack]) -> Result<(), S
     let q = worth::settle(&mut draft, &Offer { things: &p, wonder: w.gifts.wonder, fused, known: reg.exists(c.thing()), max_count: copies(c) }, &reg)?;
     // this door hands out the lead's own count (four blocks), so it charges for that many of the thing as asked
     let need = worth::of_creation(c, &reg).times(copies(c) as u32); let have = worth::of_pile(&p, &reg);
-    let cost = (q.wonder as u32).max(if reg.exists(c.thing()) { 0 } else if fused { worth::FEE_FUSE as u32 } else { worth::FEE_DESCRIBE as u32 } + worth::wonder_gap(need, have));
+    let fee = if reg.exists(c.thing()) { 0 } else if fused { worth::FEE_FUSE as u32 } else { worth::FEE_DESCRIBE as u32 };
+    let cost = (q.wonder as u32).max(fee + worth::wonder_gap(need, have));
     if draft != *c || q.pct < 100 || cost > w.gifts.wonder as u32 {
         return Err(q.notes.first().cloned().unwrap_or_else(|| format!("{} wants {} Wonder on top of what you offered, and your jar holds {}.", c.name(), cost, w.gifts.wonder)));
     }
@@ -220,6 +221,12 @@ pub fn step(w: &mut World) {
     g.played += 1;
     let me = BlockPos::from_vec(w.player.pos); let before = g.levels;
     for ev in w.last_events() { g.observe(ev, &*w, me, d); }
+    let mut ops: Vec<Op> = Vec::new();
+    for &gift in Gift::ALL { if g.levels[gift as usize] < before[gift as usize] {
+        let text = format!("{} slipped from you. It can be earned again, but never the same way twice.", gift.label());
+        ops.push(Op::Record(Box::new(HistoryEntry { tick: w.tick, kind: EntryKind::Legend, title: format!("{} lost", gift.label()), text: text.clone(), cause: Cause { kind: CauseKind::Deed, actor: "you".into(), actor_id: EntityId::PLAYER, line: text.clone(), at: me, ..Default::default() }, weight: 50, ..Default::default() })));
+        ops.push(Op::Toast { title: format!("{} fades", gift.label()), text, icon: sym!("stars") });
+    } }
     if w.tick.is_multiple_of(SAMPLE) && !w.player.dead {
         let mut seen = std::mem::take(&mut g.seen); seen.clear();
         let mut look = |p: BlockPos| { let c = w.get_cell(p); if !c.is_air() { let t = Thing::block(w.reg.block(c.block()).key); if !seen.iter().any(|s: &(Thing, bool)| s.0 == t) { seen.push((t, false)); } } };
@@ -228,18 +235,12 @@ pub fn step(w: &mut World) {
         for s in w.inv.slots.iter().filter(|s| !s.is_empty()) { if !seen.iter().any(|x| x.0 == s.thing && x.1) { seen.push((s.thing, true)); } }
         g.sample(&*w, w.player.pos, &seen, d);
         g.seen = seen;
-        let mut ops: Vec<Op> = Vec::new();
         if !free(w) && w.settings.powers == Powers::Earned {
             if let Some(grant) = g.advance(w.tick, d) { scene(grant, &*w, w.player.pos, &g.scratch, &mut ops); }
             else if let Some(v) = g.scratch.iter().find(|e| e.kind == Kinds::VILLAGER && e.pos.distance(w.player.pos) <= 10.0).map(|e| e.id) && let Some(line) = g.gossip_line(w.tick, d) { ops.push(Op::Speech { who: v, text: line.to_string(), mood: Mood::Curiosity, reply: false }); }
         }
-        for &gift in Gift::ALL { if g.levels[gift as usize] < before[gift as usize] {
-            let text = format!("{} slipped from you. It can be earned again, but never the same way twice.", gift.label());
-            ops.push(Op::Record(Box::new(HistoryEntry { tick: w.tick, kind: EntryKind::Legend, title: format!("{} lost", gift.label()), text: text.clone(), cause: Cause { kind: CauseKind::Deed, actor: "you".into(), actor_id: EntityId::PLAYER, line: text.clone(), at: me, ..Default::default() }, weight: 50, ..Default::default() })));
-            ops.push(Op::Toast { title: format!("{} fades", gift.label()), text, icon: sym!("stars") });
-        } }
         let sig = g.sig(); if sig != w.gifts_sig { w.gifts_sig = sig; w.hud_dirty = true; }
-        w.ops.append(&mut ops);
     }
+    if !ops.is_empty() { w.ops.append(&mut ops); }
     w.gifts = g;
 }

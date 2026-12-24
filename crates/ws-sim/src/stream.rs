@@ -50,6 +50,8 @@ impl World {
             return;
         }
         if self.cols.staged.len() >= MAX_COLUMNS { return; }
+        // edits parked for this column go in now, outside the tick (relighting a column costs 0.3 ms)
+        let mut c = c; apply_parked(self, &mut c);
         self.cols.staged.insert(c.pos, c);
     }
 
@@ -157,20 +159,29 @@ fn activate(w: &mut World, col: Column) {
     crate::spawn::on_column(w, pos, true);
 }
 
+/// Put the parked (edited, unloaded) sections of this column into it; relight only if something changed.
+fn apply_parked(w: &mut World, col: &mut Column) {
+    if w.parked.is_empty() { return; }
+    let mut changed = false;
+    for sy in 0..COLUMN_SECTIONS { if let Some(p) = w.parked.get(&col.pos.section(sy)) && !Arc::ptr_eq(&col.sections[sy as usize], &p.section) { col.sections[sy as usize] = p.section.clone(); changed = true; } }
+    if changed { col.recompute_height(); let l = &mut w.lightq; col.light_with(&l.table, &mut l.scratch); }
+}
+
 /// Put a column into the world: parked edits, storage, light borders, neighbours' meshes. No hooks.
 fn place(w: &mut World, mut col: Column) {
     let pos = col.pos;
-    // edits this session that the provider may not have seen yet win
+    // edits this session that the provider may not have seen yet win (usually already applied at `provide`)
+    apply_parked(w, &mut col);
     let mut edited = 0u8; let mut dirty = 0u8;
-    for sy in 0..COLUMN_SECTIONS { if let Some(p) = w.parked.remove(&pos.section(sy)) { col.sections[sy as usize] = p.section; edited |= 1 << sy; if p.taken.is_none() { dirty |= 1 << sy; } } }
-    if edited != 0 { col.recompute_height(); let l = &mut w.lightq; col.light_with(&l.table, &mut l.scratch); }
+    for sy in 0..COLUMN_SECTIONS { if let Some(p) = w.parked.remove(&pos.section(sy)) { edited |= 1 << sy; if p.taken.is_none() { dirty |= 1 << sy; } } }
     // a wrap collision (after a long teleport) evicts the old column properly first
     let slot_mate = w.cols.order.iter().copied().find(|c| *c != pos && (c.x & 31) == (pos.x & 31) && (c.z & 31) == (pos.z & 31));
     if let Some(old) = slot_mate { deactivate(w, old); }
     let tick = w.tick;
     w.cols.insert(col, tick);
     if let Some(l) = w.cols.get_mut(pos) { l.edited = edited; l.save_dirty = dirty; }
-    w.lightq.engine.column_added(pos);
+    // while booting the light is joined right away (we are outside the tick); otherwise a few columns per tick
+    if w.booting { w.lightq.engine.column_added(pos); } else { w.lightq.joining.push_back(pos); }
     // neighbours meshed their border against nothing: they must look again
     for dz in -1..=1 { for dx in -1..=1 { if (dx != 0 || dz != 0) && let Some(n) = w.cols.get_mut(ColumnPos::new(pos.x + dx, pos.z + dz)) { n.mesh_dirty = 0xFF; for v in &mut n.version { *v = v.wrapping_add(1); } } } }
 }
@@ -188,8 +199,7 @@ fn deactivate(w: &mut World, pos: ColumnPos) {
     for sy in 0..COLUMN_SECTIONS {
         let bit = 1u8 << sy;
         if l.edited & bit == 0 { continue; }
-        let mut sec = std::mem::take(&mut l.col.sections[sy as usize]);
-        Arc::make_mut(&mut sec).compact();
+        let sec = std::mem::take(&mut l.col.sections[sy as usize]);
         w.parked.insert(pos.section(sy), Parked { section: sec, taken: if l.save_dirty & bit != 0 { None } else { Some(tick) } });
     }
 }

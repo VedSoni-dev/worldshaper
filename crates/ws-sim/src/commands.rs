@@ -11,6 +11,7 @@ fn fin(v: f32, lo: f32, hi: f32) -> f32 { if v.is_finite() { v.clamp(lo, hi) } e
 fn one(w: &mut World, c: &Command) {
     let dead = w.player.dead;
     match c {
+        Command::PinQuest(_) | Command::DropQuest(_) | Command::LinkClues { .. } | Command::Tweak { .. } | Command::Untweak { .. } | Command::AskHelp => {} // bridge: story, proving and guide agents (docs/PEAK.md) hook in here
         Command::Move(m) => {
             let yaw = if m.yaw.is_finite() { m.yaw.rem_euclid(std::f32::consts::TAU) } else { w.player.yaw };
             w.player.input = MoveInput { dir: [fin(m.dir[0], -1.0, 1.0), fin(m.dir[1], -1.0, 1.0)], yaw, pitch: fin(m.pitch, -1.55, 1.55), jump: m.jump, sprint: m.sprint, crouch: m.crouch, rise: fin(m.rise, -1.0, 1.0) };
@@ -197,6 +198,16 @@ fn ai(w: &mut World, r: &AiReply) {
     match r {
         AiReply::Enriched { id, creation } => ops::enrich_forming(w, *id, Some(creation.clone())),
         AiReply::Failed { id } => ops::enrich_forming(w, *id, None),
+        // a small mod around the thing that is forming: the best draft refines it, its other pieces become parts.
+        // Laws in a pack are not taken here: they need their own test run before they may touch the world.
+        AiReply::Pack { id, drafts, .. } => {
+            let Some(draft) = drafts.first() else { ops::enrich_forming(w, *id, None); return };
+            let reg = w.reg.clone();
+            let Some(j) = w.forming.iter_mut().find(|j| j.id == *id && j.waiting_ai) else { return };
+            let main = draft.iter().find(|c| std::mem::discriminant(*c) == std::mem::discriminant(&j.creation)).cloned();
+            for c in draft.iter().filter(|c| std::mem::discriminant(*c) != std::mem::discriminant(&j.creation)).take(4) { let mut c = c.clone(); if j.parts.len() < 4 && validate::creation(&mut c, &reg).is_ok() && !reg.exists(c.thing()) { j.parts.push(c); } }
+            ops::enrich_forming(w, *id, main);
+        }
         AiReply::Dialogue { villager, line, .. } => { let line = ws_types::text::clean(line, limits::SAY_LEN); if !line.is_empty() { w.mind.enrich(*villager, &line); w.hud_dirty = true; } }
         AiReply::Flavor { entry, title, text, .. } => {
             let (title, text) = (ws_types::text::clean(title, limits::NAME_LEN * 2), ws_types::text::clean(text, limits::LORE_LEN * 2));

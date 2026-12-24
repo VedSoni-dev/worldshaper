@@ -179,7 +179,7 @@
  omens: [(Creatures, "o.mi_answered.1"), (Sky, "o.mi_answered.2"), (Villager, "o.mi_answered.3")],
  effects: [ProposeLaw(law: "answered_prayer"), Mood(mood: Awe, strength: 70)], tags: ["faith"]),
 
-(id: "mi_lost_item", kind: Miracle, tier: S, tone: Warm, weight: 10, cooldown: 6000,
+(id: "mi_lost_item", kind: Miracle, tier: S, tone: Warm, weight: 10, cooldown: 36000, max_per_world: 3,
  needs: [Fact(Lost, 1)], binds: [Slot("place", Mark("lost_items"))],
  omens: [(Ambient, "o.mi_lost_item.1")],
  effects: [ReturnItem], tags: ["death"]),
@@ -211,7 +211,7 @@
  needs: [Hist("recorded", 0)], binds: [Slot("event", PastEvent("")), Slot("actor", VillagerNear(0))],
  effects: [SeedBelief(text: "b.le_false_cause", distort: WrongCause)], tags: ["tale"]),
 
-(id: "le_prophecy", kind: Miracle, tier: W, tone: Grim, family: "prophecy", weight: 12, cooldown: 2400,
+(id: "le_prophecy", kind: Miracle, tier: W, tone: Grim, family: "prophecy", weight: 12, cooldown: 12000, max_per_world: 6,
  needs: [Fact(Pending, 1)], binds: [Slot("event", PendingEvent), Slot("actor", VillagerNear(0))],
  effects: [Warn(ticks: 600), SeedBelief(text: "b.le_prophecy")], tags: ["prophecy"]),
 ]

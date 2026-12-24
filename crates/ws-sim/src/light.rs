@@ -9,20 +9,26 @@ use ws_voxel::{LightEngine, LightScratch, LightSection, LightTable, LightWorld, 
 /// all of it; a third of that keeps the light step near 1.5 ms and a darkened area fills in over a few more ticks.
 pub const TICK_BUDGET: usize = if limits::LIGHT_NODES_PER_TICK < 20_000 { limits::LIGHT_NODES_PER_TICK } else { 20_000 };
 
+/// Newly active columns whose light borders are joined per tick.
+pub const JOIN_PER_TICK: usize = 3;
+
 pub struct Light {
     pub engine: LightEngine,
     pub table: LightTable,
     pub(crate) scratch: LightScratch,
     /// Columns waiting for a full relight after a law changed Opaque or Glow, nearest handled first.
     relight: Vec<ColumnPos>,
+    /// Columns that became active and still have to join their light to their neighbours', oldest first.
+    /// Joining one column's borders costs about 0.3 ms whatever the operation count says, so a few per tick.
+    pub(crate) joining: std::collections::VecDeque<ColumnPos>,
     /// Number of block ids the table was built for.
     known: usize,
     /// Operations done in the last tick (telemetry).
     pub last_nodes: u32,
 }
 impl Light {
-    pub fn new(reg: &Registry) -> Light { Light { engine: LightEngine::new(), table: LightTable::new(reg), scratch: LightScratch::default(), relight: Vec::new(), known: reg.blocks.len(), last_nodes: 0 } }
-    pub fn backlog(&self) -> usize { self.engine.pending() + self.relight.len() * 4096 }
+    pub fn new(reg: &Registry) -> Light { Light { engine: LightEngine::new(), table: LightTable::new(reg), scratch: LightScratch::default(), relight: Vec::new(), joining: Default::default(), known: reg.blocks.len(), last_nodes: 0 } }
+    pub fn backlog(&self) -> usize { self.engine.pending() + self.relight.len() * 4096 + self.joining.len() * 32 }
 }
 
 impl LightWorld for ColumnMap {
@@ -52,6 +58,7 @@ pub fn step(w: &mut World) {
         if let Some(col) = w.cols.get_mut(c) { col.col.light_with(&l.table, &mut l.scratch); col.mesh_dirty = 0xFF; for v in &mut col.version { *v = v.wrapping_add(1); } l.engine.column_added(c); }
         w.cols.any_mesh_dirty = true;
     }
+    for _ in 0..JOIN_PER_TICK { let Some(c) = w.lightq.joining.pop_front() else { break }; if w.cols.has(c) { w.lightq.engine.column_added(c); } }
     let l = &mut w.lightq;
     l.last_nodes = l.engine.run(&mut w.cols, &l.table, TICK_BUDGET) as u32;
 }
@@ -71,4 +78,6 @@ pub fn registry_changed(w: &mut World) {
 }
 
 /// Run the queues dry (world load and tests; never inside a normal tick).
-pub fn settle(w: &mut World) { let mut guard = 0; while w.lightq.backlog() > 0 && guard < 100_000 { step(w); guard += 1; } }
+pub fn settle(w: &mut World) {
+    while let Some(c) = w.lightq.joining.pop_front() { if w.cols.has(c) { w.lightq.engine.column_added(c); } }
+    let mut guard = 0; while w.lightq.backlog() > 0 && guard < 100_000 { step(w); guard += 1; } }

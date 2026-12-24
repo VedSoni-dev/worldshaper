@@ -15,7 +15,7 @@ fn quiet_world() -> World {
     w
 }
 /// One tick of the phases this agent owns, with the rule phase timed.
-fn my_phases(w: &mut World) -> f64 {
+pub(super) fn my_phases(w: &mut World) -> f64 {
     w.tick += 1; w.edits_this_tick = 0;
     let t0 = Instant::now();
     crate::rules::step(w);

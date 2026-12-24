@@ -208,8 +208,8 @@ impl Front {
     }
 }
 
-/// Facing for a yaw in radians: 0 looks along -Z (north), positive turns left (towards -X).
-fn yaw_dir(yaw: f32) -> glam::Vec3 { let y = if yaw.is_finite() { yaw } else { 0.0 }; glam::Vec3::new(-y.sin(), 0.0, -y.cos()) }
+/// Facing for a yaw in radians, the game's convention: 0 looks along -Z (north), positive turns right (towards +X).
+fn yaw_dir(yaw: f32) -> glam::Vec3 { let y = if yaw.is_finite() { yaw } else { 0.0 }; glam::Vec3::new(y.sin(), 0.0, -y.cos()) }
 
 pub struct Audio {
     front: Front, tx: ring::Producer<Cmd>, shared: std::sync::Arc<device::Shared>, t0: Instant,
@@ -237,7 +237,7 @@ impl Audio {
         if let Some(s) = self.front.sting.take() { self.send(Cmd::Sting(s)); }
     }
     pub fn settings(&mut self, s: &AppSettings) { let c = self.front.volumes(s); self.send(c); }
-    /// `yaw` in radians: 0 faces -Z (north), positive turns left. Use `listener_facing` if your camera differs.
+    /// `yaw` in radians as the game uses it: 0 faces -Z (north), positive turns right. `listener_facing` takes a direction instead.
     pub fn listener(&mut self, pos: glam::Vec3, yaw: f32) { self.listener_facing(pos, yaw_dir(yaw)); }
     pub fn listener_facing(&mut self, pos: glam::Vec3, forward: glam::Vec3) { if let Some(c) = self.front.listener(pos, forward) { self.send(c); } }
     /// `at` None = in the listener's head (interface, own actions). `gain` 1 = as designed, `pitch` 1 = as designed.

@@ -53,7 +53,10 @@ fn iso(w: &mut World, x0: i32, y0: i32, z0: i32, sx: i32, sy: i32, sz: i32, u: i
             if !(t || so || ea) { continue; }
             for i in 0..u {
                 if thin && (i < u / 3 || i > u - u / 3) { continue; }
-                for j in 0..hh { if so { put(ox - u + i, oy - hh + j + i / 2 + u / 2, side, 0.72); } if ea { put(ox + i, oy - hh + j + (u - 1 - i) / 2 + u / 2, side, 0.86); } }
+                for j in 0..hh {
+                    if so { put(ox - u + i, oy - hh + j + i / 2 + u / 2, side, 0.72); }
+                    if ea { put(ox + i, oy - hh + j + (u - 1 - i) / 2 + u / 2, side, 0.86); }
+                }
             }
             if t { for i in -u..u { let k = ((u as f32 - (i as f32 + 0.5).abs()) / 2.0) as i32; for j in -k..=k { if thin && (i.abs() > u / 3 || j.abs() > u / 4) { continue; } put(ox + i, oy - hh + u / 2 + j, top, 1.04); } } }
         }
@@ -94,10 +97,10 @@ fn view(w: &mut World, eye: [f32; 3], look: [f32; 3], pw: usize, ph: usize) -> V
         let inv = [1.0 / d[0].abs().max(1e-6), 1.0 / d[1].abs().max(1e-6), 1.0 / d[2].abs().max(1e-6)];
         let mut tm = [0.0f32; 3];
         for a in 0..3 { let fr = eye[a] - eye[a].floor(); tm[a] = if d[a] > 0.0 { 1.0 - fr } else { fr } * inv[a]; }
-        let mut t = 0.0f32; let mut face = 1usize;
+        let mut t = 0.0f32;
         while t < 108.0 {
             let a = if tm[0] < tm[1] && tm[0] < tm[2] { 0 } else if tm[1] < tm[2] { 1 } else { 2 };
-            t = tm[a]; tm[a] += inv[a]; p[a] += step[a]; face = a;
+            t = tm[a]; tm[a] += inv[a]; p[a] += step[a]; let face = a;
             let (lx, ly, lz) = (p[0] - x0, p[1] - y0, p[2] - z0);
             if lx < 0 || ly < 0 || lz < 0 || lx >= sx || ly >= sy || lz >= sz { break; }
             let c = cells[(lx + lz * sx + ly * sx * sz) as usize];
@@ -143,12 +146,31 @@ fn main() {
         save(&out.join(format!("{file}_top.png")), pw, ph, &px);
         // From a door, at eye height, looking at the square.
         let door = s.homes.first().map(|h| h.1).unwrap_or(BlockPos::new(c.x + 26, c.y, c.z + 22));
-        let eye = [door.x as f32 + 0.5, door.y as f32 + 1.62, door.z as f32 + 0.5];
+        // Step out of the doorway, a third of the way to the square, so the wall is not half the picture.
+        let (ex, ez) = (door.x + (c.x - door.x) / 3, door.z + (c.z - door.z) / 3);
+        let ey = w.g.ground_y(ex, ez);
+        let eye = [ex as f32 + 0.5, ey as f32 + 2.62, ez as f32 + 0.5];
         save(&out.join(format!("{file}_street.png")), 640, 360, &view(&mut w, eye, [c.x as f32 + 0.5, c.y as f32 + 2.0, c.z as f32 + 0.5], 640, 360));
         let mut eye = [c.x as f32 - 17.0, c.y as f32 + 8.5, c.z as f32 + 19.0];
         while eye[1] < c.y as f32 + 40.0 && (0..3).any(|k| !w.cell(eye[0] as i32, eye[1] as i32 + k - 1, eye[2] as i32).is_air()) { eye[1] += 1.0; }
         save(&out.join(format!("{file}_roof.png")), 640, 360, &view(&mut w, eye, [c.x as f32 + 4.0, c.y as f32 + 1.0, c.z as f32 - 6.0], 640, 360));
     }
+    // A road where it crosses water, if any is near: the bridge and what stands beside it.
+    let roads = w.g.roads_near(0, 0, r.min(3000));
+    println!("{} roads with an end within {}", roads.len(), r.min(3000));
+    'find: for road in &roads {
+        for p in road.iter().skip(6).take(road.len().saturating_sub(12)) {
+            let gr = w.g.ground(p.0, p.1);
+            if gr.water > gr.y {
+                w.cols.clear();
+                let (pw, ph, px) = iso(&mut w, p.0 - 44, gr.water - 8, p.1 - 44, 88, 26, 88, 5);
+                save(&out.join("road_bridge.png"), pw, ph, &px);
+                println!("bridge at {},{}", p.0, p.1);
+                break 'find;
+            }
+        }
+    }
+    if let Some(road) = roads.first() { let p = road[road.len() / 2]; let gy = w.g.ground_y(p.0, p.1); w.cols.clear(); let (pw, ph, px) = iso(&mut w, p.0 - 44, gy - 8, p.1 - 44, 88, 30, 88, 5); save(&out.join("road_mid.png"), pw, ph, &px); }
     // Cost: columns through the nearest settlement, and the usual wild patch.
     let mut buf = ColumnBuf::new(ColumnPos::new(0, 0));
     if let Some(s) = all.first() {

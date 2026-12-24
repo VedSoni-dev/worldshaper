@@ -70,7 +70,7 @@ pub(super) fn signpost(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSe
                 let x = signpost_post(c).right() + 16.0;
                 carved(ui, Rect::new(x.max(r.x + 14.0), r.y, r.right() - x - 12.0, r.h), label, if i == 6 { TextStyle::BookEm } else { TextStyle::BookTitle }, cut, Align::Left);
             }
-            if resp.hovered { ui.set_cursor(Cursor::Pointer); }
+            if resp.hovered { ui.cursor = Cursor::Pointer; }
             if resp.clicked { clicked = Some(i); ui.sound("click"); }
         });
     }
@@ -284,7 +284,7 @@ pub(super) fn player(h: &mut HomeUi, ui: &mut Ui, app: &mut AppSettings, open: b
         else if resp.focused && ui.input_kind() != InputKind::Mouse { if ui.key(UiKey::Left) { yaw -= 0.3; } if ui.key(UiKey::Right) { yaw += 0.3; } }
         let mx = ui.mouse()[0];
         ui.set_value(Id(id.0 ^ 7), mx); ui.set_value(id, yaw);
-        if resp.hovered { ui.set_cursor(Cursor::Grab); }
+        if resp.hovered { ui.cursor = Cursor::Grab; }
         plank(ui, Rect::new(stage.x + 60.0, stage.bottom() - 62.0, stage.w - 120.0, 16.0), Wood::Fresh, 77);
         ui.person(Rect::new(stage.x, stage.y + 10.0, stage.w, stage.h - 62.0), &p.look, yaw);
         let name = safe(&p.name, 24);

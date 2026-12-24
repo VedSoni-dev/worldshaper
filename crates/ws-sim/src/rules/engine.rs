@@ -340,6 +340,8 @@ pub struct Engine {
     /// Take Born, Died and Killed from the world's fact list (off when the creature code raises them itself).
     pub lifecycle_from_events: bool,
     pub(crate) starved: bool, pub(crate) fizzles: u8, notes: u8,
+    /// A scan ran into the probe budget: the rule being evaluated cannot know and does not fire.
+    pub(crate) scan_cut: bool,
     /// Copies queued by Spread this tick that the census has not seen yet.
     pub(crate) copies: u32,
     spawn_tick: u64, spawned: Vec<(u16, SectionPos)>,

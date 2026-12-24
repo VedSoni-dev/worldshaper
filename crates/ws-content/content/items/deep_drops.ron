@@ -1,0 +1,68 @@
+// Drops of the night, cave and giant creatures (creatures/deep.ron, creatures/giants.ron). Notes: docs/build/deep-creatures.md.
+// In an item's `Used` rule, Other is the user and Target is what they aim at. "Salt" to the dead is any item with Sacred >= 10.
+// Workable giant materials sit beside the metal ladder, not above it: only slag_plate (from the deepest giant) passes bellmetal's bite.
+[
+// ---- From the smaller things
+(key: "grave_salt", name: "Grave salt", lore: "Salt that has sat a long time with the dead and learned their names. They like it even less than the ordinary kind.", tags: ["reagent"], props: {Sacred: 40, Magic: 15, Value: 18}, look: (base: 0xE9E6EC, accent: 0x9A93B0, pattern: Speckle, contrast: 35), icon: "dust", stack: 20, cooldown: 20,
+ rules: [
+  // Thrown at the undead or at a spirit: a hard knock, and it stumbles. One pinch each.
+  (on: Used, when: [(c: Is(who: Target, sel: (kinds: 2, tag: "undead")))], do: [Damage(who: Target, amount: 25, kind: Magic), ModProp(who: Target, prop: Speed, op: Sub, v: 30, dur: 100), Fx(fx: "fizzle", sound: "shiver"), Consume], cooldown: 20),
+  (on: Used, when: [(c: Is(who: Target, sel: (kinds: 2, tag: "spirit"))), (not: true, c: Is(who: Target, sel: (kinds: 2, tag: "undead")))], do: [Damage(who: Target, amount: 15, kind: Magic), ModProp(who: Target, prop: Speed, op: Sub, v: 30, dur: 100), Fx(fx: "fizzle", sound: "shiver"), Consume], cooldown: 20),
+  // Aimed at nobody, it lifts the mark the dead put on you.
+  (on: Used, when: [(c: Flag(who: Other, flag: Hexed)), (not: true, c: Is(who: Target, sel: (kinds: 2)))], do: [SetFlag(at: Other, flag: Hexed, on: false), Fx(fx: "stars", sound: "bell"), Consume]),
+ ]),
+(key: "bog_candle", name: "Bog candle", lore: "A fen light that mistook your bowl for home. It asks for no oil and sulks itself out in a couple of days.", tags: ["reagent", "treasure"], props: {Glow: 60, Magic: 20, Charm: 30, Decay: 60, Value: 20}, look: (base: 0xCFE3C0, accent: 0x8C6A4A, pattern: Flat, contrast: 40), icon: "lantern", stack: 4, role: Curio),
+(key: "singing_sliver", name: "Singing sliver", lore: "A splinter of the choir. Snap it and it gives the one note it knows, to anything that cares to listen.", tags: ["reagent", "treasure"], props: {Hard: 60, Brittle: 60, Glow: 25, Magic: 45, Loud: 50, Value: 25}, look: (base: 0xA9DAD8, accent: 0x5E9AA3, pattern: Facets, contrast: 55), icon: "shard", stack: 20, cooldown: 40,
+ rules: [(on: Used, do: [Emit(signal: "chime", r: 8), Fx(fx: "ripple", sound: "bell"), Consume], cooldown: 40)]),
+(key: "gloom_pelt", name: "Gloom pelt", lore: "Fur the colour of the back of a cave. Things look at you in it and see more cave.", tags: ["hide"], props: {Hard: 12, Mass: 12, Armor: 22, Stealth: 35, Flammable: 25, Value: 22}, look: (base: 0x33303A, accent: 0x6E6A7C, pattern: Fur, contrast: 30), icon: "hide", stack: 20, workable: true),
+(key: "null_grit", name: "Null grit", lore: "What is left when a nullmite has finished with a spell. Grey, gritty and no fun at all.", tags: ["reagent", "null"], props: {Mass: 8, Value: 16}, look: (base: 0x77787C, accent: 0x4A4B50, pattern: Speckle, contrast: 30), icon: "dust", stack: 20, cooldown: 20,
+ rules: [
+  // Thrown: thirty seconds without magic, and any charge on the target is gone.
+  (on: Used, when: [(c: Is(who: Target, sel: (kinds: 14)))], do: [ModProp(who: Target, prop: Magic, op: Set, v: 0, dur: 600), SetFlag(at: Target, flag: Charged, on: false), Fx(fx: "fizzle", sound: "click"), Consume], cooldown: 20),
+ ]),
+(key: "moon_scale", name: "Moon scale", lore: "Shed, not taken, if you were patient. Crush it and for half a minute the ground has only a mild interest in you.", tags: ["reagent", "treasure"], props: {Mass: 1, Glow: 60, Levity: 40, Magic: 50, Value: 40}, look: (base: 0xDCE6D8, accent: 0x9FB7C9, pattern: Scales, contrast: 40), icon: "feather", stack: 20, cooldown: 20,
+ rules: [(on: Used, do: [ModProp(who: Other, prop: Levity, op: Set, v: 40, dur: 600), Fx(fx: "stars", sound: "shiver"), Consume], cooldown: 20)]),
+(key: "sleeper_down", name: "Sleeper down", lore: "Combed off something that would have objected, had it woken. Weighs nothing and turns a blade better than boiled hide.", tags: ["fiber", "hide", "treasure"], props: {Hard: 8, Mass: 4, Armor: 38, Flammable: 40, Value: 35}, look: (base: 0xF0F1EE, accent: 0xB9C0C4, pattern: Fur, contrast: 20), icon: "tuft", stack: 20, workable: true),
+// ---- Giant materials (`workable`: bite=Hard, speed=Sharp, endurance=Mass, guard=Armor)
+(key: "heartwood", name: "Heartwood", lore: "The middle of a tree that walked. It keeps an edge like metal and has opinions about being made into an axe.", tags: ["wood", "treasure"], props: {Hard: 62, Sharp: 40, Mass: 35, Armor: 30, Healing: 10, Flammable: 15, Value: 35}, look: (base: 0x6B4A36, accent: 0xA87C52, pattern: Rings, contrast: 45), icon: "stick", stack: 20, workable: true),
+(key: "slag_plate", name: "Slag plate", lore: "A shell that was liquid when she wore it. Still warm. It will be warm when your grandchildren hang it on the wall.", tags: ["metal", "treasure"], props: {Hard: 84, Sharp: 55, Mass: 40, Armor: 58, Heat: 20, Glow: 10, Value: 60}, look: (base: 0x3E3632, accent: 0xC97A45, pattern: Cracks, contrast: 55), icon: "shard", stack: 20, workable: true),
+// ---- Giant relics: one each, and each one changes how you travel, fight or farm
+(key: "barrow_crown", name: "Barrow crown", lore: "Heavy, cold and far too big. Lift it and the buried stop what they are doing and come to see what you want.", tags: ["treasure"], props: {Hard: 70, Mass: 20, Magic: 50, Dread: 80, Value: 90}, look: (base: 0x8E7F4E, accent: 0x4B4F55, pattern: Runes, contrast: 50), icon: "helm", stack: 1, role: Curio, cooldown: 100,
+ rules: [(on: Used, do: [Emit(signal: "crown_call", r: 16), Fx(fx: "smoke", sound: "bell")], cooldown: 600)]),
+(key: "mist_veil", name: "Mist veil", lore: "A yard of fen fog that never burned off. Draw it round you and you are a rumour for a minute.", tags: ["treasure"], props: {Mass: 1, Wet: 10, Levity: 10, Stealth: 60, Magic: 60, Value: 90}, look: (base: 0xC2CBCB, accent: 0x8E9E9F, pattern: Swirl, contrast: 25), icon: "cloth", stack: 1, role: Curio, cooldown: 100,
+ rules: [(on: Used, do: [ModProp(who: Other, prop: Stealth, op: Add, v: 70, dur: 1200), Fx(fx: "smoke", sound: "wind")], cooldown: 2400)]),
+(key: "straw_heart", name: "Straw heart", lore: "A knot of old harvest that never got eaten. Held over a seedling, it reminds the seedling what it is for.", tags: ["treasure"], props: {Mass: 2, Flammable: 60, Magic: 40, Charm: 20, Value: 90}, look: (base: 0xC9B27A, accent: 0x8E5E3A, pattern: Weave, contrast: 50), icon: "tuft", stack: 1, role: Curio, cooldown: 20,
+ rules: [
+  // Four stages of growth to the crop or sapling you point at, a few times a minute.
+  (on: Used, when: [(c: Prop(who: Target, prop: Growth, cmp: Ge, v: 1))], do: [SetLevel(at: Target, delta: 4), Fx(fx: "petals", sound: "step_grass")], cooldown: 100, budget: (cap: 4, regen: 2)),
+ ]),
+(key: "thunderhoof_horn", name: "Thunderhoof horn", lore: "Blow it and every grazing thing for sixteen paces remembers an appointment. Herding made simple, if not quiet.", tags: ["tool", "treasure"], props: {Hard: 50, Mass: 20, Dread: 30, Loud: 100, Value: 70}, look: (base: 0xD9C7A3, accent: 0x6E563F, pattern: Rings, contrast: 40), icon: "horn", stack: 1, role: Curio, cooldown: 40,
+ rules: [
+  (on: Used, do: [Emit(signal: "herd_panic", r: 16), Push(who: Target, dir: Away, force: 80), Fx(fx: "ripple", sound: "voice_low")], cooldown: 100),
+  (on: Used, do: [Emit(signal: "deer_bolt", r: 16)], cooldown: 100),
+ ]),
+(key: "tyrant_eye", name: "Tyrant's eye", lore: "A piece of noon you can put in a pocket. Night things give it room. So do haystacks, if they know what is good for them.", tags: ["treasure"], props: {Heat: 30, Glow: 100, Magic: 50, Value: 95}, look: (base: 0xFBF3D6, accent: 0xE0A85A, pattern: Rings, contrast: 45), icon: "orb", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Used, do: [Damage(who: Target, amount: 10, kind: Fire), SetFlag(at: Target, flag: Burning, on: true), Fx(fx: "flame", sound: "fire")], cooldown: 100, budget: (cap: 4, regen: 2))]),
+(key: "loft_stone", name: "Loft stone", lore: "A pebble with a poor grasp of down. Squeeze it and you share its confusion for five seconds. Mind the ceiling. Mind the lack of one more.", tags: ["treasure"], props: {Hard: 70, Mass: 1, Levity: 45, Glow: 15, Magic: 70, Value: 95}, look: (base: 0x8A8794, accent: 0xB9B0D6, pattern: Runes, contrast: 50), icon: "pebble", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Used, do: [ModProp(who: Other, prop: Levity, op: Set, v: 56, dur: 100), Fx(fx: "stars", sound: "hum")], cooldown: 600)]),
+(key: "milestone_chip", name: "Milestone chip", lore: "A flake off the Pilgrim. Carry it in your hand and you stand like something that has been standing a long time.", tags: ["treasure"], props: {Hard: 85, Mass: 60, Magic: 30, Sacred: 20, Value: 80}, look: (base: 0x8A857D, accent: 0x6F8A55, pattern: Strata, contrast: 40), icon: "pebble", stack: 1, role: Curio,
+ rules: [(on: Every(ticks: 100), do: [ModProp(who: Owner, prop: Armor, op: Add, v: 15, dur: 110), ModProp(who: Owner, prop: Mass, op: Add, v: 40, dur: 110)])]),
+(key: "echo_horn", name: "Echo horn", lore: "The Hollowhorn's bellow, kept in the horn it came out of. Point it at a rock face and stand somewhere else.", tags: ["tool", "treasure"], props: {Hard: 60, Mass: 25, Magic: 30, Loud: 100, Value: 85}, look: (base: 0xD9CFBA, accent: 0x77726B, pattern: Rings, contrast: 45), icon: "horn", stack: 1, role: Curio, cooldown: 40,
+ rules: [
+  // Shatters one block of soft or middling stone (Hard 60 or less) at reach, drops and all.
+  (on: Used, when: [(c: Is(who: Target, sel: (kinds: 1, need: [(Solid, Ge, 50), (Hard, Le, 60)])))], do: [Break(at: Target, drop: true), Fx(fx: "crumble", sound: "voice_low")], cooldown: 60, budget: (cap: 4, regen: 4)),
+  (on: Used, when: [(c: Is(who: Target, sel: (kinds: 14)))], do: [Push(who: Target, dir: Away, force: 100), Fx(fx: "ripple", sound: "voice_low")], cooldown: 60),
+ ]),
+(key: "hoarfrost_heart", name: "Hoarfrost heart", lore: "It was keeping something very large asleep. Touch it to water and the water takes the hint.", tags: ["treasure"], props: {Cold: 85, Glow: 25, Magic: 50, Value: 90}, look: (base: 0xD5E4EC, accent: 0x7E93A3, pattern: Frost, contrast: 50), icon: "gem", stack: 1, role: Curio, cooldown: 10,
+ rules: [
+  // Freezes what can freeze: water to ice, one block a touch. A bridge wherever you want one.
+  (on: Used, when: [(c: Prop(who: Target, prop: Freezable, cmp: Ge, v: 1))], do: [SetBlock(at: Target, to: Form(Frozen)), Fx(fx: "frost", sound: "shiver")], cooldown: 10, budget: (cap: 8, regen: 8)),
+  (on: Used, when: [(c: Is(who: Target, sel: (kinds: 14)))], do: [ModProp(who: Target, prop: Speed, op: Sub, v: 40, dur: 200), SetFlag(at: Target, flag: Burning, on: false), Fx(fx: "frost", sound: "shiver")], cooldown: 40),
+ ]),
+(key: "forge_heart", name: "Forge heart", lore: "An ember that has never gone out and sees no reason to start. Lights anything, forever, and keeps your hands warm while it does.", tags: ["treasure"], props: {Heat: 80, Glow: 70, Magic: 40, Value: 90}, look: (base: 0x4E423C, accent: 0xE08A45, pattern: Veins, contrast: 65), icon: "orb", stack: 1, role: Curio, cooldown: 10,
+ rules: [(on: Used, do: [SetFlag(at: Target, flag: Burning, on: true), Fx(fx: "flame", sound: "fire")], cooldown: 10, budget: (cap: 16, regen: 16))]),
+(key: "mother_geode", name: "Mother geode", lore: "The Shardmother's last word, and she chose it well. It holds a spell steady and a note for sixteen paces.", tags: ["reagent", "treasure"], props: {Hard: 80, Brittle: 20, Glow: 50, Magic: 90, Loud: 40, Value: 95}, look: (base: 0x7FC4C2, accent: 0x2F6C78, pattern: Facets, contrast: 60), icon: "gem", stack: 1, role: Focus, cooldown: 40,
+ rules: [(on: Used, do: [Emit(signal: "chime", r: 16), Fx(fx: "ripple", sound: "bell")], cooldown: 40)]),
+(key: "spore_heart", name: "Spore heart", lore: "The Capfather's core, firm and faintly sweet. Whoever eats it is a little harder to kill from then on. Three is as far as that goes.", tags: ["food", "treasure"], props: {Edible: 20, Healing: 60, Glow: 20, Value: 90}, look: (base: 0xC9BFA6, accent: 0x8E6F7A, pattern: Pores, contrast: 45), icon: "orb", stack: 4, role: Food,
+ rules: [(on: Eaten, do: [ModProp(who: Other, prop: Alive, op: Add, v: 20, dur: 0), Fx(fx: "hearts", sound: "eat")])]),
+]

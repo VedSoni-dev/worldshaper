@@ -41,9 +41,9 @@ pub(crate) fn hurt_ent(w: &mut World, e: &mut Entity, amount: u16, kind: DamageK
     if e.kind == EntKind::Villager && !w.settings.rules.villagers_can_die && dealt >= e.hp { dealt = e.hp - 1; if dealt == 0 { return 0; } }
     e.hp -= dealt;
     let quiet = matches!(kind, DamageKind::Hunger | DamageKind::Poison | DamageKind::Drown);
-    if !quiet || by.is_some() { e.hurt_at = w.tick; }
+    if !quiet || by.0 != 0 { e.hurt_at = w.tick; }
     let at = e.block_pos();
-    if by.is_some() && by != e.id {
+    if by.0 != 0 && by != e.id {
         if melee(kind) && let Some(from) = w.pos_of(by) {
             // knocked away from the attacker, less the heavier it is
             let d = Vec3::new(e.pos.x - from.x, 0.0, e.pos.z - from.z).normalize_or_zero();
@@ -62,7 +62,7 @@ pub(crate) fn hurt_ent(w: &mut World, e: &mut Entity, amount: u16, kind: DamageK
     w.emit(at, by, EventKind::Hurt { who: e.id, species: e.species, amount: dealt, kind });
     if !quiet && e.tier == 0 { let p = e.center(); w.sound(p, sym!("hurt"), 0.6, (1.4 - e.scale * 0.25).clamp(0.6, 1.6)); }
     fire(w, &Trigger::Hurt, e.id, at, by);
-    if by.is_some() { fire(w, &Trigger::Hit { by: Sel::default() }, e.id, at, by); }
+    if by.0 != 0 { fire(w, &Trigger::Hit { by: Sel::default() }, e.id, at, by); }
     if e.hp == 0 { die(w, e, by, kind); }
     dealt
 }
@@ -79,7 +79,7 @@ pub(crate) fn die(w: &mut World, e: &mut Entity, by: EntityId, kind: DamageKind)
     if e.kind != EntKind::Creature { return; }
     // who killed it decides what is left: a wild hunter eats its kill, anyone else leaves the drops
     let mut eaten = false;
-    if by.is_some() && by != EntityId::PLAYER {
+    if by.0 != 0 && by != EntityId::PLAYER {
         let hunter_def = w.ents.get(by).filter(|k| k.kind == EntKind::Creature && k.owner.is_none() && k.props.has(Prop::Hunger)).map(|k| (k.def, k.pos));
         if let Some((def, pos)) = hunter_def {
             let ed = e.props.get(Prop::Edible);

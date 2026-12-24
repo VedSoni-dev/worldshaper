@@ -146,6 +146,8 @@
 (a: "agree", w: "preach", t: "We agree, then. Now help me with {doubter}, who doesn't."),
 // ---------- deny ----------
 (a: "deny", t: "Me? I never. Who's been saying so?"),
+(a: "deny", w: "secret", t: "I… no. No! Who told you that? Nobody told you that. There's nothing to tell."),
+(a: "deny", w: "secret", t: "That's not… you can't prove that. Not that there's anything to prove."),
 (a: "deny", t: "That is a lie and I'd like to know which mouth it fell out of."),
 (a: "deny", t: "I did no such thing. Ask anyone. Ask them in front of me."),
 (a: "deny", w: "angry", t: "Say that again and say it slower, so I'm sure before I do something about it."),
@@ -223,6 +225,10 @@
 (a: "about", w: "belief", t: "{belief}. That's what I hold, and I had it from {src}."),
 (a: "about", w: "belief", t: "Ask anyone here: {belief}."),
 (a: "about", w: "belief_own", t: "{belief}. I worked that out myself, the hard way."),
+(a: "about", w: "belief_own", t: "{belief}. Nobody told me. I've eyes."),
+(a: "about", w: "old", t: "{belief}. Everybody knows that. You'd know it too if you'd been here a winter."),
+(a: "about", w: "old", t: "{belief}. That's older than I am, and I never saw cause to argue with it."),
+(a: "about", w: "old", t: "Here we say {belief}. I never heard anyone say otherwise until you turned up."),
 (a: "about", w: "unknown", t: "Never heard of it. And I hear most things twice."),
 (a: "about", w: "unknown", t: "You've got me. Ask Odra, she'll know or she'll invent it."),
 // ---------- where ----------

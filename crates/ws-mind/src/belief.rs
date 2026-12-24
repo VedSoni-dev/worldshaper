@@ -373,6 +373,18 @@ impl MindState {
         if self.people[speaker as usize].eager == cid { self.people[speaker as usize].eager = NO_CLAIM; }
         // Good news travels: someone newly persuaded cannot keep it in.
         if h.delta >= 25 && h.before < 30 { self.people[listener as usize].eager = cid; }
+        // The victim naming who really did it settles the other names that were going round.
+        let c = self.claims[cid as usize].claim;
+        if c.pred == Pred::Stole && !c.neg && c.obj == self.vid_term(speaker) && h.conf >= 50 && self.fact_for(&c) {
+            let mut liars: ArrayVec<Vid, 4> = ArrayVec::new();
+            for i in 0..self.people[listener as usize].beliefs.len() {
+                let b = self.people[listener as usize].beliefs[i];
+                let Some(r) = self.claims.get(b.claim as usize) else { continue; };
+                if r.claim.pred == Pred::Stole && !r.claim.neg && r.claim.obj == c.obj && r.claim.subj != c.subj { self.people[listener as usize].beliefs[i].conf = b.conf.saturating_sub(50); if b.src != NOBODY && b.src != listener && !liars.contains(&b.src) { let _ = liars.try_push(b.src); } }
+            }
+            self.people[listener as usize].beliefs.retain(|b| b.conf >= 10);
+            for l in liars { let r = self.rel_mut(listener, l); r.trust = r.trust.saturating_sub(10); }
+        }
         (cid, h)
     }
 

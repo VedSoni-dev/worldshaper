@@ -54,7 +54,10 @@ impl MindState {
         let p = &self.people[v as usize];
         if !p.loaded || self.now < self.bark_tick.saturating_add(80) || self.now < p.bark_cd || p.activity == Activity::Sleep { return false; }
         let mut s2 = s.clone(); if s2.to == PLAYER && !p.near_player { s2.to = NOBODY; }
-        if !self.speak(v, "bark", why, &s2, tick, 0xba, false, ops) { return false; }
+        // A bark they have used lately is not worth the breath.
+        let Some(said) = self.say(v, "bark", why, &s2, tick, 0xba, false) else { return false; };
+        if self.people[v as usize].last_lines.contains(&said.hash) { return false; }
+        self.remember_line(v, said.hash); self.utter(v, said.text, false, ops);
         self.bark_tick = self.now; self.people[v as usize].bark_cd = self.now + 400;
         true
     }
@@ -362,6 +365,9 @@ impl MindState {
         let mut out = Vec::new();
         self.evidence(watcher, &test, Some(Claim::new(t, Pred::Stole).about(vt)), &mut out);
         self.remember(watcher, Memory { tick: now, kind: if victim == Some(watcher) { MemKind::Robbed } else { MemKind::SawTheft }, who: t, what: vt, weight: 85, valence: -50, src: NOBODY, ..Default::default() });
+        // Seen with their own eyes: no doubt left, and they will say so to anyone.
+        let seen = self.claim_id(Claim::new(t, Pred::Stole).about(vt), watcher, now, NO_CLAIM, false);
+        if seen != NO_CLAIM { self.set_conf(watcher, seen, 100, watcher); if let Some(b) = self.people[watcher as usize].beliefs.iter_mut().find(|b| b.claim == seen) { b.flags |= B_SEEN; } self.people[watcher as usize].eager = seen; }
         self.affect(watcher, thief, -35, -30, 0);
         if victim == Some(watcher) { self.people[thief as usize].secret_state |= S_VICTIM_KNOWS | S_NOTICED; self.people[watcher as usize].watch = NOBODY; }
         self.people[watcher as usize].bark_cd = 0; self.people[thief as usize].bark_cd = 0;

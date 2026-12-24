@@ -136,6 +136,8 @@
 (a: "bark", w: "returned", t: "Nobody comes back. NOBODY comes back. What are you?"),
 (a: "bark", w: "tame", t: "It's eating out of the stranger's hand. Look at that."),
 (a: "bark", w: "outcast", t: "Don't look at me. I can't be seen talking to you."),
+(a: "bark", w: "outcast", t: "Keep walking. The whole square's watching who nods to you."),
+(a: "bark", w: "outcast", t: "Not here. Not now. Not after what they're saying."),
 (a: "bark", w: "follow", t: "Where are we going? Is it far? Is it dangerous? I hope it's dangerous."),
 (a: "bark", w: "low_work", t: "I'm not working today. What for? This village is cursed."),
 (a: "bark", w: "dissent", t: "Gods. First it's the oak, now it's this. I've a field to see to."),

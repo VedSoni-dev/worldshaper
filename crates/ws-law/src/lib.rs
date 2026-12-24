@@ -68,6 +68,8 @@ pub(crate) struct Rt {
     pub ready: bool, pub cp: Arc<Compiled>, pub source: Option<Arc<Vec<LawTemplate>>>,
     pub matches: FxHashMap<(u16, u8, Thing), bool>, pub reg_version: u32, pub terrain_ix: FxHashMap<Sym, u32>,
     pub scratch: Vec<EntityInfo>, pub harvested: Vec<BlockPos>, pub planted: Vec<BlockPos>, pub witness: (u64, bool, EntityId), pub clean: bool,
+    /// What the deed or minute being credited has already fed: a law index or a record key. One deed counts once per law, however many feeds lead to it.
+    pub fed: Vec<(u32, Sym, Thing)>,
 }
 
 /// Complete saved state of the law system. Owned by ws-sim's World.
@@ -461,6 +463,7 @@ impl LawState {
 
     /// One deed: into the ledger, toward a whisper, and into every template it feeds.
     fn credit(&mut self, cp: &Arc<Compiled>, w: &dyn WorldRead, d: &Deed, e: &Event) {
+        self.rt.fed.clear();
         let (tick, dc, reg) = (w.tick(), self.core.dc, w.registry());
         let novel = self.core.ledger.add(d.who, d.verb, d.what, d.n, d.pos, tick);
         if d.who == Who::You {
@@ -579,7 +582,14 @@ impl LawState {
         let first = self.core.gov.first_law_tick.is_none();
         let cap = if first { FIRST_MINUTE_CAP } else { MINUTE_CAP };
         // Already a law for this thing: it grows stronger instead.
-        if let Some(i) = self.laws.iter().zip(&self.core.meta).position(|(l, m)| (m.tpl == key || m.stages.contains(&key)) && m.bind == bind && matches!(l.status, LawStatus::Active | LawStatus::Locked)) { let tier = self.core.meta[i].tier; self.strengthen(i, tier, c, cap, tick); return; }
+        if let Some(i) = self.laws.iter().zip(&self.core.meta).position(|(l, m)| (m.tpl == key || m.stages.contains(&key)) && m.bind == bind && matches!(l.status, LawStatus::Active | LawStatus::Locked)) {
+            let target = (i as u32 + 1, Sym::NONE, Thing::default());
+            if self.rt.fed.contains(&target) { return; }
+            self.rt.fed.push(target);
+            let tier = self.core.meta[i].tier; self.strengthen(i, tier, c, cap, tick); return;
+        }
+        if self.rt.fed.contains(&(0, key, bind)) { return; }
+        self.rt.fed.push((0, key, bind));
         let i = match self.record_ix(key, bind) {
             Ok(i) => i,
             Err(at) => {

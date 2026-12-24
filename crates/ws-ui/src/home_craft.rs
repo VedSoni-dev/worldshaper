@@ -18,7 +18,7 @@ pub const WOOD_OLD: u32 = 0x94806A;
 pub const PAINT: u32 = 0xEDE3C8;
 pub const PAINT_INK: u32 = 0x24403F;
 pub const BRASS: u32 = 0xC29A4E;
-pub const CLOTH: u32 = 0xCFC3A6;
+pub const LINEN: u32 = 0xCFC3A6;
 
 /// Handwriting until the embedded hand lands: the book italic.
 pub const HAND: TextStyle = TextStyle::BookItalic;
@@ -108,17 +108,21 @@ pub fn word(ui: &mut Ui, key: &str, r: Rect, label: &str, chosen: bool, style: T
     let th = ui.th;
     let c = if chosen || resp.hovered { th.ink1 } else { th.ink2 };
     if chosen { ink_ring(ui, r, INK, 1.0); } else if resp.hovered { ui.fill(Rect::new(r.x + 10.0, r.bottom() - 5.0, r.w - 20.0, 1.0), 0.0, rgba(INK, 0.35)); }
-    ui.text_in(r.inset_xy(8.0, 0.0), label, style, c, Align::Center);
+    ui.text_in(r.inset_xy(4.0, 0.0), label, style, c, Align::Center);
     if resp.clicked { ui.sound("click"); }
     resp
 }
 
 /// A row of words, one ringed. Returns true when the choice changed. Widths follow the words.
 pub fn words_row(ui: &mut Ui, key: &str, r: Rect, labels: &[&str], sel: &mut usize, style: TextStyle) -> bool {
+    let n = labels.len().max(1) as f32;
+    let mut text_w = 0.0; for l in labels { text_w += ui.measure(l, style); }
+    // Room round each word for its ring; tighter when the row is full.
+    let pad = ((r.w - text_w - 4.0 * (n - 1.0)) / n).clamp(12.0, 26.0);
     let mut x = r.x; let mut changed = false;
     ui.push_id(key, |ui| {
         for (i, l) in labels.iter().enumerate() {
-            let w = (ui.measure(l, style) + 26.0).ceil();
+            let w = (ui.measure(l, style) + pad).ceil();
             if word(ui, l, Rect::new(x, r.y, w, r.h), l, *sel == i, style).clicked && *sel != i { *sel = i; changed = true; }
             x += w + 4.0;
         }

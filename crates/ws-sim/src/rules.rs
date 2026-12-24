@@ -15,6 +15,7 @@ pub(crate) mod eval;
 pub(crate) mod index;
 #[cfg(test)] pub(crate) mod testworld;
 #[cfg(test)] mod tests;
+#[cfg(test)] mod world_tests;
 pub use engine::{Bucket, Change, Engine, EntRef, Ev, Saved, Sim, Stats, Subject, Trig};
 pub use index::{scaled_mods, CRule, RuleIndex, SharedIndex};
 

@@ -140,7 +140,8 @@ pub(crate) fn one<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, t
     // cell hosts share a cooldown per visitor, or per section when nobody is involved
     let ck = (match (cx.host, cx.other) { (Subject::Cell(_), Subject::Ent(o)) => o.0 as u64 | 1 << 62, (Subject::Cell(p), _) => sec_key(p.section()) | 1 << 63, _ => cx.key }, cr.uid);
     if cd > 0 && e.sv.cool.get(&ck).is_some_and(|ready| now < *ready) { return true; }
-    for c in &cr.rule.conds { if cond(e, ix, w, cx, &c.c) == c.not { return true; } }
+    e.scan_cut = false;
+    for c in &cr.rule.conds { if cond(e, ix, w, cx, &c.c) == c.not || e.scan_cut { return true; } }
     if cd > 0 && (e.sv.cool.len() < 32_768 || e.sv.cool.contains_key(&ck)) { e.sv.cool.insert(ck, now + cd); }
     e.stats.fired += 1;
     let mut denied = false;
@@ -209,15 +210,22 @@ fn count_near<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, sel: &Sel
             'p: for sy in lo.y..=hi.y { for sz in lo.z..=hi.z { for sx in lo.x..=hi.x { if w.section_count(SectionPos::new(sx, sy, sz), b) > 0 { any = true; break 'p; } } } }
             if !any { return n; }
         }
+        // shell by shell from the host outwards: what is asked for is usually close
         let (mut last, mut last_ok) = (u32::MAX, false);
-        'scan: for dy in -r..=r { for dz in -r..=r { for dx in -r..=r {
-            if dx == 0 && dy == 0 && dz == 0 { continue; }
-            if e.stats.probes >= PROBES_PER_TICK { break 'scan; }
-            e.stats.probes += 1;
-            let c = w.cell(cx.pos.offset(dx, dy, dz));
-            if c.is_air() { continue; }
-            if c.0 != last { last = c.0; last_ok = sel_cell(ix, sel, c); }
-            if last_ok { n += 1; if n >= stop { break 'scan; } }
+        'scan: for rr in 1..=r { for dy in -rr..=rr { for dz in -rr..=rr {
+            let edge = dy.abs() == rr || dz.abs() == rr;
+            let mut dx = -rr;
+            while dx <= rr {
+                if e.stats.probes >= PROBES_PER_TICK { e.scan_cut = true; break 'scan; }
+                e.stats.probes += 1;
+                let c = w.cell(cx.pos.offset(dx, dy, dz));
+                if !c.is_air() {
+                    if c.0 != last { last = c.0; last_ok = sel_cell(ix, sel, c); }
+                    if last_ok { n += 1; if n >= stop { break 'scan; } }
+                }
+                // inside the shell only the two end cells of a row belong to it
+                dx += if edge || dx == rr { 1 } else { 2 * rr };
+            }
         } } }
     }
     n

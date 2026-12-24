@@ -11,9 +11,13 @@ use ws_types::*;
 #[path = "magic_glyphs.rs"] pub mod glyphs;
 #[path = "magic_miscast.rs"] pub mod miscast;
 #[path = "magic_npc.rs"] mod npc;
+#[path = "magic_learn.rs"] pub mod learn;
+#[path = "magic_deals.rs"] pub mod deals;
 #[cfg(test)] #[path = "magic_tests.rs"] mod tests;
 pub use glyphs::{Glyphs, Host};
 pub use miscast::{MiscastKind, MiscastRow};
+pub use learn::{Lesson, Lore, Source, SpellHint};
+pub use deals::{Deal, DealState};
 
 /// Every number worth tuning that is not in the glyph tables or the miscast file.
 pub mod tune {
@@ -39,6 +43,12 @@ pub mod tune {
     /// Three casts make a rite only within this many metres of the first.
     pub const RITE_R: i64 = 16; pub const RIFTS: usize = 2;
     pub const LOG_LINES: usize = 400; pub const NPC_QUEUE: usize = 32;
+    /// Clean casts the player must watch before a spell is theirs. Books and lessons give it at once.
+    pub const SIGHTINGS: u8 = 2; pub const BOOK: usize = 192;
+    /// A magician out of sight gets one turn per this many ticks and uses one in three.
+    pub const FAR_EVERY: u64 = 1200; pub const FAR_AFTER: u64 = 300;
+    /// Villagers look for someone to ask every this many ticks; a request waits this long; a grudge this strong wants a curse.
+    pub const ASK_EVERY: u64 = 400; pub const DEAL_WAIT: u64 = 3600; pub const OPEN_DEALS: usize = 4; pub const GRUDGE: u8 = 60;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -51,14 +61,14 @@ pub struct Caster {
     /// Hashes of spells cast cleanly at least once, sorted.
     pub practised: Vec<u64>, pub book: Vec<SpellDef>,
     pub ready: u64, regen: u16, /** villagers who watched it go right, minus the times it went wrong */ pub renown: u16, pub casts: u32, pub miscasts: u32,
-    idle_since: u64, seen: u64, shown: u64, threat: u64, needed: u64,
+    idle_since: u64, seen: u64, shown: u64, threat: u64, needed: u64, /** where they were last seen; where they act while out of sight */ pub home: BlockPos,
 }
 impl Caster {
     pub fn sway_max(&self) -> u16 { 20 + 10 * self.rank.min(5) as u16 }
     pub fn knows(&self, g: &Glyphs) -> bool { self.forms & 1 << g.form as u8 != 0 && self.verbs & 1 << g.verb as u16 != 0 && self.subjects & 1 << g.subject as u64 != 0 }
     /// True when at least one glyph was new.
-    fn learn_glyphs(&mut self, g: &Glyphs) -> bool { let was = (self.forms, self.verbs, self.subjects); self.forms |= 1 << g.form as u8; self.verbs |= 1 << g.verb as u16; self.subjects |= 1 << g.subject as u64; was != (self.forms, self.verbs, self.subjects) }
-    fn knows_spell(&self, hash: u64) -> bool { self.book.iter().any(|s| Glyphs::of(s).hash() == hash) }
+    pub(crate) fn learn_glyphs(&mut self, g: &Glyphs) -> bool { let was = (self.forms, self.verbs, self.subjects); self.forms |= 1 << g.form as u8; self.verbs |= 1 << g.verb as u16; self.subjects |= 1 << g.subject as u64; was != (self.forms, self.verbs, self.subjects) }
+    pub(crate) fn knows_spell(&self, hash: u64) -> bool { self.book.iter().any(|s| Glyphs::of(s).hash() == hash) }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -107,13 +117,14 @@ pub struct Rite { pub hash: u64, pub spell: String, pub at: BlockPos, /** (who, 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct StrainCell { /** 0..=100 */ pub strain: u8, pub rites: [Rite; 2] }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Stats { pub casts: u32, pub clean: u32, pub miscasts: u32, pub lasting: u32, pub rites: u32, pub unbound: u32 }
+pub struct Stats { pub casts: u32, pub clean: u32, pub miscasts: u32, pub lasting: u32, pub rites: u32, pub unbound: u32, /** casts by magicians out of sight */ pub far: u32, pub deals: u32, pub botched: u32, /** spells the player has come by */ pub learned: u32 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct MagicState {
     casters: BTreeMap<u32, Caster>, cells: BTreeMap<(i32, i32), StrainCell>, bends: Vec<Bend>, rifts: Vec<Rift>, names: BTreeMap<u32, String>,
+    lore: BTreeMap<Sym, Lore>, shelves: Vec<BlockPos>, deals: Vec<Deal>, grudges: Vec<(u32, u32, u8)>,
     serial: u32, magic_on: bool, /** percent of villagers who hold magic forbidden or dangerous / sacred or wise */ taboo: u8, favour: u8, pub stats: Stats,
-    #[serde(skip)] log: Vec<String>, #[serde(skip)] asides: Vec<String>, #[serde(skip)] scratch: Vec<EntityInfo>, #[serde(skip)] npc_casts: Vec<NpcCast>,
+    #[serde(skip)] log: Vec<String>, #[serde(skip)] asides: Vec<String>, #[serde(skip)] scratch: Vec<EntityInfo>, #[serde(skip)] npc_casts: Vec<NpcCast>, #[serde(skip)] learned: Vec<SpellDef>,
     #[cfg(test)] #[serde(skip)] rig: Option<(u32, u32)>,
 }
 
@@ -159,7 +170,8 @@ impl MagicState {
         let tick = w.tick();
         for e in events { match &e.kind {
             EventKind::ConvictionSpread { topic, holders, of, .. } => self.hear(*topic, *holders, *of),
-            EventKind::Hurt { who, .. } => if let Some(c) = self.casters.get_mut(&who.0) { c.threat = tick; },
+            EventKind::Hurt { who, .. } => { if let Some(c) = self.casters.get_mut(&who.0) { c.threat = tick; } if !e.actor.is_none() && e.actor != *who && *who != EntityId::PLAYER { self.bump(*who, e.actor, 25); } }
+            EventKind::Stole { from, .. } => self.bump(*from, e.actor, 40), EventKind::Gave { to, .. } => self.bump(*to, e.actor, -20),
             EventKind::Slept => if let Some(c) = self.casters.get_mut(&EntityId::PLAYER.0) { c.sway = c.sway_max(); },
             _ => {}
         } }
@@ -170,6 +182,9 @@ impl MagicState {
         if tick % tune::SWAY_REGEN == 3 { self.regen(w); }
         if tick % tune::STRAIN_DECAY == 11 { for c in self.cells.values_mut() { c.strain = c.strain.saturating_sub(1); } let day = w.settings().ticks_per_day(); self.cells.retain(|_, c| { for r in &mut c.rites { if r.casts.first().is_some_and(|x| tick > x.1 + day) { *r = Rite::default(); } } c.strain > 0 || c.rites.iter().any(|r| !r.casts.is_empty()) }); }
         if tick % 100 == 53 { self.discover(w); self.show_scars(w, ops); }
+        if tick % 40 == 17 { self.browse(w, ops); }
+        if tick % tune::ASK_EVERY == 171 { self.ask_around(w, ops); }
+        if tick % 1200 == 601 { for g in &mut self.grudges { g.2 = g.2.saturating_sub(1); } self.grudges.retain(|g| g.2 > 0); }
         self.think_all(w, ops);
     }
     /// 0..=100 for the 128 m region around `at`. 25 shimmer, 50 off-pitch sound and motes, 75 small things lift.
@@ -201,7 +216,9 @@ impl MagicState {
     pub fn learn(&mut self, w: &dyn WorldRead, id: EntityId, spell: &SpellDef) -> bool {
         self.enroll(w, id); let mut s = spell.clone(); glyphs::compile(&mut s); let g = Glyphs::of(&s);
         let Some(c) = self.casters.get_mut(&id.0) else { return false }; c.learn_glyphs(&g);
-        if c.knows_spell(g.hash()) || c.book.len() >= 32 { return false; } c.book.push(s); true
+        if c.knows_spell(g.hash()) || c.book.len() >= tune::BOOK { return false; }
+        if id == EntityId::PLAYER { let l = self.lore.entry(s.key).or_default(); l.known = true; l.tick = w.tick(); if l.source == Source::Start && !s.tags.contains(&sym!("start")) { l.source = Source::Made; } }
+        c.book.push(s); true
     }
     /// Study a thing: learn the subject glyph of its strongest property (60 or more) not yet known.
     pub fn study(&mut self, w: &dyn WorldRead, id: EntityId, thing: Thing) -> Option<Prop> {
@@ -215,12 +232,15 @@ impl MagicState {
     /// Clamp everything after loading a save.
     pub fn sanitize(&mut self) {
         while self.casters.len() > 256 { self.casters.pop_last(); }
-        for c in self.casters.values_mut() { c.rank = c.rank.min(5); c.sway = c.sway.min(c.sway_max()); c.focus = c.focus.min(15); c.practised.truncate(64); c.practised.sort_unstable(); c.practised.dedup(); c.book.truncate(32); c.name = text::clean(&c.name, 24); for s in &mut c.book { glyphs::compile(s); s.name = text::clean(&s.name, 32); } }
+        for c in self.casters.values_mut() { c.rank = c.rank.min(5); c.sway = c.sway.min(c.sway_max()); c.focus = c.focus.min(15); c.practised.truncate(64); c.practised.sort_unstable(); c.practised.dedup(); c.book.truncate(tune::BOOK); c.name = text::clean(&c.name, 24); for s in &mut c.book { glyphs::compile(s); s.name = text::clean(&s.name, 32); } }
         while self.cells.len() > 4096 { self.cells.pop_last(); }
         for c in self.cells.values_mut() { c.strain = c.strain.min(100); for r in &mut c.rites { r.casts.truncate(3); r.spell = text::clean(&r.spell, 32); } }
         self.bends.truncate(tune::BENDS_WORLD + tune::MAGIC_LAWS); self.rifts.truncate(tune::RIFTS);
         for b in &mut self.bends { b.power = b.power.min(100); b.radius = b.radius.min(64); b.name = text::clean(&b.name, limits::NAME_LEN); b.text = text::clean(&b.text, limits::LORE_LEN); glyphs::compile(&mut b.spell); }
         while self.names.len() > 512 { self.names.pop_last(); }
+        while self.lore.len() > 1024 { self.lore.pop_last(); }
+        self.shelves.truncate(512); self.grudges.truncate(64); self.deals.truncate(24);
+        for d in &mut self.deals { d.price = d.price.min(16); d.client_name = text::clean(&d.client_name, 24); d.magician_name = text::clean(&d.magician_name, 24); d.target_name = text::clean(&d.target_name, 32); d.words = text::clean(&d.words, 160); }
     }
 
     // ----- names and words -----
@@ -313,9 +333,12 @@ impl MagicState {
         let (magic, wild) = (magic_pct(w), wild_pct(w));
         let Some(c) = self.casters.get(&caster.0) else { return self.refuse(w, &who, &sname, false, "nobody is casting.".into()) };
         let (rank, sway, focus, renown, ready, practised) = (c.rank, c.sway, c.focus, c.renown, c.ready, c.practised.binary_search(&g.hash()).is_ok());
+        // a sentence can only be said with glyphs you have, unless the whole spell was handed to you
+        let missing = if c.knows_spell(g.hash()) { None } else if c.forms & 1 << g.form as u8 == 0 { Some(g.form.label()) } else if c.verbs & 1 << g.verb as u16 == 0 { Some(g.verb.label()) } else if c.subjects & 1 << g.subject as u64 == 0 { Some(g.subject.name()) } else { None };
         if magic == 0 { return self.refuse(w, &who, &sname, !npc, "there is no magic in this world.".into()); }
         if tick < ready { return self.refuse(w, &who, &sname, false, "not yet.".into()); }
         if !free && mode != Mode::Innate && g.rank() > rank { return self.refuse(w, &who, &sname, !npc, format!("it needs rank {}, and this is rank {rank}.", g.rank())); }
+        if !npc && !free && let Some(glyph) = missing { return self.refuse(w, &who, &sname, true, format!("you do not know the glyph {glyph} yet.")); }
         let tinfo = if target.is_none() || g.form == F::Self_ { None } else { w.entity(target) };
         let cell = w.cell(at); let bdef = reg.block(cell.block());
         // what a Kind or a Bind takes hold of
@@ -355,7 +378,9 @@ impl MagicState {
         let (mut back, mut drift, mut swell, mut more_strain) = (false, 0u16, 1u16, 0u16);
         let (mut sev, mut row): (u8, Option<&'static MiscastRow>) = (0, None);
         if miscast {
-            sev = miscast::severity(d100, strain, g.power, deficit, magic, wild); let (_, r) = miscast::row(sev); row = Some(r);
+            sev = miscast::severity(d100, strain, g.power, deficit, magic, wild); #[allow(unused_mut)] let mut pick = rng.below(1000);
+            #[cfg(test)] if self.rig.is_some() { pick = 0; }
+            let (_, r) = miscast::variant(sev, pick); row = Some(r);
             plan.outcome = Outcome::Miscast { kind: r.kind, severity: sev }; more_strain = 5;
             match r.kind {
                 MiscastKind::Fizzle => p = 0, MiscastKind::Sputter => p = ((p as u32 * r.b.clamp(1, 100) as u32) / 100).max(1) as u8, MiscastKind::Drift => drift = r.a.max(2), MiscastKind::Swell => { swell = r.a.clamp(2, 3); more_strain += r.b.min(30); }
@@ -368,7 +393,7 @@ impl MagicState {
         if p > 0 && let Some(b) = self.bends.iter().find(|b| b.suspended.is_none() && b.owner != caster && b.radius != 0 && b.covers(at) && Glyphs::of(&b.spell).verb == V::Unbind && (p as u32 + 10 * rank as u32) < b.power as u32 + 10 * b.owner_rank as u32) {
             tail = format!("It is swallowed by {}.", b.name); p = 0; }
         let mut effective = spell.clone(); effective.verb = g2.verb; effective.subject = Some(g2.subject); effective.name = sname.clone();
-        let witnesses = if g.mods.quiet { 0 } else { self.witness(w, caster, cpos, &effective, !miscast, lasting, taboo, &mut plan.ops) };
+        let witnesses = if g.mods.quiet { 0 } else { self.witness(w, caster, cpos, &effective, !miscast, lasting, taboo, row.is_some_and(|r| matches!(r.kind, MiscastKind::Flip | MiscastKind::WrongNoun)), &mut plan.ops) };
         let mut new_words = String::new(); let mut did: Option<String> = None;
 
         if p == 0 { /* nothing lands */ }
@@ -437,13 +462,20 @@ impl MagicState {
         if let Some(c) = self.casters.get_mut(&caster.0) {
             if !free { c.sway = c.sway.saturating_sub(cost); }
             c.ready = tick + tune::COOLDOWN; c.casts += 1; c.idle_since = tick; c.learn_glyphs(&g);
+            // a spell that turned into something else on the way out shows you the glyph it turned into
+            if row.is_some_and(|r| matches!(r.kind, MiscastKind::Flip | MiscastKind::WrongNoun)) && c.learn_glyphs(&g2) && !npc { tail.push_str(&format!(" You know the glyph {} now.", if g2.verb != g.verb { g2.verb.label() } else { g2.subject.name() })); }
             if miscast { c.miscasts += 1; } else {
                 if let Err(i) = c.practised.binary_search(&g.hash()) && c.practised.len() < 64 { c.practised.insert(i, g.hash()); }
-                if !c.knows_spell(g.hash()) && c.book.len() < 32 { let mut s = spell.clone(); glyphs::compile(&mut s); s.name = sname.clone(); c.book.push(s); }
+                if !c.knows_spell(g.hash()) && c.book.len() < tune::BOOK && (npc || w.registry().spell(spell.key).is_none_or(|s| Glyphs::of(s).hash() != g.hash())) { let mut s = spell.clone(); glyphs::compile(&mut s); s.name = sname.clone(); c.book.push(s); }
                 let r = tune::RANKS.iter().filter(|n| c.practised.len() >= **n).count() as u8; if r > c.rank { c.rank = r; ranked = Some(r); }
             }
         }
         self.stats.casts += 1; if miscast { self.stats.miscasts += 1; } else { self.stats.clean += 1; }
+        if !npc {
+            let landed = !plan.hits.is_empty() || plan.ops.iter().any(|o| matches!(o, Op::ProposeLaw(_)));
+            if !miscast && let Some(found) = self.found_by_trying(w, &g, &mut plan.ops) { tail.push_str(&found); }
+            self.player_deal(w, spell, target, at, &plan.hits, !miscast && landed, row.is_some_and(|r| r.kind >= MiscastKind::Drift), &mut plan.ops);
+        }
         let color = glyphs::color(g2.subject);
         plan.ops.push(Op::Fx { at, fx: if p == 0 { sym!("fizzle") } else { glyphs::fx(g2.subject) }, color, sound: if g.mods.quiet { Sym::NONE } else if miscast { sym!("miscast") } else { sym!("cast") } });
         plan.ops.push(Op::Emit(Box::new(Event { tick, pos: at, actor: caster, kind: EventKind::Cast { spell: spell.key, clean: !miscast } })));
@@ -496,14 +528,14 @@ impl MagicState {
     }
 
     /// Villagers nearby see it. Clean casts build the caster's name, miscasts spend it; other magicians may pick the spell up; the player learns glyphs by watching.
-    fn witness(&mut self, w: &dyn WorldRead, caster: EntityId, pos: Vec3, spell: &SpellDef, clean: bool, lasting: bool, taboo: bool, ops: &mut Vec<Op>) -> u8 {
+    fn witness(&mut self, w: &dyn WorldRead, caster: EntityId, pos: Vec3, spell: &SpellDef, clean: bool, lasting: bool, taboo: bool, turned: bool, ops: &mut Vec<Op>) -> u8 {
         let mut v = std::mem::take(&mut self.scratch); v.clear(); w.near(pos, tune::WITNESS_R, 24, &mut v);
         let (mut n, g, tick) = (0u8, Glyphs::of(spell), w.tick());
         for e in &v {
             if e.id == caster { continue; }
-            if e.id == EntityId::PLAYER { if clean { self.enroll(w, e.id); if let Some(c) = self.casters.get_mut(&e.id.0) && c.learn_glyphs(&g) { ops.push(Op::Toast { title: "You watched closely".into(), text: format!("You know the glyphs of {} now: {}.", spell.name, glyphs::sentence(&g)), icon: sym!("rune") }); } } continue; }
+            if e.id == EntityId::PLAYER { self.sighting(w, caster, spell, clean, turned, ops); continue; }
             if !is(e, Kinds::VILLAGER) || n as usize >= tune::WITNESSES { continue; }
-            n += 1;
+            n += 1; if lasting { self.bump(e.id, caster, 15); }
             ops.push(Op::SetMood { who: e.id, mood: if taboo { Mood::Anger } else if lasting { Mood::Fear } else if clean { Mood::Awe } else { Mood::Curiosity }, strength: if lasting || taboo { 60 } else { 25 } });
             if clean && let Some(c) = self.casters.get_mut(&e.id.0) && c.kind != CasterKind::Innate && c.rank >= g.rank() && !c.knows_spell(g.hash()) && c.book.len() < npc::book_size(c.kind) + 4 && Rng::new(w.seed(), tick, e.id.0 as u64, 0x4D07).below(100) < 35 {
                 let mut s = spell.clone(); glyphs::compile(&mut s); c.book.push(s); c.learn_glyphs(&g); let name = c.name.clone();

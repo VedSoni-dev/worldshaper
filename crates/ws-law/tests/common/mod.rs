@@ -300,8 +300,8 @@ impl Run {
         self.ops = ops;
         if self.law.version() != self.version { self.version = self.law.version(); self.rebuild(); }
         match self.style.special {
-            Special::RevertFirstAt(m) if self.special_done == 0 && minute >= m => { if let Some(l) = self.seen.first() { let id = l.id; assert!(self.law.set_status(id, LawStatus::Reverted, "you", tick)); self.note("YOU      undid the first law".into()); } self.special_done = 1; }
-            Special::RevertThenSeal(m) if self.special_done == 0 && minute >= m => { if let Some(l) = self.seen.first() { let id = l.id; assert!(self.law.set_status(id, LawStatus::Reverted, "you", tick)); assert!(self.law.seal(id, tick)); self.note("YOU      undid and sealed the first law".into()); } self.special_done = 1; }
+            Special::RevertFirstAt(m) if self.special_done == 0 && minute >= m => { let first = self.law.active().next().map(|l| l.id); if let Some(id) = first { assert!(self.law.set_status(id, LawStatus::Reverted, "you", tick)); self.note("YOU      undid the first law".into()); } self.special_done = 1; }
+            Special::RevertThenSeal(m) if self.special_done == 0 && minute >= m => { let first = self.law.active().next().map(|l| l.id); if let Some(id) = first { assert!(self.law.set_status(id, LawStatus::Reverted, "you", tick)); assert!(self.law.seal(id, tick)); self.note("YOU      undid and sealed the first law".into()); } self.special_done = 1; }
             Special::LockEverything => { let locks = self.law.laws.iter().filter(|l| l.status == LawStatus::Locked).count(); if locks < 12 && let Some(id) = self.law.laws.iter().find(|l| l.status == LawStatus::Active).map(|l| l.id) && self.law.set_status(id, LawStatus::Locked, "you", tick) { self.note("YOU      locked a law".into()); } }
             _ => {}
         }
@@ -333,13 +333,15 @@ impl Run {
         for j in 0..n * 6 { let kind = if j % 2 == 0 { EventKind::BlockChanged { from: s("meadow_turf"), to: s("moss") } } else { EventKind::BlockChanged { from: s("air"), to: s("paleleaf_sapling") } }; for _ in 0..10 { self.events.push(Event { tick, pos: BlockPos::default(), actor: EntityId::NONE, kind: kind.clone() }); } }
     }
     pub fn run_to(&mut self, tick: u64) { while self.w.tick < tick { self.tick(); } }
+    /// One tick, recording what `LawState::step` alone cost in nanoseconds.
+    pub fn tick_timed(&mut self, samples: &mut Vec<u32>) { self.time_it = true; let before = self.ns; self.tick(); samples.push((self.ns - before).min(u32::MAX as u128) as u32); }
     pub fn laws_by(&self, tick: u64) -> usize { self.seen.iter().filter(|l| l.tick <= tick).count() }
     pub fn distance(&self) -> u32 { distance_centi(&self.law.signature(&self.w), self.law.origin_signature()) }
     pub fn print_timeline(&self, max: usize) { for (t, line) in self.timeline.iter().take(max) { println!("  {}  {line}", at_min(*t)); } if self.timeline.len() > max { println!("  ... {} more lines", self.timeline.len() - max); } }
 }
 
 /// Count, from the script's own record, the deeds one cause line claims. Independent of the ledger.
-pub fn truth_count(run: &Run, tpl: &LawTemplate, line: &CauseLine, from: u64, to: u64) -> u32 {
+pub fn truth_count(run: &Run, tpls: &[&LawTemplate], line: &CauseLine, from: u64, to: u64) -> u32 {
     let reg = &run.w.reg;
     let villager = s("villager");
     run.truth.iter().filter(|t| t.tick >= from && t.tick <= to && t.verb == line.verb && t.folk == (line.actor == Actor::Folk)).filter(|t| {
@@ -347,6 +349,6 @@ pub fn truth_count(run: &Run, tpl: &LawTemplate, line: &CauseLine, from: u64, to
         // An unbound template counts every deed its feed selector accepts.
         let kind = match t.what.kind { ThingKind::Block => Kinds::BLOCK, ThingKind::Item => Kinds::ITEM, ThingKind::Creature => if t.what.key == villager { Kinds::VILLAGER } else { Kinds::CREATURE }, ThingKind::Spell => Kinds::SPELL, ThingKind::Building => Kinds::ANY };
         let (tags, props): (&[Sym], Props) = if t.what.key.is_some() && reg.exists(t.what) { (reg.tags(t.what), reg.props(t.what)) } else { (&[], Props::EMPTY) };
-        tpl.feeds.iter().any(|f| matches!(&f.src, FeedSrc::Deed(v) if *v == line.verb) && { let mut sel = f.sel.clone(); if sel.id == s(BIND) { sel.id = Sym::NONE; } sel.matches(kind, t.what.key, tags, &props) })
+        tpls.iter().flat_map(|t| t.feeds.iter()).any(|f| matches!(&f.src, FeedSrc::Deed(v) if *v == line.verb) && { let mut sel = f.sel.clone(); if sel.id == s(BIND) { sel.id = Sym::NONE; } sel.matches(kind, t.what.key, tags, &props) })
     }).map(|t| t.n).sum()
 }

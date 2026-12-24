@@ -131,7 +131,7 @@ fn update(w: &mut World, e: &mut Entity, sc: &mut Scratch, pl: &Pl, dt: u32) {
     if !w.is_loaded(e.block_pos()) || e.pos.y < -16.0 { e.vel = Vec3::ZERO; e.brain.coast = [0.0; 3]; if e.pos.y < -16.0 { e.alive = false; } return; }
     let tk = w.tick + e.id.0 as u64;
     e.brain.t = e.brain.t.saturating_add(dt as u16); e.brain.cd = e.brain.cd.saturating_sub(dt as u16);
-    if e.brain.foe.is_some() && w.tick >= e.brain.foe_until { e.brain.foe = EntityId::NONE; }
+    if e.brain.foe.0 != 0 && w.tick >= e.brain.foe_until { e.brain.foe = EntityId::NONE; }
     if e.brain.has(bit::FORCED) {
         e.goal_ticks = e.goal_ticks.saturating_sub(dt as u16);
         if e.goal_ticks == 0 { e.brain.set(bit::FORCED, false); e.brain.go(State::Idle); e.target = EntityId::NONE; e.speed_pct = 100; }
@@ -195,7 +195,7 @@ fn breed(w: &mut World, e: &mut Entity, rng: &mut Rng) {
     let rest = now + w.settings.ticks_per_day() / 2;
     e.brain.breed_at = rest; e.brain.food -= 1500;
     let o = &mut w.ents.list[m]; o.brain.breed_at = rest; o.brain.food = o.brain.food.saturating_sub(1500);
-    if e.owner.is_some() && let Some(c) = w.ents.get_mut(id) { c.owner = e.owner; c.persist = true; c.brain.trust = 100; }
+    if e.owner.0 != 0 && let Some(c) = w.ents.get_mut(id) { c.owner = e.owner; c.persist = true; c.brain.trust = 100; }
     w.creatures.births += 1;
     w.emit(BlockPos::from_vec(at), me, EventKind::Born { who: id, species: e.species });
     w.fx(at + Vec3::Y * 0.8, sym!("hearts"), 0, 3);
@@ -231,10 +231,10 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
             if o.id != foe && d > r * (1.0 - o.props.get(Prop::Stealth) as f32 / 125.0) { return; }
             match o.kind {
                 EntKind::Creature => {
-                    if o.def == my_def { s.herd_n += 1; s.herd_c += o.pos; if o.brain.state == State::Flee && o.target.is_some() && s.alarm.is_none() { s.alarm = o.target; } return; }
+                    if o.def == my_def { s.herd_n += 1; s.herd_c += o.pos; if o.brain.state == State::Flee && o.target.0 != 0 && s.alarm.is_none() { s.alarm = o.target; } return; }
                     if s.seen.len() < 4 { s.seen.push(o.id); }
                     if o.id == foe { s.foe_seen = true; }
-                    if owner.is_some() && o.owner == owner { return; }
+                    if owner.0 != 0 && o.owner == owner { return; }
                     let ok = kinds.get(o.def as usize).copied().unwrap_or_default();
                     let (o_size, o_dread) = (o.props.get(Prop::Size).max(1) as u32, o.props.get(Prop::Dread));
                     let after_me = o.target == me && matches!(o.brain.state, State::Chase | State::Attack | State::Stalk | State::Circle);
@@ -285,7 +285,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     let fighting = matches!(st0, State::Chase | State::Attack | State::Circle | State::Stalk);
     // 1. run
     let mut flee = None;
-    if fear > aggr { flee = s.threat.map(|t| t.1); if flee.is_none() && s.alarm.is_some() && rng.below(100) < p.get(Prop::Social) as u32 { flee = Some(s.alarm); } }
+    if fear > aggr { flee = s.threat.map(|t| t.1); if flee.is_none() && s.alarm.0 != 0 && rng.below(100) < p.get(Prop::Social) as u32 { flee = Some(s.alarm); } }
     else if fighting && aggr < 100 && hp_pct + aggr as u32 <= 100 { flee = Some(e.target); }
     if let Some(t) = flee {
         if st0 != State::Flee { e.brain.go(State::Flee); } else { e.brain.t = 0; }
@@ -297,7 +297,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     // 3. tame animals serve their owner
     if owner == EntityId::PLAYER {
         let pf = w.creatures.pet_foe;
-        if pf.is_some() && pf != me && now < w.creatures.pet_foe_until && k.dmg > 0 && tgt(w, pl, pf).is_some_and(|t| t.pos.distance(pos) < 24.0) { chase(e, pf, false); return; }
+        if pf.0 != 0 && pf != me && now < w.creatures.pet_foe_until && k.dmg > 0 && tgt(w, pl, pf).is_some_and(|t| t.pos.distance(pos) < 24.0) { chase(e, pf, false); return; }
         if fighting { return; }
         if e.brain.has(bit::STAY) { e.brain.go(State::Idle); return; }
         if pl.alive && pd > 40.0 && let Some(q) = path::settle(w, BlockPos::from_vec(pl.pos + Vec3::new(1.5, 0.5, 1.5)), &Caps::BEAST) { e.pos = Vec3::new(q.x as f32 + 0.5, q.y as f32, q.z as f32 + 0.5); e.prev = e.pos; e.vel = Vec3::ZERO; }
@@ -332,7 +332,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     if lured { if st0 != State::Follow { e.brain.go(State::Follow); } e.target = EntityId::PLAYER; e.brain.set(bit::CURIO, false); return; }
     // 10. curiosity
     if st0 == State::Follow {
-        if e.target == owner && owner.is_some() && pd > 3.0 { return; }
+        if e.target == owner && owner.0 != 0 && pd > 3.0 { return; }
         if e.brain.has(bit::CURIO) && e.brain.t < 120 && p_seen { return; }
         e.brain.go(State::Idle); e.brain.cd = 100;
     }
@@ -695,8 +695,8 @@ pub fn set_goal(w: &mut World, who: EntityId, goal: GoalKind, target: EntityId, 
     let here = e.pos; let has_at = at != BlockPos::default();
     let dest = if has_at { Vec3::new(at.x as f32 + 0.5, at.y as f32, at.z as f32 + 0.5) } else { here };
     let b = &mut e.brain; b.set(bit::FORCED, true); b.state = State::Idle; b.go(match goal {
-        GoalKind::Idle => State::Act, GoalKind::Wander => State::Wander, GoalKind::Flee => State::Flee, GoalKind::Attack => if target.is_some() { State::Chase } else { State::Act },
-        GoalKind::Follow => if target.is_some() { State::Follow } else { State::Seek }, GoalKind::Take => if target.is_some() { State::Take } else { State::Seek },
+        GoalKind::Idle => State::Act, GoalKind::Wander => State::Wander, GoalKind::Flee => State::Flee, GoalKind::Attack => if target.0 != 0 { State::Chase } else { State::Act },
+        GoalKind::Follow => if target.0 != 0 { State::Follow } else { State::Seek }, GoalKind::Take => if target.0 != 0 { State::Take } else { State::Seek },
         GoalKind::Guard => State::Guard, GoalKind::Sleep => State::Sleep, GoalKind::Return => State::Return,
         GoalKind::Seek | GoalKind::Work | GoalKind::Talk | GoalKind::Gather | GoalKind::Worship | GoalKind::Graze => State::Seek,
     });

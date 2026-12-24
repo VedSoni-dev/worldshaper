@@ -162,7 +162,7 @@ pub fn step(w: &mut World) {
     let phase = (round % 8) as usize;
     for i in (phase..w.ents.list.len()).step_by(8) {
         let e = &w.ents.list[i];
-        if !e.alive || e.kind != EntKind::Creature || e.persist || e.owner.is_some() || e.brain.state == State::Dead || e.brain.has(bit::FORCED) { continue; }
+        if !e.alive || e.kind != EntKind::Creature || e.persist || e.owner.0 != 0 || e.brain.state == State::Dead || e.brain.has(bit::FORCED) { continue; }
         if (e.pos.x - pp.x).abs().max((e.pos.z - pp.z).abs()) > DESPAWN { fold(w, i); }
     }
     if round.is_multiple_of(60) { regrow(w); }

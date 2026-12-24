@@ -1,7 +1,7 @@
 //! OWNER: rule engine agent. Fluid flow.
 //! The level nibble is the depth below a full cell, as the mesher draws it (docs/build/meshing.md):
-//! 0 is a source, 1..=8 is flow that needs feeding. A cell falls first, and spreads sideways only when it
-//! rests on something, one `ceil(8 / reach)` deeper per step (reach = 1 + Fluid/14 cells, at most 8).
+//! 0 is a source, 1..=15 is flow that needs feeding. A cell falls first, and spreads sideways only when it
+//! rests on something, `15 / reach` deeper per step, for `reach` = 1 + Fluid/14 cells (at most 8).
 //! Flow that loses its feed drains away step by step; two sources beside a resting cell make a third.
 //! Only cells that changed, or whose neighbour changed, are visited (performance.md section 10).
 use crate::rules::{engine::*, index::*, with};
@@ -45,14 +45,15 @@ impl Engine {
         self.write(w, q, new);
     }
     fn flow<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, p: BlockPos) {
-        const DEEPEST: u8 = 8;
         let c = w.cell(p);
         if c.is_air() { return; }
         let b = c.block();
         let fluid = ix.bprops(b).get(Prop::Fluid) as u32;
         if fluid == 0 { return; }
         let reach = ((1 + fluid / 14).min(8) * self.env.reach.clamp(25, 400) / 100).clamp(1, 8);
-        let step = 8u32.div_ceil(reach) as u8;
+        // water (reach 7 or 8) deepens 2 or 1 per cell, emberflow (reach 2) 7: the flow ends after `reach` cells
+        let step = (15 / reach) as u8;
+        let deepest = step * reach as u8;
         let same = |x: Cell| x.block() == b;
         let below = p.down();
         let below_ok = below.y >= 0 && w.loaded(below);
@@ -73,7 +74,7 @@ impl Engine {
                 if !(Self::washable(ix, nb) || (same(nb) && nb.level() != 0)) { best = best.min(n.level().saturating_add(step)); }
             }
             let want = if sources >= 2 && !can_fall { 0 } else { best };
-            if want > DEEPEST { self.write(w, p, Cell::AIR); return; }
+            if want > deepest { self.write(w, p, Cell::AIR); return; }
             if want != depth { self.write(w, p, c.set_level(want)); depth = want; }
         }
         if below_ok {
@@ -82,7 +83,7 @@ impl Engine {
         }
         if can_fall { return; }
         let side = depth + step;
-        if side > DEEPEST { return; }
+        if side > deepest { return; }
         for f in Face::SIDES {
             let q = p.step(f);
             if !w.loaded(q) { continue; }

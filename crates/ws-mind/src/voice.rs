@@ -237,7 +237,8 @@ impl MindState {
             "name" => Some(p.name.clone()), "first" => Some(p.first.clone()), "bio" => if p.bio.is_empty() { None } else { Some(p.bio.clone()) },
             "village" => Some(self.village.clone()),
             "need" => { let i = (0..5).min_by_key(|i| p.needs[*i])?; if p.need(i) < 60 { Some(Self::need_text(i).into()) } else { None } }
-            "lore" => self.cache.lex.info(s.subj).and_then(|i| i.def).map(|d| data().terms[d as usize].lore.clone()).filter(|l| !l.is_empty()),
+            // Nobody recites the village's line about themselves.
+            "lore" => self.cache.lex.info(s.subj).and_then(|i| i.def).map(|d| data().terms[d as usize].lore.clone()).filter(|l| !l.is_empty() && !l.contains(p.first.as_str())),
             "deed" => { let m = s.mem.filter(|m| m.who == Term::YOU).or_else(|| self.known_deed(v))?; self.deed_text(&m, v) }
             "loss" => self.loss_text(v),
             "god" => self.god_of(v).map(|g| cap(&self.np(g, true, v, s.to, false).0)),
@@ -286,6 +287,8 @@ impl MindState {
                 let lower_ok = !t.starts_with(['{', '*', '\'', '…']) && !t.starts_with("I ") && !t.starts_with("I'");
                 if let Some(f) = self.fill(v, s, tt, salt ^ tick) { ok.push((f, h, w, own || !lower_ok)); }
             }
+            // Four times in five, someone with a line of their own for the moment uses it.
+            if ok.iter().any(|o| o.2 == 8) && ok.iter().any(|o| o.2 != 8) && rng.below(5) != 0 { ok.retain(|o| o.2 == 8); }
             let ws: ArrayVec<u32, 24> = ok.iter().map(|o| o.2).collect();
             let i = rng.weighted(&ws)?;
             let (f, h, w, keep_case) = ok.swap_remove(i); Some((f, h, w == 8, keep_case))
@@ -357,7 +360,7 @@ pub(crate) fn tidy(s: &str) -> String {
         if c == '*' { gesture = !gesture; out.push(c); if !gesture { start = true; } prev = c; continue; }
         if gesture { out.push(c); prev = c; continue; }
         if start && c.is_alphabetic() { for u in c.to_uppercase() { out.push(u); } start = false; }
-        else { out.push(c); if c.is_alphanumeric() || c == '\'' || c == '…' || c == ',' { start = false; } }
+        else { out.push(c); if c.is_alphanumeric() || c == '\'' || c == ',' || (c == '…' && prev != ' ' && !matches!(prev, '.' | '!' | '?')) { start = false; } }
         if matches!(c, '.' | '!' | '?' | ':') { start = true; }
         prev = c;
     }

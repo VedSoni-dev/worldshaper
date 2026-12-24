@@ -382,7 +382,6 @@ impl HomeUi {
         let (ed, entropy) = (&mut self.player, self.entropy);
         let p = &mut app.profile;
         let resp = ui.sheet("player", "Player", open, false, |ui, rc| {
-            let th = ui.th;
             let Inner { body: b, foot, .. } = inner(rc, false);
             let stage = Rect::new(b.x, b.y, 360.0, b.h);
             ui.viewport("player_view", stage, &p.look);

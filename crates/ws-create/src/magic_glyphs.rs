@@ -269,14 +269,14 @@ pub fn block_words(e: &Effect) -> String {
 /// The three-glyph sentence, used when a spell has no name.
 pub fn sentence(g: &Glyphs) -> String { format!("{} {} {}", g.form.label(), g.verb.label(), g.subject.name()) }
 
-/// Fill in everything derived: key, name, cost, reach, colour and the rules. Idempotent.
+/// Fill in everything derived: key, name, cost, reach and the rules, and the subject's colour unless the data gives the spell its own. Idempotent.
 pub fn compile(d: &mut SpellDef) {
     let g = Glyphs::of(d); let f = form_info(g.form);
     d.subject = Some(g.subject); d.power = g.power;
     if d.name.is_empty() { d.name = sentence(&g); }
     if d.key.is_none() { d.key = Sym::slug(&d.name); }
     if d.lore.is_empty() { d.lore = format!("{}: {}.", sentence(&g), effect_words(&g, g.power)); }
-    d.sway = g.cost().min(255) as u8; d.range = f.range; d.radius = g.radius().min(8) as u8; d.cooldown = 10; d.color = color(g.subject);
+    d.sway = g.cost().min(255) as u8; d.range = f.range; d.radius = g.radius().min(8) as u8; d.cooldown = 10; if d.color == 0 { d.color = color(g.subject); }
     if d.props == Props::EMPTY { d.props = Props::of(&[(Prop::Magic, 50)]); }
     d.rules = rules(&g, g.power, if g.form == SpellForm::Self_ { Aim::Caster { cur: None } } else { Aim::Any });
 }

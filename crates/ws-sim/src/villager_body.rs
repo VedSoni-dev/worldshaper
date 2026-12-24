@@ -44,7 +44,7 @@ pub(crate) fn update(w: &mut World, e: &mut Entity, sc: &mut Scratch, pl: &Pl, d
     let k = w.creatures.villager;
     if e.brain.state == State::Dead { e.brain.t = e.brain.t.saturating_add(dt as u16); e.anim = Anim::Dead; if e.brain.t >= 60 { e.alive = false; } else if dt == 1 { creatures::locomote(w, e, &k, Vec3::ZERO, 0.0, false); } return; }
     e.brain.t = e.brain.t.saturating_add(dt as u16); e.brain.cd = e.brain.cd.saturating_sub(dt as u16);
-    if e.brain.foe.is_some() && w.tick >= e.brain.foe_until { e.brain.foe = EntityId::NONE; }
+    if e.brain.foe.0 != 0 && w.tick >= e.brain.foe_until { e.brain.foe = EntityId::NONE; }
     if e.brain.has(bit::FORCED) {
         e.goal_ticks = e.goal_ticks.saturating_sub(dt as u16);
         if e.goal_ticks == 0 { e.brain.set(bit::FORCED, false); e.goal = GoalKind::Idle; e.goal_at = BlockPos::default(); e.target = EntityId::NONE; e.brain.go(State::Idle); }

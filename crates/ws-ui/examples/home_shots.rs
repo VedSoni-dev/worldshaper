@@ -100,6 +100,8 @@ fn paint(list: &DrawList, atlas: &[u8], w: usize, h: usize) -> Img {
             part(&mut img, cx - wd * 0.56, y0 + hgt * 0.22, wd * 1.12, hgt * 0.42, wd * 0.2, look.top); part(&mut img, cx - wd * 0.56, y0 + hgt * 0.54, wd * 1.12, hgt * 0.04, 2.0, look.accent);
             part(&mut img, cx - head * 0.5, y0, head, head, head * 0.36, look.skin); if look.hair_style > 0 { part(&mut img, cx - head * 0.54, y0 - head * 0.08, head * 1.08, head * 0.42, head * 0.3, look.hair); }
             part(&mut img, cx - head * 0.24, y0 + head * 0.5, head * 0.1, head * 0.12, 2.0, look.eyes); part(&mut img, cx + head * 0.14, y0 + head * 0.5, head * 0.1, head * 0.12, 2.0, look.eyes); }
+        // The valley materials are painted by the lead's reference rasteriser; this stand-in only knows the v1 primitives.
+        _ => {}
     } }
     img
 }
@@ -113,7 +115,8 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let dir = std::path::PathBuf::from(args.next().unwrap_or_else(|| "shots".into()));
     std::fs::create_dir_all(&dir).unwrap();
-    let want: Vec<String> = args.collect();
+    let mut want: Vec<String> = args.collect();
+    let plain = want.iter().any(|w| w == "--plain"); want.retain(|w| w != "--plain");
     let mut scenes: Vec<String> = ["home", "home_empty", "new", "new_truth", "new_describe", "worlds", "worlds_delete", "import", "import_busy", "import_done", "import_failed", "creations", "creations_delete"].iter().map(|s| s.to_string()).collect();
     for i in 0..5 { scenes.push(format!("new_adv:{i}")); scenes.push(format!("player:{i}")); }
     for i in 0..7 { scenes.push(format!("settings:{i}")); }
@@ -121,6 +124,7 @@ fn main() {
     for size in [[1280usize, 720usize], [1920, 1080]] {
         for scene in scenes.iter().filter(|s| want.is_empty() || want.iter().any(|w| s.starts_with(w.as_str()))) {
             let (mut ui, mut home, mut data, mut app) = (Ui::new(), HomeUi::with_entropy(11), demo_data(), AppSettings::default());
+            home.plain = plain;
             app.last_world = "hollow-vale".into(); app.profile.name = "Vesper".into();
             let step = |n: &str, st: StepState, why: &str| (n.to_string(), st, why.to_string());
             let mut stage = scene.as_str();
@@ -134,7 +138,7 @@ fn main() {
                 _ => {}
             }
             home.stage(stage);
-            let mouse = if scene == "home" { [150.0, 372.0] } else { [-99.0, -99.0] };
+            let mouse = if scene == "home" { [200.0, 372.0] } else { [-99.0, -99.0] };
             let k = ui_scale_for([size[0] as f32, size[1] as f32], 1.0);
             let input = UiInput { size: [size[0] as f32, size[1] as f32], scale: 1.0, dt: 1.0 / 60.0, mouse: [mouse[0] * k, mouse[1] * k], ..Default::default() };
             for _ in 0..90 { ui.begin_frame(&input, &A11y::from_settings(&app)); home.frame(&mut ui, &data, &mut app); ui.end_frame(); }

@@ -93,6 +93,7 @@ impl LawState {
         for s in [0usize, 1, 2, 3, 5] {
             let n = self.core.ledger.neglect[s];
             if !n.exists || dc.saturating_sub(n.touch_dc) < GRACE_MIN[s] * DC_MIN || cp.by_neglect[s].is_empty() { continue; }
+            self.rt.fed.clear();
             for &(ti, fi) in &cp.by_neglect[s] { self.feed_rate(cp, ti, fi, Thing::default(), s as u8, RATE[s], ticks, pos, w); }
         }
         if !(cp.by_neglect[6].is_empty() && cp.by_neglect[7].is_empty()) {
@@ -100,6 +101,7 @@ impl LawState {
             for (kind, key) in named {
                 if kind == 7 && w.count_species(key) == 0 { continue; }
                 let subject = if kind == 7 { Thing::creature(key) } else { deeds::thing_of(reg, key) };
+                self.rt.fed.clear();
                 for &(ti, fi) in &cp.by_neglect[kind as usize & 7] { self.feed_rate(cp, ti, fi, subject, kind, RATE[kind as usize & 7], ticks, pos, w); }
             }
         }
@@ -114,6 +116,7 @@ impl LawState {
                 let custom = holders as u32 * 2 >= of as u32 && holders >= 4.min(of);
                 let known = cp.by_belief.iter().any(|&(ti, fi)| cp.tpl[ti as usize].generic && matches!(&cp.tpl[ti as usize].t.feeds[fi as usize].src, FeedSrc::Belief(p) if *p == pred));
                 let mut matched = false;
+                self.rt.fed.clear();
                 // Shipped templates first; the village's own custom only when none of them is about this belief.
                 for generic in [false, true] {
                     if generic && (matched || !custom) { break; }
@@ -144,6 +147,7 @@ impl LawState {
                 let Some(m) = self.core.meta.get(i) else { continue };
                 let (ptpl, pbind, pid, depth, at) = (m.tpl, m.bind, m.id, m.depth, self.laws[i].cause.at);
                 if ptpl.is_none() || depth as u32 + 1 > wild as u32 { continue; }
+                self.rt.fed.clear();
                 for &(ti, fi) in &cp.by_law {
                     let tp = &cp.tpl[ti as usize];
                     let FeedSrc::LawActive(p) = &tp.t.feeds[fi as usize].src else { continue };
@@ -162,6 +166,7 @@ impl LawState {
     pub(crate) fn missed_night(&mut self, w: &dyn WorldRead) {
         let cp = self.rt.cp.clone();
         let pos = w.entity(EntityId::PLAYER).map(|i| BlockPos::from_vec(i.pos)).unwrap_or_default();
+        self.rt.fed.clear();
         for &(ti, fi) in &cp.by_neglect[4] {
             let tp = &cp.tpl[ti as usize];
             if tp.t.wild > self.wild() || tp.parametric { continue; }

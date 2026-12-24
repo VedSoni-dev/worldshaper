@@ -1,6 +1,7 @@
 // The miscast table (ws_create::magic). Severity = d100 + strain/2 + power/4 + 2 x sway deficit + (magic% - 100)/5.
 // Rows 100+ need strain 60 or more; wildness under 75 stops at 90. Anything over the cap folds back into 82..=90.
 // lo..=hi is the severity band. `lasting` rows become a Law with a Cause; `word` goes into its name ("Pell's Stuck Lantern Thought").
+// Rows with lo: 0, hi: 0 are variants: another way the same kind can turn out, picked as often as the base row of that kind.
 // a, b are the row's two numbers (see each row). Lines may use {Who} {Whose} {them} {spell} {target} {new} {old} {effect}.
 // `says` is what an NPC magician mutters afterwards.
 [
@@ -48,8 +49,8 @@
     (lo: 98, hi: 99, kind: Habit, word: "Habitual", lasting: true, b: 25,
         lines: ["{Whose} {spell} gets into everything. The whole world has picked up the habit."],
         says: ["On the bright side, it is very even.", "I would rather we did not tell the elder."]),
-    // a = ticks between rift casts, b = how many before it seals. Also sticks like the row above it.
-    (lo: 100, hi: 255, kind: Tear, word: "Torn", lasting: true, a: 900, b: 20,
+    // a = ticks between rift casts, b = how many before it seals, r = radius of the spell that sticks, metres (at half power).
+    (lo: 100, hi: 255, kind: Tear, word: "Torn", lasting: true, a: 900, b: 20, r: 32,
         lines: ["{Whose} {spell} tears the air open. The spell sticks, and a rift is left muttering spells of its own."],
         says: ["That is not supposed to be there.", "I should like to go and lie down now."]),
 ]

@@ -7,24 +7,34 @@ use ws_types::*;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize)]
 pub enum MiscastKind { #[default] Fizzle, Sputter, Drift, Swell, Backwash, Flip, WrongNoun, Echo, Stray, Graft, Stick, Habit, Tear }
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
-pub struct MiscastRow { pub lo: u8, pub hi: u8, pub kind: MiscastKind, /** adjective in the law's name */ pub word: String, pub lasting: bool, pub a: u16, pub b: u16, pub lines: Vec<String>, pub says: Vec<String> }
+pub struct MiscastRow { pub lo: u8, pub hi: u8, pub kind: MiscastKind, /** adjective in the law's name */ pub word: String, pub lasting: bool, pub a: u16, pub b: u16, /** Tear only: how wide the stuck spell is, metres. 0 = as wide as the Stick row. */ pub r: u16, pub lines: Vec<String>, pub says: Vec<String> }
 
 fn builtin() -> Vec<MiscastRow> {
     use MiscastKind::*;
     [(1, 30, Fizzle, "", 0, 0), (31, 45, Sputter, "", 0, 50), (46, 55, Drift, "", 8, 0), (56, 63, Swell, "", 2, 10), (64, 70, Backwash, "", 0, 0), (71, 76, Flip, "", 0, 0), (77, 81, WrongNoun, "", 0, 0),
         (82, 86, Echo, "Echoing", 1200, 5), (87, 90, Stray, "Stray", 64, 2400), (91, 94, Graft, "Grafted", 48, 50), (95, 97, Stick, "Stuck", 32, 50), (98, 99, Habit, "Habitual", 0, 25), (100, 255, Tear, "Torn", 900, 20)]
-        .into_iter().map(|(lo, hi, kind, word, a, b)| MiscastRow { lo, hi, kind, word: word.into(), lasting: kind >= Echo, a, b, lines: vec!["{Whose} {spell} goes wrong.".into()], says: vec![] }).collect()
+        .into_iter().map(|(lo, hi, kind, word, a, b)| MiscastRow { lo, hi, kind, word: word.into(), lasting: kind >= Echo, a, b, r: 0, lines: vec!["{Whose} {spell} goes wrong.".into()], says: vec![] }).collect()
 }
 /// The table in severity order. Broken or missing content falls back to the built-in numbers.
-pub fn rows() -> &'static [MiscastRow] {
-    static R: OnceLock<Vec<MiscastRow>> = OnceLock::new();
+pub fn rows() -> &'static [MiscastRow] { &tables().0 }
+/// Rows with `lo: 0`: other ways a kind of miscast can turn out, with their own word, numbers and lines. Picked inside the base row's band.
+pub fn variants() -> &'static [MiscastRow] { &tables().1 }
+fn tables() -> &'static (Vec<MiscastRow>, Vec<MiscastRow>) {
+    static R: OnceLock<(Vec<MiscastRow>, Vec<MiscastRow>)> = OnceLock::new();
     R.get_or_init(|| {
-        let mut e = Vec::new(); let mut v: Vec<MiscastRow> = ws_content::load_folder("miscasts", &mut e);
-        v.retain(|r| r.lo >= 1 && r.lo <= r.hi); v.sort_by_key(|r| r.lo);
-        for r in &mut v { r.lasting = r.kind >= MiscastKind::Echo; r.a = r.a.min(6000); r.b = r.b.min(6000); r.word = text::clean(&r.word, 16); }
+        let mut e = Vec::new(); let all: Vec<MiscastRow> = ws_content::load_folder("miscasts", &mut e);
+        let (mut v, mut extra): (Vec<_>, Vec<_>) = all.into_iter().partition(|r| r.lo >= 1);
+        v.retain(|r| r.lo <= r.hi); v.sort_by_key(|r| r.lo); extra.retain(|r| r.hi == 0 && !r.lines.is_empty()); extra.truncate(64);
+        for r in v.iter_mut().chain(&mut extra) { r.lasting = r.kind >= MiscastKind::Echo; r.a = r.a.min(6000); r.b = r.b.min(6000); r.r = r.r.min(64); r.word = text::clean(&r.word, 16); }
+        extra.retain(|r| !r.lasting || !r.word.is_empty());
         let whole = !v.is_empty() && e.is_empty() && v[0].lo == 1 && v.windows(2).all(|w| w[0].hi as u16 + 1 == w[1].lo as u16) && v.last().is_some_and(|r| r.hi == 255);
-        if whole { v } else { builtin() }
+        if whole { (v, extra) } else { (builtin(), Vec::new()) }
     })
+}
+/// The row for a severity, or one of its variants (same kind). `pick` is any roll; 0 always gives the base row, and every variant is as likely as the base.
+pub fn variant(sev: u8, pick: u32) -> (u8, &'static MiscastRow) {
+    let (i, base) = row(sev); let mut same = variants().iter().filter(|r| r.kind == base.kind); let n = same.clone().count() as u32;
+    match pick % (n + 1) { 0 => (i, base), k => (i, same.nth(k as usize - 1).unwrap_or(base)) }
 }
 /// (row number, row) for a severity.
 pub fn row(sev: u8) -> (u8, &'static MiscastRow) { let r = rows(); let i = r.iter().position(|x| sev >= x.lo && sev <= x.hi).unwrap_or(0); (i as u8, &r[i]) }
@@ -57,7 +67,9 @@ impl MagicState {
             Stray => { let mut r = Rng::new(w.seed(), tick, m.caster.0 as u64, 0x4D03); let d = row.a.max(8) as i32 * 7 / 10; let (dx, dz) = (r.range(-d, d), r.range(-d, d));
                 let (x, z) = (m.at.x + dx, m.at.z + dz); b.center = BlockPos::new(x, w.surface_y(x, z).unwrap_or(m.at.y), z); b.radius = 4; b.expires = tick + row.b.max(200) as u64; b.scar = Some(b.center); wandered = ((dx * dx + dz * dz) as f32).sqrt() as i32; }
             Graft => { b.radius = row.a.max(8); b.power = scaled(row.b); b.host = m.host; }
-            Stick | Tear => { b.radius = row.a.clamp(8, 64); b.power = scaled(if row.kind == Tear { 50 } else { row.b }); rift = row.kind == Tear; }
+            Stick => { b.radius = row.a.clamp(8, 64); b.power = scaled(row.b); }
+            // a tear sticks like the Stick row unless its own row says how wide
+            Tear => { let stick = rows().iter().find(|r| r.kind == Stick).map_or(32, |r| r.a); b.radius = (if row.r > 0 { row.r } else { stick }).clamp(8, 64); b.power = scaled(50); rift = true; }
             Habit => { b.radius = 0; b.power = scaled(row.b); b.host = match m.host { Host::Kinds(_) => Host::Any, h => h }; }
             _ => return None,
         }

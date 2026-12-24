@@ -455,7 +455,8 @@ impl MindState {
         if has_lore && own_lore && salt % 4 != 3 && self.reply(v, "about", "lore", &s, salt, ops) { return; }
         if let Some((b, _)) = held {
             let s = Slots { belief: b.claim, src: b.src, subj: t, ..Default::default() };
-            if self.reply(v, "about", if b.src == v || b.src == NOBODY || b.src == PLAYER && b.conf < 30 { "belief_own" } else { "belief" }, &s, salt, ops) { return; }
+            let old = self.claims.get(b.claim as usize).is_some_and(|r| r.old) && (b.src == NOBODY || b.src == v);
+            if self.reply(v, "about", if old { "old" } else if b.src == v || b.src == NOBODY { "belief_own" } else { "belief" }, &s, salt, ops) { return; }
         }
         let why = if has_lore && salt % 3 != 2 { "lore" } else if nature != "plain" { nature } else if has_lore { "lore" } else if t.kind == TermKind::Coined { "unknown" } else { "plain" };
         if !self.reply(v, "about", why, &s, salt, ops) { self.reply(v, "about", "plain", &s, salt, ops); }
@@ -524,7 +525,7 @@ impl MindState {
                 } else if c.neg { self.praised(v, salt, ops); }
                 else {
                     let bold = self.people[v as usize].traits[BOLD] >= 60;
-                    let why = if matches_secret { "" } else if bold { "angry" } else if self.people[v as usize].traits[KIND] >= 60 { "laugh" } else { "" };
+                    let why = if matches_secret { "secret" } else if bold { "angry" } else if self.people[v as usize].traits[KIND] >= 60 { "laugh" } else { "" };
                     if !matches_secret { self.affect(v, PLAYER, -6, -2, 0); } else { self.people[v as usize].add_need(SAFETY, -15); }
                     self.reply(v, "deny", why, &Slots::default(), salt, ops);
                     self.people[v as usize].convo.readout = format!("{} denies it.", self.first_name(v));
@@ -564,15 +565,17 @@ impl MindState {
             else if confession { ("believe", "confession") }
             else if h.delta >= 25 {
                 ("believe", match h.why { Why::Victim => "victim", Why::True => "true", Why::Sky => "sky", Why::Devout => "devout", Why::Heard => "heard", Why::Sacred => "sacred", _ if child => "child", _ if c.pred.is_charge() && who.is_some() => "accuse", _ => "" })
-            } else if h.delta >= 10 && (h.f as i32) < 80 && !c.pred.is_charge() { ("doubt", "skeptic") }
-            else if h.delta >= 10 { ("consider", if c.pred.is_charge() && who.is_some() { "accuse" } else if c.pred.is_faith() { "faith" } else { "" }) }
-            else {
+            } else {
+                // Short of belief: say what stood in the way. Half-persuaded people with no particular objection will think about it.
+                let mild = h.delta >= 10;
                 match h.why {
                     Why::Grudge => { s.mem = self.top_bad_mem(v); ("reject", "grudge") }
                     Why::Liar => ("reject", "liar"),
                     Why::SelfClaim => (if h.delta < -5 { "reject" } else { "doubt" }, "self"),
-                    Why::Memory => ("doubt", "memory"), Why::Opp => ("doubt", "opp"), Why::Repeat => ("doubt", "repeat"), Why::Skeptic => ("doubt", "skeptic"), Why::NothingLost => ("doubt", "nothing_lost"),
+                    Why::Memory => ("doubt", "memory"), Why::Opp => ("doubt", "opp"), Why::NothingLost => ("doubt", "nothing_lost"),
                     Why::Friend => ("doubt", "friend"), Why::FriendLoss => ("doubt", "friend_loss"), Why::Coined => ("doubt", "coined"),
+                    Why::Repeat if !mild => ("doubt", "repeat"), Why::Skeptic if !c.pred.is_charge() => ("doubt", "skeptic"),
+                    _ if mild => ("consider", if c.pred.is_charge() && who.is_some() { "accuse" } else if c.pred.is_faith() { "faith" } else { "" }),
                     _ => if h.delta < -20 { ("reject", "") } else { ("doubt", "trust") },
                 }
             };

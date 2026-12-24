@@ -2,6 +2,7 @@
 
 Hooks for entities, particles, forming, icons, UI: `docs/build/render-hooks.md`. Quad bits: `docs/build/quad-format.md`.
 Check images: `scripts/cargo-lock.sh run --release -p ws-render --example scene -- target/scene [--only name] [--bench 300] [--pace 8] [--size 1920x1080]`
+`examples/moods.rs`: `--biomes` (32 lands x morning, noon, dusk, night), `--places`, `--caves`, `--borders`, `--laws`, `--pairs` (the before/after cameras), `--view name:eye:look:time:wet`. `WS_SHADERS=crates/ws-render/src/shaders` reads shaders from disk: tune a look without compiling.
 (the Classic valley from ws-gen in 23 shots: times of day, weathers, foliage, the falls, a storm, a torch at night; then a fly-around benchmark; `--only patterns` writes the pattern sheet).
 Window check: `WS_BIN=target/release/examples/window scripts/game-lock.sh --frames 600` (real window, vsync presents, prints frame pacing).
 
@@ -14,9 +15,12 @@ Window check: `WS_BIN=target/release/examples/window scripts/game-lock.sh --fram
 | `arena.rs` | offset allocator (first fit, coalescing, grow) |
 | `sky.rs` | `SkyState` -> key light, sky colours, ambient, fog, exposure (pure, tested) |
 | `material.rs` | one row per `BlockId` from look + tags + effective props; OKLab chroma cap for natural blocks |
-| `patterns.rs` | 24 pattern layers + brush layer (128 px, tileable, mips) and the RGBA noise texture, generated at start |
+| `patterns.rs` | 24 pattern layers + brush, straw, cobble, needles (256 px, tone + slope + hollow), the 1024 px paint sheet and the noise, generated at start |
+| `looks.rs` | art direction of each biome by key: light, shade, exposure, mist, grade, water, clouds, aurora, motes |
+| `glow.rs` | colour and side of lamplight: 64^3 grid of 4 m cells from the glowing faces in section meshes |
+| `land.rs` | which green grows where (16 m squares), fed by `Renderer::biomes` |
 | `targets.rs`, `pipes.rs`, `gpu.rs` | render targets and shared resources, pipelines, device |
-| `shaders/` | `globals` + `scene` (shared preludes), `terrain`, `lod`, `sky`, `fx`, `post` |
+| `shaders/` | `globals` + `scene` (shared preludes), `terrain`, `lod` (far ground, far trees), `sky`, `fx`, `post`, `air` (contact, lit air, puddles), `mirror` (screen-space reflection) |
 
 ## Frame
 1. Upload queued meshes, nearest first: at most 12 sections or 3 MB per frame (`Renderer::flush_uploads` drains everything for load screens and captures).
@@ -38,22 +42,44 @@ Per section the opaque face groups the camera cannot see are skipped (`RUN_GAP`)
 - **Weather**: `SkyState.weather` greys the sky, thickens fog, dims the key light; rain/snow/ash are stateless particles in a 36 m box; `snow` whitens what the sky can see; `wetness` darkens and adds sheen; storms turn the sky dark slate. `lightning`: the sim says when, the renderer shows one 0.26 s flash with a forked bolt in view and a cool rim light from its side, at most one per 0.34 s, nothing at all with `reduce_flashes`. A 256 px top-down rain map (48 m square, redrawn when the camera moves 4 m or geometry changes) stops rain and snow under roofs, crowns and overhangs.
 - **Carried light**: `PlayerView.glow` lights terrain and water around the player (`held_light` in `scene.wgsl`, reach 2.5 + 0.85 m per level). Windows glow warm from the block light behind them once daylight goes. Low sun throws shafts (10 taps of the bloom buffer in `fs_tonemap`).
 
-## Quality
-`quality_step(0..5)` plus the `Quality` setting (Low +3, Medium +1): render scale 1 / 0.85 / 0.75 / 0.67 / 0.5, far cascade off from step 2, all shadows off from 3, bloom off from 4, anti-aliasing off at 5, distant terrain 512 / 384 / 256 / 192 m. `render_scale_pct`, `shadows`, `bloom`, `clouds`, `particles_pct`, `view_chunks`, `brightness_pct`, `color_vision`, `reduce_motion`, `reduce_flashes`, `fps_cap == 0` (no vsync) are honoured.
+## Material and light (24 December, after the ramen-stand reference)
+- **Relief**: every pattern carries its slope; `MaterialGpu::params3.x` is its depth in metres. It leans the normal within 46 m and darkens joints (`hollow`).
+- **Paint**: `material_surface` lays blades, broad strokes, daubs or bristle marks from the paint sheet over the pattern; two turned looks at the sheet change places so no repeat shows.
+- **Shine**: GGX (`shine`) from sun, moon, the nearest lamps (`find_lamp`) and moving lights; roughness per material in `material.rs`. `params3.w` = how much rain it drinks: earth goes dark and dull, tile and metal go glossy.
+- **Wet**: `SkyState::wetness` darkens what the sky reaches and gathers in puddles (`puddle_at`); they mirror the sky in `terrain.wgsl` and the scene in `fs_puddles`, not under roofs (rain map). Everything dries as `wetness` falls. The first half metre above sea level is always damp.
+- **Lamps**: a lamp's hue comes from its paint; a nearly white one burns amber when made, teal when natural. `glow.rs` tints block light with it, lights surfaces from the lamp's side and hangs a glow in the air. Standing and hanging lamps are drawn as cages and paper lanterns (`params3.y`, mask 8).
+- **Contact**: `fs_contact` at half resolution, smoothed, multiplied in before water. Skips the hand.
+- **Air**: `fs_air` at quarter resolution marches 14 steps: low mist over the low ground near by, sun between shadows, lamp glow, beams under water.
+- **Water**: refracted copy of the scene, coloured by depth, screen-space mirror with sky and cloud behind it, light webs on the bed. Only what is on screen can be mirrored.
+- **Molten things** (a glowing fluid) take their own path in `fs_water`.
+- **Crowns**: leaf-block corners are pushed about by a hash (`crown_shift`), so nothing lines up. Far tiles draw single trees (`trees_of` in lod.rs, `vs_tree`), outline by `TreeShape`.
+- **Film**: ACES (Hill) with the biome's split tone in front; noise the size of the target's own steps removes banding (`undither`).
 
-## Measured (Mac mini, Apple M6, quality 0; other agents were compiling and rendering on the machine throughout)
-Scene: 169 columns = 1,352 section meshes, 1.34 M quads (15.3 MB), 1,089 distant tiles; 80 to 180 sections in view.
+## Quality
+`quality_step(0..5)` plus the `Quality` setting (Low +3, Medium +1). `Renderer::override_quality` switches single features for measuring.
+| step | what goes | best GPU ms, valley / ground | frame ms uncapped |
+|---|---|---|---|
+| 0 | everything, 1920x1080 | 4.3 / 3.6 | 5.5 / 4.8 |
+| 1 | 85 % resolution | 3.6 / 3.1 | 4.4 / 4.1 |
+| 2 | 75 %, no contact, no mirrors, no far shadow, 384 m | 2.8 / 2.1 | 3.8 / 3.3 |
+| 3 | 67 %, no shadows, no lit air, no foliage shells, 256 m | 2.0 / 1.5 | 2.5 / 2.0 |
+| 4 | 50 %, no bloom, no motes, 192 m | 1.6 / 1.2 | 1.8 / 1.6 |
+| 5 | no anti-aliasing | 1.5 / 1.2 | 1.7 / 1.5 |
+
+Single features at step 0 (difference in best GPU ms, ground / village at night): contact 0.74 / 0.57, lit air 0.33 / 0.41, mirrors 0.17 / 0.06, near + far shadow sampling 0.2, bloom 0.1. `render_scale_pct`, `shadows`, `bloom`, `clouds`, `particles_pct`, `view_chunks`, `brightness_pct`, `color_vision`, `reduce_motion`, `reduce_flashes`, `fps_cap == 0` (no vsync) are honoured.
+
+## Measured (Mac mini, Apple M6, 1920x1080, step 0; other agents were compiling and rendering throughout, so "best" = fastest tenth of 160 frames)
 | | |
 |---|---|
-| Renderer start (device, 22 pipelines, 256 px patterns) | 62 to 155 ms; about 2 s the first time new shaders are compiled |
-| Window, 1920x933 on screen, vsync | 600 frames presented, 0 skipped; frame to frame mean 8.33 ms, median 8.15, p95 9.34, p99 9.50, max 9.87; no frame over 1.5x the mean; resize and capture work |
-| GPU offscreen 1080p, first pass begin to last pass end, uncapped loop | 2.7 to 3.6 ms |
-| GPU, same frames paced at about 85 fps | 4.8 to 5.3 ms (the GPU clocks down when mostly idle; pass times overlap, so they do not add up) |
-| CPU `frame()`, paced | median 0.44 to 1.3 ms, p99 0.84 to 3.0 ms; single frames of 20 ms were seen inside `queue.submit` while the machine was loaded |
-| of which our code | cull 0.05 to 0.19, shadow lists 0.02 to 0.06, hooks 0.01 to 0.04, encode 0.02 to 0.04 ms |
-| CPU `frame()`, uncapped loop | median 1.8 to 2.4 ms: `submit` blocks while the GPU is busy |
-| Draw calls | 500 to 950; about 1,500 on a frame that redraws the far cascade |
-| GPU memory reported | 122 MB with all passes (about 85 MB for the world passes) |
+| The six pair cameras, before -> after | village dusk 1.5 -> 3.4, river night 1.9 -> 3.8, village night 1.8 -> 3.7, workshop 1.7 -> 3.5, forest noon 3.0 -> 4.8..5.0, lumen cave 1.0 -> 2.5 ms |
+| Medians on the busy machine | up to 7.1 ms in the forest |
+| Fly-around paced at about 85 fps | GPU 5.1 to 5.2 ms, CPU `frame()` median 0.8, p99 1.4 to 2.1 ms |
+| 32 moving lights | no difference beyond noise (5.1 to 5.2 ms with and without) |
+| Far shadow cascade | was redrawn on every frame the camera moved (its centre was not snapped along the light); now 25 of 400 frames in the fly-around |
+| Renderer start | about 290 ms (was 62 to 155), mostly the paint sheet |
+| GPU memory | about 148 MB (was 122) |
+| M1, **an estimate, never run** | its GPU is roughly a third to a quarter as fast: 11 to 17 ms at step 0, so it should live at step 2 (about 7 to 10 ms) |
+
 Tests: `scripts/cargo-lock.sh test --release -p ws-render` (all pass; 6 run on the GPU through `Renderer::new_without_hooks`): arena, frustum vs brute force, sky continuity and dark storms, OKLab, patterns tile; on the GPU: WGSL decode against `Quad::pack`, cave culling, identical bytes for identical frames, distant tiles hand over without a hole, loaded-but-out-of-range columns stay covered, thumbnail, quality steps, resize.
 
 ## Contract notes for callers
@@ -69,10 +95,12 @@ Tests: `scripts/cargo-lock.sh test --release -p ws-render` (all pass; 6 run on t
 
 ## Known gaps
 - Translucents are premultiplied alpha, not weighted OIT: glass is sorted by section only; particles behind water are not tinted; clouds seen from above the layer are drawn over glass.
-- No id layer for bots, no MSAA, no screen-space reflections.
-- Far tree tops in distant tiles are still square bumps (the tile mesher's shape); only full-detail crowns get the rounded, leafy outline.
+- No id layer for bots, no MSAA.
+- Far trees stand where the tile's canopy field says, not where the real trees will: at the edge of full detail a tree can move a few metres as it dissolves in. Needs the true positions from ws-gen.
+- Mirrors see only what is on screen: a lamp above the picture leaves no streak in the river.
+- Coloured lamplight can leak a few metres through a wall between two rooms (4 m cells); its strength does not, that is still voxel light.
+- Contact darkness also dims sunlit corners a little (it multiplies the finished picture).
 - A waterfall has no mist of its own: that is for particles (`Fx`), which the sim has to send.
-- Only the player's light reaches the terrain; glowing creatures (`EntView.glow`) do not light the ground yet.
 - The rain map covers 48 m around the camera; beyond it rain is only stopped by the depth buffer, and the particle box is 36 m anyway.
 - Hook passes are protected when they are built and resized, not per frame: a validation error raised by a hook during a frame still goes to wgpu's default handler.
 - The arena starts at 24 MB and doubles on demand up to 96 MB with one GPU copy; it is never compacted.

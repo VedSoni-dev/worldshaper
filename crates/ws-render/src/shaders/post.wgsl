@@ -20,11 +20,13 @@ fn down13(uv: vec2<f32>, spread: f32) -> vec3<f32> {
 @fragment fn fs_bloom_first(v: FsTri) -> @location(0) vec4<f32> {
     // the first level is a quarter of the scene: taps spread twice as wide to cover it
     var c = down13(v.uv, 2.0) * G.post.x;
+    if (!(c.r + c.g + c.b < 1.0e6)) { c = vec3<f32>(0.0); }
     // soft knee: only what is brighter than paper white feeds the bloom
     let br = max(c.r, max(c.g, c.b));
-    let knee = clamp(br - 0.85, 0.0, 0.6);
-    let w = max(br - 1.15, knee * knee / 1.2) / max(br, 1e-4);
-    c = min(c * w, vec3<f32>(24.0));
+    let knee = clamp(br - 0.75, 0.0, 0.8);
+    let w = max(br - 1.15, knee * knee / 1.6) / max(br, 1e-4);
+    // very bright things give their colour, not their whole power: a lamp bleeds, it does not burn a hole
+    c = c * w; c = c / (1.0 + max(c.r, max(c.g, c.b)) * 0.16);
     return vec4<f32>(c, 1.0);
 }
 @fragment fn fs_down(v: FsTri) -> @location(0) vec4<f32> { return vec4<f32>(down13(v.uv, 1.0), 1.0); }
@@ -37,10 +39,12 @@ fn down13(uv: vec2<f32>, spread: f32) -> vec3<f32> {
     return vec4<f32>(c / 16.0, 1.0);
 }
 
-// Filmic curve with a long soft shoulder; highlights lose a little saturation, like paint running out of pigment.
+// The film curve used for ACES (Stephen Hill's fit): colours stay deep in the middle, highlights roll off calmly towards paper.
 fn curve(x: vec3<f32>) -> vec3<f32> {
-    let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+    let c = x / 0.66;
+    let v = vec3<f32>(dot(c, vec3<f32>(0.59719, 0.35458, 0.04823)), dot(c, vec3<f32>(0.07600, 0.90834, 0.01566)), dot(c, vec3<f32>(0.02840, 0.13383, 0.83777)));
+    let f = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
+    return clamp(vec3<f32>(dot(f, vec3<f32>(1.60475, -0.53108, -0.07367)), dot(f, vec3<f32>(-0.10208, 1.10813, -0.00605)), dot(f, vec3<f32>(-0.00327, -0.07276, 1.07602))), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 @fragment fn fs_tonemap(v: FsTri) -> @location(0) vec4<f32> {
     var uv = v.uv;
@@ -64,19 +68,22 @@ fn curve(x: vec3<f32>) -> vec3<f32> {
         let reach = 1.0 - smoothstep(0.25, 1.15, length(to_sun * vec2<f32>(G.cam_up.w, 1.0)));
         c += acc * (G.sun_screen.z * reach * 0.1);
     }
-    // grade before the curve: cool the darks, warm the lights
+    // the biome's grade, before the curve: contrast about a middle grey, darks and lights each leaning their own way
     let l = luma(c);
-    c *= mix(vec3<f32>(0.95, 1.0, 1.07), vec3<f32>(1.05, 1.0, 0.93), smoothstep(0.05, 0.9, l));
+    let piv = 0.16;
+    c *= pow(clamp(l, 0.045, 2.0) / piv, G.grade_lo.w - 1.0);
+    c *= mix(G.grade_lo.rgb * vec3<f32>(0.95, 1.0, 1.06), G.grade_hi.rgb * vec3<f32>(1.04, 1.0, 0.95), smoothstep(0.03, 0.8, l));
     var m = curve(c);
     let ml = luma(m);
-    m = mix(m, vec3<f32>(ml), smoothstep(0.72, 1.0, ml) * 0.22);
-    m = mix(vec3<f32>(ml), m, 1.08);
+    m = max(mix(vec3<f32>(ml), m, G.grade_hi.w * 1.17), vec3<f32>(0.0));
     // vignette and paper grain
     let q = (v.uv - 0.5) * vec2<f32>(1.0, 0.82);
-    m *= 1.0 - 0.34 * smoothstep(0.32, 0.95, length(q) * 1.25);
+    m *= 1.0 - 0.28 * smoothstep(0.32, 0.95, length(q) * 1.25);
     let gr = hash21(floor(v.pos.xy * 0.75) + vec2<f32>(f32(G.cam_block.w & 63), 0.0)) - 0.5;
     let paper = hash21(floor(v.pos.xy * 0.5)) - 0.5;
     m += (gr * 0.008 + paper * 0.010) * (0.25 + 0.75 * smoothstep(0.02, 0.35, ml));
+    // half a step of noise so 8 bits show no bands in the dark
+    m += (vec3<f32>(gr, paper, -gr) * m + vec3<f32>(gr) * 0.02) * 0.012;
     // brightness setting: gamma around the default
     m = pow(max(m, vec3<f32>(0.0)), vec3<f32>(G.extra.x));
     return vec4<f32>(m, 1.0);

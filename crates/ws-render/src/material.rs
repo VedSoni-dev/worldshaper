@@ -13,6 +13,8 @@ pub struct MaterialGpu {
     pub emissive: [f32; 4],
     pub params: [f32; 4],
     pub params2: [f32; 4],
+    /// depth of the relief in metres, lamp kind (0 none, 1 caged lamp, 2 glowing from within), foliage layer, how much rain it drinks (0 = beads off, 1 = soaks and holds puddles)
+    pub params3: [f32; 4],
 }
 
 pub const SURF_MATTE: f32 = 0.0;
@@ -66,11 +68,11 @@ fn pattern_scale(p: Pattern) -> f32 {
     }
 }
 
-struct Tags { stone: Sym, ore: Sym, metal: Sym, crystal: Sym, glass: Sym, ice: Sym, leaf: Sym, plant: Sym, grass: Sym, crop: Sym, flower: Sym, sapling: Sym, magic: Sym, light: Sym, cloth: Sym, natural: Sym, fungus: Sym, liquid: Sym, built: Sym }
+struct Tags { stone: Sym, ore: Sym, metal: Sym, crystal: Sym, glass: Sym, ice: Sym, leaf: Sym, plant: Sym, grass: Sym, crop: Sym, flower: Sym, sapling: Sym, magic: Sym, light: Sym, cloth: Sym, natural: Sym, fungus: Sym, liquid: Sym, built: Sym, wood: Sym, soil: Sym, sand: Sym, roof: Sym, trunk: Sym }
 impl Tags {
     fn new() -> Self {
         let s = Sym::new;
-        Tags { stone: s("stone"), ore: s("ore"), metal: s("metal"), crystal: s("crystal"), glass: s("glass"), ice: s("ice"), leaf: s("leaf"), plant: s("plant"), grass: s("grass"), crop: s("crop"), flower: s("flower"), sapling: s("sapling"), magic: s("magic"), light: s("light"), cloth: s("cloth"), natural: s("natural"), fungus: s("fungus"), liquid: s("liquid"), built: s("built") }
+        Tags { stone: s("stone"), ore: s("ore"), metal: s("metal"), crystal: s("crystal"), glass: s("glass"), ice: s("ice"), leaf: s("leaf"), plant: s("plant"), grass: s("grass"), crop: s("crop"), flower: s("flower"), sapling: s("sapling"), magic: s("magic"), light: s("light"), cloth: s("cloth"), natural: s("natural"), fungus: s("fungus"), liquid: s("liquid"), built: s("built"), wood: s("wood"), soil: s("soil"), sand: s("sand"), roof: s("roof"), trunk: s("trunk") }
     }
 }
 
@@ -98,16 +100,45 @@ pub fn material_of(def: &BlockDef, props: &Props, t: &TagsRef) -> MaterialGpu {
         else if props.get(Prop::Sticky) > 50 || props.get(Prop::Bouncy) > 60 { SURF_GOO }
         else { SURF_MATTE };
     let mut emissive = [0.0f32; 4];
+    let lamp = has(t.light) && has(t.built);
     if glow > 0.1 {
-        let k = glow * glow * 3.2 + glow * 0.5;
-        // Emission keeps the hue of the brighter of the two paints.
+        // bright enough to bloom, not so bright that it loses its colour
+        let k = if living { glow * 0.55 } else { glow * glow * 1.5 + glow * 0.45 };
+        // Emission keeps the hue of the brighter of the two paints, deepened: a pale paint would only burn out to white.
         let src = if b[0] + b[1] + b[2] > a[0] + a[1] + a[2] { b } else { a };
         let m = src[0].max(src[1]).max(src[2]).max(0.05);
-        emissive = [src[0] / m * k, src[1] / m * k, src[2] / m * k, if props.get(Prop::Alive) > 30 { 0.15 } else { 0.04 }];
+        let h = src.map(|c| c / m);
+        let pale = h[0].min(h[1]).min(h[2]);
+        let h = if pale > 0.55 {
+            // nearly white: a made lamp burns like a flame, a natural glow is cave-light
+            if lamp || heat > 0.3 { [1.0, 0.54, 0.18] } else { [0.24 * h[0], 0.95 * h[1], 0.80 * h[2]] }
+        } else { h.map(|c| c.powf(1.4)) };
+        emissive = [h[0] * k, h[1] * k, h[2] * k, if props.get(Prop::Alive) > 30 { 0.15 } else { 0.04 }];
     }
     if heat > 0.6 { let k = (heat - 0.5) * 1.6; emissive[0] += 1.0 * k; emissive[1] += 0.32 * k; emissive[2] += 0.06 * k; emissive[3] = emissive[3].max(0.2); }
     let slick = props.get(Prop::Slick) as f32 / 100.0;
-    let rough = if class == SURF_METAL { 0.45 - slick * 0.3 } else { 1.0 - slick * 0.8 };
+    let glazed = look.pattern == Pattern::Tiles && slick > 0.2;
+    let rough = match class {
+        SURF_METAL => 0.42 - slick * 0.25,
+        SURF_ICE => 0.16, SURF_CRYSTAL => 0.12, SURF_LIQUID => 0.1, SURF_GOO => 0.25, SURF_FUR => 0.95,
+        _ if glazed => 0.18,
+        _ if has(t.trunk) || has(t.soil) || living => 0.92,
+        _ if has(t.wood) => 0.62,
+        _ if has(t.roof) || look.pattern == Pattern::Scales => 0.55,
+        _ if has(t.stone) && has(t.built) => 0.58,
+        _ if has(t.stone) => 0.74,
+        _ => 0.86,
+    } - if class == SURF_MATTE { slick * 0.45 } else { 0.0 };
+    // which sheet of the pattern array, its scale, and how deep its relief is cut (metres)
+    let thatch = has(t.plant) && has(t.built) && look.pattern == Pattern::Weave;
+    let bedded = has(t.stone) && look.pattern == Pattern::Speckle;
+    let snow = look.pattern == Pattern::Frost && has(t.natural) && !has(t.ice);
+    let (layer, scale) = if snow { (Pattern::Flat as u8 as f32, 0.375) } else if thatch { (crate::patterns::LAYER_STRAW as f32, 0.5) } else if bedded { (crate::patterns::LAYER_COBBLE as f32, if has(t.sand) { 2.0 } else { 0.5 }) } else { (look.pattern as u8 as f32, pattern_scale(look.pattern)) };
+    let relief = if fluid { 0.0 } else if thatch { 0.022 } else if bedded { if has(t.sand) { 0.006 } else { 0.030 } } else { match look.pattern {
+        Pattern::Planks => 0.011, Pattern::Bricks => 0.016, Pattern::Tiles => 0.010, Pattern::Scales => 0.024, Pattern::Bark => 0.026, Pattern::Cracks => 0.022, Pattern::Strata => 0.022, Pattern::Pores => 0.018,
+        Pattern::Weave => 0.010, Pattern::Moss => 0.018, Pattern::Grain => 0.012, Pattern::Facets => 0.020, Pattern::Veins => 0.010, Pattern::Runes => 0.016, Pattern::Fur => 0.008, Pattern::Leaves => 0.020, Pattern::Speckle => 0.010, Pattern::Ripples => 0.020, Pattern::Frost => 0.004, _ => 0.008 } };
+    let lamp_kind = if glow <= 0.3 { 0.0 } else if lamp && matches!(def.shape, Shape::Post | Shape::Hanging | Shape::Torch) { 1.0 } else { 2.0 };
+    let porous = if class != SURF_MATTE && class != SURF_LEAFY && class != SURF_FUR || glazed { 0.0 } else if has(t.soil) || thatch || has(t.cloth) { 1.0 } else if has(t.sand) { 0.9 } else if has(t.roof) { 0.45 } else { 0.7 };
     let sway = match def.shape { Shape::Cross | Shape::Tuft | Shape::Crop | Shape::Hanging => 0.7, _ if has(t.leaf) => 0.35, _ => 0.0 };
     let opaque = props.get(Prop::Opaque) as f32 / 100.0;
     let alpha = if fluid { 0.72 } else if has(t.glass) || has(t.crystal) || has(t.ice) { (0.22 + opaque * 0.6).min(0.9) } else { 1.0 };
@@ -116,18 +147,19 @@ pub fn material_of(def: &BlockDef, props: &Props, t: &TagsRef) -> MaterialGpu {
         else if def.shape == Shape::Tuft || has(t.grass) && def.shape != Shape::Cube { 2.0 }
         else if def.shape == Shape::Crop { 5.0 }
         else if def.shape == Shape::Cross || has(t.sapling) || has(t.plant) && def.shape != Shape::Cube { 4.0 }
+        else if lamp && def.shape == Shape::Hanging { 8.0 }
         else if def.shape == Shape::Hanging { 6.0 }
         else if has(t.fungus) && def.shape != Shape::Cube { 7.0 }
         else { 0.0 };
     let weather = if fluid || glow > 0.3 || heat > 0.5 { 0.0 } else if has(t.built) { 0.6 } else { 1.0 };
-    let _ = t.natural;
     MaterialGpu {
-        color_a: [a[0], a[1], a[2], look.pattern as u8 as f32],
+        color_a: [a[0], a[1], a[2], layer],
         color_b: [b[0], b[1], b[2], (look.contrast.min(100) as f32) / 100.0],
         color_top: top,
         emissive,
         params: [class, rough.clamp(0.05, 1.0), sway, alpha],
-        params2: [pattern_scale(look.pattern), if living { 1.0 } else { 0.0 }, mask, weather],
+        params2: [scale, if living { 1.0 } else { 0.0 }, mask, weather],
+        params3: [relief, lamp_kind, Pattern::Leaves as u8 as f32, porous],
     }
 }
 
@@ -144,6 +176,8 @@ pub fn build(reg: &Registry, out: &mut Vec<MaterialGpu>) {
         let props = reg.eff_blocks.get(i).unwrap_or(&def.props);
         out.push(material_of(def, props, &tags));
     }
+    // the leaves of conifers are needles
+    for t in &reg.trees { if matches!(t.shape, TreeShape::Cone | TreeShape::Columnar) { let id = reg.block_id(t.leaf).0 as usize; if id > 0 && id < out.len() { let m: &mut MaterialGpu = &mut out[id]; m.params3[2] = crate::patterns::LAYER_NEEDLES as f32; if m.color_a[3] == Pattern::Leaves as u8 as f32 { m.color_a[3] = m.params3[2]; } } } }
     if out.is_empty() { out.push(MaterialGpu { color_a: [0.5, 0.5, 0.5, 1.0], color_b: [0.4, 0.4, 0.4, 0.5], params: [0.0, 1.0, 0.0, 1.0], params2: [0.25, 0.0, 0.0, 1.0], ..Default::default() }); }
 }
 
@@ -168,7 +202,7 @@ mod tests {
         let tags = TagsRef::default();
         let mut d = BlockDef::default();
         d.props.set(Prop::Glow, 80);
-        assert!(material_of(&d, &d.props.clone(), &tags).emissive[0] > 1.0);
+        assert!(material_of(&d, &d.props.clone(), &tags).emissive.iter().take(3).fold(0.0f32, |a, &b| a.max(b)) > 1.0);
         let d = BlockDef::default();
         assert_eq!(material_of(&d, &d.props.clone(), &tags).emissive, [0.0; 4]);
     }

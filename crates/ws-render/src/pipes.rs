@@ -15,6 +15,15 @@ pub(crate) struct Pipes {
     pub translucent: wgpu::RenderPipeline,
     pub lod: wgpu::RenderPipeline,
     pub lod_fade: wgpu::RenderPipeline,
+    pub tree: wgpu::RenderPipeline,
+    pub tree_fade: wgpu::RenderPipeline,
+    pub contact: wgpu::RenderPipeline,
+    pub contact_soft: wgpu::RenderPipeline,
+    pub contact_apply: wgpu::RenderPipeline,
+    pub air: wgpu::RenderPipeline,
+    pub air_apply: wgpu::RenderPipeline,
+    pub puddles: wgpu::RenderPipeline,
+    pub mote: wgpu::RenderPipeline,
     pub sky: wgpu::RenderPipeline,
     pub clouds: wgpu::RenderPipeline,
     pub target: wgpu::RenderPipeline,
@@ -66,7 +75,9 @@ impl Pipes {
         let layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 });
         let (g, s) = (Some(&shared.globals_layout), Some(&shared.scene_layout));
         let l_terrain = layout("terrain", &[g, s, Some(sections)]);
-        let l_water = layout("water", &[g, s, Some(sections), Some(&post.depth)]);
+        let l_water = layout("water", &[g, s, Some(sections), Some(&post.view)]);
+        let l_view = layout("view", &[g, s, Some(&post.view)]);
+        let l_puddles = layout("puddles", &[g, s, Some(&post.view), Some(&shared.rain_layout)]);
         let l_shadow = layout("terrain shadow", &[g, None, Some(sections)]);
         let l_shadow_leaf = layout("leaf shadow", &[g, Some(&shared.mat_layout), Some(sections)]);
         let l_lod = layout("lod", &[g, s, Some(lod)]);
@@ -77,7 +88,8 @@ impl Pipes {
         let l_post = layout("post", &[g, Some(&post.post)]);
 
         let (globals, scene) = (source("globals.wgsl", GLOBALS_WGSL), source("scene.wgsl", SCENE_WGSL));
-        let terrain = gpu.shader("terrain", &[&globals, &scene, &source("terrain.wgsl", include_str!("shaders/terrain.wgsl"))]);
+        let terrain = gpu.shader("terrain", &[&globals, &scene, &source("terrain.wgsl", include_str!("shaders/terrain.wgsl")), &source("mirror.wgsl", include_str!("shaders/mirror.wgsl"))]);
+        let air = gpu.shader("air", &[&globals, &scene, &source("air.wgsl", include_str!("shaders/air.wgsl")), &source("mirror.wgsl", include_str!("shaders/mirror.wgsl"))]);
         let lod_m = gpu.shader("lod", &[&globals, &scene, &source("lod.wgsl", include_str!("shaders/lod.wgsl"))]);
         let sky = gpu.shader("sky", &[&globals, &scene, &source("sky.wgsl", include_str!("shaders/sky.wgsl"))]);
         let fx = gpu.shader("fx", &[&globals, &scene, &source("fx.wgsl", include_str!("shaders/fx.wgsl"))]);
@@ -91,7 +103,21 @@ impl Pipes {
         let sky_depth = wgpu::DepthStencilState { depth_write_enabled: Some(false), ..gpu.depth_state(false) };
         let post_pipe = |label: &str, fs: &str, target: Option<wgpu::ColorTargetState>| make(gpu, Desc { label, layout: &l_post, module: &post_m, vs: "vs_post", fs: Some(fs), target, depth: None, cull: None });
 
+        let one = |label: &str, layout: &wgpu::PipelineLayout, fs: &str, target: wgpu::ColorTargetState, depth: Option<wgpu::DepthStencilState>| make(gpu, Desc { label, layout, module: &air, vs: "vs_air", fs: Some(fs), target: Some(target), depth, cull: None });
+        let r8 = wgpu::ColorTargetState { format: wgpu::TextureFormat::R8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL };
+        let over = || Some(wgpu::DepthStencilState { depth_compare: Some(wgpu::CompareFunction::Always), ..gpu.depth_state(false) });
+        // dst x src: what the pass writes darkens what is there
+        let multiply = wgpu::BlendState { color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Dst, dst_factor: wgpu::BlendFactor::Zero, operation: wgpu::BlendOperation::Add }, alpha: wgpu::BlendComponent::REPLACE };
         Pipes {
+            contact: one("contact", &l_view, "fs_contact", r8.clone(), None),
+            contact_soft: one("contact soft", &l_view, "fs_contact_soft", r8, None),
+            contact_apply: one("contact apply", &l_view, "fs_contact_apply", wgpu::ColorTargetState { format: gpu.hdr_format, blend: Some(multiply), write_mask: wgpu::ColorWrites::ALL }, over()),
+            air: one("air", &l_view, "fs_air", wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba16Float, blend: None, write_mask: wgpu::ColorWrites::ALL }, None),
+            air_apply: one("air apply", &l_view, "fs_air_apply", gpu.hdr_blend_target(), over()),
+            puddles: one("puddles", &l_puddles, "fs_puddles", gpu.hdr_blend_target(), over()),
+            tree: make(gpu, Desc { label: "far trees", layout: &l_lod, module: &lod_m, vs: "vs_tree", fs: Some("fs_tree"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: None }),
+            tree_fade: make(gpu, Desc { label: "far trees fade", layout: &l_lod, module: &lod_m, vs: "vs_tree", fs: Some("fs_tree_fade"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: None }),
+            mote: make(gpu, Desc { label: "motes", layout: &l_scene, module: &fx, vs: "vs_mote", fs: Some("fs_mote"), target: hdr_blend.clone(), depth: Some(gpu.depth_state(false)), cull: None }),
             opaque: make(gpu, Desc { label: "terrain opaque", layout: &l_terrain, module: &terrain, vs: "vs_main", fs: Some("fs_main"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: back }),
             fade: make(gpu, Desc { label: "terrain fade", layout: &l_terrain, module: &terrain, vs: "vs_main", fs: Some("fs_cutout"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: back }),
             cutout: make(gpu, Desc { label: "terrain cutout", layout: &l_terrain, module: &terrain, vs: "vs_cutout", fs: Some("fs_cutout"), target: hdr.clone(), depth: Some(gpu.depth_state(true)), cull: None }),

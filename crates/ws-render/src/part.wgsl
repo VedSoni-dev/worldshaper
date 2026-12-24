@@ -248,8 +248,12 @@ fn tonemap(c: vec3<f32>) -> vec3<f32> {
     let blk = pow(i.light.y, 2.0) * 1.6;
     let amb = mix(scene.bounce_col.rgb, scene.sky_col.rgb, n.y * 0.5 + 0.5) * sky + vec3<f32>(scene.misc.x) * vec3<f32>(0.8, 0.9, 1.3);
     var col = albedo * (scene.sun_col.rgb * lit * sky + amb + scene.block_col.rgb * blk);
-    let fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-    col += albedo * scene.sky_col.rgb * sky * fres * (0.35 + fur * 0.5);
+    let fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
+    // a soft edge of light that lifts a body off what stands behind it: the sky's, the lamps', and the sun's when it is behind
+    let behind = smoothstep(-0.2, 0.9, dot(-v, l)) * sh;
+    col += (albedo * 0.8 + 0.06) * fres * (scene.sky_col.rgb * sky * (0.50 + fur * 0.5) + scene.block_col.rgb * blk * 0.45 + scene.sun_col.rgb * sky * behind * 0.75);
+    // fur, ears and wings let some of the light behind them through
+    col += albedo * scene.sun_col.rgb * vec3<f32>(1.0, 0.72, 0.5) * sky * sh * max(-ndl, 0.0) * (0.10 + 0.22 * fur);
     if ((flags & (1u << 26u)) != 0u) {
         let hv = normalize(l + v);
         col += scene.sun_col.rgb * sky * pow(max(dot(n, hv), 0.0), 48.0) * 0.6 * step(0.0, ndl) * sh;

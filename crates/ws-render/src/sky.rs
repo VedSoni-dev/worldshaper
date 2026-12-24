@@ -1,5 +1,6 @@
 //! Sky state -> light and colour. Everything the shaders need about time of day and weather is decided here, once per frame.
 use crate::hooks::GlobalsData;
+use crate::looks::{Look, HOME};
 use crate::material::srgb_to_linear;
 use glam::Vec3;
 use ws_types::{SkyState, WeatherKind};
@@ -39,6 +40,10 @@ pub struct Env {
     pub star_density: f32,
     /// The moons after the first: direction and size relative to the first.
     pub more_moons: [[f32; 4]; 4],
+    /// The biome's art direction, as far as it has arrived.
+    pub look: Look,
+    /// Low mist after weather and the hour have had their say, 0..1.
+    pub mist: f32,
 }
 
 fn hex(c: u32) -> Vec3 { Vec3::from(srgb_to_linear(c)) }
@@ -50,26 +55,33 @@ const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 pub const REF_SKY: u32 = 0xA9C6D8;
 pub const REF_FOG: u32 = 0xD9DDCF;
 pub const REF_GRASS: u32 = 0x7F9B62;
-const WATER: Vec3 = Vec3::new(0.11, 0.42, 0.50);
+/// No water colour asked for: the biome's own.
+const NO_WATER: Vec3 = Vec3::new(-1.0, -1.0, -1.0);
 /// Seconds for the air to settle after a biome border or a new law.
 pub const MOOD_TIME: f32 = 2.8;
 
 /// What the biome and the world's laws ask of the air and the sky. The renderer eases towards it (`approach`), so crossing a
 /// border or a law taking hold is a change you watch, not a cut. Colours are linear.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Mood { pub sky: Vec3, pub fog: Vec3, pub grass: Vec3, pub water: Vec3, pub air: f32, pub moon_size: f32, pub moons: f32, pub stars: f32 }
+pub struct Mood { pub sky: Vec3, pub fog: Vec3, pub grass: Vec3, pub water: Vec3, pub air: f32, pub moon_size: f32, pub moons: f32, pub stars: f32, pub look: Look }
 
 impl Mood {
+    /// The same with the look of the biome the player stands in.
+    pub fn with(sky: &SkyState, look: Look) -> Mood { Mood { look, ..Mood::of(sky) } }
     pub fn of(sky: &SkyState) -> Mood {
         let or = |c: u32, d: u32| hex(if c & 0xFF_FFFF == 0 { d } else { c });
-        Mood { sky: or(sky.sky_tint, REF_SKY), fog: or(sky.fog_tint, REF_FOG), grass: or(sky.grass_tint, REF_GRASS), water: if sky.water_tint & 0xFF_FFFF == 0 { WATER } else { hex(sky.water_tint) },
+        Mood { sky: or(sky.sky_tint, REF_SKY), fog: or(sky.fog_tint, REF_FOG), grass: or(sky.grass_tint, REF_GRASS), water: if sky.water_tint & 0xFF_FFFF == 0 { NO_WATER } else { hex(sky.water_tint) },
             air: if sky.fog.is_finite() { sky.fog.clamp(0.0, 12.0) } else { 1.0 }, moon_size: if sky.moon_size.is_finite() { sky.moon_size.clamp(0.2, 6.0) } else { 1.0 }, moons: sky.moons.min(5) as f32,
-            stars: if sky.stars.is_finite() { sky.stars.clamp(0.0, 4.0) } else { 1.0 } }
+            stars: if sky.stars.is_finite() { sky.stars.clamp(0.0, 4.0) } else { 1.0 }, look: HOME }
     }
+    fn water(&self) -> Vec3 { if self.water.x < 0.0 { self.look.water } else { self.water } }
     /// Move a share `k` of the way to `to` (`k = 1 - exp(-dt / MOOD_TIME)`; 1 = be there now).
     pub fn approach(&mut self, to: &Mood, k: f32) {
         let k = k.clamp(0.0, 1.0);
-        self.sky = self.sky.lerp(to.sky, k); self.fog = self.fog.lerp(to.fog, k); self.grass = self.grass.lerp(to.grass, k); self.water = self.water.lerp(to.water, k);
+        self.sky = self.sky.lerp(to.sky, k); self.fog = self.fog.lerp(to.fog, k); self.grass = self.grass.lerp(to.grass, k); 
+        self.look.approach(&to.look, k);
+        // a law's water colour eases in from the biome's and back to it
+        self.water = if to.water.x < 0.0 { if self.water.x < 0.0 { NO_WATER } else { let w = self.water.lerp(self.look.water, k); if k >= 1.0 || (w - self.look.water).abs().max_element() < 0.004 { NO_WATER } else { w } } } else { self.water().lerp(to.water, k) };
         self.air += (to.air - self.air) * k; self.moon_size += (to.moon_size - self.moon_size) * k; self.moons += (to.moons - self.moons) * k; self.stars += (to.stars - self.stars) * k;
     }
 }
@@ -83,6 +95,8 @@ fn shift(target: Vec3, reference: u32, gain: f32, dark: f32) -> Vec3 {
     let r = a / b;
     Vec3::new(bend(r.x), bend(r.y), bend(r.z)) * brightness(a, b).powf(dark).clamp(0.03, 2.0)
 }
+/// A biome's grass colour as the multiplier on living greens.
+pub(crate) fn grass_shift(tint: u32) -> Vec3 { shift(hex(if tint & 0xFF_FFFF == 0 { REF_GRASS } else { tint }), REF_GRASS, 1.2, 1.0).clamp(Vec3::splat(0.25), Vec3::splat(3.0)) }
 /// How bright `a` is beside `b`. A strong colour looks brighter than its luminance says, so the largest channel counts too.
 fn brightness(a: Vec3, b: Vec3) -> f32 { ((LUMA.dot(a) / LUMA.dot(b)) * (a.max_element() / b.max_element())).max(1e-6).sqrt() }
 /// 0 = the target is a neighbour of the reference (a biome's own blue), 1 = it is another colour altogether (a law's red sky).
@@ -106,11 +120,11 @@ const MORE_MOONS: [(f32, f32, f32); 4] = [(0.42, 0.08, 0.62), (-0.36, 0.70, 0.44
 struct Key { e: f32, zenith: u32, horizon: u32, glow: Vec3, sun: Vec3, sky_amb: Vec3, ground: Vec3 }
 /// Keyframes over the sine of the sun's elevation. Colours are painted, not physical: a gouache sky.
 const KEYS: [Key; 6] = [
-    Key { e: -0.30, zenith: 0x060A1C, horizon: 0x121A38, glow: Vec3::new(0.0, 0.0, 0.0), sun: Vec3::new(0.0, 0.0, 0.0), sky_amb: Vec3::new(0.030, 0.042, 0.085), ground: Vec3::new(0.012, 0.014, 0.022) },
-    Key { e: -0.10, zenith: 0x161E4A, horizon: 0x6A4E80, glow: Vec3::new(0.55, 0.20, 0.16), sun: Vec3::new(0.0, 0.0, 0.0), sky_amb: Vec3::new(0.085, 0.085, 0.17), ground: Vec3::new(0.035, 0.030, 0.040) },
-    Key { e: 0.00, zenith: 0x33498E, horizon: 0xF09868, glow: Vec3::new(1.60, 0.62, 0.22), sun: Vec3::new(2.05, 1.02, 0.50), sky_amb: Vec3::new(0.30, 0.27, 0.38), ground: Vec3::new(0.17, 0.115, 0.085) },
-    Key { e: 0.14, zenith: 0x4672BC, horizon: 0xF6C993, glow: Vec3::new(1.20, 0.72, 0.36), sun: Vec3::new(2.35, 1.58, 0.92), sky_amb: Vec3::new(0.33, 0.39, 0.60), ground: Vec3::new(0.22, 0.17, 0.12) },
-    Key { e: 0.34, zenith: 0x437FD0, horizon: 0xCFE2EE, glow: Vec3::new(0.70, 0.60, 0.42), sun: Vec3::new(2.60, 2.30, 1.82), sky_amb: Vec3::new(0.40, 0.50, 0.72), ground: Vec3::new(0.26, 0.225, 0.18) },
+    Key { e: -0.30, zenith: 0x060A1C, horizon: 0x121A38, glow: Vec3::new(0.0, 0.0, 0.0), sun: Vec3::new(0.0, 0.0, 0.0), sky_amb: Vec3::new(0.044, 0.064, 0.130), ground: Vec3::new(0.020, 0.023, 0.036) },
+    Key { e: -0.10, zenith: 0x161E4A, horizon: 0x6A4E80, glow: Vec3::new(0.55, 0.20, 0.16), sun: Vec3::new(0.0, 0.0, 0.0), sky_amb: Vec3::new(0.090, 0.088, 0.185), ground: Vec3::new(0.040, 0.032, 0.042) },
+    Key { e: 0.00, zenith: 0x33498E, horizon: 0xF09868, glow: Vec3::new(1.60, 0.62, 0.22), sun: Vec3::new(2.05, 1.02, 0.50), sky_amb: Vec3::new(0.42, 0.37, 0.52), ground: Vec3::new(0.24, 0.16, 0.12) },
+    Key { e: 0.14, zenith: 0x4672BC, horizon: 0xF6C993, glow: Vec3::new(1.20, 0.72, 0.36), sun: Vec3::new(2.35, 1.58, 0.92), sky_amb: Vec3::new(0.45, 0.50, 0.74), ground: Vec3::new(0.28, 0.21, 0.15) },
+    Key { e: 0.34, zenith: 0x437FD0, horizon: 0xCFE2EE, glow: Vec3::new(0.70, 0.60, 0.42), sun: Vec3::new(2.60, 2.30, 1.82), sky_amb: Vec3::new(0.45, 0.55, 0.78), ground: Vec3::new(0.28, 0.24, 0.19) },
     Key { e: 1.00, zenith: 0x3C7AD2, horizon: 0xBEDCF0, glow: Vec3::new(0.55, 0.52, 0.42), sun: Vec3::new(2.70, 2.50, 2.14), sky_amb: Vec3::new(0.42, 0.52, 0.74), ground: Vec3::new(0.27, 0.235, 0.19) },
 ];
 
@@ -194,12 +208,17 @@ pub fn env_mood(sky: &SkyState, m: &Mood) -> Env {
     amb_ground *= grass_k.lerp(Vec3::ONE, 0.65) * haze_k.lerp(Vec3::ONE, 0.6);
     sun_col *= sky_k.lerp(Vec3::ONE, 0.6);
 
+    // The biome's own light, on top of whatever tints ask for.
+    let look = &m.look;
+    sun_col *= look.light; amb_sky *= look.shade; amb_ground *= look.shade.lerp(look.light, 0.5);
+    glow *= look.light.lerp(Vec3::ONE, 0.3);
+
     // Key light: the sun while it is up, then the moon. Both are faint at the hand-over, so the switch does not pop.
     let moon_up = sstep(-0.02, 0.16, moon.y);
     let phase_light = 0.35 + 0.65 * (0.5 - 0.5 * (sky.moon_phase * std::f32::consts::TAU).cos());
     // no moon leaves starlight; more moons add a little each
     let moon_n = if m.moons < 1.0 { 0.22 + 0.78 * m.moons.max(0.0) } else { 1.0 + 0.28 * (m.moons - 1.0) };
-    let moon_col = Vec3::new(0.34, 0.44, 0.78) * 0.34 * phase_light * moon_up * sstep(-0.07, -0.22, e) * m.moon_size.clamp(0.3, 4.0).sqrt() * moon_n * sky_k.lerp(Vec3::ONE, 0.6);
+    let moon_col = Vec3::new(0.34, 0.44, 0.78) * 0.34 * phase_light * moon_up * sstep(-0.07, -0.22, e) * m.moon_size.clamp(0.3, 4.0).sqrt() * moon_n * sky_k.lerp(Vec3::ONE, 0.6) * look.shade.lerp(Vec3::ONE, 0.4);
     // the sun counts from just below the horizon: the first minute of a day is already warm and readable
     let use_sun = e > -0.07;
     let (mut key_dir, key_color) = if use_sun { (sun, sun_col * sstep(-0.07, 0.035, e)) } else { (moon, moon_col) };
@@ -215,7 +234,7 @@ pub fn env_mood(sky: &SkyState, m: &Mood) -> Env {
     let mut fog_tint = (fog_k / haze_k).clamp(Vec3::splat(0.5), Vec3::splat(2.0)) * Vec3::new(0.84, 0.92, 1.0) * 0.94;
     let mut fog_density = (0.0022 * thickness(m.fog) + (dens - 0.0022)) * m.air;
     if sky.underwater {
-        fog_tint = m.water * Vec3::new(0.91, 0.86, 0.92) * (0.6 + 1.9 * day) / horizon.max_element().max(0.05);
+        fog_tint = m.water() * Vec3::new(0.91, 0.86, 0.92) * (0.6 + 1.9 * day) / horizon.max_element().max(0.05);
         fog_density = 0.075;
     } else if cave > 0.0 {
         // Underground the haze must not glow with sky colour: it goes nearly dark, unless the biome's fog is a colour
@@ -224,13 +243,19 @@ pub fn env_mood(sky: &SkyState, m: &Mood) -> Env {
         let glowing = sstep(0.22, 0.45, 1.0 - m.fog.min_element() / m.fog.max_element().max(1e-4));
         let own = m.fog / m.fog.max_element().max(1e-4) * (0.030 + 0.12 * LUMA.dot(m.fog)) / hz;
         fog_tint = fog_tint.lerp((fog_tint * 0.042).lerp(own.min(Vec3::splat(4.0)), glowing), cave);
+        fog_density += 0.006 * cave;
     }
     // the eye opens up a little when the sun is on the horizon
     let low = 1.0 - sstep(0.0, 0.24, e.abs());
-    let exposure = 0.40 * (1.0 + 1.6 * night * (1.0 - cave * 0.3)) * (1.0 + 0.9 * cave * day) * (1.0 + 0.3 * overcast * day * (1.0 - gloom)) * (1.0 + 0.16 * low * day) * (1.0 - 0.22 * (dens_extra / (dens_extra + 0.004)) * day);
-    Env { sun_dir: sun, moon_dir: moon, key_dir, key_color, key_vis, zenith, horizon, glow, ambient_sky: amb_sky, ambient_ground: amb_ground, night_floor: 0.012 + 0.018 * night, day,
-        stars, cloud: (sky.cloud.clamp(0.0, 1.0) * (1.0 - overcast) + overcast * 0.92).clamp(0.0, 1.0), fog_tint, fog_density, exposure, overcast,
-        grass: grass_k, water: m.water, moon_size: m.moon_size, moons: m.moons, star_density: m.stars,
+    let exposure = 0.40 * (1.0 + 1.6 * night * (1.0 - cave * 0.3)) * (1.0 + 0.9 * cave * day) * (1.0 + 0.3 * overcast * day * (1.0 - gloom)) * (1.0 + 0.16 * low * day) * (1.0 - 0.22 * (dens_extra / (dens_extra + 0.004)) * day)
+        // a pale land (salt, snow, glass) is looked at through narrowed eyes by day; at night they open again
+        * (1.0 + (look.exposure - 1.0) * (0.35 + 0.65 * day.max(cave)));
+    // mist gathers in the cool hours and after rain, and burns off by noon
+    let cool = 1.0 - sstep(0.05, 0.65, e) * 0.86;
+    let mist = if sky.underwater { 0.0 } else { (look.mist * cool * m.air.min(3.0) * (1.0 - 0.6 * overcast * (1.0 - look.mist)) + sky.wetness.clamp(0.0, 1.0) * 0.10 * cool + if sky.weather == WeatherKind::Fog { 0.5 * s } else { 0.0 }).clamp(0.0, 1.6) };
+    Env { sun_dir: sun, moon_dir: moon, key_dir, key_color, key_vis, zenith, horizon, glow, ambient_sky: amb_sky, ambient_ground: amb_ground, night_floor: 0.014 + 0.020 * night + 0.11 * cave * (1.0 - night * 0.45), day,
+        stars, look: *look, mist, cloud: ((sky.cloud.clamp(0.0, 1.0) + look.cloud).clamp(0.0, 1.0) * (1.0 - overcast) + overcast * 0.92).clamp(0.0, 1.0), fog_tint, fog_density, exposure, overcast,
+        grass: grass_k, water: m.water(), moon_size: m.moon_size, moons: m.moons, star_density: m.stars,
         more_moons: MORE_MOONS.map(|(turn, lean, size)| { let b = a + 0.25 + turn; let d = Vec3::new(-b.cos(), -b.sin(), lean).normalize(); [d.x, d.y, d.z, size] }) }
 }
 
@@ -246,7 +271,7 @@ impl Env {
         g.sky_glow = self.glow.extend(self.moon_size).into();
         g.ambient_sky = self.ambient_sky.extend(self.day).into();
         g.ambient_ground = self.ambient_ground.extend(self.night_floor).into();
-        g.block_light = [1.0, 0.70, 0.40, 1.55];
+        g.block_light = [1.0, 0.62, 0.30, 2.7];
         g.fog_color = self.fog_tint.extend(self.fog_density).into();
         let precip = match sky.weather { WeatherKind::Rain | WeatherKind::Storm | WeatherKind::Snow | WeatherKind::Ash => sky.weather_strength.clamp(0.0, 1.0), _ => 0.0 };
         g.weather = [sky.wetness.clamp(0.0, 1.0), sky.snow.clamp(0.0, 1.0), precip, sky.lightning.clamp(0.0, 1.0)];
@@ -254,6 +279,13 @@ impl Env {
         g.water_tint = self.water.extend(1.0).into();
         g.sky_fx = [self.moons, self.star_density, sky.time.rem_euclid(1.0) * std::f32::consts::TAU, 0.0];
         g.moons = self.more_moons;
+        let l = &self.look;
+        g.grade_lo = l.lows.extend(l.contrast * 1.13).into();
+        g.grade_hi = l.highs.extend(l.saturation).into();
+        g.air = [self.mist, 0.0, 3.0, l.shafts * (1.0 - 0.8 * self.overcast) * (1.0 - 0.35 * sstep(0.45, 0.95, self.sun_dir.y))];
+        // aurora belongs to the dead of night
+        g.mote = [l.motes as u8 as f32, l.mote_n, l.aurora * sstep(-0.12, -0.35, self.sun_dir.y), l.streaks];
+        g.mote_color = l.mote_color.extend(0.0).into();
     }
 }
 
@@ -265,7 +297,7 @@ mod tests {
         let at = |time: f32| env(&SkyState { time, ..SkyState::default() });
         let (noon, dusk, night) = (at(0.25), at(0.5), at(0.75));
         assert!(noon.key_color.max_element() > 2.0 && noon.day > 0.99);
-        assert!(night.key_color.max_element() < 0.4 && night.key_color.max_element() > 0.01, "moonlight exists: {:?}", night.key_color);
+        assert!(night.key_color.max_element() < 0.45 && night.key_color.max_element() > 0.01, "moonlight exists: {:?}", night.key_color);
         assert!(night.ambient_sky.max_element() > 0.02 && night.night_floor > 0.02);
         assert!(dusk.horizon.x > dusk.horizon.z * 1.5, "sunset horizon is warm: {:?}", dusk.horizon);
         assert!(noon.zenith.z > noon.zenith.x * 2.0, "noon zenith is blue");

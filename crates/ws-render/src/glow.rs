@@ -45,7 +45,7 @@ pub struct GlowMap {
 impl GlowMap {
     pub fn new(gpu: &Gpu) -> GlowMap {
         let tex = |label: &str, format| gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some(label), size: wgpu::Extent3d { width: CELLS, height: CELLS, depth_or_array_layers: CELLS }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D3, format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
         let (tint, way) = (tex("lamp tint", wgpu::TextureFormat::Rgba8Unorm), tex("lamp way", wgpu::TextureFormat::Rgba16Float));
         GlowMap { tint_view: tint.create_view(&Default::default()), way_view: way.create_view(&Default::default()), tint, way, lamps: FxHashMap::default(), owner: vec![None; 512], dirty: vec![true; 512], plain: vec![false; 512], center: None, emit: Vec::new(), near: Vec::with_capacity(1024) }
     }

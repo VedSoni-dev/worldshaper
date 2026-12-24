@@ -3,7 +3,7 @@ use crate::{arena::Arena, gpu::Gpu, hooks::Frustum, sections::{Draw, Sections, F
 use glam::{IVec3, Vec3};
 use rustc_hash::FxHashMap;
 use ws_types::{ColumnPos, Registry};
-use ws_voxel::{mesh_lod, LodMesh, LodParams, LodTile};
+use ws_voxel::{mesh_lod, LodMesh, LodParams, LodQuad, LodTile};
 
 const MAX_TILES: usize = 2048;
 const LOD_QUADS: u32 = 1024 * 1024;
@@ -17,7 +17,7 @@ const UNDERLAY_DROP: f32 = -0.5;
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 struct TileGpu { origin: [i32; 2], fade_t0: f32, y_off: f32 }
 
-struct Tile { used: bool, data: LodTile, off: u32, len: u32, y_min: f32, y_max: f32, step: u8, dirty: bool, gpu_t0: f32, gpu_off: f32 }
+struct Tile { used: bool, data: LodTile, off: u32, len: u32, y_min: f32, y_max: f32, /** the ground without its trees, which are drawn on their own */ land: LodTile, tree_off: u32, tree_len: u32, step: u8, dirty: bool, gpu_t0: f32, gpu_off: f32 }
 
 pub struct Lod {
     arena: Arena,
@@ -30,41 +30,49 @@ pub struct Lod {
     map: FxHashMap<ColumnPos, u32>,
     dirty: Vec<u32>,
     scratch: LodMesh,
+    trees: Vec<LodQuad>,
+    kinds: Vec<Kind>,
     params: LodParams,
     have_params: bool,
     /// Tiles nothing covers.
     pub solid: Vec<Draw>,
     /// Tiles being replaced by full sections right now.
     pub fading: Vec<Draw>,
+    /// Far trees of the same tiles.
+    pub trees_solid: Vec<Draw>,
+    pub trees_fading: Vec<Draw>,
     pub quads: u32,
 }
 
-/// Tree tops arrive as one bump per tree; from far away a wood should read as one mass. Close small gaps between
-/// neighbouring crowns and round crown heights to 3 m so the mesher can merge them into slabs.
-fn soften_canopy(t: &mut LodTile) {
-    let top = |t: &LodTile, i: usize| t.height[i] as i32 + t.canopy[i] as i32;
-    let mut fill = [0u8; 256];
-    let mut fill_kind = [ws_types::BlockId::AIR; 256];
-    for z in 0..16i32 { for x in 0..16i32 {
-        let i = (x | z << 4) as usize;
-        if t.canopy[i] > 0 { continue; }
-        let (mut n, mut sum, mut kind) = (0, 0, ws_types::BlockId::AIR);
-        for (dx, dz) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
-            let (nx, nz) = (x + dx, z + dz);
-            if !(0..16).contains(&nx) || !(0..16).contains(&nz) { continue; }
-            let k = (nx | nz << 4) as usize;
-            if t.canopy[k] > 0 { n += 1; sum += top(t, k); kind = t.canopy_block[k]; }
-        }
-        if n >= 3 { fill[i] = (sum / n - 1 - t.height[i] as i32).clamp(0, 40) as u8; fill_kind[i] = kind; }
-    } }
-    for i in 0..256 {
-        if t.water[i >> 5] >> (i & 31) & 1 != 0 { continue; }
-        let c = t.canopy[i].max(fill[i]);
-        if c == 0 { continue; }
-        if t.canopy[i] == 0 { t.canopy_block[i] = fill_kind[i]; }
-        let h = t.height[i] as i32;
-        let q = ((h + c as i32 + 1) / 3) * 3;
-        t.canopy[i] = (q - h).clamp(1, 60) as u8;
+/// What a leaf block says about the trees that carry it: outline, crown radius in metres.
+#[derive(Clone, Copy)]
+struct Kind { shape: u8, radius: f32 }
+
+fn mix(x: i32, z: i32, s: u32) -> u32 { let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (z as u32).wrapping_mul(0xcb1a_b31f) ^ s; h ^= h >> 15; h = h.wrapping_mul(0x2c1b_3c6d); h ^= h >> 12; h = h.wrapping_mul(0x297a_2d39); h ^ h >> 15 }
+
+/// The tile says how high leaves stand over each 2 m cell. Stand single trees on those cells: the strongest cell of each
+/// neighbourhood takes the cells round it into its crown. Same tile, same trees.
+fn trees_of(t: &LodTile, kinds: &[Kind], out: &mut Vec<LodQuad>) {
+    out.clear();
+    let mut order: [(u32, u8); 256] = [(0, 0); 256];
+    let mut n = 0;
+    for i in 0..256usize { if t.canopy[i] > 0 { order[n] = (mix(t.pos.x * 16 + (i & 15) as i32, t.pos.z * 16 + (i >> 4) as i32, 7), i as u8); n += 1; } }
+    order[..n].sort_unstable();
+    let mut taken = [false; 256];
+    for &(h, i) in &order[..n] {
+        let i = i as usize;
+        if taken[i] { continue; }
+        let (x, z) = ((i & 15) as i32, (i >> 4) as i32);
+        let k = kinds.get(t.canopy_block[i].0 as usize).copied().unwrap_or(Kind { shape: 0, radius: 3.0 });
+        let reach = (k.radius * 0.5).clamp(1.0, 3.0);
+        for dz in -3..=3i32 { for dx in -3..=3i32 {
+            if (dx * dx + dz * dz) as f32 > reach * reach || !(0..16).contains(&(x + dx)) || !(0..16).contains(&(z + dz)) { continue; }
+            taken[((x + dx) | (z + dz) << 4) as usize] = true;
+        } }
+        let r = k.radius * (0.85 + 0.35 * (h & 255) as f32 / 255.0);
+        let (px, pz) = ((x * 4 + ((h >> 8) & 3) as i32) as u32, (z * 4 + ((h >> 10) & 3) as i32) as u32);
+        let mat = t.canopy_block[i].0 as u32 & 0x1FFF;
+        out.push(LodQuad([px.min(63) | pz.min(63) << 6 | (t.height[i] as u32 + 1) << 12 | (t.canopy[i] as u32 + 1).min(63) << 21 | ((r * 2.0) as u32).clamp(2, 31) << 27, mat | (k.shape as u32) << 13 | (h >> 17) << 17]));
     }
 }
 
@@ -78,10 +86,10 @@ impl Lod {
         let table = gpu.buffer("lod table", (MAX_TILES * 16) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
         let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("lod"), layout: &layout, entries: &[crate::gpu::bind_buf(0, &buf), crate::gpu::bind_buf(1, &table)] });
         let mut tiles = Vec::with_capacity(MAX_TILES);
-        for _ in 0..MAX_TILES { tiles.push(Tile { used: false, data: blank(), off: 0, len: 0, y_min: 0.0, y_max: 0.0, step: 1, dirty: false, gpu_t0: NEVER, gpu_off: 0.0 }); }
+        for _ in 0..MAX_TILES { tiles.push(Tile { used: false, data: blank(), land: blank(), tree_off: 0, tree_len: 0, off: 0, len: 0, y_min: 0.0, y_max: 0.0, step: 1, dirty: false, gpu_t0: NEVER, gpu_off: 0.0 }); }
         Lod { arena: Arena::new(LOD_QUADS), buf, table, layout, bind, tiles, free: (0..MAX_TILES as u32).rev().collect(), map: FxHashMap::default(), dirty: Vec::with_capacity(MAX_TILES),
-            scratch: LodMesh::default(), params: LodParams { sea_level: ws_types::DEFAULT_SEA_LEVEL, water: ws_types::BlockId::AIR, leaf: ws_types::BlockId::AIR, step: 1, edge_drop: 24 }, have_params: false,
-            solid: Vec::with_capacity(MAX_TILES), fading: Vec::with_capacity(512), quads: 0 }
+            scratch: LodMesh::default(), trees: Vec::with_capacity(256), kinds: Vec::new(), params: LodParams { sea_level: ws_types::DEFAULT_SEA_LEVEL, water: ws_types::BlockId::AIR, leaf: ws_types::BlockId::AIR, step: 1, edge_drop: 24 }, have_params: false,
+            solid: Vec::with_capacity(MAX_TILES), fading: Vec::with_capacity(512), trees_solid: Vec::with_capacity(MAX_TILES), trees_fading: Vec::with_capacity(512), quads: 0 }
     }
     pub fn gpu_bytes(&self) -> u64 { LOD_QUADS as u64 * QUAD_BYTES + (MAX_TILES * 16) as u64 }
     pub fn loaded(&self) -> usize { self.map.len() }
@@ -89,6 +97,9 @@ impl Lod {
     /// New registry or sea level: water and leaf materials may have moved, so every tile is meshed again.
     pub fn set_world(&mut self, reg: &Registry, sea_level: i32) {
         let p = LodParams::new(reg, sea_level);
+        self.kinds.clear();
+        self.kinds.resize(reg.blocks.len(), Kind { shape: 0, radius: 3.0 });
+        for t in &reg.trees { let id = reg.block_id(t.leaf).0 as usize; if id > 0 && id < self.kinds.len() { self.kinds[id] = Kind { shape: t.shape as u8, radius: (t.crown as f32 + 0.5).clamp(1.5, 9.0) }; } }
         if self.have_params && p.sea_level == self.params.sea_level && p.water == self.params.water && p.leaf == self.params.leaf { return; }
         self.params = p; self.have_params = true;
         for i in 0..self.tiles.len() as u32 { if self.tiles[i as usize].used { self.mark(i); } }
@@ -104,12 +115,12 @@ impl Lod {
                 let i = match self.free.pop() { Some(i) => i, None => match self.farthest(cam_col) { Some(i) => { self.drop_tile(i); match self.free.pop() { Some(i) => i, None => return } } None => return } };
                 self.map.insert(pos, i);
                 let t = &mut self.tiles[i as usize];
-                t.used = true; t.off = 0; t.len = 0; t.step = 1; t.gpu_t0 = -1.0; t.gpu_off = 0.0; t.dirty = false;
+                t.used = true; t.off = 0; t.len = 0; t.tree_off = 0; t.tree_len = 0; t.step = 1; t.gpu_t0 = -1.0; t.gpu_off = 0.0; t.dirty = false;
                 i
             }
         };
         self.tiles[i as usize].data = tile;
-        soften_canopy(&mut self.tiles[i as usize].data);
+        { let t = &mut self.tiles[i as usize]; t.land.clone_from(&t.data); t.land.canopy = [0; 256]; }
         self.mark(i);
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { if let Some(&n) = self.map.get(&ColumnPos::new(pos.x + dx, pos.z + dz)) { self.mark(n); } }
     }
@@ -118,22 +129,23 @@ impl Lod {
         let t = &mut self.tiles[i as usize];
         if !t.used { return; }
         self.arena.free(t.off, t.len);
-        t.used = false; t.len = 0;
+        self.arena.free(t.tree_off, t.tree_len);
+        t.used = false; t.len = 0; t.tree_len = 0;
         self.map.remove(&t.data.pos);
         self.free.push(i);
     }
     pub fn clear(&mut self) {
-        self.map.clear(); self.arena.clear(); self.dirty.clear(); self.solid.clear(); self.fading.clear();
+        self.map.clear(); self.arena.clear(); self.dirty.clear(); self.solid.clear(); self.fading.clear(); self.trees_solid.clear(); self.trees_fading.clear();
         self.free.clear(); self.free.extend((0..MAX_TILES as u32).rev());
-        for t in &mut self.tiles { t.used = false; t.len = 0; t.dirty = false; }
+        for t in &mut self.tiles { t.used = false; t.len = 0; t.tree_len = 0; t.dirty = false; }
     }
 
     fn remesh(&mut self, gpu: &Gpu, i: u32) {
         let (pos, step) = { let t = &self.tiles[i as usize]; (t.data.pos, t.step) };
-        let nb = |dx: i32, dz: i32| self.map.get(&ColumnPos::new(pos.x + dx, pos.z + dz)).map(|&n| &self.tiles[n as usize].data);
+        let nb = |dx: i32, dz: i32| self.map.get(&ColumnPos::new(pos.x + dx, pos.z + dz)).map(|&n| &self.tiles[n as usize].land);
         let nbr = [nb(1, 0), nb(-1, 0), nb(0, 1), nb(0, -1)];
         let mut p = self.params; p.step = step;
-        mesh_lod(&self.tiles[i as usize].data, nbr, &p, &mut self.scratch);
+        mesh_lod(&self.tiles[i as usize].land, nbr, &p, &mut self.scratch);
         let n = self.scratch.quads.len() as u32;
         let t = &mut self.tiles[i as usize];
         self.arena.free(t.off, t.len);
@@ -142,12 +154,22 @@ impl Lod {
             if n > 0 { gpu.queue.write_buffer(&self.buf, off as u64 * QUAD_BYTES, bytemuck::cast_slice(&self.scratch.quads)); }
             t.off = off; t.len = n; t.y_min = self.scratch.y_min as f32; t.y_max = self.scratch.y_max as f32 + 1.0;
         }
+        self.arena.free(t.tree_off, t.tree_len);
+        t.tree_len = 0;
+        trees_of(&t.data, &self.kinds, &mut self.trees);
+        let n = self.trees.len() as u32;
+        if n > 0 && let Some(off) = self.arena.alloc(n) {
+            gpu.queue.write_buffer(&self.buf, off as u64 * QUAD_BYTES, bytemuck::cast_slice(&self.trees));
+            t.tree_off = off; t.tree_len = n;
+            let top = (0..256).map(|k| t.data.height[k] as f32 + t.data.canopy[k] as f32).fold(0.0, f32::max);
+            t.y_max = t.y_max.max(top + 4.0);
+        }
     }
 
     /// Mesh what changed (bounded per frame), drop tiles that fell far behind, and list what to draw.
     pub fn update(&mut self, gpu: &Gpu, secs: &Sections, cam_block: IVec3, cam_frac: Vec3, frustum: &Frustum, far: f32, now: f32, budget: usize) {
         let cam_col = ColumnPos::new(cam_block.x >> 5, cam_block.z >> 5);
-        self.solid.clear(); self.fading.clear(); self.quads = 0;
+        self.solid.clear(); self.fading.clear(); self.trees_solid.clear(); self.trees_fading.clear(); self.quads = 0;
         let mut done = 0;
         while done < budget {
             let Some(i) = self.dirty.pop() else { break };
@@ -188,8 +210,23 @@ impl Lod {
             let d = Draw { first: t.off, count: t.len, slot: i };
             self.quads += t.len;
             if fade == NEVER { self.solid.push(d); } else { self.fading.push(d); }
+            // (the underlay beneath the rim of full detail has no trees: the real ones stand there)
+            if t.tree_len > 0 && y_off == 0.0 {
+                let d = Draw { first: t.tree_off, count: t.tree_len, slot: i };
+                self.quads += t.tree_len;
+                if fade == NEVER { self.trees_solid.push(d); } else { self.trees_fading.push(d); }
+            }
         }
         if let Some(i) = evict { self.drop_tile(i); }
+    }
+    /// The low ground round a column: a height that a fifth of the land nearby lies under.
+    pub fn low_ground(&self, c: ColumnPos) -> Option<f32> {
+        let mut count = [0u32; 256]; let mut total = 0;
+        for dz in -2..=2 { for dx in -2..=2 { if let Some(&i) = self.map.get(&ColumnPos::new(c.x + dx, c.z + dz)) { let t = &self.tiles[i as usize].data; for k in (0..256).step_by(5) { count[t.height[k] as usize] += 1; total += 1; } } } }
+        if total == 0 { return None; }
+        let mut sum = 0;
+        for (y, n) in count.iter().enumerate() { sum += n; if sum * 5 >= total { return Some(y as f32 + 1.0); } }
+        None
     }
     pub fn pending(&self) -> usize { self.dirty.len() }
 }

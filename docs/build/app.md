@@ -86,6 +86,19 @@ Each is a weighted mix of activities (`persona.rs`) that only sees the snapshot 
 Render scenarios run the real game offscreen at 1920x1080, governor locked, paced at 60 fps (`--fps 0` = unpaced). `frame_ms` is main-thread time for a whole frame; `render_cpu_ms` / `render_gpu_ms` are what ws-render reports. `sim_only` runs 6000 ticks headless and must give the same `state_hash` in every run. Absolute gates (12.2) and `target_verified` are in the JSON; off an M1/8 GB the tick gate is the 4 ms proxy and the frame gate is not judged.
 Compare: regress when a metric is more than 5% worse and more than 3x noise (1.4826 x MAD, with floors); 5% inside noise reruns that scenario with 10 runs, then blocks above 10%.
 
+### Last bench (Mac mini M6, 2026-12-24 01:28, `--quick`, one run, other agents building; before the graphics round of that night)
+| scenario | frame ms median / p99 | GPU ms | tick ms median / p99 | peak MB |
+|---|---|---|---|---|
+| valley_idle | 1.38 / 3.71 | 5.28 | 0.30 / 2.07 | 631 |
+| fly_stream | 1.74 / 13.45 | 5.33 | 0.47 / 3.03 | 880 |
+| dig_build | 1.25 / 5.76 (remesh p95 22.7) | 4.14 | 0.40 / 2.24 | 732 |
+| crowd | 1.49 / 12.34 | 4.87 | 0.37 / 2.44 | 759 |
+| flood_fire | 1.13 / 5.81 | 4.25 | 0.37 / 1.22 | 670 |
+| cave_dense | 1.39 / 5.51 (1366 draws, gate 1200) | 5.34 | 0.34 / 0.97 | 665 |
+| sim_only | | | 0.15 / 0.86 | 268 |
+Launch to first frame 734 ms. World load 5.07 s (gate 5.0): the loading card was waiting for ~900 distant tiles; it now waits for near sections only.
+Failing gates: hot allocations. Traced over 1200 frames: 166 of them per frame are inside `Renderer::frame` (wgpu's encoders and submits), the app, UI, sound and mesh director make none; about 8 per tick are in the sim.
+
 ## Tuning
 `simthread.rs`: `AUTOSAVE_TICKS`, `MAX_COLS_IN_FLIGHT`. `meshing.rs`: `MAX_MESH_IN_FLIGHT`, `UPLOADS_PER_FRAME`, `UPLOAD_BYTES_PER_FRAME`, `NEIGHBOUR_WAIT_NS`, detail distance (`detail_m`). `governor.rs`: thresholds 0.90 / 0.65 of budget, 2 s / 10 s / 5 s. `game.rs`: memory shed ladder in `slow_tick` (1100 MB soft ceiling), `THUMB_EVERY_S`. `camera.rs`: `LOOK_SPEED`, bob, sprint FOV.
 

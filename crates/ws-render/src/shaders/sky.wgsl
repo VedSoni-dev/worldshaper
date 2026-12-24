@@ -64,12 +64,28 @@ fn moon(c_in: vec3<f32>, d: vec3<f32>, dir: vec3<f32>, rad: f32, ph: f32, tint: 
     let pits = textureSampleLevel(noise_tex, repeat_samp, mp * 0.31 + dir.zx * 5.3, 0.0).g;
     let mare = 0.80 + 0.17 * seas + 0.06 * pits;
     let up = smoothstep(-0.05, 0.05, dir.y) * (0.25 + 0.75 * night) * vis;
-    let face = mix(vec3<f32>(0.035, 0.045, 0.08), vec3<f32>(0.92, 0.95, 1.0) * tint * mare * 1.9, lit);
+    let face = mix(vec3<f32>(0.035, 0.045, 0.08), vec3<f32>(0.92, 0.95, 1.0) * tint * mare * mare * 0.92, lit);
     c = mix(c, face, in_disc * up);
     c += vec3<f32>(0.5, 0.6, 0.9) * tint * smoothstep(1.6, 1.0, mr) * (1.0 - in_disc) * 0.10 * up * (0.3 + 0.7 * lit);
     return c;
 }
 const MOON_PAINT: array<vec3<f32>, 4> = array<vec3<f32>, 4>(vec3<f32>(1.0, 0.78, 0.70), vec3<f32>(0.72, 1.0, 0.86), vec3<f32>(1.0, 0.90, 0.62), vec3<f32>(0.74, 0.80, 1.0));
+
+// Curtains of cold light: folded bands on a plane high up, brightest at their lower hem.
+fn aurora(d: vec3<f32>) -> vec3<f32> {
+    let t = G.cam_frac.w;
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < 9; i++) {
+        let k = f32(i) / 9.0;
+        let p = d.xz / (d.y + 0.22) * (1.0 + k * 0.42);
+        let warp = textureSampleLevel(noise_tex, repeat_samp, p * 0.11 + vec2<f32>(t * 0.0016, 0.0), 0.0).rg - 0.5;
+        let band = textureSampleLevel(noise_tex, repeat_samp, vec2<f32>(p.x * 0.05 + warp.x * 0.5, p.y * 0.21 + warp.y * 0.7 + t * 0.0011), 0.0).r;
+        let fold = pow(1.0 - clamp(abs(band - 0.52) * 7.5, 0.0, 1.0), 2.0);
+        let rays = 0.55 + 0.45 * textureSampleLevel(noise_tex, repeat_samp, vec2<f32>(p.x * 0.9 + warp.x * 3.0, t * 0.004), 0.0).a;
+        sum += mix(vec3<f32>(0.10, 0.95, 0.52), vec3<f32>(0.42, 0.18, 0.90), k) * fold * rays * (1.0 - k) * (1.0 - k);
+    }
+    return sum * 0.055 * smoothstep(0.02, 0.22, d.y) * smoothstep(0.98, 0.55, d.y);
+}
 
 @fragment fn fs_sky(v: FsTri) -> @location(0) vec4<f32> {
     let d = view_ray(v.uv);
@@ -103,8 +119,9 @@ const MOON_PAINT: array<vec3<f32>, 4> = array<vec3<f32>, 4>(vec3<f32>(1.0, 0.78,
     }
     let vis0 = clamp(G.sky_fx.x, 0.0, 1.0);
     c = moon(c, d, G.moon_dir.xyz, mrad * (0.55 + 0.45 * vis0), G.moon_dir.w, vec3<f32>(1.0), vis0, night);
+    if (G.mote.z > 0.01 && night > 0.05 && d.y > 0.02) { c += aurora(d) * (G.mote.z * night); }
     c += vec3<f32>(0.5, 0.58, 0.8) * flash_glow(d);
-    return vec4<f32>(c, 1.0);
+    return vec4<f32>(undither(c, v.pos.xy), 1.0);
 }
 
 // Cut-paper clouds on a plane, drawn over whatever is farther away than the layer.
@@ -193,5 +210,5 @@ fn cloud_layer(d: vec3<f32>, scene: f32) -> CloudHit {
     // lightning strikes far off: in front of the clouds, behind anything nearer than the storm
     let flash = bolt(d) * step(350.0, scene);
     if (cloud.alpha < 0.004 && flash < 0.002) { discard; }
-    return vec4<f32>(cloud.color * cloud.alpha + vec3<f32>(0.75, 0.82, 1.0) * flash * 7.0, cloud.alpha);
+    return vec4<f32>(undither(cloud.color, v.pos.xy) * cloud.alpha + vec3<f32>(0.75, 0.82, 1.0) * flash * 7.0, cloud.alpha);
 }

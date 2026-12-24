@@ -44,6 +44,12 @@ struct Globals {
     sun_screen: vec4<f32>,         // xy sun position in screen uv, z light shaft strength, w unused
     sky_fx: vec4<f32>,             // x moons in the sky (fractional while one fades), y star density (1 = usual), z turn of the star field (radians), w unused
     moons: array<vec4<f32>, 4>,    // moons two to five: xyz direction, w size relative to the first
+    grade_lo: vec4<f32>,           // rgb what darks are multiplied by, w contrast
+    grade_hi: vec4<f32>,           // rgb what lights are multiplied by, w saturation
+    air: vec4<f32>,                // x low mist 0..1, y top of the mist in render space, z metres over which it thins, w how much light the air catches
+    mote: vec4<f32>,               // x kind (looks.rs Motes), y how many, z aurora, w how far clouds are drawn into streaks
+    mote_color: vec4<f32>,         // rgb, w 1 when this frame has the scene copy (mirrors in water and puddles)
+    land: vec4<f32>,               // xy camera xz mod 1024, z 1 when greens follow the land's own biomes
 };
 @group(0) @binding(0) var<uniform> G: Globals;
 
@@ -62,6 +68,13 @@ fn cell_hash(c: vec3<i32>) -> u32 {
     return h;
 }
 fn u01(h: u32) -> f32 { return f32(h & 0xffffu) / 65535.0; }
+// The scene buffer keeps 6 bits of red and green and 5 of blue per doubling: without a little noise of that size, skies and mist
+// show steps. Multiply colours by this as they are written.
+fn undither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
+    let a = fract(52.9829189 * fract(dot(floor(px), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+    let b = fract(52.9829189 * fract(dot(floor(px) + vec2<f32>(47.0, 17.0), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+    return c * (1.0 + vec3<f32>(a, b, a) * vec3<f32>(0.016, 0.016, 0.032));
+}
 // Screen-space ordered noise in 0..1 for dithered fades (stable per pixel).
 fn dither(px: vec2<f32>) -> f32 { return fract(52.9829189 * fract(dot(floor(px), vec2<f32>(0.06711056, 0.00583715)))); }
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> { return pow(c, vec3<f32>(2.2)); }

@@ -576,7 +576,10 @@ impl Entities {
             let mut b = Builder::new(&mut self.parts, cap, Xf::new(lean_q * yaw_quat(yaw) * tq, p), 1.0);
             b.shine = dark; b.fade = tfade;
             b.scl = scl; b.lod = lod; b.sky = st.sky as u8; b.block = st.blk as u8; b.tint = e.tint;
-            b.flash = if stopped { if soft { 90 } else { 255 } } else if e.hurt < 6 { 255 - e.hurt * 42 } else { 0 };
+            b.flash = if stopped { if soft { 90 } else { 255 } } else if e.hurt < 6 {
+                // a small thing lights up whole; on a giant the same flash would be the whole view, and hide what it is about to do
+                let big = ((scale - 1.5) / 2.5).clamp(0.0, 1.0); ((255 - e.hurt * 42) as f32 * (1.0 - 0.75 * big)) as u8
+            } else { 0 };
             if st.assemble >= 0.0 { b.reveal = (f.time - st.assemble) / 0.07; } else if f.time - st.born < 0.25 { b.fade = (((f.time - st.born) / 0.25) * 255.0) as u8; }
             if pose.a(Anim::Dead) > 0.5 { b.fade = b.fade.min(200); }
             let mut top = 1.0; let mut blob = 0.4;

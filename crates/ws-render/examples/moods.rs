@@ -1,6 +1,6 @@
 //! Moods: every biome shot from the ground at four times of day in a world made of that biome alone, the story places and boss
 //! arenas, the best caves near the valley, and what laws do to the sky. `WS_SHADERS=crates/ws-render/src/shaders` reads shaders from disk.
-//! `scripts/cargo-lock.sh run --release -p ws-render --example moods -- target/moods [--only name] [--time noon] [--biomes] [--laws] [--places] [--caves] [--pairs] [--seed n] [--radius 4] [--size 1920x1080]`
+//! `scripts/cargo-lock.sh run --release -p ws-render --example moods -- target/moods [--only name] [--time noon] [--biomes] [--laws] [--places] [--caves] [--borders] [--pairs] [--seed n] [--radius 4] [--size 1920x1080]`
 //! Writes one png per shot and contact sheets (`sheet_0.png`.., `places.png`, `caves.png`, `laws.png`, `change_*.png`).
 use glam::Vec3;
 use std::sync::Arc;
@@ -188,8 +188,9 @@ fn find_view(c: &world::Cols, reg: &Registry, mid: BlockPos, reach: i32, kind: u
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut out_dir = std::path::PathBuf::from("target/moods");
+    let mut views_asked: Vec<String> = Vec::new();
     let (mut w, mut h, mut radius, mut only) = (1920u32, 1080u32, 4i32, None::<String>);
-    let (mut biomes, mut laws, mut places, mut caves, mut pairs, mut time_only, mut seed) = (false, false, false, false, false, None::<String>, WorldSettings::default().seed);
+    let (mut biomes, mut laws, mut places, mut caves, mut pairs, mut borders, mut time_only, mut seed) = (false, false, false, false, false, false, None::<String>, WorldSettings::default().seed);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -200,14 +201,16 @@ fn main() {
             "--laws" => laws = true,
             "--places" => places = true,
             "--caves" => caves = true,
+            "--borders" => borders = true,
             "--pairs" => pairs = true,
+            "--view" => { i += 1; pairs = true; views_asked.push(args[i].clone()); }
             "--time" => { i += 1; time_only = Some(args[i].clone()); }
             "--seed" => { i += 1; seed = args[i].parse().expect("seed"); }
             s => out_dir = s.into(),
         }
         i += 1;
     }
-    if !biomes && !laws && !places && !caves && !pairs { biomes = true; laws = true; places = true; caves = true; }
+    if !biomes && !laws && !places && !caves && !pairs && !borders { biomes = true; laws = true; places = true; caves = true; }
     std::fs::create_dir_all(&out_dir).expect("out dir");
     let reg = Arc::new(ws_content::content().registry.clone());
     let mut r = Renderer::new_without_hooks(w, h, &AppSettings::default()).expect("renderer");
@@ -314,6 +317,41 @@ fn main() {
         sheet.save(&out_dir.join("places.png"));
     }
 
+    if borders {
+        // where two lands meet: walk the wild world until the ground changes biome under open sky
+        let st = WorldSettings { seed: 7, classic_valley: false, biomes: BiomeMix::Strange, ..WorldSettings::default() };
+        let probe = ws_gen::Generator::new(&st, reg.clone());
+        let mut n = 0; let mut k = 0i32;
+        while n < 4 && k < 4000 {
+            k += 1;
+            let (x, z) = ((k % 60 - 30) * 48, (k / 60) * 64);
+            let (a, b) = (probe.ground(x, z), probe.ground(x + 40, z));
+            if a.biome == b.biome || a.water > a.y || b.water > b.y || (a.y - b.y).abs() > 8 || reg.biomes[a.biome as usize].grass_tint == reg.biomes[b.biome as usize].grass_tint { continue; }
+            n += 1; k += 7;
+            let mid = BlockPos::new(x + 20, a.y, z);
+            let generator = ws_gen::Generator::new(&st, reg.clone());
+            let (wd, cols) = world::build_at(generator, reg.clone(), mid, mid.column(), 4, 12);
+            r.clear_world();
+            for m in wd.meshes { r.mesh(m); }
+            for t in &wd.tiles { let g = |dx: i32, dz: i32| wd.generator.ground(t.pos.x * 32 + dx, t.pos.z * 32 + dz).biome; r.biomes(t.pos, [g(8, 8), g(24, 8), g(8, 24), g(24, 24)]); }
+            for t in wd.tiles { r.lod(t); }
+            let here = &reg.biomes[a.biome as usize];
+            snap.hud = Arc::new(HudView { biome: here.name.clone(), ..(*snap.hud).clone() });
+            snap.sky = SkyState { time: 0.16, cloud: 0.3, sky_tint: here.sky_tint, grass_tint: here.grass_tint, fog_tint: here.fog_tint, ..SkyState::default() };
+            let _ = cols;
+            let eye = Vec3::new(x as f32 - 6.0, a.y as f32 + 13.0, z as f32 + 24.0);
+            let cam = cam_at(eye, Vec3::new(x as f32 + 30.0, a.y as f32, z as f32 - 6.0), 75.0);
+            r.snap_atmosphere();
+            step(&mut r, &snap, cam, 2, &mut clock);
+            r.flush_uploads();
+            clock += 5.0;
+            while r.pending_uploads() > 0 { step(&mut r, &snap, cam, 4, &mut clock); }
+            step(&mut r, &snap, cam, 30, &mut clock);
+            save(&out_dir.join(format!("border_{n}.png")), w, h, &r.capture(w, h));
+            println!("border_{n}: {} | {}", here.name, reg.biomes[b.biome as usize].name);
+        }
+    }
+
     if caves {
         // the Classic world round the valley, looking for the brightest and the widest places under the ground
         let st = WorldSettings { seed, ..WorldSettings::default() };
@@ -377,10 +415,12 @@ fn main() {
             step(r, snap, cam, 30, clock);
             while r.pending_uploads() > 0 { step(r, snap, cam, 4, clock); }
             step(r, snap, cam, 60, clock);
-            let gpu = step(r, snap, cam, 60, clock);
+            let mut times: Vec<f32> = (0..90).map(|_| { step(r, snap, cam, 1, clock); r.cpu_split().gpu_last }).collect();
+            times.sort_by(f32::total_cmp);
+            let gpu = step(r, snap, cam, 1, clock);
             save(&out_dir.join(format!("{name}.png")), w, h, &r.capture(w, h));
             let passes: Vec<String> = r.pass_stats().iter().map(|p| format!("{} {:.2}", p.name, p.gpu_ms)).collect();
-            println!("{name:<18} gpu {:.2} ms, cpu {:.2} ms: {}", gpu.gpu_ms, gpu.cpu_ms, passes.join(", "));
+            println!("{name:<18} gpu best {:.2} median {:.2} ms, cpu {:.2} ms: {}", times[4], times[45], gpu.cpu_ms, passes.join(", "));
         };
         let biome = |key: &str| reg.biomes.iter().find(|b| b.key.as_str() == key).expect("biome");
         let generator = ws_gen::Generator::new(&valley, reg.clone());
@@ -391,8 +431,15 @@ fn main() {
         for t in wd.tiles { r.lod(t); }
         let mid = BlockPos::new(-10, wd.generator.ground_y(-10, -82) + 1, -82);
         let village = Vec3::new(mid.x as f32, mid.y as f32, mid.z as f32);
+        // `--view name:x,y,z:x,y,z:time:wetness` = any picture of the valley: eye, look, hour, how wet
+        for v in &views_asked {
+            let f: Vec<&str> = v.split(':').collect();
+            let p = |s: &str| { let n: Vec<f32> = s.split(',').map(|x| x.parse().expect("number")).collect(); Vec3::new(n[0], n[1], n[2]) };
+            shoot(&mut r, &mut snap, &mut clock, f[0], p(f[1]), p(f[2]), SkyState { time: f[3].parse().expect("time"), wetness: f[4].parse().expect("wet"), cloud: 0.25, ..SkyState::default() }, biome("home_valley"), 0);
+        }
+        if !views_asked.is_empty() { return; }
         if wanted("village_dusk") { let (e, l) = find_view(&cols, &reg, mid, 40, 2); shoot(&mut r, &mut snap, &mut clock, "village_dusk", e, l, SkyState { time: 0.515, wetness: 0.9, cloud: 0.45, ..SkyState::default() }, biome("home_valley"), 0); }
-        if wanted("river_night") { let e = Vec3::new(-11.5, wd.generator.ground_y(-12, -33) as f32 + 2.62, -32.5); let l = e + Vec3::new(-3.0, 0.0, -30.0); shoot(&mut r, &mut snap, &mut clock, "river_night", e, l, SkyState { time: 0.66, cloud: 0.2, ..SkyState::default() }, biome("home_valley"), 0); }
+        if wanted("river_night") { let (e, l) = (Vec3::new(-14.0, 99.0, -43.0), Vec3::new(-44.0, 101.0, -38.0)); shoot(&mut r, &mut snap, &mut clock, "river_night", e, l, SkyState { time: 0.58, cloud: 0.25, ..SkyState::default() }, biome("home_valley"), 0); }
         if wanted("village_night") { let e = village + Vec3::new(20.0, 7.0, 24.0); shoot(&mut r, &mut snap, &mut clock, "village_night", e, village + Vec3::new(0.0, 2.0, 0.0), SkyState { time: 0.64, wetness: 0.8, cloud: 0.2, ..SkyState::default() }, biome("home_valley"), 0); }
         if wanted("workshop") { let (e, l) = find_view(&cols, &reg, mid, 40, 1); shoot(&mut r, &mut snap, &mut clock, "workshop", e, l, SkyState { time: 0.2, in_cave: 0.4, ..SkyState::default() }, biome("home_valley"), 0); }
         if wanted("forest_noon") {

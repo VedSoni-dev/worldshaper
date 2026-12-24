@@ -45,6 +45,7 @@ pub struct GlobalsData {
     pub screen: [f32; 4], pub shadow: [f32; 4], pub post: [f32; 4], pub quality: [f32; 4], pub ripple: [f32; 4], pub ripple_color: [f32; 4], pub target_block: [f32; 4], pub extra: [f32; 4], pub misc: [f32; 4], pub post2: [f32; 4],
     pub held_light: [f32; 4], pub rain: [f32; 4], pub bolt: [f32; 4], pub sun_screen: [f32; 4],
     pub sky_fx: [f32; 4], pub moons: [[f32; 4]; 4],
+    pub grade_lo: [f32; 4], pub grade_hi: [f32; 4], pub air: [f32; 4], pub mote: [f32; 4], pub mote_color: [f32; 4], pub land: [f32; 4],
 }
 
 /// What the quality step and the settings currently allow. Passes should scale their own work with it.
@@ -55,6 +56,8 @@ pub struct QualityState {
     /// Scene resolution relative to the output.
     pub render_scale: f32,
     pub shadows: bool,
+    /// Contact darkness, mirrors in water and wet ground, lit air.
+    pub contact: bool, pub mirrors: bool, pub air: bool,
     /// Second cascade in use.
     pub far_shadows: bool,
     pub bloom: bool,

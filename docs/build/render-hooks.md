@@ -85,6 +85,7 @@ renderer.add_light(world_pos, [r, g, b], radius_m, ttl_s);
 - More than 32 near the camera: the strongest for their distance win (`power * radius^2 / distance^2`), the rest are dropped that frame. Lights further than 72 m + radius are ignored. Up to 256 may be queued or alive.
 - The lead already adds one light per entity with `EntView::glow > 0` (colour from `tint`, warm when 0) and the player's held light: do not add those again.
 - **Lighting your own geometry**: on the CPU, `ctx.lights.at(world_pos) -> Vec3` is the moving light reaching a point (already faded, direction-less); add it to a part's or particle's light. In a shader with `SCENE_WGSL`: `dynamic_light(rel, n)` (multiply by albedo and add). `ctx.lights.count()` says how many are on.
+- Wet and smooth surfaces also shine from these lights (`moving_light` in `SCENE_WGSL` returns light and shine).
 - Cost measured with 32 lights on screen: see docs/build/renderer.md.
 
 ## Light you can share

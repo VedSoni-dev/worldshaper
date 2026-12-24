@@ -158,6 +158,18 @@ fn main() {
         }
         st
     };
+    // 160 frames as fast as they go: (last stats, the best tenth's GPU time, wall time per frame)
+    let cost = |r: &mut Renderer, snap: &mut Snapshot, s: &Shot, clock: &mut f32| -> (ws_render::FrameStats, f32, f32) {
+        let _ = r.capture(8, 8);
+        let t = Instant::now();
+        let mut ms = Vec::with_capacity(160);
+        let mut st = ws_render::FrameStats::default();
+        for _ in 0..160 { st = run(r, snap, s, 1, clock); ms.push(r.cpu_split().gpu_last); }
+        let _ = r.capture(8, 8);
+        let wall = t.elapsed().as_secs_f32() * 1000.0 / 160.0;
+        ms.sort_by(f32::total_cmp);
+        (st, ms[16], wall)
+    };
     // settle: upload everything, let fades finish
     run(&mut r, &mut snap, &shots[0], 2, &mut clock);
     r.flush_uploads();
@@ -182,17 +194,31 @@ fn main() {
             let s = &shots[view];
             for step in 0..=5u8 {
                 r.quality_step(step);
-                let st = run(&mut r, &mut snap, s, 150, &mut clock);
+                run(&mut r, &mut snap, s, 20, &mut clock);
+                let (st, best, wall) = cost(&mut r, &mut snap, s, &mut clock);
                 let q = r.quality();
                 let px = r.capture(w, h);
                 let path = out_dir.join(format!("q{step}_{vi}.png"));
                 save(&path, w, h, &px);
                 let passes: Vec<String> = r.pass_stats().iter().map(|p| format!("{} {:.2}", p.name, p.gpu_ms)).collect();
-                println!("quality {step} {vi:<7} scale {:.2} ({}x{}) shadows {}/{} bloom {} far {:.0} m: gpu {:.2} ms, draws {}, quads {}, draws by kind {:?}\n    {}",
+                println!("quality {step} {vi:<7} scale {:.2} ({}x{}) shadows {}/{} bloom {} far {:.0} m: best {best:.2}, frame {wall:.2} ms, gpu {:.2} ms, draws {}, quads {}, draws by kind {:?}\n    {}",
                     q.render_scale, (w as f32 * q.render_scale) as u32, (h as f32 * q.render_scale) as u32, q.shadows, q.far_shadows, q.bloom, q.far, st.gpu_ms, st.draws, st.quads, r.draw_split(), passes.join(", "));
             }
         }
         r.quality_step(0);
+        // what single features cost at full resolution: the same view with each one off
+        for (view, vi) in [(3usize, "ground"), (22usize, "lights at night")] {
+            let s = &shots[view];
+            let full = { r.quality_step(1); r.quality_step(0); r.quality() };
+            for (what, q) in [("everything", full), ("no contact", ws_render::QualityState { contact: false, ..full }), ("no lit air", ws_render::QualityState { air: false, ..full }), ("no mirrors", ws_render::QualityState { mirrors: false, ..full }),
+                ("no far shadow", ws_render::QualityState { far_shadows: false, ..full }), ("no shadow", ws_render::QualityState { far_shadows: false, shadows: false, ..full }), ("no bloom", ws_render::QualityState { bloom: false, ..full }), ("everything", full)] {
+                r.override_quality(q);
+                run(&mut r, &mut snap, s, 20, &mut clock);
+                let (_, best, wall) = cost(&mut r, &mut snap, s, &mut clock);
+                println!("feature {vi:<16} {what:<14} best {best:.2} ms, frame {wall:.2} ms");
+            }
+        }
+        r.quality_step(1); r.quality_step(0);
     }
 
     if bench > 0 {

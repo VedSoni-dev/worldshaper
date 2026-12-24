@@ -27,19 +27,33 @@ pub(crate) struct Targets {
     pub bg_blur_a: wgpu::BindGroup,
     pub bg_blur_b: wgpu::BindGroup,
     pub bg_final: Option<wgpu::BindGroup>,
-    /// Scene depth as a texture (water depth, cloud occlusion).
+    /// Scene depth as a texture (cloud occlusion, mist).
     pub bg_depth: wgpu::BindGroup,
+    pub hdr_tex: wgpu::Texture,
+    /// The opaque scene copied before water is drawn: what water and puddles mirror and bend.
+    pub copy_tex: wgpu::Texture,
+    /// Half resolution contact darkness (raw, then smoothed), quarter resolution air (mist, shafts, glow round lamps).
+    pub ao_view: wgpu::TextureView,
+    pub ao_soft_view: wgpu::TextureView,
+    pub air_view: wgpu::TextureView,
+    /// Group "view" = (scene depth, a picture, sampler): with the scene copy, the raw darkness, the smoothed darkness, the air.
+    pub bg_view_copy: wgpu::BindGroup,
+    pub bg_view_ao: wgpu::BindGroup,
+    pub bg_view_ao_soft: wgpu::BindGroup,
+    pub bg_view_air: wgpu::BindGroup,
     pub bytes: u64,
 }
 
-pub(crate) struct PostLayouts { pub post: wgpu::BindGroupLayout, pub depth: wgpu::BindGroupLayout }
+pub(crate) struct PostLayouts { pub post: wgpu::BindGroupLayout, pub depth: wgpu::BindGroupLayout, pub view: wgpu::BindGroupLayout }
 impl PostLayouts {
     pub fn new(gpu: &Gpu) -> Self {
         let fs = wgpu::ShaderStages::FRAGMENT;
         let post = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("post"), entries: &[
             tex_entry(0, fs, wgpu::TextureViewDimension::D2, FLOAT_TEX), tex_entry(1, fs, wgpu::TextureViewDimension::D2, FLOAT_TEX), samp_entry(2, fs, wgpu::SamplerBindingType::Filtering)] });
         let depth = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("scene depth"), entries: &[tex_entry(0, fs, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth)] });
-        PostLayouts { post, depth }
+        let view = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("view"), entries: &[
+            tex_entry(0, fs, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth), tex_entry(1, fs, wgpu::TextureViewDimension::D2, FLOAT_TEX), samp_entry(2, fs, wgpu::SamplerBindingType::Filtering)] });
+        PostLayouts { post, depth, view }
     }
     pub fn group(&self, gpu: &Gpu, a: &wgpu::TextureView, b: &wgpu::TextureView, s: &wgpu::Sampler) -> wgpu::BindGroup {
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("post"), layout: &self.post, entries: &[bind_tex(0, a), bind_tex(1, b), bind_samp(2, s)] })
@@ -54,7 +68,13 @@ impl Targets {
         let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
         let mut bytes = 0u64;
         let hdr_bpp = if gpu.hdr_format == wgpu::TextureFormat::Rg11b10Ufloat { 4 } else { 8 };
-        let hdr = gpu.texture("hdr", render.0, render.1, 1, 1, gpu.hdr_format, rt);
+        let hdr = gpu.texture("hdr", render.0, render.1, 1, 1, gpu.hdr_format, rt | wgpu::TextureUsages::COPY_SRC);
+        let copy_tex = gpu.texture("scene copy", render.0, render.1, 1, 1, gpu.hdr_format, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+        let (hw, hh) = ((render.0 / 2).max(1), (render.1 / 2).max(1));
+        let ao_view = view(&gpu.texture("contact", hw, hh, 1, 1, wgpu::TextureFormat::R8Unorm, rt));
+        let ao_soft_view = view(&gpu.texture("contact soft", hw, hh, 1, 1, wgpu::TextureFormat::R8Unorm, rt));
+        let air_view = view(&gpu.texture("air", (hw / 2).max(1), (hh / 2).max(1), 1, 1, wgpu::TextureFormat::Rgba16Float, rt));
+        bytes += (render.0 * render.1) as u64 * hdr_bpp + (hw * hh) as u64 * 4;
         let depth = gpu.texture("depth", render.0, render.1, 1, 1, DEPTH_FORMAT, rt);
         let ldr_tex = gpu.texture("ldr", render.0, render.1, 1, 1, LDR_FORMAT, rt);
         bytes += (render.0 * render.1) as u64 * (hdr_bpp + 4 + 4);
@@ -88,12 +108,14 @@ impl Targets {
         let bg_blur_b = lay.group(gpu, &blur_b, &blur_b, s);
         let bg_final = final_view.as_ref().map(|v| lay.group(gpu, v, v, s));
         let bg_depth = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("scene depth"), layout: &lay.depth, entries: &[bind_tex(0, &depth_view)] });
-        Targets { render, hdr_view, depth_view, ldr_view, final_view, bloom_views, blur_a, blur_b, ui_blur, bg_bloom_down, bg_bloom_up, bg_tonemap, bg_ldr, bg_blur_a, bg_blur_b, bg_final, bg_depth, bytes }
+        let vg = |v: &wgpu::TextureView| gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("view"), layout: &lay.view, entries: &[bind_tex(0, &depth_view), bind_tex(1, v), bind_samp(2, s)] });
+        let (bg_view_copy, bg_view_ao, bg_view_ao_soft, bg_view_air) = (vg(&view(&copy_tex)), vg(&ao_view), vg(&ao_soft_view), vg(&air_view));
+        Targets { hdr_tex: hdr, copy_tex, ao_view, ao_soft_view, air_view, bg_view_copy, bg_view_ao, bg_view_ao_soft, bg_view_air, render, hdr_view, depth_view, ldr_view, final_view, bloom_views, blur_a, blur_b, ui_blur, bg_bloom_down, bg_bloom_up, bg_tonemap, bg_ldr, bg_blur_a, bg_blur_b, bg_final, bg_depth, bytes }
     }
 }
 
 /// Everything in `Shared`: uniform buffers, shadow maps, pattern and noise textures, material table, samplers.
-pub(crate) fn make_shared(gpu: &Gpu) -> Shared {
+pub(crate) fn make_shared(gpu: &Gpu) -> (Shared, crate::glow::GlowMap, crate::land::Land) {
     let d = &gpu.device;
     let all = wgpu::ShaderStages::VERTEX_FRAGMENT;
     let fs = wgpu::ShaderStages::FRAGMENT;
@@ -108,7 +130,7 @@ pub(crate) fn make_shared(gpu: &Gpu) -> Shared {
     // top-down depth of what is overhead near the camera, read by the weather particles
     let rain_tex = gpu.texture("rain map", RAIN_RES, RAIN_RES, 1, 1, SHADOW_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
     let rain_view = rain_tex.create_view(&wgpu::TextureViewDescriptor::default());
-    let rain_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rain map"), entries: &[tex_entry(0, wgpu::ShaderStages::VERTEX, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth)] });
+    let rain_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rain map"), entries: &[tex_entry(0, all, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth)] });
     let rain_bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("rain map"), layout: &rain_layout, entries: &[bind_tex(0, &rain_view)] });
 
     let sampler = |label: &str, addr: wgpu::AddressMode, filter: wgpu::FilterMode, mip: wgpu::MipmapFilterMode, aniso: u16, cmp: Option<wgpu::CompareFunction>| d.create_sampler(&wgpu::SamplerDescriptor {
@@ -121,16 +143,22 @@ pub(crate) fn make_shared(gpu: &Gpu) -> Shared {
     let shadow_tex = gpu.texture("shadow maps", SHADOW_RES, SHADOW_RES, 2, 1, SHADOW_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
     let shadow_view = shadow_tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
 
-    // patterns: R8 array with a full mip chain
+    // patterns: tone, slope and hollows, with a full mip chain
     let ps = patterns::SIZE as u32;
     let pmips = ps.trailing_zeros() + 1;
-    let ptex = gpu.texture("patterns", ps, ps, patterns::LAYERS as u32, pmips, wgpu::TextureFormat::R8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+    let ptex = gpu.texture("patterns", ps, ps, patterns::LAYERS as u32, pmips, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
     let pdata = patterns::generate();
-    for layer in 0..patterns::LAYERS {
-        let l0 = &pdata[layer * patterns::SIZE * patterns::SIZE..(layer + 1) * patterns::SIZE * patterns::SIZE];
-        write_tex(gpu, &ptex, 0, layer as u32, ps, 1, l0);
-        for (m, data) in patterns::mips(l0, patterns::SIZE, 1).iter().enumerate() { write_tex(gpu, &ptex, m as u32 + 1, layer as u32, ps >> (m + 1), 1, data); }
-    }
+    let sheets: Vec<Vec<Vec<u8>>> = std::thread::scope(|sc| {
+        let pdata = &pdata;
+        let hs: Vec<_> = (0..patterns::LAYERS).collect::<Vec<_>>().chunks(patterns::LAYERS.div_ceil(8)).map(|ls| { let ls = ls.to_vec(); sc.spawn(move || ls.into_iter().map(|l| {
+            let l0 = patterns::relief(l, &pdata[l * patterns::SIZE * patterns::SIZE..(l + 1) * patterns::SIZE * patterns::SIZE]);
+            let mut chain = patterns::mips(&l0, patterns::SIZE, 4);
+            chain.insert(0, l0);
+            chain
+        }).collect::<Vec<_>>()) }).collect();
+        hs.into_iter().flat_map(|h| h.join().expect("pattern thread")).collect()
+    });
+    for (layer, chain) in sheets.iter().enumerate() { for (m, data) in chain.iter().enumerate() { write_tex(gpu, &ptex, m as u32, layer as u32, ps >> m, 4, data); } }
     let pview = ptex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
     let ns = patterns::NOISE_SIZE as u32;
     let ntex = gpu.texture("noise", ns, ns, 1, ns.trailing_zeros() + 1, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
@@ -139,26 +167,39 @@ pub(crate) fn make_shared(gpu: &Gpu) -> Shared {
     for (m, data) in patterns::mips(&ndata, patterns::NOISE_SIZE, 4).iter().enumerate() { write_tex(gpu, &ntex, m as u32 + 1, 0, ns >> (m + 1), 4, data); }
     let nview = ntex.create_view(&wgpu::TextureViewDescriptor::default());
 
+    let qs = patterns::PAINT_SIZE as u32;
+    let qtex = gpu.texture("paint", qs, qs, 1, qs.trailing_zeros() + 1, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+    let qdata = patterns::generate_paint();
+    write_tex(gpu, &qtex, 0, 0, qs, 4, &qdata);
+    for (m, data) in patterns::mips(&qdata, patterns::PAINT_SIZE, 4).iter().enumerate() { write_tex(gpu, &qtex, m as u32 + 1, 0, qs >> (m + 1), 4, data); }
+    let qview = qtex.create_view(&wgpu::TextureViewDescriptor::default());
+    let glow = crate::glow::GlowMap::new(gpu);
+    let land = crate::land::Land::new(gpu);
+
     let material_buffer = gpu.buffer("materials", (material::MAX_MATERIALS * std::mem::size_of::<material::MaterialGpu>()) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
     let lights_buf = gpu.buffer("moving lights", crate::lights::LightSink::GPU_BYTES, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
     let scene_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("scene"), entries: &[
         tex_entry(0, fs, wgpu::TextureViewDimension::D2Array, wgpu::TextureSampleType::Depth),
         samp_entry(1, fs, wgpu::SamplerBindingType::Comparison),
         tex_entry(2, fs, wgpu::TextureViewDimension::D2Array, FLOAT_TEX),
-        samp_entry(3, fs, wgpu::SamplerBindingType::Filtering),
+        samp_entry(3, all, wgpu::SamplerBindingType::Filtering),
         tex_entry(4, fs, wgpu::TextureViewDimension::D2, FLOAT_TEX),
         storage_entry(5, all),
         storage_entry(6, fs),
+        tex_entry(7, fs, wgpu::TextureViewDimension::D2, FLOAT_TEX),
+        tex_entry(8, fs, wgpu::TextureViewDimension::D3, FLOAT_TEX),
+        tex_entry(9, fs, wgpu::TextureViewDimension::D3, FLOAT_TEX),
+        tex_entry(10, all, wgpu::TextureViewDimension::D2, FLOAT_TEX),
     ] });
     let scene = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("scene"), layout: &scene_layout, entries: &[
-        bind_tex(0, &shadow_view), bind_samp(1, &shadow_sampler), bind_tex(2, &pview), bind_samp(3, &linear_repeat), bind_tex(4, &nview), bind_buf(5, &material_buffer), bind_buf(6, &lights_buf)] });
+        bind_tex(0, &shadow_view), bind_samp(1, &shadow_sampler), bind_tex(2, &pview), bind_samp(3, &linear_repeat), bind_tex(4, &nview), bind_buf(5, &material_buffer), bind_buf(6, &lights_buf), bind_tex(7, &qview), bind_tex(8, &glow.tint_view), bind_tex(9, &glow.way_view), bind_tex(10, &land.view)] });
     let mat_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("materials"), entries: &[storage_entry(5, all)] });
     let mat_bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("materials"), layout: &mat_layout, entries: &[bind_buf(5, &material_buffer)] });
     let mist_buf = gpu.buffer("mist emitters", 16 + 48 * 16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
     let mist_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("mist"), entries: &[uniform_entry(1, wgpu::ShaderStages::VERTEX)] });
     let mist_bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("mist"), layout: &mist_layout, entries: &[bind_buf(1, &mist_buf)] });
-    Shared { globals_layout, globals_main, globals_shadow, scene_layout, scene, linear_clamp, linear_repeat, nearest_clamp, shadow_sampler, shadow_view, material_buffer, globals_buf, globals_rain, rain_view, rain_layout, rain_bind, mat_layout, mat_bind, lights_buf, mist_buf, mist_layout, mist_bind,
-        shadow_layers: [layer_view(&shadow_tex, 0), layer_view(&shadow_tex, 1)] }
+    (Shared { globals_layout, globals_main, globals_shadow, scene_layout, scene, linear_clamp, linear_repeat, nearest_clamp, shadow_sampler, shadow_view, material_buffer, globals_buf, globals_rain, rain_view, rain_layout, rain_bind, mat_layout, mat_bind, lights_buf, mist_buf, mist_layout, mist_bind,
+        shadow_layers: [layer_view(&shadow_tex, 0), layer_view(&shadow_tex, 1)] }, glow, land)
 }
 
 fn layer_view(t: &wgpu::Texture, layer: u32) -> wgpu::TextureView {

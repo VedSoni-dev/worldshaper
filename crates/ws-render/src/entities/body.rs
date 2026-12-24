@@ -464,7 +464,7 @@ fn bug(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
         b.at(v3(0.0, -0.01, -r * 0.5), rx(0.12 + 0.2 * fly + (p.t * 3.0).sin() * 0.04), |b| {
             b.put(bx([0.0, 0.0, -ab * 0.5], [r * 1.25, r * 1.15, ab], pal.body).r(0.95).tp(0.6, AX_Z).rot(ry(PI)).pat(Pattern::Strata, pal.accent, 0));
             for i in 0..3 { let k = (i as f32 + 0.6) / 3.4; let s = 1.0 - 0.3 * k; b.put(bx([0.0, 0.0, -ab * k], [r * 1.29 * s, r * 1.19 * s, ab * 0.13], pal.accent).r(0.95)); }
-            if pal.glow > 0 { b.put(bx([0.0, 0.0, -ab * 0.86], [r * 0.9, r * 0.84, ab * 0.4], pal.glow_col).r(1.0).em(230)); }
+            if pal.glow > 0 { b.put(bx([0.0, 0.0, -ab * 0.86], [r * 0.9, r * 0.84, ab * 0.4], pal.glow_col).r(1.0).em((230.0 / b.scl.y.max(1.0)).max(60.0) as u8)); }
             else if d.spikes { b.put(bx([0.0, 0.0, -ab - 0.03], [0.03, 0.03, 0.1], pal.dark).r(0.3).tp(0.1, AX_Z).rot(ry(PI))); }
         });
         if d.wings {

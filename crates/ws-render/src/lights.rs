@@ -44,7 +44,7 @@ impl LightSink {
     /// Add a light at world position `pos`. `ttl` seconds: it fades out over that time. `ttl <= 0`: this frame only, so call
     /// again every frame for something that stays (a held spell, a fire). Lights beyond the 32 strongest near the camera are dropped.
     pub fn add(&self, pos: Vec3, color: [f32; 3], radius: f32, ttl: f32) {
-        if !(radius > 0.05) || !pos.is_finite() { return; }
+        if radius.is_nan() || radius <= 0.05 || !pos.is_finite() { return; }
         let mut q = self.queued.borrow_mut();
         if q.len() < MAX_QUEUED { q.push(DynLight { pos, color: color.map(|c| if c.is_finite() { c.clamp(0.0, 64.0) } else { 0.0 }), radius: radius.min(48.0), ttl, age: 0.0 }); }
     }

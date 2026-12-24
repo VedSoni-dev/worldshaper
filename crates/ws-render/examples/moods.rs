@@ -170,7 +170,7 @@ fn find_view(c: &world::Cols, reg: &Registry, mid: BlockPos, reach: i32, kind: u
                 let b = a + i as f32 * 0.14;
                 let dir = Vec3::new(b.cos() * e.cos(), e.sin(), b.sin() * e.cos());
                 let (t, hp, cell) = first_hit(c, eye, dir, 60.0);
-                if t < 1.6 { score -= 8.0; continue; }
+                if t < 1.6 || kind == 2 && t < 5.0 && e > -0.3 { score -= 8.0; continue; }
                 if cell.is_air() { score -= 0.3; continue; }
                 let id = cell.block().0; if !seen.contains(&id) { seen.push(id); }
                 let wet = reg.block(cell.block()).shape == Shape::Liquid;
@@ -392,7 +392,7 @@ fn main() {
         let mid = BlockPos::new(-10, wd.generator.ground_y(-10, -82) + 1, -82);
         let village = Vec3::new(mid.x as f32, mid.y as f32, mid.z as f32);
         if wanted("village_dusk") { let (e, l) = find_view(&cols, &reg, mid, 40, 2); shoot(&mut r, &mut snap, &mut clock, "village_dusk", e, l, SkyState { time: 0.515, wetness: 0.9, cloud: 0.45, ..SkyState::default() }, biome("home_valley"), 0); }
-        if wanted("river_night") { let (e, l) = find_view(&cols, &reg, mid, 60, 0); shoot(&mut r, &mut snap, &mut clock, "river_night", e, l, SkyState { time: 0.66, cloud: 0.2, ..SkyState::default() }, biome("home_valley"), 0); }
+        if wanted("river_night") { let e = Vec3::new(-11.5, wd.generator.ground_y(-12, -33) as f32 + 2.62, -32.5); let l = e + Vec3::new(-3.0, 0.0, -30.0); shoot(&mut r, &mut snap, &mut clock, "river_night", e, l, SkyState { time: 0.66, cloud: 0.2, ..SkyState::default() }, biome("home_valley"), 0); }
         if wanted("village_night") { let e = village + Vec3::new(20.0, 7.0, 24.0); shoot(&mut r, &mut snap, &mut clock, "village_night", e, village + Vec3::new(0.0, 2.0, 0.0), SkyState { time: 0.64, wetness: 0.8, cloud: 0.2, ..SkyState::default() }, biome("home_valley"), 0); }
         if wanted("workshop") { let (e, l) = find_view(&cols, &reg, mid, 40, 1); shoot(&mut r, &mut snap, &mut clock, "workshop", e, l, SkyState { time: 0.2, in_cave: 0.4, ..SkyState::default() }, biome("home_valley"), 0); }
         if wanted("forest_noon") {

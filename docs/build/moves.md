@@ -31,7 +31,7 @@ Each cell: seconds to the last blow, health lost (of 100, healing included), dea
 | strawking | 103 s, 25, 0 | 98 s, 102, 0 | 109 s, 153, 0 | 123 s, 99, 0 | 97 s, 99, 0 | Spared, 25 s |
 | moonmoth | 84 s, 6, 0 | 128 s, 39, 0 | 132 s, 20, 0 | 86 s, 50, 0 | 99 s, 20, 0 (Spared) | Spared, 27 s |
 | thunderhoof | 74 s, 40, 0 | 76 s, 63, 0 | 78 s, 200, 0 | 85 s, 208, 0 | 137 s, 167, 0 | Spared, 28 s |
-| noontyrant | 83 s, 41, 0 | 116 s, 82, 0 | 95 s, 136, 0 | 82 s, 284, 0 | 357 s, 161, 0 (Gone) | Spared, 27 s |
+| noontyrant | 74 s, 61, 0 | 68 s, 58, 0 | 63 s, 106, 0 | 78 s, 220, 0 | 165 s, 132, 0 | Spared, 27 s |
 | unmoored | 91 s, 37, 0 | 103 s, 143, 0 | 98 s, 183, 0 | 98 s, 253, 0 | 104 s, 125, 0 | Spared, 25 s |
 | pilgrim | 118 s, 48, 0 | 116 s, 125, 0 | 119 s, 178, 0 | 177 s, 547, 1 | 145 s, 165, 0 | Spared, 49 s |
 | pinefather | 101 s, 56, 0 | 117 s, 110, 0 | 126 s, 141, 0 | 143 s, 289, 0 | 141 s, 168, 0 | Spared, 28 s |
@@ -48,7 +48,7 @@ Each cell: seconds to the last blow, health lost (of 100, healing included), dea
 | author | 152 s, 38, 0 | 162 s, 108, 0 | 156 s, 150, 0 | 182 s, 351, 0 | 169 s, 127, 0 | Spared, 27 s |
 
 The trick is worked by the bot with a player's means (drops the salt, places the lamp, wets it), not by walking it to the arena's lever.
-`boss_content_is_whole` checks separately that each arena holds the blocks its trick needs. The Noon Tyrant without shade is meant to be close to hopeless.
+`boss_content_is_whole` checks separately that each arena holds the blocks its trick needs. The Noon Tyrant without shade is hard, not hopeless (armour 80, the sun mends it by 5): it falls in 165 s on Fair, more than twice as long as with shade.
 
 ## Habits
 `Unwatched` (new): cannot move or finish a tell while the player looks at it with nothing solid between (tallwait, nearer tree, caryatid).

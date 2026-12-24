@@ -363,7 +363,7 @@ impl Game {
             // those sections; the card lifts once they are redrawn, so the first look is finished, not popping in.
             if let Some((from, busy_at)) = self.settling {
                 let ticked = self.session.as_ref().is_some_and(|s| s.sim.shared.ticks_run.load(std::sync::atomic::Ordering::Relaxed) >= 3);
-                let busy = self.meshes.pending() > 0 || self.meshes.in_flight() > 0 || self.renderer.pending_uploads() > 0;
+                let busy = self.meshes.pending() > 0 || self.meshes.in_flight() > 0 || self.renderer.pending_sections() > 0;
                 if busy || !ticked { self.settling = Some((from, now)); }
                 progress = 1.0;
                 if (ticked && now - busy_at > 0.2 && now - from > 0.5) || now - from > 4.0 {

@@ -437,6 +437,8 @@ fn emptied(b: &mut Bucket, now: u64) {
 
 impl Engine {
     pub fn new() -> Engine { Engine::default() }
+    /// Loaded and not compiled yet.
+    pub fn from_save(&self) -> bool { self.from_save }
 
     // ------------------------------------------------------------ registry and laws
     /// Recompile after any definition or law change. Budgets, cooldowns and queues survive.

@@ -575,6 +575,8 @@ impl Entities {
             let lean_q = if lean.abs() > 1e-3 || blow.is_some() { Quat::from_axis_angle(Vec3::Y.cross(st.fx.dir).normalize_or(Vec3::X), lean) * Quat::from_axis_angle(Vec3::Y.cross(yaw_forward(yaw)).normalize_or(Vec3::X), blow.map(|b| b.lean).unwrap_or(0.0)) } else { Quat::IDENTITY };
             let mut b = Builder::new(&mut self.parts, cap, Xf::new(lean_q * yaw_quat(yaw) * tq, p), 1.0);
             b.shine = dark; b.fade = tfade;
+            // under a giant's belly its body would be the whole view: it thins out while the eye is inside it
+            if scale > 2.0 { let d = pos - f.cam; let k = ((Vec3::new(d.x, 0.0, d.z).length() / scale - 0.3) / 0.35).clamp(0.0, 1.0); b.fade = (b.fade as f32 * (0.3 + 0.7 * k)) as u8; }
             b.scl = scl; b.lod = lod; b.sky = st.sky as u8; b.block = st.blk as u8; b.tint = e.tint;
             b.flash = if stopped { if soft { 90 } else { 255 } } else if e.hurt < 6 {
                 // a small thing lights up whole; on a giant the same flash would be the whole view, and hide what it is about to do

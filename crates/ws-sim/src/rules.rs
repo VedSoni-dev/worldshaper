@@ -138,7 +138,9 @@ pub(crate) fn falling_bodies(w: &mut World) {
 pub fn rebuild(w: &mut World) {
     let laws = w.law.engine_laws(&w.reg);
     // law selectors that test properties see villagers as their body makes them and the player as they are now
-    w.rules.0.people = People { villager: crate::villager_body::base_props(), player: w.player.props };
+    // the first compile after a load sees the player the last compile before the save saw (save.rs `Seen`)
+    let player = if w.rules.0.from_save() { w.rules.0.people.player } else { w.player.props };
+    w.rules.0.people = People { villager: crate::villager_body::base_props(), player };
     w.rules.0.compile(w.reg.clone(), &laws);
 }
 /// Called by the lead: tick phase "rule engine" (events of last tick via `w.last_events()`, timers, active cells, random ticks).

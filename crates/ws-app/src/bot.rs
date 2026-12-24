@@ -251,6 +251,7 @@ impl Bot {
         Ok(match c.get(1).map(|s| s.as_str()).unwrap_or("") {
             "teleport" => Command::Teleport { x: num(c, 2)?, y: num(c, 3)?, z: num(c, 4)? },
             "time" => Command::SetTime(num(c, 2)?),
+            "weather" => Command::SetWeather(match c.get(2).map(|s| s.as_str()).unwrap_or("") { "clear" => WeatherKind::Clear, "cloudy" => WeatherKind::Cloudy, "rain" => WeatherKind::Rain, "storm" => WeatherKind::Storm, "snow" => WeatherKind::Snow, "fog" => WeatherKind::Fog, "ash" => WeatherKind::Ash, x => return Err(format!("no weather {x}")) }),
             "skip" => Command::SkipTicks(num(c, 2)?),
             "give" => {
                 let kind = match c.get(2).map(|s| s.as_str()) { Some("block") => ThingKind::Block, Some("item") => ThingKind::Item, Some("creature") => ThingKind::Creature, Some("spell") => ThingKind::Spell, _ => return Err("give block|item|creature|spell <key> [count]".into()) };

@@ -168,7 +168,7 @@
     props: {Alive: 100, Mass: 30, Size: 90, Speed: 55, Levity: 25, Armor: 80, Strength: 80, Heat: 60, Glow: 100,
             Aggressive: 85, Senses: 100, Magic: 60, Dread: 70, Loud: 40},
     hp: 400, damage: 24,
-    look: (base: 0xF2E3B0, accent: 0xE0A85A, pattern: Ripples, contrast: 30, top: 0xFBF3D6),
+    look: (base: 0xB4552A, accent: 0x3A1E16, pattern: Ripples, contrast: 65, top: 0xE6A83E),
     body: (plan: Biped, leg_pct: 170, neck_pct: 90, tail_pct: 0, head_pct: 70, girth_pct: 60, horns: 8, ears: 0, eyes: 1),
     drops: [(item: (kind: Item, key: "tyrant_eye"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "lumen_dust"), min: 6, max: 8, chance_pct: 100), (item: (kind: Block, key: "salt_crystal"), min: 3, max: 4, chance_pct: 100)],
     habitat: (biomes: ["saltflat", "dry_steppe"], weight: 1, group_min: 1, group_max: 1, y_min: 90, y_max: 160, light_min: 12, light_max: 15),

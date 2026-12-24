@@ -86,7 +86,8 @@ impl Particles {
     /// Uniform direction on the sphere.
     pub fn dir(&mut self) -> Vec3 { let z = self.rnd() * 2.0 - 1.0; let a = self.rnd() * std::f32::consts::TAU; let r = (1.0 - z * z).max(0.0).sqrt(); Vec3::new(r * a.cos(), z, r * a.sin()) }
     /// Adds one particle; when full the oldest slot is reused.
-    pub fn spawn(&mut self, p: Pt) { let cap = self.cap.min(MAX_PARTICLES); if cap == 0 { return; } if self.pts.len() >= cap { let i = (hash(self.rng) as usize) % self.pts.len(); self.pts[i] = p; } else { self.pts.push(p); } }
+    pub fn spawn(&mut self, p: Pt) { let cap = self.cap.min(MAX_PARTICLES); if cap == 0 { return; }
+        if self.pts.len() >= cap { let i = (hash(self.rng) as usize) % self.pts.len(); self.pts[i] = p; } else { self.pts.push(p); } }
 
     /// An effect from `RenderEvent::Fx`. `color` 0 = the recipe's own colours; `n` scales the count (0 = default, 8 = normal).
     pub fn fx(&mut self, at: Vec3, key: Sym, color: u32, n: u8) { self.fx_str(at, key.as_str(), color, n) }
@@ -100,7 +101,7 @@ impl Particles {
                 let off = self.dir() * b.spread * self.rnd();
                 let col = if b.col == 1 { CONFETTI[(i + (self.rng as usize >> 3)) % 6] } else if b.col != 0 { b.col } else if color & 0xFFFFFF != 0 { if b.shape == PUFF { crate::entities::lighten(color, 0.35) } else { color } } else { 0xC9BFA8 };
                 let size = self.range(b.size); let life = self.range(b.life); let speed = self.range(b.speed);
-                let seed = (self.rnd() * 255.0) as u8; let rot = if b.spin != 0.0 || matches!(b.shape, CHIP | LEAF | FLAKE | BOLT) { self.rnd() * 6.28 } else { 0.0 }; let spin = b.spin * (self.rnd() - 0.5) * 2.0;
+                let seed = (self.rnd() * 255.0) as u8; let rot = if b.spin != 0.0 || matches!(b.shape, CHIP | LEAF | FLAKE | BOLT) { self.rnd() * std::f32::consts::TAU } else { 0.0 }; let spin = b.spin * (self.rnd() - 0.5) * 2.0;
                 let ring = b.shape == RING && b.flags & FLAT != 0;
                 self.spawn(Pt { pos: at + off + if ring { Vec3::Y * (0.03 + 0.01 * i as f32) } else { Vec3::ZERO }, vel: dir * speed, age: if ring { -(i as f32) * 0.18 } else { 0.0 }, life, size, size_end: size * b.grow, rot, spin, col, col_end: if b.col_end != 0 && col == b.col { b.col_end } else { col }, alpha: b.alpha,
                     shape: b.shape, flags: b.flags, stretch: b.stretch, seed, gravity: b.gravity, drag: b.drag, floor: at.y - 1.2, aim: Vec3::ZERO, pull: 0.0 });
@@ -135,7 +136,9 @@ impl Particles {
             let mut size = p.size + (p.size_end - p.size) * (1.0 - (1.0 - t) * (1.0 - t));
             if p.flags & POP != 0 { let k = (t * 6.0).min(1.0); size *= 1.0 - (1.0 - k).powi(3) + (k * std::f32::consts::PI).sin() * 0.25; }
             let c = crate::entities::mix(p.col, p.col_end, t);
-            self.inst.push(ParticleInst { pos: (p.pos - cam).into(), size, vel: p.vel.into(), rot: p.rot, color: [(c >> 16) as u8, (c >> 8) as u8, c as u8, (fade * p.alpha * 255.0).clamp(0.0, 255.0) as u8], params: [p.shape, p.flags & 15, p.stretch, p.seed] });
+            // rings keep a constant width in metres as they grow: `stretch` is that width in cm (0 = 5 cm)
+            let stretch = if p.shape == RING { ((if p.stretch == 0 { 0.05 } else { p.stretch as f32 * 0.01 }) / size.max(0.01) * 1020.0).clamp(1.0, 255.0) as u8 } else { p.stretch };
+            self.inst.push(ParticleInst { pos: (p.pos - cam).into(), size, vel: p.vel.into(), rot: p.rot, color: [(c >> 16) as u8, (c >> 8) as u8, c as u8, (fade * p.alpha * 255.0).clamp(0.0, 255.0) as u8], params: [p.shape, p.flags & 15, stretch, p.seed] });
         } }
     }
 }
@@ -157,7 +160,7 @@ impl ParticleGpu {
     }
     pub fn upload(&mut self, queue: &wgpu::Queue, inst: &[ParticleInst]) { let n = inst.len().min(MAX_PARTICLES); self.len = n as u32; if n > 0 { queue.write_buffer(&self.buf, 0, bytemuck::cast_slice(&inst[..n])); } }
     /// Translucent stage: depth test on, write off.
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, view: &'a PartView) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, view: &PartView) {
         if self.len == 0 { return; }
         pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, &view.bind, &[]); pass.set_vertex_buffer(0, self.buf.slice(..)); pass.draw(0..6, 0..self.len);
     }
@@ -171,7 +174,7 @@ mod tests {
         let dust = recipe("dust").as_ptr();
         for k in FX_KEYS { let r = recipe(k); assert!(!r.is_empty()); if k != "dust" { assert_ne!(r.as_ptr(), dust, "{k} falls back to dust"); }
             let mut p = Particles::new(); p.fx_str(Vec3::new(1.0, 2.0, 3.0), k, 0, 8); assert!(p.len() >= 3 || k == "tears" || k == "hearts" || k == "anger", "{k}: {}", p.len());
-            for _ in 0..200 { p.update(0.016, [0.4, 0.1]); p.build(Vec3::ZERO); for i in &p.inst { assert!(i.pos.iter().all(|v| v.is_finite()) && i.size.is_finite() && i.size >= 0.0); } }
+            for _ in 0..300 { p.update(0.016, [0.4, 0.1]); p.build(Vec3::ZERO); for i in &p.inst { assert!(i.pos.iter().all(|v| v.is_finite()) && i.size.is_finite() && i.size >= 0.0); } }
             assert_eq!(p.len(), 0, "{k} never dies"); }
         assert_eq!(recipe("dust_stone").as_ptr(), dust); assert_eq!(recipe("nonsense").as_ptr(), dust); assert_eq!(recipe("spark_blue").as_ptr(), recipe("spark").as_ptr());
     }

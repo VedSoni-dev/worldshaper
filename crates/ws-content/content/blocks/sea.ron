@@ -1,0 +1,175 @@
+// Sea floor, shore and sky blocks. Notes, numbers and worldgen requests: docs/build/sea-sky.md
+// Rules cannot replace water (Hard 100), so reef life spreads over sand and bone, never into open water.
+[
+// ───────────────────────── reef ─────────────────────────
+// Living coral needs water within 4 cells (Thirsty) and bleaches to coral bone without it.
+(key: "furrow_coral", name: "Furrow coral", lore: "A grey-rose boulder folded like a brain. It has had one thought this century and is still on it.",
+ tags: ["coral", "stone", "natural"],
+ props: {Solid: 100, Hard: 28, Mass: 45, Opaque: 100, Alive: 30, Thirsty: 80, Porous: 20, Charm: 12},
+ tool: Mine, sound: "step_stone", look: (base: 0xC9A39A, accent: 0xA67F7C, pattern: Swirl, contrast: 44),
+ forms: [(Withered, "coral_bone")],
+ rules: [
+  // Creeps over the sand beside it while fewer than 5 corals stand within 3 blocks.
+  (on: RandomTick, when: [(c: Adjacent(what: (id: "water"), dirs: 0)), (c: Near(what: (kinds: 1, tag: "coral"), r: 3, cmp: Lt, n: 5))], do: [Spread(to: Me, into: (kinds: 1, tag: "sand"), dirs: 51, count: 1)], chance: 150, cooldown: 20, budget: (cap: 4, regen: 1)),
+ ]),
+(key: "ember_coral", name: "Ember coral", lore: "Pretty as a hearth and about as wise to lean on. The sting arrives a breath after the regret.",
+ tags: ["coral", "stone", "natural"],
+ props: {Solid: 100, Hard: 24, Mass: 35, Opaque: 100, Alive: 30, Thirsty: 80, Toxic: 30, Dread: 8},
+ tool: Mine, sound: "step_stone", look: (base: 0xD08A6A, accent: 0xE8C9A0, pattern: Veins, contrast: 50),
+ forms: [(Withered, "coral_bone")]),
+(key: "lantern_coral", name: "Lantern coral", lore: "It keeps a small green light on for whoever is coming home late along the bottom of the sea.",
+ tags: ["coral", "stone", "light", "natural"],
+ props: {Solid: 100, Hard: 26, Mass: 35, Opaque: 60, Alive: 30, Thirsty: 80, Glow: 40, Charm: 30, Value: 12},
+ tool: Mine, sound: "step_stone", look: (base: 0x7FD9C8, accent: 0xE4FFF2, pattern: Dots, contrast: 55),
+ forms: [(Withered, "coral_bone")],
+ rules: [
+  (on: Touched(by: (kinds: 14)), do: [Fx(fx: "glow_motes", sound: "ripple")], cooldown: 60),
+ ]),
+(key: "spire_coral", name: "Spire coral", lore: "Lilac pipes the current plays one note on. Divers climb them; the tune does not change.",
+ tags: ["coral", "natural"],
+ props: {Solid: 100, Hard: 30, Mass: 30, Opaque: 40, Alive: 30, Thirsty: 80, Climbable: 50, Loud: 30},
+ shape: Post, tool: Mine, sound: "step_stone", look: (base: 0xB7A6C4, accent: 0x8C7AA6, pattern: Rings, contrast: 42),
+ forms: [(Withered, "coral_bone")],
+ rules: [
+  (on: Touched(by: (kinds: 14)), do: [Fx(fx: "ripple", sound: "hum")], cooldown: 40),
+ ]),
+(key: "sea_fan", name: "Sea fan", lore: "A red lace nobody tatted. Small fish stand behind it and believe themselves invisible.",
+ tags: ["plant", "natural"],
+ props: {Solid: 10, Hard: 2, Alive: 25, Thirsty: 90, Opaque: 10, Stealth: 30, Charm: 15},
+ shape: Cross, tool: Cut, sound: "step_water", look: (base: 0xC47C8E, accent: 0x9E5F78, pattern: Veins, contrast: 46),
+ forms: [(Withered, "air")]),
+(key: "wave_anemone", name: "Wave anemone", lore: "A flower that shakes hands. Count your fingers after; the darters who live in it never bother.",
+ tags: ["plant", "natural"],
+ props: {Solid: 5, Hard: 2, Alive: 25, Thirsty: 90, Opaque: 5, Toxic: 15, Sticky: 20, Charm: 25},
+ shape: Tuft, tool: Cut, sound: "step_water", look: (base: 0xD9A7A0, accent: 0xF0DCC8, pattern: Dots, contrast: 44),
+ forms: [(Withered, "air")],
+ rules: [
+  // Its own tenants are mended, everyone else gets the Toxic touch.
+  (on: Touched(by: (kinds: 2, id: "anemone_darter")), do: [Heal(who: Other, amount: 2), Fx(fx: "heal", sound: "ripple")], cooldown: 100),
+ ]),
+(key: "coral_bone", name: "Coral bone", lore: "What a reef leaves when the sea goes out of it. White, light, full of rooms too small to let.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 32, Mass: 30, Opaque: 100, Porous: 35, Brittle: 10, Loud: 20},
+ tool: Mine, sound: "step_stone", look: (base: 0xEDE6D8, accent: 0xD4CBB8, pattern: Pores, contrast: 40)),
+(key: "tabby", name: "Tabby", lore: "Shell, sand and fire. Shore folk pour their walls like porridge and they outlast the family.",
+ tags: ["stone", "built"],
+ props: {Solid: 100, Hard: 44, Mass: 55, Opaque: 100, Armor: 26, Loud: 14},
+ tool: Mine, sound: "step_stone", look: (base: 0xDDD3C2, accent: 0xB9A99A, pattern: Speckle, contrast: 48)),
+
+// ───────────────────────── sponge ─────────────────────────
+// Dry: a soft landing. Dunked: a well you can carry, good for a day and a half of crops, then it wants the sea again.
+(key: "sponge", name: "Sponge", lore: "Dry, it weighs less than its own shadow. Show it water and it remembers what it is for.",
+ tags: ["sponge", "natural"],
+ props: {Solid: 100, Hard: 6, Mass: 8, Opaque: 100, Bouncy: 45, Porous: 40, Buoyant: 70, Flammable: 20, Fuel: 10},
+ sound: "step_grass", look: (base: 0xD9C48C, accent: 0xB59C66, pattern: Pores, contrast: 50),
+ rules: [
+  (on: Placed, when: [(c: Adjacent(what: (kinds: 1, need: [(Fluid, Ge, 1), (Wet, Ge, 50)]), dirs: 0))], do: [SetBlock(at: Here, to: Id("sodden_sponge")), Fx(fx: "splash", sound: "splash")]),
+  (on: NeighborChanged, when: [(c: Adjacent(what: (kinds: 1, need: [(Fluid, Ge, 1), (Wet, Ge, 50)]), dirs: 0))], do: [SetBlock(at: Here, to: Id("sodden_sponge")), Fx(fx: "splash", sound: "splash")]),
+ ]),
+(key: "sodden_sponge", name: "Sodden sponge", lore: "Heavy with borrowed sea. Set it by the knobroot and it pays the loan back a drop at a time.",
+ tags: ["sponge", "natural"],
+ props: {Solid: 100, Hard: 6, Mass: 40, Opaque: 100, Bouncy: 15, Wet: 60},
+ sound: "step_water", look: (base: 0xB3A06A, accent: 0x8C7C4E, pattern: Pores, contrast: 50),
+ rules: [
+  // In the open air and daylight it dries out in about 28 minutes.
+  (on: RandomTick, when: [(not: true, c: Near(what: (kinds: 1, need: [(Fluid, Ge, 1)]), r: 2, cmp: Ge, n: 1)), (c: Light(cmp: Ge, v: 10))], do: [SetBlock(at: Here, to: Id("sponge")), Fx(fx: "steam", sound: "shiver")], chance: 600),
+ ]),
+
+// ───────────────────────── the deep ─────────────────────────
+// A vent bakes the stone beside it into scale, at most 3 at a time, about one every 34 minutes.
+(key: "smoker_vent", name: "Smoker vent", lore: "A chimney with no house under it. Whatever is cooking down there has been on for some time.",
+ tags: ["stone", "natural", "deep"],
+ props: {Solid: 100, Hard: 60, Mass: 80, Opaque: 100, Heat: 60, Glow: 14, Dread: 10, Loud: 20},
+ tool: Mine, sound: "step_stone", look: (base: 0x4A4742, accent: 0x9C6A4A, pattern: Cracks, contrast: 56),
+ drops: [(item: (kind: Item, key: "vent_nodule"), min: 1, max: 2, chance_pct: 100)],
+ rules: [
+  (on: RandomTick, when: [(c: Near(what: (id: "vent_scale"), r: 2, cmp: Lt, n: 3))], do: [SetBlock(at: RandomNear(r: 2, sel: (id: "stone")), to: Id("vent_scale")), Fx(fx: "smoke", sound: "fire")], chance: 500, budget: (cap: 2, regen: 1)),
+  (on: RandomTick, when: [(c: Near(what: (id: "vent_scale"), r: 2, cmp: Lt, n: 3))], do: [SetBlock(at: RandomNear(r: 2, sel: (id: "deepstone")), to: Id("vent_scale")), Fx(fx: "smoke", sound: "fire")], chance: 500, budget: (cap: 2, regen: 1)),
+  (on: Touched(by: (kinds: 14)), do: [Fx(fx: "steam", sound: "fire")], cooldown: 40),
+ ]),
+(key: "vent_scale", name: "Vent scale", lore: "Metal the sea floor sweated out and forgot. It still smells faintly of struck matches.",
+ tags: ["ore", "stone", "natural", "deep"],
+ props: {Solid: 100, Hard: 50, Mass: 70, Opaque: 100, Conductive: 50, Value: 20, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0x6E6A5E, accent: 0xB59A5A, pattern: Veins, contrast: 52),
+ drops: [(item: (kind: Item, key: "vent_nodule"), min: 1, max: 2, chance_pct: 100)]),
+
+// ───────────────────────── wrecks ─────────────────────────
+(key: "drowned_timber", name: "Drowned timber", lore: "A plank that spent a lifetime under the sea and came back with one opinion: it will not burn.",
+ tags: ["wood", "built"],
+ props: {Solid: 100, Hard: 30, Mass: 45, Opaque: 100, Armor: 10, Buoyant: 10, Loud: 20},
+ tool: Chop, sound: "step_wood", look: (base: 0x5E5A52, accent: 0x7C8472, pattern: Planks, contrast: 40)),
+(key: "barnacle_crust", name: "Barnacle crust", lore: "A thousand shut doors on one plank. Walk it barefoot once and you will not need telling twice.",
+ tags: ["natural", "shellfish"],
+ props: {Solid: 8, Hard: 12, Alive: 20, Thirsty: 70, Opaque: 5, Sharp: 15},
+ shape: Carpet, tool: Cut, sound: "step_stone", look: (base: 0xB8B2A4, accent: 0x7E7A70, pattern: Speckle, contrast: 55),
+ forms: [(Withered, "air")],
+ drops: [(item: (kind: Item, key: "shell_grit"), min: 1, max: 2, chance_pct: 100)],
+ rules: [
+  // Takes the top of wet woodwork: docks, pilings, wreck ribs. Stops at 4 within 3 blocks.
+  (on: RandomTick, when: [(c: Near(what: (kinds: 1, need: [(Fluid, Ge, 1)]), r: 2, cmp: Ge, n: 1)), (c: Near(what: (id: "barnacle_crust"), r: 3, cmp: Lt, n: 4))], do: [Spread(to: Me, into: (kinds: 1, tag: "wood"), dirs: 51, count: 1)], chance: 300, cooldown: 20, budget: (cap: 4, regen: 1)),
+ ]),
+
+// ───────────────────────── pearls ─────────────────────────
+// Growth 20 on bare sand: a pearl in about 6.4 days. Break it to move it, use it to open it.
+(key: "oyster_bed", name: "Oyster", lore: "A stone that sulks. Leave it in the tide for a week and it turns the grudge into something round.",
+ tags: ["natural", "shellfish"],
+ props: {Solid: 20, Hard: 20, Mass: 20, Opaque: 10, Alive: 20, Growth: 20, Thirsty: 90, Value: 8},
+ shape: Lump, tool: Mine, sound: "step_stone", look: (base: 0x8E8A80, accent: 0xC9C2B4, pattern: Strata, contrast: 46),
+ forms: [(Grown, "oyster_ripe"), (Withered, "air")]),
+(key: "oyster_ripe", name: "Gaping oyster", lore: "Open a finger's width, showing off. It will let you have the pearl if you leave it the shell.",
+ tags: ["natural", "shellfish", "ripe"],
+ props: {Solid: 20, Hard: 20, Mass: 20, Opaque: 10, Alive: 20, Thirsty: 90, Value: 40, Charm: 20},
+ shape: Lump, tool: Mine, sound: "step_stone", look: (base: 0x8E8A80, accent: 0xEFE8E0, pattern: Strata, contrast: 60),
+ forms: [(Withered, "air")],
+ drops: [(item: (kind: Block, key: "oyster_bed"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "pearl"), min: 1, max: 1, chance_pct: 100)],
+ rules: [
+  (on: Used, do: [Drop(item: "pearl", count: 1), SetBlock(at: Here, to: Id("oyster_bed")), Fx(fx: "stars", sound: "click")]),
+ ]),
+
+// ───────────────────────── diving and fishing ─────────────────────────
+// Not a fluid: a head inside it breathes. Plant two, one on the other, and you have a breathing post.
+(key: "bubblewort", name: "Bubblewort", lore: "A stalk of held breath. Put your face in it; the plant does not mind, it was only saving it.",
+ tags: ["plant", "natural"],
+ props: {Hard: 1, Alive: 20, Thirsty: 95, Buoyant: 90, Glow: 8, Charm: 10},
+ shape: Cross, tool: Cut, sound: "step_water", look: (base: 0xA9C4B4, accent: 0xDDEBE2, pattern: Dots, contrast: 44),
+ forms: [(Withered, "air")],
+ rules: [
+  (on: Touched(by: (kinds: 8)), do: [Fx(fx: "ripple", sound: "splash")], cooldown: 60),
+ ]),
+(key: "lure_lamp", name: "Lure lamp", lore: "An angler's light behind glass. Burns under water, never needs trimming, and the fish cannot leave it alone.",
+ tags: ["light", "built", "glass"],
+ props: {Solid: 20, Hard: 14, Mass: 10, Glow: 80, Buoyant: 30, Brittle: 20, Charm: 40, Value: 30},
+ shape: Hanging, role: Lamp, tool: Mine, sound: "step_stone", look: (base: 0x56697A, accent: 0xBFF5E4, pattern: Flat, contrast: 60)),
+// Fills by level: about 25 minutes in water, half that with a lure lamp within 4 blocks. Use it full for two fish.
+(key: "fish_trap", name: "Fish trap", lore: "A basket with a way in and an argument against the way out. It fishes while you sleep.",
+ tags: ["wood", "built", "trap"],
+ props: {Solid: 100, Hard: 10, Mass: 10, Opaque: 30, Buoyant: 40, Flammable: 30, Fuel: 20},
+ tool: Chop, sound: "step_wood", look: (base: 0xA8946A, accent: 0x6E5F42, pattern: Weave, contrast: 55),
+ rules: [
+  (on: RandomTick, when: [(c: Level(who: Me, cmp: Lt, v: 15)), (c: Near(what: (id: "water"), r: 1, cmp: Ge, n: 3))], do: [SetLevel(at: Here, delta: 4)], chance: 2500),
+  (on: RandomTick, when: [(c: Level(who: Me, cmp: Lt, v: 15)), (c: Near(what: (id: "water"), r: 1, cmp: Ge, n: 3)), (c: Near(what: (id: "lure_lamp"), r: 4, cmp: Ge, n: 1))], do: [SetLevel(at: Here, delta: 3)], chance: 2400),
+  (on: LevelMax, do: [Fx(fx: "ripple", sound: "splash")]),
+  (on: Used, when: [(c: Level(who: Me, cmp: Ge, v: 15))], do: [Drop(item: "raw_fish", count: 2), SetLevel(at: Here, delta: -15), Fx(fx: "splash", sound: "splash")]),
+ ]),
+
+// ───────────────────────── shore ─────────────────────────
+(key: "glasswort", name: "Glasswort", lore: "Fat green fingers that taste of the sea. Burn a basketful and you have salt and a story.",
+ tags: ["plant", "natural"],
+ props: {Hard: 1, Alive: 20, Edible: 8, Thirsty: 50, Sunfed: 30},
+ shape: Tuft, tool: Cut, sound: "step_grass", look: (base: 0x8FA878, accent: 0xB98A7A, pattern: Dots, contrast: 40),
+ forms: [(Withered, "air")],
+ rules: [
+  (on: RandomTick, when: [(c: Near(what: (id: "glasswort"), r: 4, cmp: Lt, n: 4)), (c: Near(what: (id: "water"), r: 4, cmp: Ge, n: 1))], do: [Spread(to: Me, into: (kinds: 1, tag: "sand"), dirs: 51, count: 1)], chance: 600, cooldown: 20, budget: (cap: 4, regen: 2)),
+ ]),
+
+// ───────────────────────── sky ─────────────────────────
+// Loose with Levity over 50: let go of it and it rises until something stops it. The gas burns with a pop.
+(key: "skypod", name: "Skypod", lore: "A seed that thinks down is a rumour. Cloudhulls grow them along the spine; ceilings collect them.",
+ tags: ["plant", "natural", "sky"],
+ props: {Solid: 100, Hard: 8, Mass: 2, Opaque: 40, Loose: 80, Levity: 70, Bouncy: 60, Buoyant: 90, Flammable: 40, Fuel: 10, Explosive: 14},
+ sound: "step_grass", look: (base: 0xD8DCC4, accent: 0xB4C4B0, pattern: Veins, contrast: 38)),
+(key: "great_rib", name: "Great rib", lore: "One bone of something that was mostly sky. Shore folk raise them for gateposts and lower their voices.",
+ tags: ["bone", "natural"],
+ props: {Solid: 100, Hard: 46, Mass: 40, Opaque: 30, Armor: 20, Sacred: 10, Loud: 16},
+ shape: Post, tool: Mine, sound: "step_stone", look: (base: 0xE9E2CF, accent: 0xC2B79C, pattern: Grain, contrast: 34)),
+]

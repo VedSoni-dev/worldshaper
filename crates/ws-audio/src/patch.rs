@@ -94,15 +94,15 @@ struct LayerSt { stage: u8, rep: u8, next_in: i32, hold_left: i32, t: f32, env: 
 pub struct Voice {
     pub active: bool, pub patch: Patch, st: [LayerSt; MAXL], seed: u32, rng: Xs,
     pub pos: Option<[f32; 3]>, pub gain: f32, pub gl: f32, pub gr: f32, pub lp_l: f32, pub lp_r: f32, pub send: f32,
-    pub age: u32, pub killing: bool, pub fresh: bool, pub level: f32,
+    pub age: u32, pub max_age: u32, pub killing: bool, pub fresh: bool,
 }
 impl Voice {
     pub fn idle() -> Voice {
-        Voice { active: false, patch: Patch::new(Bus::World, 0, 0.0), st: [LayerSt::default(); MAXL], seed: 0, rng: Xs::new(1), pos: None, gain: 0.0, gl: 0.0, gr: 0.0, lp_l: 0.0, lp_r: 0.0, send: 0.0, age: 0, killing: false, fresh: false, level: 0.0 }
+        Voice { active: false, patch: Patch::new(Bus::World, 0, 0.0), st: [LayerSt::default(); MAXL], seed: 0, rng: Xs::new(1), pos: None, gain: 0.0, gl: 0.0, gr: 0.0, lp_l: 0.0, lp_r: 0.0, send: 0.0, age: 0, max_age: 0, killing: false, fresh: false }
     }
     pub fn start(&mut self, patch: &Patch, pos: Option<[f32; 3]>, gain: f32, seed: u32, sr: f32) {
         self.active = true; self.patch = *patch; self.seed = seed; self.rng = Xs::new(seed); self.pos = pos; self.gain = gain;
-        self.gl = 0.0; self.gr = 0.0; self.lp_l = 0.0; self.lp_r = 0.0; self.send = 0.0; self.age = 0; self.killing = false; self.fresh = true; self.level = 1.0;
+        self.gl = 0.0; self.gr = 0.0; self.lp_l = 0.0; self.lp_r = 0.0; self.send = 0.0; self.age = 0; self.max_age = ((patch.dur() + 0.5) * sr) as u32; self.killing = false; self.fresh = true;
         for i in 0..MAXL {
             self.st[i] = LayerSt::default();
             if i < patch.n as usize { self.st[i].next_in = (patch.layers[i].delay * sr) as i32; self.st[i].stage = WAIT; } else { self.st[i].stage = DONE; }
@@ -173,6 +173,15 @@ impl Voice {
             }
             let g = l.gain * s.mul_g;
             let trem = l.trem_depth > 0.0; let tw = l.trem_rate * dt;
+            if s.stage == DEC && !trem {
+                // most of a sound's life is plain decay: no branches per sample
+                let mut e = s.env * g; let kd = s.kd;
+                for i in 0..n { e *= kd; out[i] += tmp[i] * e; }
+                s.env *= kd.powi(n as i32);
+                if s.env < 2.5e-4 { s.env = 0.0; s.stage = IDLE; }
+                s.t = t1;
+                continue;
+            }
             for i in 0..n {
                 match s.stage {
                     ATT => { s.env += s.att_inc; if s.env >= 1.0 { s.env = 1.0; s.stage = if s.hold_left > 0 { HOLD } else { DEC }; } }

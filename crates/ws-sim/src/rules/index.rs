@@ -1,6 +1,6 @@
 //! Compiled rules: every definition's own rules plus every active law's rules expanded onto the definitions
 //! their host selector matches. Rebuilt whenever a definition or a law changes (properties.md section 4).
-use super::engine::{BIT_FLUID, BIT_LOOSE, BIT_NATIVE, BIT_SOURCE};
+use super::engine::{BIT_FLUID, BIT_LOOSE, BIT_NATIVE, BIT_ORIENT, BIT_SOURCE};
 use std::sync::Arc;
 use ws_types::{limits as l, rng::{hash2, hash_str}, *};
 
@@ -117,6 +117,10 @@ impl RuleIndex {
     }
     pub fn sapling_tree(&self, b: BlockId) -> Option<u16> { self.saplings.binary_search_by_key(&b, |x| x.0).ok().map(|i| self.saplings[i].1) }
     #[inline] pub fn bprops(&self, b: BlockId) -> &Props { self.reg.bprops(b) }
+    /// The level nibble of this block is free for fuel left, growth stage or charge range: it is not a fluid
+    /// depth and not the facing of a slab, stair, door or ladder (docs/build/meshing.md).
+    #[inline] pub fn free_level(&self, b: BlockId) -> bool { self.mask_block(b) & (BIT_FLUID | BIT_ORIENT) == 0 }
+    #[inline] pub fn oriented(&self, b: BlockId) -> bool { self.mask_block(b) & BIT_ORIENT != 0 }
 
     pub fn compile(reg: Arc<Registry>, laws: &[Law]) -> RuleIndex {
         let (nb, ns, ni, nsp) = (reg.blocks.len(), reg.species.len(), reg.items.len(), reg.spells.len());
@@ -205,6 +209,7 @@ impl RuleIndex {
             if p.has(Fluid) { mask[i] |= BIT_FLUID; }
             if p.has(Loose) { mask[i] |= BIT_LOOSE; }
             if p.has(Charged) { mask[i] |= BIT_SOURCE; }
+            if matches!(reg.blocks[i].shape, Shape::Slab | Shape::Stairs | Shape::Door | Shape::Ladder) { mask[i] |= BIT_ORIENT; }
             any_block |= mask[i];
         }
         let mut named: Vec<(Sym, u32)> = rules.iter().enumerate().filter(|(_, r)| r.rule.id.is_some()).map(|(i, r)| (r.rule.id, i as u32)).collect();

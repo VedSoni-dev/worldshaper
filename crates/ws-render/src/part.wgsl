@@ -210,7 +210,7 @@ fn dither(px: vec2<f32>) -> f32 { return fract(52.9829189 * fract(dot(floor(px),
 
 fn tonemap(c: vec3<f32>) -> vec3<f32> {
     let x = c * scene.misc.y;
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+    return clamp(min(x, vec3<f32>(0.8) + 0.2 * (vec3<f32>(1.0) - exp(-(max(x, vec3<f32>(0.8)) - vec3<f32>(0.8)) / 0.2))), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {

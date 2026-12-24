@@ -21,7 +21,7 @@ fn main() {
         gen_ns += g.elapsed().as_nanos();
         script::scripted(&w, &mut cmds);
         let t = Instant::now();
-        w.tick(&cmds);
+        w.advance(&cmds);
         w.snapshot(&mut snap);
         times.push(t.elapsed().as_micros() as u32);
         vox.clear(); w.voxel_events(&mut vox); sections += vox.len();
@@ -30,7 +30,7 @@ fn main() {
             if !all && matches!(e.kind, EventKind::Moved { .. } | EventKind::IdleFor { .. } | EventKind::Hurt { .. }) { continue; }
             println!("{:>6} ({:>5},{:>3},{:>5}) {:?}", e.tick, e.pos.x, e.pos.y, e.pos.z, e.kind);
         } }
-        if w.tick % 1200 == 0 { let p = w.player.pos; println!("-- minute {:>2}: at ({:.0}, {:.0}, {:.0}) hp {} food {} | {} columns, {} entities, {} laws, light backlog {}", w.tick / 1200, p.x, p.y, p.z, snap.hud.hp, snap.hud.food, w.cols.len(), w.ents.len(), w.law.laws.len(), w.lightq.backlog()); }
+        if w.tick.is_multiple_of(1200) { let p = w.player.pos; println!("-- minute {:>2}: at ({:.0}, {:.0}, {:.0}) hp {} food {} | {} columns, {} entities, {} laws, light backlog {}", w.tick / 1200, p.x, p.y, p.z, snap.hud.hp, snap.hud.food, w.cols.len(), w.ents.len(), w.law.laws.len(), w.lightq.backlog()); }
     }
     times.sort_unstable();
     let pct = |p: f64| times[((times.len() - 1) as f64 * p) as usize] as f64 / 1000.0;

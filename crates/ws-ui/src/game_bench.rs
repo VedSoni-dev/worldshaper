@@ -61,7 +61,7 @@ impl GameUi {
             let sr = Rect::new(left.x + i as f32 * 53.33, left.bottom() - 76.0, 48.0, 48.0); let idx = ARMOR_AT as u8 + i; let st = hud.slots.get(idx as usize);
             let view = self.slot_view(st, idx, false, 0); let empty = st.is_none_or(|s| s.is_empty());
             let resp = ui.put(sr).slot(&tmp!("armor{i}"), &view);
-            if empty { ui.icon(sr.centered(18.0, 18.0), [Icon::Person, Icon::Shield, Icon::More, Icon::ArrowUp][i as usize], th.ink_off); }
+            if empty { ui.text_in(sr, ["Head", "Chest", "Legs", "Feet"][i as usize], TextStyle::Caption, th.ink_off, Align::Center); }
             if resp.hovered && !empty { self.inspect = idx; }
             if resp.clicked { if let Some((from, _)) = self.held.take() { ui.emit(UiAction::Command(Command::Equip { slot: from })); } else if !empty { ui.emit(UiAction::Command(Command::Equip { slot: idx })); } }
             ui.tooltip(["Head", "Chest", "Legs", "Feet"][i as usize]);
@@ -157,7 +157,7 @@ impl GameUi {
         ui.area(Rect::new(a.right() - 148.0, a.y + 2.0, 140.0, a.h), |ui| {
             if def.is_some_and(|d| d.role == ItemRole::Food) && ui.width(140.0).button("Eat", ButtonKind::Normal).clicked { ui.emit(UiAction::Command(Command::Eat { slot: idx })); }
             if def.is_some_and(|d| d.slot != ArmorSlot::None) && ui.width(140.0).button("Wear", ButtonKind::Normal).clicked { ui.emit(UiAction::Command(Command::Equip { slot: idx })); }
-            if ui.width(140.0).button("Drop", ButtonKind::Quiet).clicked { ui.emit(UiAction::Command(Command::DropSlot { slot: idx, all: true })); }
+            if ui.width(140.0).button("Drop", ButtonKind::Normal).clicked { ui.emit(UiAction::Command(Command::DropSlot { slot: idx, all: true })); }
             if made && ui.width(140.0).button_icon("Save", Icon::Star, ButtonKind::Quiet).clicked { ui.emit(UiAction::SaveCreation(t)); }
         });
     }
@@ -167,10 +167,9 @@ impl GameUi {
         let th = ui.th; let (list, detail) = (Rect::new(a.x, a.y, 228.0, a.h), Rect::new(a.x + 244.0, a.y, a.w - 244.0, a.h));
         ui.put(Rect::new(list.x, list.y, list.w, 36.0)).search_field("craft-search", &mut self.craft_search, "Search recipes");
         let mut can_only = self.craft_can;
-        if ui.put(Rect::new(list.x, list.y + 44.0, 130.0, 28.0)).chip("Can make now", Some(Icon::Check), can_only).clicked { can_only = !can_only; } self.craft_can = can_only;
+        if ui.put(Rect::new(list.x, list.y + 44.0, 148.0, 28.0)).chip("Can make now", Some(Icon::Check), can_only).clicked { can_only = !can_only; } self.craft_can = can_only;
         let reg = self.reg.clone(); let needle = self.craft_search.to_lowercase(); let mut sel = self.craft_sel; let mut first = Sym::NONE; let mut shown = 0;
-        ui.scroll("recipes", Rect::new(list.x, list.y + 80.0, list.w, list.h - 80.0), |ui| {
-            ui.space(-8.0);
+        ui.scroll("recipes", Rect::new(list.x, list.y + 82.0, list.w, list.h - 82.0), |ui| {
             for r in &reg.recipes {
                 let known = self.knows(r, hud); let (n, station) = self.can_make(r, hud); let has_any = r.inputs.iter().any(|(i, _)| self.have(i, hud) > 0);
                 if !known && !has_any { continue; }
@@ -182,7 +181,9 @@ impl GameUi {
                 ui.fill(row, 8.0, if on { th.fill_press } else if resp.hovered { th.fill0 } else { CLEAR });
                 if known { ui.thing(Rect::new(row.x + 6.0, row.y + 4.0, 32.0, 32.0), r.output.0, n == 0 || !station); } else { ui.fill(Rect::new(row.x + 8.0, row.y + 6.0, 28.0, 28.0), 8.0, th.fill0); }
                 let ready = n > 0 && station && known;
-                ui.text_in(Rect::new(row.x + 46.0, row.y, row.w - 86.0, row.h), name, TextStyle::Callout, if ready { th.ink1 } else { th.ink3 }, Align::Left);
+                ui.text_max(row.x + 46.0, row.y + 3.0, name, TextStyle::Callout, if ready { th.ink1 } else { th.ink3 }, row.w - 86.0);
+                let from = match r.inputs.first() { Some((Ingredient::Exact(t), _)) => tmp!("from {}", reg.name(*t).to_lowercase()), Some((Ingredient::Tag(t), _)) => tmp!("from any {}", t.as_str()), None => tmp!("") };
+                ui.text_max(row.x + 46.0, row.y + 20.0, &from, TextStyle::Caption, th.ink3, row.w - 86.0);
                 if ready { let s = tmp!("{}", (n * r.output.1 as u32).min(999)); ui.text_in(Rect::new(row.right() - 44.0, row.y, 36.0, row.h), &s, TextStyle::NumSmall, th.ink3, Align::Right); }
                 if resp.clicked { sel = r.key; self.craft_n = 1; self.craft_material = 255; }
                 ui.space(-6.0);
@@ -203,7 +204,7 @@ impl GameUi {
             let name = match ing { Ingredient::Exact(t) => tmp!("{}", reg.name(*t)), Ingredient::Tag(t) => tmp!("Any {}", t.as_str()) };
             if let Ingredient::Exact(t) = ing { ui.thing(Rect::new(detail.x, y + 2.0, 24.0, 24.0), *t, !ok); } else { ui.fill(Rect::new(detail.x + 2.0, y + 4.0, 20.0, 20.0), 6.0, th.fill0); }
             ui.text_in(Rect::new(detail.x + 32.0, y, detail.w - 110.0, 28.0), &name, TextStyle::Callout, th.ink1, Align::Left);
-            let c = tmp!("{} / {}", have.min(9999), *need as u32 * self.craft_n.max(1) as u32); ui.text_in(Rect::new(detail.right() - 78.0, y, 78.0, 28.0), &c, TextStyle::Num, if ok { th.good } else { th.bad }, Align::Right);
+            let c = tmp!("{}/{}", have.min(9999), *need as u32 * self.craft_n.max(1) as u32); ui.text_in(Rect::new(detail.right() - 78.0, y, 78.0, 28.0), &c, TextStyle::Num, if ok { th.good } else { th.bad }, Align::Right);
             y += 30.0;
         }
         if r.material_units > 0 {
@@ -235,14 +236,14 @@ impl GameUi {
             let sr = Rect::new(sx + k as f32 * 68.0, a.y + 4.0, 56.0, 56.0); let idx = self.fuse[k]; let st = if idx == 255 { None } else { hud.slots.get(idx as usize) };
             let view = st.map(|s| SlotView { thing: s.thing, count: 1, ..Default::default() }).unwrap_or_default();
             let resp = ui.put(sr).slot(&tmp!("fuse{k}"), &view);
-            if st.is_none() { ui.text_in(sr, ["A", "B", "+"][k], TextStyle::Headline, th.ink_off, Align::Center); }
-            if k < 2 { ui.icon(Rect::new(sr.right() + 1.0, sr.y + 23.0, 10.0, 10.0), if k == 0 { Icon::Plus } else { Icon::More }, th.ink3); }
+            if st.is_none() { ui.icon(sr.centered(16.0, 16.0), Icon::Plus, th.ink_off); }
+            ui.text_in(Rect::new(sr.x - 6.0, sr.bottom() + 4.0, sr.w + 12.0, 14.0), ["First", "Second", "Binder"][k], TextStyle::Caption, th.ink3, Align::Center);
             if resp.clicked { match self.held.take() { Some((from, _)) => { if !self.fuse.contains(&from) { self.fuse[k] = from; self.made = None; } } None => self.fuse[k] = 255 } }
             ui.tooltip(["First thing", "Second thing", "Binder (optional): steadies the result"][k]);
         }
-        ui.text_wrap(Rect::new(sx, a.y + 70.0, 196.0, 0.0), "Pick two things from your pack. The same pair always makes the same thing in this world.", TextStyle::Caption, th.ink3, 4);
+        ui.text_wrap(Rect::new(sx, a.y + 88.0, 196.0, 0.0), "Shift-click two things in your pack. The same pair always makes the same thing here.", TextStyle::Caption, th.ink3, 4);
         let made_n = hud.creations.len(); let cap = limits::RUNTIME_BLOCKS;
-        let cnt = tmp!("Creations {made_n} / {cap}"); ui.text(sx, a.bottom() - 18.0, &cnt, TextStyle::NumSmall, th.ink3);
+        let cnt = tmp!("{made_n} of {cap} creations in this world"); ui.text(sx, a.bottom() - 18.0, &cnt, TextStyle::Caption, th.ink3);
         // Right: what it may become, or what it became.
         let card = Rect::new(a.x + 220.0, a.y, a.w - 220.0, a.h - 4.0); ui.fill(card, 12.0, th.fill0); let c = card.inset_xy(14.0, 10.0);
         if let Some(t) = self.made { self.made_card(ui, c, t, true); return; }
@@ -281,7 +282,7 @@ impl GameUi {
         ui.text(a.x, a.y, "Describe anything and the world will try to make it.", TextStyle::Callout, th.ink2);
         ui.put(Rect::new(a.x, a.y + 26.0, a.w, 28.0)).segmented("", &mut self.describe_kind, &KINDS);
         ui.put(Rect::new(a.x, a.y + 64.0, a.w, 96.0)).text_area("describe", &mut self.describe, "a glass wolf that glows at night and fears fire", 280, 4);
-        let n = self.describe.chars().count(); ui.text_in(Rect::new(a.right() - 80.0, a.y + 164.0, 80.0, 14.0), &tmp!("{n} / 280"), TextStyle::NumSmall, th.ink3, Align::Right);
+        let n = self.describe.chars().count(); ui.text_in(Rect::new(a.right() - 80.0, a.y + 166.0, 80.0, 14.0), &tmp!("{n}/280"), TextStyle::NumSmall, th.ink3, Align::Right);
         // What was understood, word by word.
         let mut y = a.y + 164.0;
         if !self.describe.trim().is_empty() {
@@ -304,7 +305,7 @@ impl GameUi {
         }
         let _ = y;
         let by = a.bottom() - 36.0; let cap = limits::RUNTIME_BLOCKS; let full = hud.creations.len() >= cap;
-        ui.text_in(Rect::new(a.x, by, 240.0, 36.0), &tmp!("Creations {} / {cap}", hud.creations.len()), TextStyle::NumSmall, th.ink3, Align::Left);
+        ui.text_in(Rect::new(a.x, by, 280.0, 36.0), &tmp!("{} of {cap} creations in this world", hud.creations.len()), TextStyle::Caption, th.ink3, Align::Left);
         if self.waiting > 0.0 { ui.put(Rect::new(a.right() - 200.0, by + 14.0, 200.0, 8.0)).progress("", None); ui.text_in(Rect::new(a.right() - 320.0, by, 110.0, 36.0), "Forming\u{2026}", TextStyle::Callout, th.info, Align::Right); return; }
         let empty = self.describe.trim().chars().count() < 3;
         ui.enabled_if(!empty && !full, if full { "This world holds as many creations as it can" } else { "Write a few words first" }, |ui| {
@@ -324,13 +325,13 @@ impl GameUi {
         if self.spell_tab == 0 {
             if hud.spells.is_empty() { ui.text_wrap(Rect::new(body.x, body.y + 8.0, body.w, 0.0), "You know no spells yet. Compose one, or learn from a magician: a spell is a form, a verb and the property it bends.", TextStyle::Body, th.ink2, 4); return; }
             self.spell_sel = self.spell_sel.min(hud.spells.len() - 1); let mut sel = self.spell_sel;
-            ui.scroll("spells", Rect::new(body.x, body.y, 220.0, body.h), |ui| { ui.space(-8.0); for (i, s) in hud.spells.iter().enumerate() { ui.push_id(i, |ui| { if ui.list_row_sel("spell", Some(Icon::Rune), &s.name, &spell_line(s), "", sel == i).clicked { sel = i; } }); ui.space(-4.0); } });
+            ui.scroll("spells", Rect::new(body.x, body.y, 220.0, body.h), |ui| { for (i, s) in hud.spells.iter().enumerate() { ui.push_id(i, |ui| { if ui.list_row_sel("spell", Some(Icon::Rune), &s.name, &spell_line(s), "", sel == i).clicked { sel = i; } }); ui.space(-4.0); } });
             self.spell_sel = sel; ui.vline(body.x + 232.0, body.y, body.h, th.hairline);
             let s = &hud.spells[sel]; let d = Rect::new(body.x + 248.0, body.y, body.w - 248.0, body.h); let col = rgb(if s.color == 0 { 0x6FC7B5 } else { s.color });
             ui.fill(Rect::new(d.x, d.y, 44.0, 44.0), 22.0, fade(col, 0.2)); ui.icon(Rect::new(d.x + 11.0, d.y + 11.0, 22.0, 22.0), Icon::Rune, col);
             ui.text_max(d.x + 56.0, d.y, &s.name, TextStyle::Headline, th.ink1, d.w - 56.0); ui.text_max(d.x + 56.0, d.y + 24.0, &spell_line(s), TextStyle::Callout, th.ink2, d.w - 56.0);
             let mut y = d.y + 60.0; if !s.lore.is_empty() { y += ui.text_wrap(Rect::new(d.x, y, d.w, 0.0), &s.lore, TextStyle::Callout, th.ink2, 4) + 10.0; }
-            for (label, v) in [("Power", tmp!("{}", s.power)), ("Sway", tmp!("{}", s.sway)), ("Reach", tmp!("{} m", s.range)), ("Rest", tmp!("{:.1} s", s.cooldown as f32 / TPS as f32))] { ui.text(d.x, y, label, TextStyle::Callout, th.ink2); ui.text_in(Rect::new(d.x, y, d.w, 18.0), &v, TextStyle::Num, th.ink1, Align::Right); y += 24.0; }
+            for (label, v) in [("Power", tmp!("{}", s.power)), ("Sway", tmp!("{}", s.sway)), ("Reach", tmp!("{} m", s.range)), ("Rest", tmp!("{:.1} s", s.cooldown as f32 / TPS as f32))] { ui.text(d.x, y, label, TextStyle::Callout, th.ink2); ui.text_in(Rect::new(d.x, y, d.w, 18.0), &v, TextStyle::Callout, th.ink1, Align::Right); y += 24.0; }
             if hud.strain > 0 { ui.icon(Rect::new(d.x, y + 3.0, 14.0, 14.0), Icon::Warn, th.warn); ui.text_wrap(Rect::new(d.x + 20.0, y + 2.0, d.w - 20.0, 0.0), &tmp!("The air here is strained ({}%). Spells may go wrong.", hud.strain), TextStyle::Caption, th.warn, 2); }
             let can = hud.sway >= s.sway as u16;
             ui.enabled_if(can, "Not enough sway", |ui| { if ui.put(Rect::new(d.x, d.bottom() - 36.0, d.w, 36.0)).button("Cast", ButtonKind::Primary).clicked { ui.emit(UiAction::Command(Command::Cast { spell: s.key })); self.close(); } });

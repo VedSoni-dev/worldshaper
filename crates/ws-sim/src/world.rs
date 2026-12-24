@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 use ws_types::*;
-use ws_voxel::{Column, LightSection, Section};
+use ws_voxel::{Column, Section};
 
 // ---------------------------------------------------------------- columns
 
@@ -173,7 +173,7 @@ impl Entities {
         self.reindex();
     }
     pub(crate) fn reindex(&mut self) {
-        self.index.clear(); for c in &mut self.census { *c = 0; }
+        self.index.clear(); self.census.fill(0);
         for (i, e) in self.list.iter().enumerate() {
             self.index.insert(e.id.0, i as u32);
             if e.is_being() { let d = e.def as usize; if self.census.len() <= d { self.census.resize(d + 1, 0); } self.census[d] += 1; }
@@ -186,7 +186,7 @@ impl Entities {
     /// Counting sort of all live entities into 16 m cells. No allocation once warm.
     pub(crate) fn rebuild_grid(&mut self, center: Vec3) {
         self.grid_origin = (((center.x.floor() as i32) >> 4) - GRID_N / 2, ((center.z.floor() as i32) >> 4) - GRID_N / 2);
-        for s in &mut self.grid_start { *s = 0; }
+        self.grid_start.fill(0);
         for i in 0..self.list.len() { if self.list[i].alive { let c = self.cell_of(self.list[i].pos.x, self.list[i].pos.z); self.grid_start[c + 1] += 1; } }
         for i in 1..self.grid_start.len() { self.grid_start[i] += self.grid_start[i - 1]; }
         self.grid_items.clear(); self.grid_items.resize(*self.grid_start.last().unwrap_or(&0) as usize, 0);
@@ -249,6 +249,9 @@ pub struct World {
     pub parked: BTreeMap<SectionPos, Parked>,
     /// Columns that were active when the world was saved and must be back before the first tick.
     pub must_have: Vec<ColumnPos>,
+    /// True while columns of a loaded save are being put back (`on_column` hooks: rebuild derived data only,
+    /// nothing was away, do not catch up or repopulate).
+    pub restoring: bool,
     // ---- things that move
     pub ents: Entities, pub player: Player, pub inv: Inventory,
     // ---- facts of this tick and the last
@@ -281,7 +284,6 @@ pub struct World {
     pub(crate) hud: Arc<HudView>, pub(crate) hud_dirty: bool, pub(crate) hud_sig: u64,
     pub(crate) registry_dirty: bool,
     pub paused: bool,
-    pub(crate) scratch_infos: Vec<EntityInfo>,
     pub(crate) scratch_cols: Vec<ColumnPos>,
 }
 
@@ -313,7 +315,7 @@ impl World {
     /// Same, flagged as a hand edit so that the renderer remeshes it first.
     pub fn set_cell_urgent(&mut self, p: BlockPos, c: Cell) -> Option<Cell> { self.set_cell_ex(p, c, true) }
     fn set_cell_ex(&mut self, p: BlockPos, c: Cell, urgent: bool) -> Option<Cell> {
-        if (p.y as u32) >= WORLD_HEIGHT as u32 || p.x.abs() >= WORLD_LIMIT || p.z.abs() >= WORLD_LIMIT { return None; }
+        if (p.y as u32) >= WORLD_HEIGHT as u32 || p.x.unsigned_abs() >= WORLD_LIMIT as u32 || p.z.unsigned_abs() >= WORLD_LIMIT as u32 { return None; }
         let sy = (p.y >> SECTION_BITS) as usize; let li = p.local();
         let l = self.cols.get_mut(p.column())?;
         let old = l.col.sections[sy].get(li);
@@ -355,7 +357,8 @@ impl World {
     }
     /// Raw light byte: sky in the high nibble, block light in the low. 0xF0 when not loaded.
     #[inline] pub fn light_raw(&self, p: BlockPos) -> u8 {
-        if p.y >= WORLD_HEIGHT { return 0xF0; } if p.y < 0 { return 0; }
+        if p.y >= WORLD_HEIGHT { return 0xF0; }
+        if p.y < 0 { return 0; }
         match self.cols.get(p.column()) { Some(l) => l.col.light[(p.y >> SECTION_BITS) as usize].raw(p.local()), None => 0xF0 }
     }
     /// 0..=15: block light and sky light scaled by the time of day and weather.

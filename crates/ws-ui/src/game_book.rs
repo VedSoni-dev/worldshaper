@@ -39,7 +39,8 @@ impl GameUi {
                 for (i, d) in deps.iter().enumerate() { let mut on = self.also >> i & 1 == 1; ui.push_id(i, |ui| { ui.toggle(&tmp!("Also revert {}", d.name), &mut on); }); if on { self.also |= 1 << i } else { self.also &= !(1 << i) } }
             }
             ui.space(8.0);
-            ui.row_rev(36.0, 8.0, |ui| { if ui.button("Revert", ButtonKind::Danger).clicked { go = true; } if ui.button("Cancel", ButtonKind::Normal).clicked { cancel = true; } });
+            ui.row_rev(36.0, 8.0, |ui| { if ui.button("Revert", ButtonKind::Danger).clicked { go = true; }
+            if ui.button("Cancel", ButtonKind::Normal).clicked { cancel = true; } });
         });
         if go {
             ui.emit(UiAction::Command(Command::LawStatus { law: id, status: LawStatus::Reverted }));
@@ -72,11 +73,10 @@ impl GameUi {
 
     fn book_body(&mut self, ui: &mut Ui, r: Rect, snap: &Snapshot, hud: &HudView) {
         let th = ui.th; let _ = snap; let mid = r.x + r.w * 0.5;
-        // The fold.
-        ui.gradient(Rect::new(mid - 18.0, r.y + 1.0, 18.0, r.h - 2.0), 0.0, rgba(0x2A2620, 0.0), rgba(0x2A2620, 0.0)); ui.vline(mid, r.y + 16.0, r.h - 32.0, th.hairline);
+        ui.vline(mid, r.y + 16.0, r.h - 32.0, th.hairline);
         let lp = Rect::new(r.x + 28.0, r.y + 22.0, r.w * 0.5 - 52.0, r.h - 44.0); let rp = Rect::new(mid + 26.0, r.y + 22.0, r.w * 0.5 - 54.0, r.h - 44.0);
         ui.text(lp.x, lp.y, "World History", TextStyle::BookTitle, th.ink1);
-        if ui.put(Rect::new(r.right() - 44.0, r.y + 12.0, 32.0, 32.0)).icon_button(Icon::Close, "Close").clicked { self.close(); }
+        if ui.put(Rect::new(r.right() - 36.0, r.y + 8.0, 28.0, 28.0)).icon_button(Icon::Close, "Close").clicked { self.close(); }
         let old_tab = self.book_tab;
         ui.put(Rect::new(lp.x, lp.y + 38.0, lp.w, 36.0)).segmented("", &mut self.book_tab, &["Timeline", "Laws", "Forming", "Your deeds"]);
         if old_tab != self.book_tab { ui.sound("page"); }
@@ -93,18 +93,32 @@ impl GameUi {
             if resp.clicked { self.book_filter ^= 1 << (*k as u64); } ui.tooltip(k.label());
         }
         self.rebuild_rows(hud);
-        let lr = Rect::new(list.x, list.y + 38.0, list.w, list.h - 38.0);
+        // What the right page shows: the chosen entry or law, else the newest.
+        let (entry, law) = if self.book_tab == 1 {
+            let law = hud.laws.iter().find(|l| l.id == self.book_law).or(hud.laws.last());
+            (law.and_then(|l| hud.history.iter().rev().find(|e| e.id == l.entry)), law)
+        } else {
+            let entry = hud.history.iter().rev().find(|e| e.id == self.book_sel).or_else(|| self.book_rows.iter().find(|r| r.0 == 0).map(|r| &hud.history[r.1 as usize]));
+            let law = if self.book_law.0 != 0 { hud.laws.iter().find(|l| l.id == self.book_law) } else { entry.and_then(|e| e.law).and_then(|id| hud.laws.iter().find(|l| l.id == id)) };
+            (entry, law)
+        };
+        let (cur_entry, cur_law) = (entry.map(|e| e.id).unwrap_or(EntryId(0)), law.map(|l| l.id).unwrap_or(LawId(0)));
+        let lr = Rect::new(list.x, list.y + 40.0, list.w, list.h - 40.0);
         if self.book_rows.is_empty() { ui.text_wrap(Rect::new(lp.x, lr.y + 12.0, lp.w, 0.0), if hud.history.is_empty() { "Nothing has been written yet. The world is as it began." } else { "Nothing matches." }, TextStyle::BookItalic, th.ink2, 3); }
-        // Virtual list: only the rows in view are laid out.
-        let rows = std::mem::take(&mut self.book_rows); const RH: f32 = 46.0;
-        let off = ui.scroll_offset("book-list"); let first = ((off / RH).floor().max(0.0) as usize).min(rows.len()); let count = (lr.h / RH) as usize + 2;
+        // Virtual list: only the rows in view are laid out. Day headers are shorter than entries.
+        let rows = std::mem::take(&mut self.book_rows); const RH: f32 = 46.0; const HH: f32 = 28.0;
+        let off = ui.scroll_offset("book-list");
         ui.scroll("book-list", lr, |ui| {
-            ui.space(first as f32 * RH - 8.0);
-            for (kind, ix) in rows.iter().skip(first).take(count) {
-                let row = ui.alloc(0.0, RH); ui.space(-8.0);
-                if *kind == HEADER { let w = ui.text(row.x + 8.0, row.y + 22.0, &tmp!("DAY {ix}"), TextStyle::Caption, th.ink2); ui.hline(row.x + 16.0 + w, row.y + 30.0, row.w - 24.0 - w, th.hairline); continue; }
-                let (title, line, cause, status, sel) = if *kind == 1 { let l = &hud.laws[*ix as usize]; (l.name.as_str(), l.text.as_str(), l.cause.kind, Some(l.status), self.book_law == l.id) }
-                    else { let e = &hud.history[*ix as usize]; (e.title.as_str(), if e.cause.line.is_empty() { e.text.as_str() } else { e.cause.line.as_str() }, e.cause.kind, e.law.and_then(|id| hud.laws.iter().find(|l| l.id == id)).map(|l| l.status), self.book_sel == e.id && self.book_law.0 == 0) };
+            let (mut y, mut skipped, mut after, mut started) = (0.0f32, 0.0f32, 0.0f32, false);
+            for (kind, ix) in rows.iter() {
+                let h = if *kind == HEADER { HH } else { RH };
+                if y + h < off - 4.0 { y += h; skipped = y; continue; }
+                if y > off + lr.h + 4.0 { after += h; y += h; continue; }
+                if !started { ui.space(skipped); started = true; }
+                y += h; let row = ui.alloc(0.0, h); ui.space(-8.0);
+                if *kind == HEADER { let w = ui.text(row.x + 8.0, row.y + 9.0, &tmp!("DAY {ix}"), TextStyle::Caption, th.ink2); ui.hline(row.x + 16.0 + w, row.y + 16.0, row.w - 24.0 - w, th.hairline); continue; }
+                let (title, line, cause, status, sel) = if *kind == 1 { let l = &hud.laws[*ix as usize]; (l.name.as_str(), l.text.as_str(), l.cause.kind, Some(l.status), cur_law == l.id) }
+                    else { let e = &hud.history[*ix as usize]; (e.title.as_str(), if e.cause.line.is_empty() { e.text.as_str() } else { e.cause.line.as_str() }, e.cause.kind, e.law.and_then(|id| hud.laws.iter().find(|l| l.id == id)).map(|l| l.status), cur_entry == e.id) };
                 let id = ui.id(&tmp!("row{kind}-{ix}")); let resp = ui.interact(id, row.inset_xy(0.0, 1.0));
                 ui.fill(row.inset_xy(0.0, 1.0), 8.0, if sel { th.fill_press } else if resp.hovered { th.fill0 } else { CLEAR });
                 let (icon, col) = ui.th.cause_paper(cause); ui.fill(Rect::new(row.x + 8.0, row.y + 9.0, 28.0, 28.0), 14.0, fade(col, 0.14)); ui.icon(Rect::new(row.x + 14.0, row.y + 15.0, 16.0, 16.0), icon, col);
@@ -115,12 +129,11 @@ impl GameUi {
                 if resp.hovered { ui.cursor = Cursor::Pointer; }
                 if resp.clicked { ui.sound("page"); if *kind == 1 { let l = &hud.laws[*ix as usize]; self.book_law = l.id; self.book_sel = l.entry; } else { self.book_sel = hud.history[*ix as usize].id; self.book_law = LawId(0); } }
             }
-            ui.space((rows.len().saturating_sub(first + count)) as f32 * RH);
+            ui.space(after + 20.0);
         });
         self.book_rows = rows;
-        // Right page.
-        let entry = hud.history.iter().rev().find(|e| e.id == self.book_sel).or_else(|| if self.book_law.0 == 0 { hud.history.last() } else { None });
-        let law = if self.book_law.0 != 0 { hud.laws.iter().find(|l| l.id == self.book_law) } else { entry.and_then(|e| e.law).and_then(|id| hud.laws.iter().find(|l| l.id == id)) };
+        // The list slips under the edge of the page instead of being cut.
+        ui.gradient(Rect::new(lr.x, lr.bottom() - 20.0, lr.w, 20.0), 0.0, fade(th.paper, 0.0), th.paper);
         if entry.is_none() && law.is_none() { ui.text_wrap(Rect::new(rp.x, rp.y + 60.0, rp.w, 0.0), "Every change in this world is written here with its cause. Choose an entry to read it.", TextStyle::Book, th.ink2, 4); return; }
         self.entry_page(ui, rp, hud, entry, law);
     }
@@ -132,7 +145,6 @@ impl GameUi {
         let buttons = law.is_some(); let page = Rect::new(rp.x, rp.y + 2.0, rp.w, rp.h - if buttons { 48.0 } else { 0.0 });
         let reg = self.reg.clone(); let mut jump = None;
         ui.scroll("entry", page, |ui| {
-            ui.space(-8.0);
             ui.label(&tmp!("{} \u{00B7} DAY {}", kind.to_uppercase(), day_of(tick, &hud.settings)), TextStyle::Caption, th.ink2);
             ui.space(-4.0); ui.paragraph(title, TextStyle::BookTitle, th.ink1);
             // Status and the cause mark: glyph, word and colour together.
@@ -147,8 +159,9 @@ impl GameUi {
             ui.section("BECAUSE");
             if !cause.line.is_empty() { ui.paragraph(&cause.line, TextStyle::Book, th.ink1); }
             if !cause.counts.is_empty() { let row = ui.alloc(0.0, 22.0); let mut x = row.x; for (label, n) in cause.counts.iter().take(4) { let s = tmp!("{n}"); let w = ui.text(x, row.y + 1.0, &s, TextStyle::BookEm, th.ink1); let lw = ui.text_max(x + w + 5.0, row.y + 6.0, label, TextStyle::Caption, th.ink2, (row.right() - x - w - 5.0).max(0.0)); x += w + lw + 18.0; if x > row.right() - 40.0 { break; } } }
-            let place = tmp!("{} \u{00B7} at {}, {}, {}", if cause.actor.is_empty() { "the world" } else { cause.actor.as_str() }, cause.at.x, cause.at.y, cause.at.z); ui.label(&place, TextStyle::Caption, th.ink2);
-            for from in cause.from.iter().take(4) { if let Some(e) = hud.history.iter().rev().find(|e| e.id == *from) { ui.push_id(from.0, |ui| { let row = ui.alloc(0.0, 28.0); let id = ui.id("chain"); let resp = ui.interact(id, row); ui.fill(row, 6.0, if resp.hovered { th.fill0 } else { CLEAR }); ui.icon(Rect::new(row.x + 4.0, row.y + 7.0, 14.0, 14.0), Icon::Undo, th.ink2); ui.text_in(Rect::new(row.x + 24.0, row.y, row.w - 28.0, row.h), &e.title, TextStyle::BookItalic, th.ink1, Align::Left); if resp.hovered { ui.cursor = Cursor::Pointer; } if resp.clicked { jump = Some(e.id); } }); ui.space(-6.0); } }
+            let place = tmp!("{} \u{00B7} at {}, {}, {}", crate::game::cap(if cause.actor.is_empty() { "the world" } else { cause.actor.as_str() }), cause.at.x, cause.at.y, cause.at.z); ui.label(&place, TextStyle::Caption, th.ink2);
+            for from in cause.from.iter().take(4) { if let Some(e) = hud.history.iter().rev().find(|e| e.id == *from) { ui.push_id(from.0, |ui| { let row = ui.alloc(0.0, 28.0); let id = ui.id("chain"); let resp = ui.interact(id, row); ui.fill(row, 6.0, if resp.hovered { th.fill0 } else { CLEAR }); ui.icon(Rect::new(row.x + 4.0, row.y + 7.0, 14.0, 14.0), Icon::Undo, th.ink2); ui.text_in(Rect::new(row.x + 24.0, row.y, row.w - 28.0, row.h), &e.title, TextStyle::BookItalic, th.ink1, Align::Left); if resp.hovered { ui.cursor = Cursor::Pointer; }
+            if resp.clicked { jump = Some(e.id); } }); ui.space(-6.0); } }
             // What it does.
             if let Some(l) = law && (!l.dials.is_empty() || !l.mods.is_empty() || !l.rules.is_empty()) {
                 ui.section("WHAT IT DOES");
@@ -160,13 +173,15 @@ impl GameUi {
             if let Some(b) = entry.and_then(|e| e.believed.as_deref()) && !b.is_empty() { ui.section("WHAT THE VILLAGE SAYS"); ui.paragraph(b, TextStyle::BookItalic, th.ink1); }
             ui.space(12.0);
         });
+        ui.gradient(Rect::new(page.x, page.bottom() - 16.0, page.w, 16.0), 0.0, fade(th.paper, 0.0), th.paper);
         if let Some(j) = jump { self.book_sel = j; self.book_law = LawId(0); ui.sound("page"); }
         // How to undo it.
         let Some(l) = law else { return }; let by = rp.bottom() - 36.0; let pinned = self.pinned == Some(l.id);
         let emit = |ui: &mut Ui, s: LawStatus| { ui.emit(UiAction::Command(Command::LawStatus { law: l.id, status: s })); ui.sound("law"); };
         ui.put(Rect::new(rp.x, by, rp.w, 36.0)).row_h(36.0, 8.0, |ui| {
             match l.status {
-                LawStatus::Active => { if ui.button_icon("Revert", Icon::Undo, ButtonKind::Primary).clicked { self.confirm = Some(l.id); self.also = 0; } if ui.button_icon("Lock", Icon::Lock, ButtonKind::Normal).clicked { emit(ui, LawStatus::Locked); } ui.tooltip("Nothing may change or remove a locked law"); }
+                LawStatus::Active => { if ui.button_icon("Revert", Icon::Undo, ButtonKind::Primary).clicked { self.confirm = Some(l.id); self.also = 0; }
+                if ui.button_icon("Lock", Icon::Lock, ButtonKind::Normal).clicked { emit(ui, LawStatus::Locked); } ui.tooltip("Nothing may change or remove a locked law"); }
                 LawStatus::Locked => { if ui.button_icon("Unlock", Icon::Unlock, ButtonKind::Primary).clicked { emit(ui, LawStatus::Active); } ui.disabled("Unlock first", |ui| { ui.button_icon("Revert", Icon::Undo, ButtonKind::Normal); }); }
                 LawStatus::Reverted | LawStatus::Expired => { if ui.button_icon("Restore", Icon::Redo, ButtonKind::Primary).clicked { emit(ui, LawStatus::Active); } }
             }
@@ -179,7 +194,7 @@ impl GameUi {
         let th = ui.th;
         if hud.pressures.is_empty() { ui.text_wrap(Rect::new(list.x + 8.0, list.y + 12.0, list.w - 16.0, 0.0), "Nothing is gathering. The world is at rest.", TextStyle::BookItalic, th.ink2, 3); return; }
         self.pressure_sel = self.pressure_sel.min(hud.pressures.len() - 1); let mut sel = self.pressure_sel;
-        ui.scroll("forming", list, |ui| { ui.space(-8.0); for (i, p) in hud.pressures.iter().enumerate() {
+        ui.scroll("forming", list, |ui| { for (i, p) in hud.pressures.iter().enumerate() {
             let row = ui.alloc(0.0, 54.0); ui.space(-6.0); let id = ui.id(&tmp!("p{i}")); let resp = ui.interact(id, row);
             ui.fill(row, 8.0, if sel == i { th.fill_press } else if resp.hovered { th.fill0 } else { CLEAR });
             let (icon, col) = ui.th.cause_paper(p.kind); ui.fill(Rect::new(row.x + 8.0, row.y + 9.0, 28.0, 28.0), 14.0, fade(col, 0.14)); ui.icon(Rect::new(row.x + 14.0, row.y + 15.0, 16.0, 16.0), icon, col);
@@ -202,7 +217,7 @@ impl GameUi {
         let open = self.overlay == Overlay::Map; let r = layout::book(ui.canvas());
         let resp = ui.overlay("map", r, Material::Paper, open, 0.22, |ui, r| {
             let th = ui.th; let m = Rect::new(r.x + 24.0, r.y + 24.0, r.h - 48.0, r.h - 48.0); let side = Rect::new(m.right() + 28.0, r.y + 22.0, r.right() - m.right() - 56.0, r.h - 44.0);
-            if ui.put(Rect::new(r.right() - 44.0, r.y + 12.0, 32.0, 32.0)).icon_button(Icon::Close, "Close").clicked { self.close(); }
+            if ui.put(Rect::new(r.right() - 36.0, r.y + 8.0, 28.0, 28.0)).icon_button(Icon::Close, "Close").clicked { self.close(); }
             let metres = [128.0, 512.0, 2048.0][self.map_zoom.min(2)]; let k = m.w / metres; let p = snap.player.pos; let c = m.center();
             let at = |x: f32, z: f32| [c[0] + (x - p.x) * k, c[1] + (z - p.z) * k];
             let hw = ui.hair(); ui.boxed(m, 10.0, th.fill0, th.hairline, hw);
@@ -240,7 +255,7 @@ impl GameUi {
                 let mut near: Vec<(f32, &HistoryEntry)> = hud.history.iter().rev().take(400).filter(|e| e.cause.at != BlockPos::default()).map(|e| (((e.cause.at.x as f32 - p.x).powi(2) + (e.cause.at.z as f32 - p.z).powi(2)).sqrt(), e)).collect();
                 near.sort_by(|a, b| a.0.total_cmp(&b.0)); let mut go = None;
                 if near.is_empty() { ui.paragraph("Nothing has left a mark yet.", TextStyle::BookItalic, th.ink2); }
-                for (d, e) in near.iter().take(5) { ui.push_id(e.id.0, |ui| { if ui.list_row("near", Some(ui.th.cause_paper(e.cause.kind).0), &e.title, "", &tmp!("{} m", *d as u32)).clicked { go = Some(e.id); } }); ui.space(-6.0); }
+                for (d, e) in near.iter().take(4) { ui.push_id(e.id.0, |ui| { if ui.list_row("near", Some(ui.th.cause_paper(e.cause.kind).0), &e.title, "", &tmp!("{} m", *d as u32)).clicked { go = Some(e.id); } }); ui.space(-6.0); }
                 if let Some(id) = go { self.book_sel = id; self.book_law = LawId(0); self.book_tab = 0; self.overlay = Overlay::History; }
             });
         });

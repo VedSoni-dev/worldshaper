@@ -94,11 +94,12 @@ pub fn run(args: &Args) -> i32 {
             if let Some(sh) = &sh { sh.tick_ms.read_since(tick_seen, &mut ticks_buf); tick_seen = sh.tick_ms.count(); }
             let tick_p99 = percentile_in_place(&mut ticks_buf, 0.99);
             let tick_p50 = percentile_in_place(&mut ticks_buf, 0.5);
+            let (frame_p99, frame_p50) = (g.frame_ms.percentile(0.99), g.frame_ms.percentile(0.5));
             let snap = g.snapshot();
             let footprint = platform::footprint_bytes() as f64 / 1048576.0;
             let line = json!({
                 "t_s": (t * 10.0).round() / 10.0, "footprint_mb": footprint, "rust_live_mb": alloc::live_bytes() as f64 / 1048576.0, "gpu_mb": rep.stats.gpu_mb,
-                "frame_ms_p99": g.frame_ms.percentile(0.99), "frame_ms_p50": g.frame_ms.percentile(0.5), "tick_ms_p99": tick_p99, "tick_ms_p50": tick_p50,
+                "frame_ms_p99": frame_p99, "frame_ms_p50": frame_p50, "tick_ms_p99": tick_p99, "tick_ms_p50": tick_p50,
                 "tick": snap.tick, "entities": snap.ents.len(), "laws": snap.hud.laws.len(), "history": snap.hud.history.len(),
                 "columns": sh.as_ref().map(|s| s.cols_loaded.load(Relaxed)), "columns_in_flight": sh.as_ref().map(|s| s.cols_in_flight.load(Relaxed)), "sections": g.meshes.sections(), "meshes": g.meshes.meshed, "mesh_pending": g.meshes.pending(), "mesh_in_flight": g.meshes.in_flight(),
                 "job_q": [g.pool.queued(0), g.pool.queued(1), g.pool.queued(2), g.pool.queued(3)], "workers_busy": g.pool.busy(), "event_backlog": sh.as_ref().map(|s| s.backlog.load(Relaxed)),
@@ -109,7 +110,7 @@ pub fn run(args: &Args) -> i32 {
             let _ = writeln!(file, "{line}");
             let _ = file.flush();
             samples.push(Sample { t, footprint, tick_p99 });
-            if samples.len().is_multiple_of(6) { eprintln!("soak: {:.0} min  {:.0} MB  tick p99 {:.2} ms  frame p99 {:.2} ms  columns {}", t / 60.0, footprint, tick_p99, g.frame_ms.percentile(0.99), sh.as_ref().map(|s| s.cols_loaded.load(Relaxed)).unwrap_or(0)); }
+            if samples.len().is_multiple_of(6) { eprintln!("soak: {:.0} min  {:.0} MB  tick p99 {:.2} ms  frame p99 {:.2} ms  columns {}", t / 60.0, footprint, tick_p99, frame_p99, sh.as_ref().map(|s| s.cols_loaded.load(Relaxed)).unwrap_or(0)); }
         }
     }
     let worlds_after = std::panic::catch_unwind(ws_save::list).map(|w| w.len()).unwrap_or(0);

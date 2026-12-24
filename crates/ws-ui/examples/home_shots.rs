@@ -59,7 +59,8 @@ fn glass(img: &mut Img, r: Rect, rad: f32, tint: [u8; 4], clip: Rect, s: f32) {
         let mut out = buf.clone();
         for j in 0..m { let at = |i: usize| if horiz { j * bw + i } else { i * bw + j }; let mut acc = [0.0f32; 3]; let mut cnt = 0.0;
             for i in 0..n.min(k) { for c in 0..3 { acc[c] += buf[at(i)][c]; } cnt += 1.0; }
-            for i in 0..n { if i + k < n { for c in 0..3 { acc[c] += buf[at(i + k)][c]; } cnt += 1.0; } if i > k { for c in 0..3 { acc[c] -= buf[at(i - k - 1)][c]; } cnt -= 1.0; } out[at(i)] = [acc[0] / cnt, acc[1] / cnt, acc[2] / cnt]; } }
+            for i in 0..n { if i + k < n { for c in 0..3 { acc[c] += buf[at(i + k)][c]; } cnt += 1.0; }
+                if i > k { for c in 0..3 { acc[c] -= buf[at(i - k - 1)][c]; } cnt -= 1.0; } out[at(i)] = [acc[0] / cnt, acc[1] / cnt, acc[2] / cnt]; } }
         buf = out; }
     for y in y0..y1 { for x in x0..x1 {
         let cov = (0.5 - sd_round(x as f32 + 0.5, y as f32 + 0.5, r, rad)).clamp(0.0, 1.0); if cov <= 0.0 { continue; }

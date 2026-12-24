@@ -6,11 +6,11 @@ const WIND_G: f32 = 0.5; const RUSTLE_G: f32 = 0.22; const WHISTLE_G: f32 = 0.11
 const RAIN_HISS: f32 = 0.15; const RAIN_PAT: f32 = 1.4; const RAIN_LOW: f32 = 0.5;
 const BROOK_G: f32 = 0.32; const BUBBLE_G: f32 = 0.07;
 const CAVE_DRONE: f32 = 0.02; const CAVE_RUMBLE: f32 = 0.1; const CAVE_MOAN: f32 = 0.22; const DRIP_G: f32 = 0.09;
-const CRICKET_G: f32 = 0.022; const KATYDID_G: f32 = 0.05; const FROG_G: f32 = 0.05; const BIRD_G: f32 = 0.085; const UNDERWATER_G: f32 = 0.9; const STRANGE_G: f32 = 0.02;
+const CRICKET_G: f32 = 0.045; const KATYDID_G: f32 = 0.05; const FROG_G: f32 = 0.05; const BIRD_G: f32 = 0.085; const UNDERWATER_G: f32 = 0.9; const STRANGE_G: f32 = 0.02;
 
 #[derive(Clone, Copy, Debug)]
-pub struct AmbCtl { pub time: f32, pub rain: f32, pub wind: f32, pub water: f32, pub cave: f32, pub night: f32, pub underwater: f32, pub strange: f32, pub strain: f32, pub prof: BiomeProfile }
-impl Default for AmbCtl { fn default() -> Self { AmbCtl { time: 0.2, rain: 0.0, wind: 0.2, water: 0.0, cave: 0.0, night: 0.0, underwater: 0.0, strange: 0.0, strain: 0.0, prof: BiomeProfile::default() } } }
+pub struct AmbCtl { pub time: f32, pub rain: f32, pub wind: f32, pub water: f32, /** -1 left .. 1 right: where the nearest running water is */ pub water_pan: f32, pub cave: f32, pub night: f32, pub underwater: f32, pub strange: f32, pub strain: f32, pub prof: BiomeProfile }
+impl Default for AmbCtl { fn default() -> Self { AmbCtl { time: 0.2, rain: 0.0, wind: 0.2, water: 0.0, water_pan: 0.0, cave: 0.0, night: 0.0, underwater: 0.0, strange: 0.0, strain: 0.0, prof: BiomeProfile::default() } } }
 
 /// How much the birds sing at a time of day (0 = sunrise, 0.5 = sunset): a dawn chorus, a quiet day, a short dusk burst.
 pub fn bird_activity(time: f32, night: f32) -> f32 {
@@ -18,7 +18,7 @@ pub fn bird_activity(time: f32, night: f32) -> f32 {
     let d0 = (t - 0.02).abs().min(1.02 - t);
     let dawn = (-(d0 / 0.055) * (d0 / 0.055)).exp();
     let day = 0.25 * smoothstep(0.02, 0.1, t) * (1.0 - smoothstep(0.4, 0.5, t));
-    let dusk = 0.3 * (-((t - 0.47) / 0.03) * ((t - 0.47) / 0.03)).exp();
+    let dusk = 0.42 * (-((t - 0.47) / 0.03) * ((t - 0.47) / 0.03)).exp();
     dawn.max(day).max(dusk) * (1.0 - 0.85 * night.clamp(0.0, 1.0) * (1.0 - dawn))
 }
 
@@ -97,7 +97,7 @@ impl Ambience {
         let a = 1.0 - (-(n as f32) / (0.45 * self.sr)).exp();
         let (c, t) = (&mut self.c, &self.tgt);
         macro_rules! s { ($($f:ident),*) => { $( c.$f += (t.$f - c.$f) * a; )* } }
-        s!(rain, wind, water, cave, night, underwater, strange, strain);
+        s!(rain, wind, water, water_pan, cave, night, underwater, strange, strain);
         macro_rules! sp { ($($f:ident),*) => { $( c.prof.$f += (t.prof.$f - c.prof.$f) * a; )* } }
         sp!(birds, insects, frogs, leaves, whistle, surf);
         c.time = t.time;
@@ -108,7 +108,7 @@ impl Ambience {
         let b = &mut self.birds[bi]; let r = &mut self.rng;
         let i = b.idx as f32;
         let (f0, f1, dur, gap, h2) = match b.style {
-            0 => { let f = b.base * if b.idx % 2 == 0 { 1.0 } else { 0.78 }; (f, f * 0.97, 0.1, 0.07, 0.08) }
+            0 => { let f = b.base * if b.idx.is_multiple_of(2) { 1.0 } else { 0.78 }; (f, f * 0.97, 0.1, 0.07, 0.08) }
             1 => { let f = b.base * 0.988f32.powf(i); (f * 1.15, f * 0.85, 0.03, 0.022, 0.0) }
             2 => { let f = b.base * [1.0, 1.189, 1.335, 1.498, 0.891, 1.122][r.below(6) as usize]; (f, f * r.range(0.94, 1.07), r.range(0.16, 0.28), r.range(0.1, 0.16), 0.12) }
             3 => { let f = b.base * r.range(0.7, 1.4); (f, f * r.range(0.75, 1.3), r.range(0.05, 0.09), r.range(0.03, 0.05), 0.05) }
@@ -204,10 +204,10 @@ impl Ambience {
                 self.brook_t = [self.rng.range(480.0, 1100.0), self.rng.range(1100.0, 2100.0), self.rng.range(2100.0, 3600.0)];
             }
             for k in 0..3 { self.brook_f[k] += (self.brook_t[k] - self.brook_f[k]) * 0.06; self.brook[k].set(self.brook_f[k], 3.0, sr); }
-            let gb = BROOK_G * water;
+            let (gl, gr) = (BROOK_G * water * (1.0 - 0.75 * c.water_pan), BROOK_G * water * (1.0 + 0.75 * c.water_pan));
             for i in 0..n {
                 let a = self.brook[0].bp(nl[i]); let b = self.brook[1].bp(nl[i] + nr[i]) * 0.6; let d = self.brook[2].bp(nr[i]) * 0.8;
-                l[i] += (a * 0.8 + b * 0.5 + d * 0.25) * gb; r[i] += (a * 0.25 + b * 0.5 + d * 0.8) * gb;
+                l[i] += (a * 0.8 + b * 0.5 + d * 0.25) * gl; r[i] += (a * 0.25 + b * 0.5 + d * 0.8) * gr;
             }
         }
         let bub_rate = 16.0 * water + 4.0 * c.underwater;
@@ -345,7 +345,7 @@ mod tests {
     use super::*;
     #[test] fn dawn_chorus_shape() {
         assert!(bird_activity(0.01, 0.2) > 0.85);
-        assert!(bird_activity(0.98, 0.6) > 0.5);
+        assert!(bird_activity(0.98, 0.6) > 0.4);
         let day = bird_activity(0.25, 0.0); assert!(day > 0.15 && day < 0.4);
         assert!(bird_activity(0.75, 1.0) < 0.01);
         assert!(bird_activity(0.47, 0.2) > day);

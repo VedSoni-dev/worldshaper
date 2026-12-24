@@ -183,7 +183,9 @@ fn main() {
         let mut o = Offline::new(11); o.music(false); o.scene(*sc);
         let s = o.render(secs); let m = measure(&s); let lim = o.limiter_reduction();
         println!("amb {name:18} {:6.1} | {:6.1} | {:3.0} {:3.0} {:3.0} {:3.0} {:3.0} | {:5.2} | {:.2}", db(m.rms), db(m.peak), m.bands[0] * 100.0, m.bands[1] * 100.0, m.bands[2] * 100.0, m.bands[3] * 100.0, m.bands[4] * 100.0, m.corr, lim);
-        if m.bad { problems.push(format!("scene {name}: NaN")); } if m.peak > 0.95 { problems.push(format!("scene {name}: peak {:.2}", m.peak)); } if m.rms < 1e-4 { problems.push(format!("scene {name}: silent")); }
+        if m.bad { problems.push(format!("scene {name}: NaN")); }
+        if m.peak > 0.95 { problems.push(format!("scene {name}: peak {:.2}", m.peak)); }
+        if m.rms < 1e-4 { problems.push(format!("scene {name}: silent")); }
         spectrogram(&out.join(format!("amb_{name}.png")), &s[..(s.len()).min((30.0 * SR) as usize * 2)], &[]);
     }
     let msecs = if quick { 40.0 } else { 90.0 };
@@ -196,7 +198,9 @@ fn main() {
         let mut o = Offline::new(21); o.ambience(false); o.strangeness(*strange); o.scene(*sc); o.music_now();
         let s = o.render(msecs); let m = measure(&s);
         println!("mus {name:18} {:6.1} | {:6.1} | {:3.0} {:3.0} {:3.0} {:3.0} {:3.0} | {:5.2} | {:.2}", db(m.rms), db(m.peak), m.bands[0] * 100.0, m.bands[1] * 100.0, m.bands[2] * 100.0, m.bands[3] * 100.0, m.bands[4] * 100.0, m.corr, o.limiter_reduction());
-        if m.bad { problems.push(format!("music {name}: NaN")); } if m.peak > 0.95 { problems.push(format!("music {name}: peak {:.2}", m.peak)); } if m.rms < 1e-4 { problems.push(format!("music {name}: silent")); }
+        if m.bad { problems.push(format!("music {name}: NaN")); }
+        if m.peak > 0.95 { problems.push(format!("music {name}: peak {:.2}", m.peak)); }
+        if m.rms < 1e-4 { problems.push(format!("music {name}: silent")); }
         spectrogram(&out.join(format!("mus_{name}.png")), &s[..s.len().min((40.0 * SR) as usize * 2)], &[]);
     }
 
@@ -227,6 +231,9 @@ fn main() {
         println!("{name:34} {:5.2}% of one core avg, worst 10.7 ms buffer took {:.3} ms ({:.1}%), peak voices {voices}", el / audio * 100.0, worst * 1e3, worst / (512.0 / SR) * 100.0);
     };
     bench("quiet day, no music", &mut |o, i| { if i == 0 { o.music(false); o.scene(scene("home_valley", 0.25, 0.0)); } });
+    bench("storm ambience only", &mut |o, i| { if i == 0 { o.music(false); o.scene(Scene { rain: 1.0, wind: 1.0, water_near: 1.0, ..scene("fen", 0.75, 1.0) }); } });
+    bench("danger music only", &mut |o, i| { if i == 0 { o.ambience(false); o.scene(Scene { tension: 0.9, ..scene("fen", 0.75, 1.0) }); o.music_now(); } });
+    bench("16 voices only", &mut |o, i| { if i == 0 { o.ambience(false); o.music(false); } if i % 6 == 0 { o.play(Some(Vec3::new((i % 7) as f32 - 3.0, 0.0, -2.0)), Sym::new(["hit", "growl", "hurt", "step_mud", "break_wood", "splash"][i / 6 % 6]), 1.0, 1.0); } if i % 90 == 0 { o.play(None, Sym::new("thunder"), 1.0, 1.0); } });
     bench("typical play (dig, steps, music)", &mut |o, i| {
         if i == 0 { o.scene(Scene { water_near: 0.4, ..scene("paleleaf_wood", 0.05, 0.0) }); o.music_now(); }
         if i % 28 == 0 { o.play(Some(Vec3::new(1.0, 0.0, -1.0)), Sym::new("step_grass"), 1.0, 1.0); }
@@ -248,6 +255,24 @@ fn main() {
         let s = o.render(3.0); let m = measure(&s);
         println!("limiter torture (60 loud sounds at once): peak {:.3}, limiter min gain {:.2}", m.peak, o.limiter_reduction());
         if m.peak > 0.981 { problems.push(format!("limiter let {:.3} through", m.peak)); }
+    }
+    if args.iter().any(|a| a == "live") {
+        // the real callback on the real device, muted: what the game will actually pay
+        for (name, heavy, music) in [("quiet day, no music", 0, false), ("typical play", 1, true), ("storm + fight + music", 2, true)] {
+            let mut a = ws_audio::Audio::start(&ws_types::AppSettings { vol_master: 0, vol_music: if music { 60 } else { 0 }, ..Default::default() });
+            a.scene(if heavy == 2 { Scene { rain: 1.0, wind: 1.0, water_near: 1.0, tension: 0.9, ..scene("fen", 0.75, 1.0) } } else { Scene { water_near: 0.4 * heavy as f32, ..scene("paleleaf_wood", 0.05, 0.0) } });
+            if music { a.music_now(); }
+            let t = Instant::now(); let mut i = 0usize; let (mut cpu, mut voices, mut n) = (0f32, 0u32, 0u32);
+            while t.elapsed().as_secs_f32() < 8.0 {
+                std::thread::sleep(std::time::Duration::from_millis(16)); i += 1;
+                if heavy == 2 && i % 4 == 0 { a.play(Some(Vec3::new((i % 7) as f32 - 3.0, 0.0, -2.0)), Sym::new(["hit", "growl", "hurt", "step_mud", "break_wood", "splash"][i / 4 % 6]), 1.0, 1.0); }
+                if heavy == 2 && i % 120 == 0 { a.play(None, Sym::new("thunder"), 1.0, 1.0); }
+                if heavy == 1 && i % 18 == 0 { a.play(Some(Vec3::new(1.0, 0.0, -1.0)), Sym::new(if i % 36 == 0 { "step_grass" } else { "dig_stone" }), 1.0, 1.0); }
+                if t.elapsed().as_secs_f32() > 3.0 { let s = a.stats(); cpu += s.cpu; voices = voices.max(s.voices); n += 1; }
+            }
+            let s = a.stats();
+            println!("live {name:24} device {} at {} Hz, {} frames per callback, {:.2}% of one core avg, peak voices {voices}", s.device, s.sample_rate, s.buffer, cpu / n.max(1) as f32 * 100.0);
+        }
     }
     println!("== problems: {}", problems.len());
     for p in &problems { println!("  {p}"); }

@@ -1,0 +1,66 @@
+// Sea, shore and sky items: drops, fishing, diving and flying gear. Notes: docs/build/sea-sky.md
+// In an item rule `Other` is whoever holds it. The player's own props start at 0, so gear uses `Set`:
+// Speed 54 = normal pace, Levity 50 = weightless, any Flying = may fly.
+[
+// ---- Drops and materials
+(key: "pearl", name: "Pearl", lore: "An oyster's answer to an insult. Wrenfold has four, and knows exactly who has them.", tags: ["treasure", "reagent"], props: {Hard: 30, Mass: 2, Glow: 5, Magic: 15, Charm: 30, Value: 60}, look: (base: 0xF1ECE4, accent: 0xC9C2D6, pattern: Flat, contrast: 30), icon: "orb", stack: 99),
+(key: "shell_grit", name: "Shell grit", lore: "Barnacle, oyster and bad luck, pounded small. Half of every wall on the shore.", tags: ["reagent"], props: {Hard: 30, Mass: 4, Value: 2}, look: (base: 0xD9D2C4, accent: 0xA59E90, pattern: Speckle, contrast: 45), icon: "dust", stack: 99),
+(key: "vent_nodule", name: "Vent nodule", lore: "A knuckle of mixed metal from the smoking places. The kiln sorts out what it meant to be.", tags: ["metal"], props: {Hard: 50, Mass: 30, Conductive: 40, Value: 10}, look: (base: 0x6E6A5E, accent: 0xB59A5A, pattern: Speckle, contrast: 50), icon: "lump", stack: 99),
+(key: "swim_bladder", name: "Swim bladder", lore: "The part of a fish that knows which way is up. Dried, it still insists.", tags: ["reagent"], props: {Mass: 1, Buoyant: 90, Levity: 10, Value: 6}, look: (base: 0xE6DCC8, accent: 0xC4A9A0, pattern: Veins, contrast: 30), icon: "drop", stack: 99),
+(key: "ink_sac", name: "Ink sac", lore: "An inkwhirl's last word on any subject. Writes well, dyes better, washes out never.", tags: ["dye", "reagent"], props: {Mass: 1, Stealth: 10, Value: 8}, look: (base: 0x2B2A33, accent: 0x4E4A66, pattern: Flat, contrast: 35), icon: "drop", stack: 99),
+(key: "ray_barb", name: "Skate barb", lore: "The sandskate leaves it in your heel as a receipt. It makes an arrowhead nobody forgets.", tags: ["reagent", "treasure"], props: {Hard: 48, Sharp: 62, Mass: 6, Toxic: 20, Brittle: 20, Value: 14}, look: (base: 0xCFC6B0, accent: 0x7E7460, pattern: Grain, contrast: 40), icon: "fang", stack: 99, workable: true),
+(key: "angler_lure", name: "Angler lure", lore: "The friendly little light, with the teeth removed. Held up, it shows you the deep and shows the deep you.", tags: ["reagent", "treasure"], props: {Glow: 70, Charm: 50, Magic: 15, Value: 30}, look: (base: 0xBFF5E4, accent: 0x56697A, pattern: Flat, contrast: 55), icon: "orb", stack: 20),
+(key: "wyrm_scale", name: "Wyrm scale", lore: "It lay against a vent for an age and never minded. Sewn into a coat, it minds very little on your behalf.", tags: ["reagent", "treasure"], props: {Hard: 64, Sharp: 20, Mass: 55, Armor: 58, Value: 40}, look: (base: 0x4F4A48, accent: 0xA8654A, pattern: Scales, contrast: 55), icon: "shell", stack: 99, workable: true),
+(key: "blubber", name: "Blubber", lore: "A rockloller's winter coat, worn on the inside. Burns slow, bright and a little indignant.", tags: ["fuel"], props: {Mass: 6, Flammable: 70, Fuel: 60, Value: 6}, look: (base: 0xE8DCC0, accent: 0xC9B48E, pattern: Flat, contrast: 25), icon: "lump", stack: 99),
+(key: "down_tuft", name: "Down tuft", lore: "The under-feathers of a longskein. A handful weighs about the same as deciding to keep it.", tags: ["feather", "fiber"], props: {Mass: 1, Levity: 30, Flammable: 60, Value: 6}, look: (base: 0xF0ECE2, accent: 0xC8C2B4, pattern: Fur, contrast: 25), icon: "tuft", stack: 99),
+(key: "storm_pinion", name: "Storm pinion", lore: "A squallwing flight feather. Run a thumb down it before rain and it bites.", tags: ["feather", "reagent", "treasure"], props: {Mass: 1, Levity: 40, Conductive: 80, Magic: 10, Value: 25}, look: (base: 0x4E5A68, accent: 0xC9D6DC, pattern: Grain, contrast: 50), icon: "feather", stack: 99),
+(key: "spark_gland", name: "Spark gland", lore: "The part of a stormcoil that argues with the sky. Keep it away from your buckles.", tags: ["reagent", "treasure"], props: {Glow: 20, Conductive: 60, Charged: 40, Magic: 20, Value: 35}, look: (base: 0xD6E4F0, accent: 0x6E7FB0, pattern: Veins, contrast: 60), icon: "orb", stack: 20),
+(key: "cloudwax", name: "Cloudwax", lore: "Grey, soft, shed by cloudhulls. Smells of rain on a road you were happy on. Animals agree.", tags: ["fuel", "reagent", "treasure"], props: {Levity: 20, Flammable: 50, Fuel: 40, Sacred: 10, Charm: 60, Value: 70}, look: (base: 0xC9CCD2, accent: 0x9AA0AC, pattern: Swirl, contrast: 35), icon: "lump", stack: 20),
+
+// ---- Food
+(key: "bloat_fillet", name: "Bloatfish fillet", lore: "One part of it is supper. The other parts are why you want a cook who has done this before.", tags: ["food", "raw", "meat"], props: {Edible: 10, Toxic: 40, Decay: 25, Value: 12}, look: (base: 0xE0C9B8, accent: 0xA8837A, pattern: Scales, contrast: 35), icon: "fish", stack: 20, role: Food),
+(key: "seared_bloat", name: "Seared bloatfish", lore: "Done right it tastes of nothing you can name and you walk lighter for an hour. Done wrong: see above.", tags: ["food", "meat"], props: {Edible: 35, Value: 30}, look: (base: 0xD9B88A, accent: 0x8E6A44, pattern: Scales, contrast: 35), icon: "fish", stack: 20, role: Food, rules: [(on: Eaten, do: [ModProp(who: Other, prop: Levity, op: Set, v: 20, dur: 2400), Fx(fx: "glow_motes", sound: "eat")])]),
+(key: "tide_roll", name: "Tide roll", lore: "Fish, glasswort and a kelp wrapper. The whole shore in three bites, salt included.", tags: ["food"], props: {Edible: 40, Healing: 10, Value: 10}, look: (base: 0x5E7F5A, accent: 0xD9C3A5, pattern: Rings, contrast: 45), icon: "loaf", stack: 20, role: Food),
+
+// ---- Fishing
+// A fish every 8 casts or so, three in the creel at most and one more a minute. Now and then an oyster.
+(key: "fishing_rod", name: "Fishing rod", lore: "A stick, a string and a bone hook: the oldest way of doing nothing that still counts as work.", tags: ["tool"], props: {Mass: 3, Value: 10}, look: (base: 0x9B7B54, accent: 0xE6DFCB, pattern: Grain, contrast: 35), icon: "hook", stack: 1, role: Tool, cooldown: 20, reach_dm: 60, rules: [
+  (on: Used, when: [(c: Near(what: (id: "water"), r: 3, cmp: Ge, n: 8))], do: [Drop(item: "raw_fish", count: 1), Fx(fx: "splash", sound: "splash")], chance: 1200, cooldown: 60, budget: (cap: 3, regen: 1)),
+  (on: Used, when: [(c: Near(what: (id: "water"), r: 3, cmp: Ge, n: 8)), (not: true, c: Height(cmp: Gt, y: 100))], do: [Drop(item: "oyster_bed", count: 1), Fx(fx: "stars", sound: "splash")], chance: 150, cooldown: 600, budget: (cap: 1, regen: 1)),
+]),
+(key: "fish_gig", name: "Fish gig", lore: "Three bone tines on a long pole. The fish sees one of them coming, which is two too few.", tags: ["weapon", "tool"], props: {Hard: 40, Sharp: 35, Mass: 8, Value: 12}, look: (base: 0x9B7B54, accent: 0xE6DFCB, pattern: Grain, contrast: 40), icon: "spear", stack: 1, role: Weapon, damage_pct: 80, cooldown: 14, reach_dm: 45, rules: [
+  (on: Strikes(what: (kinds: 2, tag: "fish")), do: [Damage(who: Other, amount: 10, kind: Pierce), Fx(fx: "splash", sound: "hit")], cooldown: 14),
+]),
+// Thrown on the water: every fish that hears it comes to look, and so does whatever eats fish.
+(key: "fish_bait", name: "Chum", lore: "Yesterday's catch, salted and regretted. Fish come from a long way off to see who died.", tags: ["reagent"], props: {Decay: 30, Charm: 20, Value: 2}, look: (base: 0xB98A7A, accent: 0x7A4E44, pattern: Speckle, contrast: 45), icon: "meat", stack: 20, cooldown: 20, rules: [
+  (on: Used, when: [(c: Near(what: (id: "water"), r: 3, cmp: Ge, n: 4))], do: [Emit(signal: "chum", r: 12), Fx(fx: "ripple", sound: "splash"), Consume], cooldown: 40),
+]),
+
+// ---- Diving
+(key: "fin_wraps", name: "Fin wraps", lore: "Bladder-skin webbing for hands and feet. A minute as a fish; on land, a minute as a goose.", tags: ["tool"], props: {Mass: 2, Value: 30}, look: (base: 0x8C6A4A, accent: 0xE6DCC8, pattern: Weave, contrast: 40), icon: "boots", stack: 1, role: Curio, cooldown: 20, rules: [
+  (on: Used, when: [(c: Near(what: (id: "water"), r: 1, cmp: Ge, n: 2))], do: [ModProp(who: Other, prop: Speed, op: Set, v: 76, dur: 1200), Fx(fx: "splash", sound: "splash")], cooldown: 1200),
+]),
+(key: "pearl_focus", name: "Pearl focus", lore: "Three pearls in wen wire. Spells cast through it come out a little rounder and somewhat wetter.", tags: ["reagent", "treasure"], props: {Glow: 20, Wet: 20, Magic: 80, Charm: 20, Value: 80}, look: (base: 0xF1ECE4, accent: 0xD8D6CC, pattern: Facets, contrast: 50), icon: "gem", stack: 1, role: Focus),
+
+// ---- Flying
+// One jump's worth of sky, used up.
+(key: "gust_bladder", name: "Gust bladder", lore: "Skypod gas in a fish skin. Squeeze, rise, reconsider. Not sold to children, who make their own.", tags: ["tool"], props: {Mass: 1, Levity: 30, Flammable: 40, Value: 12}, look: (base: 0xD8DCC4, accent: 0xC4A9A0, pattern: Veins, contrast: 35), icon: "drop", stack: 16, cooldown: 20, rules: [
+  (on: Used, do: [Push(who: Other, dir: Up, force: 90), ModProp(who: Other, prop: Levity, op: Set, v: 30, dur: 160), Fx(fx: "dust", sound: "flap"), Consume], cooldown: 20),
+]),
+// Twenty seconds of falling like a feather, then half a minute to shake it out.
+(key: "down_mantle", name: "Down mantle", lore: "A cloak stuffed with longskein down. Step off the crag and it turns the fall into a suggestion.", tags: ["tool"], props: {Mass: 2, Levity: 30, Flammable: 50, Value: 50}, look: (base: 0xF0ECE2, accent: 0x8497A6, pattern: Fur, contrast: 35), icon: "vest", stack: 1, role: Curio, cooldown: 20, rules: [
+  (on: Used, do: [ModProp(who: Other, prop: Levity, op: Set, v: 42, dur: 400), Fx(fx: "leaves", sound: "flap")], cooldown: 1000),
+]),
+// One minute of true flight in every four.
+(key: "storm_harness", name: "Storm harness", lore: "Squallwing pinions, a stormcoil's temper and cloudwax to make them get along. The sky lets you in for a minute.", tags: ["tool", "treasure"], props: {Mass: 6, Conductive: 60, Magic: 30, Value: 90}, look: (base: 0x4E5A68, accent: 0xD6E4F0, pattern: Weave, contrast: 55), icon: "kite", stack: 1, role: Curio, cooldown: 20, rules: [
+  (on: Used, do: [ModProp(who: Other, prop: Flying, op: Set, v: 60, dur: 1200), Push(who: Other, dir: Up, force: 40), Fx(fx: "spark", sound: "thunder")], cooldown: 4800),
+]),
+// Calls every flock and tame flier in earshot to you.
+(key: "skein_pipe", name: "Skein pipe", lore: "A wing-bone with three holes. One note says come down; nobody has found the note for go away.", tags: ["tool"], props: {Mass: 1, Loud: 40, Value: 15}, look: (base: 0xE6DFCB, accent: 0x8E7A56, pattern: Flat, contrast: 30), icon: "chime", stack: 1, role: Curio, cooldown: 40, rules: [
+  (on: Used, do: [Emit(signal: "sky_call", r: 16), Fx(fx: "ripple", sound: "bird")], cooldown: 200),
+]),
+// Ten minutes between rains.
+(key: "rain_rattle", name: "Rain rattle", lore: "A gourd of shell grit with storm pinions tied on. Shake it at a clear sky and the sky takes it personally.", tags: ["tool", "treasure"], props: {Mass: 3, Loud: 40, Magic: 30, Value: 60}, look: (base: 0xC9A66A, accent: 0x4E5A68, pattern: Dots, contrast: 45), icon: "gourd", stack: 1, role: Curio, cooldown: 40, rules: [
+  (on: Used, do: [Weather(kind: Rain, dur: 2400), Fx(fx: "ripple", sound: "rain")], cooldown: 12000, budget: (cap: 50, regen: 5)),
+]),
+]

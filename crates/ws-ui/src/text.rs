@@ -171,7 +171,7 @@ impl Fonts {
         if (px - self.px).abs() > 1e-4 { self.px = px; self.reset_atlas(); }
         if (text_scale - self.text_scale).abs() > 1e-4 { self.text_scale = text_scale; self.shaped.clear(); }
         self.frame = self.frame.wrapping_add(1);
-        if self.frame % 512 == 0 { let f = self.frame; self.shaped.retain(|_, s| f.wrapping_sub(s.used) < 1800); }
+        if self.frame.is_multiple_of(512) { let f = self.frame; self.shaped.retain(|_, s| f.wrapping_sub(s.used) < 1800); }
         if self.shaped.len() > 12_000 { self.shaped.clear(); }
         self.quads.clear();
     }

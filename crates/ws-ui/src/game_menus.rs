@@ -12,7 +12,7 @@ const WILD: Fmt = Fmt::Named(&[(0.0, "Grounded"), (50.0, "Odd"), (100.0, "Strang
 const DIRECTORS: [&str; 8] = ["Balanced, a bit of everything", "Gentle growth, few shocks", "Harmless reversals", "Loss and consequence", "Protects what you build", "Nature takes the lead", "Anything, any time", "No one is watching"];
 
 /// How many options differ between two settings (each becomes one History entry when applied).
-pub(crate) fn changes(a: &WorldSettings, b: &WorldSettings) -> usize {
+pub fn changes(a: &WorldSettings, b: &WorldSettings) -> usize {
     let (x, y) = (&a.rules, &b.rules);
     [a.mode != b.mode, a.difficulty != b.difficulty, a.gravity_pct != b.gravity_pct, a.day_minutes != b.day_minutes, a.seasons != b.seasons, a.season_days != b.season_days, a.weather != b.weather, a.creature_pct != b.creature_pct,
      a.emotion_pct != b.emotion_pct, a.magic_pct != b.magic_pct, a.change_speed_pct != b.change_speed_pct, a.change_wildness_pct != b.change_wildness_pct, a.director != b.director, a.ai_enabled != b.ai_enabled,
@@ -36,7 +36,7 @@ impl GameUi {
             if a >= 0.0 { ui.fill(Rect::new(mr.x + half, mr.y, (half * a).max(2.0), 4.0), 2.0, th.good); } else { ui.fill(Rect::new(mr.x + half + half * a, mr.y, -half * a, 4.0), 2.0, th.bad); }
             ui.fill(Rect::new(mr.x + half - 0.75, mr.y - 3.0, 1.5, 10.0), 0.75, th.ink2);
             let word = if t.affinity > 60 { "Close to you" } else if t.affinity > 20 { "Warm to you" } else if t.affinity >= -20 { "Neutral" } else if t.affinity >= -60 { "Wary of you" } else { "Hostile" };
-            ui.text_in(Rect::new(mr.x - 150.0, inner.y + 2.0, 140.0, 18.0), &tmp!("{word} \u{00B7} trusts {}%", t.trust.min(100)), TextStyle::Caption, th.ink2, Align::Right);
+            ui.text_in(Rect::new(mr.x - 210.0, inner.y + 2.0, 198.0, 18.0), &tmp!("{word} \u{00B7} trusts you {}%", t.trust.min(100)), TextStyle::Caption, th.ink2, Align::Right);
             // What they took from your words.
             let mut top = inner.y + 30.0;
             if let Some((claim, p)) = t.beliefs.last() {
@@ -58,9 +58,13 @@ impl GameUi {
             });
             // Quick replies.
             let field_id = ui.id("say"); let typing = ui.is_focused(field_id); let mut send: Option<String> = None;
-            let n = t.chips.len().min(4); let cw = if n > 0 { (inner.w - (n - 1) as f32 * 8.0) / n as f32 } else { 0.0 };
+            // Natural widths; when they do not fit, the longest give way first.
+            let n = t.chips.len().min(4); let mut ws = [0.0f32; 4]; for (i, c) in t.chips.iter().take(4).enumerate() { ws[i] = ui.measure(c, TextStyle::Callout).ceil() + 44.0; }
+            let avail = inner.w - n.saturating_sub(1) as f32 * 8.0;
+            if ws[..n].iter().sum::<f32>() > avail { let (mut lo, mut hi) = (40.0f32, avail); for _ in 0..16 { let cap = (lo + hi) * 0.5; if ws[..n].iter().map(|w| w.min(cap)).sum::<f32>() > avail { hi = cap } else { lo = cap } } for w in &mut ws[..n] { *w = w.min(lo); } }
+            let mut cx = inner.x;
             for (i, c) in t.chips.iter().take(4).enumerate() {
-                let cr = Rect::new(inner.x + i as f32 * (cw + 8.0), chips_y, cw, 28.0); let id = ui.id(&tmp!("chip{i}")); let resp = ui.interact_r(id, cr, 14.0);
+                let cw = ws[i]; let cr = Rect::new(cx, chips_y, cw, 28.0); cx += cw + 8.0; let id = ui.id(&tmp!("chip{i}")); let resp = ui.interact_r(id, cr, 14.0);
                 ui.fill(cr, 14.0, if resp.hovered { th.fill_hover } else { th.fill0 }); ui.key_cap_at(Rect::new(cr.x + 5.0, cr.y + 4.0, 20.0, 20.0), &tmp!("{}", i + 1)); ui.text_in(Rect::new(cr.x + 32.0, cr.y, cr.w - 42.0, cr.h), c, TextStyle::Callout, th.ink1, Align::Left);
                 if resp.hovered { ui.cursor = Cursor::Pointer; }
                 if resp.clicked || (!typing && ui.key(UiKey::Digit((i + 1) as u8))) { send = Some(c.clone()); }
@@ -150,7 +154,8 @@ impl GameUi {
             let f = s.footer.inset_xy(24.0, 14.0);
             let note = if n == 0 { tmp!("Changes apply together and are written in the History book.") } else { tmp!("{n} change{} \u{00B7} each becomes a History entry you can revert", if n == 1 { "" } else { "s" }) };
             ui.text_in(Rect::new(f.x, f.y, f.w - 260.0, f.h), &note, TextStyle::Callout, if n == 0 { th.ink3 } else { th.ink1 }, Align::Left);
-            ui.put(Rect::new(f.right() - 260.0, f.y, 260.0, f.h)).row_rev(36.0, 8.0, |ui| ui.enabled_if(n > 0, "Nothing has changed", |ui| { if ui.width(120.0).button("Apply", ButtonKind::Primary).clicked { apply = true; } if ui.button("Undo edits", ButtonKind::Quiet).clicked { *o = (*hud.settings).clone(); } }));
+            ui.put(Rect::new(f.right() - 260.0, f.y, 260.0, f.h)).row_rev(36.0, 8.0, |ui| ui.enabled_if(n > 0, "Nothing has changed", |ui| { if ui.width(120.0).button("Apply", ButtonKind::Primary).clicked { apply = true; }
+            if ui.button("Undo edits", ButtonKind::Quiet).clicked { *o = (*hud.settings).clone(); } }));
         });
         self.opts_tab = tab;
         if apply { o.sanitize(); ui.emit(UiAction::Command(Command::SetOptions(o.clone()))); ui.sound("law"); self.overlay = Overlay::Pause; }

@@ -56,13 +56,13 @@ pub struct EventInstance {
     /// Personality it was seeded under; it finishes under that one.
     pub persona: DirectorKind,
     pub step: u8, pub tries: u8, /** Where its founders or stamp went. */ pub site: BlockPos, pub law_key: Sym, pub law: Option<LawId>, pub made: Sym, pub founders: u8, pub name: String, pub believed: Option<String>, pub title: String,
-    pub entry: Option<EntryId>, pub main: Option<EntryId>,
+    pub entry: Option<EntryId>, pub main: Option<EntryId>, pub bind_key: u64, pub reverted: bool,
 }
 /// A finished event, kept so later events can grow out of it.
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Past {
     pub id: u32, pub template: Sym, pub kind: EvKind, pub tier: EvTier, pub outcome: Outcome, pub tick: u64, pub entry: Option<EntryId>, pub bind: Bindings,
-    pub law_key: Sym, pub law: Option<LawId>, pub made: Sym, pub title: String, pub tags: ArrayVec<Sym, 8>, pub reverted: bool, pub harmful: bool, /** Faded: a villager still owes the player the news. */ pub missed: bool, pub count: u32,
+    pub law_key: Sym, pub law: Option<LawId>, pub made: Sym, pub title: String, pub tags: ArrayVec<Sym, 8>, pub reverted: bool, pub harmful: bool, /** Faded: a villager still owes the player the news. */ pub missed: bool, pub count: u32, /** `Bindings::key` as it was when seeded. */ pub bind_key: u64,
 }
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Feud { pub id: u32, pub template: Sym, pub a: EntityId, pub b: EntityId, /** Species at war, when it is not between people. */ pub sa: Sym, pub sb: Sym, pub stage: FeudStage, pub cause: Cause, pub started: u64, pub last_step: u64, pub at: BlockPos, pub bits: u8, pub by_player: bool, pub entry: Option<EntryId> }
@@ -145,19 +145,23 @@ impl Director {
                 for m in &mut self.made { if m.law_key == *key && m.law.is_none() { m.law = Some(*law); mine = true; } }
                 if !mine { self.any_turn = true; }
             }
-            LawChanged { law, status: LawStatus::Reverted } => self.on_reverted(*law, ev.tick),
+            LawChanged { law, status: LawStatus::Reverted } => self.on_reverted(*law, ev.tick, ev.actor == EntityId::PLAYER),
             _ => {}
         }
         if self.averting || !self.feuds.is_empty() { self.observe_counter(w, ev); }
     }
-    /// The player threw something back: learn it, never repeat it soon.
-    fn on_reverted(&mut self, law: LawId, tick: u64) {
+    /// A law of ours ended. When the player threw it back: learn it, never repeat it soon. (Laws that only gave way to another are not a veto.)
+    fn on_reverted(&mut self, law: LawId, tick: u64, by_player: bool) {
+        let lib = library();
         for m in &mut self.made { if m.law == Some(law) { m.reverted = true; } }
-        let Some(i) = self.past.iter().position(|p| p.law == Some(law) && !p.reverted) else { return };
-        let (kind, key, id) = { let p = &mut self.past[i]; p.reverted = true; (p.kind, p.bind.key(p.template), p.id) };
+        let mut hit: Option<(EvKind, u64, u32)> = None;
+        if let Some(p) = self.past.iter_mut().find(|p| p.law == Some(law) && !p.reverted) { p.reverted = true; hit = Some((p.kind, p.bind_key, p.id)); }
+        else if let Some(i) = self.instances.iter_mut().find(|i| i.law == Some(law) && !i.reverted) && let Some(t) = lib.template(i.template) { i.reverted = true; hit = Some((t.kind, i.bind_key, i.id)); }
+        let Some((kind, key, id)) = hit else { return };
+        for f in &mut self.feuds { if f.id == id { f.stage = FeudStage::Settled; } }
+        if !by_player { return; }
         self.veto[kind.ix()] = self.veto[kind.ix()].saturating_add(25).min(100);
         self.add_taboo(key, tick + TABOO_REVERT);
-        for f in &mut self.feuds { if f.id == id { f.stage = FeudStage::Settled; } }
     }
     pub(crate) fn add_taboo(&mut self, key: u64, until: u64) {
         if let Some(t) = self.taboo.iter_mut().find(|t| t.0 == key) { t.1 = t.1.max(until); return; }
@@ -351,7 +355,7 @@ impl Director {
         let lib = library(); let t = &lib.templates[i]; let tick = w.tick(); let id = self.next_id();
         if !b.has_place && b.at == BlockPos::default() { b.at = self.probe.pos; b.place = RegionId::of(b.at); }
         let key = b.key(t.id); let cause = self.cause(w, t, &b, id);
-        self.instances.push(EventInstance { id, template: t.id, stage: Stage::Seeded, stage_start: tick, bind: b, cause, scale: 100, seeded: tick, last_near: tick, quiet_from: tick, persona: self.personality, ..Default::default() });
+        self.instances.push(EventInstance { id, template: t.id, stage: Stage::Seeded, stage_start: tick, bind: b, cause, scale: 100, seeded: tick, last_near: tick, quiet_from: tick, persona: self.personality, bind_key: key, ..Default::default() });
         if let Some(st) = self.stats.get_mut(i) { st.last = tick; st.total = st.total.saturating_add(1); if st.recent.is_full() { st.recent.remove(0); } st.recent.push(tick); }
         self.tier_last[t.tier.ix()] = tick; self.tier_any[t.tier.ix()] = true;
         if !free { self.dp = self.dp.saturating_sub(TIER_COST[t.tier.ix()] * 100); }

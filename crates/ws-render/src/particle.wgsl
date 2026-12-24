@@ -63,7 +63,7 @@ fn vnoise2(p: vec2<f32>) -> f32 { let i = floor(p); let f = fract(p); let u = f 
     return mix(mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), u.x), mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + vec2<f32>(1.0, 1.0)), u.x), u.y); }
 
 // Returns coverage 0..1.
-fn shape(id: u32, uv: vec2<f32>, seed: f32, aa: f32) -> f32 {
+fn shape(id: u32, uv: vec2<f32>, seed: f32, aa: f32, stretch: f32) -> f32 {
     let r = length(uv);
     switch id {
         case 0u: { let k = clamp(1.0 - r, 0.0, 1.0); return k * k; }                                  // soft glow
@@ -78,7 +78,7 @@ fn shape(id: u32, uv: vec2<f32>, seed: f32, aa: f32) -> f32 {
             return 1.0 - smoothstep(-aa, aa, d * 1.7);
         }
         case 7u: { let a = abs(uv); let d = pow(a.x, 0.5) + pow(a.y, 0.5) - 0.92; return clamp(1.0 - smoothstep(-0.25, 0.05, d), 0.0, 1.0) + clamp(0.3 - r, 0.0, 1.0); } // glint
-        case 8u: { let w = 0.05 + seed * 0.1; return (1.0 - smoothstep(w - aa, w + aa, abs(r - 0.86))) ; }      // ring
+        case 8u: { let w = max(stretch * 0.25, aa * 0.75); return (1.0 - smoothstep(w - aa, w + aa, abs(r - 0.86))) * min(1.0, stretch * 0.25 / max(aa * 0.75, 1e-4)); } // ring
         case 9u: {
             let k = seed * 20.0; var d = abs(r - 0.8) - 0.07;
             let d1 = abs(dot(uv, vec2<f32>(cos(k), sin(k)))) - 0.07; let d2 = abs(dot(uv - vec2<f32>(0.2, 0.0), vec2<f32>(cos(k * 2.3 + 2.0), sin(k * 2.3 + 2.0)))) - 0.07; let d3 = abs(length(uv - vec2<f32>(0.0, 0.2)) - 0.3) - 0.06;
@@ -100,18 +100,18 @@ fn shape(id: u32, uv: vec2<f32>, seed: f32, aa: f32) -> f32 {
 
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
     let aa = max(fwidth(i.uv.x), fwidth(i.uv.y)) + 1e-4;
-    let cov = shape(i.params.x, i.uv, i.seed, aa) * i.color.a;
+    let cov = shape(i.params.x, i.uv, i.seed, aa, f32(i.params.z) / 255.0) * i.color.a;
     if (cov <= 0.003) { discard; }
     let flags = i.params.y;
     var col = i.color.rgb;
     var a = cov;
     if ((flags & 1u) != 0u) {
         // light: added, never darkens
-        col = col * cov * 2.5 * i.fog; a = 0.0;
+        col = col * cov * 1.8 * i.fog; a = 0.0;
     } else {
         let lightk = scene.sun_col.rgb * 0.45 + scene.sky_col.rgb * 0.8 + vec3<f32>(scene.misc.x);
         col = mix(scene.fog_col.rgb, col * lightk, i.fog) * cov;
     }
-    if (scene.cam_up.w > 0.5) { let x = col * scene.misc.y; col = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0)); }
+    if (scene.cam_up.w > 0.5) { let x = col * scene.misc.y; col = clamp(min(x, vec3<f32>(0.8) + 0.2 * (vec3<f32>(1.0) - exp(-(max(x, vec3<f32>(0.8)) - vec3<f32>(0.8)) / 0.2))), vec3<f32>(0.0), vec3<f32>(1.0)); }
     return vec4<f32>(col, a);
 }

@@ -40,7 +40,7 @@ impl Offscreen {
         while now_s() < until {
             self.frame();
             let g = &self.game;
-            let quiet = g.meshes.pending() == 0 && g.meshes.in_flight() == 0 && g.pool.idle() && g.sim_shared().is_none_or(|s| s.cols_in_flight.load(std::sync::atomic::Ordering::Relaxed) == 0);
+            let quiet = g.meshes.pending() == 0 && g.meshes.in_flight() == 0 && g.renderer.pending_uploads() == 0 && g.pool.idle() && g.sim_shared().is_none_or(|s| s.cols_in_flight.load(std::sync::atomic::Ordering::Relaxed) == 0);
             calm = if quiet { calm + 1 } else { 0 };
             if calm >= 20 { return true; }
         }

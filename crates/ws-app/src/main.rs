@@ -22,7 +22,6 @@ mod soak;
 mod stats;
 mod syncworld;
 mod triple;
-#[path = "uihost_stub.rs"]
 mod uihost;
 
 use game::{GameOpts, StartMode};
@@ -76,6 +75,7 @@ fn main() {
     platform::now_ns();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).format_timestamp_millis().init();
     platform::set_qos(platform::Qos::Interactive);
+    platform::install_quit_signals();
     let mut raw: Vec<String> = std::env::args().skip(1).collect();
     // Finder passes a process serial number to bundled apps.
     raw.retain(|a| !a.starts_with("-psn_"));

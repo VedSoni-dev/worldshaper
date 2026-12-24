@@ -280,8 +280,8 @@ pub fn cry(body: BodyPlan, call: Call, size: f32, r: &mut Xs) -> Patch {
             pa.radius(170.0).send(0.25); pa.gain = 0.26;
             let f = 52.0 * pm.sqrt();
             let v = Layer::osc(Wave::Saw, f * 1.1, 0.6, 1.0).to(f, 0.4).env(if call == Call::Hurt { 0.03 } else { 0.22 }, 0.8 * dm, 0.35).trem(13.0, 0.55).bend(0.9, if call == Call::Death { -0.6 } else { -0.15 });
-            pa.add(v.filt(Bp, 230.0, 2.0)); pa.add(Layer { gain: 0.6, ..v }.filt(Bp, 620.0, 2.5)); pa.add(Layer { gain: 0.25, ..v }.filt(Bp, 1500.0, 3.0));
-            pa.add(Layer::tone(f * 0.75, 0.7, 0.7).env(0.2, 0.7, 0.35)); pa.add(Layer::noise(Lp, 300.0, 0.8, 0.5, 0.3).env(0.2, 0.8, 0.3).trem(13.0, 0.5));
+            pa.add(v.filt(Bp, 230.0 * fm, 2.0)); pa.add(Layer { gain: 0.6, ..v }.filt(Bp, 620.0 * fm, 2.5)); pa.add(Layer { gain: 0.25, ..v }.filt(Bp, 1500.0 * fm, 3.0));
+            pa.add(Layer::tone(f * 0.75, 0.7, 0.7).env(0.2, 0.7, 0.35)); pa.add(Layer::noise(Lp, 300.0 * fm, 0.8, 0.5, 0.3).env(0.2, 0.8, 0.3).trem(13.0, 0.5));
             if call == Call::Attack { pa.add(Layer::noise(Bp, 900.0, 1.0, 0.3, 0.4).env(0.05, 0.5, 0.3).trem(26.0, 0.6)); }
         }
         BodyPlan::Person => { return babble(150.0 * pm, fm, if call == Call::Idle { 3 } else { 1 }, match call { Call::Hurt | Call::Death => Mood::Fear, Call::Attack => Mood::Anger, Call::Alert => Mood::Curiosity, Call::Idle => Mood::Content }, false, call != Call::Idle, r); }
@@ -310,7 +310,7 @@ pub fn build(s: Snd, var: u32, r: &mut Xs, pitch: f32) -> Patch {
         Snd::Bleat => return cry(BodyPlan::Quadruped, Call::Idle, 0.8 / pitch.max(0.2), r),
         Snd::Moo => return cry(BodyPlan::Quadruped, Call::Idle, 2.6 / pitch.max(0.2), r),
         Snd::Cluck => return cry(BodyPlan::Bird, Call::Idle, 1.6 / pitch.max(0.2), r),
-        Snd::Hiss => return cry(BodyPlan::Serpent, if v % 2 == 0 { Call::Idle } else { Call::Alert }, 1.0 / pitch.max(0.2), r),
+        Snd::Hiss => return cry(BodyPlan::Serpent, if v.is_multiple_of(2) { Call::Idle } else { Call::Alert }, 1.0 / pitch.max(0.2), r),
         Snd::Roar => return cry(BodyPlan::Giant, Call::Attack, 1.0 / pitch.max(0.2), r),
         Snd::Click => { let mut p = ui(0.2); p.add(Layer::tone(1750.0 * vp, 0.012, 0.6).to(1150.0 * vp, 0.01).a(0.0008)); p.add(Layer::tone(590.0 * vp, 0.022, 0.5).a(0.001)); p.add(Layer::noise(Hp, 4200.0, 0.7, 0.004, 0.3)); p }
         Snd::Hover => { let mut p = ui(0.085); p.add(Layer::tone(2350.0 * vp, 0.014, 1.0).a(0.0015)); p.add(Layer::tone(1180.0 * vp, 0.02, 0.4).a(0.002)); p }
@@ -342,7 +342,7 @@ pub fn build(s: Snd, var: u32, r: &mut Xs, pitch: f32) -> Patch {
         Snd::Drip => { let mut p = world(40, 0.16); p.send(0.35); let f = 1500.0 * vp * r.jit(0.15); p.add(Layer::tone(f, 0.045, 1.0).to(f * 1.35, 0.03).a(0.0015)); p.add(Layer::tone(f * 2.4, 0.012, 0.2).a(0.0008)); p }
         Snd::Bell => { let mut p = world(220, 0.27); p.radius(300.0).send(0.2); let f = 196.0 * [1.0, 1.0, 0.998, 1.003][v];
             let st = [1.0, 0.8, 1.15, 0.9][v];
-            p.add(Layer::tone(f * 0.5, 1.5, 0.26).a(0.01)); p.add(Layer::tone(f, 1.2, 0.42).a(0.003)); p.add(Layer::tone(f * 1.0035, 1.15, 0.2).a(0.003)); p.add(Layer::tone(f * 1.2, 0.85, 0.3 * st).a(0.002));
+            p.add(Layer::tone(f * 0.5, 1.4, 0.26).a(0.01)); p.add(Layer::tone(f, 1.2, 0.42).a(0.003)); p.add(Layer::tone(f * 1.0035, 1.15, 0.2).a(0.003)); p.add(Layer::tone(f * 1.2, 0.85, 0.3 * st).a(0.002));
             p.add(Layer::tone(f * 1.5, 0.65, 0.18).a(0.002)); p.add(Layer::tone(f * 2.0, 0.5, 0.32 * st).a(0.0015)); p.add(Layer::tone(f * 2.62, 0.3, 0.13 * st).a(0.001)); p.add(Layer::noise(Bp, 2600.0, 1.2, 0.016, 0.3 * st)); p }
         Snd::Law => { let mut p = Patch::new(Bus::Ui, 255, 0.32); p.send(0.5); let f = 98.0;
             p.add(Layer::tone(f * 0.5, 3.2, 0.5).env(0.35, 0.3, 0.9)); p.add(Layer::tone(f, 1.3, 0.5).a(0.004)); p.add(Layer::tone(f * 1.2, 0.9, 0.3).a(0.003)); p.add(Layer::tone(f * 2.0, 0.7, 0.3).a(0.002)); p.add(Layer::tone(f * 3.0, 0.45, 0.14).a(0.002));

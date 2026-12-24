@@ -65,7 +65,7 @@ pub(crate) fn refresh_laws(w: &mut World, force: bool) {
         w.registry_dirty = true; w.hud_dirty = true;
     }
     // dials can drift without the set changing (expiry, strength ramps inside ws-law)
-    if w.tick % 20 == 0 || force || w.registry_dirty { for d in Dial::ALL { w.dials[*d as usize] = validate::clamp_dial(*d, w.law.dial(*d)); } }
+    if w.tick.is_multiple_of(20) || force || w.registry_dirty { for d in Dial::ALL { w.dials[*d as usize] = validate::clamp_dial(*d, w.law.dial(*d)); } }
     if w.registry_dirty { rebuild_registry(w); }
 }
 
@@ -165,7 +165,7 @@ pub(crate) fn populate(w: &mut World) {
     }
     // spells everyone starts with
     let mut magic = std::mem::take(&mut w.magic);
-    for s in ws_create::magic::starter_spells(&w.reg) { if w.player.spells.len() < 9 { magic.learn(w, EntityId::PLAYER, &s); w.player.spells.push(s); } }
+    for s in ws_create::magic::starter_spells(&w.reg) { if w.player.spells.len() < 9 { magic.learn(&*w, EntityId::PLAYER, &s); w.player.spells.push(s); } }
     w.magic = magic;
     // a world born with a strange truth
     if !w.settings.strange_truth.is_empty() && let Some(mut law) = ws_create::truth_to_law(&w.settings.strange_truth, &w.reg) {
@@ -227,7 +227,7 @@ fn apply(w: &mut World, op: Op) {
         Op::Retire(t) => retire(w, t),
         Op::SetBlock { at, to, soft } => {
             if !at.in_height() || !w.is_loaded(at) { return; }
-            let id = if to.as_str() == "air" { BlockId::AIR } else { let b = w.reg.block_id(to); if b.is_air() { return; } b };
+            let id = if to == sym!("air") { BlockId::AIR } else { let b = w.reg.block_id(to); if b.is_air() { return; } b };
             if soft && !w.replaceable(at) { return; }
             let from = w.def_at(at).key;
             if w.chests.contains_key(&at) { inventory::spill(w, at); }
@@ -237,7 +237,8 @@ fn apply(w: &mut World, op: Op) {
         Op::Stamp { structure, at, turn, rate } => { if w.reg.structure(structure).is_some() && w.stamps.len() < 16 { w.stamps.push(StampJob { structure, at, turn: turn & 3, rate: rate.clamp(1, 512), next: 0, by: EntityId::NONE }); } }
         Op::Weather { kind, ticks } => crate::time::set_weather(w, kind, ticks),
         Op::Explode { at, r, power } => { if w.is_loaded(at) { crate::natives::explode(w, at, r.clamp(1, limits::EFFECT_RADIUS), power.min(100), EntityId::NONE); } }
-        Op::Fx { at, fx, color, sound } => { if fx.is_some() { w.fx(at.center(), fx, color, 12); } if sound.is_some() { w.sound(at.center(), sound, 0.8, 1.0); } }
+        Op::Fx { at, fx, color, sound } => { if fx.is_some() { w.fx(at.center(), fx, color, 12); }
+        if sound.is_some() { w.sound(at.center(), sound, 0.8, 1.0); } }
         Op::Forming { at, kind, ticks, color } => w.render.push(RenderEvent::Forming { at: at.center(), size: 1.0, kind, ticks: ticks.min(2400), color }),
         Op::Ripple { at, color } => w.render.push(RenderEvent::Ripple { at: at.center(), color }),
         Op::GiveItem { to, thing, count } => w.give(to, thing, count),
@@ -326,16 +327,17 @@ fn finish_forming(w: &mut World, j: FormingJob) {
 pub(crate) fn learn_spell(w: &mut World, s: SpellDef) -> bool {
     if w.player.spells.iter().any(|x| x.key == s.key) { return false; }
     if w.player.spells.len() >= 24 { inventory::deny(w, "Your spell book is full."); return false; }
-    let mut magic = std::mem::take(&mut w.magic); magic.learn(w, EntityId::PLAYER, &s); w.magic = magic;
+    let mut magic = std::mem::take(&mut w.magic); magic.learn(&*w, EntityId::PLAYER, &s); w.magic = magic;
     w.player.spells.push(s); w.hud_dirty = true; true
 }
 
 /// Command::SaveBuilding: copy a box of the world into a structure the player can stamp again.
 pub(crate) fn save_building(w: &mut World, a: BlockPos, b: BlockPos, name: &str) {
     let (lo, hi) = (BlockPos::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z)), BlockPos::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)));
-    let size = (hi.x - lo.x + 1, hi.y - lo.y + 1, hi.z - lo.z + 1);
+    let wide = (hi.x as i64 - lo.x as i64 + 1, hi.y as i64 - lo.y as i64 + 1, hi.z as i64 - lo.z as i64 + 1);
     let name = ws_types::text::clean(name, limits::NAME_LEN);
-    if size.0 > 48 || size.1 > 48 || size.2 > 48 || name.is_empty() || !w.is_loaded(lo) || !w.is_loaded(hi) { inventory::deny(w, "A building can be 48 blocks a side at most."); return; }
+    if wide.0 > 48 || wide.1 > 48 || wide.2 > 48 || name.is_empty() || !w.is_loaded(lo) || !w.is_loaded(hi) { inventory::deny(w, "A building can be 48 blocks a side at most."); return; }
+    let size = (wide.0 as i32, wide.1 as i32, wide.2 as i32);
     let mut palette: Vec<Sym> = vec![Sym::NONE]; let mut layers = Vec::with_capacity(size.1 as usize);
     for y in 0..size.1 { let mut rows = Vec::with_capacity(size.2 as usize); for z in 0..size.2 { let mut row = String::with_capacity(size.0 as usize); for x in 0..size.0 {
         let c = w.get_cell(lo.offset(x, y, z));
@@ -359,7 +361,7 @@ pub(crate) fn place_building(w: &mut World, key: Sym, at: BlockPos, turn: u8) {
     if at.center().distance(w.player.pos) > 64.0 || !w.is_loaded(at) || w.stamps.len() >= 16 { return; }
     if w.settings.mode != GameMode::Creative {
         let mut need: Vec<(Sym, u32)> = Vec::new();
-        for lay in &d.layers { for row in lay { for b in row.bytes() { if let Some(i) = validate::palette_index(b) && let Some(k) = d.palette.get(i) && k.as_str() != "air" { match need.iter_mut().find(|n| n.0 == *k) { Some(n) => n.1 += 1, None => need.push((*k, 1)) } } } } }
+        for lay in &d.layers { for row in lay { for b in row.bytes() { if let Some(i) = validate::palette_index(b) && let Some(k) = d.palette.get(i) && *k != sym!("air") { match need.iter_mut().find(|n| n.0 == *k) { Some(n) => n.1 += 1, None => need.push((*k, 1)) } } } } }
         for (k, n) in &need { let have = w.inv.count(Thing::block(*k)); if have < *n { let msg = format!("You need {} more {}.", n - have, reg.name(Thing::block(*k))); inventory::deny(w, &msg); return; } }
         for (k, n) in &need { w.inv.take(Thing::block(*k), *n); }
     }
@@ -386,12 +388,12 @@ pub(crate) fn stamp_step(w: &mut World) {
             let (rx, rz) = match j.turn & 3 { 0 => (x, z), 1 => (sz as i32 - 1 - z, x), 2 => (sx as i32 - 1 - x, sz as i32 - 1 - z), _ => (z, sx as i32 - 1 - x) };
             let p = j.at.offset(rx, y as i32 - d.sink as i32, rz);
             if !p.in_height() || !w.is_loaded(p) { continue; }
-            let id = if key.as_str() == "air" { BlockId::AIR } else { reg.block_id(*key) };
-            if key.as_str() != "air" && id.is_air() { continue; }
+            let id = if *key == sym!("air") { BlockId::AIR } else { reg.block_id(*key) };
+            if *key != sym!("air") && id.is_air() { continue; }
             if w.chests.contains_key(&p) { inventory::spill(w, p); }
             if w.set_cell(p, Cell::new(id)).is_some() { placed += 1; budget -= 1; if j.by == EntityId::PLAYER && !id.is_air() { let e = w.player.placed.entry((p.x >> 4, p.z >> 4)).or_insert((0, [0; 3])); e.0 += 1; e.1[0] += p.x as i64; e.1[1] += p.y as i64; e.1[2] += p.z as i64; } }
         }
-        if placed > 0 && w.tick % 4 == 0 { let c = j.at.center(); w.sound(c, sym!("place_wood"), 0.5, 1.0); }
+        if placed > 0 && w.tick.is_multiple_of(4) { let c = j.at.center(); w.sound(c, sym!("place_wood"), 0.5, 1.0); }
         if next >= total { w.stamps.remove(i); if j.by == EntityId::PLAYER { w.emit(j.at, EntityId::PLAYER, EventKind::BlockPlaced { block: d.palette.get(1).copied().unwrap_or(Sym::NONE) }); } } else { w.stamps[i].next = next; i += 1; }
         if budget == 0 { break; }
     }
@@ -409,7 +411,7 @@ pub(crate) fn cast(w: &mut World, key: Sym) {
     let at = match hit { Some(h) => h.pos, None => BlockPos::from_vec(eye + dir * range) };
     let target = ent.map(|e| e.0).unwrap_or(EntityId::NONE);
     let mut magic = std::mem::take(&mut w.magic);
-    let plan = magic.cast(w, EntityId::PLAYER, &def, at, target);
+    let plan = magic.cast(&*w, EntityId::PLAYER, &def, at, target);
     w.magic = magic;
     let me = BlockPos::from_vec(w.player.pos);
     if plan.outcome == ws_create::magic::Outcome::Refused { inventory::deny(w, &plan.line); return; }
@@ -452,7 +454,7 @@ pub(crate) fn items_step(w: &mut World) {
             continue;
         }
         let resting = e.on_ground && e.vel.length_squared() < 0.0004 && !room;
-        if resting && (tick + e.id.0 as u64) % 10 != 0 { let e = &mut w.ents.list[i]; e.prev = e.pos; continue; }
+        if resting && !(tick + e.id.0 as u64).is_multiple_of(10) { let e = &mut w.ents.list[i]; e.prev = e.pos; continue; }
         if room { let pull = d / dist.max(0.01) * 9.0; b.vel += (pull - b.vel) * 0.35; }
         else {
             let cell = w.get_cell(BlockPos::from_vec(b.pos + Vec3::new(0.0, 0.15, 0.0)));

@@ -143,8 +143,8 @@ struct ShadowOut { @builtin(position) clip: vec4<f32> };
 }
 
 // ---------- fragment ----------
-// Silhouettes for cut-out plants. uv.y = 0 at the anchored edge. Returns (coverage, accent amount).
-fn plant_mask(kind: u32, uv: vec2<f32>, h: u32) -> vec2<f32> {
+// Silhouettes for cut-out plants. uv.y = 0 at the anchored edge. Returns (coverage, accent amount, stem-and-leaf green).
+fn plant_mask(kind: u32, uv: vec2<f32>, h: u32) -> vec3<f32> {
     let r0 = u01(h); let r1 = u01(h >> 8u); let r2 = u01(h >> 16u);
     let y = uv.y;
     if (kind == 2u || kind == 5u || kind == 6u) {
@@ -162,29 +162,32 @@ fn plant_mask(kind: u32, uv: vec2<f32>, h: u32) -> vec2<f32> {
             let head = length(vec2<f32>((fract(bx) - 0.5 - lean) * 1.3, (y - hh * 0.9) * n * 0.55));
             if (head < 0.36) { a = 1.0; accent = 1.0; }
         }
-        return vec2<f32>(a, accent);
+        return vec3<f32>(a, accent, 0.0);
     }
     if (kind == 3u) {
         // flowers: two or three stems with a blossom each
-        var a = 0.0; var accent = 0.0;
+        var a = 0.0; var accent = 0.0; var green = 0.0;
         for (var k = 0; k < 3; k++) {
             let fk = f32(k);
             let sx = 0.2 + 0.3 * fk + (hash21(vec2<f32>(fk, r0 * 53.0)) - 0.5) * 0.16;
-            let hh = 0.5 + 0.42 * hash21(vec2<f32>(fk + 3.0, r1 * 29.0));
+            let hh = 0.42 + 0.42 * hash21(vec2<f32>(fk + 3.0, r1 * 29.0));
             let x = sx + (y / hh) * (hash21(vec2<f32>(fk + 7.0, r2 * 19.0)) - 0.5) * 0.2;
-            if (abs(uv.x - x) < 0.022 && y < hh) { a = 1.0; }
+            if (abs(uv.x - x) < 0.02 && y < hh) { a = 1.0; green = 1.0; }
             let leaf = length(vec2<f32>((uv.x - x - 0.07) * 1.0, (y - hh * 0.4) * 2.2));
-            if (leaf < 0.075) { a = 1.0; }
-            let b = length(vec2<f32>(uv.x - x, y - hh));
-            if (b < 0.105) { a = 1.0; accent = select(1.0, 0.45, b < 0.04); }
+            if (leaf < 0.075) { a = 1.0; green = 1.0; }
+            // five soft petals around a small centre
+            let d = vec2<f32>(uv.x - x, y - hh);
+            let b = length(d);
+            let petal = 0.085 + 0.03 * cos(atan2(d.y, d.x) * 5.0 + fk * 2.0);
+            if (b < petal) { a = 1.0; green = 0.0; accent = select(0.0, 1.0, b < 0.032); }
         }
-        return vec2<f32>(a, accent);
+        return vec3<f32>(a, accent, green);
     }
     if (kind == 7u) {
         // mushroom: stem and cap
         let stem = step(abs(uv.x - 0.5), 0.07 + 0.03 * (1.0 - y)) * step(y, 0.55);
         let cap = step(length(vec2<f32>((uv.x - 0.5) * 1.15, max(y - 0.5, 0.0) * 2.0)), 0.36) * step(0.48, y);
-        return vec2<f32>(max(stem, cap), cap);
+        return vec3<f32>(max(stem, cap), cap, 0.0);
     }
     // bushy dome with leaf lobes (ferns, saplings, brambles, anything else)
     let p = vec2<f32>(uv.x - 0.5, y);
@@ -192,7 +195,7 @@ fn plant_mask(kind: u32, uv: vec2<f32>, h: u32) -> vec2<f32> {
     let rad = length(p * vec2<f32>(1.0, 0.62));
     let lobes = 0.40 + 0.085 * sin(ang * 9.0 + r0 * 6.283) + 0.05 * sin(ang * 17.0 + r1 * 6.283);
     let stem = step(abs(p.x), 0.03) * step(y, 0.3);
-    return vec2<f32>(max(step(rad, lobes) * step(0.06, y + 0.02 * sin(uv.x * 40.0)), stem), 0.0);
+    return vec3<f32>(max(step(rad, lobes) * step(0.06, y + 0.02 * sin(uv.x * 40.0)), stem), 0.0, 0.0);
 }
 
 struct Shaded { color: vec3<f32>, alpha: f32, cover: f32 };
@@ -207,7 +210,8 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     let cell = vec3<i32>(floor(v.wp - ng * 0.5));
     let h = cell_hash(cell);
     let m2 = materials[mat].params2;
-    let top = ng.y > 0.5;
+    // loose bits growing out of a topped block (grass blades on turf) take the top colour
+    let top = ng.y > 0.5 || detail;
     var s = material_surface(mat, v.wp, ng, h, top);
     let rim_noise = textureSample(noise_tex, repeat_samp, (face_uv(v.wp, ng)) / 5.0).a;
     let dist = length(v.rel);
@@ -217,17 +221,20 @@ fn shade(v: VOut, facing: bool) -> Shaded {
         if ((flags & F_ALPHA) != 0u) {
             let pm = plant_mask(u32(m2.z), v.quv, h);
             out.cover = pm.x;
-            s.albedo = mix(s.albedo, materials[mat].color_b.rgb * 1.15, pm.y);
-            // plants are lit as if they faced the sky: no dark back sides
-            n = normalize(ng * 0.35 + vec3<f32>(0.0, 1.0, 0.0));
-            s.albedo *= 0.72 + 0.4 * v.quv.y;
+            s.albedo = mix(s.albedo, materials[mat].color_b.rgb, pm.y);
+            s.albedo = mix(s.albedo, vec3<f32>(0.20, 0.33, 0.13) * mix(vec3<f32>(1.0), G.grass_tint.rgb, G.grass_tint.w), pm.z);
+        }
+        if (m2.y > 0.5 || (flags & F_ALPHA) != 0u) {
+            // plants are lit as if they faced the sky (no dark back sides) and darken towards the root
+            n = normalize(ng * 0.3 + vec3<f32>(0.0, 1.0, 0.0));
+            s.albedo *= 0.66 + 0.44 * v.quv.y;
         }
     } else {
         let edges = flags & F_EDGES;
         if (u32(m2.z) == 1u) {
             // leaves: gaps between leaf clusters open up close to the eye; far away the canopy is solid
-            let lm = textureSample(patterns, repeat_samp, face_uv(v.wp, ng) * 0.5, 18).r;
-            if (dist < 44.0) { out.cover = step(0.17, lm); }
+            let lm = textureSample(patterns, repeat_samp, face_uv(v.wp, ng) * 0.75 + vec2<f32>(u01(h >> 5u), u01(h >> 13u)), 18).r;
+            if (dist < 40.0) { out.cover = step(0.115, lm); }
         }
         var uax = vec3<f32>(0.0, 0.0, 1.0); var vax = vec3<f32>(0.0, 1.0, 0.0);
         if (abs(ng.y) > 0.5) { uax = vec3<f32>(1.0, 0.0, 0.0); vax = vec3<f32>(0.0, 0.0, 1.0); }
@@ -252,6 +259,11 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             let tc = materials[mat].color_top.rgb * mix(vec3<f32>(1.0), G.grass_tint.rgb, m2.y * G.grass_tint.w);
             s.albedo = mix(s.albedo, tc * (0.86 + 0.2 * rim_noise), k);
         }
+        // far away a stepped hillside should read as one green slope, not as stripes of soil
+        if (materials[mat].color_top.w > 0.5 && abs(ng.y) < 0.5) {
+            let tc = materials[mat].color_top.rgb * mix(vec3<f32>(1.0), G.grass_tint.rgb, m2.y * G.grass_tint.w);
+            s.albedo = mix(s.albedo, tc * 0.8, smoothstep(20.0, 90.0, dist) * 0.85);
+        }
     }
     // snow settles on what the sky can see
     let snow = G.weather.y * m2.w;
@@ -268,7 +280,8 @@ fn shade(v: VOut, facing: bool) -> Shaded {
         if ((cellf & 8u) != 0u) { s.emissive += vec3<f32>(0.5, 0.12, 0.7) * (0.35 + 0.3 * sin(t * 2.1 + u01(h) * 6.283)); }
     }
     var li: LightIn;
-    li.sky = v.light.x; li.block = v.light.y; li.ao = v.light.z;
+    // corner shading relaxes with distance so far hillsides are not ruled with dark lines
+    li.sky = v.light.x; li.block = v.light.y; li.ao = mix(v.light.z, 1.0, smoothstep(40.0, 150.0, dist) * 0.55);
     li.shadow = 1.0;
     if (li.sky > 0.02 && G.key_dir.w > 0.01) {
         if (dot(ng, G.key_dir.xyz) > -0.2 || detail) { li.shadow = shadow_at(v.rel, ng); }

@@ -53,26 +53,26 @@ impl Lexicon {
     fn load() -> Lexicon {
         let mut errors = Vec::new();
         let entries: Vec<Lex> = ws_content::load_folder("lexicon", &mut errors);
-        let mut map = FxHashMap::default(); let mut by_base = FxHashMap::default(); let mut max_words = 1;
+        let mut map = FxHashMap::default(); let mut max_words = 1;
         for (i, e) in entries.iter().enumerate() {
             for w in e.w.split('|') { let w = w.trim(); if w.is_empty() { continue; } max_words = max_words.max(w.split(' ').count());
                 if let Some(old) = map.insert(w.to_string(), i as u32) && old != i as u32 { errors.push(format!("lexicon: \"{w}\" is listed twice")); } }
-            if e.c == Class::Noun && e.base.is_some() { by_base.entry((e.k.unwrap_or(ThingKind::Block), e.base)).or_insert(i as u32); }
         }
-        let mut lx = Lexicon { entries, map, by_base, errors, max_words };
-        // `like` must resolve, and kinds are inherited so by_base is right for borrowed nouns.
-        let fix: Vec<(usize, Option<ThingKind>)> = lx.entries.iter().enumerate().filter(|(_, e)| e.c == Class::Noun && e.k.is_none() && !e.like.is_empty()).map(|(i, e)| (i, lx.root(e).k)).collect();
-        for (i, k) in fix { if let Some(k) = k { lx.entries[i].k = Some(k); let b = lx.entries[i].base; if b.is_some() { lx.by_base.remove(&(ThingKind::Block, b)); lx.by_base.entry((k, b)).or_insert(i as u32); } } }
-        for e in &lx.entries { if !e.like.is_empty() && !lx.map.contains_key(e.like.as_str()) { lx.errors.push(format!("lexicon: \"{}\" is like unknown \"{}\"", e.word(), e.like)); } }
+        let mut lx = Lexicon { entries, map, by_base: FxHashMap::default(), errors, max_words };
+        for (i, e) in lx.entries.iter().enumerate() {
+            if !e.like.is_empty() && !lx.map.contains_key(e.like.as_str()) { lx.errors.push(format!("lexicon: \"{}\" is like unknown \"{}\"", e.word(), e.like)); }
+            if e.c == Class::Noun && e.base.is_some() { let k = (lx.kind_of(e), e.base); if !lx.by_base.contains_key(&k) || e.word().replace(' ', "_") == e.base.as_str() { lx.by_base.insert(k, i as u32); } }
+        }
         lx
     }
     pub fn get(&self, ix: u32) -> &Lex { &self.entries[ix as usize] }
+    pub fn index(&self, w: &str) -> Option<u32> { self.map.get(w).copied() }
     pub fn exact(&self, w: &str) -> Option<&Lex> { self.map.get(w).map(|i| self.get(*i)) }
     /// The noun that stands for a shipped thing, if any.
     pub fn for_thing(&self, t: Thing) -> Option<&Lex> { self.by_base.get(&(t.kind, t.key)).map(|i| self.get(*i)).or_else(|| self.exact(&t.key.as_str().replace('_', " ")).filter(|e| e.c == Class::Noun && self.kind_of(e) == t.kind)) }
     /// Follow `like` to the entry that holds the real data.
     pub fn root<'a>(&'a self, e: &'a Lex) -> &'a Lex { let mut cur = e; for _ in 0..4 { if cur.like.is_empty() { break; } match self.exact(&cur.like) { Some(n) => cur = n, None => break } } cur }
-    pub fn kind_of(&self, e: &Lex) -> ThingKind { e.k.or(self.root(e).k).unwrap_or(ThingKind::Block) }
+    pub fn kind_of(&self, e: &Lex) -> ThingKind { let r = self.root(e); e.k.or(e.m.map(|m| m.kind())).or(r.k).or(r.m.map(|m| m.kind())).unwrap_or(ThingKind::Block) }
 
     /// Look up one word, trying plain endings. Phrases are matched by the caller with `exact`.
     pub fn find(&self, w: &str) -> Option<Hit> {

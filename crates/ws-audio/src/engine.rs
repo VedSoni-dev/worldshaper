@@ -7,11 +7,13 @@ use crate::ring::Consumer;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Physical voice slots; `MAX_VOICES` may sound at once, the rest absorb fade-outs of stolen voices.
-pub const SLOTS: usize = 32;
-pub const MAX_VOICES: usize = 24;
+pub const SLOTS: usize = 22;
+pub const MAX_VOICES: usize = 16;
 
 #[derive(Clone, Copy)]
 pub struct SceneCmd { pub amb: AmbCtl, pub mus: MusicCtl, pub paused: bool, pub menu: bool }
+// Commands are copied whole into the ring so that nothing on the audio side ever touches the heap.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy)]
 pub enum Cmd {
     Play { patch: Patch, at: Option<[f32; 3]>, gain: f32, seed: u32 },
@@ -25,7 +27,7 @@ pub enum Cmd {
 }
 
 #[derive(Default)]
-pub struct SharedStats { pub voices: AtomicU32, pub load: AtomicU32, pub peak: AtomicU32, pub rate: AtomicU32, pub running: AtomicBool }
+pub struct SharedStats { pub voices: AtomicU32, pub load: AtomicU32, pub peak: AtomicU32, pub rate: AtomicU32, pub frames: AtomicU32, pub running: AtomicBool }
 
 pub struct Engine {
     pub sr: f32, voices: [Voice; SLOTS], pub amb: Ambience, pub music: Music, rv_world: Reverb, rv_music: Reverb, lim: Limiter,
@@ -84,7 +86,7 @@ impl Engine {
         v.patch.prio as f32 - 60.0 * far - (v.age as f32 / self.sr).min(4.0) * 6.0
     }
     fn start_voice(&mut self, patch: &Patch, at: Option<[f32; 3]>, gain: f32, seed: u32) {
-        if patch.n == 0 || !(gain > 0.0) { return; }
+        if patch.n == 0 || gain.is_nan() || gain <= 0.0 { return; }
         if let Some(p) = at { let d2 = (p[0] - self.lpos[0]).powi(2) + (p[1] - self.lpos[1]).powi(2) + (p[2] - self.lpos[2]).powi(2); if d2 > patch.radius * patch.radius { return; } }
         let Some(slot) = self.voices.iter().position(|v| !v.active) else { return };
         let sr = self.sr;
@@ -151,7 +153,7 @@ impl Engine {
                 let (a, b) = (v.lp_l * v.gl, v.lp_r * v.gr);
                 dry_l[i] += a; dry_r[i] += b; snd_l[i] += a * send; snd_r[i] += b * send;
             }
-            if !alive || v.killing || v.age as f32 > sr * (v.patch.dur() + 0.5) { v.active = false; } else { active += 1; }
+            if !alive || v.killing || v.age > v.max_age { v.active = false; } else { active += 1; }
         }
         self.active = active;
 
@@ -164,7 +166,7 @@ impl Engine {
             for i in 0..n { g += dg; wl[i] += al[i] * g; wr[i] += ar[i] * g; sl[i] += bl[i] * g; sr_[i] += br[i] * g; }
         }
         self.rv_world.set(0.7 + 3.3 * cave + 0.8 * uw, lerp(4500.0, 6500.0, cave) * (1.0 - 0.6 * uw));
-        self.rv_world.process(sl, sr_, wl, wr, 0.5);
+        self.rv_world.process(sl, sr_, wl, wr, 0.6);
         if uw > 0.01 {
             let k = lp_coef(20_000.0 * (550.0f32 / 20_000.0).powf(uw), sr).min(1.0);
             for i in 0..n { self.uw_lp[0] += k * (wl[i] - self.uw_lp[0]); self.uw_lp[1] += k * (wr[i] - self.uw_lp[1]); wl[i] = self.uw_lp[0]; wr[i] = self.uw_lp[1]; }
@@ -178,8 +180,8 @@ impl Engine {
             let dg = (self.g_music - m0) * inv_n; let mut g = m0;
             for i in 0..n { g += dg; ul[i] += dl[i] * g; ur[i] += dr[i] * g; xl[i] += ml[i] * g; xr[i] += mr[i] * g; }
         }
-        self.rv_music.set(3.0 + 2.0 * cave, 5200.0);
-        self.rv_music.process(xl, xr, ul, ur, 0.5);
+        self.rv_music.set(3.0 + 1.2 * cave, 5200.0);
+        self.rv_music.process(xl, xr, ul, ur, 0.85);
 
         let dg = (self.g_master - ma0) * inv_n; let mut g = ma0;
         let mut bad = false; let mut peak = 0f32;

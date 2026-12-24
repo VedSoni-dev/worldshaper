@@ -6,8 +6,8 @@ The lead created one-screen skeletons of your files so the crate compiles. They 
 
 ## Tick order (`World::tick` in lib.rs)
 ```
-stream (activate/unload columns)            lead
-events rotate, tick += 1
+tick += 1; stream (activate/unload columns)  lead; calls on_column hooks
+events rotate
 commands                                     lead (player.rs, inventory.rs)
 player physics, survival, dig progress       lead
 ents.rebuild_grid(player.pos)                lead
@@ -15,7 +15,7 @@ creatures::step(w)                           creatures agent: every Creature, Vi
 items (dropped stacks: fall, magnet, pickup) lead
 rules::step(w)                               rule agent: last tick's events, timers, active cells, random ticks
 fluids::step(w); fire::step(w); natives::step(w) /*falling*/; growth::step(w)
-light::step(w)                               lead, <= LIGHT_NODES_PER_TICK
+light::step(w)                               lead (ws_voxel::LightEngine), <= LIGHT_NODES_PER_TICK
 crafting, forming, stamps, chests            lead
 mind.step, magic.step, law.step, director.step   (read w as &dyn WorldRead + w.events, push Ops)
 apply Ops in order                           lead (ops.rs)
@@ -41,6 +41,7 @@ time/weather/season, bases, landmarks, HUD   lead
 - `w.changes: Vec<CellChange>` is **drained by the rule engine** at the start of `rules::step` (neighbour triggers, waking fluids/fire, census). It then holds edits made later in the tick (ops, player) until the next `rules::step`. Nobody else clears it.
 - `w.edits_this_tick` counts `set_cell` calls; rule edits should stop at `limits::EDITS_PER_TICK`. Player edits are never refused.
 - Columns are active only within `R_BLOCK` (+ hysteresis to `R_UNLOAD`) of the player; block ticks only within `R_TICK`: use `w.tick_columns()` (sorted) for random ticks / fluids / fire.
+- `on_column(w, c, true)` is also called for every column of a loaded save while `w.restoring` is true: rebuild derived data for it, but nothing was away, so no catch-up and no repopulating.
 
 ## Entities
 `w.ents.list: Vec<Entity>` in id order. Slots are stable during a tick. Fields: see `world.rs::Entity` (pos = feet centre, `prev` for interpolation, `props` = instance props, `flags` = `Flag` bits, `goal/target/goal_at/goal_ticks/speed_pct`, `cool`, `stack`, `brain: entity::Brain`).
@@ -71,13 +72,14 @@ At the start of `creatures::step`, set `e.prev = e.pos; e.yaw_prev = e.yaw` for 
 
 ## Hooks the lead calls
 `rules::{rebuild, step, fire, run, on_column}`, `natives::{step, ignite, explode}`, `fluids::step`, `fire::step`, `growth::step`,
-`creatures::{step, rebuild, set_goal, use_on}`, `spawn::{step, spawn_creature, on_column}`, `combat::{hurt, kill}`, `villager_body::spawn_villager`.
+`creatures::{step, rebuild, set_goal, use_on, mount}`, `spawn::{step, spawn_creature, on_column}`, `combat::{hurt, kill}`, `villager_body::spawn_villager`.
 The lead raises these triggers through `rules::fire(w, Fire::new(&Trigger::X, host, at).by(other).aim(target, at))`:
 `Placed`, `Broken{by}`, `Hit{by}` (dig hit on a block), `Used` (block, held item, spell), `Eaten`, `Strikes` (player's weapon hits an entity; `combat` should raise `Hit`/`Hurt`/`Died` itself), `Touched{by PLAYER}` (cells the player stands in or on, every 4 ticks). Spell casts call `rules::run(w, &plan.rules, fire, power)`.
 
 ## State and saving
 `w.rules: RuleState` and `w.creatures: CreatureState` are yours; the lead serialises them with postcard into save blobs `"rules"` and `"creatures"`, entities (with `Brain`) into `"entities"`, and hashes the same bytes for `state_hash`. So: `Vec`/`BTreeMap` only, no `HashMap`, no NaN. After a load the lead calls `rules::rebuild` and `creatures::rebuild`; rebuild anything derived there.
-Light is derived state (recomputed on load) and is not hashed.
+Light is derived state (recomputed and settled on load) and is not hashed. `Entity::anim` is not saved either: set it every time you step an entity.
+A save keeps the list of active columns; after a load they are all put back before the first tick, so the loaded world continues exactly like the one that was saved (test `save_and_load_continue_identically`). Fields you mark `#[serde(skip)]` must be pure caches.
 
 ## Determinism rules the lead relies on
 Same commands -> same `state_hash`. Budgets count operations. Unloaded cells read as AIR: check `w.is_loaded(p)` before acting on "air" near the edge.

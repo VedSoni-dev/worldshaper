@@ -1,0 +1,242 @@
+// The grimoire: spells beyond the 30 starters (ws_create::magic). Same shape as base.ron: Form + Verb + Subject at a power of 25, 50, 75 or 100.
+// sway, range, radius, cooldown and color are derived (ws_create::magic::compile); docs/build/grimoire_check.py recomputes them and fails if one drifts.
+// Colour comes from the subject, so every section spreads its spells over different subjects. None is tagged `start`: they are learned by watching a magician cast them.
+// The comment above each spell names the plain use and two that are less obvious. Notes: docs/build/grimoire.md.
+[
+    // ===== Building =====
+    // Plain: soft stone within 5 m breaks itself and drops. Also: opens a wall while you are seen elsewhere; digs a moat or a cellar with nobody holding a spade.
+    (key: "patient_quarry", name: "Patient Quarry", lore: "Leave it by a cliff and come back with a cart. Do not leave it by a house.", tags: ["curse"], form: Aura, verb: Lower, subject: Hard, power: 75, sway: 12, range: 8, radius: 5, cooldown: 10, color: 0x9A9488, props: {Magic: 50}),
+    // Plain: freezes what can freeze. Also: an ice bridge one block at a time; on a beast it sets Cold to 50, so whatever bites it is slowed.
+    (key: "winter_mason", name: "Winter Mason", lore: "Water is only a wall that nobody has told yet.", tags: [], form: Touch, verb: Turn, subject: Cold, power: 50, sway: 13, range: 4, radius: 0, cooldown: 10, color: 0x9FD4E8, props: {Magic: 50}),
+    // Plain: melts or lights a block 24 m off. Also: a signal fire across a river; a wolf with Heat +37 burns whatever it touches, including the rest of the pack.
+    (key: "kiln_glance", name: "Kiln Glance", lore: "You look at sand until it is glass. Look away from thatch.", tags: ["curse"], form: Bolt, verb: Raise, subject: Heat, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xE8703A, props: {Magic: 50}),
+    // Plain: dries blocks and beasts within 5 m. Also: keeps a kiln or a signal fire alight in a storm; dries a soaked cellar floor so it can be dug.
+    (key: "dry_yard", name: "Dry Yard", lore: "A patch of ground that the rain politely declines.", tags: [], form: Aura, verb: Lower, subject: Wet, power: 50, sway: 10, range: 8, radius: 5, cooldown: 10, color: 0x4F93C9, props: {Magic: 50}),
+    // Plain: a creature digs through soft ground in its way. Also: lead a tame woolback and it leaves a tunnel behind you; cast on a fenhen it goes under the fence.
+    (key: "moles_blessing", name: "Mole's Blessing", lore: "The beast goes where it was going. The hill is no longer a reason not to.", tags: [], form: Touch, verb: Raise, subject: Burrow, power: 75, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0x869BB7, props: {Magic: 50}),
+    // Plain: halves gravity along a line. Also: hop onto a roof with no ladder; herd animals across it and they clear the fence.
+    (key: "hod_carriers_lane", name: "Hod Carrier's Lane", lore: "A strip of air where everything weighs half. Bricklayers charge extra for not using it.", tags: [], form: Wall, verb: Raise, subject: Levity, power: 50, sway: 7, range: 8, radius: 4, cooldown: 10, color: 0xCFE8F2, props: {Magic: 50}),
+    // Plain: a sapling or crop is grown at once. Also: a ladder over a wall where there was a sapling; a doorway blocked by a trunk nobody saw planted.
+    (key: "overnight_oak", name: "Overnight Oak", lore: "Tomorrow's tree, today. The tree feels rushed.", tags: [], form: Touch, verb: Turn, subject: Growth, power: 75, sway: 19, range: 4, radius: 0, cooldown: 10, color: 0x7FB069, props: {Magic: 50}),
+    // Plain: you are knocked back half as far. Also: hold a ledge against a tusker; stand in a doorway and be the door. Falls hurt more, so do not jump.
+    (key: "ballast", name: "Ballast", lore: "You weigh what an anvil weighs. Sit down carefully.", tags: [], form: Self_, verb: Raise, subject: Mass, power: 50, sway: 5, range: 0, radius: 0, cooldown: 10, color: 0x9A9488, props: {Magic: 50}),
+    // ===== Farming =====
+    // Plain: every growing block within 8 m gains four stages. Also: thickens a hedge into a wall in one shower; regrows the meadow a herd has eaten bare.
+    (key: "fat_rain", name: "Fat Rain", lore: "It rains something that is not quite water. The turnips do not ask.", tags: ["need:crops"], form: Rain, verb: Raise, subject: Fertile, power: 50, sway: 12, range: 16, radius: 8, cooldown: 10, color: 0x7FB069, props: {Magic: 50}),
+    // Plain: livestock breeds much sooner. Also: breed longears as wolf bait away from the flock; restock a wood you have hunted empty.
+    (key: "matchmaker", name: "Matchmaker", lore: "Two woolbacks notice each other. By spring you will need a bigger field.", tags: [], form: Touch, verb: Raise, subject: Breeds, power: 75, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0xE5C38E, props: {Magic: 50}),
+    // Plain: hunters do not mark what stands in it as prey. Also: a coop with no walls; stand in it yourself when the bogmaw is hungry.
+    (key: "thin_soup", name: "Thin Soup", lore: "Inside the circle, nothing looks worth eating. Outside, everything still does.", tags: [], form: Aura, verb: Lower, subject: Edible, power: 50, sway: 10, range: 8, radius: 5, cooldown: 10, color: 0xF2A7B5, props: {Magic: 50}),
+    // Plain: hungry creatures turn back at it. Also: a crop fence that costs no wood; laid across the inn door at supper it is a village incident.
+    (key: "hedge_of_no", name: "Hedge of No", lore: "A line that anything with an appetite would rather not cross.", tags: [], form: Wall, verb: Send, subject: Hunger, power: 50, sway: 9, range: 8, radius: 4, cooldown: 10, color: 0xD9A066, props: {Magic: 50}),
+    // Plain: rots what can rot into what it rots to. Also: makes loam out of leaf litter on the spot; a wooden thing that has rotted is no longer in the way.
+    (key: "compost_word", name: "Compost Word", lore: "Skips the waiting. Does not skip the smell.", tags: [], form: Touch, verb: Turn, subject: Decay, power: 50, sway: 13, range: 4, radius: 0, cooldown: 10, color: 0x8A7F4B, props: {Magic: 50}),
+    // Plain: one herd animal comes to you. Also: the herd copies it, so you move forty for the price of one; call one wolf out and the pack leaves its kill.
+    (key: "bellwether", name: "Bellwether", lore: "Call one. The rest have never had an idea of their own.", tags: [], form: Bolt, verb: Call, subject: Social, power: 50, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // Plain: keeps ground wet for a long while. Also: wet thatch will not catch, so it is a fire ward for a roof; it puts a forge out, which settles arguments with smiths.
+    (key: "dewpond", name: "Dewpond", lore: "A corner of the field where it is always just after rain.", tags: ["long", "need:dry"], form: Aura, verb: Raise, subject: Wet, power: 25, sway: 16, range: 8, radius: 5, cooldown: 10, color: 0x4F93C9, props: {Magic: 50}),
+    // Plain: living plants within 5 m wither. Also: a firebreak before the grass fire arrives; clears bramble off a building plot without a sickle.
+    (key: "fallow_word", name: "Fallow Word", lore: "Tells the weeds it is winter. Weeds will believe anything.", tags: ["curse"], form: Aura, verb: Lower, subject: Spread, power: 50, sway: 10, range: 8, radius: 5, cooldown: 10, color: 0x7FB069, props: {Magic: 50}),
+    // Plain: a creature goes off to find water. Also: in the dry steppe it leads you to the only pond; a beast at the waterside is a beast not at your gate.
+    (key: "dry_mouth", name: "Dry Mouth", lore: "It wants a drink. Follow it; it knows where one is.", tags: [], form: Bolt, verb: Raise, subject: Thirsty, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0x4F93C9, props: {Magic: 50}),
+    // ===== Travel =====
+    // Plain: you jump a block and a half higher. Also: out of a pit trap without a ladder; over a river of emberflow that a bridge would not survive.
+    (key: "hares_wager", name: "Hare's Wager", lore: "You bet a hare you could clear the wall. The hare is thinking about it.", tags: [], form: Self_, verb: Raise, subject: Jump, power: 75, sway: 7, range: 0, radius: 0, cooldown: 10, color: 0xCFE8F2, props: {Magic: 50}),
+    // Plain: swim fast and breathe under water. Also: the lake bed is a road wolves do not use; kelp and shorepinchers are picked from below.
+    (key: "otters_oath", name: "Otter's Oath", lore: "You may breathe water until you remember that you cannot.", tags: [], form: Self_, verb: Turn, subject: Swimming, power: 75, sway: 19, range: 0, radius: 0, cooldown: 10, color: 0x7FD1C7, props: {Magic: 50}),
+    // Plain: a pack beast floats across a river. Also: a driftfish bobs up to be collected; something a bogmaw is dragging under comes back.
+    (key: "cork_charm", name: "Cork Charm", lore: "It bobs. Dignity is lost, but so is the bottom of the lake.", tags: [], form: Touch, verb: Raise, subject: Buoyant, power: 50, sway: 5, range: 4, radius: 0, cooldown: 10, color: 0xCFE8F2, props: {Magic: 50}),
+    // Plain: a path that stays clear of snow and ice. Also: cuts a fishing hole across a frozen pond; it is too mild to light anything, so it is safe beside thatch.
+    (key: "thaw_line", name: "Thaw Line", lore: "A warm stripe on the ground. Cats find it within the hour.", tags: ["need:cold"], form: Wall, verb: Raise, subject: Heat, power: 25, sway: 5, range: 8, radius: 4, cooldown: 10, color: 0xE8703A, props: {Magic: 50}),
+    // Plain: freezes a strip of water to walk on. Also: laid along a hedge it stops a grass fire; whatever chases you across it comes slowly.
+    (key: "skaters_road", name: "Skater's Road", lore: "Draw a line across the river. The river holds very still.", tags: [], form: Wall, verb: Raise, subject: Cold, power: 50, sway: 7, range: 8, radius: 4, cooldown: 10, color: 0x9FD4E8, props: {Magic: 50}),
+    // Plain: it slows, you quicken. Also: catch a bolted fenhen without running; touch the tusker first and the race is already decided.
+    (key: "borrowed_legs", name: "Borrowed Legs", lore: "You leave quickly. It does not.", tags: [], form: Touch, verb: Steal, subject: Speed, power: 50, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0x7FD1C7, props: {Magic: 50}),
+    // Plain: you fall slowly and drift far. Also: step off the highcrag and land in the valley; cross the fen above anything with a mouth.
+    (key: "kite_bones", name: "Kite Bones", lore: "Hollow as a gull, for a while. Mind the wind.", tags: [], form: Self_, verb: Raise, subject: Flying, power: 75, sway: 7, range: 0, radius: 0, cooldown: 10, color: 0xCFE8F2, props: {Magic: 50}),
+    // Plain: a soft landing at the bottom of a cliff or quarry. Also: livestock thrown down a shaft arrive alive; in the square the children find it and nothing gets done.
+    (key: "haystack", name: "Haystack", lore: "The ground forgives you. Twice, if you land right.", tags: [], form: Aura, verb: Raise, subject: Bouncy, power: 75, sway: 12, range: 8, radius: 5, cooldown: 10, color: 0xDDC596, props: {Magic: 50}),
+    // Plain: hidden creatures within 5 m show. Also: a camp nothing can creep into; set by the coop it shows what has been taking the eggs.
+    (key: "watchmans_lamp", name: "Watchman's Lamp", lore: "Anything that is trying not to be seen gives off a small embarrassed sparkle.", tags: ["long"], form: Aura, verb: Reveal, subject: Stealth, power: 25, sway: 14, range: 8, radius: 5, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // ===== Stealth =====
+    // Plain: your steps and digging carry half as far. Also: mine beside a sleeping stonehusk; nobody sees it cast, so nobody can say you know magic.
+    (key: "church_mouse", name: "Church Mouse", lore: "Even the casting of it makes no sound, which makes it hard to teach.", tags: ["quiet"], form: Self_, verb: Lower, subject: Loud, power: 50, sway: 5, range: 0, radius: 0, cooldown: 10, color: 0xE3C16F, props: {Magic: 50}),
+    // Plain: creatures notice you from far closer. Also: walk through a grazing herd without starting it; stand beside a kill and wait for what comes.
+    (key: "nobody_in_particular", name: "Nobody in Particular", lore: "People look at you and remember an errand.", tags: [], form: Self_, verb: Raise, subject: Stealth, power: 75, sway: 7, range: 0, radius: 0, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // Plain: a creature perceives much less far. Also: a mount in blinkers does not bolt at the wolf it cannot see; a guard beast lets you past the gate.
+    (key: "blinkers", name: "Blinkers", lore: "It sees what is in front of it. You are not in front of it.", tags: [], form: Bolt, verb: Lower, subject: Senses, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xD28FDE, props: {Magic: 50}),
+    // Plain: whatever stands in it is hard to notice. Also: a flock parked in it is not found by wolves; an ambush that needs no bush.
+    (key: "blind_corner", name: "Blind Corner", lore: "A place the eye slides off. Good for hens, debts and surprises.", tags: [], form: Aura, verb: Raise, subject: Stealth, power: 50, sway: 10, range: 8, radius: 5, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // Plain: a nosy creature stops following. Also: keeps a branchdeer from trailing you into wolf country; keeps a lanternmoth away from the trap you set for something else.
+    (key: "nothing_to_see", name: "Nothing to See", lore: "It was about to come over and look. It has gone off the idea.", tags: [], form: Bolt, verb: Lower, subject: Curious, power: 50, sway: 6, range: 24, radius: 0, cooldown: 10, color: 0xB5C4CB, props: {Magic: 50}),
+    // Plain: curious creatures crowd one target. Also: a decoy that walks away from you; villagers cheer up near it, so a charming tusker is a public good.
+    (key: "belle_of_the_field", name: "Belle of the Field", lore: "Everything nearby wants a closer look at it. It did not ask for this.", tags: [], form: Bolt, verb: Raise, subject: Charm, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // ===== Weather =====
+    // Plain: the weather turns clear. Also: ends the storm that is charging your roof; dries a field the day before harvest.
+    (key: "washing_day", name: "Washing Day", lore: "Clears the sky for exactly as long as it takes to hang the sheets.", tags: [], form: Rain, verb: Lower, subject: Wet, power: 50, sway: 12, range: 16, radius: 8, cooldown: 10, color: 0x4F93C9, props: {Magic: 50}),
+    // Plain: it snows and water freezes. Also: puts out a wood that is on fire; the lake is a road until it thaws.
+    (key: "early_winter", name: "Early Winter", lore: "Snow, out of season and slightly apologetic.", tags: [], form: Rain, verb: Raise, subject: Cold, power: 50, sway: 12, range: 16, radius: 8, cooldown: 10, color: 0x9FD4E8, props: {Magic: 50}),
+    // Plain: a thunderstorm. Also: every conductive thing you built is charged for nothing; a raid arriving in it has second thoughts.
+    (key: "argument_with_the_sky", name: "Argument with the Sky", lore: "You start it. The sky finishes it.", tags: ["curse"], form: Rain, verb: Raise, subject: Charged, power: 75, sway: 14, range: 16, radius: 8, cooldown: 10, color: 0xC9B8F5, props: {Magic: 50}),
+    // Plain: fog, and everything in it is harder to see. Also: drive a herd past a wolf den unseen; a skyray overhead cannot pick anything out.
+    (key: "borrowed_fog", name: "Borrowed Fog", lore: "On loan from the fen. The fen wants it back by morning.", tags: [], form: Rain, verb: Raise, subject: Stealth, power: 50, sway: 12, range: 16, radius: 8, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // Plain: ash falls and what can rot does. Also: a field of stubble is loam by evening; a bramble thicket or a wooden palisade does not last the shower.
+    (key: "grey_harvest", name: "Grey Harvest", lore: "It rains ash. Everything that was going to rot gets on with it.", tags: ["curse"], form: Rain, verb: Raise, subject: Decay, power: 50, sway: 12, range: 16, radius: 8, cooldown: 10, color: 0x8A7F4B, props: {Magic: 50}),
+    // Plain: clears the sky and thaws snow and ice. Also: opens a snowed-in pass; melts the ice road somebody else is standing on.
+    (key: "mild_spell", name: "Mild Spell", lore: "A week of spring, delivered in an afternoon.", tags: ["need:cold"], form: Rain, verb: Raise, subject: Heat, power: 25, sway: 10, range: 16, radius: 8, cooldown: 10, color: 0xE8703A, props: {Magic: 50}),
+    // Plain: a line that stings what crosses it. Also: charges conductive blocks it runs over, so it drives a contraption; anything explosive it touches goes off.
+    (key: "storm_fence", name: "Storm Fence", lore: "Sheep learn it once.", tags: [], form: Wall, verb: Raise, subject: Charged, power: 50, sway: 7, range: 8, radius: 4, cooldown: 10, color: 0xC9B8F5, props: {Magic: 50}),
+    // ===== Creature charming =====
+    // Plain: each feeding earns far more trust. Also: tame in three meals what should take six; start it while the beast is still deciding about you.
+    (key: "good_with_animals", name: "Good With Animals", lore: "It decides you are probably all right. It has been wrong before.", tags: [], form: Touch, verb: Raise, subject: Tameable, power: 75, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // Plain: a curious creature follows you. Also: walk a lanternmoth home to light the porch; lead the nosiest branchdeer off and the hunt follows it.
+    (key: "whats_in_the_bag", name: "What's in the Bag", lore: "Works on anything nosy, which is most things.", tags: [], form: Bolt, verb: Call, subject: Curious, power: 50, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xB5C4CB, props: {Magic: 50}),
+    // Plain: a scattered herd bunches up. Also: scare one wolf and the whole pack copies it; one hen that finds the grain tells all of them.
+    (key: "flock_sense", name: "Flock Sense", lore: "Every one of a kind suddenly cares what the others are doing.", tags: [], form: Kind, verb: Raise, subject: Social, power: 50, sway: 16, range: 16, radius: 8, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // Plain: a timid creature stops running. Also: a longear that does not bolt can be fed and tamed; a mount stays under you when the cragcat screams.
+    (key: "hens_courage", name: "Hen's Courage", lore: "The hen stands its ground. This is not always good for the hen.", tags: [], form: Touch, verb: Lower, subject: Fearful, power: 75, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // Plain: a creature wanders off to inspect things. Also: a guard beast leaves its post for a daisy; a shy branchdeer walks right up to you.
+    (key: "cats_question", name: "Cat's Question", lore: "It has to go and see. It has always had to go and see.", tags: [], form: Bolt, verb: Raise, subject: Curious, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xB5C4CB, props: {Magic: 50}),
+    // Plain: a creature remembers more and can be taught more. Also: livestock lets itself in at dusk; a clever fenhen lets itself out at dawn, with friends.
+    (key: "bright_idea", name: "Bright Idea", lore: "The woolback now understands doors. It has not decided how it feels about them.", tags: [], form: Touch, verb: Raise, subject: Smart, power: 75, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0xA0B8D8, props: {Magic: 50}),
+    // Plain: a creature loses its memories for a while. Also: it forgets that you hit it; it forgets the bait made it sick, and eats it again.
+    (key: "clean_slate", name: "Clean Slate", lore: "It forgets what it was angry about, and also where it lives.", tags: [], form: Bolt, verb: Lower, subject: Smart, power: 50, sway: 6, range: 24, radius: 0, cooldown: 10, color: 0xA0B8D8, props: {Magic: 50}),
+    // Plain: tempers drop in everything around you. Also: a pack loses interest mid-chase; two villagers squaring up in the square sit down instead.
+    (key: "sunday_lunch", name: "Sunday Lunch", lore: "Everything near you feels it has already eaten. Nobody picks a fight on a full stomach.", tags: [], form: Burst, verb: Lower, subject: Aggressive, power: 50, sway: 8, range: 0, radius: 3, cooldown: 10, color: 0xC2452D, props: {Magic: 50}),
+    // Plain: tempers drop within 5 m. Also: a camp predators walk through without biting; a pen where a wolf and a woolback can be introduced.
+    (key: "truce_ground", name: "Truce Ground", lore: "Nobody fights here. They glare, and wait at the edge.", tags: [], form: Aura, verb: Lower, subject: Aggressive, power: 50, sway: 10, range: 8, radius: 5, cooldown: 10, color: 0xC2452D, props: {Magic: 50}),
+    // Plain: trades a beast's temper for tameness. Also: the only quick way to a pet wolf; touch the one that leads and the pack hesitates.
+    (key: "change_of_heart", name: "Change of Heart", lore: "The same amount of feeling, pointed the other way.", tags: [], form: Touch, verb: Swap, subject: Aggressive, power: 50, sway: 9, range: 4, radius: 0, cooldown: 10, color: 0xC2452D, props: {Magic: 50}),
+    // ===== Village mischief =====
+    // Plain: a creature grows, with the health to match. Also: a hen the size of a wolf is left alone by wolves; a woolback this big plugs a gate.
+    (key: "tall_tale", name: "Tall Tale", lore: "Adds a yard to anything. Doorways become a negotiation.", tags: [], form: Touch, verb: Raise, subject: Size, power: 50, sway: 5, range: 4, radius: 0, cooldown: 10, color: 0x8686EE, props: {Magic: 50}),
+    // Plain: marks a creature with light. Also: follow a raider back to its den in the dark; a lit hen is a lantern that walks itself home.
+    (key: "tell_tale", name: "Tell-Tale", lore: "It glows. It does not know it glows. Everyone else does.", tags: [], form: Bolt, verb: Raise, subject: Glow, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xF3D98B, props: {Magic: 50}),
+    // Plain: everyone near you weighs half. Also: a whole party clears a wall together; the dance at Wrenfold is remembered for years.
+    (key: "festival_feet", name: "Festival Feet", lore: "The whole square comes down more slowly than it went up.", tags: [], form: Burst, verb: Raise, subject: Levity, power: 50, sway: 8, range: 0, radius: 3, cooldown: 10, color: 0xCFE8F2, props: {Magic: 50}),
+    // Plain: villagers hold the thing holy for a while. Also: nobody butchers your favourite woolback; a holy hen in the square lifts everyone's mood.
+    (key: "saints_day", name: "Saint's Day", lore: "Nobody will lay a hand on it. They will, however, leave it small offerings.", tags: [], form: Touch, verb: Raise, subject: Sacred, power: 75, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // Plain: takes the holiness off something. Also: prune the shrine tree without a scandal; a rival's lucky goat is just a goat.
+    (key: "ordinary_tuesday", name: "Ordinary Tuesday", lore: "Makes a holy thing ordinary. Nobody is offended, because nobody remembers why they would be.", tags: [], form: Touch, verb: Lower, subject: Sacred, power: 50, sway: 5, range: 4, radius: 0, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // Plain: a creature becomes poisonous to bite or eat. Also: predators learn to leave the whole flock alone; cast on a gourd it rots, which is a cheaper prank.
+    (key: "bad_egg", name: "Bad Egg", lore: "The wolf that eats this hen will tell the others.", tags: ["curse"], form: Touch, verb: Raise, subject: Toxic, power: 50, sway: 5, range: 4, radius: 0, cooldown: 10, color: 0x8A7F4B, props: {Magic: 50}),
+    // Plain: a creature shrinks and weakens. Also: a tusker you can step over; a shrunk woolback fits down the ladder into the cellar.
+    (key: "pocket_edition", name: "Pocket Edition", lore: "All of the tusker, in a smaller binding.", tags: [], form: Touch, verb: Lower, subject: Size, power: 75, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0x8686EE, props: {Magic: 50}),
+    // Plain: herd creatures back away from you. Also: opens a path through a packed pen; clears the front row at a show without a word.
+    (key: "elbow_room", name: "Elbow Room", lore: "Everyone who likes company remembers they also like space.", tags: [], form: Burst, verb: Send, subject: Social, power: 50, sway: 10, range: 0, radius: 3, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // ===== Combat =====
+    // Plain: you take less damage. Also: walk through bramble as if it were grass; stand in the blast of your own mistakes.
+    (key: "bark_coat", name: "Bark Coat", lore: "You are harder to hurt and slightly harder to hug.", tags: [], form: Self_, verb: Raise, subject: Armor, power: 50, sway: 5, range: 0, radius: 0, cooldown: 10, color: 0x9A9488, props: {Magic: 50}),
+    // Plain: you strike much harder. Also: the knockback puts a wolf over a cliff edge; it sends a shorepincher back into the sea.
+    (key: "smiths_arm", name: "Smith's Arm", lore: "For a little while, you hit the way a door slams.", tags: [], form: Self_, verb: Raise, subject: Strength, power: 75, sway: 7, range: 0, radius: 0, cooldown: 10, color: 0xC2452D, props: {Magic: 50}),
+    // Plain: a creature's bite does less. Also: defang a cragcat before you try to feed it; a blunted pet can play with the hens.
+    (key: "blunt_word", name: "Blunt Word", lore: "Takes the edge off. Literally.", tags: [], form: Touch, verb: Lower, subject: Sharp, power: 75, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0xC2452D, props: {Magic: 50}),
+    // Plain: strips armour from a target. Also: a stonehusk becomes something a spear can discuss; aimed at a block, it knocks out the one holding the bridge up.
+    (key: "soft_spot", name: "Soft Spot", lore: "Everything has one. This puts it where you are aiming.", tags: [], form: Bolt, verb: Lower, subject: Armor, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0x9A9488, props: {Magic: 50}),
+    // Plain: charges what it hits, which stings whatever touches it. Also: starts a conductive contraption from across the room; sets off anything explosive from a polite distance.
+    (key: "thrown_spark", name: "Thrown Spark", lore: "Small, bright and rude.", tags: [], form: Bolt, verb: Raise, subject: Charged, power: 50, sway: 6, range: 24, radius: 0, cooldown: 10, color: 0xC9B8F5, props: {Magic: 50}),
+    // Plain: drains the charge from a thing. Also: makes a storm-struck fence safe to mend; switches off a contraption without taking it apart.
+    (key: "earthing_word", name: "Earthing Word", lore: "Tells the lightning to go home.", tags: [], form: Touch, verb: Lower, subject: Charged, power: 50, sway: 5, range: 4, radius: 0, cooldown: 10, color: 0xC9B8F5, props: {Magic: 50}),
+    // Plain: fires within 5 m go out and stay out. Also: a forge can sit beside a hayloft; stand in it and emberflow is only a bad smell.
+    (key: "wet_blanket", name: "Wet Blanket", lore: "Nothing catches here. Nothing is much fun here either.", tags: ["need:fire"], form: Aura, verb: Lower, subject: Flammable, power: 50, sway: 10, range: 8, radius: 5, cooldown: 10, color: 0xE8703A, props: {Magic: 50}),
+    // Plain: one target flees. Also: picks the leader out of a pack and the rest follow it; flushes game toward whoever is waiting.
+    (key: "a_word_in_your_ear", name: "A Word in Your Ear", lore: "Nobody else hears it. One creature leaves at speed.", tags: ["repel"], form: Bolt, verb: Raise, subject: Fearful, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // Plain: a creature attacks what it sees. Also: two predators settle each other; a woolback that fights back surprises a wolf once.
+    (key: "red_rag", name: "Red Rag", lore: "It was in a mood already. Now it has a reason.", tags: ["curse"], form: Bolt, verb: Raise, subject: Aggressive, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xC2452D, props: {Magic: 50}),
+    // Plain: gives your strength to another. Also: a tame beast wins the fight you would lose; a villager finishes the job you did not want.
+    (key: "lend_a_hand", name: "Lend a Hand", lore: "They hit harder. You feel like you carried the shopping.", tags: [], form: Touch, verb: Give, subject: Strength, power: 50, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0xC2452D, props: {Magic: 50}),
+    // Plain: takes a creature's armour for yourself. Also: softens the thing and hardens you in one touch; a tame stonehusk is a suit of armour that walks beside you until needed.
+    (key: "borrowed_shell", name: "Borrowed Shell", lore: "The stonehusk feels a draught.", tags: [], form: Touch, verb: Steal, subject: Armor, power: 50, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0x9A9488, props: {Magic: 50}),
+    // Plain: slows a target to a walk. Also: a charging tusker arrives after you have left; slowed prey is something a young pet can catch.
+    (key: "treacle", name: "Treacle", lore: "The last ten yards take all afternoon.", tags: [], form: Bolt, verb: Lower, subject: Speed, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0x7FD1C7, props: {Magic: 50}),
+    // Plain: an angry creature comes at you. Also: pulls a wolf off a villager; walks a bogmaw into the pit you dug this morning.
+    (key: "say_that_again", name: "Say That Again", lore: "Anything looking for a fight finds one over here.", tags: [], form: Bolt, verb: Call, subject: Aggressive, power: 50, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xC2452D, props: {Magic: 50}),
+    // Plain: hurts at a distance and saps health. Also: aimed at a crop or a sapling it withers it; it finishes fleeing prey without spoiling the hide.
+    (key: "unkind_word", name: "Unkind Word", lore: "It is only a word. It lands like a thrown stone.", tags: ["curse"], form: Bolt, verb: Lower, subject: Alive, power: 50, sway: 6, range: 24, radius: 0, cooldown: 10, color: 0x7FB069, props: {Magic: 50}),
+    // Plain: the target bursts if it is lit or charged. Also: on timber it starts the fire itself; a marked tusker sent home is a problem for its herd.
+    (key: "powder_thought", name: "Powder Thought", lore: "It is fine. It is completely fine. Do not let it near a spark.", tags: ["curse"], form: Bolt, verb: Raise, subject: Explosive, power: 100, sway: 10, range: 24, radius: 0, cooldown: 10, color: 0xE8703A, props: {Magic: 50}),
+    // Plain: angry creatures turn back at the line. Also: a doorway that keeps a brawl outside; drawn behind a pack it shuts their way home.
+    (key: "threshold", name: "Threshold", lore: "Nothing that means harm may cross. It can still shout.", tags: [], form: Wall, verb: Send, subject: Aggressive, power: 50, sway: 9, range: 8, radius: 4, cooldown: 10, color: 0xC2452D, props: {Magic: 50}),
+    // Plain: slow healing within 5 m. Also: a place to fight from if you will not be moved; hurt livestock mend in it overnight.
+    (key: "sickroom", name: "Sickroom", lore: "A warm corner where things knit. Bring a book.", tags: ["heal"], form: Aura, verb: Raise, subject: Healing, power: 50, sway: 10, range: 8, radius: 5, cooldown: 10, color: 0xF2A7B5, props: {Magic: 50}),
+    // Plain: heals everything around you. Also: mends a whole herd after a raid; healing a wild thing that is hurt makes it stay to be fed.
+    (key: "round_of_soup", name: "Round of Soup", lore: "Everyone nearby gets some, including the wolf.", tags: ["heal"], form: Burst, verb: Raise, subject: Healing, power: 50, sway: 8, range: 0, radius: 3, cooldown: 10, color: 0xF2A7B5, props: {Magic: 50}),
+    // Plain: heals another out of your own health. Also: keeps a dying pet alive when you know no healing; on a sapling it buys four stages of growth.
+    (key: "share_the_loaf", name: "Share the Loaf", lore: "Half of what you have. You will want it back by evening.", tags: ["heal"], form: Touch, verb: Give, subject: Alive, power: 50, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0x7FB069, props: {Magic: 50}),
+    // ===== Disguise =====
+    // Plain: you are smaller. Also: a one-block gap is a doorway; small things are hit less and looked for less.
+    (key: "mouse_door", name: "Mouse Door", lore: "You fit where you did not. Your hat arrives a moment later.", tags: [], form: Self_, verb: Lower, subject: Size, power: 50, sway: 5, range: 0, radius: 0, cooldown: 10, color: 0x8686EE, props: {Magic: 50}),
+    // Plain: villagers cheer up near you. Also: every curious creature within a few steps comes to see; a herd walks into the pen behind you.
+    (key: "best_coat", name: "Best Coat", lore: "You look like good news.", tags: [], form: Self_, verb: Raise, subject: Charm, power: 50, sway: 5, range: 0, radius: 0, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // Plain: takes charm from one and gives it to you. Also: the village darling has an off day; a charming beast stops drawing a crowd to your door.
+    (key: "borrowed_smile", name: "Borrowed Smile", lore: "You take theirs. They do not notice until someone asks what is wrong.", tags: [], form: Touch, verb: Steal, subject: Charm, power: 50, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // Plain: timid creatures clear out of your way. Also: a beast will not attack what it dreads more than it is angry, so the half-hearted ones let you by; a queue disappears.
+    (key: "tax_collector", name: "Tax Collector", lore: "Everyone remembers they are needed elsewhere.", tags: [], form: Self_, verb: Raise, subject: Dread, power: 50, sway: 5, range: 0, radius: 0, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // Plain: trades a thing's dread for charm. Also: a tame gloamer the village will put up with; with its dread gone, things that feared it now dare to bite it.
+    (key: "second_impression", name: "Second Impression", lore: "The same face, read differently.", tags: [], form: Touch, verb: Swap, subject: Dread, power: 75, sway: 13, range: 4, radius: 0, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // Plain: villagers treat you as holy for a while. Also: harming you is an offence, so a mob thinks twice; their mood lifts just having you stand there.
+    (key: "borrowed_halo", name: "Borrowed Halo", lore: "It does not quite fit, and it itches, and it works.", tags: [], form: Self_, verb: Raise, subject: Sacred, power: 50, sway: 5, range: 0, radius: 0, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // Plain: trades a creature's size for speed. Also: a smaller, faster mount; the big thing in your way is now a small thing leaving.
+    (key: "small_and_quick", name: "Small and Quick", lore: "Less of it, sooner.", tags: [], form: Touch, verb: Swap, subject: Size, power: 50, sway: 9, range: 4, radius: 0, cooldown: 10, color: 0x8686EE, props: {Magic: 50}),
+    // ===== Sound =====
+    // Plain: a creature becomes loud when it moves. Also: you hear the wolf before the hens do; belled prey warns the whole wood, which spoils a rival's hunt.
+    (key: "bell_the_cat", name: "Bell the Cat", lore: "Every step it takes announces it. Nothing will ever be ambushed by it again.", tags: [], form: Bolt, verb: Raise, subject: Loud, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xE3C16F, props: {Magic: 50}),
+    // Plain: nothing within 5 m carries far. Also: a forge next to a bedroll; a noisy herd hidden from anything that hunts by ear.
+    (key: "hush_hall", name: "Hush Hall", lore: "A room's worth of quiet, with no room.", tags: [], form: Aura, verb: Lower, subject: Loud, power: 75, sway: 12, range: 8, radius: 5, cooldown: 10, color: 0xE3C16F, props: {Magic: 50}),
+    // Plain: whatever crosses the line goes quiet for a while. Also: laid across a doorway, nobody hears who came in; a path past a sleeping stonehusk.
+    (key: "thick_curtain", name: "Thick Curtain", lore: "Sound gets halfway through and gives up.", tags: [], form: Wall, verb: Lower, subject: Loud, power: 50, sway: 7, range: 8, radius: 4, cooldown: 10, color: 0xE3C16F, props: {Magic: 50}),
+    // Plain: you are heard from much farther off. Also: drives game toward whoever waits; draws a pack off the flock and onto you, which is a plan of a kind.
+    (key: "town_crier", name: "Town Crier", lore: "Everything you do is news.", tags: [], form: Self_, verb: Raise, subject: Loud, power: 75, sway: 7, range: 0, radius: 0, cooldown: 10, color: 0xE3C16F, props: {Magic: 50}),
+    // Plain: it gets louder and you get quieter. Also: a distraction and a silence in one cast; a hen that sounds like a person keeps things guessing.
+    (key: "throw_your_voice", name: "Throw Your Voice", lore: "The noise you were going to make is made by something else.", tags: [], form: Touch, verb: Give, subject: Loud, power: 50, sway: 7, range: 4, radius: 0, cooldown: 10, color: 0xE3C16F, props: {Magic: 50}),
+    // Plain: trades a thing's noise for glow. Also: a quiet guard beast you can find in the dark; a loud pest becomes a night-light.
+    (key: "seen_not_heard", name: "Seen and Not Heard", lore: "It stops making noise and starts making light. Children are unaffected.", tags: [], form: Touch, verb: Swap, subject: Loud, power: 50, sway: 9, range: 4, radius: 0, cooldown: 10, color: 0xE3C16F, props: {Magic: 50}),
+    // Plain: every hungry creature within 6 m comes to you. Also: brings the herd in at dusk; walks a pack onto ground you have prepared.
+    (key: "dinner_bell", name: "Dinner Bell", lore: "Nobody rang anything. Everything hungry comes anyway.", tags: ["wide"], form: Burst, verb: Call, subject: Hunger, power: 50, sway: 20, range: 0, radius: 6, cooldown: 10, color: 0xD9A066, props: {Magic: 50}),
+    // Plain: every noisy thing within 6 m shows itself. Also: finds a burrowjaw before it surfaces; shows which of the flock keeps giving you away.
+    (key: "ear_to_the_ground", name: "Ear to the Ground", lore: "You learn what is making that noise. You may prefer not to have.", tags: ["wide"], form: Burst, verb: Reveal, subject: Loud, power: 25, sway: 10, range: 0, radius: 6, cooldown: 10, color: 0xE3C16F, props: {Magic: 50}),
+    // ===== Time of day =====
+    // Plain: a day creature turns nocturnal. Also: by day it is drowsy and half as fast, so it is easy to catch; hens that sleep by day are not seen by day hunters.
+    (key: "night_shift", name: "Night Shift", lore: "It will sleep through the day and want to talk at midnight.", tags: [], form: Touch, verb: Turn, subject: Nocturnal, power: 75, sway: 19, range: 4, radius: 0, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // Plain: a night creature keeps day hours. Also: a gloamer at midnight is half asleep; lanternmoths come out at noon, to nobody's benefit but yours.
+    (key: "cockcrow", name: "Cockcrow", lore: "Convinces a night thing that it is nearly morning and it has overslept.", tags: [], form: Bolt, verb: Lower, subject: Nocturnal, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // Plain: everything living within 5 m shines. Also: a cellar gathering needs no torches; nothing in it can hide.
+    (key: "second_noon", name: "Second Noon", lore: "Whoever stands here is their own daylight.", tags: ["need:dark"], form: Aura, verb: Raise, subject: Glow, power: 75, sway: 12, range: 8, radius: 5, cooldown: 10, color: 0xF3D98B, props: {Magic: 50}),
+    // Plain: a whole species nearby glows. Also: woolbacks that light the road as they graze along it; a wolf pack that can be seen coming.
+    (key: "lantern_herd", name: "Lantern Herd", lore: "Every one of a kind lights up. Counting them at night becomes easy.", tags: [], form: Kind, verb: Raise, subject: Glow, power: 50, sway: 16, range: 16, radius: 8, cooldown: 10, color: 0xF3D98B, props: {Magic: 50}),
+    // Plain: a species nearby turns nocturnal. Also: the pack dozes while you cross its ground at noon; your hens are quiet during a raid.
+    (key: "owl_hours", name: "Owl Hours", lore: "A whole flock decides the day is for sleeping.", tags: [], form: Kind, verb: Turn, subject: Nocturnal, power: 75, sway: 30, range: 16, radius: 8, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // Plain: a creature sickens without light. Also: drives a burrowjaw up out of its tunnel; a night raider weakens the longer it stays out.
+    (key: "daylight_debt", name: "Daylight Debt", lore: "It will need the sun now. Things that live in holes find this out slowly.", tags: ["curse"], form: Bolt, verb: Raise, subject: Sunfed, power: 75, sway: 8, range: 24, radius: 0, cooldown: 10, color: 0xF3D98B, props: {Magic: 50}),
+    // Plain: creatures in it keep night hours. Also: a noon pen where stock stands still to be sheared; a gatehouse whose guards are resting their eyes.
+    (key: "siesta", name: "Siesta", lore: "By day, everything in it has a little lie-down. By night it is the liveliest spot for miles.", tags: [], form: Aura, verb: Turn, subject: Nocturnal, power: 50, sway: 18, range: 8, radius: 5, cooldown: 10, color: 0x5B4B7A, props: {Magic: 50}),
+    // ===== Legendary =====
+    // Plain: a whole species nearby stops attacking for a long while. Also: time enough to feed and tame a pack; time enough to move a village's herd through it.
+    (key: "the_long_truce", name: "The Long Truce", lore: "Every wolf in earshot loses the thread of the argument. It comes back to them after supper.", tags: ["long"], form: Kind, verb: Lower, subject: Aggressive, power: 75, sway: 36, range: 16, radius: 8, cooldown: 10, color: 0xC2452D, props: {Magic: 50}),
+    // Plain: heat falls over 16 m: ice melts and what can burn does. Also: clears a snowfell pass for a season; clears a forest for a field, permanently.
+    (key: "dragon_summer", name: "Dragon Summer", lore: "The old people still date things from it.", tags: ["wide", "long", "curse"], form: Rain, verb: Raise, subject: Heat, power: 50, sway: 48, range: 16, radius: 8, cooldown: 10, color: 0xE8703A, props: {Magic: 50}),
+    // Plain: a long hard snow that freezes all water. Also: the open sea is a road; no fire anywhere in it stays lit, including the one you wanted.
+    (key: "year_without_summer", name: "The Year Without a Summer", lore: "It snowed in the kitchen.", tags: ["long", "curse"], form: Rain, verb: Raise, subject: Cold, power: 100, sway: 32, range: 16, radius: 8, cooldown: 10, color: 0x9FD4E8, props: {Magic: 50}),
+    // Plain: every sapling and crop within 8 m is full grown. Also: a wood where there was a nursery; a harvest in the week you needed one.
+    (key: "the_green_hour", name: "The Green Hour", lore: "Everything that was going to grow does so now, all at once, with a sound like a deep breath.", tags: [], form: Rain, verb: Turn, subject: Growth, power: 100, sway: 32, range: 16, radius: 8, cooldown: 10, color: 0x7FB069, props: {Magic: 50}),
+    // Plain: heavy rain over 16 m that soaks everything porous. Also: no fire can be started in it, by anyone; soaked ground is something else to dig and to build on.
+    (key: "the_long_wet", name: "The Long Wet", lore: "It rained until people stopped mentioning it.", tags: ["wide"], form: Rain, verb: Raise, subject: Wet, power: 100, sway: 32, range: 16, radius: 8, cooldown: 10, color: 0x4F93C9, props: {Magic: 50}),
+    // Plain: every block within 8 m that is not very hard breaks and drops. Also: a pass through a ridge; a siege that needs no army.
+    (key: "hill_changes_its_mind", name: "The Hill Changes Its Mind", lore: "It was a hill this morning. It is thinking of being a quarry.", tags: ["deep", "curse"], form: Rain, verb: Lower, subject: Hard, power: 100, sway: 24, range: 16, radius: 8, cooldown: 10, color: 0x9A9488, props: {Magic: 50}),
+    // Plain: a whole species nearby goes weightless. Also: a herd lifted over a river or a wall; a wolf pack that can only paddle at the air.
+    (key: "woolgathering", name: "Woolgathering", lore: "Every one of a kind forgets the ground at once. Shepherds are advised to tie a string.", tags: [], form: Kind, verb: Raise, subject: Levity, power: 100, sway: 20, range: 16, radius: 8, cooldown: 10, color: 0xCFE8F2, props: {Magic: 50}),
+    // Plain: a whole species nearby grows huge. Also: a flock nothing dares hunt; an egg run that requires a helmet.
+    (key: "year_of_the_giant_hen", name: "Year of the Giant Hen", lore: "Nobody went hungry. Nobody slept well either.", tags: ["long"], form: Kind, verb: Raise, subject: Size, power: 100, sway: 40, range: 16, radius: 8, cooldown: 10, color: 0x8686EE, props: {Magic: 50}),
+    // Plain: strong healing over 10 m for a long while. Also: cast three times in a day it is a healing ground for good; even the wolves that limp in leave whole.
+    (key: "saints_acre", name: "Saint's Acre", lore: "Nothing stays hurt here. The village argues about who gets buried nearby.", tags: ["wide", "long"], form: Aura, verb: Raise, subject: Healing, power: 100, sway: 56, range: 8, radius: 8, cooldown: 10, color: 0xF2A7B5, props: {Magic: 50}),
+    // Plain: a great storm over 16 m; everything in it is charged. Also: every contraption in the village runs at once; nothing explosive survives it.
+    (key: "the_skys_last_word", name: "The Sky's Last Word", lore: "You wanted its attention.", tags: ["wide", "curse"], form: Rain, verb: Raise, subject: Charged, power: 100, sway: 32, range: 16, radius: 8, cooldown: 10, color: 0xC9B8F5, props: {Magic: 50}),
+    // Plain: drains the magic from whatever stands in it. Also: a magician in it is only a villager; a creature that casts when hurt is just hurt.
+    (key: "the_plain_acre", name: "The Plain Acre", lore: "A field where nothing clever works. Hedge magicians cross the road.", tags: ["counter"], form: Aura, verb: Unbind, subject: Magic, power: 100, sway: 18, range: 8, radius: 5, cooldown: 10, color: 0x6FC7B5, props: {Magic: 50}),
+    // Plain: the target falls upward. Also: a bogmaw becomes a problem for the clouds; cast on a woolback under a ledge it is a lift, once.
+    (key: "goodbye", name: "Goodbye", lore: "Sets a thing's weight to the opposite of what it was. Wave.", tags: [], form: Touch, verb: Turn, subject: Levity, power: 100, sway: 25, range: 4, radius: 0, cooldown: 10, color: 0xCFE8F2, props: {Magic: 50}),
+    // Plain: a whole species nearby takes to whoever feeds it, in half the meals. Also: a pack that follows the first villager with a sausage; a herd that brings itself home.
+    (key: "everybodys_dog", name: "Everybody's Dog", lore: "Every one of a kind decides people are wonderful. It wears off. Some of them stay anyway.", tags: [], form: Kind, verb: Raise, subject: Tameable, power: 100, sway: 20, range: 16, radius: 8, cooldown: 10, color: 0xF0B45C, props: {Magic: 50}),
+    // Plain: a whole species nearby breeds fast for a long while. Also: a larder that restocks itself; enough prey that the wolves stop looking at the flock.
+    (key: "good_year_for_longears", name: "A Good Year for Longears", lore: "There were two. Then there was a meeting.", tags: ["long"], form: Kind, verb: Raise, subject: Breeds, power: 75, sway: 36, range: 16, radius: 8, cooldown: 10, color: 0xE5C38E, props: {Magic: 50}),
+]

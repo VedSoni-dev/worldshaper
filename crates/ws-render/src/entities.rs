@@ -85,11 +85,11 @@ impl SceneParams {
         let low = 1.0 - (sun.y.abs() * 3.0).clamp(0.0, 1.0);
         let key = if sun.y > -0.05 { sun } else { -sun };
         let key = Vec3::new(key.x, key.y.max(0.12), key.z).normalize();
-        let warm = Vec3::new(1.0, 0.93 - 0.25 * low, 0.80 - 0.45 * low) * (2.6 * day * (1.0 - 0.6 * sky.cloud * sky.weather_strength));
-        let moon = Vec3::new(0.30, 0.38, 0.62) * (0.35 * (1.0 - day));
+        let warm = Vec3::new(1.0, 0.93 - 0.25 * low, 0.80 - 0.45 * low) * (0.80 * day * (1.0 - 0.6 * sky.cloud * sky.weather_strength));
+        let moon = Vec3::new(0.30, 0.38, 0.62) * (0.3 * (1.0 - day));
         let sun_col = warm + moon;
-        let sky_col = Vec3::new(0.55, 0.68, 0.95) * (0.08 + 0.92 * day) * 0.85;
-        let bounce = Vec3::new(0.60, 0.52, 0.42) * (0.05 + 0.95 * day) * 0.45;
+        let sky_col = Vec3::new(0.55, 0.68, 0.95) * (0.10 + 0.90 * day) * 0.60;
+        let bounce = Vec3::new(0.60, 0.52, 0.42) * (0.08 + 0.92 * day) * 0.62;
         let fog_rgb = if sky.fog_tint & 0xFFFFFF != 0 { srgb(sky.fog_tint) } else { Vec3::new(0.62, 0.74, 0.90) * (0.04 + 0.96 * day) + Vec3::new(0.5, 0.25, 0.1) * low * day };
         let dens = match sky.weather { WeatherKind::Rain => 0.006, WeatherKind::Storm => 0.012, WeatherKind::Fog => 0.02, _ => 0.0022 } * sky.fog.max(0.0) * if sky.underwater { 50.0 } else { 1.0 };
         SceneParams { view_proj: view_proj.to_cols_array_2d(), sun_dir: key.extend(0.0).into(), sun_col: sun_col.extend(1.0).into(), sky_col: sky_col.extend(1.0).into(), bounce_col: bounce.extend(1.0).into(),
@@ -97,8 +97,8 @@ impl SceneParams {
     }
     /// Neutral three-quarter light for icons and person previews; tonemapped in the shader.
     pub fn studio(view_proj: Mat4, cam_right: Vec3, cam_up: Vec3, time: f32, viewport_h: f32) -> Self {
-        SceneParams { view_proj: view_proj.to_cols_array_2d(), sun_dir: Vec3::new(-0.45, 0.75, 0.55).normalize().extend(0.0).into(), sun_col: [1.55, 1.42, 1.22, 1.0], sky_col: [0.50, 0.58, 0.78, 1.0],
-            bounce_col: [0.50, 0.44, 0.38, 1.0], block_col: [1.0, 0.72, 0.42, 1.0], fog_col: [0.0; 4], cam_right: cam_right.extend(time).into(), cam_up: cam_up.extend(1.0).into(), misc: [0.0, 1.0, viewport_h, 0.0] }
+        SceneParams { view_proj: view_proj.to_cols_array_2d(), sun_dir: Vec3::new(-0.45, 0.75, 0.55).normalize().extend(0.0).into(), sun_col: [0.70, 0.66, 0.58, 1.0], sky_col: [0.40, 0.45, 0.56, 1.0],
+            bounce_col: [0.46, 0.42, 0.38, 1.0], block_col: [1.0, 0.72, 0.42, 1.0], fog_col: [0.0; 4], cam_right: cam_right.extend(time).into(), cam_up: cam_up.extend(1.0).into(), misc: [0.0, 1.0, viewport_h, 0.0] }
     }
     pub fn tonemapped(mut self) -> Self { self.cam_up[3] = 1.0; self }
 }
@@ -167,7 +167,7 @@ pub(crate) fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu:
 const ALPHA_OVER: wgpu::BlendState = wgpu::BlendState { color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add }, alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add } };
 
 impl PartGpu {
-    /// `shadow_depth`: format of the shadow map the lead renders into (depth only pass).
+    /// `shadow_depth`: format of the shadow cascades (depth only, ordinary 0..1 depth, `LessEqual`).
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, shadow_depth: wgpu::TextureFormat, samples: u32, reverse_z: bool) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("part"), source: wgpu::ShaderSource::Wgsl(include_str!("part.wgsl").into()) });
         let layout = scene_layout(device);
@@ -175,17 +175,17 @@ impl PartGpu {
         const INST: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Float32x4, 3 => Float32x3, 4 => Uint32, 5 => Uint32x4];
         const MESH: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![6 => Snorm8x4, 7 => Snorm8x4];
         let buffers = [Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: wgpu::VertexStepMode::Instance, attributes: &INST }), Some(wgpu::VertexBufferLayout { array_stride: 8, step_mode: wgpu::VertexStepMode::Vertex, attributes: &MESH })];
-        let make = |label: &str, vs: &str, fs: Option<&str>, fmt: Option<wgpu::TextureFormat>, dfmt: wgpu::TextureFormat, write: bool, blend: wgpu::BlendState, samples: u32, cull: Option<wgpu::Face>, bias: i32| {
+        let make = |label: &str, vs: &str, fs: Option<&str>, fmt: Option<wgpu::TextureFormat>, dfmt: wgpu::TextureFormat, write: bool, blend: wgpu::BlendState, samples: u32, cull: Option<wgpu::Face>, bias: i32, rev: bool| {
             let targets = [fmt.map(|format| wgpu::ColorTargetState { format, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })];
-            let mut ds = depth_state(dfmt, write, reverse_z); ds.bias = wgpu::DepthBiasState { constant: bias, slope_scale: bias as f32, clamp: 0.0 };
+            let mut ds = depth_state(dfmt, write, rev); ds.bias = wgpu::DepthBiasState { constant: bias, slope_scale: bias as f32, clamp: 0.0 };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some(label), layout: Some(&pl),
                 vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &buffers },
                 primitive: wgpu::PrimitiveState { cull_mode: cull, ..Default::default() }, depth_stencil: Some(ds), multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
                 fragment: fs.map(|f| wgpu::FragmentState { module: &module, entry_point: Some(f), compilation_options: Default::default(), targets: if fmt.is_some() { &targets } else { &[] } }), multiview_mask: None, cache: None })
         };
-        let pipeline = make("part", "vs", Some("fs"), Some(color), depth, true, ALPHA_OVER, samples, Some(wgpu::Face::Back), 0);
-        let shadow = make("part shadow", "vs_shadow", None, None, shadow_depth, true, ALPHA_OVER, 1, None, if reverse_z { -2 } else { 2 });
-        let blob = make("part blob", "vs", Some("fs_blob"), Some(color), depth, false, wgpu::BlendState::ALPHA_BLENDING, samples, Some(wgpu::Face::Back), 0);
+        let pipeline = make("part", "vs", Some("fs"), Some(color), depth, true, ALPHA_OVER, samples, Some(wgpu::Face::Back), 0, reverse_z);
+        let shadow = make("part shadow", "vs_shadow", None, None, shadow_depth, true, ALPHA_OVER, 1, None, 2, false);
+        let blob = make("part blob", "vs", Some("fs_blob"), Some(color), depth, false, wgpu::BlendState::ALPHA_BLENDING, samples, Some(wgpu::Face::Back), 0, reverse_z);
         let (verts, ix, hi, lo) = rounded_box();
         let vbuf = buffer(device, "part mesh", (verts.len() * 8) as u64, wgpu::BufferUsages::VERTEX);
         let ibuf = buffer(device, "part index", (ix.len() * 2) as u64, wgpu::BufferUsages::INDEX);
@@ -198,21 +198,21 @@ impl PartGpu {
         PartView { buf, bind }
     }
     pub fn batch(&self, device: &wgpu::Device, cap: usize) -> PartBatch { PartBatch { buf: buffer(device, "parts", (cap * 64) as u64, wgpu::BufferUsages::VERTEX), cap: cap as u32, len: 0 } }
-    fn bind<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, view: &'a PartView, batch: &'a PartBatch) {
+    fn bind(&self, pass: &mut wgpu::RenderPass<'_>, view: &PartView, batch: &PartBatch) {
         pass.set_bind_group(0, &view.bind, &[]); pass.set_vertex_buffer(0, batch.buf.slice(..)); pass.set_vertex_buffer(1, self.vbuf.slice(..)); pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint16);
     }
     /// Opaque pass. `range` = instances of the batch; `hi` = smooth 108-triangle box, else the 44-triangle one.
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, view: &'a PartView, batch: &'a PartBatch, range: Range<u32>, hi: bool) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, view: &PartView, batch: &PartBatch, range: Range<u32>, hi: bool) {
         if range.is_empty() { return; }
         pass.set_pipeline(&self.pipeline); self.bind(pass, view, batch); pass.draw_indexed(if hi { self.hi.clone() } else { self.lo.clone() }, 0, range);
     }
     /// Depth-only, into a shadow cascade. `view` holds the light's view-projection.
-    pub fn draw_shadow<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, view: &'a PartView, batch: &'a PartBatch, range: Range<u32>) {
+    pub fn draw_shadow(&self, pass: &mut wgpu::RenderPass<'_>, view: &PartView, batch: &PartBatch, range: Range<u32>) {
         if range.is_empty() { return; }
         pass.set_pipeline(&self.shadow); self.bind(pass, view, batch); pass.draw_indexed(self.lo.clone(), 0, range);
     }
     /// Soft contact shadows; draw after opaque geometry in the same colour + depth pass.
-    pub fn draw_blobs<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, view: &'a PartView, batch: &'a PartBatch, range: Range<u32>) {
+    pub fn draw_blobs(&self, pass: &mut wgpu::RenderPass<'_>, view: &PartView, batch: &PartBatch, range: Range<u32>) {
         if range.is_empty() { return; }
         pass.set_pipeline(&self.blob); self.bind(pass, view, batch); pass.draw_indexed(self.lo.clone(), 0, range);
     }
@@ -231,7 +231,7 @@ impl PartBatch {
 
 // ---------- model building ----------
 #[derive(Clone, Copy, Debug)] pub struct Xf { pub q: Quat, pub t: Vec3, pub s: f32 }
-impl Xf { pub const ID: Xf = Xf { q: Quat::IDENTITY, t: Vec3::ZERO, s: 1.0 }; #[inline] pub fn new(q: Quat, t: Vec3) -> Xf { Xf { q, t, s: 1.0 } } #[inline] pub fn mul(self, o: Xf) -> Xf { Xf { q: self.q * o.q, t: self.t + self.q * (o.t * self.s), s: self.s * o.s } } }
+impl Xf { pub const ID: Xf = Xf { q: Quat::IDENTITY, t: Vec3::ZERO, s: 1.0 }; #[inline] pub fn new(q: Quat, t: Vec3) -> Xf { Xf { q, t, s: 1.0 } } #[inline] pub fn then(self, o: Xf) -> Xf { Xf { q: self.q * o.q, t: self.t + self.q * (o.t * self.s), s: self.s * o.s } } }
 #[inline] pub fn rx(a: f32) -> Quat { Quat::from_rotation_x(a) }
 #[inline] pub fn ry(a: f32) -> Quat { Quat::from_rotation_y(a) }
 #[inline] pub fn rz(a: f32) -> Quat { Quat::from_rotation_z(a) }
@@ -278,7 +278,7 @@ impl<'a> Builder<'a> {
     /// Run `f` inside a child frame.
     #[inline] pub fn at(&mut self, t: Vec3, q: Quat, f: impl FnOnce(&mut Self)) { self.at_s(t, q, 1.0, f) }
     /// Child frame with its own uniform scale (held things, icons).
-    #[inline] pub fn at_s(&mut self, t: Vec3, q: Quat, s: f32, f: impl FnOnce(&mut Self)) { if self.top + 1 >= self.st.len() { return; } self.st[self.top + 1] = self.st[self.top].mul(Xf { q, t, s }); self.top += 1; f(self); self.top -= 1; }
+    #[inline] pub fn at_s(&mut self, t: Vec3, q: Quat, s: f32, f: impl FnOnce(&mut Self)) { if self.top + 1 >= self.st.len() { return; } self.st[self.top + 1] = self.st[self.top].then(Xf { q, t, s }); self.top += 1; f(self); self.top -= 1; }
     /// Current frame in entity space.
     pub fn frame(&self) -> Xf { self.st[self.top] }
     /// Entity-space point -> camera-relative world.
@@ -359,12 +359,18 @@ pub struct EntityFrame<'a> {
     /// World-space sphere test against the frustum and cave culling.
     pub visible: &'a dyn Fn(Vec3, f32) -> bool,
     pub part_cap: usize,
+    /// Face features and other fine parts are drawn within this many metres (`QualityState::detail_distance`).
+    pub detail: f32,
 }
 /// CPU side: animation state per entity and the part lists of this frame.
 pub struct Entities { pub parts: Vec<PartInst>, pub blobs: Vec<PartInst>, st: FxHashMap<u32, St>, frame: u32, sil: FxHashMap<Sym, items::Sil>, sites: Vec<(Vec3, f32)>, /** entities drawn last frame */ pub drawn: u32, swing_at: f32, swing_last: u8, hand_item: Thing, hand_swap: f32 }
 impl Default for Entities { fn default() -> Self { Self::new() } }
 impl Entities {
     pub fn new() -> Self { Entities { parts: Vec::with_capacity(MAX_PARTS), blobs: Vec::with_capacity(MAX_BLOBS), st: FxHashMap::default(), frame: 0, sil: FxHashMap::default(), sites: Vec::with_capacity(16), drawn: 0, swing_at: -10.0, swing_last: 0, hand_item: Thing::default(), hand_swap: 1.0 } }
+    /// Forget all animation state (world closed).
+    pub fn reset(&mut self) { self.st.clear(); self.sites.clear(); self.sil.clear(); self.parts.clear(); self.blobs.clear(); }
+    /// Definitions changed: silhouettes are looked up again.
+    pub fn registry_changed(&mut self) { self.sil.clear(); }
     /// A creature finished forming here: the next entity that appears nearby is assembled part by part.
     pub fn assemble_at(&mut self, at: Vec3, time: f32) { if self.sites.len() >= 16 { self.sites.remove(0); } self.sites.push((at, time)); }
     /// World position just above an entity's head, for speech bubbles and name tags. None when not drawn recently.
@@ -381,12 +387,12 @@ impl Entities {
             let rad = 1.6 * scale.max(1.0);
             let dist = pos.distance(f.cam) / scale.max(1.0);
             if dist > 256.0 || !(f.visible)(pos + Vec3::Y * rad * 0.5, rad) { continue; }
-            let lod = if dist < 48.0 { 0 } else if dist < 96.0 { 1 } else if dist < 160.0 { 2 } else { 3 };
+            let lod = if dist < f.detail.clamp(8.0, 96.0) { 0 } else if dist < 96.0 { 1 } else if dist < 160.0 { 2 } else { 3 };
             let (sky, blk) = (f.light)(pos + Vec3::Y * 0.6);
             let seed = hash(e.id.0);
             let dy = (e.yaw - e.yaw_prev + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
             let yaw = e.yaw_prev + dy * f.alpha;
-            let st = self.st.entry(e.id.0).or_insert_with(|| { let mut w = [0.0; ANIMS]; w[e.anim as usize] = 1.0; St { seen: 0, born: f.time, phase: hash01(seed ^ 9) * 6.28, w, blink_at: f.time + 1.0 + hash01(seed) * 4.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos } });
+            let st = self.st.entry(e.id.0).or_insert_with(|| { let mut w = [0.0; ANIMS]; w[e.anim as usize] = 1.0; St { seen: 0, born: f.time, phase: hash01(seed ^ 9) * std::f32::consts::TAU, w, blink_at: f.time + 1.0 + hash01(seed) * 4.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos } });
             if st.seen == 0 { for s in &self.sites { if f.time - s.1 < 1.5 && s.0.distance_squared(pos) < 16.0 { st.assemble = f.time; } } }
             st.seen = self.frame;
             // gait
@@ -395,7 +401,7 @@ impl Entities {
             let moving = st.w[Anim::Walk as usize] + st.w[Anim::Run as usize] + st.w[Anim::Swim as usize] + st.w[Anim::Fly as usize];
             let stride_len = 0.55 + 0.75 * scale;
             let cadence = if e.speed > 0.05 { e.speed / stride_len } else { 1.1 + 0.9 * st.w[Anim::Run as usize] };
-            st.phase = (st.phase + cadence * f.dt * std::f32::consts::TAU * moving.min(1.0).max(0.0)).rem_euclid(std::f32::consts::TAU * 64.0);
+            st.phase = (st.phase + cadence * f.dt * std::f32::consts::TAU * moving.clamp(0.0, 1.0)).rem_euclid(std::f32::consts::TAU * 64.0);
             let stride = (0.55 * st.w[Anim::Walk as usize] + st.w[Anim::Run as usize] + 0.7 * st.w[Anim::Swim as usize] + 0.8 * st.w[Anim::Fly as usize]).min(1.0);
             // squash and stretch: kicked by hits and landings, render-only
             let vy = (e.pos.y - e.prev.y) * TPS as f32;
@@ -469,7 +475,7 @@ impl Entities {
                 self.blobs.push(PartInst { pos: (pos - f.cam + Vec3::Y * 0.02).into(), tr: 4096, quat: [0.0, 0.0, 0.0, 1.0], half: [r, 0.01, r], params: 0, color: 0xFF00_0000u32 & (((140.0 * (1.0 - dist / 64.0)) as u32) << 24), color2: 0, flags: 0, light: (sky as u32 * 17) | 0xFF00_0000 });
             }
         }
-        if self.frame % 256 == 0 { let fr = self.frame; self.st.retain(|_, s| fr.wrapping_sub(s.seen) < 600); }
+        if self.frame.is_multiple_of(256) { let fr = self.frame; self.st.retain(|_, s| fr.wrapping_sub(s.seen) < 600); }
     }
 
     /// The player in third person. `yaw` is the body yaw; pass the same frame as `build`.
@@ -507,14 +513,19 @@ impl Entities {
         let hit = swing.max(dig * 0.7);
         let walk = if bob && pv.on_ground { (pv.speed / 4.3).min(1.3) } else { 0.0 };
         let ph = f.time * 8.5;
-        let off = v3(0.36 + ph.cos() * 0.012 * walk, -0.34 - (ph * 2.0).sin().abs() * 0.014 * walk - (1.0 - self.hand_swap).powi(2) * 0.5 + (f.time * 1.3).sin() * 0.004, -0.62);
-        let mut b = Builder::new(out, 256, Xf::new(ry(-0.12) * rx(0.12), off), 1.0);
+        let off = v3(0.33 + ph.cos() * 0.01 * walk, -0.3 - (ph * 2.0).sin().abs() * 0.012 * walk - (1.0 - self.hand_swap).powi(2) * 0.4 + (f.time * 1.3).sin() * 0.003, -0.6);
+        let mut b = Builder::new(out, 256, Xf::new(ry(-0.12) * rx(0.12), off), 0.85);
         b.sky = sky * 17; b.block = blk * 17; b.flash = (pv.hurt_flash.clamp(0.0, 1.0) * 120.0) as u8; b.flags = F_NO_SHADOW;
-        b.at(v3(-hit * 0.22, -hit * 0.10, -hit * 0.24), rx(-hit * 1.15) * rz(hit * 0.35), |b| person::first_person_arm(b, look, held, sil, f.registry));
+        b.at(v3(-hit * 0.16, -hit * 0.06, -hit * 0.16), rx(-hit * 1.0) * rz(hit * 0.3), |b| person::first_person_arm(b, look, held, sil, f.registry));
     }
 }
 /// Projection for the first-person hand: same reverse-Z convention, squeezed into the nearest tenth of the depth range so it never clips into the world.
 pub fn hand_proj(aspect: f32) -> Mat4 { let p = perspective(60f32.to_radians(), aspect, 0.05); Mat4::from_cols_array(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.9, 1.0]).transpose() * p }
+
+static PLAYER_LOOK: parking_lot::Mutex<Option<Appearance>> = parking_lot::Mutex::new(None);
+/// The player's own look (`AppSettings::profile.look`), used for the third-person body and the first-person arm.
+pub fn set_player_look(a: &Appearance) { *PLAYER_LOOK.lock() = Some(a.clone()); }
+pub fn player_look() -> Appearance { PLAYER_LOOK.lock().clone().unwrap_or_default() }
 
 // ---------- speech bubbles ----------
 /// Text measuring and glyph output, implemented by whoever owns the font atlas (ws-ui through ws-app, or `ui_pass::TinyFont`).
@@ -549,11 +560,11 @@ impl Bubbles {
             let (sx, sy) = ((c.x / c.w * 0.5 + 0.5) * canvas[0], (0.5 - c.y / c.w * 0.5) * canvas[1]);
             let tin = (b.age / 0.18).min(1.0); let pop = 1.0 - (1.0 - tin).powi(3) + (tin * std::f32::consts::PI).sin() * 0.08;
             let alpha = pop.min(1.0) * ((b.dur - b.age) / 0.3).clamp(0.0, 1.0) * (1.0 - ((dist - 28.0) / 12.0).clamp(0.0, 1.0));
-            let k = (10.0 / dist.max(4.0)).clamp(0.62, 1.0) * pop;
+            let k = pop.clamp(0.0, 1.1);
             let a8 = |v: f32| (v * alpha).clamp(0.0, 255.0) as u8;
             let dots = b.text == "...";
             let ts = if dots { [34.0, 12.0] } else { text.measure(&b.text, 220.0) };
-            let (w, h) = ((ts[0] + 24.0) * k, (ts[1] + 16.0) * k);
+            let (w, h) = ((ts[0] + if b.mood == Mood::Content || dots { 24.0 } else { 31.0 }) * k, (ts[1] + 16.0) * k);
             let x = (sx - w * 0.5).clamp(8.0, (canvas[0] - w - 8.0).max(8.0)); let y = sy - h - 14.0 * k;
             if y + h < 0.0 || y > canvas[1] || sx < -w || sx > canvas[0] + w { continue; }
             let r = Rect { x, y, w, h };
@@ -567,9 +578,9 @@ impl Bubbles {
             out.push(Draw::Box { r: Rect { x: x + 8.0 * k, y: y + h * 0.5 - 2.5 * k, w: 5.0 * k, h: 5.0 * k }, radius: 2.5 * k, fill: [accent[0], accent[1], accent[2], a8(if b.mood == Mood::Content { 0.0 } else { 255.0 })], fill2: [accent[0], accent[1], accent[2], a8(if b.mood == Mood::Content { 0.0 } else { 255.0 })], border: [0; 4], border_w: 0.0, clip });
             if dots { for j in 0..3 { let up = ((b.age * 6.0 - j as f32 * 0.9).sin().max(0.0)) * 3.0 * k; let d = 5.0 * k;
                 out.push(Draw::Box { r: Rect { x: x + w * 0.5 + (j as f32 - 1.0) * 10.0 * k - d * 0.5, y: y + h * 0.5 - d * 0.5 - up, w: d, h: d }, radius: d * 0.5, fill: [244, 241, 234, a8(200.0)], fill2: [244, 241, 234, a8(200.0)], border: [0; 4], border_w: 0.0, clip }); }
-            } else if pop > 0.6 {
-                let pad = if b.mood == Mood::Content { 12.0 } else { 18.0 };
-                text.draw(&b.text, Rect { x: x + pad * k, y: y + 8.0 * k, w: ts[0], h: ts[1] }, [244, 241, 234, a8(255.0)], clip, out);
+            } else if tin >= 1.0 {
+                let pad = if b.mood == Mood::Content { 12.0 } else { 19.0 };
+                text.draw(&b.text, Rect { x: x + pad, y: y + 8.0, w: ts[0], h: ts[1] }, [244, 241, 234, a8(255.0)], clip, out);
             }
         }
     }

@@ -47,7 +47,8 @@ struct LOut {
     if (face == 2u && m.color_top.w > 0.5) { a = m.color_top.rgb; }
     var col = mix(a, m.color_b.rgb, 0.42 * m.color_b.w);
     col = mix(col, col * G.grass_tint.rgb, m.params2.y * G.grass_tint.w);
-    if (canopy == 1u) { col *= 0.9; }
+    // the tile does not say which tree: settle on a middling forest green so pale and dark woods are both close
+    if (canopy == 1u) { col = mix(col, vec3<f32>(0.11, 0.20, 0.12), 0.5) * 0.66; }
     o.albedo = col;
     o.misc = vec3<f32>(clamp((G.cam_frac.w - tile.fade_t0) / FADE_TIME, 0.0, 1.0), f32(water), f32(canopy));
     // skirts darken towards their foot, standing in for the occlusion full detail would have
@@ -64,7 +65,7 @@ fn lod_color(v: LOut) -> vec3<f32> {
     var c: vec3<f32>;
     if (v.misc.y > 0.5) {
         let fres = 0.03 + 0.97 * pow(1.0 - max(vdir.y, 0.0), 5.0);
-        let deep = G.water_tint.rgb * vec3<f32>(0.22, 0.42, 0.58) * (G.ambient_sky.rgb * 1.1 + G.key_color.rgb * 0.22 * G.key_dir.w);
+        let deep = G.water_tint.rgb * vec3<f32>(0.45, 0.72, 0.80) * (G.ambient_sky.rgb * 1.1 + G.key_color.rgb * 0.22 * G.key_dir.w);
         let rdir = reflect(-vdir, vec3<f32>(0.0, 1.0, 0.0));
         let hv = normalize(G.key_dir.xyz + vdir);
         c = mix(deep, sky_base(rdir), fres) + G.key_color.rgb * pow(max(hv.y, 0.0), 220.0) * 3.0 * G.key_dir.w;
@@ -74,9 +75,9 @@ fn lod_color(v: LOut) -> vec3<f32> {
         if (G.weather.y > 0.0 && v.n.y > 0.5) { albedo = mix(albedo, vec3<f32>(0.80, 0.85, 0.93), smoothstep(1.0 - G.weather.y * 1.15, 1.08 - G.weather.y * 1.05, 0.25 + 0.75 * fine)); }
         var s: Surf;
         s.albedo = albedo; s.emissive = vec3<f32>(0.0); s.rough = 1.0; s.alpha = 1.0;
-        s.class = select(SURF_MATTE, SURF_LEAFY, v.misc.z > 0.5);
+        s.kind = select(SURF_MATTE, SURF_LEAFY, v.misc.z > 0.5);
         var li: LightIn;
-        li.sky = 1.0; li.block = 0.0; li.ao = v.shade;
+        li.sky = 1.0; li.block = 0.0; li.ao = v.shade * 0.93;
         li.shadow = cloud_shadow(v.rel);
         // tree tops are bumpy: soften the top face of canopy so it does not read as a flat slab
         var n = v.n;

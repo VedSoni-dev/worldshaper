@@ -74,6 +74,10 @@ pub fn env(sky: &SkyState) -> Env {
     let mut amb_sky = k0.sky_amb.lerp(k1.sky_amb, t);
     let mut amb_ground = k0.ground.lerp(k1.ground, t);
     let day = sstep(-0.12, 0.22, e);
+    // Sky colours are written as they should appear on screen; lift them so the exposure used for lit ground lands them there.
+    let gain = 2.3;
+    zenith *= gain; horizon *= gain; glow *= 1.6;
+    amb_sky *= 1.3; amb_ground *= 1.3;
 
     // Weather greys the sky and takes the sun away.
     let s = sky.weather_strength.clamp(0.0, 1.0);
@@ -118,13 +122,13 @@ pub fn env(sky: &SkyState) -> Env {
     let mut fog_density = dens * sky.fog.max(0.0);
     if sky.underwater {
         let w = if sky.water_tint & 0xFF_FFFF != 0 { hex(sky.water_tint) } else { Vec3::new(0.10, 0.36, 0.46) };
-        fog_tint = w * (0.25 + 0.75 * day) / horizon.max_element().max(0.05);
+        fog_tint = w * (0.6 + 1.9 * day) / horizon.max_element().max(0.05);
         fog_density = 0.075;
     } else {
-        // In caves the fog must not glow with sky colour.
-        fog_tint *= 1.0 - 0.93 * cave;
+        // Haze is a touch bluer and deeper than the horizon itself; in caves it must not glow with sky colour.
+        fog_tint *= Vec3::new(0.84, 0.92, 1.0) * 0.94 * (1.0 - 0.93 * cave);
     }
-    let exposure = (1.0 + 1.15 * night * (1.0 - cave * 0.3)) * (1.0 + 0.9 * cave * day) * (1.0 + 0.25 * overcast * day);
+    let exposure = 0.40 * (1.0 + 1.6 * night * (1.0 - cave * 0.3)) * (1.0 + 0.9 * cave * day) * (1.0 + 0.3 * overcast * day);
     Env { sun_dir: sun, moon_dir: moon, key_dir, key_color, key_vis, zenith, horizon, glow, ambient_sky: amb_sky, ambient_ground: amb_ground, night_floor: 0.012 + 0.018 * night, day,
         stars, cloud: (sky.cloud.clamp(0.0, 1.0) * (1.0 - overcast) + overcast * 0.92).clamp(0.0, 1.0), fog_tint, fog_density, exposure, overcast }
 }
@@ -174,7 +178,7 @@ mod tests {
             let e = env(&SkyState { time: t as f32 / 2000.0, ..SkyState::default() });
             if let Some(p) = prev {
                 assert!((e.key_color - p.key_color).abs().max_element() < 0.06, "key colour jump at {t}");
-                assert!((e.horizon - p.horizon).abs().max_element() < 0.03, "horizon jump at {t}");
+                assert!((e.horizon - p.horizon).abs().max_element() < 0.08, "horizon jump at {t}");
             }
             prev = Some(e);
         }

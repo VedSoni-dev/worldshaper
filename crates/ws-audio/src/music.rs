@@ -207,10 +207,10 @@ impl Music {
                 for &(mb, ms, d, dur) in MOTIF.iter() { if mb as u32 == b16 && ms as u32 == s16 { let m = self.midi(14 + d as i32); self.pluck(m, 0.6 + 0.1 * (dur as f32 / 8.0), 0.15, 0.0); } }
                 self.note_wait = 6;
             } else { self.melody_step(0.8); }
-            if s16 % 2 == 0 {
+            if s16.is_multiple_of(2) {
                 let pat = [0, 4, 9, 4, 7, 4, 9, 11][(s16 / 2) as usize];
                 let m = self.midi(self.degree + 7 + pat);
-                let pan = if s16 % 4 == 0 { -0.4 } else { 0.4 };
+                let pan = if s16.is_multiple_of(4) { -0.4 } else { 0.4 };
                 self.pluck(m, if s16 == 0 { 0.3 } else { 0.2 }, pan, 0.5);
             }
         } else {
@@ -221,7 +221,7 @@ impl Music {
                 else if self.rng.chance(0.16 * c.prof.density * calm * (1.0 - 0.6 * c.night)) { self.arp_bars = 2 + 2 * self.rng.below(2); self.arp_kind = self.rng.below(3) as u8; }
             }
             if self.arp_bars > 0 {
-                let hit = match self.arp_kind { 0 => s16 % 4 == 0, 1 => matches!(s16, 0 | 3 | 6 | 8 | 11 | 14), _ => s16 % 2 == 0 };
+                let hit = match self.arp_kind { 0 => s16.is_multiple_of(4), 1 => matches!(s16, 0 | 3 | 6 | 8 | 11 | 14), _ => s16.is_multiple_of(2) };
                 if hit { let k = (self.step / 2) as usize; let off = [0, 4, 9, 7, 4, 11, 9, 4][k % 8]; let m = self.midi(self.degree + 7 + off); let pan = self.rng.range(-0.5, 0.5); self.pluck(m, 0.2, pan, 0.5); }
             }
             let stars = c.night.max(c.cave * 0.6) * calm;
@@ -229,7 +229,7 @@ impl Music {
                 let d = 28 + [0, 1, 2, 4, 5, 7][self.rng.below(6) as usize] - if c.cave > 0.5 { 21 } else { 0 };
                 let m = self.midi(d); let pan = self.rng.bi(); self.pluck(m, 0.2, pan, 0.0);
             }
-            if c.tension > 0.6 && s16 % 2 == 0 {
+            if c.tension > 0.6 && s16.is_multiple_of(2) {
                 let d = [0, 0, 1, 0, 4, 0, 1, 0][(s16 / 2) as usize];
                 let m = self.midi(d); self.pluck(m, 0.34 * c.tension, 0.0, 0.8);
             }
@@ -300,7 +300,7 @@ impl Music {
                 let sa = fsin(p.pa); let sb = fsin(p.pb); let sc = fsin(p.pc) * br;
                 p.pa += wa; p.pb += wb; p.pc += wc;
                 let xl = (sa * 0.75 + sb * 0.25 + sc) * e * p.gl; let xr = (sa * 0.25 + sb * 0.75 + sc) * e * p.gr;
-                l[i] += xl; r[i] += xr; sl[i] += xl * 0.4; sr_[i] += xr * 0.4;
+                l[i] += xl; r[i] += xr; sl[i] += xl * 0.12; sr_[i] += xr * 0.12;
             }
             p.pa -= p.pa.floor(); p.pb -= p.pb.floor(); p.pc -= p.pc.floor();
             if !p.gate && p.env < 2e-4 { p.on = false; p.env = 0.0; }

@@ -41,6 +41,7 @@ fn open(shared: &Arc<Shared>) -> Option<cpal::Stream> {
             let frames = (data.len() / channels).max(1) as f32;
             load += (t0.elapsed().as_secs_f32() / (frames / rate) - load) * 0.05;
             sh.stats.load.store(load.to_bits(), Ordering::Relaxed);
+            sh.stats.frames.store(frames as u32, Ordering::Relaxed);
         },
         move |err: cpal::Error| {
             if !matches!(err.kind(), cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied) { sh2.broken.store(true, Ordering::Relaxed); }

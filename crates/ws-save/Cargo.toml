@@ -14,9 +14,12 @@ zstd.workspace = true
 blake3.workspace = true
 ron.workspace = true
 libc.workspace = true
-objc2-foundation.workspace = true
 thiserror.workspace = true
 log.workspace = true
+
+# macOS only; Windows uses platform_windows.rs (docs/build/windows.md).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation.workspace = true
 
 [lints]
 workspace = true

@@ -30,7 +30,9 @@ pub struct ValleyGround {
 /// The river from Wren Spring to Glasswater. Water stands one block higher west of the weir at x = 2.
 const RIVER: [(f32, f32); 8] = [(-176.0, -88.0), (-120.0, -70.0), (-60.0, -48.0), (0.0, -36.0), (40.0, -30.0), (80.0, -6.0), (92.0, 20.0), (106.0, 30.0)];
 /// Hills and hollows: (x, z, height, sigma x, sigma z).
-const BUMPS: [(f32, f32, f32, f32, f32); 7] = [
+const BUMPS: [(f32, f32, f32, f32, f32); 8] = [
+    (292.0, -8.0, -7.0, 7.0, 7.0),      // the Sink, where the stream ends
+
     (0.0, 0.0, 8.6, 7.0, 7.0),          // Waking Knoll
     (70.0, -110.0, 26.0, 26.0, 26.0),   // hill of The Count
     (-64.0, -118.0, 24.0, 17.0, 17.0),  // the magician's crag
@@ -39,7 +41,7 @@ const BUMPS: [(f32, f32, f32, f32, f32); 7] = [
     (128.0, 40.0, 7.5, 3.0, 3.0),       // its islet
     (-151.0, 42.0, 4.5, 4.5, 4.5),      // wolf den mound
 ];
-const LAKE: usize = 4;
+const LAKE: usize = 5;
 const WOOD: (f32, f32, f32) = (-130.0, 30.0, 55.0);
 
 /// Level ground under buildings: a rectangle (x0, z0, x1, z1) or a disc (x, z, r, unused), then ground y and the width of the eased rim.
@@ -79,13 +81,13 @@ const GROVE: [(i32, i32); 5] = [(-42, -104), (-50, -98), (-36, -112), (-48, -110
 const YAWN: [(f32, f32, f32); 5] = [(18.0, 104.0, 77.0), (18.0, 102.0, 100.0), (22.0, 98.0, 120.0), (16.0, 94.0, 138.0), (18.0, 91.0, 147.0)];
 const CHAMBER: (i32, i32, i32) = (18, 95, 154);
 /// Natural landmarks: (key, name, x, z, radius). Height is the ground there.
-const NATURAL: [(&str, &str, i32, i32, u16); 21] = [
+const NATURAL: [(&str, &str, i32, i32, u16); 22] = [
     ("knoll", "Waking Knoll", 0, 0, 9), ("first_alder", "First Alder", 5, -3, 2), ("copse", "Knoll Copse", 14, 10, 8), ("pen", "Grazer pen", -14, -10, 7),
     ("farm", "Low Field", -24, -24, 12), ("fisher_rock", "Fisher's rock", 8, -32, 2), ("bridge", "Plank bridge", 0, -36, 7), ("village", "Wrenfold", 0, -78, 32),
     ("green", "Village green", 0, -70, 12), ("oak", "Founder's Oak", 16, -114, 7), ("grove", "Old grove", -43, -104, 12), ("boundary", "Boundary stones", -32, -15, 9),
     ("stones", "The Count", 70, -110, 8), ("old_arch", "Old arch", 58, -20, 9), ("lake", "Glasswater", 120, 36, 30), ("wolf_wood", "Wolf Wood", -130, 30, 55),
     ("wolf_den", "Wolf den", -146, 41, 5), ("cave", "The Yawn", 18, 79, 5), ("stepping", "Stepping stones", -60, -48, 7), ("gap", "The Gap", 10, -200, 20),
-    ("spring", "Wren Spring", -176, -88, 6),
+    ("spring", "Wren Spring", -176, -88, 6), ("sink", "The Sink", 292, -8, 10),
 ];
 
 /// Stand-in for exp(-t) built from + * / only, so every machine agrees to the last bit.
@@ -96,8 +98,8 @@ const NATURAL: [(&str, &str, i32, i32, u16); 21] = [
     let (qx, qz) = (a.0 + dx * t - px, a.1 + dz * t - pz);
     ((qx * qx + qz * qz).sqrt(), t)
 }
-/// The stream out of Glasswater, east to the sea.
-const OUTFLOW: [(f32, f32); 5] = [(136.0, 36.0), (190.0, 30.0), (250.0, 10.0), (320.0, 2.0), (384.0, 6.0)];
+/// The stream out of Glasswater. It winds east through a gap in the hills and ends in the Sink, a deep pool in a wooded hollow.
+const OUTFLOW: [(f32, f32); 5] = [(136.0, 36.0), (176.0, 44.0), (214.0, 22.0), (258.0, 14.0), (292.0, -8.0)];
 fn outflow_d(x: f32, z: f32) -> f32 { OUTFLOW.windows(2).map(|s| seg_d(x, z, s[0], s[1]).0).fold(f32::MAX, f32::min) }
 fn river_d(x: f32, z: f32) -> f32 { RIVER.windows(2).map(|s| seg_d(x, z, s[0], s[1]).0).fold(f32::MAX, f32::min) }
 /// Distance to the nearest path centre line (large when none is near).
@@ -169,7 +171,7 @@ impl Valley {
         // The south cliff: sheer and 36 high at The Yawn, bending north to either side into a bowl, where it also
         // loses height and leans back into ordinary hillside. Its line and its crest both wander.
         let (ss, sn) = ((x - 18.0).abs(), (x - 10.0).abs());
-        let line_s = z + 14.0 * fbm2(self.seed ^ 0x51, x as f64 / 70.0, 0.5, 2) * smoothstep(24.0, 70.0, ss) + (0.0007 * ss * ss).min(30.0);
+        let line_s = z + 19.0 * fbm2(self.seed ^ 0x51, x as f64 / 46.0, 0.5, 3) * smoothstep(8.0, 60.0, ss) + (0.0007 * ss * ss).min(30.0);
         let crest_s = 36.0 * (0.35 + 0.65 * bell(ss * ss / 28_800.0)) * (1.0 + 0.4 * fbm2(self.seed ^ 0x53, x as f64 / 60.0, 1.5, 2) * smoothstep(30.0, 90.0, ss));
         let cliff = crest_s * smoothstep(80.0, 92.0 + 26.0 * smoothstep(50.0, 170.0, ss), line_s) * dry;
         // The north ridge, notched by The Gap at x = 10.
@@ -205,7 +207,7 @@ impl Valley {
         let w = self.weight(xf, zf);
         if w <= 0.0 { return None; }
         let (h, d, lake) = self.shape(xf, zf);
-        let level = if d < 9.0 { if x < 2 { 96 } else { 95 } } else if lake < 2.6 { 95 } else { -1 };
+        let level = if d < 9.0 { if x < 2 { 96 } else { 95 } } else if lake < 2.6 || (xf - 292.0) * (xf - 292.0) + (zf + 8.0) * (zf + 8.0) < 196.0 { 95 } else { -1 };
         let water = if level > h.floor() as i32 { level + self.dy } else { -1 };
         // The valley's biomes end in tongues and islands, not along the outline.
         let own = w >= 1.0 || w > 0.5 + 0.3 * fbm2(self.seed ^ 0x63, x as f64 / 17.0, z as f64 / 17.0, 2);

@@ -1,0 +1,13 @@
+// Stamps the Director may place: at most 5x5x5, never inside a base. Registered on first use.
+[
+(key: "guardian_stone", name: "Guardian stone", tags: ["director"], size: (3, 4, 3), palette: ["", "stonework", "standing_stone", "lantern"],
+ layers: [["aaa", "aaa", "aaa"], ["...", ".b.", "..."], ["...", ".b.", "..."], ["...", ".c.", "..."]]),
+(key: "spring_basin", name: "Spring", tags: ["director"], size: (5, 2, 5), sink: 1, palette: ["", "stonework", "water", "moss"],
+ layers: [["aaaaa", "abbba", "abbba", "abbba", "aaaaa"], ["c...c", ".....", ".....", ".....", "c...c"]]),
+(key: "shared_table", name: "Shared table", tags: ["director"], size: (5, 2, 3), palette: ["", "plank", "lantern", "daisy"],
+ layers: [[".....", "aaaaa", "....."], [".....", "b.c.b", "....."]]),
+(key: "famine_camp", name: "Camp", tags: ["director"], size: (5, 1, 5), palette: ["", "bedroll", "hearth", "fence"],
+ layers: [["a.c.a", ".....", "..b..", ".....", "a.c.a"]]),
+(key: "scrap_cairn", name: "Scrap cairn", tags: ["director"], size: (1, 2, 1), palette: ["", "gravel", "rubble"],
+ layers: [["a"], ["b"]]),
+]

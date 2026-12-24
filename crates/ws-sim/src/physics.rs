@@ -84,6 +84,12 @@ pub fn move_body(w: &World, b: &mut Body, step_up: f32) {
     let delta = b.vel * TICK_DT;
     let was_ground = b.on_ground;
     b.hit_wall = false; b.hit_ceiling = false; b.fall = 0.0; b.stepped = 0.0;
+    // buried (a block appeared around the body): rise out if there is room within a block, else walk free
+    if overlaps(w, b.pos, b.half_w, b.height) {
+        let mut freed = false;
+        for i in 1..=12 { let up = Vec3::new(b.pos.x, b.pos.y + i as f32 * 0.1, b.pos.z); if !overlaps(w, up, b.half_w, b.height) { b.pos = up; freed = true; break; } }
+        if !freed { b.pos += Vec3::new(delta.x, 0.0, delta.z); b.vel.y = 0.0; b.on_ground = true; b.hit_wall = true; return; }
+    }
     let n = ((delta.abs().max_element() / 0.4).ceil() as i32).clamp(1, 16);
     let step = delta / n as f32;
     let mut grounded = false;

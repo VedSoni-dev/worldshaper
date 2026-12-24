@@ -44,7 +44,7 @@ pub struct Ledger {
     pub magnitude: u64,
     pub walked: u32, pub idle_seen: u32, pub folk_near: u8, pub night_out: u32, pub night_of: u64, pub was_night: bool,
     /// Logs broken by hand that a later `TreeFelled` must not count again.
-    pub fell_credit: BTreeMap<Sym, u32>,
+    pub fell_credit: BTreeMap<(Who, Sym), u32>,
 }
 
 impl Ledger {

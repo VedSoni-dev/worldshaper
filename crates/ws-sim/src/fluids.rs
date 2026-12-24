@@ -1,6 +1,7 @@
 //! OWNER: rule engine agent. Fluid flow.
-//! Level 15 is a source; 1..=14 is flow that needs feeding. A cell falls first, and spreads sideways only
-//! when it rests on something, losing `ceil(14 / reach)` per step (reach = 1 + Fluid/14, at most 8).
+//! The level nibble is the depth below a full cell, as the mesher draws it (docs/build/meshing.md):
+//! 0 is a source, 1..=8 is flow that needs feeding. A cell falls first, and spreads sideways only when it
+//! rests on something, one `ceil(8 / reach)` deeper per step (reach = 1 + Fluid/14 cells, at most 8).
 //! Flow that loses its feed drains away step by step; two sources beside a resting cell make a third.
 //! Only cells that changed, or whose neighbour changed, are visited (performance.md section 10).
 use crate::rules::{engine::*, index::*, with};
@@ -44,49 +45,50 @@ impl Engine {
         self.write(w, q, new);
     }
     fn flow<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, p: BlockPos) {
+        const DEEPEST: u8 = 8;
         let c = w.cell(p);
         if c.is_air() { return; }
         let b = c.block();
         let fluid = ix.bprops(b).get(Prop::Fluid) as u32;
         if fluid == 0 { return; }
         let reach = ((1 + fluid / 14).min(8) * self.env.reach.clamp(25, 400) / 100).clamp(1, 8);
-        let dec = 14u32.div_ceil(reach) as u8;
+        let step = 8u32.div_ceil(reach) as u8;
         let same = |x: Cell| x.block() == b;
         let below = p.down();
         let below_ok = below.y >= 0 && w.loaded(below);
         let bc = w.cell(below);
         // rests = cannot fall any further
-        let can_fall = below_ok && (Self::washable(ix, bc) || (same(bc) && bc.level() != 15));
-        let mut level = c.level();
-        if level != 15 {
-            let mut best = if same(w.cell(p.up())) { 14 } else { 0 };
+        let can_fall = below_ok && (Self::washable(ix, bc) || (same(bc) && bc.level() != 0));
+        let mut depth = c.level();
+        if depth != 0 {
+            let mut best = if same(w.cell(p.up())) { 1 } else { u8::MAX };
             let mut sources = 0;
             for f in Face::SIDES {
                 let q = p.step(f);
                 let n = w.cell(q);
                 if !same(n) { continue; }
-                if n.level() == 15 { sources += 1; best = best.max(15 - dec); continue; }
+                if n.level() == 0 { sources += 1; best = best.min(step); continue; }
+                // a neighbour feeds sideways only when it rests itself
                 let nb = w.cell(q.down());
-                let n_rests = !(Self::washable(ix, nb) || (same(nb) && nb.level() != 15));
-                if n_rests { best = best.max(n.level().saturating_sub(dec)); }
+                if !(Self::washable(ix, nb) || (same(nb) && nb.level() != 0)) { best = best.min(n.level().saturating_add(step)); }
             }
-            let want = if sources >= 2 && !can_fall { 15 } else { best };
-            if want == 0 { self.write(w, p, Cell::AIR); return; }
-            if want != level { self.write(w, p, c.set_level(want)); level = want; }
+            let want = if sources >= 2 && !can_fall { 0 } else { best };
+            if want > DEEPEST { self.write(w, p, Cell::AIR); return; }
+            if want != depth { self.write(w, p, c.set_level(want)); depth = want; }
         }
         if below_ok {
-            if Self::washable(ix, bc) { self.wash(ix, w, below, bc, Cell::with(b, 14, 0)); }
-            else if same(bc) && bc.level() < 14 { self.write(w, below, bc.set_level(14)); }
+            if Self::washable(ix, bc) { self.wash(ix, w, below, bc, Cell::with(b, 1, 0)); }
+            else if same(bc) && bc.level() > 1 { self.write(w, below, bc.set_level(1)); }
         }
         if can_fall { return; }
-        let side = level.saturating_sub(dec);
-        if side == 0 { return; }
+        let side = depth + step;
+        if side > DEEPEST { return; }
         for f in Face::SIDES {
             let q = p.step(f);
             if !w.loaded(q) { continue; }
             let n = w.cell(q);
             if Self::washable(ix, n) { self.wash(ix, w, q, n, Cell::with(b, side, 0)); }
-            else if same(n) && n.level() < side { self.write(w, q, n.set_level(side)); }
+            else if same(n) && n.level() > side { self.write(w, q, n.set_level(side)); }
         }
     }
 }

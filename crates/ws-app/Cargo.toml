@@ -34,12 +34,15 @@ serde_json.workspace = true
 png.workspace = true
 pollster.workspace = true
 libc.workspace = true
-objc2.workspace = true
-objc2-foundation.workspace = true
-objc2-app-kit.workspace = true
 anyhow.workspace = true
 log.workspace = true
 env_logger.workspace = true
+
+# macOS only; Windows uses platform_windows.rs (docs/build/windows.md).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-app-kit.workspace = true
 
 [lints]
 workspace = true

@@ -37,7 +37,7 @@ pub struct Player {
     pub dead: bool, pub bed: Option<BlockPos>, pub spawn: Vec3, pub spawn_yaw: f32,
     pub invuln: u16, pub hurt_at: u64, pub hurt_flash: u8,
     pub input: MoveInput,
-    pub coyote: u8, pub jump_buf: u8, pub jump_was: bool, pub still_ticks: u16, pub idle_ticks: u32, pub step_acc: f32,
+    pub coyote: u8, pub jump_buf: u8, pub jump_was: bool, pub air_peak: f32, pub still_ticks: u16, pub idle_ticks: u32, pub step_acc: f32,
     pub digging: bool, pub dig_at: Option<BlockPos>, pub dig_progress: u16, pub dig_need: u16, pub dig_idle: u8, pub swing: u8, pub attack_cd: u8, pub hold_ticks: u16, pub use_cd: u8,
     pub target: Option<(BlockPos, Face)>, pub target_entity: EntityId,
     pub selected: u8,
@@ -61,7 +61,7 @@ impl Default for Player {
         Player { pos: Vec3::new(0.5, 100.0, 0.5), prev: Vec3::new(0.5, 100.0, 0.5), vel: Vec3::ZERO, yaw: 0.0, pitch: 0.0, on_ground: false, in_water: false, flying: false, crouching: false, sprinting: false, climbing: false,
             eye: EYE, ground: BlockId::AIR, hp: FULL, hp_max: FULL, food: FULL, stamina: FULL, breath: 300, props: Props::EMPTY, flags: 0, timed: Vec::new(),
             dead: false, bed: None, spawn: Vec3::new(0.5, 100.0, 0.5), spawn_yaw: 0.0, invuln: 0, hurt_at: 0, hurt_flash: 0, input: MoveInput::default(),
-            coyote: 0, jump_buf: 0, jump_was: false, still_ticks: 0, idle_ticks: 0, step_acc: 0.0, digging: false, dig_at: None, dig_progress: 0, dig_need: 0, dig_idle: 0, swing: 0, attack_cd: 0, hold_ticks: 0, use_cd: 0,
+            coyote: 0, jump_buf: 0, jump_was: false, air_peak: 0.0, still_ticks: 0, idle_ticks: 0, step_acc: 0.0, digging: false, dig_at: None, dig_progress: 0, dig_need: 0, dig_idle: 0, swing: 0, attack_cd: 0, hold_ticks: 0, use_cd: 0,
             target: None, target_entity: EntityId::NONE, selected: 0, eating: None, sleeping: false, winded: 0, queasy: 0, poison: 0, spells: Vec::new(), spell: 0, spell_cd: 0, cairns: Vec::new(),
             moved_cm: 0, biome: Sym::NONE, biome_wait: 0, landmarks: Vec::new(), talk: EntityId::NONE, crate_open: None, mounted: EntityId::NONE, hint: String::new(), hint_until: 0, felling: Vec::new(), placed: BTreeMap::new(), populated: false }
     }
@@ -99,8 +99,13 @@ pub fn step(w: &mut World) {
     {
         let p = &mut w.player;
         p.prev = p.pos; p.yaw = inp.yaw; p.pitch = inp.pitch.clamp(-1.55, 1.55);
-        if p.hurt_flash > 0 { p.hurt_flash -= 1; } if p.invuln > 0 { p.invuln -= 1; } if p.attack_cd > 0 { p.attack_cd -= 1; } if p.use_cd > 0 { p.use_cd -= 1; } if p.spell_cd > 0 { p.spell_cd -= 1; }
-        if p.winded > 0 { p.winded -= 1; } if p.queasy > 0 { p.queasy -= 1; }
+        if p.hurt_flash > 0 { p.hurt_flash -= 1; }
+        if p.invuln > 0 { p.invuln -= 1; }
+        if p.attack_cd > 0 { p.attack_cd -= 1; }
+        if p.use_cd > 0 { p.use_cd -= 1; }
+        if p.spell_cd > 0 { p.spell_cd -= 1; }
+        if p.winded > 0 { p.winded -= 1; }
+        if p.queasy > 0 { p.queasy -= 1; }
     }
     restore_timed(w);
     let moving_input = inp.dir[0] != 0.0 || inp.dir[1] != 0.0 || inp.jump || inp.rise != 0.0;
@@ -126,7 +131,7 @@ pub fn step(w: &mut World) {
     let (slick, bouncy) = (gp.get(Prop::Slick) as f32 / 100.0, gp.get(Prop::Bouncy) as f32 / 100.0);
     // crouch: can only stand up when there is room
     let want_crouch = inp.crouch && !w.player.flying;
-    if want_crouch != w.player.crouching { if want_crouch || physics::box_free(w, w.player.pos, HALF_W, HEIGHT) { w.player.crouching = want_crouch; } }
+    if want_crouch != w.player.crouching && (want_crouch || physics::box_free(w, w.player.pos, HALF_W, HEIGHT)) { w.player.crouching = want_crouch; }
     let height = w.player.height();
     let target_eye = if w.player.crouching { EYE_CROUCH } else { EYE };
     w.player.eye += (target_eye - w.player.eye) * 0.5;
@@ -171,7 +176,9 @@ pub fn step(w: &mut World) {
         let lev = w.player.props.get(Prop::Levity) as f32;
         body.vel.y = (body.vel.y - g * (1.0 - lev / 50.0) * TICK_DT).max(-physics::TERMINAL);
         w.player.sprinting = can_sprint && w.player.on_ground && wish.length_squared() > 0.01;
-        if w.player.jump_buf > 0 && (w.player.on_ground || w.player.coyote > 0) && k.sticky < 60 {
+        // feet in shallow fluid: holding jump lifts you out onto the bank
+        if k.fluid != BlockId::AIR && inp.jump { body.vel.y = body.vel.y.max(3.4); }
+        if (w.player.jump_buf > 0 || (inp.jump && w.player.on_ground)) && (w.player.on_ground || w.player.coyote > 0) && k.sticky < 60 {
             body.vel.y = JUMP_V * if w.player.props.get(Prop::Jump) > 0 { w.player.props.get(Prop::Jump) as f32 / 31.0 } else { 1.0 };
             if can_sprint { body.vel.x += wish.x * 0.6; body.vel.z += wish.z * 0.6; }
             w.player.jump_buf = 0; w.player.coyote = 0; body.on_ground = false;
@@ -186,11 +193,14 @@ pub fn step(w: &mut World) {
         // sprinting into a one-block ledge vaults it
         if w.player.sprinting && (creative || w.player.stamina >= 2000) { step_up = 1.05; vaulting = true; }
     }
+    // how far the fall was is measured from the highest point since leaving the ground
+    if w.player.on_ground || swimming || w.player.climbing || w.player.flying { w.player.air_peak = body.pos.y; } else { w.player.air_peak = w.player.air_peak.max(body.pos.y); }
     physics::move_body(w, &mut body, step_up);
     if vaulting && body.stepped > 0.7 && !creative { w.player.stamina -= 2000; }
     // landing
     if body.fall > 0.0 {
-        let h = body.fall * body.fall / (2.0 * physics::GRAVITY);
+        let h = (w.player.air_peak - body.pos.y).max(0.0) * (g / physics::GRAVITY).clamp(0.1, 3.0);
+        w.player.air_peak = body.pos.y;
         let gb = reg.bprops(body.ground);
         let b2 = gb.get(Prop::Bouncy) as f32 / 100.0;
         if h > 3.5 && !swimming && !w.player.flying && w.settings.rules.fall_damage {
@@ -220,11 +230,11 @@ pub fn step(w: &mut World) {
         p.idle_ticks = if acting { 0 } else { p.idle_ticks + 1 };
     }
     if w.player.pos.y <= -32.0 { hurt(w, 20, DamageKind::Fall, EntityId::NONE); }
-    if w.player.idle_ticks > 0 && w.player.idle_ticks % 200 == 0 { let (at, t) = (BlockPos::from_vec(w.player.pos), w.player.idle_ticks); w.emit(at, EntityId::PLAYER, EventKind::IdleFor { ticks: t }); }
-    if w.tick % 20 == 0 && w.player.moved_cm >= 100 { let m = (w.player.moved_cm / 100).min(u16::MAX as u32) as u16; w.player.moved_cm %= 100; let at = BlockPos::from_vec(w.player.pos); w.emit(at, EntityId::PLAYER, EventKind::Moved { meters: m }); }
+    if w.player.idle_ticks > 0 && w.player.idle_ticks.is_multiple_of(200) { let (at, t) = (BlockPos::from_vec(w.player.pos), w.player.idle_ticks); w.emit(at, EntityId::PLAYER, EventKind::IdleFor { ticks: t }); }
+    if w.tick.is_multiple_of(20) && w.player.moved_cm >= 100 { let m = (w.player.moved_cm / 100).min(u16::MAX as u32) as u16; w.player.moved_cm %= 100; let at = BlockPos::from_vec(w.player.pos); w.emit(at, EntityId::PLAYER, EventKind::Moved { meters: m }); }
     // touching the world
-    if w.tick % 4 == 0 && k.any { let feet = BlockPos::from_vec(w.player.pos + Vec3::new(0.0, 0.1, 0.0)); let at = if w.get_cell(feet).is_air() { feet.down() } else { feet }; if !w.get_cell(at).is_air() { rules::fire(w, Fire::new(&Trigger::Touched { by: Sel::default() }, Host::Cell(at), at).by(EntityId::PLAYER)); } }
-    if w.tick % 10 == 0 { touch_damage(w, &k, moved > 0.01); }
+    if w.tick.is_multiple_of(4) && k.any { let feet = BlockPos::from_vec(w.player.pos + Vec3::new(0.0, 0.1, 0.0)); let at = if w.get_cell(feet).is_air() { feet.down() } else { feet }; if !w.get_cell(at).is_air() { rules::fire(w, Fire::new(&Trigger::Touched { by: Sel::default() }, Host::Cell(at), at).by(EntityId::PLAYER)); } }
+    if w.tick.is_multiple_of(10) { touch_damage(w, &k, moved > 0.01); }
     targeting(w);
     acting(w);
     vitals(w, swimming);
@@ -252,7 +262,7 @@ fn touch_damage(w: &mut World, k: &physics::Contact, moving: bool) {
     if k.charged >= 10 { hurt(w, (k.charged as u16 / 20).max(1), DamageKind::Shock, EntityId::NONE); }
     if k.toxic >= 10 { w.player.poison = w.player.poison.max(100); }
     if k.healing > 0 { heal(w, (k.healing as i32 * 50).max(500)); }
-    if k.wet { w.player.flags &= !(Flag::Burning as u8); w.player.flags |= Flag::Wet as u8; } else if w.tick % 200 == 0 { w.player.flags &= !(Flag::Wet as u8); }
+    if k.wet { w.player.flags &= !(Flag::Burning as u8); w.player.flags |= Flag::Wet as u8; } else if w.tick.is_multiple_of(200) { w.player.flags &= !(Flag::Wet as u8); }
 }
 
 /// What the crosshair is on.
@@ -313,7 +323,7 @@ pub fn break_block(w: &mut World, at: BlockPos, drops: bool, by: EntityId) {
     if drops && !def.no_drop && w.settings.mode != GameMode::Creative {
         let mut r = w.rng(rng::hash_pos(0, at.x, at.y, at.z), 0xD20B);
         let rate = w.dial(Dial::DropRate);
-        let mut out = |w: &mut World, t: Thing, n: u32, r: &mut Rng| { if n == 0 || !reg.exists(t) { return; } let v = Vec3::new(r.frange(-1.0, 1.0), 2.5, r.frange(-1.0, 1.0)); w.drop_item(at.center(), ItemStack::new(t, n.min(99) as u16), v); };
+        let out = |w: &mut World, t: Thing, n: u32, r: &mut Rng| { if n == 0 || !reg.exists(t) { return; } let v = Vec3::new(r.frange(-1.0, 1.0), 2.5, r.frange(-1.0, 1.0)); w.drop_item(at.center(), ItemStack::new(t, n.min(99) as u16), v); };
         if def.drops.is_empty() { out(w, Thing::block(def.key), 1, &mut r); }
         else { for d in &def.drops { if d.chance_pct < 100 && r.below(100) >= d.chance_pct as u32 { continue; } let base = r.range(d.min as i32, d.max.max(d.min) as i32) as u32; let scaled = base * rate; let n = scaled / 100 + if r.below(100) < scaled % 100 { 1 } else { 0 }; out(w, d.item, n, &mut r); } }
     }
@@ -338,7 +348,7 @@ fn start_felling(w: &mut World, base: BlockPos, block: BlockId) {
     w.player.felling = found;
 }
 
-fn attack(w: &mut World, target: EntityId) {
+pub(crate) fn attack(w: &mut World, target: EntityId) {
     let sel = w.player.selected; let reg = w.reg.clone();
     let held = w.inv.get(sel).cloned().unwrap_or_default();
     let ts = ws_create::tool_stats(&held, &reg);
@@ -365,7 +375,7 @@ fn acting(w: &mut World) {
     if let Some((slot, left)) = w.player.eating {
         if slot != w.player.selected && slot < HOTBAR as u8 || w.inv.get(slot).is_none() { w.player.eating = None; }
         else if left <= 1 { w.player.eating = None; finish_eating(w, slot); }
-        else { w.player.eating = Some((slot, left - 1)); if left % 6 == 0 { let at = w.player.eye_pos(); w.sound(at, sym!("eat"), 0.5, 1.0); } }
+        else { w.player.eating = Some((slot, left - 1)); if left.is_multiple_of(6) { let at = w.player.eye_pos(); w.sound(at, sym!("eat"), 0.5, 1.0); } }
     }
     if !w.player.digging { let p = &mut w.player; p.hold_ticks = 0; if p.dig_at.is_some() { p.dig_idle += 1; if p.dig_idle >= 40 { p.dig_at = None; p.dig_progress = 0; p.dig_need = 0; } } return; }
     w.player.hold_ticks = w.player.hold_ticks.saturating_add(1);
@@ -588,19 +598,19 @@ fn vitals(w: &mut World, swimming: bool) {
             p.food = (p.food - drain).max(0);
             if mode == GameMode::Peaceful { p.food = p.food.max(60_000); }
         }
-        if p.food <= 0 && tick % 80 == 0 { let floor = if matches!(diff, Difficulty::Hard | Difficulty::Brutal) { 0 } else { 10_000 }; if p.hp > floor { damage = Some((1, DamageKind::Hunger)); } }
+        if p.food <= 0 && tick.is_multiple_of(80) { let floor = if matches!(diff, Difficulty::Hard | Difficulty::Brutal) { 0 } else { 10_000 }; if p.hp > floor { damage = Some((1, DamageKind::Hunger)); } }
         // health
-        if regen && tick % 40 == 0 { p.hp = (p.hp + 1000).min(p.hp_max); }
+        if regen && tick.is_multiple_of(40) { p.hp = (p.hp + 1000).min(p.hp_max); }
         // stamina
         if p.sprinting { p.stamina -= 400; } else if swimming { p.stamina -= 200; }
         else if p.still_ticks >= 20 || !p.sprinting { let r = if p.still_ticks >= 20 { 1000 } else { 350 }; p.stamina += r / if p.food < 20_000 || p.queasy > 0 { 2 } else { 1 }; }
         if p.stamina <= 0 && p.winded == 0 && (p.sprinting || swimming) { p.winded = 40; }
         p.stamina = p.stamina.clamp(0, FULL);
         // breath
-        if head_under { p.breath -= 1; if p.breath <= 0 && tick % 20 == 0 { damage = Some((5, DamageKind::Drown)); } } else { p.breath = (p.breath + 10).min(300); }
+        if head_under { p.breath -= 1; if p.breath <= 0 && tick.is_multiple_of(20) { damage = Some((5, DamageKind::Drown)); } } else { p.breath = (p.breath + 10).min(300); }
         // poison
-        if p.poison > 0 { p.poison -= 1; if tick % 20 == 0 { damage = Some((1, DamageKind::Poison)); } }
-        if p.flags & Flag::Burning as u8 != 0 && tick % 20 == 0 { damage = Some((2, DamageKind::Fire)); }
+        if p.poison > 0 { p.poison -= 1; if tick.is_multiple_of(20) { damage = Some((1, DamageKind::Poison)); } }
+        if p.flags & Flag::Burning as u8 != 0 && tick.is_multiple_of(20) { damage = Some((2, DamageKind::Fire)); }
     }
     if let Some((d, k)) = damage { hurt_raw(w, d, k, EntityId::NONE); }
 }
@@ -673,7 +683,7 @@ fn die(w: &mut World, kind: DamageKind, by: EntityId) {
             let max = if w.settings.difficulty == Difficulty::Brutal { 2 } else { 5 };
             while w.player.cairns.len() > max { let old = w.player.cairns.remove(0); inventory::spill(w, old); if w.block(old) == cairn { w.set_cell(old, Cell::AIR); } }
         }
-        None => { for s in bag { if !s.is_empty() { if let Some(id) = w.drop_item(w.player.pos + Vec3::Y, s, Vec3::ZERO) && let Some(e) = w.ents.get_mut(id) { e.persist = true; } } } }
+        None => { for s in bag { if !s.is_empty() && let Some(id) = w.drop_item(w.player.pos + Vec3::Y, s, Vec3::ZERO) && let Some(e) = w.ents.get_mut(id) { e.persist = true; } } }
     }
 }
 
@@ -693,7 +703,7 @@ pub fn respawn(w: &mut World) {
 fn surroundings(w: &mut World) {
     let at = BlockPos::from_vec(w.player.pos);
     // biome changes after two steady seconds
-    if w.tick % 10 == 0 {
+    if w.tick.is_multiple_of(10) {
         let b = w.biome_at(at.x, at.z);
         if b.is_some() && b != w.player.biome { w.player.biome_wait += 1; if w.player.biome_wait >= 4 || w.player.biome.is_none() { w.player.biome = b; w.player.biome_wait = 0; w.emit(at, EntityId::PLAYER, EventKind::BiomeEntered { biome: b }); w.hud_dirty = true; } } else { w.player.biome_wait = 0; }
     }

@@ -89,7 +89,7 @@ impl Ui {
     }
     /// A Home / Pause row: no box, the focused or hovered row brightens, slides 4 pt and gets an accent bar.
     pub fn menu_row(&mut self, label: &str) -> Response {
-        let id = self.id(label); let r = self.alloc(0.0, 44.0); let resp = self.interact(id, r);
+        let id = self.id(label); let r = self.alloc(0.0, 44.0); let resp = self.interact_r(id, r, -1.0);
         let on = resp.hovered || (resp.focused && self.input_kind() != InputKind::Mouse); let t = self.hover_t(id, on);
         let (accent, c) = (self.th.accent, mix(self.th.ink2, self.th.ink1, t));
         if t > 0.01 { self.fill(Rect::new(r.x - 16.0, r.y + 10.0, 3.0, r.h - 20.0), 1.5, fade(accent, t)); }
@@ -100,9 +100,11 @@ impl Ui {
     }
 
     // ---------- labelled rows ----------
-    fn labeled(&mut self, label: &str, h: f32) -> (Rect, Rect) {
+    fn labeled(&mut self, label: &str, h: f32) -> (Rect, Rect) { self.labeled_w(label, h, 0.0) }
+    /// `ctrl_w` > 0: the control is small and fixed, so the label may take the rest of the row.
+    fn labeled_w(&mut self, label: &str, h: f32, ctrl_w: f32) -> (Rect, Rect) {
         let r = self.alloc(0.0, h); if label.is_empty() { return (r, r); }
-        let lw = (r.w * 0.42).clamp(120.0, 280.0).min(r.w * 0.6); let ink = self.th.ink1;
+        let lw = if ctrl_w > 0.0 { (r.w - ctrl_w).max(r.w * 0.4) } else { (r.w * 0.42).clamp(120.0, 280.0).min(r.w * 0.6) }; let ink = self.th.ink1;
         self.text_in(Rect::new(r.x, r.y, lw - 12.0, r.h), label, TextStyle::Body, ink, Align::Left);
         (r, Rect::new(r.x + lw, r.y, r.w - lw, r.h))
     }
@@ -111,7 +113,7 @@ impl Ui {
     /// Small heading for a group of rows.
     pub fn section(&mut self, title: &str) { self.space(8.0); let c = self.th.ink3; let r = self.alloc(0.0, 18.0); self.text_in(r, title, TextStyle::Caption, c, Align::Left); }
     pub fn toggle(&mut self, label: &str, v: &mut bool) -> Response {
-        let id = self.id(label); let (row, c) = self.labeled(label, 36.0);
+        let id = self.id(label); let (row, c) = self.labeled_w(label, 36.0, 54.0);
         let sw = Rect::new(c.right() - 42.0, c.y + 6.0, 42.0, 24.0); let mut resp = self.interact_r(id, if label.is_empty() { sw } else { row }, if label.is_empty() { 12.0 } else { 8.0 });
         if resp.clicked { *v = !*v; resp.changed = true; self.sound("click"); }
         let t = self.spring_id(id.0 ^ 0x70, if *v { 1.0 } else { 0.0 }, if *v { 1.0 } else { 0.0 }, 0.22, 0.85); let hv = self.hover_t(id, resp.hovered);
@@ -136,7 +138,8 @@ impl Ui {
         }
         if resp.focused && self.input_kind() != InputKind::Mouse {
             let big = if self.input.shift { 10.0 } else { 1.0 }; let st = if step > 0.0 { step } else { span / 100.0 } * big;
-            if self.key(UiKey::Left) { *v = snap(*v - st); } if self.key(UiKey::Right) { *v = snap(*v + st); }
+            if self.key(UiKey::Left) { *v = snap(*v - st); }
+            if self.key(UiKey::Right) { *v = snap(*v + st); }
         }
         resp.changed = (*v - old).abs() > 1e-6;
         let (hv, ps) = (self.hover_t(id, resp.hovered || resp.held), self.press_t(id, resp.held)); let x = kx(*v);
@@ -146,12 +149,12 @@ impl Ui {
         self.shadow(Rect::new(x - kr, track.y + 2.0 - kr + 1.5, kr * 2.0, kr * 2.0), kr, 4.0, rgba(0x000000, 0.35));
         self.fill(Rect::new(x - kr, track.y + 2.0 - kr, kr * 2.0, kr * 2.0), kr, rgb(0xFBFAF6));
         let mut s = ArrayString::<32>::new(); fmt.write(*v, &mut s); let ink = self.th.ink2;
-        self.text_in(Rect::new(c.right() - val_w, c.y, val_w, c.h), &s, TextStyle::Num, ink, Align::Right);
+        self.text_in(Rect::new(c.right() - val_w, c.y, val_w, c.h), &s, if matches!(fmt, Fmt::Named(_)) { TextStyle::Callout } else { TextStyle::Num }, ink, Align::Right);
         if resp.hovered { self.cursor = Cursor::Pointer; }
         self.describe(id, "Slider", label, &s); resp
     }
     pub fn stepper(&mut self, label: &str, v: &mut i32, range: RangeInclusive<i32>) -> Response {
-        let id = self.id(label); let (row, c) = self.labeled(label, 36.0); let old = *v; let mut resp = Response { rect: row, ..Default::default() };
+        let id = self.id(label); let (row, c) = self.labeled_w(label, 36.0, 116.0); let old = *v; let mut resp = Response { rect: row, ..Default::default() };
         let b = Rect::new(c.right() - 104.0, c.y + 4.0, 104.0, 28.0); let (f0, ink, off) = (self.th.fill0, self.th.ink1, self.th.ink_off); self.fill(b, 8.0, f0);
         for (k, icon, d) in [(0x1u64, Icon::Minus, -1), (0x2, Icon::Plus, 1)] {
             let br = if d < 0 { Rect::new(b.x, b.y, 32.0, 28.0) } else { Rect::new(b.right() - 32.0, b.y, 32.0, 28.0) }; let bid = Id(id.0 ^ k.wrapping_mul(0x9E37_79B9));
@@ -206,7 +209,7 @@ impl Ui {
                     if rr.clicked { *v = i; close = true; }
                     ui.describe(iid, "Menu item", it, "");
                 };
-                if items.len() > 12 { ui.scroll("items", body, |ui| { ui.space(-8.0); ui.area_gap(ui.avail(), 0.0, draw); ui.space(items.len() as f32 * 28.0); }); } else { ui.area_gap(body, 0.0, draw); }
+                if items.len() > 12 { ui.scroll("items", body, |ui| { let a = ui.avail(); ui.area_gap(a, 0.0, draw); ui.space(items.len() as f32 * 28.0 + 8.0); }); } else { ui.area_gap(body, 0.0, draw); }
                 if open && (ui.key(UiKey::Escape) || (ui.input.pressed[0] && !pr.contains(ui.mouse) && !b.contains(ui.mouse))) { close = true; }
             })));
             if close { self.popup = Id(0); self.sound("close"); }
@@ -259,7 +262,8 @@ impl Ui {
             let r = cell(i); let sid = Id(id.0 ^ (i as u64 + 1).wrapping_mul(0x1656_67B1_9E37)); let rr = self.interact_r(sid, r.inset(-3.0), 14.0); let hv = self.hover_t(sid, rr.hovered);
             self.fill(r.inset(-hv), 12.0, rgb(*col)); let h = self.hair(); self.stroke(r.inset(-hv), 12.0, rgba(0x000000, 0.25), h);
             if *v == *col { self.stroke(r.inset(-3.0), 14.0, ink, 2.0); }
-            if rr.clicked { *v = *col; self.sound("click"); } if rr.hovered { self.cursor = Cursor::Pointer; } resp.hovered |= rr.hovered; resp.focused |= rr.focused;
+            if rr.clicked { *v = *col; self.sound("click"); }
+            if rr.hovered { self.cursor = Cursor::Pointer; } resp.hovered |= rr.hovered; resp.focused |= rr.focused;
         }
         if custom {
             let r = cell(palette.len()); let rr = self.interact_r(id, r.inset(-3.0), 14.0); let is_custom = !palette.contains(v);
@@ -301,7 +305,8 @@ impl Ui {
         let hit = |ui: &mut Ui, p: [f32; 2], scroll: f32| -> usize {
             let (a, b) = if multi { let li = (((p[1] - inner.y) / lh).floor().max(0.0) as usize).min(lines_v.len().saturating_sub(1)); lines_v.get(li).map(|x| (x.0 as usize, x.1 as usize)).unwrap_or((0, 0)) } else { (0, shown.len()) };
             let x = p[0] - inner.x + scroll; let mut best = a; let mut bd = f32::MAX; let mut k = a;
-            loop { let d = (ui.measure(&shown[a..k], st) - x).abs(); if d < bd { bd = d; best = k; } if k >= b { break; } k = next_char(&shown, k); }
+            loop { let d = (ui.measure(&shown[a..k], st) - x).abs(); if d < bd { bd = d; best = k; }
+            if k >= b { break; } k = next_char(&shown, k); }
             if secret { let n = shown[..best].chars().count(); s.char_indices().nth(n).map(|x| x.0).unwrap_or(s.len()) } else { best }
         };
         if focused {
@@ -310,12 +315,13 @@ impl Ui {
             else if resp.held { e.caret = hit(self, self.mouse, e.scroll); e.blink = 0.0; }
             let sel = |e: &Edit| (e.caret.min(e.anchor), e.caret.max(e.anchor));
             let shift = self.input.shift;
-            let mut moved = |e: &mut Edit, to: usize| { e.caret = to; if !shift { e.anchor = to; } e.blink = 0.0; };
+            let moved = |e: &mut Edit, to: usize| { e.caret = to; if !shift { e.anchor = to; } e.blink = 0.0; };
             if self.key(UiKey::SelectAll) { e.anchor = 0; e.caret = s.len(); }
             if self.key(UiKey::Copy) && !secret { let (a, b) = sel(&e); if a < b { let t = s[a..b].to_owned(); self.copy_text(&t); } }
-            if self.key(UiKey::Left) { let (a, _) = sel(&e); let to = if e.caret != e.anchor && !shift { a } else { prev_char(s, e.caret) }; moved(&mut e, to); }
-            if self.key(UiKey::Right) { let (_, b) = sel(&e); let to = if e.caret != e.anchor && !shift { b } else { next_char(s, e.caret) }; moved(&mut e, to); }
-            if self.key(UiKey::Home) { moved(&mut e, 0); } if self.key(UiKey::End) { let n = s.len(); moved(&mut e, n); }
+            while self.key(UiKey::Left) { let (a, _) = sel(&e); let to = if e.caret != e.anchor && !shift { a } else { prev_char(s, e.caret) }; moved(&mut e, to); }
+            while self.key(UiKey::Right) { let (_, b) = sel(&e); let to = if e.caret != e.anchor && !shift { b } else { next_char(s, e.caret) }; moved(&mut e, to); }
+            if self.key(UiKey::Home) { moved(&mut e, 0); }
+            if self.key(UiKey::End) { let n = s.len(); moved(&mut e, n); }
             if multi && !secret {
                 let li = line_of(e.caret);
                 for (k, d) in [(UiKey::Up, -1i32), (UiKey::Down, 1)] {
@@ -323,9 +329,9 @@ impl Ui {
                     if self.key(k) { let (a, _) = lines_v[li]; let x = self.measure(&shown[a as usize..e.caret], st); let (na, _) = lines_v[target as usize]; let to = hit(self, [inner.x + x, inner.y + target as f32 * lh + 1.0], 0.0).max(na as usize); moved(&mut e, to); }
                 }
             }
-            let mut erase = |s: &mut String, e: &mut Edit| { let (a, b) = (e.caret.min(e.anchor), e.caret.max(e.anchor)); if a < b { s.replace_range(a..b, ""); e.caret = a; e.anchor = a; true } else { false } };
-            if self.key(UiKey::Backspace) && !erase(s, &mut e) && e.caret > 0 { let p = prev_char(s, e.caret); s.replace_range(p..e.caret, ""); e.caret = p; e.anchor = p; }
-            if self.key(UiKey::Delete) && !erase(s, &mut e) && e.caret < s.len() { let n = next_char(s, e.caret); s.replace_range(e.caret..n, ""); }
+            let erase = |s: &mut String, e: &mut Edit| { let (a, b) = (e.caret.min(e.anchor), e.caret.max(e.anchor)); if a < b { s.replace_range(a..b, ""); e.caret = a; e.anchor = a; true } else { false } };
+            while self.key(UiKey::Backspace) { if !erase(s, &mut e) && e.caret > 0 { let p = prev_char(s, e.caret); s.replace_range(p..e.caret, ""); e.caret = p; e.anchor = p; } }
+            while self.key(UiKey::Delete) { if !erase(s, &mut e) && e.caret < s.len() { let n = next_char(s, e.caret); s.replace_range(e.caret..n, ""); } }
             self.key(UiKey::Space); self.key(UiKey::Paste);
             for d in 0..10 { self.key(UiKey::Digit(d)); }
             if self.key(UiKey::Enter) { if multi && shift { /* newline below */ self.input.text.push('\n'); } else { resp.submitted = true; } }
@@ -364,7 +370,8 @@ impl Ui {
             self.lines = lines;
         } else {
             let cx = self.measure(&shown[..ca], st); let mut scroll = if focused { e.scroll } else { 0.0 };
-            if focused { if cx - scroll > inner.w - 2.0 { scroll = cx - inner.w + 2.0; } if cx - scroll < 0.0 { scroll = cx; } let total = self.measure(&shown, st); scroll = scroll.min((total - inner.w + 2.0).max(0.0)).max(0.0); self.edit.scroll = scroll; }
+            if focused { if cx - scroll > inner.w - 2.0 { scroll = cx - inner.w + 2.0; }
+            if cx - scroll < 0.0 { scroll = cx; } let total = self.measure(&shown, st); scroll = scroll.min((total - inner.w + 2.0).max(0.0)).max(0.0); self.edit.scroll = scroll; }
             let y = inner.y + ((inner.h - lh) * 0.5).round();
             self.clip(Rect::new(inner.x - 2.0, r.y, inner.w + 4.0, r.h), |ui| {
                 if focused && sa < sb { let x0 = ui.measure(&shown[..sa], st); let x1 = ui.measure(&shown[..sb], st); ui.fill(Rect::new(inner.x + x0 - scroll, y + 1.0, x1 - x0, lh - 2.0), 3.0, fade(acc, 0.35)); }
@@ -463,7 +470,8 @@ impl Ui {
     pub fn viewport(&mut self, key: &str, r: Rect, look: &Appearance) -> Response {
         let id = self.id(key); let resp = self.interact_r(id, r, 12.0); let mut yaw = self.value(id, 0.5);
         if resp.held { let last = self.value(Id(id.0 ^ 7), self.mouse[0]); yaw += (self.mouse[0] - last) * 0.012; self.cursor = Cursor::Grab; }
-        else if resp.focused && self.input_kind() != InputKind::Mouse { if self.key(UiKey::Left) { yaw -= 0.3; } if self.key(UiKey::Right) { yaw += 0.3; } }
+        else if resp.focused && self.input_kind() != InputKind::Mouse { if self.key(UiKey::Left) { yaw -= 0.3; }
+        if self.key(UiKey::Right) { yaw += 0.3; } }
         self.set_value(Id(id.0 ^ 7), self.mouse[0]); self.set_value(id, yaw);
         let w = self.th.well; self.fill(r, 12.0, w); self.person(r, look, yaw); resp
     }
@@ -491,9 +499,9 @@ impl Ui {
             if dim > 0.0 { let c = ui.canvas(); ui.fill(c, 0.0, rgba(0x000000, dim * p)); }
             if open && was_top && ui.input.pressed[0] && !r.contains(ui.mouse) && ui.active.0 == 0 { close = true; }
             if r.contains(ui.mouse) { ui.hit_any = true; }
-            let paper = m == Material::Paper; let old_paper = ui.on_paper; ui.on_paper = paper;
+            let paper = m == Material::Paper; let old_paper = ui.on_paper; let old_th = ui.th; ui.on_paper = paper; if paper { ui.th = old_th.on_paper(); }
             ui.with_alpha(p, |ui| ui.with_scale(0.96 + 0.04 * p, r.center(), |ui| { ui.surface(r, 20.0, m); f(ui, r); }));
-            ui.on_paper = old_paper;
+            ui.on_paper = old_paper; ui.th = old_th;
             if open && was_top && ui.block <= layer as usize && ui.key(UiKey::Escape) { close = true; }
             ui.ids.pop();
         });

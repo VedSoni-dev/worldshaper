@@ -3,7 +3,10 @@
 use super::defs::{Alt, Library, Tone};
 use ws_types::*;
 
+/// Lines, titles and names. History texts (`x.`, `av.`, `lore.`, `*.x`, `*.text`) may run to the book's 240.
 pub const MAX_LEN: usize = 160;
+pub const MAX_TEXT: usize = 240;
+pub fn limit(symbol: &str) -> usize { if symbol.starts_with("x.") || symbol.starts_with("av.") || symbol.starts_with("lore.") || symbol.ends_with(".x") || symbol.ends_with(".text") { MAX_TEXT } else { MAX_LEN } }
 const MAX_DEPTH: u8 = 4;
 const ENTITY: u64 = 0xD1;
 
@@ -61,9 +64,9 @@ fn fill(lib: &Library, text: &str, seed: u64, event: u64, tone: Tone, s: &Slots,
     }
     out.push_str(rest);
 }
-fn trim(mut s: String) -> String {
-    if s.chars().count() <= MAX_LEN { return s; }
-    let cut = s.char_indices().nth(MAX_LEN - 1).map(|(i, _)| i).unwrap_or(s.len()); s.truncate(cut);
+fn trim(mut s: String, max: usize) -> String {
+    if s.chars().count() <= max { return s; }
+    let cut = s.char_indices().nth(max - 1).map(|(i, _)| i).unwrap_or(s.len()); s.truncate(cut);
     if let Some(i) = s.rfind(' ') { s.truncate(i); }
     while s.ends_with([',', ';', ':', ' ']) { s.pop(); }
     s.push('…'); s
@@ -74,10 +77,10 @@ pub fn render(lib: &Library, symbol: &str, seed: u64, event: u32, tone: Tone, s:
 pub fn word(lib: &Library, symbol: &str, seed: u64, event: u64, tone: Tone, s: &Slots) -> String {
     let mut out = String::new();
     if let Some(alt) = lib.grammar.get(symbol).and_then(|alts| choose(alts, symbol, seed, event, tone)) { fill(lib, &alt.text, seed, event, tone, s, 1, &mut out); }
-    trim(out)
+    trim(out, limit(symbol))
 }
 /// Fill a literal text (law names and texts).
-pub fn fill_text(lib: &Library, text: &str, seed: u64, event: u32, tone: Tone, s: &Slots) -> String { let mut out = String::new(); fill(lib, text, seed, event as u64, tone, s, 1, &mut out); trim(out) }
+pub fn fill_text(lib: &Library, text: &str, seed: u64, event: u32, tone: Tone, s: &Slots) -> String { let mut out = String::new(); fill(lib, text, seed, event as u64, tone, s, 1, &mut out); trim(out, MAX_TEXT) }
 
 /// `<adjective> <feature>` from the region; authored places (prehistory) keep their names.
 pub fn place_name(lib: &Library, w: &dyn WorldRead, r: RegionId) -> String {

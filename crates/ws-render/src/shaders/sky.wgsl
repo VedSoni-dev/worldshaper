@@ -23,9 +23,9 @@ fn stars(d: vec3<f32>) -> f32 {
     let id = floor(g);
     let rnd = hash22(id + face * 37.0);
     let rnd2 = hash21(id * 1.7 + face * 11.0);
-    if (rnd2 > 0.22) { return 0.0; }
+    if (rnd2 > 0.13) { return 0.0; }
     let p = fract(g) - 0.5 - (rnd - 0.5) * 0.7;
-    let size = 0.05 + 0.10 * rnd.x * rnd.x;
+    let size = 0.04 + 0.11 * rnd.x * rnd.x * rnd.x;
     let tw = 0.7 + 0.3 * sin(G.cam_frac.w * (2.0 + rnd.y * 9.0) + rnd.x * 40.0);
     return smoothstep(size, size * 0.3, length(p)) * (0.35 + 1.5 * rnd.y * rnd.y) * tw;
 }
@@ -82,7 +82,12 @@ fn stars(d: vec3<f32>) -> f32 {
     let t = hgt / d.y;
     let fwd = dot(d, G.cam_fwd.xyz);
     let scene = linear_depth(textureLoad(scene_depth, vec2<i32>(v.pos.xy), 0));
-    if (t * fwd > scene) { discard; }
+    var over = 1.0;
+    if (t * fwd > scene) {
+        // Terrain is in front of the cloud. Show the cloud through it only as far as that terrain has dissolved into the distance.
+        over = smoothstep(G.fog_params.z, G.fog_params.w, length(d.xz) * scene / max(fwd, 1e-3));
+        if (over <= 0.0) { discard; }
+    }
     let xz = d.xz * t + G.cam_wrap.xz;
     let detail = G.quality.y;
     var cov = cloud_cover_at(xz);
@@ -99,8 +104,8 @@ fn stars(d: vec3<f32>) -> f32 {
     let thick = clamp(cov * 1.2 - 0.15, 0.0, 1.0);
     let shade = clamp(0.35 + 0.65 * (1.0 - toward * 0.85), 0.0, 1.0);
     let from_below = hgt > 0.0;
-    let lit = G.ambient_sky.rgb * 1.35 + G.key_color.rgb * 0.62 * G.key_dir.w + vec3<f32>(0.55, 0.7, 1.0) * G.ambient_ground.w * 2.0;
-    let dark = G.ambient_sky.rgb * 0.62 + G.ambient_ground.rgb * 0.25 + G.key_color.rgb * 0.06 * G.key_dir.w + vec3<f32>(0.55, 0.7, 1.0) * G.ambient_ground.w;
+    let lit = G.ambient_sky.rgb * 2.2 + G.key_color.rgb * 0.95 * G.key_dir.w + vec3<f32>(0.55, 0.7, 1.0) * G.ambient_ground.w * 3.0;
+    let dark = G.ambient_sky.rgb * 1.35 + G.ambient_ground.rgb * 0.4 + G.key_color.rgb * 0.16 * G.key_dir.w + vec3<f32>(0.55, 0.7, 1.0) * G.ambient_ground.w * 1.5;
     var tone = smoothstep(0.38, 0.52, shade);
     if (from_below) { tone = tone * (1.0 - 0.75 * smoothstep(0.25, 0.75, thick)); }
     var c = mix(dark, lit, tone);
@@ -111,6 +116,6 @@ fn stars(d: vec3<f32>) -> f32 {
     let dist = length(d.xz * t);
     let haze = 1.0 - exp(-dist * dist * 0.0000022);
     c = mix(c, sky_base(d) * G.fog_color.rgb, clamp(haze, 0.0, 1.0));
-    let a = edge * (1.0 - smoothstep(1500.0, 3200.0, dist)) * 0.96;
+    let a = edge * (1.0 - smoothstep(1500.0, 3200.0, dist)) * 0.96 * over;
     return vec4<f32>(c * a, a);
 }

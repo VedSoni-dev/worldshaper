@@ -73,6 +73,6 @@ fn hash3(p: vec3<f32>) -> f32 { var q = fract(p * vec3<f32>(0.1031, 0.1030, 0.09
     a *= step(0.5, outer);
     let fd = length(i.wpos) * scene.fog_col.a;
     var col = i.color.rgb * a * 2.2 * exp(-fd * fd) * i.color.a;
-    if (scene.cam_up.w > 0.5) { let x = col * scene.misc.y; col = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0)); }
+    if (scene.cam_up.w > 0.5) { let x = col * scene.misc.y; col = clamp(min(x, vec3<f32>(0.8) + 0.2 * (vec3<f32>(1.0) - exp(-(max(x, vec3<f32>(0.8)) - vec3<f32>(0.8)) / 0.2))), vec3<f32>(0.0), vec3<f32>(1.0)); }
     return vec4<f32>(col, 0.0);
 }

@@ -249,6 +249,7 @@ impl Inner {
         while (q.job.is_some() || q.busy) && !self.dead.load(Ordering::Relaxed) { q = self.cv.wait_timeout(q, Duration::from_millis(200)).unwrap_or_else(|e| e.into_inner()).0; }
     }
     pub fn committed(&self) -> u32 { self.committed.load(Ordering::Acquire) }
+    pub fn meta_public(&self) -> WorldMeta { lock(&self.meta_pub).clone() }
 }
 
 /// An open world folder. Thread-safe; writes happen on its own save thread.
@@ -283,9 +284,9 @@ pub(crate) fn open_in(root: &Path, id: &str) -> Result<(Store, WorldParts), Save
     region::remove_tmp(&dir.join("regions"));
 
     let mut notices = Vec::new();
+    // A damaged header can look like a newer version, so "newer" is only believed when the save before agrees.
     let (mut l, fallback) = match read_state(&state_path(&dir)) {
         Ok(l) => (l, false),
-        Err(SaveError::Newer) => return Err(SaveError::Newer),
         Err(first) => match read_state(&prev_path(&dir)) { Ok(l) => (l, true), Err(SaveError::Newer) => return Err(SaveError::Newer), Err(_) => return Err(first) },
     };
     if fallback { notices.push(Notice::RestoredPreviousSave); }
@@ -317,7 +318,7 @@ impl Store {
     /// Open by id. The returned parts are validated: anything broken was repaired or dropped (see `take_notices`).
     pub fn open(id: &str) -> Result<(Store, WorldParts), SaveError> { open_in(&fsx::home(), id) }
     pub fn id(&self) -> &str { &self.inner.id }
-    pub fn meta(&self) -> WorldMeta { lock(&self.inner.meta_pub).clone() }
+    pub fn meta(&self) -> WorldMeta { self.inner.meta_public() }
     /// Only edited sections are stored. None = generate it from the seed.
     pub fn section(&self, p: SectionPos) -> Option<Arc<Section>> {
         let key = region::key_of(p)?; let i = &self.inner;
@@ -331,7 +332,7 @@ impl Store {
     /// Bit `y` set = section `y` of this column is stored.
     pub fn saved_mask(&self, c: ColumnPos) -> u8 {
         let i = &self.inner; let mut m = 0u8;
-        if c.x.abs() > region::MAX_COORD || c.z.abs() > region::MAX_COORD { return 0; }
+        if region::key_of(SectionPos::new(c.x, 0, c.z)).is_none() { return 0; }
         { let o = lock(&i.overlay); for y in 0..8u8 { if o.contains_key(&(c.x, c.z, y)) { m |= 1 << y; } } }
         m | i.regions.with(region::region_of((c.x, c.z, 0)), i.committed(), |r| r.idx.range((c.x, c.z, 0)..=(c.x, c.z, 7)).fold(0u8, |a, (k, _)| a | 1 << k.2)).unwrap_or(0)
     }

@@ -12,6 +12,8 @@ pub const BIT_FLUID: u32 = 1 << 30;
 pub const BIT_LOOSE: u32 = 1 << 29;
 /// Has the Charged property: a permanent charge source.
 pub const BIT_SOURCE: u32 = 1 << 28;
+/// Slab, stairs, door or ladder: the level nibble holds its facing and must be left alone.
+pub const BIT_ORIENT: u32 = 1 << 27;
 
 /// Cell reads spent on `Near`, `Ring`, `RandomNear` and signal scans per tick. Past it they find nothing.
 pub const PROBES_PER_TICK: u32 = 40_000;
@@ -25,7 +27,10 @@ pub const WATER_ACTIVE_CAP: usize = 65_536;
 pub const FIRE_ACTIVE_CAP: u32 = 16_384;
 pub const FIRE_REGION_CAP: u32 = 4096;
 const GLOBAL_CAP: u32 = l::GLOBAL_UNITS_PER_SEC;
-const TOKEN: u32 = 1200;
+/// Bucket units per token: 1200 ticks per minute x 16, so that fatigue can halve the refill four times exactly.
+const TOKEN: u32 = 1200 * 16;
+/// Section lanes refill fully in 1200 ticks.
+const LANE: u32 = 1200;
 const SEC_REFILL_TICKS: u64 = 1200;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -96,16 +101,19 @@ pub struct Ev {
     pub trig: Trig, pub host: Subject, pub other: Subject, pub target: Subject, pub pos: BlockPos,
     /// Definition slot to use when the host no longer exists (broken block, dead creature). u32::MAX = look it up.
     pub slot: u32,
+    /// The same for `other` (the creature that was killed).
+    pub oslot: u32,
     pub r: u8, pub region: bool, pub depth: u8,
 }
 impl Ev {
-    pub fn on(trig: Trig, host: Subject, pos: BlockPos) -> Ev { Ev { trig, host, other: Subject::None, target: Subject::None, pos, slot: u32::MAX, r: 0, region: false, depth: 0 } }
+    pub fn on(trig: Trig, host: Subject, pos: BlockPos) -> Ev { Ev { trig, host, other: Subject::None, target: Subject::None, pos, slot: u32::MAX, oslot: u32::MAX, r: 0, region: false, depth: 0 } }
     pub fn cell(trig: Trig, pos: BlockPos) -> Ev { Ev::on(trig, Subject::Cell(pos), pos) }
     pub fn all(trig: Trig) -> Ev { Ev::on(trig, Subject::None, BlockPos::default()) }
     pub fn area(trig: Trig, pos: BlockPos, r: u8) -> Ev { Ev { r: r.max(1), ..Ev::on(trig, Subject::None, pos) } }
     pub fn by(mut self, other: Subject) -> Ev { self.other = other; self }
     pub fn aim(mut self, target: Subject) -> Ev { self.target = target; self }
     pub fn slot(mut self, slot: u32) -> Ev { self.slot = slot; self }
+    pub fn oslot(mut self, slot: u32) -> Ev { self.oslot = slot; self }
     pub fn depth(mut self, d: u8) -> Ev { self.depth = d; self }
 }
 
@@ -197,14 +205,14 @@ pub struct Stats {
     pub ignitions: u64, pub spreads: u64, pub runaways: u32, pub explosions: u64,
 }
 
-/// Budget of one rule. `acc` is in 1/1200 tokens so that refill needs no fractions.
+/// Budget of one rule. `acc` is in 1/19200 tokens so that refill needs no fractions.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Bucket {
     pub acc: u32, pub tick: u64, pub init: bool, pub fatigue: u8, pub runaway: bool, pub told: bool,
-    /// Last tick the bucket ran dry or refused a charge.
+    /// Last tick the bucket ran dry or refused a charge (anything else is a quiet tick).
     pub pressed: u64,
-    /// Last tick fatigue went up; tick it reached 4.
-    pub stepped: u64, pub held: u64,
+    /// Tick fatigue reached 4.
+    pub held: u64,
 }
 impl Bucket { pub fn tokens(&self) -> u32 { self.acc / TOKEN } }
 
@@ -320,10 +328,13 @@ pub struct Engine {
     pub(crate) water: Wheel, pub(crate) fire: Wheel, pub(crate) fall: Wheel, pub(crate) hop: Wheel, pub(crate) chk: Wheel, pub(crate) src: Wheel,
     every: Vec<Vec<(BlockPos, u64)>>, every_set: FxHashSet<BlockPos>,
     pub(crate) booms: Vec<Boom>,
+    pub(crate) boom_waiting: bool,
     pub(crate) matured: Vec<BlockPos>,
     pub(crate) water_slow: bool,
     // per tick
     pub(crate) starved: bool, pub(crate) fizzles: u8, notes: u8,
+    /// Copies queued by Spread this tick that the census has not seen yet.
+    pub(crate) copies: u32,
     spawn_tick: u64, spawned: Vec<(u16, SectionPos)>,
     news: Vec<u64>,
     // scratch, reused
@@ -338,21 +349,23 @@ fn spread_bits(v: u32) -> u64 { let mut x = v as u64 & 0xFFFF_FFFF; x = (x | x <
 #[inline] pub fn roll(seed: u64, tick: u64, key: u64, salt: u64) -> u64 { hash2(hash2(seed, tick), hash2(key, salt)) }
 #[inline] pub fn region_key(r: RegionId) -> i64 { ((r.x as i64) << 32) | (r.z as u32 as i64) }
 
-/// Bring a bucket up to date: decay fatigue after quiet time, refill, notice a runaway. True when it just became one.
+/// Bring a bucket up to date: fatigue fades after quiet time, the refill is halved per step of fatigue, and
+/// fatigue 4 held for 12 000 ticks is a runaway. Returns (became a runaway, stopped being one).
 fn touch(b: &mut Bucket, now: u64, cap: u32, regen: u32) -> (bool, bool) {
     if !b.init { *b = Bucket { acc: cap * TOKEN, tick: now, init: true, pressed: now, ..*b }; }
     let mut cleared = false;
     while b.fatigue > 0 && now.saturating_sub(b.pressed) >= 6000 { b.fatigue -= 1; b.pressed += 6000; if b.fatigue == 0 && b.runaway { b.runaway = false; cleared = true; } }
     let dt = now.saturating_sub(b.tick);
-    b.acc = (b.acc as u64 + dt.min(1 << 20) * (regen >> b.fatigue) as u64).min((cap * TOKEN) as u64) as u32;
+    b.acc = (b.acc as u64 + dt.min(1 << 20) * ((regen * 16) >> b.fatigue) as u64).min((cap * TOKEN) as u64) as u32;
     b.tick = now;
     let became = b.fatigue >= 4 && !b.runaway && now.saturating_sub(b.held) >= 12_000;
     if became { b.runaway = true; }
     (became, cleared)
 }
-fn press(b: &mut Bucket, now: u64) {
+/// The bucket just ran dry: one more step of fatigue.
+fn emptied(b: &mut Bucket, now: u64) {
     b.pressed = now;
-    if b.fatigue < 4 && (b.stepped == 0 || now.saturating_sub(b.stepped) >= 600) { b.fatigue += 1; b.stepped = now.max(1); if b.fatigue == 4 { b.held = now; } }
+    if b.fatigue < 4 { b.fatigue += 1; if b.fatigue == 4 { b.held = now; } }
 }
 
 impl Engine {
@@ -396,7 +409,7 @@ impl Engine {
         let mut pal = std::mem::take(&mut self.pal); pal.clear();
         if !w.section_palette(s, &mut pal) { self.pal = pal; return; }
         let now = w.tick();
-        let mut sec = Sec { pos: s, key: sec_key(s), live: true, ticking: false, mask: 0, rule_acc: l::SECTION_RULE_UNITS * TOKEN, nat_acc: l::SECTION_NATIVE_UNITS * TOKEN, tick: now };
+        let mut sec = Sec { pos: s, key: sec_key(s), live: true, ticking: false, mask: 0, rule_acc: l::SECTION_RULE_UNITS * LANE, nat_acc: l::SECTION_NATIVE_UNITS * LANE, tick: now };
         let (mut scan, mut burning) = (false, 0);
         for &(c, n) in &pal {
             let b = c.block(); if b.is_air() { continue; }
@@ -406,7 +419,7 @@ impl Engine {
             sec.mask |= m;
             if m & (BIT_NATIVE | 1 << T_RANDOM) != 0 || c.flags() != 0 { sec.ticking = true; }
             if c.has(Flag::Burning) { burning += n; }
-            if c.flags() & (Flag::Burning as u8 | Flag::Charged as u8) != 0 || m & (1 << T_EVERY | BIT_SOURCE) != 0 || (m & BIT_FLUID != 0 && c.level() != 15) { scan = true; }
+            if c.flags() & (Flag::Burning as u8 | Flag::Charged as u8) != 0 || m & (1 << T_EVERY | BIT_SOURCE) != 0 || (m & BIT_FLUID != 0 && c.level() != 0) { scan = true; }
         }
         self.pal = pal;
         if burning > 0 { self.burning += burning; *self.burning_in.entry(RegionId::of(s.origin())).or_default() += burning; }
@@ -458,6 +471,7 @@ impl Engine {
     // ------------------------------------------------------------ budgets
     fn refill_global(&mut self, now: u64) {
         let dt = now.saturating_sub(self.sv.global_tick);
+        if self.sv.global_tick == 0 { self.sv.global = GLOBAL_CAP; } // a new world starts with a full bucket
         if dt > 0 { self.sv.global = (self.sv.global as u64 + dt.min(1000) * (GLOBAL_CAP as u64 / 20)).min(GLOBAL_CAP as u64) as u32; self.sv.global_tick = now; }
     }
     /// Charge the three buckets (rule, section lane, global) for `cost` units at `at`, or none of them.
@@ -471,21 +485,23 @@ impl Engine {
             let b = self.sv.buckets.entry(cr.uid).or_default();
             let (became, cleared) = touch(b, now, cap, cr.rule.budget.regen.min(l::BUDGET_REGEN) as u32);
             let short = b.acc < cost.min(cap) * TOKEN;
-            if short { press(b, now); }
+            if short { b.pressed = now; }
             if became { self.sv.runaways += 1; self.stats.runaways += 1; if !b.told { b.told = true; self.news.push(cr.uid); } }
             if cleared { self.sv.runaways = self.sv.runaways.saturating_sub(1); }
             if short { self.stats.denied_rule += 1; return false; }
         }
         self.refill_global(now);
+        // an explosion that is waiting for the global bucket goes first
+        if lane == Lane::Native && self.boom_waiting { self.stats.denied_global += 1; return false; }
         let sec = &mut self.secs[si as usize];
         let dt = now.saturating_sub(sec.tick).min(SEC_REFILL_TICKS);
         if dt > 0 {
-            sec.rule_acc = (sec.rule_acc + dt as u32 * l::SECTION_RULE_UNITS).min(l::SECTION_RULE_UNITS * TOKEN);
-            sec.nat_acc = (sec.nat_acc + dt as u32 * l::SECTION_NATIVE_UNITS).min(l::SECTION_NATIVE_UNITS * TOKEN);
+            sec.rule_acc = (sec.rule_acc + dt as u32 * l::SECTION_RULE_UNITS).min(l::SECTION_RULE_UNITS * LANE);
+            sec.nat_acc = (sec.nat_acc + dt as u32 * l::SECTION_NATIVE_UNITS).min(l::SECTION_NATIVE_UNITS * LANE);
             sec.tick = now;
         }
         let (acc, cap) = match lane { Lane::Rule => (&mut sec.rule_acc, l::SECTION_RULE_UNITS), Lane::Native => (&mut sec.nat_acc, l::SECTION_NATIVE_UNITS) };
-        let need = cost.min(cap) * TOKEN;
+        let need = cost.min(cap) * LANE;
         if *acc < need { self.stats.denied_region += 1; return false; }
         let g = cost.min(GLOBAL_CAP);
         if self.sv.global < g { self.stats.denied_global += 1; return false; }
@@ -493,19 +509,29 @@ impl Engine {
         if let Some(cr) = rule && let Some(b) = self.sv.buckets.get_mut(&cr.uid) {
             let cap = (cr.rule.budget.cap.clamp(1, l::BUDGET_CAP)) as u32;
             b.acc -= cost.min(cap) * TOKEN;
-            if b.acc < TOKEN { press(b, now); }
+            if b.acc < TOKEN { emptied(b, now); }
         }
         true
     }
-    /// Native lane only (no rule): spread, ignition, corrosion, explosions, and the creature natives.
+    /// Native lane only (no rule): spread, ignition, corrosion, and the creature natives (breeding, burrowing).
     pub fn charge_native(&mut self, at: BlockPos, cost: u32) -> bool { self.charge(None, at, Lane::Native, cost) }
+    /// Explosions of explosive blocks and ops pay the global bucket only (at most 100 units): a section's
+    /// native lane refills too slowly for something that must go off now, and what an explosion can do per
+    /// tick is already bounded by the edit cap, the queue of 256 and the chain depth.
+    pub(crate) fn charge_boom(&mut self, r: u8) -> bool {
+        self.refill_global(self.env.now);
+        let g = (r as u32).pow(3).min(100);
+        if self.sv.global < g { self.stats.denied_global += 1; return false; }
+        self.sv.global -= g;
+        true
+    }
     pub fn bucket(&self, uid: u64) -> Option<&Bucket> { self.sv.buckets.get(&uid) }
     /// Crowding for anything that copies a block into a section: chance scale in 1/65536 and whether the census allows it.
     pub(crate) fn crowding<W: Sim>(&self, w: &W, b: BlockId, at: BlockPos) -> u32 {
         let runtime = b.0 >= FIRST_RUNTIME_BLOCK;
-        if runtime && self.census.get(b.0 as usize).copied().unwrap_or(0) >= l::RUNTIME_BLOCK_CELLS { return 0; }
+        if runtime && self.census.get(b.0 as usize).copied().unwrap_or(0) + self.copies >= l::RUNTIME_BLOCK_CELLS { return 0; }
         let cap = if runtime { l::SECTION_COPIES_RUNTIME } else { l::SECTION_COPIES } as u64;
-        let n = w.section_count(at.section(), b) as u64;
+        let n = (w.section_count(at.section(), b) + self.copies) as u64;
         if n >= cap { return 0; }
         (((cap - n) * (cap - n)) * 65_536 / (cap * cap)) as u32
     }
@@ -555,7 +581,7 @@ impl Engine {
             EventKind::Born { who, species } => self.push(Ev::on(Trig::Born, Subject::Ent(*who), e.pos).by(actor).slot(species_slot(*species))),
             EventKind::Killed { who, species } => {
                 self.push(Ev::on(Trig::Died, Subject::Ent(*who), e.pos).by(actor).slot(species_slot(*species)));
-                if !e.actor.is_none() && e.actor != *who { self.push(Ev::on(Trig::Killed, actor, e.pos).by(Subject::Ent(*who))); }
+                if !e.actor.is_none() && e.actor != *who { self.push(Ev::on(Trig::Killed, actor, e.pos).by(Subject::Ent(*who)).oslot(species_slot(*species))); }
             }
             _ => {}
         }
@@ -581,19 +607,22 @@ impl Engine {
     /// What a cell becomes under one edit. Shared by deferred edits and direct natives.
     pub(crate) fn apply_op(ix: &RuleIndex, cur: Cell, op: EditOp) -> Cell {
         let p = ix.bprops(cur.block());
+        let free = ix.free_level(cur.block());
+        // putting a fire out forgets the fuel count, but never the facing of a door or stair
+        let out = |c: Cell| { let c = c.set_flag(Flag::Burning, false); if free { c.set_level(0) } else { c } };
         match op {
             EditOp::Block(b) => if b == cur.block() { cur } else { Cell::new(b) },
             EditOp::Break { .. } => Cell::AIR,
             EditOp::Level(d) => cur.set_level((cur.level() as i32 + d as i32).clamp(0, 15) as u8),
             EditOp::Flag(Flag::Burning, true) => eval::ignited(ix, cur).unwrap_or(cur),
-            EditOp::Flag(Flag::Burning, false) => if cur.has(Flag::Burning) { cur.set_flag(Flag::Burning, false).set_level(0) } else { cur },
-            EditOp::Flag(Flag::Wet, true) => { let c = cur.set_flag(Flag::Wet, true); if c.has(Flag::Burning) { c.set_flag(Flag::Burning, false).set_level(0) } else { c } }
+            EditOp::Flag(Flag::Burning, false) => if cur.has(Flag::Burning) { out(cur) } else { cur },
+            EditOp::Flag(Flag::Wet, true) => { let c = cur.set_flag(Flag::Wet, true); if c.has(Flag::Burning) { out(c) } else { c } }
             EditOp::Flag(Flag::Charged, true) => {
                 if cur.is_air() || cur.has(Flag::Charged) { cur }
-                else if eval::stores_level(p) && !cur.has(Flag::Burning) { cur.set_flag(Flag::Charged, true).set_level((p.get(Prop::Conductive) / 5).min(15)) }
+                else if eval::stores_level(ix, cur) { cur.set_flag(Flag::Charged, true).set_level((p.get(Prop::Conductive) / 5).min(15)) }
                 else { cur.set_flag(Flag::Charged, true) }
             }
-            EditOp::Flag(Flag::Charged, false) => if cur.has(Flag::Charged) { let c = cur.set_flag(Flag::Charged, false); if eval::stores_level(p) && !c.has(Flag::Burning) { c.set_level(0) } else { c } } else { cur },
+            EditOp::Flag(Flag::Charged, false) => if cur.has(Flag::Charged) { let c = cur.set_flag(Flag::Charged, false); if eval::stores_level(ix, cur) { c.set_level(0) } else { c } } else { cur },
             EditOp::Flag(f, on) => if cur.is_air() { cur } else { cur.set_flag(f, on) },
         }
     }
@@ -687,7 +716,7 @@ impl Engine {
                 if lost & f as u8 != 0 && nm & (1 << T_FLAG_CLEARED) != 0 { self.push(Ev::cell(Trig::FlagCleared(f), pos)); }
             }
         }
-        if !block_changed && ch.new.level() == 15 && ch.old.level() != 15 && !ch.new.has(Flag::Burning) && nm & BIT_FLUID == 0 && ch.new.flags() & Flag::Charged as u8 == 0 {
+        if !block_changed && ch.new.level() == 15 && ch.old.level() != 15 && !ch.new.has(Flag::Burning) && nm & (BIT_FLUID | BIT_ORIENT) == 0 && ch.new.flags() & Flag::Charged as u8 == 0 {
             if nm & (1 << T_LEVEL_MAX) != 0 { self.push(Ev::cell(Trig::LevelMax, pos)); }
             if np.has(Prop::Growth) { self.matured.push(pos); }
         }
@@ -736,7 +765,7 @@ impl Engine {
             growth: w.dial(Dial::GrowthRate), fire: w.dial(Dial::FireSpeed), decay: w.dial(Dial::DecayRate), reach: w.dial(Dial::WaterReach) };
         let s = &mut self.stats;
         (s.evals, s.fired, s.events, s.edits, s.picks, s.probes, s.water, s.fire, s.falling) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
-        self.starved = false; self.fizzles = 0; self.notes = 0; self.seq = 0;
+        self.starved = false; self.fizzles = 0; self.notes = 0; self.seq = 0; self.copies = 0;
         self.refresh_order(w);
     }
     /// Tick phase "rule engine": last tick's triggers, timers, world-wide sweeps, random ticks, entity ticks,
@@ -749,7 +778,8 @@ impl Engine {
         self.scan_sections(&ix, w);
         self.events.extend(self.incoming.drain(..));
         let mut n = 0;
-        while n < l::EVENTS_PER_TICK && !self.starved {
+        // stop a little short of the evaluation cap so that no trigger is cut off half way through its rules
+        while n < l::EVENTS_PER_TICK && !self.starved && self.stats.evals + 64 <= l::RULE_EVALS_PER_TICK {
             let Some(ev) = self.events.pop_front() else { break };
             n += 1;
             self.deliver(&ix, w, &ev);
@@ -784,14 +814,14 @@ impl Engine {
             Subject::None => return None,
             Subject::Cell(p) => { let c = w.cell(p); let slot = if ev.slot != u32::MAX { ev.slot } else { c.block().0 as u32 }; if slot == 0 { return None; } eval::Ctx { slot, ..eval::Ctx::cell(p, c) } }
             Subject::Ent(id) => match w.ent(id) {
-                Some(e) => eval::Ctx { host: ev.host, slot: ix.slot_ent(e.kind, e.def), pos: e.cell(), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, cell: Cell::AIR, me: Some(e) },
-                None if ev.slot != u32::MAX => eval::Ctx { host: ev.host, slot: ev.slot, pos: ev.pos, key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, cell: Cell::AIR, me: None },
+                Some(e) => eval::Ctx { host: ev.host, slot: ix.slot_ent(e.kind, e.def), pos: e.cell(), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, cell: Cell::AIR, me: Some(e) },
+                None if ev.slot != u32::MAX => eval::Ctx { host: ev.host, slot: ev.slot, pos: ev.pos, key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, cell: Cell::AIR, me: None },
                 None => return None,
             },
-            Subject::Held { holder, item } => eval::Ctx { host: ev.host, slot: ix.slot_item(item), pos: w.ent(holder).map(|e| e.cell()).unwrap_or(ev.pos), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, cell: Cell::AIR, me: None },
-            Subject::Spell { caster, spell } => eval::Ctx { host: ev.host, slot: ix.slot_spell(spell), pos: w.ent(caster).map(|e| e.cell()).unwrap_or(ev.pos), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, cell: Cell::AIR, me: None },
+            Subject::Held { holder, item } => eval::Ctx { host: ev.host, slot: ix.slot_item(item), pos: w.ent(holder).map(|e| e.cell()).unwrap_or(ev.pos), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, cell: Cell::AIR, me: None },
+            Subject::Spell { caster, spell } => eval::Ctx { host: ev.host, slot: ix.slot_spell(spell), pos: w.ent(caster).map(|e| e.cell()).unwrap_or(ev.pos), key: ev.host.key(), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, cell: Cell::AIR, me: None },
         };
-        cx.other = ev.other; cx.target = ev.target; cx.depth = ev.depth;
+        cx.other = ev.other; cx.target = ev.target; cx.depth = ev.depth; cx.oslot = ev.oslot;
         if cx.target == Subject::None && let Some(e) = &cx.me && !e.target.is_none() { cx.target = Subject::Ent(e.target); }
         Some(cx)
     }
@@ -955,7 +985,7 @@ impl Engine {
             for (i, &c) in buf.iter().enumerate() {
                 if c.is_air() { continue; }
                 let m = ix.mask_block(c.block());
-                let active = c.flags() & (Flag::Burning as u8 | Flag::Charged as u8) != 0 || m & (1 << T_EVERY | BIT_SOURCE) != 0 || (m & BIT_FLUID != 0 && c.level() != 15);
+                let active = c.flags() & (Flag::Burning as u8 | Flag::Charged as u8) != 0 || m & (1 << T_EVERY | BIT_SOURCE) != 0 || (m & BIT_FLUID != 0 && c.level() != 0);
                 if !active { continue; }
                 let (x, y, z) = local_from_index(i);
                 let p = origin.offset(x as i32, y as i32, z as i32);
@@ -963,7 +993,7 @@ impl Engine {
                 if c.has(Flag::Charged) { self.chk.push(now, 10, p, 0, WATER_ACTIVE_CAP); }
                 if m & (1 << T_EVERY) != 0 { self.enrol_every(ix, p, c.block()); }
                 if m & BIT_SOURCE != 0 { self.src.push(now, 10, p, 0, WATER_ACTIVE_CAP); }
-                if m & BIT_FLUID != 0 && c.level() != 15 { let d = self.water_delay(ix.bprops(c.block()).get(Prop::Fluid)); self.water.push(now, d, p, 0, WATER_ACTIVE_CAP); }
+                if m & BIT_FLUID != 0 && c.level() != 0 { let d = self.water_delay(ix.bprops(c.block()).get(Prop::Fluid)); self.water.push(now, d, p, 0, WATER_ACTIVE_CAP); }
             }
         }
         self.buf = buf;
@@ -1028,9 +1058,9 @@ impl Engine {
     }
     /// A child made with `inherit` starts with its parent's permanent changes.
     pub(crate) fn inherit<W: Sim>(&mut self, w: &mut W, parent: &EntRef, child: EntityId) {
-        let Some(m) = self.sv.mods.get(&parent.id.0) else { return };
+        let (Some(m), Some(now)) = (self.sv.mods.get(&parent.id.0), w.ent(parent.id)) else { return };
         let perm = m.perm.clone();
-        for &(p, _) in &perm { if let Some(p) = Prop::from_index(p) { w.set_ent_prop(child, p, parent.props.get(p)); } }
+        for &(p, _) in &perm { if let Some(p) = Prop::from_index(p) { w.set_ent_prop(child, p, now.props.get(p)); } }
         self.sv.mods.insert(child.0, Mods { perm, timed: 0 });
     }
 

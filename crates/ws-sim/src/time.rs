@@ -132,7 +132,7 @@ pub fn step(w: &mut World) {
         if changed { w.emit(at, EntityId::NONE, EventKind::WeatherStarted(k)); }
     }
     let (target_strength, target_cloud) = match w.time.weather { WeatherKind::Clear => (0u8, 25u8), WeatherKind::Cloudy => (0, 70), WeatherKind::Rain => (70, 90), WeatherKind::Storm => (100, 100), WeatherKind::Snow => (70, 90), WeatherKind::Fog => (60, 60), WeatherKind::Ash => (80, 95) };
-    if w.tick % 4 == 0 {
+    if w.tick.is_multiple_of(4) {
         w.time.weather_strength = approach(w.time.weather_strength as i32, target_strength as i32, 1) as u8;
         w.time.cloud = approach(w.time.cloud as i32, target_cloud as i32, 1) as u8;
         let s = w.time.weather_strength as i32;

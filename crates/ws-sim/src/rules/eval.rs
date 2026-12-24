@@ -7,12 +7,14 @@ use ws_types::{glam::Vec3, limits as l, *};
 pub(crate) struct Ctx {
     pub host: Subject, pub slot: u32, pub pos: BlockPos, pub key: u64,
     pub other: Subject, pub target: Subject, pub depth: u8,
+    /// Definition slot of `other` when it no longer exists.
+    pub oslot: u32,
     /// The host cell (AIR for anything else).
     pub cell: Cell,
     pub me: Option<EntRef>,
 }
 impl Ctx {
-    pub fn cell(pos: BlockPos, c: Cell) -> Ctx { Ctx { host: Subject::Cell(pos), slot: c.block().0 as u32, pos, key: cell_key(pos), other: Subject::None, target: Subject::None, depth: 0, cell: c, me: None } }
+    pub fn cell(pos: BlockPos, c: Cell) -> Ctx { Ctx { host: Subject::Cell(pos), slot: c.block().0 as u32, pos, key: cell_key(pos), other: Subject::None, target: Subject::None, depth: 0, oslot: u32::MAX, cell: c, me: None } }
 }
 
 /// A subject looked up: enough to test selectors and conditions.
@@ -24,15 +26,19 @@ impl Info {
     }
 }
 #[inline] pub(crate) fn is_wet(c: Cell, p: &Props) -> bool { c.has(Flag::Wet) || p.has(Prop::Wet) }
-/// The level nibble is free to hold a charge range (not a fluid level or a growth stage).
-#[inline] pub(crate) fn stores_level(p: &Props) -> bool { !p.has(Prop::Fluid) && !p.has(Prop::Growth) }
+/// The level nibble of this cell can hold a charge range: not a fluid depth, a growth stage, a facing or fuel left.
+#[inline] pub(crate) fn stores_level(ix: &RuleIndex, c: Cell) -> bool { ix.free_level(c.block()) && !ix.bprops(c.block()).has(Prop::Growth) && !c.has(Flag::Burning) }
 /// The cell set alight, or None when it cannot burn (not flammable, wet, already burning).
 pub(crate) fn ignited(ix: &RuleIndex, c: Cell) -> Option<Cell> {
     if c.is_air() || c.has(Flag::Burning) { return None; }
     let p = ix.bprops(c.block());
     if (!p.has(Prop::Flammable) && !p.has(Prop::Fuel)) || is_wet(c, p) || p.has(Prop::Fluid) { return None; }
-    Some(Cell::with(c.block(), 1 + (14 * p.get(Prop::Fuel) as u32 / 100) as u8, (c.flags() | Flag::Burning as u8) & !(Flag::Charged as u8)))
+    // level = fuel left, except where the level is the facing: those burn out by chance instead (fire.rs)
+    let level = if ix.oriented(c.block()) { c.level() } else { fuel_steps(p) };
+    Some(Cell::with(c.block(), level, (c.flags() | Flag::Burning as u8) & !(Flag::Charged as u8)))
 }
+/// Fire steps a block burns for: 1 + 14 x Fuel / 100.
+#[inline] pub(crate) fn fuel_steps(p: &Props) -> u8 { 1 + (14 * p.get(Prop::Fuel) as u32 / 100) as u8 }
 #[inline] pub(crate) fn sel_any(s: &Sel) -> bool { s.kinds.0 == 0 && s.id.is_none() && s.tag.is_none() && s.need.is_empty() }
 #[inline] pub(crate) fn sel_cell(ix: &RuleIndex, s: &Sel, c: Cell) -> bool {
     let b = c.block();
@@ -64,9 +70,20 @@ fn ent_info(e: &EntRef) -> Info {
     let tags = if e.kind.0 & Kinds::ITEM.0 != 0 { (2, e.def) } else if e.kind.0 & (Kinds::CREATURE.0 | Kinds::VILLAGER.0) != 0 { (1, e.def) } else { (9, 0) };
     Info { kind: e.kind, key: e.key, tags, props: e.props, flags: e.flags, level: 0, pos: e.cell(), hp_pct: if e.hp_max == 0 { 0 } else { (e.hp as u32 * 100 / e.hp_max as u32).min(100) as u8 }, holding: e.holding, owner: e.owner }
 }
-fn sel_subject<W: Sim>(ix: &RuleIndex, w: &W, s: &Sel, who: Subject) -> bool {
+/// Like `info`, but something that is already gone (a killed creature, a broken block) is described by its definition.
+fn info_cx<W: Sim>(ix: &RuleIndex, w: &W, cx: &Ctx, s: Subject) -> Option<Info> {
+    info(ix, w, s).or_else(|| {
+        if s == Subject::None || s != cx.other || cx.oslot == u32::MAX { return None; }
+        let (reg, slot) = (&ix.reg, cx.oslot);
+        if slot < ix.nb { let d = reg.blocks.get(slot as usize)?; return Some(Info { kind: Kinds::BLOCK, key: d.key, tags: (0, slot as u16), props: *ix.bprops(BlockId(slot as u16)), flags: 0, level: 0, pos: cx.pos, hp_pct: 0, holding: Thing::default(), owner: EntityId::NONE }); }
+        let i = slot - ix.nb;
+        let d = reg.species.get(i as usize)?;
+        Some(Info { kind: Kinds::CREATURE, key: d.key, tags: (1, i as u16), props: reg.eff_species.get(i as usize).copied().unwrap_or(d.props), flags: 0, level: 0, pos: cx.pos, hp_pct: 0, holding: Thing::default(), owner: EntityId::NONE })
+    })
+}
+fn sel_subject<W: Sim>(ix: &RuleIndex, w: &W, cx: &Ctx, s: &Sel, who: Subject) -> bool {
     if sel_any(s) { return true; }
-    info(ix, w, who).is_some_and(|i| s.matches(i.kind, i.key, i.tags(&ix.reg), &i.props))
+    info_cx(ix, w, cx, who).is_some_and(|i| s.matches(i.kind, i.key, i.tags(&ix.reg), &i.props))
 }
 fn who<W: Sim>(w: &W, cx: &Ctx, who: Who) -> Subject {
     match who {
@@ -90,8 +107,8 @@ pub(crate) fn phase_now(env: &Env, p: Phase) -> bool {
 fn trig_ok<W: Sim>(ix: &RuleIndex, w: &W, on: &Trigger, trig: &Trig, cx: &Ctx, now: u64) -> bool {
     match (on, trig) {
         (Trigger::Every { ticks }, _) => { let t = (*ticks).max(l::MIN_EVERY) as u64; (now + cx.key % t) % t == 0 }
-        (Trigger::Broken { by } | Trigger::Touched { by } | Trigger::Hit { by } | Trigger::Died { by }, _) => sel_subject(ix, w, by, cx.other),
-        (Trigger::Strikes { what } | Trigger::Ate { what } | Trigger::Killed { what } | Trigger::Sees { what }, _) => sel_subject(ix, w, what, cx.other),
+        (Trigger::Broken { by } | Trigger::Touched { by } | Trigger::Hit { by } | Trigger::Died { by }, _) => sel_subject(ix, w, cx, by, cx.other),
+        (Trigger::Strikes { what } | Trigger::Ate { what } | Trigger::Killed { what } | Trigger::Sees { what }, _) => sel_subject(ix, w, cx, what, cx.other),
         (Trigger::FlagSet(a), Trig::FlagSet(b)) | (Trigger::FlagCleared(a), Trig::FlagCleared(b)) => a == b,
         (Trigger::Hears { min_r }, Trig::Hears(r)) => r >= min_r,
         (Trigger::DayPhase(a), Trig::DayPhase(b)) => a == b,
@@ -143,7 +160,7 @@ pub(crate) fn one<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, t
 
 fn subject_prop<W: Sim>(ix: &RuleIndex, w: &W, cx: &Ctx, s: Subject, p: Prop) -> Option<u8> {
     if s == cx.host { if let Some(m) = &cx.me { return Some(m.props.get(p)); } if let Subject::Cell(_) = s { return Some(ix.bprops(cx.cell.block()).get(p)); } }
-    info(ix, w, s).map(|i| i.props.get(p))
+    info_cx(ix, w, cx, s).map(|i| i.props.get(p))
 }
 
 fn cond<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, c: &Cond) -> bool {
@@ -151,7 +168,7 @@ fn cond<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, c: &Cond) -> bo
         Cond::Prop { who: x, prop, cmp, v } => subject_prop(ix, w, cx, who(w, cx, *x), *prop).is_some_and(|a| cmp.test(a, *v)),
         Cond::Flag { who: x, flag } => info(ix, w, who(w, cx, *x)).is_some_and(|i| i.flags & *flag as u8 != 0),
         Cond::Level { who: x, cmp, v } => info(ix, w, who(w, cx, *x)).is_some_and(|i| cmp.test(i.level, *v)),
-        Cond::Is { who: x, sel } => { let s = who(w, cx, *x); s != Subject::None && info(ix, w, s).is_some_and(|i| sel.matches(i.kind, i.key, i.tags(&ix.reg), &i.props)) }
+        Cond::Is { who: x, sel } => { let s = who(w, cx, *x); s != Subject::None && info_cx(ix, w, cx, s).is_some_and(|i| sel.matches(i.kind, i.key, i.tags(&ix.reg), &i.props)) }
         Cond::Near { what, r, cmp, n } => {
             // stop counting as soon as the comparison is decided
             let stop = match cmp { Cmp::Ge | Cmp::Lt => *n, Cmp::Gt | Cmp::Le | Cmp::Eq => n.saturating_add(1) }.clamp(1, 16);
@@ -348,7 +365,7 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
                 if crowd == 0 { continue; } // census or section full: fails before charging
                 if (roll(h, k as u64, 0xC40D, 1) & 0xFFFF) as u32 >= crowd { continue; }
                 if e.edits_full() || !e.charge(cr, p, Lane::Rule, 2) { return Out::Denied; }
-                if e.edit(w, p, EditOp::Block(nb), cx.host) { out = Out::Done; e.stats.spreads += 1; left -= 1; if left == 0 { break; } }
+                if e.edit(w, p, EditOp::Block(nb), cx.host) { out = Out::Done; e.stats.spreads += 1; e.copies += 1; left -= 1; if left == 0 { break; } }
             }
         }
         Effect::Break { at, drop } => {

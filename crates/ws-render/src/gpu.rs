@@ -59,7 +59,7 @@ pub(crate) fn init(window: Option<Arc<winit::window::Window>>, w: u32, h: u32) -
     let (config, out_format) = match &surface {
         Some(s) => {
             let caps = s.get_capabilities(&adapter);
-            let f = caps.formats.iter().copied().find(|f| f.is_srgb()).or(caps.formats.first().copied()).ok_or("surface has no formats")?;
+            let f = caps.formats.iter().copied().find(|f| f.has_srgb_suffix()).or(caps.formats.first().copied()).ok_or("surface has no formats")?;
             let mut c = s.get_default_config(&adapter, w.max(1), h.max(1)).ok_or("surface is not supported by the adapter")?;
             c.format = f;
             c.present_mode = wgpu::PresentMode::Fifo;
@@ -68,7 +68,7 @@ pub(crate) fn init(window: Option<Arc<winit::window::Window>>, w: u32, h: u32) -
         }
         None => (None, wgpu::TextureFormat::Rgba8UnormSrgb),
     };
-    let gpu = Gpu { info: adapter.get_info(), features: want, hdr_format, out_format, out_srgb: out_format.is_srgb(), timestamps: want.contains(wgpu::Features::TIMESTAMP_QUERY), device, queue };
+    let gpu = Gpu { info: adapter.get_info(), features: want, hdr_format, out_format, out_srgb: out_format.has_srgb_suffix(), timestamps: want.contains(wgpu::Features::TIMESTAMP_QUERY), device, queue };
     Ok(GpuInit { gpu, surface, config })
 }
 
@@ -90,10 +90,23 @@ impl Gpu {
     /// WGSL module made of `parts` joined in order (put [`crate::GLOBALS_WGSL`] and [`crate::SCENE_WGSL`] first to use the shared bindings).
     pub fn shader(&self, label: &str, parts: &[&str]) -> wgpu::ShaderModule {
         let src = parts.concat();
-        self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) })
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.as_str().into()) });
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            // Say where: the default panic only names the module.
+            let info = pollster::block_on(module.get_compilation_info());
+            let mut text = String::new();
+            for m in &info.messages {
+                let (line, col) = m.location.map(|l| (l.line_number, l.line_position)).unwrap_or((0, 0));
+                let src_line = src.lines().nth(line.saturating_sub(1) as usize).unwrap_or("");
+                text.push_str(&format!("\n  {label}:{line}:{col}: {}\n    {}", m.message, src_line.trim()));
+            }
+            panic!("shader '{label}' failed to compile: {e}{text}");
+        }
+        module
     }
     pub(crate) fn texture(&self, label: &str, w: u32, h: u32, layers: u32, mips: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
-        self.device.create_texture(&wgpu::TextureDescriptor { label: Some(label), size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: layers.max(1) }, mip_level_count: mips.max(1), sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[] })
+        self.device.create_texture(&wgpu::TextureDescriptor { label: Some(label), size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: layers.max(1) }, mip_level_count: mips.max(1), sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[], texture_binding_view_dimension: None })
     }
     pub(crate) fn buffer(&self, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
         self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })

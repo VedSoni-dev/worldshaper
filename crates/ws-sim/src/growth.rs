@@ -19,7 +19,7 @@ impl Engine {
         r < chance * 3 && r < chance * (50 + Self::fertile(ix, w, pos)) / 50
     }
     pub(crate) fn grow<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos, c: Cell, p: &Props, h: u64) {
-        if !self.env.plants_grow || c.has(Flag::Charged) { return; }
+        if !self.env.plants_grow || c.has(Flag::Charged) || ix.oriented(c.block()) { return; }
         let chance = p.get(Prop::Growth) as u64 * self.env.growth.min(400) as u64;
         if !Self::fertile_roll(ix, w, pos, chance, h) { return; }
         if c.level() >= 15 { if self.matured.len() < 256 { self.matured.push(pos); } } else { self.edit(w, pos, EditOp::Level(1), Subject::None); }
@@ -48,7 +48,7 @@ impl Engine {
         let crowd = self.crowding(w, b, q) as u64;
         if crowd == 0 || (h >> 32) & 0xFFFF >= crowd { return; } // full section or census cap: fails before charging
         if self.edits_full() || !self.charge_native(q, 2) { return; }
-        if self.edit(w, q, EditOp::Block(b), Subject::None) { self.stats.spreads += 1; }
+        if self.edit(w, q, EditOp::Block(b), Subject::None) { self.stats.spreads += 1; self.copies += 1; }
     }
     pub(crate) fn decay<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos, c: Cell, p: &Props, h: u64) {
         // v/10 percent per visit

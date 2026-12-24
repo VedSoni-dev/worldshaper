@@ -145,16 +145,19 @@ pub struct Draft {
     pub explicit: Vec<Rule>, pub inherited: Vec<Rule>, pub colours: Vec<u32>, pub pattern: Option<Pattern>, pub negated: Vec<Prop>,
     pub weakness: Option<Prop>, pub opposition: u32, pub depth: u8, pub binder: u8, pub notes: Vec<String>, pub does: Vec<String>,
     pub revert: Option<Thing>, pub parents: Vec<Thing>, pub words: String, pub seed: u64, pub wake: Option<Sym>, pub react: bool, pub scale: f32,
+    /// Every change asked for, in order. Truths read this back as law modifiers.
+    pub ops: Vec<(Prop, Math, u8)>,
 }
 impl Draft {
     pub fn start(c: Creation, head: Stem, seed: u64) -> Draft {
         let p = props(&c); let l = look(&c);
         let inherited = rules(&c).to_vec(); let plain = c.name().to_string();
-        Draft { c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0 }
+        Draft { c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0, ops: vec![] }
     }
     pub fn kind(&self) -> ThingKind { self.c.thing().kind }
-    pub fn add(&mut self, p: Prop, d: i16) { let v = (self.raw.get(p) as i16 + d).clamp(0, 100) as u8; self.raw.set(p, v); if d > 0 { self.negated.retain(|x| *x != p); } }
-    pub fn zero(&mut self, p: Prop) { self.raw.set(p, 0); if !self.negated.contains(&p) { self.negated.push(p); } }
+    pub fn add(&mut self, p: Prop, d: i16) { let v = (self.raw.get(p) as i16 + d).clamp(0, 100) as u8; self.raw.set(p, v); if d > 0 { self.negated.retain(|x| *x != p); } if d != 0 { self.ops.push((p, if d > 0 { Math::Add } else { Math::Sub }, d.unsigned_abs().min(100) as u8)); } }
+    pub fn zero(&mut self, p: Prop) { self.raw.set(p, 0); if !self.negated.contains(&p) { self.negated.push(p); } self.ops.push((p, Math::Set, 0)); }
+    pub fn set(&mut self, p: Prop, v: u8) { if v == 0 { self.zero(p); } else { self.negated.retain(|x| *x != p); self.raw.set(p, v); self.ops.push((p, Math::Set, v.min(100))); } }
     pub fn host<'a>(&self, reg: &'a Registry) -> Host<'a> {
         match &self.c { Creation::Item(d) => Host { kind: ThingKind::Item, role: d.role, slot: d.slot, form: SpellForm::Touch, radius: 0, reg }, Creation::Spell(d) => Host { kind: ThingKind::Spell, role: ItemRole::Material, slot: ArmorSlot::None, form: d.form, radius: d.radius, reg }, c => Host { kind: c.thing().kind, role: ItemRole::Material, slot: ArmorSlot::None, form: SpellForm::Touch, radius: 0, reg } }
     }

@@ -1,0 +1,24 @@
+// What the wild trees are good for. Same costs as base.ron: Hand 0 ticks, Hearth 100 + 1 fuel, Kiln 160 + 1 fuel. No recipe here leads back to its own input.
+[
+// ---- Hand
+(key: "thatch_from_fanpalm", inputs: [(Exact((kind: Block, key: "fanpalm_leaves")), 2)], output: ((kind: Block, key: "thatch"), 2), known: true),
+(key: "thatch_from_heather", inputs: [(Exact((kind: Block, key: "heather_bloom")), 4)], output: ((kind: Block, key: "thatch"), 2), known: true),
+(key: "cord_from_mossbeard", inputs: [(Exact((kind: Block, key: "mossbeard_leaves")), 2)], output: ((kind: Item, key: "cord"), 1), known: true),
+(key: "bowl_from_milknut", inputs: [(Exact((kind: Item, key: "milknut")), 1)], output: ((kind: Item, key: "bowl"), 2), known: true),
+(key: "dye_red_from_wardberry", inputs: [(Exact((kind: Item, key: "wardberry")), 2)], output: ((kind: Item, key: "dye_red"), 1), known: true),
+(key: "dye_black_from_bogblack", inputs: [(Exact((kind: Block, key: "bogblack_log")), 1)], output: ((kind: Item, key: "dye_black"), 3), known: true),
+(key: "dye_white_from_bonedust", inputs: [(Exact((kind: Block, key: "bonedust")), 1)], output: ((kind: Item, key: "dye_white"), 2), known: true),
+(key: "lumen_dust_from_glowfig", inputs: [(Exact((kind: Item, key: "glowfig")), 3)], output: ((kind: Item, key: "lumen_dust"), 1), known: true),
+(key: "torch_from_emberpod", inputs: [(Exact((kind: Item, key: "stick")), 1), (Exact((kind: Item, key: "emberpod")), 1)], output: ((kind: Block, key: "torch"), 6), known: true),
+(key: "poultice_from_marrowpear", inputs: [(Exact((kind: Item, key: "marrowpear")), 1), (Exact((kind: Block, key: "moss")), 2)], output: ((kind: Item, key: "poultice"), 1), known: true),
+// ---- Hearth
+(key: "roast_mastnut", inputs: [(Exact((kind: Item, key: "mastnut")), 3)], station: Hearth, ticks: 100, fuel: 1, output: ((kind: Item, key: "roast_mastnut"), 1), known: true),
+(key: "blush_preserve", inputs: [(Exact((kind: Item, key: "blushplum")), 3), (Exact((kind: Item, key: "honeycomb")), 1), (Exact((kind: Item, key: "bowl")), 1)], station: Hearth, ticks: 100, fuel: 1, output: ((kind: Item, key: "blush_preserve"), 1), known: true),
+(key: "marrow_broth", inputs: [(Exact((kind: Item, key: "marrowpear")), 2), (Exact((kind: Item, key: "bone")), 1), (Exact((kind: Item, key: "bowl")), 1)], station: Hearth, ticks: 100, fuel: 1, output: ((kind: Item, key: "marrow_broth"), 1), known: true),
+(key: "char_from_flatcrown", inputs: [(Exact((kind: Block, key: "flatcrown_log")), 1)], station: Hearth, ticks: 100, fuel: 1, output: ((kind: Item, key: "char"), 3), known: true),
+(key: "resin_from_goldlarch", inputs: [(Exact((kind: Block, key: "goldlarch_log")), 1)], station: Hearth, ticks: 100, fuel: 1, output: ((kind: Item, key: "resin"), 1), known: true),
+// ---- Kiln
+(key: "clearpane_from_glass_sand", inputs: [(Exact((kind: Block, key: "glass_sand")), 1)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Block, key: "clearpane"), 2), known: true),
+(key: "clearpane_from_slivers", inputs: [(Exact((kind: Item, key: "prism_sliver")), 4)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Block, key: "clearpane"), 1), known: true),
+(key: "chalk_from_reefhorn", inputs: [(Exact((kind: Block, key: "reefhorn_log")), 1)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Block, key: "chalk"), 2), known: true),
+]

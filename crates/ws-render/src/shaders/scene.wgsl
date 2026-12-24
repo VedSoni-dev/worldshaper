@@ -19,7 +19,7 @@ const SURF_GLOW: u32 = 5u; const SURF_GOO: u32 = 6u; const SURF_LEAFY: u32 = 7u;
 const LAYER_BRUSH: f32 = 24.0; // shared brush-stroke layer after the 24 material patterns
 
 // Cool shadow tint: occluded corners go blue-grey, never black.
-const AO_TINT: vec3<f32> = vec3<f32>(0.62, 0.66, 0.86);
+const AO_TINT: vec3<f32> = vec3<f32>(0.46, 0.50, 0.70);
 fn ao_level(v: f32) -> f32 { return mix(0.5, 1.0, v * v * (3.0 - 2.0 * v)); }
 
 // Two fbm fields, world anchored. xz in world metres (wrapped coordinates are fine: the texture tiles every 256 texels).
@@ -70,7 +70,7 @@ struct Surf {
     albedo: vec3<f32>,
     emissive: vec3<f32>,
     rough: f32,
-    class: u32,
+    kind: u32,
     alpha: f32,
 };
 
@@ -94,17 +94,19 @@ fn material_surface(id: u32, p: vec3<f32>, n: vec3<f32>, h: u32, top: bool) -> S
     let wash = textureSampleLevel(noise_tex, repeat_samp, (uv + vec2<f32>(p.y * 0.37)) / 48.0, 0.0).rg;
     var a = m.color_a.rgb;
     if (top && m.color_top.w > 0.5) { a = m.color_top.rgb; }
-    let k = clamp((pat - 0.5) * 1.15 + 0.5 + (brush - 0.5) * 0.35, 0.0, 1.0) * m.color_b.w;
+    let k = clamp((pat - 0.5) * 1.3 + 0.5 + (brush - 0.5) * 0.5, 0.0, 1.0) * m.color_b.w;
     var c = mix(a, m.color_b.rgb, k);
     let j = u01(h) - 0.5;
     let j2 = u01(h >> 16u) - 0.5;
-    c *= 1.0 + j * 0.07 + (brush - 0.5) * 0.10 + (wash.x - 0.5) * 0.14;
-    c += c * vec3<f32>(0.06, 0.0, -0.07) * (j2 * 0.7 + (wash.y - 0.5) * 1.2);
+    // value: the pattern itself, long brush strokes, a slow wash, and a little per block
+    c *= 1.0 - (pat - 0.42) * 0.62 * m.color_b.w + j * 0.075 + (brush - 0.5) * 0.34 + (wash.x - 0.5) * 0.55;
+    // temperature: warm and cool patches drift across the field
+    c += c * vec3<f32>(0.10, 0.0, -0.12) * (j2 * 0.6 + (wash.y - 0.5) * 2.6 + (brush - 0.5) * 0.8);
     let live = m.params2.y * G.grass_tint.w;
     c = mix(c, c * G.grass_tint.rgb, live);
     s.albedo = max(c, vec3<f32>(0.0));
     s.rough = m.params.y;
-    s.class = u32(m.params.x);
+    s.kind = u32(m.params.x);
     s.alpha = m.params.w;
     var e = m.emissive.rgb * (0.65 + 0.7 * pat);
     if (m.emissive.w > 0.0) { e *= 1.0 + m.emissive.w * sin(G.cam_frac.w * 1.9 + u01(h) * 6.283); }
@@ -128,7 +130,7 @@ fn light_surface(s: Surf, n: vec3<f32>, v: vec3<f32>, li: LightIn) -> vec3<f32> 
     let ao3 = mix(AO_TINT, vec3<f32>(1.0), li.ao);
     var ndl = dot(n, l);
     var wrap = 0.0;
-    if (s.class == SURF_LEAFY || s.class == SURF_FUR || s.class == SURF_GOO) { wrap = 0.35; }
+    if (s.kind == SURF_LEAFY || s.kind == SURF_FUR || s.kind == SURF_GOO) { wrap = 0.35; }
     let diff = clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0);
     let lit = li.shadow * sky * G.key_dir.w;
     var direct = G.key_color.rgb * diff * lit * mix(0.75, 1.0, li.ao);
@@ -142,10 +144,10 @@ fn light_surface(s: Surf, n: vec3<f32>, v: vec3<f32>, li: LightIn) -> vec3<f32> 
     let hv = normalize(l + v);
     let ndh = max(dot(n, hv), 0.0);
     let fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
-    if (s.class == SURF_LEAFY) {
+    if (s.kind == SURF_LEAFY) {
         // Light through leaves: a warm glow on the far side.
         c += s.albedo * G.key_color.rgb * vec3<f32>(1.0, 0.95, 0.45) * max(-ndl, 0.0) * 0.30 * lit;
-    } else if (s.class == SURF_METAL) {
+    } else if (s.kind == SURF_METAL) {
         let r = reflect(-v, n);
         let env = sky_base(r) * sky;
         let gloss = 1.0 - s.rough;
@@ -153,12 +155,12 @@ fn light_surface(s: Surf, n: vec3<f32>, v: vec3<f32>, li: LightIn) -> vec3<f32> 
         spec = pow(ndh, mix(12.0, 180.0, gloss)) * (0.6 + 2.4 * gloss);
         c += s.albedo * G.key_color.rgb * spec * lit;
         spec = 0.0;
-    } else if (s.class == SURF_CRYSTAL || s.class == SURF_ICE) {
+    } else if (s.kind == SURF_CRYSTAL || s.kind == SURF_ICE) {
         spec = pow(ndh, 90.0) * 1.6 + fres * 0.25;
         c += sky_base(reflect(-v, n)) * fres * 0.35 * sky;
-    } else if (s.class == SURF_GOO || s.class == SURF_LIQUID) {
+    } else if (s.kind == SURF_GOO || s.kind == SURF_LIQUID) {
         spec = pow(ndh, 40.0) * 0.8;
-    } else if (s.class == SURF_FUR) {
+    } else if (s.kind == SURF_FUR) {
         c += s.albedo * hemi * fres * 0.6 * sky;
     }
     // Rain makes everything a little darker and glossier where the sky can reach it.

@@ -16,7 +16,7 @@ fn one(w: &mut World, c: &Command) {
             w.player.input = MoveInput { dir: [fin(m.dir[0], -1.0, 1.0), fin(m.dir[1], -1.0, 1.0)], yaw, pitch: fin(m.pitch, -1.55, 1.55), jump: m.jump, sprint: m.sprint, crouch: m.crouch, rise: fin(m.rise, -1.0, 1.0) };
         }
         Command::Dig(on) => { w.player.digging = *on && !dead; if !*on { w.player.hold_ticks = 0; } }
-        Command::Attack => { if !dead && w.player.attack_cd == 0 { w.player.digging = false; let t = w.player.target_entity; if t.is_none() { w.player.swing = w.player.swing.wrapping_add(1); w.player.attack_cd = 6; } else { w.player.digging = true; } } }
+        Command::Attack => { if !dead && w.player.attack_cd == 0 { let t = w.player.target_entity; if t.is_none() || w.ents.get(t).is_none() { w.player.swing = w.player.swing.wrapping_add(1); w.player.attack_cd = 6; } else { player::attack(w, t); } } }
         Command::Use => if !dead { player::use_action(w, true) },
         Command::Place => if !dead {
             let block = w.inv.get(w.player.selected).is_some_and(|s| s.thing.kind == ThingKind::Block);
@@ -80,8 +80,8 @@ fn one(w: &mut World, c: &Command) {
         Command::Trade { with, offer, count, want } => if !dead { trade(w, *with, *offer, *count, *want) },
         Command::RingBell { at } => if !dead { player::ring_bell(w, *at) },
         Command::Mount { target } => if !dead {
-            let ok = w.ents.get(*target).is_some_and(|e| e.owner == EntityId::PLAYER && e.pos.distance(w.player.pos) <= 4.0 && w.reg.species.get(e.def as usize).is_some_and(|d| d.tags.contains(&sym!("mount"))));
-            if ok { w.player.mounted = *target; w.player.flying = false; } else { let s = w.player.selected; creatures::use_on(w, *target, s); }
+            if w.ents.get(*target).is_none_or(|e| e.pos.distance(w.player.pos) > 5.0) { return; }
+            if creatures::mount(w, *target) { w.player.flying = false; } else { inventory::deny(w, "It will not carry you."); }
         },
         Command::Sleep { at } => if !dead { player::sleep(w, *at) },
         Command::Cast { spell } => ops::cast(w, *spell),
@@ -104,7 +104,7 @@ fn one(w: &mut World, c: &Command) {
         Command::Teleport { x, y, z } => {
             if !(x.is_finite() && y.is_finite() && z.is_finite()) { return; }
             let lim = w.settings.size.half_extent() as f32 - 2.0;
-            let p = &mut w.player; p.pos = Vec3::new(x.clamp(-lim, lim), y.clamp(-16.0, 380.0), z.clamp(-lim, lim)); p.prev = p.pos; p.vel = Vec3::ZERO; p.mounted = EntityId::NONE; p.dig_at = None; p.dig_progress = 0; p.sleeping = false;
+            let p = &mut w.player; p.pos = Vec3::new(x.clamp(-lim, lim), y.clamp(-16.0, 380.0), z.clamp(-lim, lim)); p.prev = p.pos; p.vel = Vec3::ZERO; p.air_peak = p.pos.y; p.mounted = EntityId::NONE; p.dig_at = None; p.dig_progress = 0; p.sleeping = false;
             w.time.lapse = 1;
         }
         Command::SkipTicks(n) => { w.skip = w.skip.saturating_add(*n).min(200_000); }
@@ -146,7 +146,7 @@ fn trade(w: &mut World, with: EntityId, offer: u8, count: u16, want: Thing) {
     if pos.distance(w.player.pos) > 8.0 || !w.reg.exists(want) || !matches!(want.kind, ThingKind::Block | ThingKind::Item) { return; }
     let Some(st) = w.inv.get(offer).cloned() else { return };
     let n = count.clamp(1, st.count);
-    let (po, pw) = (w.mind.price(w, with, st.thing), w.mind.price(w, with, want));
+    let (po, pw) = (w.mind.price(&*w, with, st.thing), w.mind.price(&*w, with, want));
     let (Some(po), Some(pw)) = (po, pw) else { inventory::deny(w, "They will not trade that."); return };
     let cost = (pw as u32 * w.dial(Dial::TradePrice) / 100).max(1);
     if po as u32 * n as u32 >= cost {
@@ -165,7 +165,8 @@ fn ai(w: &mut World, r: &AiReply) {
         AiReply::Dialogue { villager, line, .. } => { let line = ws_types::text::clean(line, limits::SAY_LEN); if !line.is_empty() { w.mind.enrich(*villager, &line); w.hud_dirty = true; } }
         AiReply::Flavor { entry, title, text, .. } => {
             let (title, text) = (ws_types::text::clean(title, limits::NAME_LEN * 2), ws_types::text::clean(text, limits::LORE_LEN * 2));
-            if let Some(e) = w.law.history.iter_mut().find(|e| e.id == *entry) { if !title.is_empty() { e.title = title; } if !text.is_empty() { e.text = text; } w.history_len = usize::MAX; w.hud_dirty = true; }
+            if let Some(e) = w.law.history.iter_mut().find(|e| e.id == *entry) { if !title.is_empty() { e.title = title; }
+            if !text.is_empty() { e.text = text; } w.history_len = usize::MAX; w.hud_dirty = true; }
         }
         AiReply::World { .. } => {}
     }
@@ -178,9 +179,15 @@ fn set_options(w: &mut World, s: &WorldSettings) {
     s.seed = o.seed; s.classic_valley = o.classic_valley; s.size = o.size; s.terrain = o.terrain; s.biomes = o.biomes; s.single_biome = o.single_biome; s.sea_level = o.sea_level; s.strange_truth.clone_from(&o.strange_truth);
     if s == *o { return; }
     let mut what: Vec<&str> = Vec::new();
-    if s.mode != o.mode { what.push("how you play"); } if s.difficulty != o.difficulty { what.push("difficulty"); } if s.gravity_pct != o.gravity_pct { what.push("gravity"); } if s.day_minutes != o.day_minutes { what.push("the length of a day"); }
-    if s.weather != o.weather || s.seasons != o.seasons { what.push("the weather"); } if s.creature_pct != o.creature_pct || s.villager_count != o.villager_count { what.push("who lives here"); }
-    if s.magic_pct != o.magic_pct { what.push("magic"); } if s.change_speed_pct != o.change_speed_pct || s.change_wildness_pct != o.change_wildness_pct || s.director != o.director { what.push("how the world changes"); } if s.rules != o.rules { what.push("the rules"); }
+    if s.mode != o.mode { what.push("how you play"); }
+    if s.difficulty != o.difficulty { what.push("difficulty"); }
+    if s.gravity_pct != o.gravity_pct { what.push("gravity"); }
+    if s.day_minutes != o.day_minutes { what.push("the length of a day"); }
+    if s.weather != o.weather || s.seasons != o.seasons { what.push("the weather"); }
+    if s.creature_pct != o.creature_pct || s.villager_count != o.villager_count { what.push("who lives here"); }
+    if s.magic_pct != o.magic_pct { what.push("magic"); }
+    if s.change_speed_pct != o.change_speed_pct || s.change_wildness_pct != o.change_wildness_pct || s.director != o.director { what.push("how the world changes"); }
+    if s.rules != o.rules { what.push("the rules"); }
     let text = if what.is_empty() { "You changed a world option.".to_string() } else { format!("You changed {}.", what.join(", ")) };
     w.settings = s;
     w.settings_ver = w.settings_ver.wrapping_add(1); w.settings_arc = Arc::new(w.settings.clone());

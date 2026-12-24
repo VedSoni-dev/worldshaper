@@ -2,7 +2,7 @@
 //! A burning cell is visited every 10..30 ticks. Each visit it may be put out, tries to light its
 //! neighbours (their Flammable percent, never while wet, budgeted per section and globally) and burns one
 //! step of fuel. The fuel always runs out, so every fire ends.
-use crate::rules::{engine::*, eval::{ignited, is_wet}, index::*, with};
+use crate::rules::{engine::*, eval::{fuel_steps, ignited, is_wet}, index::*, with};
 use crate::world::World;
 use ws_types::{rng::mix, *};
 
@@ -64,12 +64,14 @@ impl Engine {
                 }
             }
         }
-        if c.level() <= 1 {
+        // a block whose level is its facing cannot count fuel down: it burns out by chance, as long on average
+        let spent = if ix.oriented(c.block()) { mix(h ^ 0xE9D) % fuel_steps(&pr) as u64 == 0 } else { c.level() <= 1 };
+        if spent {
             let burnt = ix.reg.form(c.block(), Form::Burnt);
-            self.write(w, p, if burnt == c.block() { c.set_flag(Flag::Burning, false).set_level(0) } else { Cell::new(burnt) });
+            self.write(w, p, if burnt == c.block() { Self::apply_op(ix, c, EditOp::Flag(Flag::Burning, false)) } else { Cell::new(burnt) });
             self.note(w, p, EventKind::BlockChanged { from: ix.reg.block(c.block()).key, to: ix.reg.block(burnt).key });
         } else {
-            self.write(w, p, c.set_level(c.level() - 1));
+            if !ix.oriented(c.block()) { self.write(w, p, c.set_level(c.level() - 1)); }
             let d = self.fire_delay(p);
             self.fire.push(now, d, p, 0, usize::MAX);
         }

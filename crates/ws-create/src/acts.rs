@@ -141,6 +141,10 @@ impl When {
     }
 }
 
+/// A trigger phrase split into "the moment it fires" (only moments without a counterpart) and "a test".
+pub fn when_parts(w: When, sel: Option<Sel>, h: &Host) -> (Option<Trigger>, Option<Cond>) { (w.event(sel.clone(), h.kind).filter(|x| x.1 == Ctr::None).map(|x| x.0), w.cond(sel, h.kind)) }
+pub fn own_props(act: Act, kind: ThingKind) -> &'static [(Prop, i16)] { act.own_props(kind) }
+
 fn default_trigger(c: &Clause, h: &Host, tsel: &Option<Sel>, t_living: Option<bool>) -> Option<(Trigger, Ctr)> {
     use {Act::*, ThingKind as K};
     let s = |d: Sel| tsel.clone().filter(|_| t_living != Some(false)).unwrap_or(d);

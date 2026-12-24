@@ -41,7 +41,7 @@ pub struct MeshDirector {
     ready: VecDeque<(u64, Box<MeshOutput>)>,
     sweep: Vec<SectionPos>, sweep_at: usize,
     diffs_left: u32,
-    pub radius_m: f32, pub detail_m: f32,
+    pub radius_m: f32, pub detail_m: f32, forget_m: f32,
     pub latency_ms: Ring, pub uploads: u64, pub jobs: u64, pub meshed: usize,
 }
 
@@ -52,7 +52,7 @@ impl MeshDirector {
         let mut secs = FxHashMap::default(); secs.reserve(4096);
         let mut cols = FxHashMap::default(); cols.reserve(512);
         MeshDirector { secs, cols, work: Vec::with_capacity(4096), scored: Vec::with_capacity(4096), flying: 0, next_job: 1, done_tx, done_rx, ready: VecDeque::with_capacity(128),
-            sweep: Vec::with_capacity(4096), sweep_at: 0, diffs_left: DIFFS_PER_FRAME, radius_m: 208.0, detail_m: 48.0, latency_ms: Ring::new(512), uploads: 0, jobs: 0, meshed: 0 }
+            sweep: Vec::with_capacity(4096), sweep_at: 0, diffs_left: DIFFS_PER_FRAME, radius_m: 208.0, detail_m: 48.0, forget_m: (limits::R_UNLOAD + 3) as f32 * 32.0 * 1.42, latency_ms: Ring::new(512), uploads: 0, jobs: 0, meshed: 0 }
     }
     pub fn clear(&mut self) {
         self.secs.clear(); self.cols.clear(); self.work.clear(); self.sweep.clear(); self.sweep_at = 0; self.meshed = 0;
@@ -81,8 +81,14 @@ impl MeshDirector {
         let air = blocks.is_uniform().is_some_and(|c| c.is_air());
         if let Some(s) = self.secs.get_mut(&pos) {
             if version < s.version { return; }
-            let mask = if Arc::ptr_eq(&s.blocks, &blocks) && Arc::ptr_eq(&s.light, &light) { 0 }
-                else if self.diffs_left > 0 { self.diffs_left -= 1; boundary_diff(&s.blocks, &blocks, &s.light, &light) }
+            if Arc::ptr_eq(&s.blocks, &blocks) && Arc::ptr_eq(&s.light, &light) {
+                // Same contents under a new version number (the sim re-announces neighbours of a new column).
+                // New neighbours are tracked here by `neigh_mask`, so there is nothing to redo.
+                s.version = version;
+                if urgent { self.mark(pos, true, now); }
+                return;
+            }
+            let mask = if self.diffs_left > 0 { self.diffs_left -= 1; boundary_diff(&s.blocks, &blocks, &s.light, &light) }
                 else { FACE_NEIGHBOURS };
             s.blocks = blocks; s.light = light; s.version = version; s.air = air;
             self.mark(pos, urgent, now);
@@ -223,6 +229,14 @@ impl MeshDirector {
             let pos = self.sweep[i];
             let Some(s) = self.secs.get_mut(&pos) else { continue };
             let d = dist2_xz(cam, pos).sqrt();
+            if d > self.forget_m {
+                // Far outside anything the sim keeps loaded (previews of columns it never activated end up here).
+                let Some(s) = self.secs.remove(&pos) else { continue };
+                if s.has_mesh || s.job != 0 { r.remove_section(pos); }
+                if s.has_mesh { self.meshed = self.meshed.saturating_sub(1); }
+                if let Some(n) = self.cols.get_mut(&pos.column()) { *n = n.saturating_sub(1); if *n == 0 { self.cols.remove(&pos.column()); } }
+                continue;
+            }
             if s.has_mesh && d > self.radius_m + 72.0 {
                 s.has_mesh = false; s.dirty = true; self.meshed = self.meshed.saturating_sub(1);
                 r.remove_section(pos);

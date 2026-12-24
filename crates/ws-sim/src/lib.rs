@@ -30,7 +30,7 @@ impl World {
         player.pos = pos; player.prev = pos; player.spawn = pos; player.yaw = yaw; player.spawn_yaw = yaw; player.input.yaw = yaw;
         let mut w = World {
             seed: settings.seed, profile: profile.clone(), tick: 0, creations: Vec::new(), ids: world::Ids::default(), generator,
-            cols: world::ColumnMap::default(), changes: Vec::new(), edits_this_tick: 0, lightq: light::Light::new(&reg), parked: BTreeMap::new(), must_have: Vec::new(),
+            cols: world::ColumnMap::default(), changes: Vec::new(), edits_this_tick: 0, lightq: light::Light::new(&reg), parked: BTreeMap::new(), must_have: Vec::new(), restoring: false,
             ents: world::Entities::default(), player, inv: inventory::Inventory::default(),
             events: Vec::new(), events_prev: Vec::new(), carry: 0, carry_prev: 0, think_mark: 0, ops: Vec::new(), render: Vec::new(),
             time: time::TimeState::default(),
@@ -41,7 +41,7 @@ impl World {
             stations: vec![StationKind::Hand], pressures: Vec::new(), pressures_at: 0, settings_ver: 1, settings_arc: Arc::new(settings.clone()),
             history_arc: Arc::new(Vec::new()), history_len: 0, history_sig: 0,
             people: Vec::new(), people_dirty: true, hud: Arc::new(HudView::default()), hud_dirty: true, hud_sig: 0, registry_dirty: false, paused: false,
-            scratch_infos: Vec::new(), scratch_cols: Vec::new(),
+            scratch_cols: Vec::new(),
             reg, settings,
         };
         for d in [Dial::SkyTint, Dial::GrassTint, Dial::WaterTint] { w.dials[d as usize] = 0; }
@@ -71,6 +71,10 @@ impl World {
         let mut extra = 0;
         while self.skip > 0 && extra < 100 && self.ready() { self.skip -= 1; extra += 1; self.step(&[]); }
     }
+
+    /// Same as `tick`. With `ws_types::WorldRead` in scope, `world.tick(cmds)` resolves to the trait's
+    /// `tick() -> u64` instead; call this, or `World::tick(&mut world, cmds)`.
+    pub fn advance(&mut self, cmds: &[Command]) { World::tick(self, cmds) }
 
     fn step(&mut self, cmds: &[Command]) {
         self.tick += 1;
@@ -102,10 +106,10 @@ impl World {
 
         // the thinking crates read the world and ask for changes
         let mut ops = std::mem::take(&mut self.ops);
-        { let mut m = std::mem::take(&mut self.mind); m.step(self, &self.events, &mut ops); self.mind = m; }
-        { let mut m = std::mem::take(&mut self.magic); m.step(self, &self.events, &mut ops); self.magic = m; }
-        if self.settings.rules.laws_enabled { let mut l = std::mem::take(&mut self.law); l.step(self, &self.events, &mut ops); self.law = l; }
-        { let mut d = std::mem::take(&mut self.director); d.step(self, &self.law, &self.events, &mut ops); self.director = d; }
+        { let mut m = std::mem::take(&mut self.mind); m.step(&*self, &self.events, &mut ops); self.mind = m; }
+        { let mut m = std::mem::take(&mut self.magic); m.step(&*self, &self.events, &mut ops); self.magic = m; }
+        if self.settings.rules.laws_enabled { let mut l = std::mem::take(&mut self.law); l.step(&*self, &self.events, &mut ops); self.law = l; }
+        { let mut d = std::mem::take(&mut self.director); d.step(&*self, &self.law, &self.events, &mut ops); self.director = d; }
         self.think_mark = self.events.len();
         // anything queued while they ran keeps its place behind theirs
         if !self.ops.is_empty() { ops.append(&mut self.ops); }

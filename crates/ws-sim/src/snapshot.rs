@@ -53,8 +53,8 @@ fn mix(h: u64, v: u64) -> u64 { rng::hash2(h, v) }
 
 /// Rebuild the HUD when something it shows changed. Cheap signature every tick, allocation only on change.
 pub(crate) fn hud_refresh(w: &mut World) {
-    if w.tick % 10 == 0 { let mut st = std::mem::take(&mut w.stations); inventory::stations(w, &mut st); w.stations = st; }
-    if w.tick % 40 == 0 || w.pressures_at == 0 { w.pressures = w.law.pressures(); w.pressures.truncate(12); w.pressures_at = w.tick.max(1); }
+    if w.tick.is_multiple_of(10) { let mut st = std::mem::take(&mut w.stations); inventory::stations(w, &mut st); w.stations = st; }
+    if w.tick.is_multiple_of(40) || w.pressures_at == 0 { w.pressures = w.law.pressures(); w.pressures.truncate(12); w.pressures_at = w.tick.max(1); }
     let (sway, sway_max) = w.magic.sway(EntityId::PLAYER);
     let p = &w.player;
     let mut h = 0x4D5Du64;
@@ -79,7 +79,7 @@ pub(crate) fn hud_refresh(w: &mut World) {
     if w.history_len != w.law.history.len() || w.history_sig != w.law_sig { w.history_len = w.law.history.len(); w.history_sig = w.law_sig; w.history_arc = Arc::new(w.law.history.clone()); }
     let (target_name, target_note) = target_text(w);
     let p = &w.player;
-    let talk = if p.talk.is_none() { None } else { w.mind.talk_view(w, p.talk) };
+    let talk = if p.talk.is_none() { None } else { w.mind.talk_view(&*w, p.talk) };
     let crate_open = p.crate_open.and_then(|c| w.chests.get(&c).map(|ch| (c, ch.slots.clone())).or_else(|| if inventory::chest_at(w, c) { Some((c, vec![ItemStack::default(); inventory::CRATE_SLOTS])) } else { None }));
     let creations: Vec<Thing> = w.creations.iter().map(|c| c.1.thing()).filter(|t| !w.retired.contains(t)).collect();
     let hud = HudView {

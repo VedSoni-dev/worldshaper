@@ -2,7 +2,7 @@
 use std::f32::consts::PI;
 
 /// Control-rate block: envelopes are per sample, pitch, filters and panning move once per block.
-pub const BLOCK: usize = 32;
+pub const BLOCK: usize = 64;
 
 /// xorshift32. Deterministic, so offline renders with the same seed are identical.
 #[derive(Clone, Copy, Debug)]
@@ -87,14 +87,14 @@ const AP_LEN: [usize; 4] = [241, 83, 211, 67];
 /// Eight-line feedback delay network with input diffusion. Used for the world (cave) and the music.
 pub struct Reverb {
     lines: [Vec<f32>; FDN], idx: [usize; FDN], lp: [f32; FDN], g: [f32; FDN], damp: f32,
-    ap: [Vec<f32>; 4], ap_i: [usize; 4], sr: f32, t60: f32, quiet: u32, cleared: bool,
+    ap: [Vec<f32>; 4], ap_i: [usize; 4], sr: f32, t60: f32, norm: f32, quiet: u32, cleared: bool,
 }
 impl Reverb {
     pub fn new(sr: f32, t60: f32) -> Reverb {
         let k = sr / 48_000.0;
         let mut r = Reverb {
             lines: std::array::from_fn(|i| vec![0.0; ((FDN_LEN[i] as f32 * k) as usize).max(8) | 1]), idx: [0; FDN], lp: [0.0; FDN], g: [0.0; FDN], damp: 0.5,
-            ap: std::array::from_fn(|i| vec![0.0; ((AP_LEN[i] as f32 * k) as usize).max(4)]), ap_i: [0; 4], sr, t60: 0.0, quiet: 0, cleared: true,
+            ap: std::array::from_fn(|i| vec![0.0; ((AP_LEN[i] as f32 * k) as usize).max(4)]), ap_i: [0; 4], sr, t60: 0.0, norm: 1.0, quiet: 0, cleared: true,
         };
         r.set(t60, 6000.0);
         r
@@ -104,6 +104,7 @@ impl Reverb {
         self.damp = lp_coef(damp_hz, self.sr);
         if (t60 - self.t60).abs() < 0.01 { return; }
         self.t60 = t60;
+        self.norm = (1.0 / t60.max(0.3)).sqrt().min(1.3);
         for i in 0..FDN { self.g[i] = 10f32.powf(-3.0 * self.lines[i].len() as f32 / (self.sr * t60.max(0.05))); }
     }
     pub fn buffers(&mut self) -> impl Iterator<Item = &mut Vec<f32>> { self.quiet = 0; self.cleared = false; self.lp = [0.0; FDN]; self.lines.iter_mut().chain(self.ap.iter_mut()) }
@@ -120,6 +121,7 @@ impl Reverb {
             }
         } else { self.quiet = 0; self.cleared = false; }
         let s = 0.353_553_4; // 1/sqrt(8)
+        let wet = wet * self.norm;
         for i in 0..n {
             let mut xl = il[i]; let mut xr = ir[i];
             for j in 0..4 {

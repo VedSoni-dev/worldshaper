@@ -51,7 +51,7 @@ impl UiPass {
         s.rebind(device); s
     }
     fn rebind(&mut self, device: &wgpu::Device) {
-        let t = |binding, v: &wgpu::TextureView| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
+        fn t(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> { wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) } }
         self.bind0 = Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("ui"), layout: &self.layout0, entries: &[wgpu::BindGroupEntry { binding: 0, resource: self.uniform.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
             t(2, &self.atlas_view[0]), t(3, &self.atlas_view[1]), t(4, &self.icons.view), t(5, &self.previews.view), t(6, &self.backdrop)] }));
     }
@@ -121,7 +121,7 @@ impl UiPass {
     /// Render icons and person previews asked for by this frame's list. Encode before the pass that calls `draw`.
     pub fn offscreen(&mut self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, reg: &Registry) { self.icons.update(queue, enc, reg); self.previews.update(queue, enc, self.time); }
     /// Record the draws. Does not consume anything: may be called again for a capture.
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         let Some(b0) = &self.bind0 else { return };
         if self.inst.is_empty() { return; }
         pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, b0, &[]); pass.set_vertex_buffer(0, self.buf.slice(..));

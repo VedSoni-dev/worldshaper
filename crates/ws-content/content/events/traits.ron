@@ -1,0 +1,15 @@
+// Habits a new species picks up when a property ends high (up: true, >= 60 after rising) or low (up: false, <= 20 after falling). At most two per species.
+[
+(prop: Fearful, up: true, rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 200)], chance: 6000, cooldown: 100)),
+(prop: Fearful, up: false, rule: (on: Hurt, do: [Goal(who: Me, goal: Attack, toward: Other, dur: 200)], chance: 5000, cooldown: 200)),
+(prop: Nocturnal, up: true, rule: (on: DayPhase(Dawn), do: [Goal(who: Me, goal: Sleep, toward: Me, dur: 2000)])),
+(prop: Social, up: true, rule: (on: Hurt, do: [Emit(signal: "pack_call", r: 12)], cooldown: 200)),
+(prop: Burrow, up: true, rule: (on: Hurt, do: [Teleport(who: Me, r: 8), Fx(fx: "dust", sound: "dig_soil")], chance: 5000, cooldown: 400)),
+(prop: Curious, up: true, rule: (on: Sees(what: (kinds: 16)), do: [Goal(who: Me, goal: Take, toward: Other, dur: 200)], chance: 3000, cooldown: 200)),
+(prop: Tameable, up: true, rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300)], chance: 1500, cooldown: 400)),
+(prop: Stealth, up: true, rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Idle, toward: Me, dur: 200)], chance: 5000, cooldown: 200)),
+(prop: Aggressive, up: true, rule: (on: Sees(what: (kinds: 2, tag: "predator")), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 200)], chance: 4000, cooldown: 200)),
+(prop: Sacred, up: true, rule: (on: DayPhase(Night), do: [Fx(fx: "glow_motes", sound: "hum")])),
+(prop: Speed, up: true, rule: (on: Hurt, do: [Push(who: Me, dir: Away, force: 60)], cooldown: 100)),
+(prop: Senses, up: true, rule: (on: Hears(min_r: 8), do: [Goal(who: Me, goal: Guard, toward: Me, dur: 100)], cooldown: 200)),
+]

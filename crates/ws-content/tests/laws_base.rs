@@ -4,8 +4,10 @@ use ws_content::{content, parse_list};
 use ws_types::*;
 
 const TEXT: &str = include_str!("../content/laws/base.ron");
-/// Stand-ins for `bind`: a creature, a block, an item.
-const SAMPLES: [&str; 3] = ["wolf", "plank", "bread"];
+/// Stand-ins for `bind`: a creature, a block, an item, a tree trunk (whose `bind.leaf` and `bind.sapling` ws-law resolves).
+const SAMPLES: [&str; 4] = ["wolf", "plank", "bread", "paleleaf_log"];
+/// ws-mind's key for the player as the subject of a belief ("is_wise:you").
+const YOU: &str = "you";
 /// Signals with no rule in this file: ws-mind is expected to act on them.
 const MIND_HOOKS: [&str; 3] = ["build_like_player", "post_watch", "village_project"];
 const FX: &str = "dust leaves splash steam spark flame smoke petals glow_motes heal poison frost shock crumble hearts anger tears stars confetti fizzle ripple blood_none";
@@ -24,7 +26,15 @@ const DESIGNED: &str = "hunted_go_nocturnal prey_grows_wary pack_remembers trees
 /// The shipped file, or a draft: `WS_LAWS_FILE=/path/to/draft.ron` checks a file before it is installed.
 fn text() -> String { std::env::var("WS_LAWS_FILE").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_else(|| TEXT.to_string()) }
 fn laws() -> Vec<LawTemplate> { parse_list(&text()).unwrap_or_else(|e| panic!("laws/base.ron: {e}")) }
-fn bound(sample: &str) -> Vec<LawTemplate> { parse_list(&text().replace("\"bind\"", &format!("\"{sample}\""))).unwrap_or_else(|e| panic!("laws/base.ron with {sample}: {e}")) }
+/// The file with `bind` filled in the way ws-law's binder does it: tree parts only exist when the bound block is a trunk.
+fn bound(sample: &str) -> Vec<LawTemplate> {
+    let tree = content().registry.trees.iter().find(|t| t.trunk == s(sample));
+    let part = |k: Option<Sym>| k.filter(|k| k.is_some()).map(|k| k.as_str()).unwrap_or("no.such.thing");
+    let mut x = text();
+    for (hole, with) in [("bind.leaf", part(tree.map(|t| t.leaf))), ("bind.sapling", part(tree.map(|t| t.sapling))), ("bind.fruit", part(tree.map(|t| t.fruit))), ("bind.trunk", sample), ("bind", sample)] { x = x.replace(&format!("\"{hole}\""), &format!("\"{with}\"")); }
+    parse_list(&x).unwrap_or_else(|e| panic!("laws/base.ron with {sample}: {e}"))
+}
+fn is_bound(k: Sym) -> bool { k.as_str() == BIND || k.as_str().starts_with("bind.") }
 fn all_rules(t: &LawTemplate) -> impl Iterator<Item = (&LawRule, bool)> { t.law.rules.iter().map(|r| (r, false)).chain(t.omen_rules.iter().map(|r| (r, true))) }
 fn cost(r: &Rule) -> u32 { r.effects.iter().map(|e| e.cost()).sum() }
 fn s(k: &str) -> Sym { Sym::new(k) }
@@ -84,15 +94,17 @@ fn resolves(x: &Sel, r: &Registry) -> bool {
 
 #[test] fn texts_and_names() {
     for t in laws() {
-        let k = t.law.key; let holes = |x: &str| x.matches("{s}").count() + x.matches("{ss}").count();
+        let k = t.law.key; let holes = |x: &str| ["{s}", "{ss}", "{S}", "{Ss}"].iter().map(|h| x.matches(h).count()).sum::<usize>();
         assert!(t.law.name.len() + 11 * holes(&t.law.name) <= limits::NAME_LEN, "{k}: name too long once a thing's name is filled in");
         assert!(t.law.text.len() + 11 * holes(&t.law.text) <= limits::LORE_LEN, "{k}: sentence too long");
         assert!(t.law.text.len() >= 60 && t.omen.len() >= 25 && t.murmur.len() >= 25, "{k}: needs a real sentence, omen and murmur");
         assert!(t.omen.len() <= 150 && t.murmur.len() <= limits::SAY_LEN, "{k}: omen or murmur too long");
-        let bound = as_text(&t).contains("\"bind\"");
+        let bound = as_text(&t).contains("\"bind");
         for x in [&t.law.name, &t.law.text, &t.omen, &t.murmur] {
             assert!(bound || holes(x) == 0, "{k}: uses {{s}} but binds nothing");
-            assert!(!x.replace("{ss}", "").replace("{s}", "").contains(['{', '}']), "{k}: stray brace");
+            assert!(!x.replace("{ss}", "").replace("{s}", "").replace("{Ss}", "").replace("{S}", "").contains(['{', '}']), "{k}: stray brace");
+            // ws-law lower-cases the name it fills in (and title-cases it in law names), so a sentence may not open with the lower-case hole.
+            assert!(std::ptr::eq(x, &t.law.name) || (!x.starts_with("{s") && !x.contains(". {s") && !x.contains("? {s")), "{k}: a sentence starts with {{s}}; use {{S}} or {{Ss}}");
         }
         assert!(!bound || holes(&t.law.name) > 0 || holes(&t.law.text) > 0, "{k}: binds a thing but never names it");
         assert!(ICONS.split_whitespace().any(|i| t.law.icon == s(i)), "{k}: unknown icon {}", t.law.icon);
@@ -104,12 +116,16 @@ fn resolves(x: &Sel, r: &Registry) -> bool {
 fn as_text(t: &LawTemplate) -> String { ron::to_string(t).unwrap_or_default() }
 
 #[test] fn selectors_match_shipped_things() {
-    let reg = &content().registry; let bind = s(BIND);
+    let reg = &content().registry;
     for t in laws() {
         let k = t.law.key;
         let mut all: Vec<&Sel> = all_rules(&t).flat_map(|(r, _)| sels(r)).collect();
         all.extend(t.law.mods.iter().map(|m| &m.sel)); all.extend(t.feeds.iter().map(|f| &f.sel)); all.extend(t.gates.iter().map(|g| &g.sel));
-        for x in all { if x.id != bind { assert!(resolves(x, reg), "{k}: nothing shipped matches {x:?}"); } }
+        for x in all { if !is_bound(x.id) && x.id != s(YOU) { assert!(resolves(x, reg), "{k}: nothing shipped matches {x:?}"); } }
+        // Tree parts may only stand in selectors (ws-law resolves them; the content check does not know them).
+        for (r, _) in all_rules(&t) { for e in &r.rule.effects { match e {
+            Effect::SetBlock { to: BlockRef::Id(x), .. } | Effect::Spread { to: BlockRef::Id(x), .. } | Effect::Drop { item: x, .. } | Effect::Spawn { what: SpawnRef::Species(x), .. } => assert!(!x.as_str().starts_with("bind."), "{k}: {x} outside a selector"),
+            _ => {} } } }
         for (r, _) in all_rules(&t) {
             assert!(r.host.kinds.0 != 0, "{k}: a host needs kinds (0 would be read as a block)");
             for e in &r.rule.effects { if let Effect::Fx { fx, sound } = e {
@@ -219,6 +235,13 @@ fn as_text(t: &LawTemplate) -> String { ron::to_string(t).unwrap_or_default() }
     for g in LawGroup::ALL { let n = v.iter().filter(|t| t.group == *g).count(); assert!(n >= 6, "{g:?} has {n} laws"); }
     for tier in Tier::ALL { assert!(v.iter().any(|t| t.tier == *tier), "{tier:?}"); }
     for a in ARCHETYPES.split_whitespace() { let n = v.iter().filter(|t| t.law.tags.contains(&s(a))).count(); assert!(n >= 3, "{a} has {n} laws"); }
+    // Different lives, different worlds: no two kinds of player share more than a third of their laws.
+    let set = |a: &str| -> Vec<Sym> { v.iter().filter(|t| t.law.tags.contains(&s(a))).map(|t| t.law.key).collect() };
+    let kinds: Vec<&str> = ARCHETYPES.split_whitespace().collect();
+    for (i, a) in kinds.iter().enumerate() { for b in &kinds[i + 1..] {
+        let (x, y) = (set(a), set(b)); let both = x.iter().filter(|k| y.contains(k)).count();
+        assert!(both * 3 <= x.len() + y.len() - both, "{a} and {b} share {both} of {} laws", x.len() + y.len() - both);
+    } }
     // An archetype must be able to reach a law at the Tame setting too.
     for a in ARCHETYPES.split_whitespace() { assert!(v.iter().any(|t| t.law.tags.contains(&s(a)) && t.wild == 1 && t.tier == Tier::Minor), "{a} has no gentle first law"); }
     for n in ["folk", "crops", "tamed", "home", "night", "far", "creation", "wild"] { assert!(v.iter().any(|t| t.feeds.iter().any(|f| f.src == FeedSrc::Neglect(s(n)))), "nothing answers neglect of {n}"); }

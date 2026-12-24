@@ -11,7 +11,10 @@ pub enum ShelfMsg {
     Worlds(Vec<WorldMeta>),
     Thumb(String, Thumb),
     Creations(Vec<Creation>),
-    Imported { file: PathBuf, result: Result<WorldMeta, String> },
+    /// The file's card was read and looks like a world; the full check is running.
+    ImportRead { file: PathBuf },
+    /// `read` = the card could be read (the failure, if any, came from the full check).
+    Imported { file: PathBuf, read: bool, result: Result<WorldMeta, String> },
     CreationImported(Result<Creation, String>),
     /// A finished operation the player should hear about: (message, ok).
     Note(String, bool),
@@ -51,7 +54,13 @@ impl Shelf {
                         .and_then(|c| guarded("This creation could not be saved", || ws_save::library_add(&c)).map(|_| c));
                     let _ = tx.send(ShelfMsg::CreationImported(r));
                 }
-                _ => { let result = guarded("This world could not be imported", || ws_save::import(&file)); let _ = tx.send(ShelfMsg::Imported { file, result }); }
+                _ => {
+                    // Card first (reads under 1 MB), then the full validation into a new copy.
+                    if let Err(e) = guarded("This file could not be read", || ws_save::import_preview(&file)) { let _ = tx.send(ShelfMsg::Imported { file, read: false, result: Err(e) }); return; }
+                    let _ = tx.send(ShelfMsg::ImportRead { file: file.clone() });
+                    let result = guarded("This world could not be imported", || ws_save::import(&file));
+                    let _ = tx.send(ShelfMsg::Imported { file, read: true, result });
+                }
             }
         });
     }

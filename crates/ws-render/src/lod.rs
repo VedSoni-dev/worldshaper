@@ -37,6 +37,33 @@ pub struct Lod {
     pub quads: u32,
 }
 
+/// Tree tops arrive as one bump per tree; from far away a wood should read as one mass. Close small gaps between
+/// neighbouring crowns and round crown heights to 3 m so the mesher can merge them into slabs.
+fn soften_canopy(t: &mut LodTile) {
+    let top = |t: &LodTile, i: usize| t.height[i] as i32 + t.canopy[i] as i32;
+    let mut fill = [0u8; 256];
+    for z in 0..16i32 { for x in 0..16i32 {
+        let i = (x | z << 4) as usize;
+        if t.canopy[i] > 0 { continue; }
+        let (mut n, mut sum) = (0, 0);
+        for (dx, dz) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+            let (nx, nz) = (x + dx, z + dz);
+            if !(0..16).contains(&nx) || !(0..16).contains(&nz) { continue; }
+            let k = (nx | nz << 4) as usize;
+            if t.canopy[k] > 0 { n += 1; sum += top(t, k); }
+        }
+        if n >= 3 { fill[i] = (sum / n - 1 - t.height[i] as i32).clamp(0, 40) as u8; }
+    } }
+    for i in 0..256 {
+        if t.water[i >> 5] >> (i & 31) & 1 != 0 { continue; }
+        let c = t.canopy[i].max(fill[i]);
+        if c == 0 { continue; }
+        let h = t.height[i] as i32;
+        let q = ((h + c as i32 + 1) / 3) * 3;
+        t.canopy[i] = (q - h).clamp(1, 60) as u8;
+    }
+}
+
 fn blank() -> LodTile { LodTile { pos: ColumnPos::new(0, 0), height: [0; 256], top: [ws_types::BlockId::AIR; 256], canopy: [0; 256], water: [0; 8] } }
 
 impl Lod {
@@ -60,7 +87,7 @@ impl Lod {
         let p = LodParams::new(reg, sea_level);
         if self.have_params && p.sea_level == self.params.sea_level && p.water == self.params.water && p.leaf == self.params.leaf { return; }
         self.params = p; self.have_params = true;
-        for (_, &i) in &self.map { self.mark(i); }
+        for i in 0..self.tiles.len() as u32 { if self.tiles[i as usize].used { self.mark(i); } }
     }
     pub fn sea_level(&self) -> i32 { self.params.sea_level }
     fn mark(&mut self, i: u32) { let t = &mut self.tiles[i as usize]; if !t.dirty { t.dirty = true; self.dirty.push(i); } }
@@ -78,6 +105,7 @@ impl Lod {
             }
         };
         self.tiles[i as usize].data = tile;
+        soften_canopy(&mut self.tiles[i as usize].data);
         self.mark(i);
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { if let Some(&n) = self.map.get(&ColumnPos::new(pos.x + dx, pos.z + dz)) { self.mark(n); } }
     }
@@ -116,6 +144,15 @@ impl Lod {
     pub fn update(&mut self, gpu: &Gpu, secs: &Sections, cam_block: IVec3, cam_frac: Vec3, frustum: &Frustum, far: f32, now: f32, budget: usize) {
         let cam_col = ColumnPos::new(cam_block.x >> 5, cam_block.z >> 5);
         self.solid.clear(); self.fading.clear(); self.quads = 0;
+        let mut done = 0;
+        while done < budget {
+            let Some(i) = self.dirty.pop() else { break };
+            let t = &mut self.tiles[i as usize];
+            if !t.used || !t.dirty { continue; }
+            t.dirty = false;
+            self.remesh(gpu, i);
+            done += 1;
+        }
         let keep = ((far / 32.0) as i64 + 3).max(8);
         let mut evict: Option<u32> = None;
         for i in 0..self.tiles.len() as u32 {
@@ -142,15 +179,6 @@ impl Lod {
             if fade == NEVER { self.solid.push(d); } else { self.fading.push(d); }
         }
         if let Some(i) = evict { self.drop_tile(i); }
-        let mut done = 0;
-        while done < budget {
-            let Some(i) = self.dirty.pop() else { break };
-            let t = &mut self.tiles[i as usize];
-            if !t.used || !t.dirty { continue; }
-            t.dirty = false;
-            self.remesh(gpu, i);
-            done += 1;
-        }
     }
     pub fn pending(&self) -> usize { self.dirty.len() }
 }

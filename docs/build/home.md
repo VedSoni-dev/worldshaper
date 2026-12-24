@@ -39,3 +39,8 @@ Sheet content geometry is `home_main.rs::inner()` (24 inset, 16 under the header
 - Creations cannot be renamed or favourited from the library (no action for either).
 - `BringCreation(Thing)` carries no world id: from Home it means the last played world.
 - Settings that ui.md lists but `AppSettings` lacks (aim assist, pad options, output device, caption split, crosshair, hold time) have no control.
+
+## Looking at the menus without a GPU
+`scripts/cargo-lock.sh run --release -p ws-ui --example home_shots -- <out dir> [scene prefix ...]` paints every screen at 1280x720 and 1920x1080 to PNG (62 images) from `demo_data()`. The painter is a stand-in: backdrop, thumbnails, thing icons and the person are placeholders; boxes, glass, shadows and text are the real draw list. `HomeUi::stage("worlds_delete")` etc. puts the menus in a named state (shots and tests only).
+The Home scrim is drawn by `home_main.rs::scrim` (whole-device-pixel strips, no overlap, at most 2 alpha steps apart), not `Ui::scrim_left`; `home_scrim_has_no_seams_at_any_size` checks it. Pause can reuse it if `scrim` is made public.
+Measured on the test Mac (M6): every sheet builds in 0.004 to 0.48 ms per frame (Creations with 507 cards is the slowest), 290 to 790 draw items, at 1280x720, 1920x1080 and 1024x640.

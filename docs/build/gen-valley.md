@@ -6,13 +6,18 @@ Every pass is a pure function of (settings, registry, world position). Anything 
 from its own origin by each column it touches.
 
 ## Check images
-`scripts/cargo-lock.sh run --release -p ws-gen --example features -- <out_dir> [valley village sections caves trees wild]`
+`scripts/cargo-lock.sh run --release -p ws-gen --example features -- <out_dir> [valley village ground sections caves trees wild]`
 Top views, vertical cuts (village, Yawn, hut, knoll-to-Gap), cave slices, all 12 tree shapes. Prints ms per column.
 
 ## Valley (`valley.rs`)
 - Height is the formula of first-ten-minutes.md 2.1 (exp replaced by a rational bell so all machines agree), plus `PADS`
-  (level ground under buildings), a wandering south cliff and north ridge, and a rounded outline: fully authored within
-  ~228 blocks of the origin, blended out by 300. All y values below are for sea level 96 and shift with `sea_level`.
+  (level ground under buildings). There is no rectangle: `Valley::weight` is 1 within 190 blocks of the knoll and fades to 0
+  between about 236 and 340 blocks along an outline bent by slow noise (`OUTER` = 384 is only a cheap bound). The south cliff is
+  sheer at The Yawn and bends north into a bowl while losing height; the north ridge varies 25-40 high around The Gap; rolling
+  hills rise towards the rim. Forced biomes end in tongues (`w > 0.5 + noise`), and towards the rim each tree root picks the
+  valley rule or the wild rule by `w`, so woods feather. The river rises at Wren Spring (-176,-88) and leaves Glasswater east
+  through a gap to The Sink (292,-8), a pool in a hollow; the stream keeps its own corridor of authored ground.
+  All y values below are for sea level 96 and shift with `sea_level`.
 - Tune: `RIVER`, `BUMPS`, `PADS`, `PATHS`, `NATURAL` tables at the top of the file. Buildings: edit `gen_structs.py`
   (recipes + placement list `P`), then `python3 docs/build/gen_structs.py crates/ws-content/content/structures/valley.ron crates/ws-gen/src/valley_tables.rs`.
 - API: `Valley::place("home_tull_bed") -> Option<BlockPos>`, `places()`, `landmarks()`, `sight_lines()`, `tree_rule()`, `top(x, z)`.
@@ -106,13 +111,14 @@ Natural landmarks (y = ground + 1, ask `place(key)`): `knoll` (0,0) spawn 0,109,
 `grove` old grove (-43,-104), 5 elders; `boundary` 4 boundary stones at z -15, x -40/-35/-30/-25 (field to the north, pasture to the south);
 `stones` The Count (70,-110) y129, 7 stones + altar; `old_arch` (58,-20) deck y98 with a 2 block gap at z -20..-19; `lake` (120,36), islet (128,40);
 `wolf_wood` (-130,30) r55 (biome pinehold); `wolf_den` (-146,41); `cave` The Yawn mouth (18,79) y104; `yawn_chamber` (18,91,154);
-`stepping` (-60,-48), stones x -61..-60, z -55..-41; `gap` (10,-200); `spring` (-200,-96).
+`stepping` (-60,-48), stones x -61..-60, z -55..-41; `gap` (10,-200); `spring` (-176,-88); `sink` (292,-8).
 Who lives where: Venn = Odra + Pip, Tull = Brannoc + Sela, Karsh = Dov, Quill = Wessa, Orrel = Tam, Hesk, Ilka, Dell = Maro + Kessa (cellar), Fennick = Jun.
 The bakery has the root cellar (`bakery_cellar`); Dov's log pile is `forge_pile`; the stall's hidden weight crate is `stall_weight`; Tam's roof is `shrine_roof`.
 
 ## Caves (`caves.rs`)
 Tunnels (worms, 0-3 per column, radius 1.9-4, up to 110 blocks, one in ten is a shaft), caverns on a 96 m grid (65%; a third are
 aquifers with a pool and wen ore under it), lumen grottoes on a 352 m grid (y 28-60), keening hollows on an 800 m grid (y 6-19, quicksilt).
+Nothing may open a cell in or beside a pool except the pool's own room, and liquid ore pockets only replace enclosed rock, so no liquid stands against air.
 `cap` keeps a roof under water, near the shore and under the valley (12 blocks). Tune `GRIDS`, the worm count table and radii.
 `caves::cave_biome(g, x, y, z)` gives `lumen_grotto` / `keening_hollows`; ore rules with those biomes use it. Column biomes are not changed.
 Grottoes and hollows are returned by `Generator::landmarks`.
@@ -129,15 +135,16 @@ the valley, `Valley::tree_rule`. Shapes wider than 6 (Giant) root only on every 
 ## Structures (`structures.rs`)
 `stamp(reg, def, origin, rot, buf, foundation)`: rot = quarter turns clockwise, unrotated doors face south. Layer `sink` replaces the top
 ground block. Spawn rules: one candidate per `spacing` square; needs level dry ground (or water for defs tagged `water`); `underground`
-uses y_min..y_max as floor depth. Nothing spawns within 328 blocks of the origin when the valley exists.
+uses y_min..y_max as floor depth.
+Facing (level nibble, meshing.md) is set while stamping, from the layout itself: ladders hang on the solid block beside them, door leaves sit on the
+outer face of their wall, stairs rise towards the higher neighbour, a slab under a ceiling is an upper slab; all turned with the rotation. Nothing spawns within 328 blocks of the origin when the valley exists.
 
 ## Measured (M-series, release)
 Whole column, all passes: 0.70 ms wild, 0.91 ms valley. Caves open 3.8% of the rock in a 64 column sample.
 Within 160 m of the knoll: char 1847, russet 1694, wen 934, harrow 821, keening 191 blocks.
 
 ## Known gaps
-- Blocks have no facing, so doors, stairs and ladders are stamped without orientation.
-- Tunnels that cut a pool or pass beside one leave water standing against air; the sim's water will flow there.
-- The river starts at a spring inside the valley and ends in the lake; it does not join the lead's rivers.
+- The valley's stream starts at a spring and ends in The Sink; it does not join the wild rivers.
+- Village roofs are tall for their walls (stepped thatch, five layers over three).
 - Buildings are simple (plank or stone walls, stepped thatch gables); the hut's "crooked" lean is one block.
 - Cave biomes do not set `Column::biomes` (it is 2D), so music/fog for grottoes must come from `cave_biome` or landmarks.

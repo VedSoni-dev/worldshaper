@@ -14,9 +14,12 @@ rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 libc.workspace = true
+arrayvec.workspace = true
+
+# macOS only; Windows uses platform_windows.rs (docs/build/windows.md).
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
 objc2-foundation.workspace = true
-arrayvec.workspace = true
 
 [dev-dependencies]
 png.workspace = true

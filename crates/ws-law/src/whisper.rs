@@ -94,11 +94,11 @@ impl LawState {
     fn whisper_fire(&mut self, p: Pending, w: &dyn WorldRead, ops: &mut Vec<Op>) {
         let Some(def) = WHISPERS.get(p.def as usize) else { return };
         let (tick, reg) = (w.tick(), w.registry());
-        let n = inst::names(reg, p.what);
+        let mut n = inst::names(reg, p.what);
         let named = !n.u.is_empty();
+        if !named { n = crate::state::Names { s: "thing".into(), ss: "things".into(), u: "thing".into(), uu: "things".into() }; }
         let au = if named { inst::a(&n.u) } else { "something".to_string() };
-        let mut text = inst::fill(def.text, &n, false).replace("{au}", &au).replace("{q}", if p.quote.is_empty() { "something" } else { &p.quote });
-        if !named { text = text.replace("{u}", "that kind").replace("  ", " "); }
+        let text = inst::fill(def.text, &n, false).replace("{au}", &au).replace("{q}", if p.quote.is_empty() { "something" } else { &p.quote });
         let player = w.entity(EntityId::PLAYER).map(|i| BlockPos::from_vec(i.pos)).unwrap_or(p.pos);
         // A villager to do the walking over, repeating or humming, when the whisper needs one.
         let mut who = p.other;
@@ -130,7 +130,7 @@ impl LawState {
         let player = w.entity(EntityId::PLAYER);
         let ppos = player.map(|i| BlockPos::from_vec(i.pos)).unwrap_or(l.anchor);
         let mut near = std::mem::take(&mut self.rt.scratch);
-        let mut crowd = |at: BlockPos, r: f32, near: &mut Vec<EntityInfo>| { near.clear(); w.near(Vec3::new(at.x as f32, at.y as f32, at.z as f32), r, 12, near); };
+        let crowd = |at: BlockPos, r: f32, near: &mut Vec<EntityInfo>| { near.clear(); w.near(Vec3::new(at.x as f32, at.y as f32, at.z as f32), r, 12, near); };
         match def.id {
             "leaf_shiver" => if dt % 20 == 0 {
                 let o = [(2, 3, 1), (-3, 4, 2), (1, 5, -3)][(dt / 20).min(2) as usize];

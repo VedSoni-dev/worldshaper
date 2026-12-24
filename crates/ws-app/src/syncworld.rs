@@ -65,7 +65,7 @@ impl SyncWorld {
         self.cmds.append(&mut self.replies);
         self.cmds.extend_from_slice(cmds);
         let t0 = now_ns();
-        self.world.tick(&self.cmds);
+        self.world.advance(&self.cmds);
         let ms = (now_ns() - t0) as f32 / 1e6;
         self.tick_ms.push(ms);
         self.world.snapshot(&mut self.snap);

@@ -38,7 +38,7 @@ fn down13(uv: vec2<f32>) -> vec3<f32> {
 
 // Filmic curve with a long soft shoulder; highlights lose a little saturation, like paint running out of pigment.
 fn curve(x: vec3<f32>) -> vec3<f32> {
-    let a = 2.35; let b = 0.03; let c = 2.20; let d = 0.62; let e = 0.14;
+    let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 @fragment fn fs_tonemap(v: FsTri) -> @location(0) vec4<f32> {
@@ -63,7 +63,7 @@ fn curve(x: vec3<f32>) -> vec3<f32> {
     m *= 1.0 - 0.34 * smoothstep(0.32, 0.95, length(q) * 1.25);
     let gr = hash21(floor(v.pos.xy * 0.75) + vec2<f32>(f32(G.cam_block.w & 63), 0.0)) - 0.5;
     let paper = hash21(floor(v.pos.xy * 0.5)) - 0.5;
-    m += (gr * 0.012 + paper * 0.014) * (0.35 + 0.65 * (1.0 - ml));
+    m += (gr * 0.008 + paper * 0.010) * (0.25 + 0.75 * smoothstep(0.02, 0.35, ml));
     // brightness setting: gamma around the default
     m = pow(max(m, vec3<f32>(0.0)), vec3<f32>(G.extra.x));
     return vec4<f32>(m, 1.0);
@@ -152,7 +152,7 @@ fn pl(c: vec3<f32>) -> f32 { return sqrt(max(dot(c, vec3<f32>(0.299, 0.587, 0.11
 // Plain bilinear copy; 2x2 taps make it a fair box filter for reductions up to 4x.
 @fragment fn fs_copy(v: FsTri) -> @location(0) vec4<f32> {
     let px = 0.5 / vec2<f32>(textureDimensions(src));
-    let s = vec2<f32>(textureDimensions(src)) * dpdx(v.uv).x;
+    let s = f32(textureDimensions(src).x) * abs(dpdx(v.uv).x);
     let k = clamp(s * 0.5, 0.0, 2.0);
     let c = tap(v.uv + px * vec2<f32>(-k, -k)) + tap(v.uv + px * vec2<f32>(k, -k)) + tap(v.uv + px * vec2<f32>(-k, k)) + tap(v.uv + px * vec2<f32>(k, k));
     return vec4<f32>(c * 0.25, 1.0);

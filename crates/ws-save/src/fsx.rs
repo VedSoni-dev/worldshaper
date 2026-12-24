@@ -73,9 +73,15 @@ pub struct Lock(#[allow(dead_code)] File);
 /// None = another instance has this world open.
 pub fn try_lock(dir: &Path) -> io::Result<Option<Lock>> {
     let f = OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("world.lock"))?;
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 { return Ok(Some(Lock(f))); }
-    let e = io::Error::last_os_error();
-    if e.kind() == io::ErrorKind::WouldBlock { Ok(None) } else { Err(e) }
+    // A process being spawned holds copies of our descriptors for an instant, and with them a lock we just
+    // released. So "busy" is only believed after it has stayed busy for a quarter of a second.
+    for attempt in 0..26 {
+        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 { return Ok(Some(Lock(f))); }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::WouldBlock { return Err(e); }
+        if attempt < 25 { std::thread::sleep(std::time::Duration::from_millis(10)); }
+    }
+    Ok(None)
 }
 
 fn cpath(p: &Path) -> io::Result<CString> { CString::new(p.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput)) }

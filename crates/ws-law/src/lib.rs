@@ -13,9 +13,10 @@ mod whisper;
 use deeds::{Deed, Syms};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use state::Who;
 use state::*;
 use std::sync::Arc;
-use ws_types::{glam::Vec3, *};
+use ws_types::*;
 
 pub use book::explain;
 pub use ledger::Cell as DeedCell;
@@ -34,7 +35,7 @@ pub(crate) struct Compiled {
 pub(crate) struct Rt {
     pub ready: bool, pub cp: Arc<Compiled>, pub source: Option<Arc<Vec<LawTemplate>>>,
     pub matches: FxHashMap<(u16, u8, Thing), bool>, pub reg_version: u32, pub terrain_ix: FxHashMap<Sym, u32>,
-    pub scratch: Vec<EntityInfo>, pub harvested: Vec<BlockPos>, pub planted: Vec<BlockPos>, pub witness: (u64, bool, EntityId),
+    pub scratch: Vec<EntityInfo>, pub harvested: Vec<BlockPos>, pub planted: Vec<BlockPos>, pub witness: (u64, bool, EntityId), pub clean: bool,
 }
 
 /// Complete saved state of the law system. Owned by ws-sim's World.
@@ -126,7 +127,7 @@ impl LawState {
             if r.pts == 0 && r.held.is_none() { continue; }
             let pct = self.pct(r, tp.t.tier, g);
             let top = r.contrib.iter().max_by_key(|c| c.pts);
-            let done = top.map(|c| { let named = c.what.key.is_some() && c.what == r.bind || c.sub != SUB_NONE && r.bind.key.is_some(); let p = book::phrase(c, &r.names, named, &r.quote, r.of, self.parent_name(r.parent)); if c.sub == SUB_BELIEF { inst::cap_first(&p) } else { format!("{} {p}", if c.who == Who::You { "You have" } else { "The villagers have" }).replace("have left", "have left").replace("You have lived", "You have lived") } }).unwrap_or_default();
+            let done = top.map(|c| { let named = c.what.key.is_some() && c.what == r.bind || c.sub != SUB_NONE && r.bind.key.is_some(); let p = book::phrase(c, &r.names, named, &r.quote, r.of, self.parent_name(r.parent)); if c.sub == SUB_BELIEF { inst::cap_first(&p) } else { format!("{} {p}", if c.who == Who::You { "You have" } else { "The villagers have" }) } }).unwrap_or_default();
             let omen = inst::cap_first(&inst::fill(&tp.t.omen, &r.names, false));
             let hint = if let Some(l) = r.held { format!("{done}. Blocked by a locked law: {}. Unlock that first, or leave things as they are.", self.law(l).map(|x| x.name.as_str()).unwrap_or("an older law")) }
                 else { match r.stage {
@@ -159,7 +160,7 @@ impl LawState {
             if matches!(l.status, LawStatus::Active | LawStatus::Locked) && s.laws.len() < sig::SIG_LAWS { s.laws.push((l.key.stable_hash(), TIER_WEIGHT[m.tier as usize] * l.strength.min(100) as u16)); }
         }
         s.laws.sort();
-        let mut fam = |kind: ThingKind, key: Sym, base: &Props, eff: &Props, made: bool, out: &mut Vec<(u64, Props)>| {
+        let fam = |kind: ThingKind, key: Sym, base: &Props, eff: &Props, made: bool, out: &mut Vec<(u64, Props)>| {
             if out.len() + 2 > sig::SIG_PROPS || key.is_none() { return; }
             let k = sig::family_key(Thing { kind, key });
             if made { out.push((k, *eff)); return; }
@@ -291,7 +292,6 @@ impl LawState {
         c.speed = if s.rules.laws_enabled { s.change_speed_pct.min(500) } else { 0 };
         if c.wild_pct != s.change_wildness_pct { c.wild_pct = s.change_wildness_pct; c.version = c.version.wrapping_add(1); }
         c.day_ticks = s.ticks_per_day().max(2); c.classic = s.classic_valley;
-        if matches!(s.mode, GameMode::Creative) != self.rt.witness.1 && false { /* mode is read where it matters */ }
     }
     fn flush_notices(&mut self, ops: &mut Vec<Op>) {
         for n in self.core.notices.drain(..) {
@@ -323,7 +323,7 @@ impl LawState {
     /// Attach templates and rebuild everything derived. Runs once after `new`, `load` or plain deserialisation.
     fn ensure(&mut self) {
         if self.rt.ready { return; }
-        if self.core.next_law == 0 { self.sanitize(); }
+        if !self.rt.clean { self.sanitize(); }
         let sy = Syms::default();
         let source: Vec<LawTemplate> = match &self.rt.source { Some(s) => s.as_ref().clone(), None => ws_content::content().laws.clone() };
         let mut all: Vec<LawTemplate> = source.into_iter().chain(self.core.custom.iter().cloned()).filter(|t| t.law.key.is_some() && !t.feeds.is_empty()).collect();
@@ -370,15 +370,15 @@ impl LawState {
         self.history.truncate(limits::HISTORY_ENTRIES);
         for h in &mut self.history { h.title = text::clean(&h.title, limits::NAME_LEN * 2); h.text = text::clean(&h.text, limits::LORE_LEN * 2); h.weight = h.weight.min(100); h.cause.line = text::clean(&h.cause.line, limits::LORE_LEN); h.cause.actor = text::clean(&h.cause.actor, limits::NAME_LEN); h.cause.counts.truncate(4); h.cause.from.truncate(8); c.next_entry = c.next_entry.max(h.id.0.saturating_add(1)); }
         c.records.truncate(RECORD_CAP); c.records.sort_by(|a, b| (a.tpl, a.bind).cmp(&(b.tpl, b.bind))); c.records.dedup_by(|a, b| (a.tpl, a.bind) == (b.tpl, b.bind));
-        for r in &mut c.records { clamp_names(&mut r.names); r.quote = text::clean(&r.quote, limits::SAY_LEN); r.reverts = r.reverts.min(8); r.pts = r.pts.min(1 << 24); r.serial &= 0x0FFF_FFFF; if r.stage == Stage::Proposed { r.stage = Stage::Ready; } r.held = None; }
+        for r in &mut c.records { clamp_names(&mut r.names); r.quote = text::clean(&r.quote, limits::SAY_LEN); r.reverts = r.reverts.min(8); r.pts = r.pts.min(1 << 24); r.serial &= 0x0FFF_FFFF; }
         c.queue.truncate(QUEUE_CAP); c.queue.retain_mut(|q| clamp_law(&mut q.law));
-        c.approved.clear(); c.notices.truncate(64); c.custom.truncate(CUSTOM_CAP); for t in &mut c.custom { clamp_template(t); }
+        c.approved.truncate(4); c.notices.truncate(64); c.custom.truncate(CUSTOM_CAP); for t in &mut c.custom { clamp_template(t); }
         c.custom.retain(|t| t.law.key.is_some() && !t.law.name.is_empty());
         c.sealed.truncate(SEAL_CAP); c.dlog.truncate(512); c.terrain.truncate(sig::SIG_TERRAIN); if c.terrain.is_empty() { c.terrain.push((Sym::NONE, 0)); }
         let mut keys: Vec<Sym> = Vec::new(); c.terrain.retain(|t| { let new = !keys.contains(&t.0); if new { keys.push(t.0); } new });
         c.gov.g_fb = c.gov.g_fb.clamp(40, 100); c.gov.used = c.gov.used.min(20_000); c.gov.skipped = c.gov.skipped.min(20_000); c.gov.seen = c.gov.seen.min(20_000); c.gov.bonus = c.gov.bonus.min(20_000);
         c.ledger.sanitize(); c.whisper.sanitize(); c.sig0.sanitize();
-        self.rt.ready = false;
+        self.rt.clean = true;
         if rejected > 0 {
             let cause = Cause { kind: CauseKind::Origin, actor: "the file".into(), line: format!("{rejected} law{} in this world's file made no sense.", if rejected == 1 { "" } else { "s" }), ..Cause::default() };
             self.push_entry(0, EntryKind::Revert, "A law did not survive the journey".into(), "Something in this world's file could not be a law, so it was left behind. Everything else came through.".into(), cause, None, 30);
@@ -465,7 +465,8 @@ impl LawState {
             let p = (pts * tp.t.feeds[fi as usize].pts_pct as u64 / 100 * boost / 100).min(1 << 20) as u32;
             let c = Contrib { who: d.who, verb: d.verb, what: bind, sub: SUB_NONE, pts: p, count: d.n };
             self.feed(cp, ti, bind, c, d.pos, w, None);
-            if witnessed && let Some(r) = self.record_mut(tp.t.law.key, bind) { r.witness = self.rt.witness.2; }
+            let seen_by = self.rt.witness.2;
+            if witnessed && let Some(r) = self.record_mut(tp.t.law.key, bind) { r.witness = seen_by; }
         }
     }
     fn matches(&mut self, cp: &Compiled, ti: u16, fi: u8, what: Thing, reg: &Registry) -> bool {
@@ -545,7 +546,7 @@ impl LawState {
         let first = self.core.gov.first_law_tick.is_none();
         let cap = if first { FIRST_MINUTE_CAP } else { MINUTE_CAP };
         // Already a law for this thing: it grows stronger instead.
-        if let Some(i) = self.core.meta.iter().position(|m| m.tpl == key && m.bind == bind && matches!(self.laws.get(self.meta_law_ix(m.id)).map(|l| l.status), Some(LawStatus::Active | LawStatus::Locked))) { self.strengthen(i, tp.t.tier, c, cap, tick); return; }
+        if let Some(i) = self.laws.iter().zip(&self.core.meta).position(|(l, m)| m.tpl == key && m.bind == bind && matches!(l.status, LawStatus::Active | LawStatus::Locked)) { self.strengthen(i, tp.t.tier, c, cap, tick); return; }
         let i = match self.record_ix(key, bind) {
             Ok(i) => i,
             Err(at) => {
@@ -571,7 +572,6 @@ impl LawState {
         merge_contrib(&mut r.contrib, &mut r.other_pts, Contrib { pts: add, ..c });
         if add > 0 { let wgt = add as i64; r.sx += pos.x as i64 * wgt; r.sy += pos.y as i64 * wgt; r.sz += pos.z as i64 * wgt; r.sw += add as u64; }
     }
-    pub(crate) fn meta_law_ix(&self, id: LawId) -> usize { self.laws.iter().position(|l| l.id == id).unwrap_or(usize::MAX) }
 
     /// Compare the world with where it began; lean on the governor when it is drifting too slowly or too fast.
     fn feedback(&mut self, w: &dyn WorldRead) {
@@ -620,5 +620,3 @@ fn clamp_template(t: &mut LawTemplate) {
     t.omen = text::clean(&t.omen, limits::LORE_LEN); t.murmur = text::clean(&t.murmur, limits::SAY_LEN); t.omen_rules.truncate(limits::RULES_PER_LAW); t.feeds.truncate(8); t.gates.truncate(4); t.wild = t.wild.clamp(1, 4);
     for f in &mut t.feeds { f.pts_pct = f.pts_pct.min(400); }
 }
-#[allow(dead_code)]
-fn _unused(_: Vec3) {}

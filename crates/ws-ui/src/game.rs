@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use std::fmt::Write;
 use std::sync::Arc;
 use ws_types::*;
+use ws_types::glam;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Overlay { #[default] None, Pause, Pack, Craft, Fuse, Describe, Spells, Talk, History, Map, Options, Settings, Death }
@@ -29,7 +30,7 @@ pub mod layout {
             crosshair: Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0), target: Rect::new(cx + 24.0, cy - 12.0, 240.0, 24.0), prompt: Rect::new(cx - 160.0, cy + 40.0, 320.0, 28.0),
             hotbar: Rect::new(hx, c.h - 64.0, 464.0, 48.0), health: Rect::new(hx, c.h - 80.0, 224.0, 8.0), hunger: Rect::new(hx + 240.0, c.h - 80.0, 224.0, 8.0), breath: Rect::new(((c.w - 224.0) * 0.5).round(), c.h - 96.0, 224.0, 8.0),
             world: Rect::new(24.0, 24.0, 168.0, 28.0), forming: Rect::new(c.w - 192.0, 24.0, 168.0, 28.0), banner: Rect::new(((c.w - 480.0) * 0.5).round(), 24.0, 480.0, 56.0),
-            whisper: Rect::new(24.0, c.h - 56.0, 320.0, 32.0), captions: Rect::new(((c.w - 560.0) * 0.5).round(), c.h - 172.0, 560.0, 72.0), pinned: Rect::new(c.w - 240.0, cy - 40.0, 216.0, 80.0),
+            whisper: Rect::new(24.0, c.h - 56.0, 320.0f32.min(hx - 40.0), 32.0), captions: Rect::new(((c.w - 560.0) * 0.5).round(), c.h - 172.0, 560.0, 72.0), pinned: Rect::new(c.w - 240.0, cy - 40.0, 216.0, 80.0),
             spell: Rect::new(hx + 464.0 + 16.0, c.h - 64.0, 168.0, 48.0),
         }
     }
@@ -46,9 +47,10 @@ pub(crate) struct FormingRow { pub label: String, pub left: f32 }
 pub(crate) type Tmp = ArrayString<96>;
 macro_rules! tmp { ($($a:tt)*) => {{ let mut s = $crate::game::Tmp::new(); let _ = write!(s, $($a)*); s }}; }
 pub(crate) use tmp;
+pub use crate::game_menus::changes as changed_options;
 
 pub struct GameUi {
-    pub(crate) reg: Arc<Registry>, pub(crate) overlay: Overlay, pub(crate) hud_hidden: bool, pub(crate) yaw: f32, pub(crate) eye: glam::Vec3,
+    pub(crate) reg: Arc<Registry>, pub(crate) look: Appearance, pub(crate) overlay: Overlay, pub(crate) hud_hidden: bool, pub(crate) yaw: f32, pub(crate) eye: glam::Vec3,
     // hud
     pub(crate) banners: VecDeque<Banner>, pub(crate) whispers: Vec<Whisper>, pub(crate) captions: Vec<Caption>, pub(crate) forming: Vec<FormingRow>,
     sel_seen: u8, sel_age: f32, hp_seen: u16, hp_flash: f32, food_seen: u16, food_flash: f32, pub(crate) pinned: Option<LawId>, talk_seen: EntityId,
@@ -73,12 +75,12 @@ impl Default for GameUi { fn default() -> Self { Self::new() } }
 impl GameUi {
     pub fn new() -> GameUi {
         GameUi {
-            reg: Arc::new(ws_content::content().registry.clone()), overlay: Overlay::None, hud_hidden: false, yaw: 0.0, eye: glam::Vec3::ZERO,
+            reg: Arc::new(ws_content::content().registry.clone()), look: Appearance::default(), overlay: Overlay::None, hud_hidden: false, yaw: 0.0, eye: glam::Vec3::ZERO,
             banners: VecDeque::new(), whispers: Vec::new(), captions: Vec::new(), forming: Vec::new(), sel_seen: 255, sel_age: 9.0, hp_seen: 0, hp_flash: 0.0, food_seen: 0, food_flash: 0.0, pinned: None, talk_seen: EntityId::NONE,
             held: None, inspect: 255, craft_search: String::new(), craft_sel: Sym::NONE, craft_n: 1, craft_can: false, craft_material: 255, fuse: [255; 3], made_seen: usize::MAX, made: None, waiting: 0.0,
             describe: String::new(), describe_kind: 0, describe_words: Vec::new(), describe_for: String::new(), spell_sel: 0, spell_tab: 0, comp: [0, 0, 0], comp_power: 40.0, comp_name: String::new(),
             say: String::new(), talk_mode: 0, book_tab: 0, book_sel: EntryId(0), book_law: LawId(0), book_search: String::new(), book_filter: 0, book_rows: Vec::new(), book_key: (usize::MAX, 0, 0, 0), confirm: None, also: 0, pressure_sel: 0,
-            map_zoom: 1, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(),
+            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(),
         }
     }
     /// Call on `RenderEvent::Registry`.
@@ -124,9 +126,10 @@ impl GameUi {
     pub fn frame(&mut self, ui: &mut Ui, snap: &Snapshot, app: &AppSettings) -> Vec<UiAction> {
         let hud = snap.hud.clone(); let dt = ui.dt();
         self.eye = snap.player.pos + glam::Vec3::new(0.0, snap.player.eye, 0.0);
+        if self.look != app.profile.look { self.look = app.profile.look.clone(); }
         self.tick(dt, &hud, snap);
         self.keys(ui, &hud);
-        if !self.hud_hidden || self.overlay != Overlay::None { self.hud(ui, snap, &hud, app); }
+        if (!self.hud_hidden || self.overlay != Overlay::None) && !matches!(self.overlay, Overlay::Options | Overlay::Settings) { self.hud(ui, snap, &hud, app); }
         self.bench(ui, snap, &hud);
         self.talk(ui, &hud);
         self.book(ui, snap, &hud);
@@ -149,11 +152,12 @@ impl GameUi {
         self.waiting = (self.waiting - dt).max(0.0);
         // A conversation opened by the sim opens the panel; one that ended closes it.
         let who = hud.talk.as_ref().map(|t| t.who).unwrap_or(EntityId::NONE);
-        if who != self.talk_seen { self.talk_seen = who; if !who.is_none() && self.overlay == Overlay::None { self.open(Overlay::Talk); } if who.is_none() && self.overlay == Overlay::Talk { self.close(); } }
+        if who != self.talk_seen { self.talk_seen = who; if !who.is_none() && self.overlay == Overlay::None { self.open(Overlay::Talk); }
+        if who.is_none() && self.overlay == Overlay::Talk { self.close(); } }
         // Something new was made in this world: show its card on the bench.
         if self.made_seen == usize::MAX { self.made_seen = hud.creations.len(); }
         if hud.creations.len() > self.made_seen { self.made = hud.creations.last().copied(); self.waiting = 0.0; } self.made_seen = hud.creations.len();
-        if snap.player.dead && self.overlay != Overlay::Death { self.open(Overlay::Death); }
+        if snap.player.dead && !matches!(self.overlay, Overlay::Death | Overlay::History) { self.open(Overlay::Death); }
         if !snap.player.dead && self.overlay == Overlay::Death { self.close(); }
     }
 
@@ -253,7 +257,7 @@ impl GameUi {
         }
         // Captions.
         if app.captions && !quiet {
-            let mut y = l.captions.bottom();
+            let mut y = l.captions.bottom() - if self.sel_age < 1.9 || hud.breath.is_some() { 32.0 } else { 0.0 };
             for c in self.captions.iter().rev() {
                 let a = (c.age / 0.15).min(1.0); let lead = if c.dir.is_some() { 26.0 } else { 0.0 }; let tw = ui.measure(&c.text, TextStyle::Callout).min(l.captions.w - 28.0 - lead); let w = tw + 28.0 + lead; y -= 30.0;
                 let r = Rect::new((l.captions.center()[0] - w * 0.5).round(), y, w, 26.0);
@@ -273,7 +277,7 @@ impl GameUi {
         }
         // Vitals: two quiet bars; they brighten once when they change.
         let survival = hud.mode == GameMode::Survival;
-        if survival && self.overlay != Overlay::Death {
+        if survival && !matches!(self.overlay, Overlay::Death | Overlay::Talk) {
             let bar = |ui: &mut Ui, r: Rect, v: f32, col: Color, flash: f32, right: bool| {
                 ui.fill(r.inset(-1.0), 5.0, rgba(0x000000, 0.4)); let w = (r.w * v.clamp(0.0, 1.0)).max(if v > 0.0 { r.h } else { 0.0 });
                 let c = mix(col, rgb(0xFFFFFF), flash * 0.7); ui.fill(if right { Rect::new(r.right() - w, r.y, w, r.h) } else { Rect::new(r.x, r.y, w, r.h) }, 4.0, c);
@@ -284,7 +288,7 @@ impl GameUi {
             if let Some(b) = hud.breath { bar(ui, l.breath, b as f32 / 300.0, th.info, 0.0, false); }
         }
         // Hotbar. While the workbench is open it is drawn there, on the sheet layer, so it can be used.
-        if !self.overlay.is_bench() && self.overlay != Overlay::Death { self.hotbar(ui, hud, false); }
+        if !self.overlay.is_bench() && !matches!(self.overlay, Overlay::Death | Overlay::Talk) { self.hotbar(ui, hud, false); }
         // Spell chip.
         if !quiet && let Some(sp) = hud.spells.get(hud.spell as usize) {
             let r = l.spell; ui.surface(r, 14.0, Material::Thin);
@@ -301,10 +305,10 @@ impl GameUi {
         for i in 0..HOTBAR {
             let sr = Rect::new(r.x + i as f32 * 52.0, r.y, 48.0, 48.0); let st = hud.slots.get(i);
             let view = self.slot_view(st, i as u8, hud.selected as usize == i, (i + 1) as u8);
-            if live { self.slot_live(ui, hud, i as u8, sr, view); } else { ui.disabled("", |ui| {}); self.slot_static(ui, sr, &view); }
+            if live { self.slot_live(ui, hud, i as u8, sr, view); } else { self.slot_static(ui, sr, &view); }
         }
         // Name of the selected thing, fading after 1.5 s.
-        if !live && self.sel_age < 1.9 && let Some(s) = hud.slots.get(hud.selected as usize) && !s.is_empty() {
+        if !live && self.overlay == Overlay::None && self.sel_age < 1.9 && let Some(s) = hud.slots.get(hud.selected as usize) && !s.is_empty() {
             let a = (self.sel_age / 0.12).min(1.0) * ((1.9 - self.sel_age) / 0.4).clamp(0.0, 1.0); let name = self.reg.name(s.thing);
             let w = ui.measure(name, TextStyle::Callout) + 24.0; let y = if hud.mode == GameMode::Survival { r.y - 62.0 } else { r.y - 40.0 }; let nr = Rect::new((r.center()[0] - w * 0.5).round(), y, w, 24.0);
             ui.with_alpha(a, |ui| { ui.surface(nr, 12.0, Material::Thin); ui.with_text_shadow(|ui| ui.text_in(nr, name, TextStyle::Callout, th.ink1, Align::Center)); });
@@ -329,6 +333,7 @@ impl GameUi {
     }
 }
 
+pub(crate) fn cap(s: &str) -> String { let mut c = s.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }
 /// "E Talk to Maren" -> ("E", "Talk to Maren"). A hint without a leading key is shown whole.
 fn split_hint(h: &str) -> (&str, &str) {
     match h.split_once(' ') { Some((k, rest)) if (k.len() <= 2 && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())) || matches!(k, "Click" | "Space" | "Shift" | "Tab" | "Esc") => (k, rest), _ => ("", h) }

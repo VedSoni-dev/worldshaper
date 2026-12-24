@@ -93,13 +93,13 @@ pub fn material_of(def: &BlockDef, props: &Props, t: &TagsRef) -> MaterialGpu {
         else { SURF_MATTE };
     let mut emissive = [0.0f32; 4];
     if glow > 0.1 {
-        let k = glow * glow * 7.0 + glow * 0.8;
+        let k = glow * glow * 3.2 + glow * 0.5;
         // Emission keeps the hue of the brighter of the two paints.
         let src = if b[0] + b[1] + b[2] > a[0] + a[1] + a[2] { b } else { a };
         let m = src[0].max(src[1]).max(src[2]).max(0.05);
         emissive = [src[0] / m * k, src[1] / m * k, src[2] / m * k, if props.get(Prop::Alive) > 30 { 0.15 } else { 0.04 }];
     }
-    if heat > 0.6 { let k = (heat - 0.5) * 3.0; emissive[0] += 1.0 * k; emissive[1] += 0.32 * k; emissive[2] += 0.06 * k; emissive[3] = emissive[3].max(0.2); }
+    if heat > 0.6 { let k = (heat - 0.5) * 1.6; emissive[0] += 1.0 * k; emissive[1] += 0.32 * k; emissive[2] += 0.06 * k; emissive[3] = emissive[3].max(0.2); }
     let slick = props.get(Prop::Slick) as f32 / 100.0;
     let rough = if class == SURF_METAL { 0.45 - slick * 0.3 } else { 1.0 - slick * 0.8 };
     let sway = match def.shape { Shape::Cross | Shape::Tuft | Shape::Crop | Shape::Hanging => 0.7, _ if has(t.leaf) => 0.35, _ => 0.0 };

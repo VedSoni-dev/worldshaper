@@ -97,11 +97,12 @@ fn tail(b: &mut Builder, len: f32, th: f32, segs: u32, lift: f32, wag: f32, col:
 }
 /// A wing hinged at the current frame, spreading along +X * side. `fold` 0 = spread, 1 = tucked; `flap` in radians.
 fn wing(b: &mut Builder, side: f32, span: f32, chord: f32, fold: f32, flap: f32, col: u32, tip: u32) {
-    b.at(Vec3::ZERO, rz(side * (flap - fold * 1.15)) * ry(side * fold * -1.2), |b| {
-        b.put(bx([side * span * 0.25, 0.0, -chord * 0.1], [span * 0.5, 0.035, chord], col).r(0.6));
-        b.at(v3(side * span * 0.5, 0.0, 0.0), rz(side * (flap * 0.6 - fold * 0.9)), |b| {
-            b.put(bx([side * span * 0.25, 0.0, -chord * 0.2], [span * 0.5, 0.028, chord * 0.85], col).r(0.6).tp(0.55, AX_X).rot(if side < 0.0 { ry(PI) } else { Quat::IDENTITY }));
-            for i in 0..3 { b.put(bx([side * span * (0.12 + 0.14 * i as f32), -0.005, -chord * 0.62], [span * 0.12, 0.02, chord * 0.5], tip).r(0.7).det()); }
+    let open = 1.0 - fold; let sp = span * (1.0 - 0.3 * fold);
+    b.at(Vec3::ZERO, ry(side * fold * 1.42) * rz(side * (flap * open - fold * 0.12)) * rx(fold * 0.25), |b| {
+        b.put(bx([side * sp * 0.25, 0.0, -chord * 0.1 * open], [sp * 0.5, 0.035, chord * (1.0 - 0.35 * fold)], col).r(0.6));
+        b.at(v3(side * sp * 0.5, 0.0, 0.0), rz(side * flap * 0.6 * open) * ry(side * fold * 0.2), |b| {
+            b.put(bx([side * sp * 0.25, 0.0, -chord * 0.2 * open], [sp * 0.5, 0.028, chord * (0.85 - 0.4 * fold)], col).r(0.6).tp(0.55, AX_X).rot(if side < 0.0 { ry(PI) } else { Quat::IDENTITY }));
+            for i in 0..3 { b.put(bx([side * sp * (0.12 + 0.14 * i as f32), -0.005, -chord * (0.62 - 0.4 * fold)], [sp * 0.12, 0.02, chord * (0.5 - 0.25 * fold)], tip).r(0.7).det()); }
         });
     });
 }
@@ -151,7 +152,7 @@ fn quadruped(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     let bob = (p.phase * 2.0).sin() * 0.03 * p.stride + p.breath() * 0.005;
     let hip_y = leg_l * (1.0 - 0.86 * down) + bob - sit * 0.1 * tlen;
     let pitch = -0.42 * sit + run * (p.phase).sin() * 0.07 - strike * 0.12 + 0.1 * p.m(Mood::Anger) + 0.18 * wor;
-    let lw = (0.11 + 0.04 * g) * lg.powf(0.3);
+    let lw = (0.075 + 0.05 * g) * lg.powf(0.15);
     b.at(v3(0.0, hip_y + th * 0.5 + dead * 0.1, strike * 0.22), rz(dead * 1.5) * rx(pitch), |b| {
         let br = 1.0 + 0.025 * p.breath();
         b.put(pal.skin(bx([0.0, 0.0, 0.0], [tw, th * br, tlen], pal.body).r(0.62)));
@@ -319,14 +320,16 @@ fn serpent(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     let amp = (0.32 + 0.3 * p.stride) * (1.0 - 0.8 * dead); let sp = 2.0 + 6.0 * p.stride;
     let ang = |i: f32| ((p.t * sp - i * 0.9).sin() * amp) * (1.0 - sleep) + sleep * 0.62;
     let hs = th * 1.25 * hd.powf(0.55);
-    let rear = (0.25 + 0.5 * p.m(Mood::Anger) + 0.4 * strike + 0.3 * p.m(Mood::Curiosity)) * (1.0 - sleep) * (1.0 - dead);
+    let rear = (0.5 + 0.4 * p.m(Mood::Anger) + 0.3 * strike + 0.3 * p.m(Mood::Curiosity) - 0.2 * p.stride) * (1.0 - sleep) * (1.0 - dead);
     // head first, then the body trailing behind it
     b.at(v3(0.0, th * 0.5, 0.45 + strike * 0.3), ry(ang(0.0) * 0.5), |b| {
         b.at(v3(0.0, rear * 0.5, 0.0), rx(-rear * 0.5 - p.head_pitch) * ry(p.head_yaw), |b| {
             b.put(pal.skin(bx([0.0, hs * 0.1, hs * 0.25], [hs * 1.05, hs * 0.8, hs * 1.2], pal.body).r(0.7).tp(0.75, AX_Z)));
-            let open = f.open.max(strike) * 0.6;
+            let open = (f.open.max(strike) * 0.6).max(0.1);
+            for s in [-1.0f32, 1.0] { b.put(bx([s * hs * 0.16, hs * 0.2, hs * 0.84], [hs * 0.07, hs * 0.07, hs * 0.05], pal.dark).r(1.0).det()); }
+            b.put(bx([0.0, -hs * 0.19, hs * 0.3], [hs * 0.96, hs * 0.06, hs * 1.08], 0x4A2028).r(0.6).tp(0.75, AX_Z));
+            for s in [-1.0f32, 1.0] { b.put(bx([s * hs * 0.26, -hs * 0.3, hs * 0.74], [hs * 0.11, hs * 0.2, hs * 0.11], pal.bone).r(0.3).tp(0.1, AX_Y).rot(rx(PI))); }
             b.at(v3(0.0, -hs * 0.2, -hs * 0.1), rx(open), |b| { b.put(bx([0.0, -hs * 0.06, hs * 0.38], [hs * 0.92, hs * 0.24, hs * 1.0], pal.belly).r(0.7).tp(0.75, AX_Z)); if open > 0.15 { for s in [-1.0, 1.0] { b.put(bx([s * hs * 0.26, hs * 0.1, hs * 0.72], [hs * 0.1, hs * 0.2, hs * 0.1], pal.bone).r(0.3).tp(0.1, AX_Y).det()); } } });
-            if open > 0.15 { for s in [-1.0, 1.0] { b.put(bx([s * hs * 0.3, -hs * 0.36, hs * 0.66], [hs * 0.12, hs * 0.26, hs * 0.12], pal.bone).r(0.3).tp(0.1, AX_Y).rot(rx(PI)).det()); } }
             eyes(b, d, pal, &f, hs * 0.22, hs * 0.86, hs * 0.3, hs * 0.13);
             if d.spikes { for i in 0..3 { b.put(bx([0.0, hs * 0.56, hs * (0.3 - 0.3 * i as f32)], [0.05, hs * 0.36, 0.08], pal.accent).r(0.3).tp(0.1, AX_Y).rot(rx(-0.5))); } }
             horns(b, d, pal, hs, hs * 0.48);
@@ -335,9 +338,9 @@ fn serpent(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
             let k = i as f32 / n as f32; let w = th * (1.0 - 0.75 * k * k);
             let lift = if i == 0 { -rear * 0.9 } else if i == 1 { rear * 0.5 } else if i == 2 { rear * 0.4 } else { 0.0 };
             b.at(if i == 0 { Vec3::ZERO } else { v3(0.0, 0.0, -sl) }, ry(ang(i as f32 + 1.0)) * rx(lift), |b| {
-                b.put(pal.skin(bx([0.0, 0.0, -sl * 0.5], [w, w * 0.92, sl * 1.3], if i % 2 == 0 { pal.body } else { pal.top }).r(0.75)));
+                b.put(pal.skin(bx([0.0, 0.0, -sl * 0.5], [w, w * 0.92, sl * 1.3], if i.is_multiple_of(2) { pal.body } else { pal.top }).r(0.75)));
                 b.put(bx([0.0, -w * 0.2, -sl * 0.5], [w * 0.8, w * 0.6, sl * 1.1], pal.belly).r(0.8).det());
-                if spikes && i % 2 == 0 && i + 2 < n { b.put(bx([0.0, w * 0.55, -sl * 0.5], [0.05, w * 0.5, 0.08], pal.accent).r(0.3).tp(0.1, AX_Y).det()); }
+                if spikes && i.is_multiple_of(2) && i + 2 < n { b.put(bx([0.0, w * 0.55, -sl * 0.5], [0.05, w * 0.5, 0.08], pal.accent).r(0.3).tp(0.1, AX_Y).det()); }
                 if i + 1 < n { seg(b, i + 1, n, sl, th, rear, ang, pal, spikes); }
             });
         }
@@ -367,7 +370,7 @@ fn bug(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
             } }
         }
         for i in 0..3 { for s in [-1.0f32, 1.0] {
-            let ph = p.phase * 2.0 + if (i + (s > 0.0) as usize) % 2 == 0 { 0.0 } else { PI };
+            let ph = p.phase * 2.0 + if (i + (s > 0.0) as usize).is_multiple_of(2) { 0.0 } else { PI };
             let z = r * (0.4 - 0.4 * i as f32);
             b.at(v3(s * r * 0.45, -r * 0.3, z), ry(s * (0.3 - 0.4 * i as f32) + ph.sin() * 0.35 * p.stride) * rz(s * (0.55 - 0.6 * fly + ph.cos().max(0.0) * 0.3 * p.stride)), |b| {
                 b.put(bx([s * leg_l * 0.4, 0.0, 0.0], [leg_l * 0.8, 0.028, 0.028], pal.dark).r(0.5));
@@ -457,7 +460,7 @@ fn crab(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
         if d.shell { b.put(bx([0.0, bh * 0.3, -bl * 0.04], [bw * 0.9, bh * 0.66, bl * 0.9], pal.top).r(0.9).pat(pal.pat, pal.accent, pal.contrast).fl(F_GLOSS)); }
         if d.spikes { for i in 0..4 { b.put(bx([bw * (-0.3 + 0.2 * i as f32), bh * 0.62, -bl * 0.1], [0.05, 0.1, 0.05], pal.accent).r(0.3).tp(0.1, AX_Y)); } }
         for i in 0..3 { for s in [-1.0f32, 1.0] {
-            let ph = p.phase * 2.0 + if (i + (s > 0.0) as usize) % 2 == 0 { 0.0 } else { PI };
+            let ph = p.phase * 2.0 + if (i + (s > 0.0) as usize).is_multiple_of(2) { 0.0 } else { PI };
             b.at(v3(s * bw * 0.42, -bh * 0.2, bl * (0.2 - 0.26 * i as f32)), ry(s * (-0.25 + 0.3 * i as f32) + ph.sin() * 0.3 * p.stride) * rz(s * (0.5 + ph.cos().max(0.0) * 0.4 * p.stride - 0.6 * sleep)), |b| {
                 b.put(bx([s * leg_l * 0.45, 0.0, 0.0], [leg_l * 0.95, 0.05, 0.05], pal.accent).r(0.5));
                 b.at(v3(s * leg_l * 0.9, 0.0, 0.0), rz(s * -1.5), |b| b.put(bx([s * leg_l * 0.45, 0.0, 0.0], [leg_l * 0.95, 0.04, 0.04], pal.accent).r(0.5).tp(0.3, AX_X).rot(if s < 0.0 { ry(PI) } else { Quat::IDENTITY })));
@@ -543,7 +546,7 @@ fn wisp(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
             let k = i as f32 / n as f32;
             b.at(if i == 0 { Vec3::ZERO } else { v3(0.0, -len, 0.0) }, rx(0.12 + 0.25 * p.stride + (p.t * 2.2 - i as f32 * 0.8).sin() * 0.16) * rz((p.t * 1.6 - i as f32).cos() * 0.1), |b| {
                 let s = w * (1.0 - 0.8 * k);
-                b.put(pal.skin(bx([0.0, -len * 0.5, 0.0], [s, len * 1.25, s * 0.8], if i % 2 == 0 { pal.body } else { pal.accent }).r(0.8).em(em / 3)));
+                b.put(pal.skin(bx([0.0, -len * 0.5, 0.0], [s, len * 1.25, s * 0.8], if i.is_multiple_of(2) { pal.body } else { pal.accent }).r(0.8).em(em / 3)));
                 if i + 1 < n { seg(b, i + 1, n, w, len, p, pal, em); }
             });
         }
@@ -566,7 +569,7 @@ mod tests {
         for &plan in BodyPlan::ALL { for a in [Anim::Idle, Anim::Walk, Anim::Run, Anim::Swim, Anim::Fly, Anim::Attack, Anim::Eat, Anim::Sleep, Anim::Work, Anim::Talk, Anim::Worship, Anim::Dead, Anim::Sit] { for m in [Mood::Content, Mood::Joy, Mood::Fear, Mood::Anger] {
             let d = BodyDef { plan, horns: 6, ears: 4, wings: true, spikes: true, mane: true, shell: true, glow_eyes: true, eyes: 8, tail_pct: 200, girth_pct: 180, ..BodyDef::default() };
             let mut pose = Pose::still(7, 3.3).with(a).feel(m, 1.0); pose.phase = 1.3;
-            let n = count(&d, &pose); assert!(n >= 6 && n <= 96, "{plan:?} {a:?}: {n} parts");
+            let n = count(&d, &pose); assert!((6..=96).contains(&n), "{plan:?} {a:?}: {n} parts");
         } } }
     }
     #[test] fn extreme_proportions_stay_finite() {

@@ -17,7 +17,7 @@ pub(crate) fn list_in(root: &Path) -> Vec<WorldMeta> {
         if Uuid::parse(id).is_none() || !e.path().is_dir() { continue; }
         let bytes = fsx::dir_size(&e.path());
         v.push(match find_open(&e.path()) {
-            Some(i) => { let mut m = lock(&i.io).meta.public(id, bytes); m.id = id.to_string(); m }
+            Some(i) => { let mut m = i.meta_public(); m.bytes = bytes; m }
             None => match read_card(&e.path()) { Some(m) => m.public(id, bytes), None => WorldMeta { id: id.to_string(), name: "Damaged world".into(), bytes, ..Default::default() } },
         });
     }

@@ -65,7 +65,24 @@ pub struct QualityState {
     pub far: f32,
 }
 
-/// Six planes in render space; a point is inside when `dot(plane.xyz, p) + plane.w >= 0` for all.
+/// Right-handed view matrix looking along `dir` (unit) from `eye`.
+pub fn look_to(eye: Vec3, dir: Vec3, up: Vec3) -> Mat4 {
+    let s = dir.cross(up).normalize();
+    let u = s.cross(dir);
+    Mat4::from_cols(Vec4::new(s.x, u.x, -dir.x, 0.0), Vec4::new(s.y, u.y, -dir.y, 0.0), Vec4::new(s.z, u.z, -dir.z, 0.0), Vec4::new(-s.dot(eye), -u.dot(eye), dir.dot(eye), 1.0))
+}
+/// The scene projection: right-handed, reverse-Z (near = 1, far = 0), infinite far plane.
+pub fn perspective_reverse(fov_y: f32, aspect: f32, near: f32) -> Mat4 {
+    let f = 1.0 / (fov_y * 0.5).tan();
+    Mat4::from_cols(Vec4::new(f / aspect, 0.0, 0.0, 0.0), Vec4::new(0.0, f, 0.0, 0.0), Vec4::new(0.0, 0.0, 0.0, -1.0), Vec4::new(0.0, 0.0, near, 0.0))
+}
+/// Right-handed orthographic projection with depth 0 (near) .. 1 (far), as the shadow cascades use.
+pub fn orthographic(half_w: f32, half_h: f32, near: f32, far: f32) -> Mat4 {
+    let d = 1.0 / (far - near);
+    Mat4::from_cols(Vec4::new(1.0 / half_w, 0.0, 0.0, 0.0), Vec4::new(0.0, 1.0 / half_h, 0.0, 0.0), Vec4::new(0.0, 0.0, -d, 0.0), Vec4::new(0.0, 0.0, -near * d, 1.0))
+}
+
+/// Five planes in render space; a point is inside when `dot(plane.xyz, p) + plane.w >= 0` for all.
 #[derive(Clone, Copy, Debug)]
 pub struct Frustum { pub planes: [Vec4; 5] }
 impl Frustum {

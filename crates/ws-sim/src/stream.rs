@@ -91,13 +91,18 @@ pub(crate) fn step(w: &mut World) {
     if !w.cols.staged.is_empty() { w.cols.staged.retain(|c, _| cheb(*c, pc) <= R_UNLOAD + 1); }
     // ---- activate inside R_BLOCK, in sorted order
     let must = std::mem::take(&mut w.must_have);
+    w.restoring = !must.is_empty();
     for c in &must { if !w.cols.has(*c) && let Some(col) = w.cols.staged.remove(c) { activate(w, col); } }
+    let fresh = w.restoring || w.tick <= 1;
+    w.restoring = false;
     for dz in -R_BLOCK..=R_BLOCK { for dx in -R_BLOCK..=R_BLOCK {
         let c = ColumnPos::new(pc.x + dx, pc.z + dz);
         if !w.cols.has(c) && let Some(col) = w.cols.staged.remove(&c) { activate(w, col); }
     } }
+    // a world that just started or came back from a save gets its light complete before anything reads it
+    if fresh { crate::light::settle(w); }
     // ---- parked copies that the save thread has had for a minute are no longer needed here
-    if w.tick % 200 == 0 && !w.parked.is_empty() { let t = w.tick; w.parked.retain(|_, p| p.taken.is_none_or(|at| t.saturating_sub(at) < 1200)); }
+    if w.tick.is_multiple_of(200) && !w.parked.is_empty() { let t = w.tick; w.parked.retain(|_, p| p.taken.is_none_or(|at| t.saturating_sub(at) < 1200)); }
 }
 
 fn activate(w: &mut World, mut col: Column) {

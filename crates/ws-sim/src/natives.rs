@@ -80,7 +80,7 @@ impl Engine {
             if n.has(Flag::Burning) { self.edit(w, q, EditOp::Flag(Flag::Burning, false), Subject::None); continue; }
             let (nb, np) = (n.block(), ix.bprops(n.block()));
             // only still fluid freezes, or thin sheets of flow would turn into full blocks
-            if np.has(Prop::Freezable) && np.get(Prop::Freezable) as u32 + v as u32 >= 100 && ix.reg.form(nb, Form::Frozen) != nb && (!np.has(Prop::Fluid) || n.level() == 15) {
+            if np.has(Prop::Freezable) && np.get(Prop::Freezable) as u32 + v as u32 >= 100 && ix.reg.form(nb, Form::Frozen) != nb && (!np.has(Prop::Fluid) || n.level() == 0) {
                 self.edit(w, q, EditOp::Block(ix.reg.form(nb, Form::Frozen)), Subject::None);
             }
         }
@@ -121,13 +121,14 @@ impl Engine {
         let mut later: ArrayVec<Boom, 256> = ArrayVec::new();
         for mut b in booms {
             if self.edits_full() { later.push(b); continue; }
-            if !b.paid && !self.charge_native(b.pos, (b.r as u32).pow(3)) {
+            if !b.paid && !self.charge_boom(b.r) {
                 b.tries += 1;
                 if b.tries < 60 { later.push(b); } else { let c = w.cell(b.pos); if ix.bprops(c.block()).has(Prop::Explosive) { self.write(w, b.pos, Cell::AIR); } } // a dud
                 continue;
             }
             self.explode_now(ix, w, b);
         }
+        self.boom_waiting = !later.is_empty();
         for b in later { self.boom(b); }
     }
     fn explode_now<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, b: Boom) {
@@ -265,11 +266,11 @@ impl Engine {
     }
 
     // ------------------------------------------------------------ charge
-    fn charge_level(ix: &RuleIndex, c: Cell) -> u8 { if stores_level(ix.bprops(c.block())) && !c.has(Flag::Burning) { c.level() } else { 0 } }
+    fn charge_level(ix: &RuleIndex, c: Cell) -> u8 { if stores_level(ix, c) { c.level() } else { 0 } }
     fn charged(ix: &RuleIndex, n: Cell, range: u8) -> Cell {
         let np = ix.bprops(n.block());
         let c = n.set_flag(Flag::Charged, true);
-        if stores_level(np) && !n.has(Flag::Burning) { c.set_level(range.min(np.get(Prop::Conductive) / 5).min(15)) } else { c }
+        if stores_level(ix, n) { c.set_level(range.min(np.get(Prop::Conductive) / 5).min(15)) } else { c }
     }
     fn step_charge<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W) {
         let now = self.env.now;
@@ -280,7 +281,7 @@ impl Engine {
             let c = w.cell(p);
             if !c.has(Flag::Charged) { continue; }
             let range = Self::charge_level(ix, c);
-            if range == 0 { continue; }
+            if range <= 1 { continue; } // the last cell in reach is charged but passes nothing on
             for f in Face::ALL {
                 let q = p.step(f);
                 let n = w.cell(q);
@@ -309,7 +310,7 @@ impl Engine {
             for f in Face::ALL {
                 let q = p.step(f);
                 let n = w.cell(q);
-                if n.is_air() || n.has(Flag::Charged) || !ix.bprops(n.block()).has(Prop::Conductive) || self.edits_full() { continue; }
+                if n.is_air() || n.has(Flag::Charged) || ix.bprops(n.block()).get(Prop::Conductive) < 5 || self.edits_full() { continue; }
                 self.write(w, q, Self::charged(ix, n, 15));
             }
             self.src.push(now, 10, p, 0, WATER_ACTIVE_CAP);

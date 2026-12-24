@@ -161,7 +161,7 @@ fn write_set(dir: &std::path::Path, master: &[u8]) -> Result<(), String> {
 pub fn run(args: &Args) -> i32 {
     let Some(out) = args.path("--out") else { eprintln!("icon: --out <dir> is required"); return 2; };
     let cubes = scene();
-    let sets: [(&str, Box<dyn Fn(f32, f32) -> ([f32; 3], f32)>); 3] = [
+    let sets: [(&str, Box<dyn Fn(f32, f32) -> ([f32; 3], f32) + '_>); 3] = [
         ("Worldshaper.iconset", Box::new(|u, v| app_pixel(u, v, &cubes))),
         ("World.iconset", Box::new(|u, v| doc_pixel(u, v, &cubes, false))),
         ("Creation.iconset", Box::new(|u, v| doc_pixel(u, v, &cubes, true))),

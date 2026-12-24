@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 use ws_gen::Generator;
-use ws_save::{Store, Thumb, WorldMeta, WorldParts};
+use ws_save::{Notice, SaveStatus, Store, Thumb, WorldMeta, WorldParts};
 use ws_sim::{ws_save_parts::SimParts, VoxelEvent, World};
 use ws_types::*;
 use ws_voxel::{Column, Section};
@@ -50,6 +50,8 @@ pub enum MainMsg {
     Render(RenderEvent),
     Persisted { id: String, name: String },
     SaveFailed(String),
+    /// Something the save files did that the player should hear about.
+    Note(String),
     Exported(Result<(PathBuf, u64), String>),
     Forked(Result<WorldMeta, String>),
     Stopped,
@@ -71,7 +73,7 @@ impl SimShared {
 
 /// Main-thread handle of a running world.
 pub struct SimHandle {
-    pub cmd: Sender<Command>, pub ctl: Sender<SimCtl>, pub msgs: Receiver<MainMsg>, pub snap: Reader<Snapshot>, pub shared: Arc<SimShared>,
+    pub cmd: Sender<Command>, pub ctl: Sender<SimCtl>, pub msgs: Receiver<MainMsg>, pub shared: Arc<SimShared>,
     join: Option<std::thread::JoinHandle<()>>, retry: Vec<Command>,
 }
 impl SimHandle {
@@ -108,7 +110,8 @@ impl Drop for SimHandle {
     fn drop(&mut self) { if self.join.is_some() { let _ = self.ctl.send(SimCtl::Stop { thumb: None }); } }
 }
 
-pub fn start(start: Start, pool: Arc<Pool>, begin_paused: bool) -> SimHandle {
+/// Returns the handle and the reading end of the snapshot buffer.
+pub fn start(start: Start, pool: Arc<Pool>, begin_paused: bool) -> (SimHandle, Reader<Snapshot>) {
     let (cmd_tx, cmd_rx) = bounded::<Command>(1024);
     let (ctl_tx, ctl_rx) = unbounded::<SimCtl>();
     let (msg_tx, msg_rx) = bounded::<MainMsg>(EVT_CAP);
@@ -126,7 +129,7 @@ pub fn start(start: Start, pool: Arc<Pool>, begin_paused: bool) -> SimHandle {
         }
         let _ = tx.send(MainMsg::Stopped);
     });
-    SimHandle { cmd: cmd_tx, ctl: ctl_tx, msgs: msg_rx, snap: reader, shared, join: Some(join), retry: Vec::new() }
+    (SimHandle { cmd: cmd_tx, ctl: ctl_tx, msgs: msg_rx, shared, join: Some(join), retry: Vec::new() }, reader)
 }
 
 pub fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
@@ -168,7 +171,7 @@ impl Out {
     }
 }
 
-struct Saver { store: Option<Arc<Store>>, pending: BTreeMap<SectionPos, Arc<Section>>, overlay: Overlay, last_tick: u64, retry_at: u64, thumb: Option<Thumb> }
+struct Saver { store: Option<Arc<Store>>, pending: BTreeMap<SectionPos, Arc<Section>>, overlay: Overlay, last_tick: u64, retry_at: u64, thumb: Option<Thumb>, failed: bool, lost: u32 }
 impl Saver {
     fn absorb(&mut self, world: &mut World) {
         let dirty = world.take_dirty();
@@ -201,6 +204,23 @@ impl Saver {
         sh.capture_us.store((now_ns() - t0) / 1000, Relaxed);
         ok
     }
+    /// Tell the player what the save thread reports: failures once (it retries by itself), repairs once.
+    fn report(&mut self, out: &mut Out) {
+        let Some(store) = &self.store else { return };
+        match store.status() {
+            SaveStatus::Failed(e) => { if !self.failed { self.failed = true; out.push(MainMsg::SaveFailed(e)); } }
+            SaveStatus::Saved { .. } => self.failed = false,
+            _ => {}
+        }
+        for n in store.take_notices() {
+            match n {
+                Notice::RestoredPreviousSave => out.push(MainMsg::Note("The newest save could not be read. The one before it was restored.".into())),
+                Notice::ItemsDropped(n) => out.push(MainMsg::Note(format!("{n} thing{} in this world could not be read and {} left out.", if n == 1 { "" } else { "s" }, if n == 1 { "was" } else { "were" }))),
+                Notice::ContentUpdated => out.push(MainMsg::Note("This world was updated for this version. A copy of the old one was kept.".into())),
+                Notice::SectionLost(_) => { self.lost += 1; if self.lost == 1 { out.push(MainMsg::Note("A piece of the world could not be read and regrew from the seed.".into())); } }
+            }
+        }
+    }
     /// For export, fork and quit: checkpoint and wait until it is on disk.
     fn commit(&mut self, world: &mut World, thumb: Option<Thumb>, sh: &SimShared, out: &mut Out) -> bool {
         if self.store.is_none() { return false; }
@@ -211,7 +231,7 @@ impl Saver {
             if now_ns() > until { return false; }
             std::thread::sleep(Duration::from_millis(5));
         }
-        if let Some(s) = &self.store { let s = s.clone(); let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || s.flush())); }
+        if let Some(s) = &self.store { let s = s.clone(); return std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || s.flush_timeout(Duration::from_secs(5)))).unwrap_or(false); }
         true
     }
 }
@@ -246,8 +266,9 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
     let generator = Arc::new(Generator::new(world.settings(), registry.clone()));
     let (_, spawn_yaw) = generator.spawn();
     let mut source = Arc::new(ColumnSource { generator: generator.clone(), store: store.clone(), overlay: overlay.clone() });
-    let mut saver = Saver { store, pending: BTreeMap::new(), overlay, last_tick: 0, retry_at: 0, thumb: None };
+    let mut saver = Saver { store, pending: BTreeMap::new(), overlay, last_tick: 0, retry_at: 0, thumb: None, failed: false, lost: 0 };
     out.push(MainMsg::Started { id: id.clone(), name: name.clone(), registry: registry.clone(), generator: generator.clone(), spawn_yaw });
+    saver.report(&mut out);
 
     let (col_tx, col_rx) = bounded::<(ColumnPos, Option<Column>)>(64);
     let mut in_flight: FxHashSet<ColumnPos> = FxHashSet::default();
@@ -314,11 +335,19 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
         // ---- streamer: finished columns in, missing columns out ----
         let ready_before = world.ready();
         let mut applied = 0;
-        while applied < if ready_before { 6 } else { 64 } {
+        let apply_cap = if ready_before { 6 } else { 64 };
+        while applied < apply_cap {
             let Ok((pos, col)) = col_rx.try_recv() else { break };
             in_flight.remove(&pos);
             if want_set.contains(&pos) || !ready_before {
-                world.provide(col.unwrap_or_else(|| Column::empty(pos)));
+                let col = col.unwrap_or_else(|| Column::empty(pos));
+                // The sim only shows a column once a tick has activated it. Before the first tick (loading, or the
+                // paused world behind the menu) the renderer gets the generated sections directly; the sim's own
+                // versions replace them as soon as it runs.
+                if sh.ticks_run.load(Relaxed) == 0 {
+                    for y in 0..COLUMN_SECTIONS { out.push(MainMsg::Voxel(VoxelEvent::Section { pos: pos.section(y), blocks: col.sections[y as usize].clone(), light: col.light[y as usize].clone(), version: 0, urgent: false })); }
+                }
+                world.provide(col);
                 applied += 1; loaded += 1;
                 sh.cols_provided.fetch_add(1, Relaxed);
             }
@@ -352,7 +381,7 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
         if paused || !ready {
             if !paused && sh.ticks_run.load(Relaxed) > 0 { stall_from.get_or_insert(now); }
             if need_snapshot || now - last_paused_publish > 100_000_000 {
-                publish(&world, &mut snap, paused, &mut player_col);
+                publish(&world, &mut snap, paused, &mut player_col, &sh);
                 last_paused_publish = now; need_snapshot = false;
             }
             // Commands sent while paused (menus changing options) are kept for the first tick.
@@ -382,20 +411,21 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
         let hot = sh.ticks_run.load(Relaxed) > 200;
         {
             let _scope = hot.then(HotScope::enter);
-            world.tick(&cmds);
+            world.advance(&cmds);
         }
         if hot { sh.hot_allocs.fetch_add(alloc::take_hot_allocs(), Relaxed); } else { alloc::take_hot_allocs(); }
-        publish(&world, &mut snap, false, &mut player_col);
+        let tick = publish(&world, &mut snap, false, &mut player_col, &sh);
         let dt = now_ns() - t0;
         sh.tick_ms.push(dt as f32 / 1e6);
         sh.ticks_run.fetch_add(1, Relaxed);
-        let tick = sh.tick.load(Relaxed);
         if tick.is_multiple_of(200) { sh.state_hash.store(world.state_hash(), Relaxed); }
 
         // ---- autosave ----
         if saver.store.is_some() && ((tick >= saver.last_tick + AUTOSAVE_TICKS && tick >= saver.retry_at) || saver.pending.len() > 20_000) {
             saver.checkpoint(&mut world, None, &sh, &mut out);
         }
+
+        if tick.is_multiple_of(100) { saver.report(&mut out); }
 
         // ---- pacing: never more than 2 ticks back to back, slow motion instead of a catch-up spiral ----
         next += TICK_NS;
@@ -411,13 +441,16 @@ fn wait(ctl: &Receiver<SimCtl>, cols: &Receiver<(ColumnPos, Option<Column>)>, ms
     let _ = sel.ready_timeout(Duration::from_millis(ms));
 }
 
-fn publish(world: &World, snap: &mut Writer<Snapshot>, paused: bool, player_col: &mut Option<ColumnPos>) {
+fn publish(world: &World, snap: &mut Writer<Snapshot>, paused: bool, player_col: &mut Option<ColumnPos>, sh: &SimShared) -> u64 {
     let s = snap.back();
     world.snapshot(s);
     s.paused = paused;
     s.publish_ns = now_ns();
+    let tick = s.tick;
     *player_col = Some(BlockPos::from_vec(s.player.pos).column());
     snap.publish();
+    sh.tick.store(tick, Relaxed);
+    tick
 }
 
 fn forward(world: &mut World, vox: &mut Vec<VoxelEvent>, rev: &mut Vec<RenderEvent>, out: &mut Out, registry: &mut Arc<Registry>, saver: &mut Saver, loaded: &mut usize) {

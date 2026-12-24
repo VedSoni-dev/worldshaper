@@ -58,16 +58,16 @@ pub fn classify(e: &Event, cx: &Ctx, led: &mut Ledger) -> Option<Deed> {
     match &e.kind {
         BlockBroken { block } => {
             d.what = Thing::block(*block);
-            d.verb = if tagged(*block, &[sy.trunk]) { *led.fell_credit.entry(*block).or_insert(0) += 1; Verb::Fell }
+            d.verb = if tagged(*block, &[sy.trunk]) { if led.fell_credit.len() < 16 || led.fell_credit.contains_key(&(who, *block)) { *led.fell_credit.entry((who, *block)).or_insert(0) += 1; } Verb::Fell }
                 else if tagged(*block, &[sy.crop]) { if cx.harvested.contains(&e.pos) { return None; } Verb::Harvest }
                 else if tagged(*block, &[sy.ore, sy.crystal, sy.plant, sy.flower, sy.fungus, sy.leaf]) { Verb::Harvest }
                 else if tagged(*block, &[sy.built, sy.station, sy.light]) { Verb::Break } else { Verb::Dig };
         }
         TreeFelled { tree, logs } => {
             let trunk = reg.tree(*tree).map(|t| t.trunk).unwrap_or(*tree);
-            let credit = led.fell_credit.remove(&trunk).unwrap_or(0);
+            let credit = led.fell_credit.remove(&(who, trunk)).unwrap_or(0);
             let extra = (*logs as u32).saturating_sub(credit);
-            if credit > *logs as u32 { led.fell_credit.insert(trunk, credit - *logs as u32); }
+            if credit > *logs as u32 { led.fell_credit.insert((who, trunk), credit - *logs as u32); }
             if extra == 0 { return None; }
             d.verb = Verb::Fell; d.what = Thing::block(trunk); d.n = extra;
         }

@@ -62,6 +62,12 @@ impl Theme {
             glass_thin: rgba(0x14161A, 0.55), glass_regular: rgba(0x14161A, 0.72), glass_thick: rgba(0x14161A, 0.88), solid_glass: a.reduce_transparency || hc, high_contrast: hc, color_vision: a.color_vision,
         }
     }
+    /// The same tokens for the paper of the History book: dark ink on a light page, ink for the accent.
+    pub fn on_paper(&self) -> Theme {
+        let ink = 0x2A2620; let hc = self.high_contrast;
+        Theme { ink1: rgb(ink), ink2: self.paper_ink2, ink3: rgba(ink, if hc { 0.75 } else { 0.46 }), ink_off: rgba(ink, 0.26), fill0: rgba(ink, 0.06), fill_hover: rgba(ink, 0.1), fill_press: rgba(ink, 0.15), hairline: self.paper_rule,
+            accent: rgb(ink), on_accent: self.paper, good: rgb(0x3F7A4B), warn: rgb(0x8A6A12), bad: rgb(0xB23A28), info: rgb(0x2F6A96), well: rgba(ink, 0.05), ..*self }
+    }
     /// Cause mark: always shown as glyph + word + colour.
     pub fn cause(&self, k: CauseKind) -> (Icon, Color) {
         let cv = self.color_vision != ColorVision::Off;
@@ -160,7 +166,7 @@ impl Ui {
         self.hot = Id(0); self.cursor = Cursor::Default; self.hit_any = false; self.scroll_used = false; self.cur_scroll = 0; self.tip.clear();
         self.announce.clear(); self.copy.clear(); self.last = Response::default();
         self.edit.blink += self.dt;
-        if self.frame % 600 == 0 {
+        if self.frame.is_multiple_of(600) {
             let f = self.frame; self.springs.retain(|_, s| f.wrapping_sub(s.seen) < 600); self.fades.retain(|_, s| f.wrapping_sub(s.1) < 600);
             self.scrolls.retain(|_, s| f.wrapping_sub(s.seen) < 36_000); self.values.retain(|_, s| f.wrapping_sub(s.1) < 36_000);
         }
@@ -176,6 +182,10 @@ impl Ui {
             announce: if self.announce.is_empty() { None } else { Some(&self.announce) }, copy: if self.copy.is_empty() { None } else { Some(&self.copy) } }
     }
     pub fn draw_list(&self) -> &DrawList { &self.out }
+    /// For tests and tools: what could take focus in the top layer of the frame just built, and what has it.
+    pub fn focusables(&self) -> Vec<(Id, Rect)> { let top = self.block.min(4); self.focusables.iter().filter(|f| f.layer as usize == top).map(|f| (f.id, f.rect)).collect() }
+    pub fn focused(&self) -> Id { self.focus[self.block.min(4)] }
+    pub fn spring_count(&self) -> usize { self.springs.len() }
     pub fn atlas(&self) -> &[u8] { self.fonts.atlas() }
     pub fn emit(&mut self, a: UiAction) { self.actions.push(a); }
     pub fn sound(&mut self, key: &str) { self.actions.push(UiAction::Sound(Sym::new(key))); }
@@ -365,7 +375,10 @@ impl Ui {
     fn move_focus(&mut self) {
         let top = self.block.min(4); let cur = self.focus[top];
         let (mut dx, mut dy, mut tab) = (0i32, 0i32, 0i32);
-        if self.key(UiKey::Left) { dx = -1 } if self.key(UiKey::Right) { dx = 1 } if self.key(UiKey::Up) { dy = -1 } if self.key(UiKey::Down) { dy = 1 }
+        if self.key(UiKey::Left) { dx = -1 }
+        if self.key(UiKey::Right) { dx = 1 }
+        if self.key(UiKey::Up) { dy = -1 }
+        if self.key(UiKey::Down) { dy = 1 }
         if self.key(UiKey::Tab) { tab = if self.input.shift { -1 } else { 1 } }
         let cands = |f: &Focusable| f.layer as usize == top || (top == 0 && f.layer == 0);
         let here = self.focusables.iter().position(|f| f.id == cur && cands(f));
@@ -405,7 +418,7 @@ impl Ui {
         let top = self.block.min(4); let cur = self.focus[top];
         let show = self.kind != InputKind::Mouse;
         let Some(f) = self.focusables.iter().find(|f| f.id == cur && (f.layer as usize == top || top == 0)).copied() else { self.ring[4] = 0.0; return };
-        if !show { self.ring[4] = 0.0; return; }
+        if !show || f.radius < 0.0 { self.ring[4] = 0.0; return; }
         let fresh = self.ring[4] == 0.0; let t = [f.rect.x, f.rect.y, f.rect.w, f.rect.h];
         for i in 0..4 { self.ring[i] = if fresh || self.a11y.reduce_motion { t[i] } else { self.ring[i] + (t[i] - self.ring[i]) * (1.0 - (-self.dt * 28.0).exp()) }; }
         self.ring[4] = 1.0;
@@ -465,7 +478,7 @@ impl Ui {
         let id = self.id(key).0; self.ids.push(id); self.area(r.inset(24.0), f); self.ids.pop();
     }
     /// Left-to-right black gradient used by Home and Pause: 45% at the edge to 0 at `w`.
-    pub fn scrim_left(&mut self, w: f32) { let h = self.canvas[1]; let n = 24; for i in 0..n { let t = i as f32 / n as f32; let a = 0.45 * (1.0 - t).powf(1.6); self.fill(Rect::new(t * w, 0.0, w / n as f32 + 0.5, h), 0.0, rgba(0x000000, a)); } }
+    pub fn scrim_left(&mut self, w: f32) { let h = self.canvas[1]; let px = self.fonts.px(); let n = 96; let edge = |i: i32| (i as f32 / n as f32 * w * px).round() / px; for i in 0..n { let t = (i as f32 + 0.5) / n as f32; let a = 0.45 * (1.0 - t).powf(1.6); self.fill(Rect::new(edge(i), 0.0, edge(i + 1) - edge(i), h), 0.0, rgba(0x000000, a)); } }
 
     // ---------- text ----------
     pub fn line_h(&mut self, st: TextStyle) -> f32 { self.fonts.metrics(st).line }
@@ -505,7 +518,8 @@ impl Ui {
                 if ww > w && pen == 0.0 {
                     // A single word wider than the line: break inside it.
                     let mut a = i;
-                    while a < j { let mut e = a; let mut last = a; for (k, ch) in s[a..j].char_indices() { let k2 = a + k + ch.len_utf8(); if self.fonts.measure(&s[a..k2], st) > w && last > a { break; } last = k2; e = k2; } if e >= j { break; } self.lines.push((a as u32, e as u32)); a = e; }
+                    while a < j { let mut e = a; let mut last = a; for (k, ch) in s[a..j].char_indices() { let k2 = a + k + ch.len_utf8(); if self.fonts.measure(&s[a..k2], st) > w && last > a { break; } last = k2; e = k2; }
+                    if e >= j { break; } self.lines.push((a as u32, e as u32)); a = e; }
                     line_start = a; pen = self.fonts.measure(&s[a..j], st) + space; line_end = j;
                 } else { pen += ww + space; line_end = j; }
             }
@@ -537,7 +551,7 @@ impl Ui {
             let w = self.fonts.measure(word, st);
             if x > r.x && x + w > r.right() { x = r.x; y += lh; }
             let (c, bg) = mark(word, i); i += 1;
-            if let Some(bg) = bg { self.fill(Rect::new(x - 3.0, y + 1.0, w + 6.0, lh - 2.0), 5.0, bg); }
+            if let Some(bg) = bg { self.fill(Rect::new(x - 2.0, y + 1.0, w + 4.0, lh - 2.0), 5.0, bg); }
             self.text_max(x, y, word, st, c, r.w); x += w + space;
         }
         y + lh - r.y

@@ -1,9 +1,9 @@
 //! wgpu renderer. Design: docs/design/renderer.md.
-pub mod entities; pub mod forming; pub mod gpu; pub mod hooks; mod hook_list; mod sections;
-mod arena; mod lod; pub mod material; pub mod patterns; mod pipes; mod renderer; pub mod sky; mod targets; pub mod particles;
+pub mod entities; pub mod forming; pub mod gpu; pub mod hooks; pub mod icons; mod hook_list; mod sections;
+mod arena; mod lod; pub mod material; pub mod patterns; mod pipes; mod renderer; pub mod sky; mod targets; pub mod particles; pub mod ui_pass;
 pub use gpu::{Gpu, DEPTH_FORMAT, LDR_FORMAT, SHADOW_FORMAT, SHADOW_RES};
 pub use hooks::*;
-pub use renderer::{PassStat, Renderer};
+pub use renderer::{CpuSplit, PassStat, Renderer};
 use glam::Vec3; use ws_types::*; use ws_ui::DrawList;
 /// `pos` is the eye. Yaw 0 looks north (-Z), positive yaw turns towards east (+X); pitch is positive upwards. Radians.
 #[derive(Clone, Copy, Debug)] pub struct Camera { pub pos: Vec3, pub yaw: f32, pub pitch: f32, pub fov_deg: f32, pub third_person: bool }

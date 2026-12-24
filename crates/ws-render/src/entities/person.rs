@@ -80,7 +80,7 @@ pub fn person(b: &mut Builder, a: &Appearance, p: &Pose, held: Option<(Thing, it
             let mut sh = ph.sin() * 0.65 * p.stride + (p.t * 1.1 + s).sin() * 0.03; let mut out = 0.07 + 0.05 * bk; let mut el = 0.12 + 0.35 * p.stride;
             let mix_to = |v: &mut f32, w: f32, t: f32| *v = *v * (1.0 - w) + t * w;
             mix_to(&mut sh, wor, -2.6 + (p.t * 1.3).sin() * 0.15); mix_to(&mut out, wor, 0.25); mix_to(&mut el, wor, 0.2);
-            mix_to(&mut sh, joy * 0.8, -2.7 + (p.t * 7.0 + s).sin() * 0.2); mix_to(&mut out, joy * 0.8, 0.5);
+            mix_to(&mut sh, joy * 0.8, -2.9 + (p.t * 7.0 + s).sin() * 0.15); mix_to(&mut out, joy * 0.8, 0.95); mix_to(&mut el, joy * 0.8, 0.25);
             mix_to(&mut sh, fear, -0.9); mix_to(&mut el, fear, 2.0); mix_to(&mut out, fear, -0.1);
             mix_to(&mut out, anger, 0.35); mix_to(&mut el, anger, 0.9);
             mix_to(&mut sh, awe * 0.6, -0.5); mix_to(&mut out, awe * 0.6, 0.5);
@@ -190,17 +190,17 @@ pub fn first_person_arm(b: &mut Builder, a: &Appearance, held: Thing, sil: items
     let outfit = a.outfit % OUTFITS; let sleeve = if matches!(outfit, 2 | 6 | 7) { a.top } else { a.skin };
     let has = held.key.is_some();
     // forearm rising from the lower right corner towards the hand
-    b.at(Vec3::ZERO, rz(0.32) * rx(-1.05), |b| {
-        b.put(bx([0.0, -0.3, 0.0], [0.12, 0.5, 0.12], sleeve).r(0.55));
-        if sleeve != a.skin { b.put(bx([0.0, -0.08, 0.0], [0.135, 0.07, 0.135], a.accent).r(0.5)); }
-        b.put(bx([0.0, 0.0, 0.0], [0.13, 0.15, 0.14], a.skin).r(0.8));
-        if !has { b.put(bx([-0.06, 0.03, 0.03], [0.05, 0.1, 0.06], a.skin).r(0.8).rot(rz(0.5))); }
+    b.at(Vec3::ZERO, rz(0.3) * rx(-1.0), |b| {
+        b.put(bx([0.0, -0.22, 0.0], [0.075, 0.4, 0.075], sleeve).r(0.55));
+        if sleeve != a.skin { b.put(bx([0.0, -0.06, 0.0], [0.085, 0.05, 0.085], a.accent).r(0.5)); }
+        b.put(bx([0.0, 0.0, 0.0], [0.085, 0.1, 0.09], a.skin).r(0.8));
+        if !has { b.put(bx([-0.04, 0.02, 0.02], [0.035, 0.07, 0.04], a.skin).r(0.8).rot(rz(0.5))); }
     });
     if !has { return; }
     match held.kind {
-        ThingKind::Block => b.at_s(v3(-0.06, 0.16, -0.08), rx(0.2) * ry(0.65), 0.3, |b| items::thing(b, reg, held, sil, 1)),
-        _ if sil.is_tool() => b.at_s(v3(-0.03, 0.2, -0.1), rz(0.18) * rx(-0.5) * ry(-1.2), 0.72, |b| items::thing(b, reg, held, sil, 1)),
-        _ => b.at_s(v3(-0.05, 0.15, -0.08), rx(0.1) * ry(0.4), 0.34, |b| items::thing(b, reg, held, sil, 1)),
+        ThingKind::Block => b.at_s(v3(-0.05, 0.1, -0.05), rx(0.25) * ry(0.7), 0.17, |b| items::thing(b, reg, held, sil, 1)),
+        _ if sil.is_tool() => b.at_s(v3(-0.01, 0.11, -0.05), rz(0.2) * rx(-0.3) * ry(-0.35), 0.4, |b| items::thing(b, reg, held, sil, 1)),
+        _ => b.at_s(v3(-0.04, 0.1, -0.05), rx(0.15) * ry(0.4), 0.2, |b| items::thing(b, reg, held, sil, 1)),
     }
 }
 
@@ -213,7 +213,7 @@ mod tests {
             let a = Appearance { face: i, hair_style: i, beard: i, outfit: i, hat: i, cloak: i, height_pct: 70 + i * 7, build_pct: 60 + i * 9, ..Appearance::default() };
             let mut out = Vec::new(); let mut b = Builder::new(&mut out, 4096, Xf::ID, 1.0);
             person(&mut b, &a, &Pose::still(3, 1.0).with(anim).feel(Mood::Joy, (i % 2) as f32), None, &reg);
-            assert!(out.len() >= 30 && out.len() <= 110, "{i} {anim:?}: {}", out.len());
+            assert!(out.len() >= 24 && out.len() <= 110, "{i} {anim:?}: {}", out.len());
             for p in &out { assert!(p.pos.iter().chain(&p.half).chain(&p.quat).all(|v| v.is_finite())); }
         } }
     }

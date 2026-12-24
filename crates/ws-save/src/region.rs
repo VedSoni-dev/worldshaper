@@ -16,7 +16,7 @@ pub static COMPACT_MAX: AtomicU64 = AtomicU64::new(64 << 20);
 
 /// (column x, column z, section y).
 pub type Key = (i32, i32, u8);
-pub fn key_of(p: SectionPos) -> Option<Key> { ((0..8).contains(&p.y) && p.x.abs() <= MAX_COORD && p.z.abs() <= MAX_COORD).then_some((p.x, p.z, p.y as u8)) }
+pub fn key_of(p: SectionPos) -> Option<Key> { ((0..8).contains(&p.y) && p.x.unsigned_abs() <= MAX_COORD as u32 && p.z.unsigned_abs() <= MAX_COORD as u32).then_some((p.x, p.z, p.y as u8)) }
 pub fn region_of(k: Key) -> (i32, i32) { (k.0 >> 4, k.1 >> 4) }
 pub fn region_path(dir: &Path, r: (i32, i32)) -> PathBuf { dir.join(format!("{}.{}.wsr", r.0, r.1)) }
 fn region_header(r: (i32, i32)) -> [u8; 16] { let mut h = [0u8; 16]; h[..4].copy_from_slice(b"WSRG"); h[4] = 1; h[8..12].copy_from_slice(&r.0.to_le_bytes()); h[12..16].copy_from_slice(&r.1.to_le_bytes()); h }
@@ -30,7 +30,7 @@ pub fn parse_head(h: &[u8]) -> Result<RecHead, bool> {
     if h[1] != 1 { return Err(h[1] > 1); }
     let (cx, cz) = (le32(h, 4) as i32, le32(h, 8) as i32);
     let (raw, stored) = (le32(h, 16), le32(h, 20));
-    if cx.abs() > MAX_COORD || cz.abs() > MAX_COORD || raw == 0 || raw as usize > RAW_CAP || stored == 0 || stored as usize > STORED_CAP { return Err(false); }
+    if cx.unsigned_abs() > MAX_COORD as u32 || cz.unsigned_abs() > MAX_COORD as u32 || raw == 0 || raw as usize > RAW_CAP || stored == 0 || stored as usize > STORED_CAP { return Err(false); }
     let mut a = [0u8; 8]; a.copy_from_slice(&h[24..32]);
     Ok(RecHead { key: (cx, cz, h[3]), generation: le32(h, 12), raw, stored, hash: u64::from_le_bytes(a) })
 }
@@ -187,8 +187,9 @@ impl Regions {
     pub fn with<T>(&self, r: (i32, i32), committed: u32, f: impl FnOnce(&mut Region) -> T) -> io::Result<T> {
         let (reg, n) = { let mut m = lock(&self.map); let n = m.len();
             (m.entry(r).or_insert_with(|| Arc::new(Mutex::new(Region { r, path: region_path(&self.dir, r), loaded: false, file: None, used: 0, idx: BTreeMap::new(), len: 0, floor: 0 }))).clone(), n) };
-        let out = { let mut g = lock(&reg); g.load(committed)?; g.used = self.clock.fetch_add(1, Ordering::Relaxed); f(&mut g) };
-        if n > OPEN_FILES { self.trim(); }
+        let now = self.clock.fetch_add(1, Ordering::Relaxed);
+        let out = { let mut g = lock(&reg); g.load(committed)?; g.used = now; f(&mut g) };
+        if n > OPEN_FILES && now.is_multiple_of(16) { self.trim(); }
         Ok(out)
     }
     /// Keep at most `OPEN_FILES` descriptors: close the least recently used.

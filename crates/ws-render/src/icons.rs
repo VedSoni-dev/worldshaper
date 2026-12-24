@@ -1,12 +1,12 @@
 //! Icons of things and live person previews, rendered from the real models into atlases the UI pass samples.
 //! An icon is drawn once (4x MSAA) and cached until the registry changes or the cell is needed for something else.
-use crate::entities::{self, buffer, items, person, Builder, PartBatch, PartGpu, PartInst, PartView, Pose, SceneParams, Xf};
+use crate::entities::{self, items, person, Builder, PartBatch, PartGpu, PartInst, PartView, Pose, SceneParams, Xf};
 use glam::{Mat4, Quat, Vec3};
 use rustc_hash::FxHashMap;
 use ws_types::{Appearance, Registry, Thing, ThingKind};
 
-pub const ICON_PX: u32 = 96;
-pub const ICON_COLS: u32 = 20;
+pub const ICON_PX: u32 = 80;
+pub const ICON_COLS: u32 = 25;
 pub const ICON_CELLS: usize = (ICON_COLS * ICON_COLS) as usize;
 pub const ICON_ATLAS_PX: u32 = ICON_PX * ICON_COLS;
 /// At most this many icons are rendered per frame, so opening a full pack never hitches.
@@ -62,30 +62,35 @@ impl IconAtlas {
     /// Atlas uv `[u0, v0, u1, v1]` of a thing's icon, or None while it has never been drawn (it is queued).
     pub fn uv(&mut self, t: Thing) -> Option<[f32; 4]> {
         let (frame, ver) = (self.frame, self.ver);
-        let slot = match self.slots.get_mut(&t) {
-            Some(s) => s,
-            None => {
-                // a free cell, else the one unused for longest (never one used this frame)
-                let cell = match self.owner.iter().position(|o| o.is_none()) {
-                    Some(c) => c,
-                    None => { let (victim, s) = self.slots.iter().filter(|(_, s)| s.used != frame && !s.queued).min_by_key(|(_, s)| s.used).map(|(k, s)| (*k, *s))?; self.slots.remove(&victim); s.cell as usize }
-                };
-                self.owner[cell] = Some(t);
-                self.slots.entry(t).or_insert(Slot { cell: cell as u16, ver: ver.wrapping_sub(1), used: frame, ready: false, queued: false })
-            }
-        };
+        if !self.slots.contains_key(&t) {
+            // a free cell, else the one unused for longest (never one used this frame)
+            let cell = match self.owner.iter().position(|o| o.is_none()) {
+                Some(c) => c,
+                None => { let (victim, s) = self.slots.iter().filter(|(_, s)| s.used != frame && !s.queued).min_by_key(|(_, s)| s.used).map(|(k, s)| (*k, *s))?; self.slots.remove(&victim); s.cell as usize }
+            };
+            self.owner[cell] = Some(t);
+            self.slots.insert(t, Slot { cell: cell as u16, ver: ver.wrapping_sub(1), used: frame, ready: false, queued: false });
+        }
+        let slot = self.slots.get_mut(&t)?;
         slot.used = frame;
         if slot.ver != ver && !slot.queued { slot.queued = true; self.pending.push(t); }
         if !slot.ready { return None; }
         let (cx, cy) = ((slot.cell as u32 % ICON_COLS) as f32, (slot.cell as u32 / ICON_COLS) as f32); let k = 1.0 / ICON_COLS as f32;
         Some([cx * k, cy * k, (cx + 1.0) * k, (cy + 1.0) * k])
     }
-    /// Builds the model the icon is drawn from: the same parts as in the world, posed for a square frame.
+    /// Builds the model the icon is drawn from: the same parts as in the world, posed for a square frame and fitted to it,
+    /// so a blade of grass fills its slot as well as a boulder does.
     pub fn model(out: &mut Vec<PartInst>, cap: usize, reg: &Registry, t: Thing) {
         let sil = if t.kind == ThingKind::Item { reg.item(t.key).map(items::silhouette).unwrap_or(items::Sil::Lump) } else { items::Sil::Lump };
         let (q, s) = items::icon_pose(t.kind, sil);
+        let a = out.len();
         let mut b = Builder::new(out, cap, Xf::ID, 1.0);
         b.at_s(Vec3::ZERO, q, s, |b| items::thing(b, reg, t, sil, entities::hash(t.key.stable_hash() as u32)));
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for p in &out[a..] { let r = glam::Mat3::from_quat(Quat::from_array(p.quat)); let h = Vec3::from(p.half); let e = r.x_axis.abs() * h.x + r.y_axis.abs() * h.y + r.z_axis.abs() * h.z; let c = Vec3::from(p.pos); lo = lo.min(c - e); hi = hi.max(c + e); }
+        if hi.x <= lo.x { return; }
+        let size = (hi - lo).truncate().max_element().max(0.05); let k = (1.06 / size).min(2.6); let mid = (lo + hi) * 0.5;
+        for p in &mut out[a..] { p.pos = ((Vec3::from(p.pos) - Vec3::new(mid.x, mid.y, 0.0)) * k).into(); p.half = (Vec3::from(p.half) * k).into(); }
     }
     /// Render queued icons into the atlas. Call once per frame before the UI is drawn.
     pub fn update(&mut self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, reg: &Registry) {
@@ -117,7 +122,6 @@ impl Previews {
         let (texture, view) = tex(device, "person previews", PREVIEW_W * PREVIEW_COLS, PREVIEW_H * 2, FORMAT, 1, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC);
         let gpu = PartGpu::new(device, queue, FORMAT, DEPTH, DEPTH, 4, true);
         let scenes = (0..PREVIEW_CELLS).map(|_| gpu.view(device)).collect(); let batch = gpu.batch(device, PART_CAP);
-        let _ = buffer;
         Previews { texture, view, scratch: Scratch::new(device, PREVIEW_W, PREVIEW_H), gpu, scenes, batch, parts: Vec::with_capacity(PART_CAP), ranges: Vec::with_capacity(PREVIEW_CELLS), empty: Registry::default() }
     }
     pub fn begin(&mut self) { self.parts.clear(); self.ranges.clear(); }
@@ -137,7 +141,7 @@ impl Previews {
         self.batch.upload(queue, &self.parts);
         for (i, &(a, b, h)) in self.ranges.iter().enumerate() {
             // frame the whole figure with room for a hat; taller people fill more of the cell
-            let half_h = 1.02; let half_w = half_h * PREVIEW_W as f32 / PREVIEW_H as f32; let mid = 0.9 + (h - 1.58) * 0.3;
+            let half_h = 0.98; let half_w = half_h * PREVIEW_W as f32 / PREVIEW_H as f32; let mid = 0.9 + (h - 1.58) * 0.35;
             let vp = entities::ortho(half_w, half_h, 0.1, 20.0) * entities::look_at(Vec3::new(0.0, mid + 0.35, 6.0), Vec3::new(0.0, mid, 0.0), Vec3::Y);
             self.scenes[i].set(queue, &SceneParams::studio(vp, Vec3::X, Vec3::Y, time, PREVIEW_H as f32));
             { let mut rp = self.scratch.pass(enc); self.gpu.draw(&mut rp, &self.scenes[i], &self.batch, a..b, true); }

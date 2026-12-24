@@ -68,7 +68,7 @@ impl Default for GameOpts { fn default() -> Self { GameOpts { start: StartMode::
 pub enum Mode { Home, Loading { since: f64 }, Playing }
 
 struct Session {
-    sim: SimHandle, id: String, name: String, registry: Option<Arc<Registry>>, generator: Option<Arc<Generator>>,
+    sim: SimHandle, snap: crate::triple::Reader<Snapshot>, id: String, name: String, registry: Option<Arc<Registry>>, generator: Option<Arc<Generator>>,
     started: bool, told_paused: bool, dead: bool, music_mood: f32, biome: Sym, hud_seen: usize,
 }
 
@@ -112,7 +112,8 @@ impl Game {
         let (hot, cold) = opts.workers.unwrap_or_else(crate::pool::default_layout);
         let pool = Arc::new(Pool::new(hot, cold));
         pool.set_delay_ms(opts.job_delay_ms);
-        let ai = if opts.automation { None } else { Some(Ai::start(&settings.ai_model, ws_save::home().join("cache").join("ai"))) };
+        // Bots, benchmarks and soak runs never start an AI provider (no child process, no network).
+        let ai = if opts.automation { None } else { Some(Ai::start_with(settings.ai_provider, &settings.ai_model, ws_save::home().join("cache").join("ai"))) };
         let mut governor = Governor::new();
         governor.locked = opts.lock_quality;
         let bindings = Bindings::from_settings(&settings);
@@ -147,7 +148,7 @@ impl Game {
     pub fn request_quit(&mut self) { self.quit = true; }
     pub fn playing(&self) -> bool { self.mode == Mode::Playing }
     pub fn world_id(&self) -> Option<&str> { self.session.as_ref().map(|s| s.id.as_str()) }
-    pub fn snapshot(&self) -> &Snapshot { self.session.as_ref().map(|s| s.sim.snap.get()).unwrap_or(&self.idle_snap) }
+    pub fn snapshot(&self) -> &Snapshot { self.session.as_ref().map(|s| s.snap.get()).unwrap_or(&self.idle_snap) }
     pub fn sim_shared(&self) -> Option<&Arc<simthread::SimShared>> { self.session.as_ref().map(|s| &s.sim.shared) }
     pub fn registry(&self) -> Option<&Arc<Registry>> { self.session.as_ref().and_then(|s| s.registry.as_ref()) }
     pub fn generator(&self) -> Option<&Arc<Generator>> { self.session.as_ref().and_then(|s| s.generator.as_ref()) }
@@ -224,8 +225,8 @@ impl Game {
     fn start_session(&mut self, start: Start, play: bool) {
         self.end_session(true);
         let (id, name) = match &start { Start::New { name, .. } => (String::new(), name.clone()), Start::Open { id, .. } => (id.clone(), self.shelf.world(id).map(|w| w.name.clone()).unwrap_or_default()) };
-        let sim = simthread::start(start, self.pool.clone(), true);
-        self.session = Some(Session { sim, id, name, registry: None, generator: None, started: false, told_paused: true, dead: false, music_mood: 100.0, biome: Sym::NONE, hud_seen: 0 });
+        let (sim, snap) = simthread::start(start, self.pool.clone(), true);
+        self.session = Some(Session { sim, snap, id, name, registry: None, generator: None, started: false, told_paused: true, dead: false, music_mood: 100.0, biome: Sym::NONE, hud_seen: 0 });
         self.mode = if play { Mode::Loading { since: now_s() } } else { Mode::Home };
         self.was_paused = true;
         if play { self.ui.enter_game(); }
@@ -296,6 +297,7 @@ impl Game {
         self.time += dt as f64;
         self.frames += 1;
         if self.frames == 2 { self.first_frame_done(); }
+        if platform::quit_signalled() { self.quit = true; }
         if now >= self.next_slow { self.slow_tick(now); self.next_slow = now + 1.0; }
         self.governor.poll_system(now);
 
@@ -306,10 +308,10 @@ impl Game {
 
         let hot = self.frames > 600;
         let scope = hot.then(HotScope::enter);
-        if let Some(s) = &mut self.session { s.sim.snap.update(); s.sim.flush(); }
+        if let Some(s) = &mut self.session { s.snap.update(); s.sim.flush(); }
 
         // ---- loading -> playing ----
-        let (started, publish_ns, ppos) = match &self.session { Some(s) => { let sn = s.sim.snap.get(); (s.started, sn.publish_ns, sn.player.pos) } None => (false, 0, Vec3::ZERO) };
+        let (started, publish_ns, ppos) = match &self.session { Some(s) => { let sn = s.snap.get(); (s.started, sn.publish_ns, sn.player.pos) } None => (false, 0, Vec3::ZERO) };
         let mut progress = 0.0;
         if let Mode::Loading { since } = self.mode {
             if started && publish_ns != 0 { progress = self.meshes.progress(BlockPos::from_vec(ppos).column()); }
@@ -333,7 +335,7 @@ impl Game {
         // ---- camera ----
         let alpha;
         let cam = {
-            let (snap, reg) = match &self.session { Some(s) => (s.sim.snap.get(), s.registry.as_deref()), None => (&self.idle_snap, None) };
+            let (snap, reg) = match &self.session { Some(s) => (s.snap.get(), s.registry.as_deref()), None => (&self.idle_snap, None) };
             alpha = if snap.paused || snap.publish_ns == 0 { 1.0 } else { ((t_start.saturating_sub(snap.publish_ns)) as f32 / simthread::TICK_NS as f32).clamp(0.0, 1.0) };
             if self.mode == Mode::Playing { self.look.player(&snap.player, alpha, dt, &self.settings, &self.meshes, reg) }
             else { self.look.home(&snap.player, dt, &self.settings, &self.meshes, reg) }
@@ -347,7 +349,7 @@ impl Game {
         if self.captured { self.ui_in.mouse = [-1.0e4, -1.0e4]; }
         if self.show_debug { self.write_debug(); }
         {
-            let snap = match &self.session { Some(s) => s.sim.snap.get(), None => &self.idle_snap };
+            let snap = match &self.session { Some(s) => s.snap.get(), None => &self.idle_snap };
             let name = self.session.as_ref().map(|s| s.name.as_str()).unwrap_or("");
             let mode = match self.mode { Mode::Home => UiMode::Home, Mode::Loading { .. } => UiMode::Loading { name, progress }, Mode::Playing => UiMode::Playing };
             let view = UiView { mode, snap, yaw: self.look.yaw, pitch: self.look.pitch, debug: self.show_debug.then_some(self.debug.as_str()) };
@@ -371,7 +373,7 @@ impl Game {
         let t_ns = now_ns();
         self.meshes.drain(&mut self.renderer, t_ns);
         if let Some(s) = &self.session && let (Some(reg), Some(generator)) = (&s.registry, &s.generator) {
-            let focus = if self.mode == Mode::Playing { cam.pos } else { s.sim.snap.get().player.pos };
+            let focus = if self.mode == Mode::Playing { cam.pos } else { s.snap.get().player.pos };
             self.meshes.schedule(focus, &mut self.renderer, &self.pool, reg, t_ns);
             self.lod.step(focus, &mut self.renderer, &self.pool, generator, self.settings.view_chunks >= 6 && s.started);
         }
@@ -379,10 +381,10 @@ impl Game {
         // ---- sound ----
         self.audio.listener(cam.pos, cam.yaw);
         {
-            let snap = match &self.session { Some(s) => s.sim.snap.get(), None => &self.idle_snap };
+            let snap = match &self.session { Some(s) => s.snap.get(), None => &self.idle_snap };
             let sky = &snap.sky;
             let wet = matches!(sky.weather, WeatherKind::Rain | WeatherKind::Storm);
-            let night = ((sky.time - 0.5) * std::f32::consts::TAU).sin().max(0.0).min(1.0) * if sky.time > 0.5 { 1.0 } else { 0.0 };
+            let night = if sky.time > 0.5 { ((sky.time - 0.5) * std::f32::consts::TAU).sin().clamp(0.0, 1.0) } else { 0.0 };
             let hud = &snap.hud;
             let danger = if hud.hp_max > 0 && self.mode == Mode::Playing { (1.0 - hud.hp as f32 / hud.hp_max as f32).clamp(0.0, 1.0) * 0.6 + snap.player.hurt_flash.clamp(0.0, 1.0) * 0.4 } else { 0.0 };
             let (mood, biome) = self.session.as_ref().map(|s| (s.music_mood, s.biome)).unwrap_or((100.0, Sym::NONE));
@@ -393,8 +395,8 @@ impl Game {
         // ---- draw ----
         let mut rendered = false;
         if !self.decision.stop_render {
-            let snap = match &self.session { Some(s) => s.sim.snap.get(), None => &self.idle_snap };
-            let f = FrameInput { snap, alpha, cam, time: self.time as f32, dt, ui: if self.hide_ui { None } else { self.ui.draw() }, atlas: self.ui.atlas(), hide_hand: self.hide_ui || self.mode != Mode::Playing || cam.third_person };
+            let snap = match &self.session { Some(s) => s.snap.get(), None => &self.idle_snap };
+            let f = FrameInput { snap, alpha, cam, time: self.time as f32, dt, ui: if self.hide_ui { None } else { self.ui.draw() }, atlas: self.ui.atlas(), hide_hand: self.hide_ui || self.ui_out.hud_hidden || self.mode != Mode::Playing || cam.third_person };
             self.last_stats = self.renderer.frame(&f);
             rendered = true;
         }
@@ -403,7 +405,8 @@ impl Game {
 
         if self.want_screenshot { self.want_screenshot = false; self.screenshot(); }
         self.thumbs(now);
-        if self.save_settings_at.is_some_and(|t| now >= t) { self.save_settings_at = None; if !self.opts.automation { let s = self.settings.clone(); platform::spawn("ws-io", platform::Qos::Utility, move || { let _ = std::panic::catch_unwind(|| ws_save::save_settings(&s)); }); } }
+        // ws-save writes the file itself half a second after the last change.
+        if self.save_settings_at.is_some_and(|t| now >= t) { self.save_settings_at = None; if !self.opts.automation { let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ws_save::save_settings(&self.settings))); } }
 
         // ---- pacing and quality ----
         let frame_ms = (now_ns() - t_start) as f32 / 1e6;
@@ -443,7 +446,7 @@ impl Game {
         if self.mode == Mode::Home && self.frames > 2 && UiHost::HAS_MENUS && matches!(self.opts.start, StartMode::Home) && !self.shelf_loading() { self.start_live_view(); }
         // Keep the cards of the open world current (day, laws, recent history).
         if let Some(s) = &mut self.session && s.started {
-            let snap = s.sim.snap.get();
+            let snap = s.snap.get();
             let seen = Arc::as_ptr(&snap.hud) as usize;
             if seen != s.hud_seen {
                 s.hud_seen = seen;
@@ -451,7 +454,7 @@ impl Game {
                 let mut mood = 100.0f32;
                 for l in &snap.hud.laws { if matches!(l.status, LawStatus::Active | LawStatus::Locked) { for d in &l.dials { if d.dial == Dial::MusicMood { mood = mood * d.v as f32 / 100.0; } } } }
                 s.music_mood = mood.clamp(0.0, 400.0);
-                if self.mode == Mode::Home { self.ui.set_worlds(&self.shelf.worlds, Some((&s.id, &snap.hud)), platform::unix_secs()); }
+                if self.mode == Mode::Home { self.ui.set_worlds(&self.shelf.worlds, &self.thumbs_have, Some((&s.id, &snap.hud)), platform::unix_secs()); }
             }
         }
     }
@@ -459,31 +462,33 @@ impl Game {
 
     fn push_ai_info(&mut self) {
         let info = match &self.ai {
-            Some(ai) if self.settings.ai_provider != AiProvider::Off => {
-                let st = ai.status();
-                AiInfo { ready: st == AiStatus::Ready, busy: matches!(st, AiStatus::Busy(_)), offline: st == AiStatus::Offline, capped: st == AiStatus::Capped,
-                    key_tail: ai.key_hint().unwrap_or_default(), key_from_env: ai.key_source() == ws_ai::KeySource::Env }
+            Some(ai) => {
+                let env = ai.key_source() == ws_ai::KeySource::Env;
+                AiInfo { providers: ai.available(), in_use: ai.provider_in_use(), key_tail: if env { String::new() } else { ai.key_hint().unwrap_or_default() }, key_from_env: env }
             }
-            _ => AiInfo::default(),
+            None => AiInfo::default(),
         };
         self.ui.set_ai(&info);
     }
+    /// Is anything answering AI requests right now?
+    fn ai_live(&self) -> bool { self.ai.as_ref().is_some_and(|ai| ai.provider_in_use() != AiProvider::Off) }
 
     fn drain_shelf(&mut self) {
         while let Ok(m) = self.shelf.rx.try_recv() {
             match m {
                 ShelfMsg::Worlds(w) => {
                     self.shelf.worlds = w;
-                    let open = self.session.as_ref().filter(|s| s.started).map(|s| (s.id.as_str(), &*s.sim.snap.get().hud));
-                    self.ui.set_worlds(&self.shelf.worlds, open, platform::unix_secs());
+                    let open = self.session.as_ref().filter(|s| s.started).map(|s| (s.id.as_str(), &*s.snap.get().hud));
+                    self.ui.set_worlds(&self.shelf.worlds, &self.thumbs_have, open, platform::unix_secs());
                 }
                 ShelfMsg::Thumb(id, t) => { self.renderer.image(thumb_id(&id), THUMB_W as u32, THUMB_H as u32, &t); if !self.thumbs_have.contains(&id) { self.thumbs_have.push(id); } }
                 ShelfMsg::Creations(c) => { self.shelf.creations = c; self.ui.set_creations(&self.shelf.creations); }
-                ShelfMsg::Imported { file, result } => {
+                ShelfMsg::ImportRead { file } => self.ui.set_import(&file.to_string_lossy(), ImportStage::Checking, "", ""),
+                ShelfMsg::Imported { file, read, result } => {
                     let f = file.to_string_lossy();
                     match result {
                         Ok(meta) => { self.ui.set_import(&f, ImportStage::Done, "", &meta.id); self.refresh_worlds(); }
-                        Err(e) => self.ui.set_import(&f, ImportStage::Failed, &e, ""),
+                        Err(e) => self.ui.set_import(&f, if read { ImportStage::FailedCheck } else { ImportStage::FailedRead }, &e, ""),
                     }
                     self.import_file = None;
                 }
@@ -519,12 +524,12 @@ impl Game {
                 MainMsg::Voxel(VoxelEvent::ColumnGone(c)) => self.meshes.on_column_gone(c, &mut self.renderer),
                 MainMsg::Render(e) => {
                     match &e {
-                        RenderEvent::Sound { at, sound, gain, pitch } => self.audio.play(Some(*at), *sound, *gain, *pitch),
+                        RenderEvent::Sound { at, sound, gain, pitch } => { self.audio.play(Some(*at), *sound, *gain, *pitch); self.ui.event(&e); }
                         RenderEvent::Registry(r) => { s.registry = Some(r.clone()); self.renderer.registry(r.clone()); self.ui.set_registry(r.clone()); }
                         RenderEvent::People(p) => self.renderer.people(p.clone()),
                         RenderEvent::Ai(req) => {
                             match &self.ai {
-                                Some(ai) if self.settings.ai_provider != AiProvider::Off => ai.request((**req).clone()),
+                                Some(ai) => ai.request((**req).clone()),
                                 _ => { let id = match &**req { AiRequest::Enrich { id, .. } | AiRequest::Dialogue { id, .. } | AiRequest::Flavor { id, .. } | AiRequest::WorldFromWords { id, .. } => *id }; s.sim.send(Command::Ai(Box::new(AiReply::Failed { id }))); }
                             }
                         }
@@ -540,6 +545,7 @@ impl Game {
                 }
                 MainMsg::Persisted { id, name } => { s.id = id.clone(); s.name = name; self.settings.last_world = id; self.shelf.refresh_worlds(self.thumbs_have.clone()); }
                 MainMsg::SaveFailed(e) => self.ui.notify(&format!("Can't save: {e}"), false),
+                MainMsg::Note(text) => self.ui.notify(&text, true),
                 MainMsg::Exported(r) => match r { Ok((to, bytes)) => self.ui.notify(&format!("Exported {} ({})", shelf::file_name(&to), shelf::size_text(bytes)), true), Err(e) => self.ui.notify(&e, false) },
                 MainMsg::Forked(r) => { match r { Ok(m) => self.ui.notify(&format!("Forked as {}", m.name), true), Err(e) => self.ui.notify(&e, false) } self.shelf.refresh_worlds(self.thumbs_have.clone()); }
                 MainMsg::Failed(e) => failed = Some(e),
@@ -583,7 +589,7 @@ impl Game {
     // ------------------------------------------------------------------ gameplay input
     fn gameplay(&mut self, now: f64) {
         let Some(s) = &mut self.session else { return };
-        let snap = s.sim.snap.get();
+        let snap = s.snap.get();
         let (hud, player) = (&snap.hud, &snap.player);
         if player.dead { self.pressed.clear(); return; }
         let h = |a: Action| self.held[a as usize];
@@ -599,7 +605,6 @@ impl Game {
                 Action::Crouch => if self.settings.toggle_crouch { self.crouch_on = !self.crouch_on },
                 Action::Fly => s.sim.send(Command::SetFly(!player.flying)),
                 Action::Camera => self.look.third_person = !self.look.third_person,
-                Action::HideUi => self.hide_ui = !self.hide_ui,
                 Action::NextSpell => if !hud.spells.is_empty() { self.spell_ix = (self.spell_ix + 1) % hud.spells.len(); },
                 Action::Cast => if let Some(sp) = hud.spells.get(self.spell_ix.min(hud.spells.len().saturating_sub(1))) { s.sim.send(Command::Cast { spell: sp.key }); },
                 _ => {}
@@ -642,7 +647,7 @@ impl Game {
             UiAction::OpenWorld(id) => self.open_world(&id, true),
             UiAction::CreateWorld { name, settings, words } => {
                 let words = text::clean(&words, limits::DESCRIBE_LEN);
-                let ai_ready = self.ai.as_ref().is_some_and(|ai| matches!(ai.status(), AiStatus::Ready | AiStatus::Busy(_))) && self.settings.ai_provider != AiProvider::Off && settings.ai_enabled;
+                let ai_ready = self.ai_live() && self.ai.as_ref().is_some_and(|ai| matches!(ai.status(), AiStatus::Ready | AiStatus::Busy(_))) && settings.ai_enabled;
                 if !words.is_empty() && ai_ready {
                     // The built-in reading is already in `settings`; give the AI a few seconds to do better.
                     self.next_ai_id = self.next_ai_id.wrapping_add(1);
@@ -739,9 +744,9 @@ impl Game {
         self.audio.settings(new);
         if new.view_chunks != old.view_chunks { self.meshes.radius_m = new.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0; }
         if new.profile != old.profile && let Some(s) = &mut self.session && s.started { s.sim.send(Command::SetLook(Box::new(new.profile.clone()))); }
-        if (new.ai_provider != old.ai_provider || new.ai_model != old.ai_model) && !self.opts.automation { self.ai_info_at = 0.0; }
+        if new.ai_provider != old.ai_provider || new.ai_model != old.ai_model { if let Some(ai) = &self.ai { ai.set_provider(new.ai_provider, &new.ai_model); } self.ai_info_at = 0.0; }
         self.applied = self.settings.clone();
-        self.save_settings_at = Some(now_s() + 0.5);
+        self.save_settings_at = Some(now_s());
     }
 
     // ------------------------------------------------------------------ pictures
@@ -750,7 +755,7 @@ impl Game {
         if !self.thumb_pending { return; }
         let Some(t) = self.renderer.poll_thumb() else { return };
         self.thumb_pending = false;
-        if t.len() != THUMB_W * THUMB_H * 4 { return; }
+        let Some(t) = fit_thumb(&t, Renderer::THUMB_SIZE) else { return };
         if let Some(s) = &self.session && s.started {
             if !s.id.is_empty() { self.renderer.image(thumb_id(&s.id), THUMB_W as u32, THUMB_H as u32, &t); if !self.thumbs_have.contains(&s.id) { self.thumbs_have.push(s.id.clone()); } }
             s.sim.ctl(SimCtl::Save { thumb: Some(t.clone()) });
@@ -784,7 +789,7 @@ impl Game {
         let _ = writeln!(d, "draws {}  quads {}  sections {}  entities {}  gpu {:.0} MB", self.last_stats.draws, self.last_stats.quads, self.last_stats.sections, self.last_stats.ents, self.last_stats.gpu_mb);
         if let Some(s) = &self.session {
             let sh = &s.sim.shared; let o = std::sync::atomic::Ordering::Relaxed;
-            let snap = s.sim.snap.get();
+            let snap = s.snap.get();
             let _ = writeln!(d, "tick {}  ready {}  stall {} ms  slips {}  columns {} (+{} coming)", snap.tick, sh.ready.load(o), sh.stall_ns.load(o) / 1_000_000, sh.slips.load(o), sh.cols_loaded.load(o), sh.cols_in_flight.load(o));
             let _ = writeln!(d, "pos {:.1} {:.1} {:.1}  yaw {:.0}  pitch {:.0}  laws {}", snap.player.pos.x, snap.player.pos.y, snap.player.pos.z, self.look.yaw.to_degrees(), self.look.pitch.to_degrees(), snap.hud.laws.len());
         }
@@ -800,14 +805,35 @@ impl Game {
             self.renderer.request_thumb();
             let until = now_s() + 0.4;
             while now_s() < until {
-                if let Some(t) = self.renderer.poll_thumb() { if t.len() == THUMB_W * THUMB_H * 4 { self.last_thumb = Some(t); } break; }
+                if let Some(t) = self.renderer.poll_thumb() { self.last_thumb = fit_thumb(&t, Renderer::THUMB_SIZE); break; }
                 let hide = self.hide_ui; self.hide_ui = true; self.frame(); self.hide_ui = hide;
             }
         }
         self.end_session(true);
-        if !self.opts.automation { let _ = std::panic::catch_unwind(|| ws_save::save_settings(&self.settings)); }
+        if !self.opts.automation { let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { ws_save::save_settings(&self.settings); ws_save::flush_settings(); })); }
+        // Dropping the AI stops any helper process it started (local model server, signed-in agent).
         self.ai = None;
     }
+}
+
+/// The renderer's thumbnail, resampled (area average) to the size world files store.
+pub fn fit_thumb(src: &[u8], (sw, sh): (u32, u32)) -> Option<Thumb> {
+    let (sw, sh) = (sw as usize, sh as usize);
+    if sw == 0 || sh == 0 || src.len() != sw * sh * 4 { return None; }
+    if (sw, sh) == (THUMB_W, THUMB_H) { return Some(src.to_vec()); }
+    let mut out = vec![0u8; THUMB_W * THUMB_H * 4];
+    for y in 0..THUMB_H {
+        let (y0, y1) = (y * sh / THUMB_H, ((y + 1) * sh).div_ceil(THUMB_H).clamp(y * sh / THUMB_H + 1, sh));
+        for x in 0..THUMB_W {
+            let (x0, x1) = (x * sw / THUMB_W, ((x + 1) * sw).div_ceil(THUMB_W).clamp(x * sw / THUMB_W + 1, sw));
+            let mut acc = [0u32; 4];
+            for sy in y0..y1 { for sx in x0..x1 { let i = (sy * sw + sx) * 4; for c in 0..4 { acc[c] += src[i + c] as u32; } } }
+            let n = ((y1 - y0) * (x1 - x0)) as u32;
+            let o = (y * THUMB_W + x) * 4;
+            for c in 0..4 { out[o + c] = ((acc[c] + n / 2) / n) as u8; }
+        }
+    }
+    Some(out)
 }
 
 pub fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
@@ -816,4 +842,22 @@ pub fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> Result<
     enc.set_color(png::ColorType::Rgba); enc.set_depth(png::BitDepth::Eight);
     let mut wr = enc.write_header().map_err(|e| e.to_string())?;
     wr.write_image_data(rgba).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn thumbnails_are_resampled_to_the_stored_size() {
+        let (w, h) = (480u32, 270u32);
+        let mut src = vec![0u8; (w * h * 4) as usize];
+        for (i, px) in src.chunks_exact_mut(4).enumerate() { let x = i as u32 % w; px.copy_from_slice(&[if x < w / 2 { 255 } else { 0 }, 128, 7, 255]); }
+        let t = fit_thumb(&src, (w, h)).unwrap();
+        assert_eq!(t.len(), THUMB_W * THUMB_H * 4);
+        assert_eq!(&t[0..4], &[255, 128, 7, 255]);
+        let right = (THUMB_W - 1) * 4;
+        assert_eq!(&t[right..right + 4], &[0, 128, 7, 255]);
+        assert!(fit_thumb(&src[..100], (w, h)).is_none());
+        assert_eq!(thumb_id("a") & 1, 1);
+    }
 }

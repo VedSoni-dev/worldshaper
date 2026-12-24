@@ -233,3 +233,15 @@ pub fn set_clipboard(text: &str) {
         let _: bool = msg_send![&*pb, setString: &*ns(text), forType: &*ns("public.utf8-plain-text")];
     }
 }
+
+// ---------- termination signals ----------
+static QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+extern "C" fn on_signal(_sig: libc::c_int) { QUIT.store(true, std::sync::atomic::Ordering::Relaxed); }
+/// SIGTERM and SIGINT ask for a normal quit, so the world is saved and helper processes are stopped.
+pub fn install_quit_signals() {
+    unsafe {
+        libc::signal(libc::SIGTERM, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+        libc::signal(libc::SIGINT, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+    }
+}
+pub fn quit_signalled() -> bool { QUIT.load(std::sync::atomic::Ordering::Relaxed) }

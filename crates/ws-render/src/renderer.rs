@@ -27,6 +27,10 @@ const LIGHT_DIST: f32 = 300.0;
 const MAX_PASSES: usize = 24;
 const THUMB: (u32, u32) = (480, 270);
 
+/// Where the CPU time of the last frame went, milliseconds.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CpuSplit { pub upload: f32, pub cull: f32, pub shadow_lists: f32, pub hooks: f32, pub encode: f32, pub submit: f32 }
+
 /// Per-pass timing for the overlay and the bench file.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PassStat { pub name: &'static str, pub gpu_ms: f32 }
@@ -140,6 +144,7 @@ pub struct Renderer {
     timer: GpuTimer,
     thumb: Thumb,
     stats: FrameStats,
+    split: CpuSplit,
     needs_configure: bool,
 }
 
@@ -158,7 +163,7 @@ fn split(p: Vec3) -> (IVec3, Vec3) { let b = p.floor(); (b.as_ivec3(), p - b) }
 /// Orthographic light view around `center` (render space). Depth runs 0..1 away from the light.
 fn cascade_matrix(center: Vec3, light: Vec3, radius: f32) -> Mat4 {
     let up = if light.y.abs() > 0.97 { Vec3::Z } else { Vec3::Y };
-    Mat4::orthographic_rh(-radius, radius, -radius, radius, 0.0, LIGHT_DIST * 2.0) * Mat4::look_to_rh(center + light * LIGHT_DIST, -light, up)
+    orthographic(radius, radius, 0.0, LIGHT_DIST * 2.0) * look_to(center + light * LIGHT_DIST, -light, up)
 }
 /// Snap a world position to multiples of `step` along the two axes of the light plane, so shadow texels stay put.
 fn snap_to_light(p: DVec3, light: Vec3, step: f64) -> DVec3 {
@@ -197,7 +202,7 @@ impl Renderer {
         log::info!("renderer: {} ({:?}), hdr {:?}, out {:?}, timestamps {}", gpu.info.name, gpu.info.backend, gpu.hdr_format, gpu.out_format, gpu.timestamps);
         Ok(Renderer { gpu, surface: init.surface, config: init.config, shared, lay, pipes, targets, sections, lod, passes, settings: s.clone(), q_step: 0, quality, registry: None, materials,
             globals: bytemuck::Zeroable::zeroed(), frame_no: 0, out_size, c1_center: DVec3::ZERO, c1_light: Vec3::Y, c1_valid: false, c1_age: 0, light_prev: Vec3::Y, shake: 0.0, ripple: None, cloud_off: [0.0; 2],
-            last: None, timer, thumb, stats: FrameStats::default(), needs_configure: false })
+            last: None, timer, thumb, stats: FrameStats::default(), split: CpuSplit::default(), needs_configure: false })
     }
 
     fn rebuild_targets(&mut self) {
@@ -278,6 +283,9 @@ impl Renderer {
     }
     /// GPU time of each pass of a recent frame (empty without timestamp queries).
     pub fn pass_stats(&self) -> &[PassStat] { &self.timer.passes }
+    pub fn cpu_split(&self) -> CpuSplit { self.split }
+    /// Draw calls of the last frame: (opaque + fading, cut-out, water + glass, distant tiles, shadow near, shadow far list).
+    pub fn draw_split(&self) -> [usize; 6] { let l = &self.sections.lists; [l.opaque.len() + l.fading.len(), l.cutout.len(), l.water.len() + l.translucent.len(), self.lod.solid.len() + self.lod.fading.len(), self.sections.shadow[0].len(), self.sections.shadow[1].len()] }
     pub fn gpu(&self) -> &Gpu { &self.gpu }
     /// (loaded sections, loaded LOD tiles, quads in the arena, arena capacity in quads).
     pub fn world_stats(&self) -> (usize, usize, u32, u32) { let (u, c) = self.sections.arena_used(); (self.sections.loaded(), self.lod.loaded(), u, c) }
@@ -353,18 +361,25 @@ impl Renderer {
         self.shake = (self.shake - f.dt * 1.8).max(0.0);
         let (cam_block, cam_frac) = split(cam.pos);
         let (fwd, _, up) = cam.basis();
-        let view = Mat4::look_to_rh(Vec3::ZERO, fwd, up);
+        let view = look_to(Vec3::ZERO, fwd, up);
         let aspect = self.targets.render.0 as f32 / self.targets.render.1 as f32;
-        let proj = Mat4::perspective_infinite_reverse_rh(cam.fov_deg.clamp(10.0, 150.0).to_radians(), aspect, NEAR);
+        let proj = perspective_reverse(cam.fov_deg.clamp(10.0, 150.0).to_radians(), aspect, NEAR);
         let view_proj = proj * view;
         let frustum = Frustum::from_view_proj(&view_proj);
         let q = self.quality;
 
         // streaming: bounded uploads, nearest first
+        let ms = |a: Instant| a.elapsed().as_secs_f32() * 1000.0;
+        let mut split = CpuSplit::default();
+        let ta = Instant::now();
         self.sections.flush(&self.gpu, cam.pos, now, 12, 3 << 20);
+        split.upload = ms(ta);
+        let ta = Instant::now();
         let radius = (self.settings.view_chunks.max(2) as i32 * 16 + 31) / 32 + 1;
         self.sections.cull(cam_block, cam_frac, &frustum, radius, now, true);
         self.lod.update(&self.gpu, &self.sections, cam_block, cam_frac, &frustum, q.far, now, 6);
+        split.cull = ms(ta);
+        let ta = Instant::now();
 
         // light and shadows
         let env = sky::env(&f.snap.sky);
@@ -394,6 +409,7 @@ impl Renderer {
             }
         }
         self.light_prev = light;
+        split.shadow_lists = ms(ta);
 
         let wind = f.snap.sky.wind;
         for i in 0..2 { self.cloud_off[i] = (self.cloud_off[i] + wind[i] as f64 * f.dt as f64 * 6.0).rem_euclid(1536.0); }
@@ -423,7 +439,10 @@ impl Renderer {
         let mut enc = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         let mut stage_mask = 0u32;
         let mut want_blur = false;
+        let ta = Instant::now();
         for p in &mut self.passes { p.prepare(gpu, &mut enc, f, &ctx); }
+        split.hooks = ms(ta);
+        let ta = Instant::now();
         for p in &self.passes { stage_mask |= p.stages(); want_blur |= p.wants_ui_blur(); }
         self.timer.begin();
         let pipes = &self.pipes;
@@ -505,7 +524,7 @@ impl Renderer {
         draws += secs.lists.draws() + 4;
 
         // post: one fullscreen triangle per pass
-        let mut post = |enc: &mut wgpu::CommandEncoder, timer: &mut GpuTimer, name: &'static str, view: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, bg: &wgpu::BindGroup, load: bool, timed: bool| {
+        let post = |enc: &mut wgpu::CommandEncoder, timer: &mut GpuTimer, name: &'static str, view: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, bg: &wgpu::BindGroup, load: bool, timed: bool| {
             let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some(name),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: if load { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) }, store: wgpu::StoreOp::Store } })],
                 depth_stencil_attachment: None, timestamp_writes: if timed { timer.pass(name) } else { None }, occlusion_query_set: None, multiview_mask: None });
@@ -543,6 +562,8 @@ impl Renderer {
             if stage_mask & STAGE_UI != 0 { for p in &mut self.passes { if p.stages() & STAGE_UI != 0 { p.draw(Stage::Ui, &mut rp, &ctx); } } }
         }
         let timer_slot = self.timer.resolve(&mut enc);
+        split.encode = ms(ta);
+        let ta = Instant::now();
         gpu.queue.submit([enc.finish()]);
         if let Some(k) = timer_slot { self.timer.map(k); }
         if self.thumb.requested && self.thumb.state.load(Ordering::Acquire) == 0 {
@@ -552,6 +573,8 @@ impl Renderer {
             self.thumb.buf.map_async(wgpu::MapMode::Read, .., move |r| st.store(if r.is_ok() { 2 } else { 0 }, Ordering::Release));
         }
         if let Some(tex) = frame_tex { gpu.queue.present(tex); }
+        split.submit = ms(ta);
+        self.split = split;
 
         let mut hook = PassCounts::default();
         let mut bytes = self.targets.bytes + self.sections.gpu_bytes() + self.lod.gpu_bytes() + (2 * SHADOW_RES * SHADOW_RES * 2) as u64 + (material::MAX_MATERIALS * std::mem::size_of::<MaterialGpu>()) as u64 + (25 * 128 * 128 * 4 / 3) as u64;

@@ -1,0 +1,11 @@
+// Authored roots at tick 0, so the first whispers and the first Turn have something true to grow out of. `at` is blocks from the world origin.
+[
+(key: "pre_founding", kind: Discovery, title: "The founding of Wrenfold", text: "Seven households came over the pass with one bell between them and set it down where the river bends.",
+ line: "Seven households settled the bend of the river.", at: (0, 0), place: "Wrenfold", tags: ["founding"], ago: 720000, count: ("households that came over the pass", 7)),
+(key: "pre_deer", kind: Death, title: "The winter the branchdeer were eaten", text: "In the first hard winter the settlers hunted the branchdeer of the near woods until none came down to the valley any more.",
+ line: "The first settlers hunted the valley's branchdeer to almost nothing.", at: (96, -160), tags: ["species_wiped"], species: "branchdeer", ago: 480000, count: ("branchdeer taken that winter", 40)),
+(key: "pre_grave", kind: Death, title: "Old Marro's cairn", text: "The first bell-ringer was buried on the rise east of the village. Nobody remembers who chose the spot, or why he asked to face away.",
+ line: "The first bell-ringer of Wrenfold was buried on the rise.", at: (150, 40), tags: ["death_site"], ago: 400000, count: ("buried on the rise", 1)),
+(key: "pre_shrine", kind: Faith, title: "The bowl in the wall", text: "Someone cut a niche in the old wall and left a bowl in it. People have filled it ever since without agreeing why.",
+ line: "The settlers kept a shrine and never agreed what it was for.", at: (20, 30), tags: ["shrine"], ago: 300000, count: ("years the bowl has been filled", 30)),
+]

@@ -96,7 +96,7 @@ pub struct Approved { pub key: Sym, pub tpl: Sym, pub bind: Thing, pub supersede
 
 /// A law proposed by mind, magic or the Director that is waiting for a slot.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Queued { pub law: Law, pub tick: u64 }
+pub struct Queued { pub law: Law, pub tick: u64, pub tries: u8 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Notice { Toast { title: String, text: String, icon: Sym }, Fx { at: BlockPos, fx: Sym, sound: Sym, color: u32 }, Ripple { at: BlockPos, color: u32 }, Changed { law: LawId, status: LawStatus } }

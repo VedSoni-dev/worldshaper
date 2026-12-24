@@ -39,6 +39,9 @@ fn blob<'a>(p: &'a SimParts, name: &str) -> Option<&'a [u8]> { p.state.iter().fi
 fn dec<T: for<'de> Deserialize<'de>>(p: &SimParts, name: &str) -> Option<T> { blob(p, name).and_then(|b| postcard::from_bytes(b).ok()) }
 fn finite(v: glam::Vec3) -> bool { v.is_finite() && v.x.abs() < WORLD_LIMIT as f32 && v.z.abs() < WORLD_LIMIT as f32 && (-64.0..=512.0).contains(&v.y) }
 
+/// Positions from a file must be inside the world before any arithmetic touches them.
+fn ok_pos(p: &BlockPos) -> bool { p.x.unsigned_abs() < WORLD_LIMIT as u32 && p.z.unsigned_abs() < WORLD_LIMIT as u32 && (-64..=512).contains(&p.y) }
+
 fn clean_stack(reg: &Registry, s: &mut ItemStack) {
     if s.count == 0 || !reg.exists(s.thing) || !matches!(s.thing.kind, ThingKind::Block | ThingKind::Item) { *s = ItemStack::default(); return; }
     s.count = s.count.min(999);
@@ -85,20 +88,26 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         pl.hp_max = pl.hp_max.clamp(1000, 300_000); pl.hp = pl.hp.clamp(0, pl.hp_max); pl.food = pl.food.clamp(0, crate::player::FULL); pl.stamina = pl.stamina.clamp(0, crate::player::FULL); pl.breath = pl.breath.clamp(0, 300);
         pl.selected = pl.selected.min(HOTBAR as u8 - 1); pl.props.sanitize(); pl.timed.truncate(8); pl.cairns.truncate(8); pl.felling.truncate(32); pl.landmarks.truncate(4096); pl.landmarks.sort(); pl.landmarks.dedup();
         while pl.placed.len() > 4096 { pl.placed.pop_last(); }
+        pl.placed.retain(|k, v| k.0.unsigned_abs() < (WORLD_LIMIT >> 4) as u32 && k.1.unsigned_abs() < (WORLD_LIMIT >> 4) as u32 && v.0 > 0 && v.0 < 10_000_000);
+        pl.cairns.retain(ok_pos); pl.felling.retain(ok_pos);
+        if pl.bed.is_some_and(|b| !ok_pos(&b)) { pl.bed = None; }
+        if pl.dig_at.is_some_and(|b| !ok_pos(&b)) { pl.dig_at = None; pl.dig_progress = 0; }
+        if pl.target.is_some_and(|t| !ok_pos(&t.0)) { pl.target = None; }
+        if pl.crate_open.is_some_and(|b| !ok_pos(&b)) { pl.crate_open = None; }
         pl.hint = ws_types::text::clean(&pl.hint, limits::LORE_LEN);
-        if !pl.eye.is_finite() || !pl.step_acc.is_finite() { pl.eye = crate::player::EYE; pl.step_acc = 0.0; }
+        if !pl.eye.is_finite() || !pl.step_acc.is_finite() || !pl.air_peak.is_finite() { pl.eye = crate::player::EYE; pl.step_acc = 0.0; pl.air_peak = pl.pos.y; }
         let i = pl.input; if ![i.dir[0], i.dir[1], i.yaw, i.pitch, i.rise].iter().all(|v| v.is_finite()) { pl.input = MoveInput::default(); }
         pl.spells.truncate(24); pl.spells.retain_mut(|s| { let mut c = Creation::Spell(s.clone()); let ok = validate::creation(&mut c, &reg).is_ok(); if let Creation::Spell(d) = c { *s = d; } ok });
         if pl.dead { pl.hp = 0; }
         c.inv.slots.resize(SLOTS, ItemStack::default()); for s in &mut c.inv.slots { clean_stack(&reg, s); }
         c.inv.held.truncate(4096); c.inv.held.sort(); c.inv.held.dedup(); c.inv.jobs.truncate(crate::inventory::JOB_QUEUE); c.inv.jobs.retain(|j| reg.recipe(j.recipe).is_some() && j.left > 0 && j.total > 0);
-        c.inv.known.clear(); c.inv.known_ver = 0; c.inv.ver = c.inv.ver.max(1);
         let t = &mut c.time; t.day_half = t.day_half.clamp(600, 400_000); t.night_half = t.night_half.clamp(600, 400_000); t.clock %= t.day_half + t.night_half; t.sky_light = t.sky_light.clamp(3, 15); t.weather_strength = t.weather_strength.min(100); t.wetness = t.wetness.min(1000); t.snow = t.snow.min(1000); t.season &= 3; t.warmth = t.warmth.min(100); t.lapse = t.lapse.clamp(1, 600); t.cloud = t.cloud.min(100); t.cave = t.cave.min(1000); t.lightning = t.lightning.min(6);
-        c.forming.truncate(4); c.forming.retain_mut(|j| { for s in &mut j.inputs { clean_stack(&reg, s); } j.inputs.truncate(4); j.words = ws_types::text::clean(&j.words, limits::DESCRIBE_LEN); j.from.is_finite() && validate::creation(&mut j.creation, &reg).is_ok() });
-        c.stamps.truncate(16); c.stamps.retain(|s| reg.structure(s.structure).is_some());
+        c.forming.truncate(4); c.forming.retain_mut(|j| { for s in &mut j.inputs { clean_stack(&reg, s); } j.inputs.truncate(4); j.words = ws_types::text::clean(&j.words, limits::DESCRIBE_LEN); j.from.is_finite() && ok_pos(&j.at) && validate::creation(&mut j.creation, &reg).is_ok() });
+        c.stamps.truncate(16); c.stamps.retain(|s| reg.structure(s.structure).is_some() && ok_pos(&s.at));
+        c.chests.retain(|k, _| ok_pos(k));
         while c.chests.len() > 4096 { c.chests.pop_last(); }
         for ch in c.chests.values_mut() { ch.slots.truncate(64); for s in &mut ch.slots { clean_stack(&reg, s); } }
-        c.people.truncate(4096); c.bases.truncate(16); c.retired.truncate(4096); c.retired.sort(); c.retired.dedup();
+        c.people.truncate(4096); c.bases.truncate(16); c.bases.retain(|b| ok_pos(&b.0)); c.changes.retain(|ch| ok_pos(&ch.pos)); for e in c.events.iter_mut().chain(c.events_prev.iter_mut()) { if !ok_pos(&e.pos) { e.pos = BlockPos::default(); } } c.retired.truncate(4096); c.retired.sort(); c.retired.dedup();
         c.events.truncate(limits::EVENTS_PER_TICK); c.events_prev.truncate(limits::EVENTS_PER_TICK); c.changes.truncate(limits::EDITS_PER_TICK * 4);
         let pc = BlockPos::from_vec(c.player.pos).column();
         c.active.retain(|a| (a.x - pc.x).abs().max((a.z - pc.z).abs()) <= limits::R_UNLOAD); c.active.sort(); c.active.dedup(); c.active.truncate(limits::MAX_COLUMNS);
@@ -115,10 +124,12 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     ents.truncate(limits::ENTITIES);
     ents.retain_mut(|e| {
         if !e.alive || e.id.0 < 2 || !finite(e.pos) || !e.vel.is_finite() || !e.yaw.is_finite() || !e.head_pitch.is_finite() { return false; }
-        if !e.prev.is_finite() { e.prev = e.pos; } if !e.yaw_prev.is_finite() { e.yaw_prev = e.yaw; }
+        if !e.prev.is_finite() { e.prev = e.pos; }
+        if !e.yaw_prev.is_finite() { e.yaw_prev = e.yaw; }
         if !(0.05..=8.0).contains(&e.half_w) || !(0.05..=16.0).contains(&e.height) || !e.scale.is_finite() { return false; }
-        e.props.sanitize(); e.hp = e.hp.min(e.hp_max.max(1)); e.mood_strength = e.mood_strength.min(100);
-        if e.is_being() { match reg.species_ix.get(&e.species) { Some(i) => e.def = *i, None => return false } }
+        e.props.sanitize(); e.hp = e.hp.min(e.hp_max.max(1)); e.mood_strength = e.mood_strength.min(100); if !ok_pos(&e.goal_at) { e.goal_at = e.block_pos(); }
+        // creatures need their species; villager bodies are not a registry species (their record is in ws-mind)
+        if e.kind == EntKind::Creature { match reg.species_ix.get(&e.species) { Some(i) => e.def = *i, None => return false } }
         if matches!(e.kind, EntKind::Item) { clean_stack(&reg, &mut e.stack); if e.stack.is_empty() { return false; } }
         true
     });

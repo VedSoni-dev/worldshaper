@@ -1,0 +1,94 @@
+// 25 more ways for a spell to go lastingly wrong (ws_create::magic). These are VARIANTS of the lasting rows in base.ron, not new severity bands:
+// base.ron already covers 1..=255 and the table must stay whole, so every row here has lo: 0, hi: 0 and names the `kind` whose band it shares.
+// When a miscast lands in that kind's band, one of {the base row, its variants} is picked. Same fields, same meaning of a and b as the base row of that kind.
+// Until magic_miscast.rs picks variants (ten lines, written out in docs/build/grimoire.md) the loader drops lo: 0 rows and the base table is unchanged.
+// Every one is traceable (the law is named "{Actor}'s {word} {Spell}" and carries the Cause) and sized to be lived with: small, weak, slow or short.
+// `word` is 16 characters at most. Lines may use {Who} {Whose} {them} {spell} {target} {new} {old} {effect}.
+[
+    // ----- Echo: a = ticks between echoes (200 at least), b = how many. It stops by itself. -----
+    (lo: 0, hi: 0, kind: Echo, word: "Hiccuping", lasting: true, a: 300, b: 8,
+        lines: ["{Whose} {spell} has the hiccups. It goes off again, and again, each time a little surprised.", "{Whose} {spell} catches in the air and repeats itself in short, embarrassed bursts."],
+        says: ["Hold your breath and count to ten. No, the spell. I do not know how either.", "It stops when it stops. Eight, usually."]),
+    (lo: 0, hi: 0, kind: Echo, word: "Punctual", lasting: true, a: 6000, b: 3,
+        lines: ["{Whose} {spell} is not finished. It will be back, on the dot, three more times.", "{Whose} {spell} makes an appointment with this spot and intends to keep it."],
+        says: ["You could set the bell by it. Somebody will.", "It keeps better hours than I do."]),
+    (lo: 0, hi: 0, kind: Echo, word: "Stammering", lasting: true, a: 200, b: 12,
+        lines: ["{Whose} {spell} cannot get the last word out. It tries twelve times.", "{Whose} {spell} st-st-starts over, right here, a dozen times running."],
+        says: ["Let it finish. It is rude to help.", "Short, at least. Each one is short."]),
+    (lo: 0, hi: 0, kind: Echo, word: "Lingering", lasting: true, a: 3000, b: 4,
+        lines: ["{Whose} {spell} hangs about like a guest in a doorway. It will say goodbye four times before it goes.", "{Whose} {spell} is over, except that every so often it is not."],
+        says: ["It is leaving. It has been leaving for a while.", "Do not offer it tea."]),
+
+    // ----- Stray: a = how far it may wander, metres, b = how long it stays, ticks. Within 4 m of where it settles, then it fades. -----
+    (lo: 0, hi: 0, kind: Stray, word: "Runaway", lasting: true, a: 160, b: 1800,
+        lines: ["{Whose} {spell} takes one look at {target} and bolts. It will be found two fields away, pretending nothing happened.", "{Whose} {spell} is off over the hill before anyone can grab it."],
+        says: ["It cannot have got far. It has got far.", "If you see it, do not chase it. That makes it worse."]),
+    (lo: 0, hi: 0, kind: Stray, word: "Homesick", lasting: true, a: 12, b: 6000,
+        lines: ["{Whose} {spell} will not go where it was sent. It settles a few steps off and stays there a long time, sulking.", "{Whose} {spell} only gets as far as the next doorstep and makes itself at home."],
+        says: ["It likes it there. I am not going to argue with it.", "Close enough to keep an eye on, at least."]),
+    (lo: 0, hi: 0, kind: Stray, word: "Wandering", lasting: true, a: 96, b: 3600,
+        lines: ["{Whose} {spell} goes for a walk and sits down somewhere with a view.", "{Whose} {spell} drifts off across the valley and picks a spot nobody asked it to."],
+        says: ["It will be back when it is hungry. They are never hungry.", "Somebody is going to find that and blame the weather."]),
+    (lo: 0, hi: 0, kind: Stray, word: "Mislaid", lasting: true, a: 32, b: 4800,
+        lines: ["{Who} put {spell} down for a moment and now cannot think where. It is nearby. It is working.", "{Whose} {spell} has been left somewhere close, like a hat."],
+        says: ["I had it a moment ago.", "It will be in the last place anyone looks. They always are."]),
+    (lo: 0, hi: 0, kind: Stray, word: "Borrowed", lasting: true, a: 48, b: 1200,
+        lines: ["{Whose} {spell} turns up in somebody else's garden. They will give it back when it fades.", "{Whose} {spell} lands over the fence. The neighbours have it now, briefly."],
+        says: ["Tell them they are welcome to it.", "It will come back with something missing. Things do."]),
+
+    // ----- Graft: a = radius, metres (8 at least), b = percent of power. Every thing of the target's kind in reach, for good. -----
+    (lo: 0, hi: 0, kind: Graft, word: "Heirloom", lasting: true, a: 24, b: 25,
+        lines: ["{Whose} {spell} settles into everything of that kind nearby, faintly, the way a nose runs in a family.", "{Whose} {spell} is theirs to keep now. Their young will have it and nobody will remember why."],
+        says: ["In a few years they will call it tradition.", "It is only a little. It is only for ever."]),
+    (lo: 0, hi: 0, kind: Graft, word: "Catching", lasting: true, a: 64, b: 20,
+        lines: ["{Whose} {spell} spreads through every one of that kind for a long way round, like a yawn.", "{Whose} {spell} goes from one to the next. None of them has much of it. All of them have some."],
+        says: ["Nobody touch your face.", "Mild. I would call that a mild case."]),
+    (lo: 0, hi: 0, kind: Graft, word: "Ingrained", lasting: true, a: 16, b: 75,
+        lines: ["{Whose} {spell} goes into the few of that kind standing here and does not come out. They got nearly all of it.", "{Whose} {spell} sinks deep into the nearest of them. The rest of the valley was spared."],
+        says: ["Just these ones. You can tell them apart now, which is something.", "I would not breed from those."]),
+    (lo: 0, hi: 0, kind: Graft, word: "Fashionable", lasting: true, a: 40, b: 35,
+        lines: ["{Whose} {spell} catches on. Every one of that kind hereabouts has taken it up and thinks it was their idea.", "{Whose} {spell} is what they are all wearing this year, and every year after."],
+        says: ["It suits them. Say it suits them.", "The ones from the next valley will think us very strange."]),
+    (lo: 0, hi: 0, kind: Graft, word: "Family", lasting: true, a: 32, b: 40,
+        lines: ["{Whose} {spell} runs in the family now. Whose family is plain from here: all of that kind you can see.", "{Whose} {spell} becomes a family trait on the spot. It usually takes generations."],
+        says: ["You can see the resemblance.", "They get it from my side, I am afraid."]),
+
+    // ----- Stick: a = radius, metres (8 to 64), b = percent of power. The place has it, for good. -----
+    (lo: 0, hi: 0, kind: Stick, word: "Doorstep", lasting: true, a: 8, b: 75,
+        lines: ["{Whose} {spell} sticks to a patch not much bigger than a doormat, and sticks hard.", "{Whose} {spell} will not leave this exact spot. Step round it and you would never know."],
+        says: ["Put a stone on it so people know.", "We will tell visitors it is a feature."]),
+    (lo: 0, hi: 0, kind: Stick, word: "Parish", lasting: true, a: 64, b: 15,
+        lines: ["{Whose} {spell} spreads itself thin over the whole neighbourhood. Nobody has much of it and nobody is without.", "{Whose} {spell} soaks into the place for a long way round, faint as a smell of soup."],
+        says: ["You get used to it. You will have to.", "Everyone has the same amount. That is fair, in a way."]),
+    (lo: 0, hi: 0, kind: Stick, word: "Stubborn", lasting: true, a: 24, b: 50,
+        lines: ["{Whose} {spell} digs its heels into the ground here. It has decided, and that is that.", "{Whose} {spell} was told to stop. It has not, and it will not."],
+        says: ["I have asked it nicely. I have asked it the other way.", "It will outlast the fence. It will outlast me."]),
+    (lo: 0, hi: 0, kind: Stick, word: "Resident", lasting: true, a: 16, b: 40,
+        lines: ["{Whose} {spell} has moved in. It has the corner by where it went wrong and it is not paying rent.", "{Whose} {spell} lives here now."],
+        says: ["It was here before the new people, they will say.", "Quiet, at least, as neighbours go."]),
+    (lo: 0, hi: 0, kind: Stick, word: "Lopsided", lasting: true, a: 12, b: 60,
+        lines: ["{Whose} {spell} comes down crooked and stays that way. One corner of the place has it and the other does not.", "{Whose} {spell} lands off-centre and sets like bad plaster."],
+        says: ["If you tilt your head it is straight.", "I measured twice. I must have measured the wrong thing."]),
+
+    // ----- Habit: b = percent of power, everywhere, for good. These are the gentle ones. -----
+    (lo: 0, hi: 0, kind: Habit, word: "Faint", lasting: true, b: 8,
+        lines: ["{Whose} {spell} gets into everything, everywhere, so thinly that it will be years before anyone is sure.", "{Whose} {spell} is in the whole world now. Barely. You would need to know to look."],
+        says: ["Honestly, who is going to notice.", "The world is very big. Divided by that, it is nearly nothing."]),
+    (lo: 0, hi: 0, kind: Habit, word: "Proverbial", lasting: true, b: 15,
+        lines: ["{Whose} {spell} becomes one of those things everybody knows. The whole world does it now and has a saying about it.", "{Whose} {spell} gets into everything. By next year there will be a proverb and nobody will credit {them}."],
+        says: ["My grandmother always said so. She will have, now.", "It was always like this. Ask anyone, from tomorrow."]),
+    (lo: 0, hi: 0, kind: Habit, word: "Commonplace", lasting: true, b: 12,
+        lines: ["{Whose} {spell} stops being remarkable. It is simply how things are, everywhere, a little.", "{Whose} {spell} spreads until there is nowhere left to compare it with."],
+        says: ["If it is everywhere it is not a mistake. It is the weather.", "Nobody complains about things that happen to everyone."]),
+
+    // ----- Tear: a = ticks between the rift's own casts (200 at least), b = how many before it seals. The spell also sticks, at half power. -----
+    (lo: 0, hi: 0, kind: Tear, word: "Leaking", lasting: true, a: 1800, b: 8,
+        lines: ["{Whose} {spell} leaves a slow leak in the air. Every so often a spell drips out of it. Eight drips, then it dries up.", "{Whose} {spell} sticks, and something behind it is dripping."],
+        says: ["Put a bucket under it. No. I do not know what kind.", "It is slowing. I think it is slowing."]),
+    (lo: 0, hi: 0, kind: Tear, word: "Chattering", lasting: true, a: 300, b: 30,
+        lines: ["{Whose} {spell} rips the air and the rip will not shut up. It gabbles through everything {Who} ever learned, fast, and is done the sooner for it.", "{Whose} {spell} sticks, and leaves a tear that talks too quickly to follow."],
+        says: ["It will talk itself out. They do.", "Is that one of mine? That is one of mine. I am sorry."]),
+    (lo: 0, hi: 0, kind: Tear, word: "Yawning", lasting: true, a: 3000, b: 6,
+        lines: ["{Whose} {spell} tears a hole that opens wide, slowly, says one spell, and thinks about closing. Six times, in no hurry.", "{Whose} {spell} sticks, and leaves a rift too idle to do much harm quickly."],
+        says: ["Do not look into it. It is catching.", "It will close when it has had its sleep out."]),
+]

@@ -49,7 +49,7 @@
  effects: [SpawnSpecies(recipe: "bold_prey")], avert: Deed(Quiet, "kill", 1200, ""), tags: ["hunt"]),
 
 (id: "sp_hearth_guard", kind: Species, tier: T, tone: Warm, weight: 10, cooldown: 48000, max_per_world: 1,
- needs: [Pressure(Kind, 60), Tally(Feed, "", 6), Fact(Bases, 1)], binds: [Slot("place", Base), Slot("species", LocalSpecies("livestock")), Slot("deed", TopDeeds(Kind, "place", 3))],
+ needs: [Pressure(Kind, 60), Tally(Feed, "", 6), Fact(Bases, 1)], binds: [Slot("place", RegionMaxPressure(Kind)), Slot("species", LocalSpecies("livestock"))],
  omens: [(Creatures, "o.sp_hearth_guard.1"), (Ambient, "o.sp_hearth_guard.2")],
  effects: [SpawnSpecies(recipe: "hearth_guard")], tags: ["kind"]),
 

@@ -17,6 +17,8 @@ fn confesses(words: &str) -> bool {
     let has = |n: &str| words.as_bytes().windows(n.len()).any(|w| w.eq_ignore_ascii_case(n.as_bytes()));
     ["sorry", "i took", "it was me", "my fault", "i did it", "forgive", "i confess"].iter().any(|n| has(n))
 }
+/// ws-law reads strength 60 as "as authored"; an event at full scale proposes exactly that.
+fn strength(scale: u8) -> u8 { (scale as u32 * 60 / 100).clamp(1, 100) as u8 }
 fn clip(mut s: String, max: usize) -> String { if s.chars().count() > max { let cut = s.char_indices().nth(max).map(|(i, _)| i).unwrap_or(s.len()); s.truncate(cut); } s }
 
 impl Director {
@@ -49,10 +51,10 @@ impl Director {
                     if inst.avert >= *n { self.averted(inst, t, w, ops, tick); return false; }
                 }
                 let Some(&(ch, sym)) = t.omens.get(inst.omen as usize) else { return self.activate(inst, t, w, ops, tick) };
-                if self.omen_cue(inst, t, ch, sym, w, ops, tick) { inst.warned_ticks = inst.warned_ticks.saturating_add(BEAT as u32); inst.last_near = tick; }
                 let need = omen_need(t, &p); let stage_len = (need as u64 / t.omens.len() as u64).max(200);
-                if tick.saturating_sub(inst.stage_start) < stage_len { return true; }
-                if (inst.omen as usize) + 1 < t.omens.len() { if inst.delivered { inst.omen += 1; inst.stage_start = tick; inst.delivered = false; } return true; }
+                if self.omen_cue(inst, t, ch, sym, stage_len as u32, w, ops, tick) { inst.warned_ticks = inst.warned_ticks.saturating_add(BEAT as u32); inst.last_near = tick; }
+                if tick.saturating_sub(inst.stage_start) < stage_len || !inst.delivered { return true; }
+                if (inst.omen as usize) + 1 < t.omens.len() { inst.omen += 1; inst.stage_start = tick; inst.delivered = false; return true; }
                 // All omens shown. Enough of them seen? Otherwise it lingers, and fades if the player never comes.
                 let faded = tick.saturating_sub(inst.last_near) >= FADE_AFTER;
                 if inst.warned_ticks < need && !faded { return true; }
@@ -76,9 +78,13 @@ impl Director {
         }
     }
 
-    /// Show the current omen. True when the player could perceive it this beat (within 48 m of the cue, or holding its line).
-    fn omen_cue(&mut self, inst: &mut EventInstance, t: &EventTemplate, ch: OmenCh, sym: Sym, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) -> bool {
+    /// Show the current omen. True when the player could perceive it this beat: within 48 m of its cue.
+    /// A line in words (spoken, or a rumour in the book) is credited once, when it is delivered, for the length of its stage.
+    fn omen_cue(&mut self, inst: &mut EventInstance, t: &EventTemplate, ch: OmenCh, sym: Sym, stage_len: u32, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) -> bool {
         let at = inst.bind.at; let player = self.probe.pos; let near = self.probe.ok && flat2(at, player) <= 48 * 48;
+        // Harm has to be sought out to be seen coming. Kinder things come to the edge of view.
+        let cue = if !near && !t.is_harmful() && self.probe.ok { let (dx, dz) = DIRS[inst.id as usize % 8]; let (x, z) = (player.x + dx * 14, player.z + dz * 14); BlockPos::new(x, w.surface_y(x, z).unwrap_or(player.y), z) } else { at };
+        let seen = near || (!t.is_harmful() && self.probe.ok);
         if !inst.delivered {
             let mut how = ch;
             // A spoken warning needs a speaker nearby; after a minute it travels as a rumour instead.
@@ -92,24 +98,26 @@ impl Director {
                 OmenCh::Sky => ops.push(Op::Weather { kind: match t.tone { Tone::Grim => WeatherKind::Cloudy, Tone::Wild => WeatherKind::Fog, _ => WeatherKind::Clear }, ticks: 600 }),
                 _ => {}
             }
-            ops.push(Op::Emit(Box::new(Event { tick, pos: at, actor: EntityId::NONE, kind: EventKind::Omen { text: line.clone() } })));
+            ops.push(Op::Emit(Box::new(Event { tick, pos: cue, actor: EntityId::NONE, kind: EventKind::Omen { text: line.clone() } })));
             let title = self.say(w, if words { "t.rumour" } else { "t.omen" }, inst, t, &slots);
             self.record(ops, inst.id, false, HistoryEntry { tick, kind: if words { EntryKind::Rumor } else { EntryKind::Omen }, title, text: line, cause: inst.cause.clone(), weight: if words { 20 } else { 10 }, ..Default::default() });
-            inst.delivered = true; if words { inst.words += 1; }
+            inst.delivered = true;
+            if words { inst.words += 1; inst.warned_ticks = inst.warned_ticks.saturating_add(stage_len); inst.last_near = tick; }
         }
         let beat = tick / BEAT;
         match ch {
-            OmenCh::Ambient => { if beat.is_multiple_of(3) && w.loaded(at) { let (fx, sound, color) = tone_cue(t.tone); ops.push(Op::Fx { at: at.up(), fx, color, sound }); } near }
+            OmenCh::Ambient => { if beat.is_multiple_of(3) && w.loaded(cue) { let (fx, sound, color) = tone_cue(t.tone); ops.push(Op::Fx { at: cue.up(), fx, color, sound }); } seen }
             OmenCh::Creatures => {
-                if beat.is_multiple_of(6) && w.loaded(at) {
-                    self.scratch.clear(); w.near(at.center(), 24.0, 6, &mut self.scratch);
+                if beat.is_multiple_of(6) && w.loaded(cue) {
+                    self.scratch.clear(); w.near(cue.center(), 24.0, 6, &mut self.scratch);
                     let goal = if matches!(t.tone, Tone::Grim | Tone::Wild) { GoalKind::Flee } else { GoalKind::Gather };
-                    for e in self.scratch.iter().filter(|e| e.kind == Kinds::CREATURE) { ops.push(Op::Goal { who: e.id, goal, target: EntityId::NONE, at, ticks: 200, speed_pct: 120 }); }
+                    for e in self.scratch.iter().filter(|e| e.kind == Kinds::CREATURE) { ops.push(Op::Goal { who: e.id, goal, target: EntityId::NONE, at: cue, ticks: 200, speed_pct: 120 }); }
                 }
-                near
+                seen
             }
-            OmenCh::Sky => self.probe.ok && flat2(at, player) <= 192 * 192,
-            OmenCh::Villager | OmenCh::Rumour => true,
+            OmenCh::Sky => seen || (self.probe.ok && flat2(at, player) <= 192 * 192),
+            // Already credited when delivered; standing at the place still counts.
+            OmenCh::Villager | OmenCh::Rumour => near,
         }
     }
 
@@ -144,7 +152,7 @@ impl Director {
         if outcome == Outcome::Averted && t.kind == EvKind::Disaster { tags.push(sym!("averted_disaster")); }
         if self.peak_event == inst.id { self.peak_done = true; }
         let mut bind = inst.bind; if inst.made.is_some() { bind.other = bind.species; bind.species = inst.made; }
-        self.push_past(Past { id: inst.id, template: t.id, kind: t.kind, tier: t.tier, outcome, tick, entry: inst.main, bind, law_key: inst.law_key, law: inst.law, made: inst.made, title: std::mem::take(&mut inst.title), tags, reverted: false, harmful: t.is_harmful(), missed: outcome == Outcome::Faded, count: inst.cause.counts.first().map(|c| c.1).unwrap_or(inst.bind.count) });
+        self.push_past(Past { id: inst.id, template: t.id, kind: t.kind, tier: t.tier, outcome, tick, entry: inst.main, bind, law_key: inst.law_key, law: inst.law, made: inst.made, title: std::mem::take(&mut inst.title), tags, reverted: inst.reverted, harmful: t.is_harmful(), missed: outcome == Outcome::Faded, count: inst.cause.counts.first().map(|c| c.1).unwrap_or(inst.bind.count), bind_key: inst.bind_key });
     }
     /// A counter-deed landed in time. It still goes in the book, and it earns a tale.
     fn averted(&mut self, inst: &mut EventInstance, t: &EventTemplate, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) {
@@ -188,7 +196,7 @@ impl Director {
             let r = if let Site::Sphere(_, r) = site { r } else { 64 };
             let Some((center, r)) = harm_sphere(allow(&Intent::Harm { at: b.at, r }, &ctx), b.at, r) else { return false }; scope = LawScope::Sphere { center, r };
         }
-        let mut l = src.clone(); l.id = LawId(0); l.scope = scope; l.status = LawStatus::Active; l.born = tick; l.expires = ticks.map(|n| tick + n.min(rails::TEMP_TICKS) as u64); l.strength = inst.scale.clamp(1, 100); l.cause = inst.cause.clone();
+        let mut l = src.clone(); l.id = LawId(0); l.scope = scope; l.status = LawStatus::Active; l.born = tick; l.expires = ticks.map(|n| tick + n.min(rails::TEMP_TICKS) as u64); l.strength = strength(inst.scale); l.cause = inst.cause.clone();
         for tag in [Some(sym!("director")), ticks.map(|_| sym!("temp"))].into_iter().flatten() { if !l.tags.contains(&tag) { l.tags.push(tag); } }
         if ticks.is_none() { l.key = if inst.made.is_some() { compose::key2(key, inst.made.as_str()) } else { compose::key2(key, &inst.id.to_string()) }; }
         let (a, b2) = if inst.made.is_some() { (inst.made, b.species) } else if b.species.is_some() { (b.species, b.other) } else if b.thing.key.is_some() { (b.thing.key, b.other) } else { (b.belief, b.other) };
@@ -296,12 +304,13 @@ impl Director {
                 for (bi, base) in w.bases().iter().enumerate() {
                     if flat2(base.0, b.at) > 96 * 96 { continue; }
                     let Verdict::Cap(cap) = allow(&Intent::BaseHarm { base: bi }, &ctx) else { continue };
-                    let n = (cap * inst.scale as u32 / 100).max(1); let r = rails::guard(base).min(48) as i32; let mut rng = Rng::new(seed, tick, ENTITY, bi as u64 ^ 0xBA5E); let mut done = 0;
+                    let n = (cap * inst.scale as u32 / 100).max(1); let r = (base.1 as i32).clamp(2, 48); let mut rng = Rng::new(seed, tick, ENTITY, bi as u64 ^ 0xBA5E); let mut done = 0;
                     for _ in 0..n * 12 {
                         if done >= n { break; } let p = base.0.offset(rng.range(-r, r), rng.range(-2, 8), rng.range(-r, r)); let cell = w.cell(p); if cell.is_air() { continue; }
                         // Never a container, bed, station or anything with a job; never plain ground.
                         let d = reg.block(cell.block());
-                        if d.role != BlockRole::None || d.key == *to || [sym!("natural"), sym!("soil"), sym!("stone"), sym!("liquid"), sym!("plant"), sym!("station")].iter().any(|g| d.tags.contains(g)) { continue; }
+                        let built = d.tags.contains(&sym!("built")); let ground = [sym!("natural"), sym!("soil"), sym!("liquid"), sym!("plant")].iter().any(|g| d.tags.contains(g));
+                        if d.role != BlockRole::None || d.station != StationKind::Hand || d.key == *to || d.tags.contains(&sym!("station")) || (ground && !built) { continue; }
                         ops.push(Op::SetBlock { at: p, to: *to, soft: false }); done += 1;
                     }
                 }
@@ -311,7 +320,7 @@ impl Director {
                 if let Some(src) = w.laws().iter().find(|l| Some(l.id) == b.law && l.status == LawStatus::Active) && let Some(mut l) = compose::invert_law(src) && allow(&Intent::TempLaw, &ctx).ok() && let Some((center, r)) = harm_sphere(allow(&Intent::Harm { at: b.at, r: 64 }, &ctx), b.at, 64) {
                     let slots = self.slots(w, &b, &inst.name, "");
                     l.name = clip(self.say(w, "law.storm.name", inst, t, &slots), limits::NAME_LEN); l.text = self.say(w, "law.storm.text", inst, t, &slots);
-                    l.scope = LawScope::Sphere { center, r }; l.born = tick; l.expires = Some(tick + (*ticks).min(rails::TEMP_TICKS) as u64); l.strength = inst.scale.clamp(1, 100); l.cause = inst.cause.clone();
+                    l.scope = LawScope::Sphere { center, r }; l.born = tick; l.expires = Some(tick + (*ticks).min(rails::TEMP_TICKS) as u64); l.strength = strength(inst.scale); l.cause = inst.cause.clone();
                     if validate::law(&mut l, reg).is_ok() { inst.law_key = l.key; self.proposed_now += 1; ops.push(Op::ProposeLaw(Box::new(l))); }
                 }
             }
@@ -431,7 +440,7 @@ impl Director {
         let mut l = src.clone(); compose::bind_law(&mut l, f.sa, f.sb);
         let b = Bindings { species: f.sa, other: f.sb, at: f.at, place: RegionId::of(f.at), has_place: true, ..Default::default() }; let s = self.slots(w, &b, "", "");
         l.name = clip(grammar::cap(&grammar::fill_text(lib, &l.name, w.seed(), f.id, Tone::Wild, &s)), limits::NAME_LEN); l.text = grammar::cap(&grammar::fill_text(lib, &l.text, w.seed(), f.id, Tone::Wild, &s));
-        l.scope = LawScope::Sphere { center, r }; l.born = tick; l.expires = Some(tick + 2400); l.strength = strength; l.cause = f.cause.clone(); for tag in [sym!("director"), sym!("temp")] { if !l.tags.contains(&tag) { l.tags.push(tag); } }
+        l.scope = LawScope::Sphere { center, r }; l.born = tick; l.expires = Some(tick + 2400); l.strength = self::strength(strength); l.cause = f.cause.clone(); for tag in [sym!("director"), sym!("temp")] { if !l.tags.contains(&tag) { l.tags.push(tag); } }
         if validate::law(&mut l, w.registry()).is_ok() { self.proposed_now += 1; ops.push(Op::ProposeLaw(Box::new(l))); }
     }
 }

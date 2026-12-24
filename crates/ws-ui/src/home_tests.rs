@@ -6,7 +6,7 @@ use ws_types::*;
 struct Rig { ui: Ui, home: HomeUi, data: HomeData, app: AppSettings, size: [f32; 2], out: Vec<UiAction>, items: usize }
 impl Rig {
     fn new(size: [f32; 2]) -> Rig {
-        let mut app = AppSettings::default(); app.last_world = "hollow-vale".into();
+        let app = AppSettings { last_world: "hollow-vale".into(), ..Default::default() };
         Rig { ui: Ui::new(), home: HomeUi::with_entropy(7), data: demo_data(), app, size, out: Vec::new(), items: 0 }
     }
     /// One frame. `mouse` in canvas points.

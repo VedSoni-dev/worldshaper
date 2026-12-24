@@ -10,12 +10,14 @@ pub const JOB_QUEUE: usize = 4;
 /// 0..9 hotbar, 9..45 bag, 45..49 armour (head, chest, legs, feet). Every change bumps `ver` (HUD rebuild).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Inventory {
-    pub slots: Vec<ItemStack>, pub ver: u32,
+    pub slots: Vec<ItemStack>,
+    /// Change counter for the HUD; not part of the saved state.
+    #[serde(skip)] pub ver: u32,
     /// Every thing ever held, sorted (recipe discovery).
     pub held: Vec<Thing>,
     pub jobs: Vec<CraftJob>,
     /// Recipes the player can see in the list, sorted by key.
-    pub known: Vec<Sym>, pub(crate) known_ver: u32, pub(crate) known_reg: u32,
+    #[serde(skip)] pub known: Vec<Sym>, #[serde(skip)] pub(crate) known_ver: u32, #[serde(skip)] pub(crate) known_reg: u32,
 }
 impl Default for Inventory { fn default() -> Self { Inventory { slots: vec![ItemStack::default(); SLOTS], ver: 1, held: Vec::new(), jobs: Vec::new(), known: Vec::new(), known_ver: 0, known_reg: 0 } } }
 
@@ -27,20 +29,23 @@ impl Inventory {
     #[inline] pub fn touch(&mut self) { self.ver = self.ver.wrapping_add(1); }
     pub fn get(&self, slot: u8) -> Option<&ItemStack> { self.slots.get(slot as usize).filter(|s| !s.is_empty()) }
     pub fn count(&self, t: Thing) -> u32 { self.slots[..ARMOR_AT].iter().filter(|s| s.thing == t && !s.is_empty()).map(|s| s.count as u32).sum() }
-    fn note_held(&mut self, t: Thing) { if let Err(i) = self.held.binary_search(&t) { if self.held.len() < 4096 { self.held.insert(i, t); } } }
+    fn note_held(&mut self, t: Thing) { if let Err(i) = self.held.binary_search(&t) && self.held.len() < 4096 { self.held.insert(i, t); } }
     /// Add to matching stacks first, then to the first empty slot (hotbar before bag). Returns what did not fit.
     pub fn add(&mut self, reg: &Registry, mut st: ItemStack) -> u16 {
         if st.is_empty() { return 0; }
         let max = stack_max(reg, st.thing);
         self.note_held(st.thing); self.touch();
-        if max > 1 { for s in self.slots[..ARMOR_AT].iter_mut() { if st.count == 0 { break; } if !s.is_empty() && same(s, &st) && s.count < max { let n = (max - s.count).min(st.count); s.count += n; st.count -= n; } } }
-        for s in self.slots[..ARMOR_AT].iter_mut() { if st.count == 0 { break; } if s.is_empty() { let n = max.min(st.count); *s = ItemStack { count: n, ..st.clone() }; st.count -= n; } }
+        if max > 1 { for s in self.slots[..ARMOR_AT].iter_mut() { if st.count == 0 { break; }
+        if !s.is_empty() && same(s, &st) && s.count < max { let n = (max - s.count).min(st.count); s.count += n; st.count -= n; } } }
+        for s in self.slots[..ARMOR_AT].iter_mut() { if st.count == 0 { break; }
+        if s.is_empty() { let n = max.min(st.count); *s = ItemStack { count: n, ..st.clone() }; st.count -= n; } }
         st.count
     }
     /// Remove up to `count` of a thing from hotbar and bag. Returns how many were removed.
     pub fn take(&mut self, t: Thing, mut count: u32) -> u32 {
         let want = count;
-        for s in self.slots[..ARMOR_AT].iter_mut().rev() { if count == 0 { break; } if !s.is_empty() && s.thing == t { let n = (s.count as u32).min(count); s.count -= n as u16; count -= n; if s.count == 0 { *s = ItemStack::default(); } } }
+        for s in self.slots[..ARMOR_AT].iter_mut().rev() { if count == 0 { break; }
+        if !s.is_empty() && s.thing == t { let n = (s.count as u32).min(count); s.count -= n as u16; count -= n; if s.count == 0 { *s = ItemStack::default(); } } }
         if want != count { self.touch(); }
         want - count
     }
@@ -83,7 +88,8 @@ pub fn stations(w: &World, out: &mut Vec<StationKind>) {
 
 /// Recipes shown in the list: known from the start, or all exact inputs have been held at some time.
 pub fn refresh_known(w: &mut World) {
-    if w.inv.known_ver == w.inv.ver && w.inv.known_reg == w.reg.version { return; }
+    if w.inv.known_ver == w.inv.ver && w.inv.known_reg == w.reg.version && w.inv.ver != 0 { return; }
+    if w.inv.ver == 0 { w.inv.ver = 1; }
     let reg = w.reg.clone(); let inv = &mut w.inv;
     let mut known: Vec<Sym> = Vec::with_capacity(reg.recipes.len());
     for r in &reg.recipes {
@@ -161,7 +167,7 @@ pub fn step(w: &mut World) {
             finish(w, recipe, 1, material);
         }
     }
-    if w.tick % 10 == 0 { refresh_known(w); }
+    if w.tick.is_multiple_of(10) { refresh_known(w); }
 }
 
 pub(crate) fn deny(w: &mut World, why: &str) { let p = w.player.pos; w.sound(p, sym!("deny"), 0.6, 1.0); w.player.hint.clear(); w.player.hint.push_str(why); w.player.hint_until = w.tick + 60; w.hud_dirty = true; }
@@ -190,8 +196,10 @@ pub fn crate_move(w: &mut World, at: BlockPos, from_crate: bool, slot: u8, count
         let Some(src) = w.inv.get(slot).cloned() else { return };
         let n = if count == 0 { src.count } else { count.min(src.count) };
         let max = stack_max(&reg, src.thing); let mut left = n;
-        for s in chest.slots.iter_mut() { if left == 0 { break; } if !s.is_empty() && same(s, &src) && s.count < max { let m = (max - s.count).min(left); s.count += m; left -= m; } }
-        for s in chest.slots.iter_mut() { if left == 0 { break; } if s.is_empty() { let m = max.min(left); *s = ItemStack { count: m, ..src.clone() }; left -= m; } }
+        for s in chest.slots.iter_mut() { if left == 0 { break; }
+        if !s.is_empty() && same(s, &src) && s.count < max { let m = (max - s.count).min(left); s.count += m; left -= m; } }
+        for s in chest.slots.iter_mut() { if left == 0 { break; }
+        if s.is_empty() { let m = max.min(left); *s = ItemStack { count: m, ..src.clone() }; left -= m; } }
         w.inv.take_slot(slot, n - left);
     }
     w.inv.touch();

@@ -314,12 +314,13 @@ impl Sections {
             let vis_face = [mn.x < 0.0, mx.x > 0.0, mn.y < 0.0, mx.y > 0.0, mn.z < 0.0, mx.z > 0.0];
             let fading = now < s.fade_t0 + FADE_TIME;
             let out = if fading { &mut self.lists.fading } else { &mut self.lists.opaque };
+            let gap: u32 = std::env::var("WS_GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(96);
             let mut run: Option<(u32, u32)> = None;
             for f in 0..6 {
                 let (a, b) = (s.face[f], s.face[f + 1]);
                 if b <= a { continue; }
                 if vis_face[f] {
-                    run = match run { Some((ra, rb)) if a - rb <= 96 => Some((ra, b)), Some((ra, rb)) => { out.push(Draw { first: ra, count: rb - ra, slot: i }); self.lists.quads += rb - ra; Some((a, b)) }, None => Some((a, b)) };
+                    run = match run { Some((ra, rb)) if a - rb <= gap => Some((ra, b)), Some((ra, rb)) => { out.push(Draw { first: ra, count: rb - ra, slot: i }); self.lists.quads += rb - ra; Some((a, b)) }, None => Some((a, b)) };
                 }
             }
             if let Some((ra, rb)) = run { out.push(Draw { first: ra, count: rb - ra, slot: i }); self.lists.quads += rb - ra; }
@@ -340,6 +341,7 @@ impl Sections {
     pub fn shadow_casters(&mut self, cascade: usize, cam_block: IVec3, cam_frac: Vec3, center: Vec3, radius: f32, light: Vec3) {
         let out = &mut self.shadow[cascade];
         out.clear();
+        let sgap: u32 = std::env::var("WS_SGAP").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
         let lit = [light.x > 0.02, light.x < -0.02, light.y > 0.02, light.y < -0.02, light.z > 0.02, light.z < -0.02];
         for (&pos, &i) in &self.map {
             let s = &self.slots[i as usize];
@@ -352,7 +354,7 @@ impl Sections {
             for f in 0..6 {
                 let (a, b) = (s.face[f], s.face[f + 1]);
                 if b <= a || !lit[f] { continue; }
-                run = match run { Some((ra, rb)) if a - rb <= 64 => Some((ra, b)), Some((ra, rb)) => { out.push(Draw { first: ra, count: rb - ra, slot: i }); Some((a, b)) }, None => Some((a, b)) };
+                run = match run { Some((ra, rb)) if a - rb <= sgap => Some((ra, b)), Some((ra, rb)) => { out.push(Draw { first: ra, count: rb - ra, slot: i }); Some((a, b)) }, None => Some((a, b)) };
             }
             if let Some((ra, rb)) = run { out.push(Draw { first: ra, count: rb - ra, slot: i }); }
             if s.cutout.1 > 0 { out.push(Draw { first: s.cutout.0, count: s.cutout.1, slot: i }); }
@@ -365,7 +367,6 @@ impl Sections {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Mat4;
 
     fn frustum_all() -> Frustum { Frustum { planes: [glam::Vec4::new(0.0, 0.0, 0.0, 1.0); 5] } }
 
@@ -377,7 +378,7 @@ mod tests {
 
     #[test]
     fn frustum_matches_brute_force() {
-        let vp = Mat4::perspective_infinite_reverse_rh(1.2, 16.0 / 9.0, 0.05) * Mat4::look_to_rh(Vec3::ZERO, Vec3::new(0.3, -0.2, -1.0).normalize(), Vec3::Y);
+        let vp = crate::hooks::perspective_reverse(1.2, 16.0 / 9.0, 0.05) * crate::hooks::look_to(Vec3::ZERO, Vec3::new(0.3, -0.2, -1.0).normalize(), Vec3::Y);
         let f = Frustum::from_view_proj(&vp);
         let mut r = 12345u32;
         let mut rnd = || { r = r.wrapping_mul(1664525).wrapping_add(1013904223); (r >> 8) as f32 / 16_777_216.0 };

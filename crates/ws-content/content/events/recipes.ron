@@ -1,0 +1,14 @@
+// Species recipes: child = parent + channel delta row (+ deltas here) (+ 25 % of a donor), six largest changes, capped by wildness.
+// `parent: Bound` uses the species the template bound, otherwise `fallback`. The law carries its breeding and habits.
+[
+(key: "foundling", parent: Bound, fallback: "wolf", channel: Kind, deltas: [(Curious, 10)], tint: 0xD9B38C, law: "kind_foundling", founders: Villagers),
+(key: "stump_sprite", fallback: "longear", channel: Fell, donor: Biome, root: "sprite", tags: ["spirit"], plan: Biped, size_pct: 70, tint: 0x8A6B4A, law: "kind_stump_sprite"),
+(key: "tunnel_kin", fallback: "needlehog", channel: Mine, root: "kin", tags: ["deep"], size_pct: 80, tint: 0xD8D4C8, law: "kind_tunnel_kin"),
+(key: "scrap_gleaner", fallback: "shorepincher", channel: Build, root: "gleaner", tint: 0xB08D57, law: "kind_scrap_gleaner", founders: Player),
+(key: "field_mimic", fallback: "longear", channel: Farm, root: "mimic", plan: Blob, tint: 0x9DB27C, law: "kind_field_mimic"),
+(key: "feral_make", parent: Local, fallback: "longear", channel: Create, donor: Creation, law: "kind_feral_make"),
+(key: "grave_bloom", fallback: "longear", channel: Hunt, deltas: [(Charm, 25), (Speed, -25), (Sunfed, 20)], root: "bloom", tags: ["spirit"], plan: Blob, tint: 0xE8DFC8, law: "kind_grave_bloom"),
+(key: "shrine_moth", fallback: "lanternmoth", channel: Preach, root: "moth", tint: 0xF0C674, law: "kind_shrine_moth", founders: Villagers),
+(key: "bold_prey", parent: Bound, fallback: "longear", channel: Cruel, deltas: [(Fearful, -25), (Strength, 15)], law: "kind_bold_prey"),
+(key: "hearth_guard", parent: Bound, fallback: "woolback", channel: Kind, deltas: [(Strength, 15), (Senses, 15)], law: "kind_hearth_guard", founders: Base),
+]

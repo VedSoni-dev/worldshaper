@@ -1,0 +1,32 @@
+// Sea, shore and sky recipes. `known: false` = appears once every ingredient has been held. Notes: docs/build/sea-sky.md
+[
+// ---- Hand
+(key: "drowned_timber", inputs: [(Exact((kind: Block, key: "plank")), 4), (Exact((kind: Block, key: "kelp")), 2), (Exact((kind: Item, key: "salt_pinch")), 1)], output: ((kind: Block, key: "drowned_timber"), 4), known: false),
+(key: "shell_grit_from_shell", inputs: [(Exact((kind: Item, key: "shell")), 1)], output: ((kind: Item, key: "shell_grit"), 3), known: false),
+(key: "shell_grit_from_coral_bone", inputs: [(Exact((kind: Block, key: "coral_bone")), 1)], output: ((kind: Item, key: "shell_grit"), 2), known: false),
+(key: "bone_from_great_rib", inputs: [(Exact((kind: Block, key: "great_rib")), 1)], output: ((kind: Item, key: "bone"), 6), known: false),
+(key: "dye_red_from_sea_fan", inputs: [(Exact((kind: Block, key: "sea_fan")), 1)], output: ((kind: Item, key: "dye_red"), 2), known: false),
+(key: "bubblewort_graft", inputs: [(Exact((kind: Block, key: "kelp")), 1), (Exact((kind: Item, key: "swim_bladder")), 1)], output: ((kind: Block, key: "bubblewort"), 2), known: false),
+(key: "fish_trap", inputs: [(Exact((kind: Item, key: "stick")), 6), (Exact((kind: Item, key: "cord")), 2)], output: ((kind: Block, key: "fish_trap"), 1), known: true),
+(key: "fishing_rod", inputs: [(Exact((kind: Item, key: "stick")), 3), (Exact((kind: Item, key: "cord")), 2), (Exact((kind: Item, key: "bone")), 1)], output: ((kind: Item, key: "fishing_rod"), 1), known: true),
+(key: "fish_bait", inputs: [(Exact((kind: Item, key: "raw_fish")), 1), (Exact((kind: Item, key: "salt_pinch")), 1)], output: ((kind: Item, key: "fish_bait"), 4), known: false),
+(key: "tide_roll", inputs: [(Exact((kind: Item, key: "cooked_fish")), 1), (Exact((kind: Block, key: "kelp")), 1), (Exact((kind: Block, key: "glasswort")), 1)], output: ((kind: Item, key: "tide_roll"), 2), known: false),
+(key: "torch_from_blubber", inputs: [(Exact((kind: Item, key: "stick")), 1), (Exact((kind: Item, key: "blubber")), 1)], output: ((kind: Block, key: "torch"), 6), known: false),
+(key: "gust_bladder", inputs: [(Exact((kind: Item, key: "swim_bladder")), 1), (Exact((kind: Block, key: "skypod")), 1)], output: ((kind: Item, key: "gust_bladder"), 2), known: false),
+(key: "skein_pipe", inputs: [(Exact((kind: Item, key: "bone")), 1), (Exact((kind: Item, key: "down_tuft")), 2), (Exact((kind: Item, key: "cord")), 1)], output: ((kind: Item, key: "skein_pipe"), 1), known: false),
+// ---- Bench
+(key: "fish_gig", inputs: [(Exact((kind: Item, key: "stick")), 2), (Exact((kind: Item, key: "cord")), 1), (Exact((kind: Item, key: "bone")), 3)], station: Bench, ticks: 20, output: ((kind: Item, key: "fish_gig"), 1), known: true),
+(key: "lure_lamp", inputs: [(Exact((kind: Item, key: "angler_lure")), 1), (Exact((kind: Block, key: "clearpane")), 2), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 20, output: ((kind: Block, key: "lure_lamp"), 1), known: false),
+(key: "fin_wraps", inputs: [(Exact((kind: Item, key: "hide")), 2), (Exact((kind: Item, key: "swim_bladder")), 2), (Exact((kind: Item, key: "cord")), 2)], station: Bench, ticks: 20, output: ((kind: Item, key: "fin_wraps"), 1), known: false),
+(key: "pearl_focus", inputs: [(Exact((kind: Item, key: "pearl")), 3), (Exact((kind: Item, key: "wen")), 1), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 40, output: ((kind: Item, key: "pearl_focus"), 1), known: false),
+(key: "rain_rattle", inputs: [(Exact((kind: Item, key: "gourd")), 1), (Exact((kind: Item, key: "storm_pinion")), 2), (Exact((kind: Item, key: "shell_grit")), 2), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 40, output: ((kind: Item, key: "rain_rattle"), 1), known: false),
+(key: "storm_harness", inputs: [(Exact((kind: Item, key: "storm_pinion")), 6), (Exact((kind: Item, key: "spark_gland")), 1), (Exact((kind: Item, key: "cloudwax")), 1), (Exact((kind: Item, key: "hide")), 3), (Exact((kind: Item, key: "cord")), 4)], station: Bench, ticks: 40, output: ((kind: Item, key: "storm_harness"), 1), known: false),
+// ---- Loom
+(key: "down_mantle", inputs: [(Exact((kind: Item, key: "cloth")), 3), (Exact((kind: Item, key: "down_tuft")), 8), (Exact((kind: Item, key: "cord")), 2)], station: Loom, ticks: 60, output: ((kind: Item, key: "down_mantle"), 1), known: false),
+// ---- Hearth
+(key: "seared_bloat", inputs: [(Exact((kind: Item, key: "bloat_fillet")), 1)], station: Hearth, ticks: 100, fuel: 1, output: ((kind: Item, key: "seared_bloat"), 1), known: false),
+(key: "salt_from_glasswort", inputs: [(Exact((kind: Block, key: "glasswort")), 3)], station: Hearth, ticks: 100, fuel: 1, output: ((kind: Item, key: "salt_pinch"), 1), known: false),
+// ---- Kiln
+(key: "tabby", inputs: [(Exact((kind: Item, key: "shell_grit")), 2), (Exact((kind: Block, key: "sand")), 2)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Block, key: "tabby"), 4), known: false),
+(key: "bellmetal_from_nodules", inputs: [(Exact((kind: Item, key: "vent_nodule")), 2)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Item, key: "bellmetal"), 1), known: false),
+]

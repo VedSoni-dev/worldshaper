@@ -39,11 +39,11 @@ impl Forming {
     /// A law took hold here: rings run out along the ground, a pillar of light and runes rise.
     pub fn ripple(&mut self, at: Vec3, color: u32, parts: &mut Particles) {
         let c = if color & 0xFFFFFF == 0 { 0xF0B45C } else { color };
-        for i in 0..4 { parts.spawn(Pt { pos: at + Vec3::Y * (0.06 + 0.02 * i as f32), age: -(i as f32) * 0.28, life: 2.6, size: 0.5, size_end: 16.0 + 4.0 * i as f32, col: lighten(c, 0.25), col_end: c, alpha: 0.9 - 0.15 * i as f32, shape: pt::RING, flags: pt::FLAT | pt::ADD, seed: 40, ..Pt::default() }); }
+        for i in 0..4 { parts.spawn(Pt { pos: at + Vec3::Y * (0.06 + 0.02 * i as f32), age: -(i as f32) * 0.28, life: 2.6, size: 0.5, size_end: 16.0 + 4.0 * i as f32, col: lighten(c, 0.25), col_end: c, alpha: 0.8 - 0.15 * i as f32, shape: pt::RING, flags: pt::FLAT | pt::ADD, stretch: 14 - 3 * i as u8, ..Pt::default() }); }
         parts.spawn(Pt { pos: at + Vec3::Y * 6.0, life: 1.6, size: 0.5, size_end: 1.6, col: lighten(c, 0.5), col_end: c, alpha: 0.7, shape: pt::GLOW, flags: pt::PILLAR | pt::ADD, stretch: 96, ..Pt::default() });
         parts.spawn(Pt { pos: at + Vec3::Y * 0.5, life: 0.5, size: 2.0, size_end: 5.0, col: lighten(c, 0.5), col_end: c, alpha: 0.8, shape: pt::GLOW, flags: pt::ADD, ..Pt::default() });
-        for i in 0..18 { let a = i as f32 * 0.349; let r = 1.0 + parts.rnd() * 3.0; let life = 1.6 + parts.rnd() * 1.4; let up = 0.5 + parts.rnd() * 0.9;
-            parts.spawn(Pt { pos: at + Vec3::new(a.cos() * r, 0.2, a.sin() * r), vel: Vec3::new(a.cos() * 0.6, up, a.sin() * 0.6), age: -parts.rnd() * 0.6, life, size: 0.1, size_end: 0.16, col: lighten(c, 0.35), col_end: c, shape: pt::RUNE, flags: pt::ADD, seed: (i * 13) as u8, drag: 0.5, ..Pt::default() }); }
+        for i in 0..18 { let a = i as f32 * 0.349; let r = 1.0 + parts.rnd() * 3.0; let life = 1.6 + parts.rnd() * 1.4; let up = 0.5 + parts.rnd() * 0.9; let delay = parts.rnd() * 0.6;
+            parts.spawn(Pt { pos: at + Vec3::new(a.cos() * r, 0.2, a.sin() * r), vel: Vec3::new(a.cos() * 0.6, up, a.sin() * 0.6), age: -delay, life, size: 0.1, size_end: 0.16, col: lighten(c, 0.35), col_end: c, shape: pt::RUNE, flags: pt::ADD, seed: (i * 13) as u8, drag: 0.5, ..Pt::default() }); }
     }
     /// Advance all sites, spawn their particles, and rebuild `ghosts` relative to the camera.
     pub fn update(&mut self, now: f32, dt: f32, cam: Vec3, parts: &mut Particles, ents: &mut Entities) {
@@ -65,7 +65,7 @@ impl Forming {
                     let k = ((now - s.t_phase) / RESOLVE_SECS).clamp(0.0, 1.0); progress = 0.9 + 0.1 * k; flash = k * k;
                     if k >= 1.0 {
                         let (at, size, c, kind) = (s.at, s.size, s.color, s.kind);
-                        parts.spawn(Pt { pos: at - Vec3::Y * (size * 0.5 - 0.05), life: 0.7, size: size * 0.6, size_end: size * 2.6 + 1.0, col: lighten(c, 0.4), col_end: c, alpha: 0.9, shape: pt::RING, flags: pt::FLAT | pt::ADD, seed: 60, ..Pt::default() });
+                        parts.spawn(Pt { pos: at - Vec3::Y * (size * 0.5 - 0.05), life: 0.7, size: size * 0.6, size_end: size * 2.6 + 1.0, col: lighten(c, 0.4), col_end: c, alpha: 0.9, shape: pt::RING, flags: pt::FLAT | pt::ADD, stretch: 8, ..Pt::default() });
                         parts.spawn(Pt { pos: at, life: 0.22, size: size * 1.6 + 0.4, size_end: size * 2.4 + 0.8, col: lighten(c, 0.6), col_end: c, alpha: 1.0, shape: pt::GLOW, flags: pt::ADD, ..Pt::default() });
                         for _ in 0..((12.0 * parts.amount) as usize) { let d = parts.dir(); let sp = 1.0 + parts.rnd() * 2.5; let life = 0.5 + parts.rnd() * 0.6; parts.spawn(Pt { pos: at + d * size * 0.4, vel: d * sp + Vec3::Y, life, size: 0.07, size_end: 0.02, col: lighten(c, 0.6), col_end: c, shape: pt::GLINT, flags: pt::ADD, drag: 1.5, gravity: 1.0, ..Pt::default() }); }
                         self.done.push((at, kind)); self.sites.swap_remove(i); continue;
@@ -100,7 +100,7 @@ impl FormingGpu {
     }
     pub fn upload(&mut self, queue: &wgpu::Queue, g: &[GhostInst]) { let n = g.len().min(MAX_SITES); self.len = n as u32; if n > 0 { queue.write_buffer(&self.buf, 0, bytemuck::cast_slice(&g[..n])); } }
     /// Translucent stage, before particles.
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, view: &'a PartView) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, view: &PartView) {
         if self.len == 0 { return; }
         pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, &view.bind, &[]); pass.set_vertex_buffer(0, self.buf.slice(..)); pass.draw(0..36, 0..self.len);
     }

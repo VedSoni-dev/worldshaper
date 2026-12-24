@@ -49,13 +49,16 @@ fn unpack(u: u32) -> vec4<f32> { return vec4<f32>(f32(u & 255u), f32((u >> 8u) &
 fn lin(c: vec3<f32>) -> vec3<f32> { return select(c, pow(c, vec3<f32>(2.2)), U.size.z > 0.5); }
 // Blending happens in linear light, which makes dark tints look thinner than designed; thicken them to match.
 fn fix_alpha(c: vec4<f32>) -> f32 { let l = dot(c.rgb, vec3<f32>(0.3, 0.6, 0.1)); return mix(1.0 - pow(1.0 - c.a, 2.2), c.a, clamp(l * 1.5, 0.0, 1.0)); }
-// Superellipse (n = 5) rounded rectangle; r is the visual corner radius.
+// Superellipse (n = 5) rounded rectangle; r0 is the visual corner radius. Fully round shapes (pills, dots) stay circular.
 fn sd_box(p: vec2<f32>, half: vec2<f32>, r0: f32) -> f32 {
-    let r = min(r0 * 1.18, min(half.x, half.y));
+    let m0 = min(half.x, half.y);
+    let t = clamp((m0 - r0) / max(r0, 1e-3) * 2.0, 0.0, 1.0);
+    let n = mix(2.0, 5.0, t);
+    let r = min(r0 * mix(1.0, 1.18, t), m0);
     let q = abs(p) - half + vec2<f32>(r);
     let m = max(q, vec2<f32>(0.0));
     let k = m / max(r, 1e-4);
-    let corner = pow(pow(k.x, 5.0) + pow(k.y, 5.0), 0.2) * r;
+    let corner = pow(pow(k.x, n) + pow(k.y, n), 1.0 / n) * r;
     return corner + min(max(q.x, q.y), 0.0) - r;
 }
 

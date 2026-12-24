@@ -120,7 +120,12 @@ fn store_round_trip_list_rename_trash() {
     assert_eq!(s.meta().name, "First Valley");
     assert!(matches!(open_in(&r, &id), Err(SaveError::AlreadyOpen)));
     let ks = keys(40); let p1 = test_parts(1200, 30);
-    let dirty: Vec<_> = ks.iter().enumerate().map(|(i, k)| (pos(*k), sec(i as u64))).collect();
+    let mut dirty: Vec<_> = ks.iter().enumerate().map(|(i, k)| (pos(*k), sec(i as u64))).collect();
+    // The largest section the game can make: every cell different, 16-bit indices, nothing to compress.
+    let n = model::current_keys().len();
+    let noisy = Section::from_cells(&(0..SECTION_VOLUME).map(|i| { let j = (i * 7919) % (n * 256); Cell::with(BlockId((j % n) as u16), (j / n % 16) as u8, (j / n / 16) as u8) }).collect::<Vec<_>>());
+    assert!(bytes_of(&noisy).len() > 131_072, "{}", bytes_of(&noisy).len());
+    dirty.push((SectionPos::new(-99, 3, 77), Arc::new(noisy)));
     let thumb: Vec<u8> = (0..THUMB_BYTES).map(|i| (i % 251) as u8).collect();
     assert!(s.save(p1.clone(), dirty.clone(), Some(thumb.clone())));
     for (p, sc) in &dirty { assert!(eq(&s.section(*p).unwrap(), sc), "read your own writes"); }
@@ -145,6 +150,8 @@ fn store_round_trip_list_rename_trash() {
     assert_eq!(s.meta().name, "Second name");
     drop(s);
     assert_eq!(share::thumb_in(&r, &id).unwrap(), thumb);
+    let tp = worlds_dir(&r).join(&id).join("thumb.bin"); let mut tb = fs::read(&tp).unwrap(); let mid = tb.len() / 2; tb[mid] ^= 1; fs::write(&tp, &tb).unwrap();
+    assert_eq!(share::thumb_in(&r, &id).unwrap(), model::gradient(77), "a damaged picture falls back to the seed gradient");
     let l = share::list_in(&r); assert_eq!((l.len(), l[0].name.as_str(), l[0].id.as_str()), (1, "Second name", id.as_str()));
     share::rename_in(&r, &id, "\u{0}\u{1}").unwrap();
     assert_eq!(share::list_in(&r)[0].name, "Unnamed world");
@@ -205,7 +212,7 @@ fn crash_child() {
     fsx::set_durable(false);
     let (s, parts) = open_in(Path::new(&dir), &id).unwrap();
     let ks = keys(30); let mut n = parts.tick;
-    loop { n += 1; while !s.save(test_parts(n, 2), crash_dirty(&ks, n, |i| (i as u64 + n) % 3 != 0), None) { std::thread::yield_now(); } s.flush(); }
+    loop { n += 1; while !s.save(test_parts(n, 2), crash_dirty(&ks, n, |i| !(i as u64 + n).is_multiple_of(3)), None) { std::thread::yield_now(); } s.flush(); }
 }
 #[test]
 fn sigkill_at_random_moments_never_tears_a_world() {
@@ -221,7 +228,7 @@ fn sigkill_at_random_moments_never_tears_a_world() {
         let n = parts.tick; assert!(n >= last, "went back in time"); if n > last { advanced += 1; }
         // The newest content of each section at checkpoint n is from the last checkpoint m <= n that included it.
         for (i, k) in ks.iter().enumerate() {
-            let m = (1..=n).rev().find(|m| (i as u64 + m) % 3 != 0);
+            let m = (1..=n).rev().find(|m| !(i as u64 + m).is_multiple_of(3));
             match (s.section(pos(*k)), m) { (Some(got), Some(m)) => assert!(eq(&got, &sec(m * 1000 + i as u64)), "round {round}: section {i} at checkpoint {n} is not from checkpoint {m}"), (None, None) => {} (g, m) => panic!("round {round}: section {i} present={} expected from {m:?}", g.is_some()) }
         }
         assert!(same(&parts, &norm(&test_parts(n, if n == 0 { 0 } else { 2 }))));
@@ -291,7 +298,7 @@ fn a_damaged_state_file_falls_back_to_the_save_before() {
     let keep: Vec<(PathBuf, Vec<u8>)> = fs::read_dir(dir.join("regions")).unwrap().flatten().map(|e| (e.path(), fs::read(e.path()).unwrap())).collect();
     let (good, prev) = (fs::read(state_path(&dir)).unwrap(), fs::read(prev_path(&dir)).unwrap());
     let restore = || { let _ = fs::remove_file(state_path(&dir)); let _ = fs::remove_file(prev_path(&dir)); fs::write(state_path(&dir), &good).unwrap(); fs::write(prev_path(&dir), &prev).unwrap(); for (p, b) in &keep { fs::write(p, b).unwrap(); } };
-    let step = (good.len() / 600).max(1);
+    let step = (good.len() / 6000).max(1);
     for at in (0..good.len()).step_by(step) {
         restore(); let mut x = good.clone(); x[at] ^= 1; fs::write(state_path(&dir), &x).unwrap();
         let (s, parts) = open_in(&r, &id).unwrap();
@@ -442,11 +449,13 @@ fn pieces(p: &WorldParts, name: &str, recs: &[(Key, Vec<u8>)]) -> Parts {
 fn seal(x: &Parts) -> Vec<u8> { wsfile::build(F_WORLD, &[sec_raw(K_META, x.meta.clone()), sec_zstd(K_THUMB, &x.thumb, 3).unwrap(), sec_zstd(K_RULES, &x.rules, 3).unwrap(), sec_zstd(K_HISTORY, &x.hist, 3).unwrap(), sec_zstd(K_STATE, &x.state, 3).unwrap(), sec_raw(K_CHUNKS, x.chunks.clone())]) }
 fn sample_recs(n: usize) -> Vec<(Key, Vec<u8>)> { let mut ks = keys(n); ks.sort(); ks.dedup(); ks.iter().enumerate().map(|(i, k)| (*k, bytes_of(&sec(300 + i as u64)))).collect() }
 /// Recompute the table hash and the trailer after bytes of the header or table were edited by hand.
-fn reseal(b: &mut Vec<u8>) {
+fn reseal(b: &mut [u8]) {
     let n = b[11] as usize; let end = HEAD + ENTRY * n;
     let mut h = blake3::Hasher::new(); h.update(&b[..24]); h.update(&b[HEAD..end]); let th = wsfile::first8(&h.finalize()); b[24..32].copy_from_slice(&th.to_le_bytes());
     let l = b.len() - 32; let t = wsfile::h256(&b[..l]); b[l..].copy_from_slice(&t);
 }
+/// A zstd frame of `mib` MiB of zeros, made without ever holding them.
+fn zero_bomb(mib: usize) -> Vec<u8> { use std::io::Write; let mut e = zstd::stream::Encoder::new(Vec::new(), 3).unwrap(); let z = vec![0u8; 1 << 20]; for _ in 0..mib { e.write_all(&z).unwrap(); } e.finish().unwrap() }
 fn try_import(r: &Path, name: &str, bytes: &[u8]) -> Result<crate::WorldMeta, SaveError> { let f = r.join(name); fs::write(&f, bytes).unwrap(); let _ = share::preview(&f); let out = share::import_in(r, &f); let _ = fs::remove_file(&f); out }
 
 #[test]
@@ -472,7 +481,7 @@ fn crafted_files_get_the_right_refusal_fast_and_leave_nothing() {
     refused!("raw_len too large", with(&|s| s[4].raw_len += 1));
     assert!(matches!(run("raw_len over the cap", with(&|s| s[4].raw_len = CAP_STATE + 1)), Err(SaveError::TooBig)));
     // A small frame that unpacks to far more than it claims: stopped at the claim, never unpacked in full.
-    let zeros = zstd::bulk::compress(&vec![0u8; 256 << 20], 3).unwrap(); assert!(zeros.len() < 64 << 10);
+    let zeros = zero_bomb(1024); assert!(zeros.len() < 256 << 10, "{}", zeros.len());
     refused!("zip bomb, small claim", with(&|s| s[2] = Sec { kind: K_RULES, codec: 1, raw_len: 1 << 20, stored_len: zeros.len() as u64, hash: wsfile::h64(&zeros), data: Some(zeros.clone()) }));
     refused!("zip bomb, claim at the cap", with(&|s| s[2] = Sec { kind: K_RULES, codec: 1, raw_len: CAP_RULES, stored_len: zeros.len() as u64, hash: wsfile::h64(&zeros), data: Some(zeros.clone()) }));
     // Two frames in one section, and bytes after the frame.
@@ -515,7 +524,7 @@ fn crafted_files_get_the_right_refusal_fast_and_leave_nothing() {
     refused!("record size over the cap", raw_chunks(&|c| { c[16..20].copy_from_slice(&(region::RAW_CAP as u32 + 1).to_le_bytes()); }));
     assert!(matches!(run("record schema 9", raw_chunks(&|c| { c[1] = 9; })), Err(SaveError::Newer)));
     // A record that is intact but not a section, or a bomb, is dropped: that piece regrows from the seed.
-    let bomb = zstd::bulk::compress(&vec![0u8; 64 << 20], 3).unwrap();
+    let bomb = zero_bomb(512); assert!(bomb.len() < region::STORED_CAP);
     let mut c = Vec::new(); region::push_record(&mut c, (0, 0, 0), 0, 1000, &bomb); region::push_record(&mut c, (0, 0, 1), 0, 3, &region::compress(&[1, 2, 3]).unwrap()); region::push_record(&mut c, (0, 0, 2), 0, recs[0].1.len() as u32, &region::compress(&recs[0].1).unwrap());
     let mut x = pieces(&p, "Bomb", &[]); x.chunks = c;
     let m = run("bomb and nonsense records", seal(&x)).unwrap();
@@ -549,7 +558,11 @@ fn crafted_files_get_the_right_refusal_fast_and_leave_nothing() {
     refused!("key with a slash", raw_rules(&|b| { b[5] = b'/'; }));
     refused!("2^32 creations", raw_rules(&|b| b[key_bytes..key_bytes + 4].copy_from_slice(&u32::MAX.to_le_bytes())));
     refused!("creation frame longer than the section", raw_rules(&|b| b[key_bytes + 4..key_bytes + 8].copy_from_slice(&100_000u32.to_le_bytes())));
-    refused!("2^32 tags inside a creation", raw_rules(&|b| { let at = key_bytes + 8; let mut c = b[at..].to_vec(); let find = c.windows(6).position(|w| w == [1, 5, b'p', b'l', b'a', b'n']).unwrap(); c.splice(find..find + 1, [0xFF, 0xFF, 0xFF, 0xFF, 0x0F]); b.truncate(at - 4); b.extend_from_slice(&((c.len() - (b.len() + 4 - at)) as u32).to_le_bytes()); let _ = &c; b.clear(); }));
+    refused!("2^32 tags inside a creation", raw_rules(&|b| {
+        let mut c = postcard::to_stdvec(&p.creations[0]).unwrap();
+        let at = c.windows(7).position(|w| w == [1, 5, b'p', b'l', b'a', b'n', b't']).unwrap(); c.splice(at..at + 1, [0xFF, 0xFF, 0xFF, 0xFF, 0x0F]);
+        b.truncate(key_bytes); b.extend_from_slice(&1u32.to_le_bytes()); b.extend_from_slice(&(c.len() as u32).to_le_bytes()); b.extend_from_slice(&c); b.extend_from_slice(&0u32.to_le_bytes());
+    }));
     refused!("garbage after the laws", raw_rules(&|b| b.push(0)));
     assert!(nk > 10);
     let state = |f: &dyn Fn(&mut Vec<u8>)| { let mut x = pieces(&p, "Bomb", &recs); f(&mut x.state); seal(&x) };
@@ -599,7 +612,7 @@ fn crafted_files_get_the_right_refusal_fast_and_leave_nothing() {
 fn thousands_of_fuzzed_files_no_panic_bounded_memory() {
     let r = root("fuzz"); let p = test_parts(5000, 6); let recs = sample_recs(8); let base = pieces(&p, "Fuzz", &recs); let good = seal(&base);
     let before = rss(); let mut rng = Rng::from_seed(2026); let (mut ok, mut refused) = (0u32, 0u32); let t0 = Instant::now();
-    let mut mutate = |b: &mut Vec<u8>, rng: &mut Rng| { if b.is_empty() { return; } for _ in 0..1 + rng.below(4) { let i = rng.below(b.len() as u32) as usize; match rng.below(7) {
+    let mutate = |b: &mut Vec<u8>, rng: &mut Rng| { if b.is_empty() { return; } for _ in 0..1 + rng.below(4) { if b.is_empty() { break; } let i = rng.below(b.len() as u32) as usize; match rng.below(7) {
         0 => b[i] ^= 1 << rng.below(8), 1 => b[i] = rng.below(256) as u8, 2 => b[i] = [0, 1, 0x7F, 0x80, 0xFF][rng.below(5) as usize],
         3 => { let n = rng.below(40) as usize; b.splice(i..i, (0..n).map(|_| rng.below(256) as u8)); } 4 => { let n = (rng.below(40) as usize).min(b.len() - i); b.drain(i..i + n); }
         5 => { let n = (4usize).min(b.len() - i); let v = [u32::MAX, 0, 1 << 31, 65_536][rng.below(4) as usize].to_le_bytes(); b[i..i + n].copy_from_slice(&v[..n]); } _ => b.truncate(i) } } };
@@ -751,7 +764,10 @@ fn settings_and_presets() {
 #[test]
 fn public_api_uses_the_temp_home_and_debounces_settings() {
     fsx::set_durable(false);
-    let h = crate::home(); assert!(h.starts_with(std::env::temp_dir()) || std::env::var_os("WORLDSHAPER_HOME").is_some(), "tests must never see the real folder: {h:?}");
+    assert!(crate::home().starts_with(std::env::temp_dir()), "even with no variable set, a test build must not see the real folder");
+    let dir = std::env::temp_dir().join(format!("worldshaper-home-{}-{}", std::process::id(), Uuid::new()));
+    unsafe { std::env::set_var("WORLDSHAPER_HOME", &dir) };
+    let h = crate::home(); assert_eq!(h, dir);
     assert!(!fsx::system_trash_allowed());
     let mut s = crate::load_settings(); s.vol_ui = 17; s.profile.name = "Public".into();
     crate::save_settings(&s); assert_eq!(crate::load_settings().vol_ui, 17, "a waiting change must already be visible");
@@ -790,14 +806,12 @@ fn saved_layout_is_frozen() {
     let p = test_parts(123, 2); let mut h = blake3::Hasher::new();
     for c in &p.creations { h.update(&postcard::to_stdvec(c).unwrap()); } for w in &p.laws { h.update(&postcard::to_stdvec(w).unwrap()); } for e in &p.history { h.update(&postcard::to_stdvec(e).unwrap()); }
     h.update(&postcard::to_stdvec(&p.settings).unwrap());
-    let reg = &ws_content::content().registry;
-    if let Some(d) = reg.items.first() { let mut d = d.clone(); d.key = Sym::new("x"); d.name = "x".into(); d.lore.clear(); d.tags.clear(); d.rules.clear(); d.props = Props::EMPTY; d.look = Look::default(); d.icon = Sym::NONE; d.places = Sym::NONE; d.role = ItemRole::Material; d.tool = ToolClass::None; d.slot = ArmorSlot::None; d.stack = 1; d.damage_pct = 1; d.cooldown = 1; d.reach_dm = 1; d.workable = false; d.origin = Origin::Core; h.update(&postcard::to_stdvec(&d).unwrap()); }
-    h.update(&postcard::to_stdvec(&(SpeciesDef::default(), SpellDef::default(), StructureDef::default(), Rule::new(Trigger::Every { ticks: 20 }, &[Cond::Light { cmp: Cmp::Le, v: 6 }], &[Effect::Damage { who: Who::Other, amount: 2, kind: DamageKind::Pierce }]))).unwrap());
+    h.update(&postcard::to_stdvec(&(ItemDef::default(), SpeciesDef::default(), SpellDef::default(), StructureDef::default(), Rule::new(Trigger::Every { ticks: 20 }, &[Cond::Light { cmp: Cmp::Le, v: 6 }], &[Effect::Damage { who: Who::Other, amount: 2, kind: DamageKind::Pierce }]))).unwrap());
     h.update(&MetaV1::default().encode());
     let got = wsfile::first8(&h.finalize());
     assert_eq!(got, LAYOUT, "saved layout changed: see the comment on this test (new value {got:#018x})");
 }
-const LAYOUT: u64 = 0;
+const LAYOUT: u64 = 0x5548_b83e_efac_f834;
 
 /// Measured numbers for the report. Run alone: `cargo test --release -p ws-save bench -- --ignored --nocapture --test-threads=1`.
 #[test] #[ignore]

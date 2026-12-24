@@ -313,12 +313,12 @@ pub fn decode_world(meta_raw: &[u8], rules_raw: &[u8], hist_raw: &[u8], state_ra
     }
     if !s.done() { return Err(sbad()); }
 
-    // How many new keys would this file intern? Decided before any of them is.
+    // How many new keys would this file intern? Decided before any of them is. (Our own folder is trusted not to flood.)
     let mut set = SymSet::new(SYM_BUDGET);
     for f in &cf { pc::dry::<(u16, Creation)>(f, L_CREATION, &mut set); }
     for f in &lf { pc::dry::<Law>(f, L_LAW, &mut set); }
     for f in &hf { pc::dry::<HistoryEntry>(f, L_ENTRY, &mut set); }
-    if set.over { return Err(SaveError::TooBig); }
+    if set.over && strict { return Err(SaveError::TooBig); }
 
     let mut dropped = 0u32;
     let items = decode_items::<(u16, Creation)>(&cf, L_CREATION, strict, &mut dropped, "one of its creations is damaged")?;

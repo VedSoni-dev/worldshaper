@@ -20,21 +20,21 @@ use engine::{Cmd, Engine, SceneCmd};
 pub struct Caption { pub text: &'static str, pub sound: Sym, pub dir: Option<f32>, pub dist: f32 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Stats { pub voices: u32, /** Share of one core used by the callback, 0..1. */ pub cpu: f32, pub peak: f32, pub sample_rate: u32, pub device: bool }
+pub struct Stats { pub voices: u32, /** Share of one core used by the callback, 0..1 (wall time inside the callback / time it renders). */ pub cpu: f32, pub peak: f32, pub sample_rate: u32, /** Frames per callback. */ pub buffer: u32, pub device: bool }
 
 fn clean(x: f32, lo: f32, hi: f32) -> f32 { if x.is_finite() { x.clamp(lo, hi) } else { lo } }
-fn vec_ok(v: glam::Vec3) -> Option<[f32; 3]> { v.is_finite().then(|| [v.x, v.y, v.z]) }
+fn vec_ok(v: glam::Vec3) -> Option<[f32; 3]> { v.is_finite().then_some([v.x, v.y, v.z]) }
 
 /// Main-thread half shared by the live and the offline path: picks variations, resolves keys, builds commands.
 struct Front {
     rng: dsp::Xs, cache: HashMap<Sym, sounds::Snd>, last_var: HashMap<sounds::Snd, u8>, voices: HashMap<Sym, (f32, f32)>,
-    scene: Scene, biome: Sym, prof: biome::BiomeProfile, strange: f32, strain: f32, lpos: [f32; 3], lfwd: [f32; 2],
+    scene: Scene, biome: Sym, prof: biome::BiomeProfile, strange: f32, strain: f32, lpos: [f32; 3], lfwd: [f32; 2], water_at: Option<[f32; 3]>,
     captions_on: bool, caps: Vec<Caption>, recent: Vec<(&'static str, Instant)>,
 }
 impl Front {
     fn new(seed: u32) -> Front {
         Front { rng: dsp::Xs::new(seed), cache: HashMap::new(), last_var: HashMap::new(), voices: HashMap::new(), scene: Scene::default(), biome: Sym::NONE, prof: biome::BiomeProfile::default(), strange: 0.0, strain: 0.0,
-            lpos: [0.0; 3], lfwd: [0.0, -1.0], captions_on: false, caps: Vec::new(), recent: Vec::new() }
+            lpos: [0.0; 3], lfwd: [0.0, -1.0], water_at: None, captions_on: false, caps: Vec::new(), recent: Vec::new() }
     }
     fn snd(&mut self, key: Sym) -> sounds::Snd { *self.cache.entry(key).or_insert_with(|| sounds::parse(key.as_str())) }
     /// Never the same shape twice in a row.
@@ -96,9 +96,10 @@ impl Front {
         self.scene = s;
         let (cave, night) = (clean(s.cave, 0.0, 1.0), clean(s.night, 0.0, 1.0));
         let time = if s.time.is_finite() { s.time.rem_euclid(1.0) } else { 0.2 };
+        let water_pan = match self.water_at { Some(p) => { let rel = [p[0] - self.lpos[0], p[2] - self.lpos[2]]; ((rel[0] * -self.lfwd[1] + rel[1] * self.lfwd[0]) / ((rel[0] * rel[0] + rel[1] * rel[1]).sqrt() + 1.5)).clamp(-1.0, 1.0) } None => 0.0 };
         let mood = if s.mood.is_finite() && s.mood > 0.0 { ((s.mood - 100.0) / 100.0).clamp(-1.0, 1.0) } else { 0.0 };
         Cmd::Scene(SceneCmd {
-            amb: ambience::AmbCtl { time, rain: clean(s.rain, 0.0, 1.0), wind: clean(s.wind, 0.0, 1.0), water: clean(s.water_near, 0.0, 1.0), cave, night, underwater: if s.underwater { 1.0 } else { 0.0 }, strange: self.strange, strain: self.strain, prof: self.prof },
+            amb: ambience::AmbCtl { time, rain: clean(s.rain, 0.0, 1.0), wind: clean(s.wind, 0.0, 1.0), water: clean(s.water_near, 0.0, 1.0), water_pan, cave, night, underwater: if s.underwater { 1.0 } else { 0.0 }, strange: self.strange, strain: self.strain, prof: self.prof },
             mus: music::MusicCtl { time, night, tension: clean(s.tension, 0.0, 1.0), cave, strange: self.strange, strain: self.strain, mood, menu: s.menu, prof: self.prof },
             paused: s.paused, menu: s.menu,
         })
@@ -159,7 +160,7 @@ impl Audio {
     fn send(&mut self, c: Cmd) { self.tx.push(c); }
     fn send_play(&mut self, c: Option<Cmd>) {
         // keep room for state updates: when the ring is nearly full, quiet world sounds are the first to go
-        if let Some(c @ Cmd::Play { patch, .. }) = c { if self.tx.free() > 48 || (patch.prio >= 150 && self.tx.free() > 8) { self.tx.push(c); } }
+        if let Some(c @ Cmd::Play { patch, .. }) = c && (self.tx.free() > 48 || (patch.prio >= 150 && self.tx.free() > 8)) { self.tx.push(c); }
     }
     pub fn settings(&mut self, s: &AppSettings) { let c = self.front.volumes(s); self.send(c); }
     /// `yaw` in radians: 0 faces -Z (north), positive turns left. Use `listener_facing` if your camera differs.
@@ -176,6 +177,8 @@ impl Audio {
     pub fn strangeness(&mut self, x: f32) { self.front.strange = clean(x, 0.0, 1.0); let s = self.front.scene; self.scene(s); }
     /// Magical strain of the place, 0..1: everything drifts off pitch.
     pub fn strain(&mut self, x: f32) { self.front.strain = clean(x, 0.0, 1.0); let s = self.front.scene; self.scene(s); }
+    /// Where the nearest running water is (a weir, a fall), so `Scene::water_near` comes from that side. None = all around.
+    pub fn water_source(&mut self, at: Option<glam::Vec3>) { self.front.water_at = at.and_then(vec_ok); }
     /// Silence the birds for a moment (the hush before the Turning).
     pub fn duck_birds(&mut self, secs: f32) { self.send(Cmd::DuckBirds(clean(secs, 0.0, 30.0))); }
     /// Start a piece of music now instead of waiting for the next one.
@@ -186,7 +189,7 @@ impl Audio {
     pub fn stats(&self) -> Stats {
         use std::sync::atomic::Ordering::Relaxed;
         let s = &self.shared.stats;
-        Stats { voices: s.voices.load(Relaxed), cpu: f32::from_bits(s.load.load(Relaxed)), peak: f32::from_bits(s.peak.load(Relaxed)), sample_rate: s.rate.load(Relaxed), device: s.running.load(Relaxed) }
+        Stats { voices: s.voices.load(Relaxed), cpu: f32::from_bits(s.load.load(Relaxed)), peak: f32::from_bits(s.peak.load(Relaxed)), sample_rate: s.rate.load(Relaxed), buffer: s.frames.load(Relaxed), device: s.running.load(Relaxed) }
     }
 }
 impl Drop for Audio {
@@ -219,6 +222,7 @@ impl Offline {
     pub fn scene_smooth(&mut self, s: Scene) { let c = self.front.scene(s); self.engine.apply(c); }
     pub fn strangeness(&mut self, x: f32) { self.front.strange = clean(x, 0.0, 1.0); let s = self.front.scene; self.scene_smooth(s); }
     pub fn strain(&mut self, x: f32) { self.front.strain = clean(x, 0.0, 1.0); let s = self.front.scene; self.scene_smooth(s); }
+    pub fn water_source(&mut self, at: Option<glam::Vec3>) { self.front.water_at = at.and_then(vec_ok); }
     pub fn duck_birds(&mut self, secs: f32) { self.engine.apply(Cmd::DuckBirds(secs)); }
     pub fn music_now(&mut self) { self.engine.apply(Cmd::MusicNow); }
     pub fn captions(&mut self, out: &mut Vec<Caption>) { out.append(&mut self.front.caps); }

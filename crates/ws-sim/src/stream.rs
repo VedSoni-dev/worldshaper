@@ -40,6 +40,7 @@ impl World {
         // before the first tick (new world or loaded save) the columns the sim will start with go straight in
         // and their light is joined here, a slice per column, so that the first tick has nothing heavy left
         if self.booting && (cheb(c.pos, pc) <= R_BLOCK || self.must_have.contains(&c.pos)) {
+            self.boot_new.push(c.pos);
             place(self, c);
             let l = &mut self.lightq; l.engine.run(&mut self.cols, &l.table, LIGHT_NODES_PER_TICK);
             return;
@@ -87,6 +88,22 @@ impl World {
     }
 }
 
+/// The player was moved far in one tick (respawn, teleport, waystone): drop what is now out of range at once, in
+/// sorted order, and let the columns of the new place go straight in as they are provided, as at world start.
+/// The tick after has only the hooks left to run, so no single tick carries the whole move.
+pub(crate) fn jumped(w: &mut World) {
+    let pc = w.player_column();
+    let mut far = std::mem::take(&mut w.scratch_cols); far.clear();
+    for c in &w.cols.order { if cheb(*c, pc) > R_UNLOAD { far.push(*c); } }
+    for c in far.drain(..) { deactivate(w, c); }
+    w.scratch_cols = far;
+    w.cols.staged.retain(|c, _| cheb(*c, pc) <= R_UNLOAD + 1);
+    // columns that were waiting in the prefetch ring of the new place can go in now
+    let near: Vec<ColumnPos> = w.cols.staged.keys().copied().filter(|c| cheb(*c, pc) <= R_BLOCK).collect();
+    w.booting = true;
+    for c in near { if let Some(col) = w.cols.staged.remove(&c) { w.boot_new.push(c); place(w, col); } }
+}
+
 /// Start of every tick: activate what the player reached, drop what is far behind.
 pub(crate) fn step(w: &mut World) {
     let pc = w.player_column();
@@ -95,10 +112,12 @@ pub(crate) fn step(w: &mut World) {
         w.booting = false;
         let must = std::mem::take(&mut w.must_have);
         w.restoring = !must.is_empty();
-        for i in 0..w.cols.order.len() { let c = w.cols.order[i]; crate::rules::on_column(w, c, true); crate::spawn::on_column(w, c, true); }
+        let mut new = std::mem::take(&mut w.boot_new); new.sort(); new.dedup();
+        for c in &new { if w.cols.has(*c) { crate::rules::on_column(w, *c, true); crate::spawn::on_column(w, *c, true); } }
+        new.clear(); w.boot_new = new;
+        // a new or loaded world has its light finished before anything reads it; after a jump the rest is budgeted
+        if w.restoring || w.tick <= 1 { crate::light::settle(w); }
         w.restoring = false;
-        // whatever light is still unsettled is finished before anything reads it
-        crate::light::settle(w);
     }
     // ---- unload beyond R_UNLOAD (all at once: the set must not depend on how fast we got here)
     let mut far = std::mem::take(&mut w.scratch_cols); far.clear();

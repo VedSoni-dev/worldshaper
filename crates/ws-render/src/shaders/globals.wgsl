@@ -38,6 +38,10 @@ struct Globals {
     extra: vec4<f32>,              // x brightness gamma, y sea level - camera y, z 1 when the final target encodes sRGB itself, w cloud height - camera y
     misc: vec4<f32>,               // x precipitation kind (0 rain, 1 snow, 2 ash), y weather particle count, z anti-aliasing on, w sharpen amount
     post2: vec4<f32>,              // x colour vision mode (0 off, 1 protan, 2 deutan, 3 tritan), yzw unused
+    held_light: vec4<f32>,         // xyz the light the player carries, in render space, w its reach in metres (0 = none)
+    rain: vec4<f32>,               // rain cover map: xy centre xz in render space, z half size in metres (0 = no map), w top y in render space
+    bolt: vec4<f32>,               // lightning bolt: xy unit direction on the ground towards it, z seed, w strength
+    sun_screen: vec4<f32>,         // xy sun position in screen uv, z light shaft strength, w unused
 };
 @group(0) @binding(0) var<uniform> G: Globals;
 

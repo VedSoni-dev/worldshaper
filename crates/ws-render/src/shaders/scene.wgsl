@@ -19,7 +19,7 @@ const SURF_GLOW: u32 = 5u; const SURF_GOO: u32 = 6u; const SURF_LEAFY: u32 = 7u;
 const LAYER_BRUSH: f32 = 24.0; // shared brush-stroke layer after the 24 material patterns
 
 // Cool shadow tint: occluded corners go blue-grey, never black.
-const AO_TINT: vec3<f32> = vec3<f32>(0.46, 0.50, 0.70);
+const AO_TINT: vec3<f32> = vec3<f32>(0.44, 0.52, 0.67);
 fn ao_level(v: f32) -> f32 { return mix(0.5, 1.0, v * v * (3.0 - 2.0 * v)); }
 
 // Two fbm fields, world anchored. xz in world metres (wrapped coordinates are fine: the texture tiles every 256 texels).
@@ -174,6 +174,22 @@ fn light_surface(s: Surf, n: vec3<f32>, v: vec3<f32>, li: LightIn) -> vec3<f32> 
     c += s.emissive;
     c *= 1.0 + G.weather.w * 2.5 * sky;
     return c;
+}
+
+// Light the player carries (a torch in the hand, a glowing cloak): warm, close, falling off to nothing at its reach.
+// Multiply by albedo and add. `rel` is the surface in render space.
+fn held_light(rel: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let reach = G.held_light.w;
+    if (reach <= 0.0) { return vec3<f32>(0.0); }
+    let to = G.held_light.xyz - rel;
+    let d = length(to);
+    if (d >= reach) { return vec3<f32>(0.0); }
+    let a = 1.0 - d / reach;
+    let facing = 0.35 + 0.65 * max(dot(n, to / max(d, 1e-3)), 0.0);
+    // a slow uneven flicker, so it reads as flame
+    let t = G.cam_frac.w;
+    let fl = 0.93 + 0.07 * sin(t * 9.0) * sin(t * 5.3 + 1.0);
+    return G.block_light.rgb * (a * a * facing * fl * 1.3);
 }
 
 // Expanding ring of a law taking hold: adds its colour where the wave front passes.

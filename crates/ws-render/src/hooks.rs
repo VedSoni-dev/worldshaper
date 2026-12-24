@@ -43,6 +43,7 @@ pub struct GlobalsData {
     pub sky_zenith: [f32; 4], pub sky_horizon: [f32; 4], pub sky_glow: [f32; 4], pub ambient_sky: [f32; 4], pub ambient_ground: [f32; 4], pub block_light: [f32; 4],
     pub fog_color: [f32; 4], pub fog_params: [f32; 4], pub weather: [f32; 4], pub wind: [f32; 4], pub grass_tint: [f32; 4], pub water_tint: [f32; 4],
     pub screen: [f32; 4], pub shadow: [f32; 4], pub post: [f32; 4], pub quality: [f32; 4], pub ripple: [f32; 4], pub ripple_color: [f32; 4], pub target_block: [f32; 4], pub extra: [f32; 4], pub misc: [f32; 4], pub post2: [f32; 4],
+    pub held_light: [f32; 4], pub rain: [f32; 4], pub bolt: [f32; 4], pub sun_screen: [f32; 4],
 }
 
 /// What the quality step and the settings currently allow. Passes should scale their own work with it.
@@ -152,7 +153,12 @@ pub struct Shared {
     /// Depth array, 2 layers.
     pub shadow_view: wgpu::TextureView,
     pub material_buffer: wgpu::Buffer,
-    pub(crate) globals_buf: [wgpu::Buffer; 3],
+    /// [main, shadow near, shadow far, rain map]
+    pub(crate) globals_buf: [wgpu::Buffer; 4],
+    pub(crate) globals_rain: wgpu::BindGroup,
+    pub(crate) rain_view: wgpu::TextureView,
+    pub(crate) rain_layout: wgpu::BindGroupLayout,
+    pub(crate) rain_bind: wgpu::BindGroup,
     pub(crate) shadow_layers: [wgpu::TextureView; 2],
 }
 impl Shared {

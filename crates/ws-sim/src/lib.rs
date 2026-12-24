@@ -33,7 +33,7 @@ impl World {
         player.pos = pos; player.prev = pos; player.spawn = pos; player.yaw = yaw; player.spawn_yaw = yaw; player.input.yaw = yaw;
         let mut w = World {
             seed: settings.seed, profile: profile.clone(), tick: 0, creations: Vec::new(), ids: world::Ids::default(), generator,
-            cols: world::ColumnMap::default(), changes: Vec::new(), edits_this_tick: 0, lightq: light::Light::new(&reg), parked: BTreeMap::new(), must_have: Vec::new(), restoring: false, booting: true,
+            cols: world::ColumnMap::default(), changes: Vec::new(), edits_this_tick: 0, lightq: light::Light::new(&reg), parked: BTreeMap::new(), must_have: Vec::new(), restoring: false, booting: true, boot_new: Vec::new(),
             ents: world::Entities::default(), player, inv: inventory::Inventory::default(),
             events: Vec::new(), events_prev: Vec::new(), carry: 0, carry_prev: 0, think_mark: 0, ops: Vec::new(), render: Vec::new(),
             time: time::TimeState::default(),
@@ -90,6 +90,7 @@ impl World {
         self.events.extend(self.events_prev[from..].iter().cloned());
         self.carry = self.events.len(); self.think_mark = 0;
         self.edits_this_tick = 0;
+        let col_before = self.player_column();
         if !self.player.populated { ops::populate(self); }
 
         commands::run(self, cmds);
@@ -130,5 +131,8 @@ impl World {
         if self.render.len() > 8192 { let cut = self.render.len() - 4096; self.render.drain(..cut); }
         time::step(self);
         snapshot::hud_refresh(self);
+        // moved more than a column in one tick: hand the heavy part of the move to the gap between ticks
+        let col_now = self.player_column();
+        if (col_now.x - col_before.x).abs().max((col_now.z - col_before.z).abs()) > 1 { stream::jumped(self); }
     }
 }

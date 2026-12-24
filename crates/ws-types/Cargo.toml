@@ -9,6 +9,7 @@ glam.workspace = true
 bytemuck.workspace = true
 serde.workspace = true
 rustc-hash.workspace = true
+parking_lot.workspace = true
 arrayvec.workspace = true
 
 [lints]

@@ -8,6 +8,7 @@ publish.workspace = true
 ws-types.workspace = true
 ws-content.workspace = true
 ws-voxel.workspace = true
+ws-ui.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 glam.workspace = true

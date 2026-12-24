@@ -10,6 +10,7 @@ ws-content.workspace = true
 ws-voxel.workspace = true
 glam.workspace = true
 rustc-hash.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

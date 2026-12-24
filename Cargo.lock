@@ -3469,6 +3469,7 @@ dependencies = [
  "serde_json",
  "ureq",
  "ws-content",
+ "ws-create",
  "ws-types",
 ]
 
@@ -3535,6 +3536,7 @@ dependencies = [
 name = "ws-create"
 version = "0.1.0"
 dependencies = [
+ "postcard",
  "rustc-hash 2.1.5",
  "serde",
  "ws-content",
@@ -3547,6 +3549,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "rustc-hash 2.1.5",
+ "serde",
  "ws-content",
  "ws-types",
  "ws-voxel",
@@ -3556,6 +3559,7 @@ dependencies = [
 name = "ws-law"
 version = "0.1.0"
 dependencies = [
+ "postcard",
  "rustc-hash 2.1.5",
  "serde",
  "ws-content",
@@ -3567,6 +3571,7 @@ name = "ws-mind"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "postcard",
  "rustc-hash 2.1.5",
  "serde",
  "ws-content",
@@ -3589,6 +3594,7 @@ dependencies = [
  "winit",
  "ws-content",
  "ws-types",
+ "ws-ui",
  "ws-voxel",
 ]
 
@@ -3616,6 +3622,7 @@ dependencies = [
  "arrayvec",
  "crossbeam-channel",
  "glam",
+ "postcard",
  "rustc-hash 2.1.5",
  "serde",
  "ws-content",
@@ -3634,6 +3641,7 @@ dependencies = [
  "arrayvec",
  "bytemuck",
  "glam",
+ "parking_lot",
  "rustc-hash 2.1.5",
  "serde",
 ]
@@ -3645,8 +3653,12 @@ dependencies = [
  "bytemuck",
  "fontdue",
  "glam",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
  "rustc-hash 2.1.5",
  "serde",
+ "serde_json",
  "ws-content",
  "ws-types",
 ]

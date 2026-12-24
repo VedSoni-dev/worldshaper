@@ -12,6 +12,10 @@ bytemuck.workspace = true
 fontdue.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+libc.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
 
 [lints]
 workspace = true

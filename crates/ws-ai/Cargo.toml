@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 ws-types.workspace = true
 ws-content.workspace = true
+ws-create.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true

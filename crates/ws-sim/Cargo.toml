@@ -16,6 +16,7 @@ glam.workspace = true
 rustc-hash.workspace = true
 arrayvec.workspace = true
 serde.workspace = true
+postcard.workspace = true
 crossbeam-channel.workspace = true
 
 [lints]

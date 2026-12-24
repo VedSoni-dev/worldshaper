@@ -9,6 +9,7 @@ ws-types.workspace = true
 ws-content.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
+postcard.workspace = true
 
 [lints]
 workspace = true

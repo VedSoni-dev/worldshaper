@@ -342,6 +342,8 @@ pub(crate) fn begin_forming(w: &mut World, made: ws_create::Made, how: Verb, wor
     let ticks: u64 = if creative { 2 } else if known { 17 } else { 51 };
     // a live proving ground asks for its own trial (and the app asks the AI beside it)
     let ai = !known && !creative && w.settings.ai_enabled && !w.proving.live;
+    // tidied here exactly as loading tidies it, so a save in the middle of a making changes nothing
+    { let reg = crate::proving::with_parts(&w.reg, &parts); let mut t = c.clone(); if validate::creation(&mut t, &reg).is_ok() { c = t; } }
     w.forming_serial = w.forming_serial.wrapping_add(1);
     let id = w.forming_serial;
     w.render.push(RenderEvent::Forming { at: at.center(), size: 1.0, kind: thing.kind, ticks: ticks as u16, color: made.color });

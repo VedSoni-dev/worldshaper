@@ -71,6 +71,8 @@ fn torture(seed: u64, ticks: u64, every: u64) -> Result<String, String> {
     let (mut a, mut b) = (World::new(s.clone(), &PlayerProfile::default()), World::new(s, &PlayerProfile::default()));
     let mut store: Store = BTreeMap::new();
     let mut d = Dice(Rng::new(seed, 0xC4A0, 0x5, 1)); let mut mv = (MoveInput::default(), 0u32); let mut out = Vec::new(); let (mut deaths, mut saves, mut was) = (0, 0, false); let mut modes = [0u64; 3]; let (mut due, mut last) = (every, 0u64);
+    // WATCH=from,to,step looks closely at a stretch where something is known to go wrong
+    let watch = std::env::var("WATCH").ok().map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect::<Vec<u64>>()).filter(|v| v.len() == 3).map_or((u64::MAX, 0, 1), |v| (v[0], v[1], v[2].max(1)));
     for t in 1..=ticks {
         settle(&mut a); settle_from(&mut b, &store); orders(&mut d, &a, &mut mv, &mut out);
         a.advance(&out); b.advance(&out);
@@ -80,7 +82,9 @@ fn torture(seed: u64, ticks: u64, every: u64) -> Result<String, String> {
         // soon after a load is when a forgotten field shows
         let save = t >= due && b.light_settled() && a.light_settled(); if t > due + 2000 { return Err(format!("seed {seed} tick {t}: the light never settles")); }
         if last > 0 && t - last == 1 { let l = a.light_state(&b); if l.1 > 0 { return Err(format!("seed {seed} tick {t}: light differs after loading: {l:?} {:?}", l.2.map(|x| (a.registry().block(a.block(x.0)).key, a.block_neighbours(x.0))))); } }
-        if save || t % every == 0 || (last > 0 && matches!(t - last, 1 | 2 | 5 | 20 | 60 | 200 | 600)) {
+        let watched = t >= watch.0 && t <= watch.1 && t % watch.2 == 0;
+        if watched { let l = a.light_state(&b); if l.1 > 0 { println!("seed {seed} tick {t}: light differs {} {:?} waiting {} {}", l.1, l.2, a.light_settled(), b.light_settled()); } }
+        if save || watched || t % every == 0 || (last > 0 && matches!(t - last, 1 | 2 | 5 | 20 | 60 | 200 | 600)) {
             let (pa, pb) = (a.state_hash_parts(), b.state_hash_parts());
             if pa != pb { let diff: Vec<&str> = pa.iter().zip(&pb).filter(|(x, y)| x != y).map(|(x, _)| x.0.as_str()).collect(); return Err(format!("seed {seed} tick {t} (world tick {} / {}): last load {last}: differs in {diff:?}; {}", a.tick, b.tick, explain(&a, &b))); }
             if !save { continue; } due = t + every; last = t;
@@ -104,8 +108,11 @@ fn explain(a: &World, b: &World) -> String {
     let bytes = |e: &ws_sim::Entity| postcard::to_allocvec(e).unwrap_or_default();
     for (x, y) in a.ents.list.iter().zip(&b.ents.list) { if bytes(x) != bytes(y) { let (g, h) = (format!("{x:?}"), format!("{y:?}")); let i = g.bytes().zip(h.bytes()).position(|(x, y)| x != y).unwrap_or(0); let c = |s: &str| s.chars().skip(i.saturating_sub(90)).take(220).collect::<String>(); return format!("entity {} {:?}\n  {}\n  {}", x.species, x.kind, c(&g), c(&h)); } }
     let d: Vec<_> = a.core_parts().iter().zip(&b.core_parts()).filter(|(x, y)| x != y).map(|(x, _)| x.0).collect(); let cells = a.cell_diff(b, 6); let n = |c: Cell| a.registry().block(c.block()).key;
+    if d.contains(&"forming") { return format!("forming: {}", fields(&format!("{:?}", a.forming), &format!("{:?}", b.forming))); }
     if d.contains(&"player") { return format!("player: {}", fields(&format!("{:?}", a.player), &format!("{:?}", b.player))); }
-    if !d.is_empty() || !cells.is_empty() { return format!("sim {d:?}; columns {:?} player {:?}; light {:?}; cells {:?}", cols(a, b), a.player.pos, (a.light_state(b), ["stone", "meadow_turf", "loam", "deepstone"].map(|k| { let i = |w: &World| { let r = w.registry(); r.bprops(r.block_id(Sym::new(k))).get(Prop::Opaque) }; (i(a), i(b)) }), a.law.laws.len()), cells.iter().map(|(p, x, y)| (*p, n(*x), x.level(), x.flags(), n(*y), y.level(), y.flags())).collect::<Vec<_>>()); }
+    let mut rules = cells.first().map_or(String::new(), |(p, _, _)| { let l = |w: &World| (w.light(p.up()), w.light(*p), w.block(p.up()).0); format!("light above the first cell {:?} / {:?}, loaded here {} {}, waiting {} {}; ", l(a), l(b), a.is_loaded(*p), b.is_loaded(*p), a.light_settled(), b.light_settled()) });
+    rules += a.rule_parts().iter().zip(&b.rule_parts()).filter(|((_, x), (_, y))| x != y).map(|((n, x), (_, y))| format!("rules {n} {} ", first(x, y))).collect::<String>().as_str();
+    if !d.is_empty() || !cells.is_empty() { return rules + &format!("sim {d:?}; columns {:?} player {:?}; light {:?}; cells {:?}", cols(a, b), a.player.pos, (a.light_state(b), ["stone", "meadow_turf", "loam", "deepstone"].map(|k| { let i = |w: &World| { let r = w.registry(); r.bprops(r.block_id(Sym::new(k))).get(Prop::Opaque) }; (i(a), i(b)) }), a.law.laws.len()), cells.iter().map(|(p, x, y)| (*p, n(*x), x.level(), x.flags(), n(*y), y.level(), y.flags())).collect::<Vec<_>>()); }
     if a.ents.list.len() != b.ents.list.len() { return format!("{} / {} entities", a.ents.list.len(), b.ents.list.len()); }
     let g = fields(&format!("{:?}", a.guide), &format!("{:?}", b.guide)); if !g.is_empty() { return format!("guide {g}"); }
     let mut o = String::new(); for ((n, x), (_, y)) in a.rule_parts().iter().zip(&b.rule_parts()) { if x != y { o += &format!("rules {n} {} ", first(x, y)); } } o
@@ -125,6 +132,8 @@ impl Laws for World { fn hud_laws(&self) -> usize { self.laws_view.len() } fn bl
     let hs: Vec<_> = [1u64, 2, 3].map(|s| std::thread::spawn(move || torture(s, 6000, 1000))).into_iter().collect();
     let r: Vec<_> = hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("panicked".into()))).collect(); for x in &r { println!("{x:?}"); } assert!(r.iter().all(|x| x.is_ok()), "{r:#?}");
 }
+/// Put down and picked up again and again within the first minute of a new world.
+#[test] fn saves_at_the_very_start() { for (seed, every) in [(1, 5), (2, 20), (3, 90)] { let r = torture(seed, every * 16, every); assert!(r.is_ok(), "{}", r.unwrap_err().chars().take(900).collect::<String>()); } }
 #[test] #[ignore] fn chaos_long() {
     let seeds: Vec<u64> = std::env::var("SEEDS").unwrap_or("1,2,3".into()).split(',').filter_map(|v| v.parse().ok()).collect(); let (ticks, every) = (env("TICKS", 200_000), env("EVERY", 5000));
     let hs: Vec<_> = seeds.into_iter().map(|s| std::thread::spawn(move || torture(s, ticks, every))).collect();

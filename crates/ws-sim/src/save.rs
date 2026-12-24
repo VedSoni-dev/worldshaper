@@ -30,9 +30,9 @@ pub(crate) fn blobs(w: &World) -> Vec<(&'static str, Vec<u8>)> {
     vec![("sim", enc(&core_of(w))), ("entities", enc(&w.ents.list)), ("rules", enc(&w.rules)), ("creatures", enc(&w.creatures)), ("gifts", enc(&w.gifts)), ("guide", enc(&w.guide)), ("moves", enc(&w.moves)), ("proving", w.proving.save()), ("story", enc(&w.story)), ("echo", enc(&w.echo)), ("village", enc(&w.village)),
         ("mind", enc(&w.mind)), ("law", enc(&w.law)), ("magic", enc(&w.magic)), ("director", enc(&w.director)), ("seen", enc(&seen_of(w)))]
 }
-/// What was looked up a moment ago and is looked up again only now and then: the forming laws the guide speaks of, the benches in reach.
-type Seen = (Vec<(String, String, u8, CauseKind)>, u64, u64, Vec<StationKind>);
-fn seen_of(w: &World) -> Seen { (w.pressures.iter().map(|p| (p.title.clone(), p.hint.clone(), p.pct, p.kind)).collect(), w.pressures_at, w.pressures_sig, w.stations.clone()) }
+/// What was looked up a moment ago and is looked up again only now and then: the forming laws the guide speaks of, the benches in reach, the player as the laws' selectors last saw them.
+type Seen = (Vec<(String, String, u8, CauseKind)>, u64, u64, Vec<StationKind>, Props);
+fn seen_of(w: &World) -> Seen { (w.pressures.iter().map(|p| (p.title.clone(), p.hint.clone(), p.pct, p.kind)).collect(), w.pressures_at, w.pressures_sig, w.stations.clone(), w.rules.0.people.player) }
 
 pub(crate) fn save(w: &World) -> SimParts {
     SimParts { settings: w.settings.clone(), tick: w.tick, creations: w.creations.clone(), laws: w.law.laws.clone(), history: w.law.history.clone(), state: blobs(w).into_iter().map(|(n, b)| (n.to_string(), b)).collect() }
@@ -129,7 +129,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         c.inv.slots.resize(SLOTS, ItemStack::default()); for s in &mut c.inv.slots { clean_stack(&reg, s); }
         c.inv.held.truncate(4096); c.inv.held.sort(); c.inv.held.dedup(); c.inv.jobs.truncate(crate::inventory::JOB_QUEUE); c.inv.jobs.retain(|j| reg.recipe(j.recipe).is_some() && j.left > 0 && j.total > 0);
         let t = &mut c.time; t.day_half = t.day_half.clamp(600, 400_000); t.night_half = t.night_half.clamp(600, 400_000); t.clock %= t.day_half + t.night_half; t.sky_light = t.sky_light.clamp(3, 15); t.weather_strength = t.weather_strength.min(100); t.wetness = t.wetness.min(1000); t.snow = t.snow.min(1000); t.season &= 3; t.warmth = t.warmth.min(100); t.lapse = t.lapse.clamp(1, 600); t.cloud = t.cloud.min(100); t.cave = t.cave.min(1000); t.lightning = t.lightning.min(6);
-        c.forming.truncate(4); c.forming.retain_mut(|j| { for s in &mut j.inputs { clean_stack(&reg, s); } j.inputs.truncate(4); j.words = ws_types::text::clean(&j.words, limits::DESCRIBE_LEN); j.parts.truncate(4); j.parts.retain_mut(|c| validate::creation(c, &reg).is_ok()); j.from.is_finite() && ok_pos(&j.at) && validate::creation(&mut j.creation, &reg).is_ok() });
+        c.forming.truncate(4); c.forming.retain_mut(|j| { for s in &mut j.inputs { clean_stack(&reg, s); } j.inputs.truncate(4); j.words = ws_types::text::clean(&j.words, limits::DESCRIBE_LEN); j.parts.truncate(4); j.parts.retain_mut(|c| validate::creation(c, &reg).is_ok()); j.from.is_finite() && ok_pos(&j.at) && { /* its rules may name things that come with it */ let r = crate::proving::with_parts(&reg, &j.parts); validate::creation(&mut j.creation, &r).is_ok() } });
         c.stamps.truncate(16); c.stamps.retain(|s| reg.structure(s.structure).is_some() && ok_pos(&s.at));
         c.chests.retain(|k, _| ok_pos(k));
         while c.chests.len() > 65_536 { c.chests.pop_last(); }
@@ -165,10 +165,11 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     w.ents.next_id = w.ents.next_id.max(ents.last().map(|e| e.id.0 + 1).unwrap_or(2));
     w.ents.list = ents; w.ents.reindex();
     // ---- derived state
+    let seen = dec::<Seen>(&p, "seen"); w.rules.0.people.player = seen.as_ref().map_or(w.player.props, |s| s.4); w.rules.0.people.player.sanitize();
     crate::ops::refresh_laws(&mut w, true);
     w.render.clear();
     w.render.push(RenderEvent::Registry(w.reg.clone()));
-    if let Some((pr, at, sig, st)) = dec::<Seen>(&p, "seen") {
+    if let Some((pr, at, sig, st, _)) = seen {
         w.pressures = pr.into_iter().take(12).map(|(title, hint, pct, kind)| Pressure { title: ws_types::text::clean(&title, 400), hint: ws_types::text::clean(&hint, 1024), pct: pct.min(100), kind }).collect();
         (w.pressures_at, w.pressures_sig) = (at, sig); w.stations = st; w.stations.truncate(16);
         if !w.stations.contains(&StationKind::Hand) { w.stations.push(StationKind::Hand); }

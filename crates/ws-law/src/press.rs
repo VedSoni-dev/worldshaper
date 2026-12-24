@@ -137,9 +137,12 @@ impl LawState {
                         }
                         matched = true;
                         let bind = if tp.parametric { subj } else { Thing::default() };
+                        // A few believers can make the world look up, never make it so: under a third of the village (or four), the
+                        // pressure stops at half. Belief becomes law when enough of them hold it.
+                        if (adoption < 34 || holders < 4.min(of)) && self.record_ix(tp.t.law.key, bind).is_ok_and(|i| self.pct(&self.core.records[i], tp.t.tier, 100) >= 50) { continue; }
                         let pts = adoption * f.pts_pct as u32 / 100;
                         self.feed(cp, ti, bind, Contrib { who: if yours { Who::You } else { Who::Folk }, verb: Verb::Worship, what: bind, sub: SUB_BELIEF, pts, count: holders as u32 }, pos, w, None);
-                        if let Some(r) = self.record_mut(tp.t.law.key, bind) { r.of = (holders, of); if r.quote.is_empty() { r.names = inst::belief_names(reg, about, &text, tp.generic); r.quote = text.clone(); } }
+                        if let Some(r) = self.record_mut(tp.t.law.key, bind) { if holders >= r.of.0 || of != r.of.1 { r.of = (holders, of); } if r.quote.is_empty() { r.names = inst::belief_names(reg, about, &text, tp.generic); r.quote = text.clone(); } }
                     }
                 }
             }

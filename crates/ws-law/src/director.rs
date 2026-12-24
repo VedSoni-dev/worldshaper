@@ -127,7 +127,7 @@ fn entry_hash(title: &str, text: &str, tick: u64) -> u64 { rng::hash2(rng::hash2
 #[derive(Clone, Copy, PartialEq)] enum Pick { Regular, Whisper, Turn }
 
 impl Director {
-    pub fn new(s: &WorldSettings) -> Self { Director { personality: s.director, next_event: 1, ..Default::default() } }
+    pub fn new(s: &WorldSettings) -> Self { let mut d = Director { personality: s.director, next_event: 1, ..Default::default() }; d.align(); d }
 
     /// Once per tick, after the law step. Reads the world, asks for changes through ops.
     pub fn step(&mut self, w: &dyn WorldRead, law: &crate::LawState, events: &[Event], ops: &mut Vec<Op>) {

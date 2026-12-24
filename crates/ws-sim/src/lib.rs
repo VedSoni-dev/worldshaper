@@ -49,9 +49,10 @@ impl World {
     pub fn phase_times(&self) -> &[(&'static str, u32)] { self.phase_us.as_deref().unwrap_or(&[]) }
 
     /// A world with shipped content only, the player at the start, nothing loaded yet.
-    pub(crate) fn fresh(mut settings: WorldSettings, profile: &PlayerProfile) -> World {
+    pub(crate) fn fresh(settings: WorldSettings, profile: &PlayerProfile) -> World { World::fresh_with(settings, profile, Arc::new(ws_content::content().registry.clone())) }
+    /// The same around a registry that is already there (pocket worlds share the real one until they change it).
+    pub(crate) fn fresh_with(mut settings: WorldSettings, profile: &PlayerProfile, reg: Arc<Registry>) -> World {
         settings.sanitize();
-        let reg = Arc::new(ws_content::content().registry.clone());
         let generator = ws_gen::Generator::new(&settings, reg.clone());
         let (sp, yaw) = generator.spawn();
         let mut player = player::Player::default();
@@ -59,7 +60,7 @@ impl World {
         player.pos = pos; player.prev = pos; player.spawn = pos; player.yaw = yaw; player.spawn_yaw = yaw; player.input.yaw = yaw;
         let mut w = World {
             seed: settings.seed, profile: profile.clone(), tick: 0, creations: Vec::new(), ids: world::Ids::default(), generator,
-            cols: world::ColumnMap::default(), changes: Vec::new(), edits_this_tick: 0, lightq: light::Light::new(&reg), parked: BTreeMap::new(), must_have: Vec::new(), restoring: false, booting: true, boot_new: Vec::new(), boot_restoring: false,
+            cols: world::ColumnMap::default(), changes: Vec::new(), edits_this_tick: 0, lightq: light::Light::new(&reg), parked: BTreeMap::new(), must_have: Vec::new(), restoring: false, booting: true, boot_new: Vec::new(),
             ents: world::Entities::default(), player, inv: inventory::Inventory::default(),
             events: Vec::new(), events_prev: Vec::new(), carry: 0, carry_prev: 0, think_mark: 0, ops: Vec::new(), render: Vec::new(),
             time: time::TimeState::default(),
@@ -98,7 +99,7 @@ impl World {
         if !self.ready() { return; }
         self.step(cmds);
         let mut extra = 0;
-        while self.skip > 0 && extra < 100 && self.ready() { self.skip -= 1; extra += 1; self.step(&[]); }
+        while self.skip > 0 && extra < 100 && !self.booting && self.ready() { self.skip -= 1; extra += 1; self.step(&[]); }
     }
 
     /// Same as `tick`. With `ws_types::WorldRead` in scope, `world.tick(cmds)` resolves to the trait's
@@ -106,6 +107,7 @@ impl World {
     pub fn advance(&mut self, cmds: &[Command]) { World::tick(self, cmds) }
 
     fn step(&mut self, cmds: &[Command]) {
+        stream::land(self);
         self.tick += 1;
         let mut prof = Prof::start(self);
         stream::step(self);

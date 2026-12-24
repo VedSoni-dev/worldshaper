@@ -127,7 +127,7 @@ impl EchoState {
     /// A made thing feels each force in turn: what it has not felt yet pulls hardest, more the better known it is.
     fn pull(&self, seed: &Seed, b: &Bloom) -> u32 {
         if b.force == Force::None { return 0; } let Some(it) = seed.carriers.iter().find(|c| c.0 == Slot::Item).and_then(|c| self.items.iter().find(|i| i.thing.key == c.1.key)) else { return 0 };
-        if it.felt & (1 << b.force as u8) != 0 { 0 } else { 45 + it.notoriety as u32 / 2 }
+        if it.felt & (1 << b.force as u8) != 0 { 0 } else { 60 + it.notoriety as u32 }
     }
     pub(super) fn bloom_beat(&mut self, w: &dyn WorldRead, mind: &MindView, ops: &mut Vec<Op>) {
         let lib = library(); let tick = w.tick();
@@ -139,7 +139,9 @@ impl EchoState {
         if self.run.is_some() { self.wait(w, mind, ops); return; }
         if tick < FIRST { return; }
         let big_ok = self.last_big == 0 || tick.saturating_sub(self.last_big) >= BIG_GAP; let small_ok = self.last_small == 0 || tick.saturating_sub(self.last_small) >= SMALL_GAP;
-        if !big_ok && !small_ok { return; }
+        // a death does not wait its turn behind lighter things: it has the next large place, sooner
+        let heavy = |s: &Seed| s.weight >= 90 && matches!(s.deed, Deed::KilledPerson | Deed::Burned); let due = self.last_big == 0 || tick.saturating_sub(self.last_big) >= BIG_GAP / 2;
+        if !due && !small_ok { return; } let reserved = self.seeds.iter().any(|s| s.state == SeedState::Growing && heavy(s) && tick.saturating_sub(s.tick) < BIG_GAP);
         let day = w.settings().ticks_per_day().max(1);
         // Good deeds bloom as often as bad ones: whichever side is behind goes first.
         let lean = |good: bool| if (good && self.good_n < self.bad_n) || (!good && self.bad_n < self.good_n) { 40 } else { 0 };
@@ -147,8 +149,8 @@ impl EchoState {
         for (si, seed) in self.seeds.iter().enumerate().filter(|(_, s)| s.state == SeedState::Growing) {
             for (bi, b) in lib.blooms.iter().enumerate() {
                 // a deed needs time to become something: two days for a large one, one for a small
-                let age = tick.saturating_sub(seed.tick); if age < if b.big { 2 * day } else if seed.weight >= 90 && big_ok { 4 * day } else { day } { continue; } // the heaviest wait for something of their own size
-                if (b.big && !big_ok) || (!b.big && !small_ok) || self.used.contains(&b.id) || !self.shape_fits(w, seed, b) { continue; }
+                let age = tick.saturating_sub(seed.tick); if age < if b.big { 2 * day } else if heavy(seed) { 4 * day } else { day } { continue; } // the heaviest wait for something of their own size
+                if (b.big && !(big_ok && !reserved || due && heavy(seed))) || (!b.big && !small_ok) || self.used.contains(&b.id) || !self.shape_fits(w, seed, b) { continue; }
                 let score = seed.ripe as u32 + seed.weight as u32 / 2 + b.weight as u32 + lean(seed.good) + (rng::hash2(rng::hash2(w.seed(), seed.id as u64), b.id.stable_hash()) % 16) as u32 + if b.big { 10 } else { 0 } + self.pull(seed, b) + if b.has.contains(&Slot::Blamed) { 40 } else { 0 };
                 if best.is_none_or(|x| score > x.0) { best = Some((score, si, bi)); }
             }

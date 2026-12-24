@@ -19,7 +19,7 @@ struct Core {
 fn core_of(w: &World) -> Core {
     Core { v: VERSION, profile: w.profile.clone(), player: w.player.clone(), inv: w.inv.clone(), time: w.time.clone(), next_entity: w.ents.next_id,
         forming: w.forming.clone(), forming_serial: w.forming_serial, stamps: w.stamps.clone(), chests: w.chests.clone(), people: w.people.clone(),
-        active: w.cols.order.clone(), bases: w.bases.clone(), events: w.events.clone(), events_prev: w.events_prev.clone(), carry: w.carry as u32, carry_prev: w.carry_prev as u32, think_mark: w.think_mark as u32,
+        active: w.cols.order.iter().copied().filter(|c| !w.boot_new.contains(c)).collect(), bases: w.bases.clone(), events: w.events.clone(), events_prev: w.events_prev.clone(), carry: w.carry as u32, carry_prev: w.carry_prev as u32, think_mark: w.think_mark as u32,
         changes: w.changes.clone(), retired: w.retired.clone(), skip: w.skip, packs: w.packs.clone(), signs: w.signs.clone(), villager_keys: w.villager_keys.clone(), looted: w.looted.clone(), settled: w.settled.clone(), settled_at: w.settled_at }
 }
 
@@ -113,7 +113,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         let pl = &mut c.player;
         pl.hp_max = pl.hp_max.clamp(1000, 300_000); pl.hp = pl.hp.clamp(0, pl.hp_max); pl.food = pl.food.clamp(0, crate::player::FULL); pl.stamina = pl.stamina.clamp(0, crate::player::FULL); pl.breath = pl.breath.clamp(0, 300);
         pl.selected = pl.selected.min(HOTBAR as u8 - 1); pl.props.sanitize(); pl.eff.sanitize(); pl.cairns.truncate(8); pl.felling.truncate(32); pl.landmarks.truncate(4096); pl.landmarks.sort(); pl.landmarks.dedup();
-        while pl.placed.len() > 4096 { pl.placed.pop_last(); }
+        while pl.placed.len() > 65_536 { pl.placed.pop_last(); }
         pl.placed.retain(|k, v| [k.0, k.1].iter().all(|v| (-(WORLD_LIMIT >> 4)..WORLD_LIMIT >> 4).contains(v)) && v.0 > 0 && v.0 < 10_000_000);
         pl.cairns.retain(ok_pos); pl.felling.retain(ok_pos); if !ok_pos(&pl.marks_at) { pl.marks_at = BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1); }
         if pl.bed.is_some_and(|b| !ok_pos(&b)) { pl.bed = None; }
@@ -132,22 +132,22 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         c.forming.truncate(4); c.forming.retain_mut(|j| { for s in &mut j.inputs { clean_stack(&reg, s); } j.inputs.truncate(4); j.words = ws_types::text::clean(&j.words, limits::DESCRIBE_LEN); j.parts.truncate(4); j.parts.retain_mut(|c| validate::creation(c, &reg).is_ok()); j.from.is_finite() && ok_pos(&j.at) && validate::creation(&mut j.creation, &reg).is_ok() });
         c.stamps.truncate(16); c.stamps.retain(|s| reg.structure(s.structure).is_some() && ok_pos(&s.at));
         c.chests.retain(|k, _| ok_pos(k));
-        while c.chests.len() > 4096 { c.chests.pop_last(); }
+        while c.chests.len() > 65_536 { c.chests.pop_last(); }
         for ch in c.chests.values_mut() { ch.slots.truncate(64); for s in &mut ch.slots { clean_stack_in(&reg, s, true); } }
         c.people.truncate(4096); c.bases.truncate(16); c.bases.retain(|b| ok_pos(&b.0)); c.changes.retain(|ch| ok_pos(&ch.pos)); for e in c.events.iter_mut().chain(c.events_prev.iter_mut()) { if !ok_pos(&e.pos) { e.pos = BlockPos::default(); } } c.retired.truncate(4096); c.retired.sort(); c.retired.dedup();
         c.events.truncate(limits::EVENTS_PER_TICK); c.events_prev.truncate(limits::EVENTS_PER_TICK); c.changes.truncate(limits::EDITS_PER_TICK * 4);
         let pc = BlockPos::from_vec(c.player.pos).column();
-        c.active.retain(|a| (a.x - pc.x).abs().max((a.z - pc.z).abs()) <= limits::R_UNLOAD); c.active.sort(); c.active.dedup(); c.active.truncate(limits::MAX_COLUMNS);
+        c.active.retain(|a| (a.x - pc.x).abs().max((a.z - pc.z).abs()) <= limits::R_UNLOAD + 1); c.active.sort(); c.active.dedup(); c.active.truncate(limits::MAX_COLUMNS);
         w.profile = c.profile; w.player = c.player; w.inv = c.inv; w.time = c.time; w.ents.next_id = c.next_entity.max(2);
         w.forming = c.forming; w.forming_serial = c.forming_serial; w.stamps = c.stamps; w.chests = c.chests; w.people = c.people; w.must_have = c.active; w.bases = c.bases;
         w.events = c.events; w.events_prev = c.events_prev; w.carry = (c.carry as usize).min(w.events.len()); w.carry_prev = (c.carry_prev as usize).min(w.events_prev.len()); w.think_mark = (c.think_mark as usize).min(w.events.len());
-        c.packs.retain(|_, v| ok_pos(&v.0)); while c.packs.len() > 64 { c.packs.pop_last(); }
+        c.packs.retain(|_, v| ok_pos(&v.0)); while c.packs.len() > 1024 { c.packs.pop_last(); }
         for (_, ch) in c.packs.values_mut() { ch.slots.resize(crate::inventory::PACK_SLOTS, ItemStack::default()); for s in &mut ch.slots { clean_stack(&reg, s); } }
         c.signs.retain(|k, _| ok_pos(k)); while c.signs.len() > 4096 { c.signs.pop_last(); }
         for t in c.signs.values_mut() { *t = ws_types::text::clean(t, 120); }
         while c.villager_keys.len() > 4096 { c.villager_keys.pop_last(); }
         c.looted.retain(ok_pos); while c.looted.len() > 8192 { c.looted.pop_last(); }
-        while c.settled.len() > 256 { c.settled.pop_last(); }
+        while c.settled.len() > 4096 { c.settled.pop_last(); }
         c.settled.retain(|_, s| ok_pos(&s.center));
         for s in c.settled.values_mut() { s.out.truncate(limits::VILLAGERS); s.stored.truncate(limits::VILLAGERS); s.stored.retain_mut(|e| clean_entity(&reg, e) && e.kind == EntKind::Villager); }
         w.settled = c.settled; w.settled_at = if ok_pos(&c.settled_at) { c.settled_at } else { BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1) };

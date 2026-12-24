@@ -408,6 +408,9 @@ fn crack_d(p: vec2<f32>) -> f32 {
     let hp = u.inv_view_proj * vec4<f32>(ndc, dz, 1.0);
     let rel = hp.xyz / hp.w - i.a;
     let up = normalize(cross(i.c, i.b));
+    // marks lie on the ground: they do not climb walls or paint the people standing in them
+    let face = cross(dpdx(rel), dpdy(rel)); let flat_on = abs(dot(face, up)) / max(length(face), 1e-9);
+    if (kind != 4u && flat_on < 0.45) { discard; }
     let l = vec3<f32>(dot(rel, i.b) / dot(i.b, i.b), dot(rel, up) / max(i.h, 1e-3), dot(rel, i.c) / dot(i.c, i.c));
     if (max(abs(l.x), max(abs(l.y), abs(l.z))) > 1.0) { discard; }
     let uv = l.xz; let r = length(uv);

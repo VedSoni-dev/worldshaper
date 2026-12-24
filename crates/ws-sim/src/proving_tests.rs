@@ -142,13 +142,14 @@ fn buildings_can_be_walked_into_and_are_lit_and_roofed() {
 #[test]
 fn the_worker_answers_requests_drops_unproven_replies_and_asks_the_ai_once_more() {
     let p = Prover::start(); p.set_world(reg(), vec![]);
-    let d = draft_of("a wolf that sings at night"); let req = AiRequest::Enrich { id: 5, words: "a wolf that sings at night".into(), draft: Box::new(d.clone()) };
+    // the draft in play has lost its song too: what it does have, a richer draft is given back by the gate
+    let mut d = draft_of("a wolf that sings at night"); if let Some(r) = make::rules_mut(&mut d) { r.clear(); } let req = AiRequest::Enrich { id: 5, words: "a wolf that sings at night".into(), draft: Box::new(d.clone()) };
     assert!(p.request(&req) && !p.request(&AiRequest::Flavor { id: 1, entry: EntryId(1), title: String::new(), text: String::new() }));
     let wait = |p: &Prover| { let t = std::time::Instant::now(); loop { if let Some(c) = p.poll() { return c; } assert!(t.elapsed().as_secs() < 20, "no answer"); std::thread::sleep(std::time::Duration::from_millis(1)); } };
     let Command::Ai(r) = wait(&p) else { panic!() }; assert!(matches!(&*r, AiReply::Pack { id: 5, drafts, .. } if drafts.len() == 1), "the built-in draft, proven");
     assert_eq!(p.ai_reply(AiReply::Failed { id: 5 }), None); assert!(p.ai_reply(AiReply::Failed { id: 99 }).is_some(), "someone else's answer is handed back");
     // an AI draft that never sings: sent back once, with what failed
-    let mut mute = d; if let Some(r) = make::rules_mut(&mut mute) { r.clear(); }
+    let mute = d;
     assert_eq!(p.ai_reply(AiReply::Pack { id: 5, drafts: vec![vec![mute.clone()]], laws: vec![], note: String::new() }), None);
     assert_eq!(p.ai_reply(AiReply::Pack { id: 5, drafts: vec![vec![mute.clone()], vec![mute]], laws: vec![], note: String::new() }), None);
     let t = std::time::Instant::now(); while p.busy() > 0 { assert!(t.elapsed().as_secs() < 20); std::thread::sleep(std::time::Duration::from_millis(1)); }

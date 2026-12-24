@@ -20,10 +20,14 @@
 - **The Hearing**: within 26 m of `the_struck_page` in Act III: nine candles, three witnesses built from the world (worst law, person given most, strangest creature), the question. Endings take two strokes on the page (tear red / set a block) so a dropped torch decides nothing; `share` = give the history book to somebody, or say it ("take the pen"). Each leaves a law under "Your choice", blocks, and lines for the days after.
 - **Errands**: open by being said, found or caused; end by facts. Goals of a way count in order; an `At` before another goal must still hold. Pacing constants on top of `quests.rs` (5 open, 3 asked a day, 4 min between, a generated one per 12 min). Authored ones happen once; generated ones may return after four hours.
 
+## The nine Leaves as things (`story_pages.rs`, items in `content/items/story_pages.ron`)
+- `leaf_heat` is the card, `page_heat` the item. Opening the strongbox puts the page in it (`Story::issue`, once ever); taking it is what finds the card. The glue looks for each page every 20 ticks in the pack, every 100 elsewhere, and calls `set_page`; the book comments (pools `page_*` in `story/voice.ron`).
+- `Where`: Out, Pack, Ground, Crate, Beast, With (a person), Tray, Lost. Somebody given a page keeps it, has something to say a day later (`Leaf.given`) and hands it back when asked. A page that cannot be found any more comes ashore after a day: Glasswater's islet in the Classic valley, its first place elsewhere. No page can be lost for good.
+- The Hearing takes the pages you bring, one candle each. With fewer than nine it waits about 45 s, says so, and begins anyway.
+
 ## Read it as a player
-`scripts/cargo-lock.sh run --release -p ws-sim --example echo_lives -- [friend|killer|maker|finale|all] [hours] [--seed N] [--cards]`
+`scripts/cargo-lock.sh run --release -p ws-sim --example echo_lives -- [friend|killer|maker|finale|sword|healer|all] [hours] [--seed N] [--cards]`
 
 ## Known gaps
 - Mind's own affinity does not move with an errand's `regard`; gifts already move it.
 - `Src::Hungry` has no template: villagers' `hunger_pct` is always 100 in the sim.
-- The Leaves are cards, not items in the pack.

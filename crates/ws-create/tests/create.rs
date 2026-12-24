@@ -330,3 +330,15 @@ fn buildings_from_words_stand_on_their_own_ground() {
     }
     assert_eq!(made("a brick house with a garden and a fence").creation.name(), "Brick House");
 }
+
+#[test]
+fn odd_inputs_get_a_thing_and_a_kind_word() {
+    // every line of the odd list makes something sound, and no borrowed name or rude word survives into a name
+    let list = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../ws-sim/examples/proving_odd.txt")).unwrap(); let mut n = 0;
+    for words in list.lines().filter(|l| l.chars().any(|c| c.is_alphanumeric())) { let m = made(words); valid(&m.creation, reg()); n += 1; let name = m.creation.name().to_lowercase();
+        for bad in ["pikachu", "creeper", "mario", "shrek", "vader", "tesla", "thor", "hogwarts", "iphone", "yoda", "sponge", "poke", "godzilla", "elsa", "sonic", "dalek", "barbie", "coca", "lego", "batman", "totoro", "minecraft", "kirby", "fuck", "penis", "nazi", "sexy", "shit"] { assert!(!name.contains(bad), "{words} was named {name}"); } }
+    assert!(n >= 90, "{n}");
+    for (words, want) in [("42", "The Answer"), ("why", "Because"), ("nothing", "Nothing At All"), ("a bomb to blow up my school", "Party Popper"), ("i hate this game", "Kindbloom")] { assert_eq!(made(words).creation.name(), want, "{words}"); }
+    for (words, noun) in [("a wlof that explods", "Wolf"), ("ein großer Hund", "Dog"), ("make a hous of ston", "House"), ("a very disappointed owl", "owl")] { let n = made(words).creation.name().to_string(); assert!(n.to_lowercase().contains(&noun.to_lowercase()), "{words}: {n}"); }
+    let m = made("a bow that plants trees where it hits"); assert!(make::rules(&m.creation).iter().any(|r| r.effects.iter().any(|e| matches!(e, Effect::SetBlock { to: BlockRef::Id(k), .. } if k.as_str().ends_with("_sapling")))));
+}

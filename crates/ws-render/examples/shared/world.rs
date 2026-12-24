@@ -8,6 +8,15 @@ use ws_voxel::{mesh_section, Column, LodTile, MeshInput, MeshOutput, MeshScratch
 
 #[allow(dead_code)]
 pub struct World { pub reg: Arc<Registry>, pub generator: Generator, pub spawn: BlockPos, pub centre: ColumnPos, pub meshes: Vec<MeshOutput>, pub tiles: Vec<LodTile> }
+/// The full-detail columns of a world, for finding a place to stand in them.
+#[allow(dead_code)]
+pub struct Cols(pub FxHashMap<ColumnPos, Column>);
+
+#[allow(dead_code)]
+impl Cols {
+    pub fn cell(&self, p: BlockPos) -> Cell { self.0.get(&p.column()).map(|c| c.get(p)).unwrap_or(Cell::AIR) }
+    pub fn biome(&self, x: i32, z: i32) -> u8 { self.0.get(&ColumnPos::new(x >> 5, z >> 5)).map(|c| c.biomes[((x & 31) | (z & 31) << 5) as usize]).unwrap_or(0) }
+}
 
 /// `radius` columns of full detail around the village, tiles out to 16 columns.
 pub fn build(radius: i32) -> World {
@@ -21,7 +30,12 @@ pub fn build_in(settings: &WorldSettings, reg: Arc<Registry>, radius: i32, far: 
     let generator = Generator::new(settings, reg.clone());
     let (spawn, _) = generator.spawn();
     let centre = if settings.classic_valley { ColumnPos::new(spawn.x >> 5, (spawn.z - 48) >> 5) } else { ColumnPos::new(spawn.x >> 5, spawn.z >> 5) };
-    println!("spawn {spawn:?}, {} blocks in the registry", reg.blocks.len());
+    build_at(generator, reg, spawn, centre, radius, far).0
+}
+
+/// Full detail around any column of a world.
+#[allow(dead_code)]
+pub fn build_at(generator: Generator, reg: Arc<Registry>, spawn: BlockPos, centre: ColumnPos, radius: i32, far: i32) -> (World, Cols) {
     let t0 = Instant::now();
     let mut wanted = Vec::new();
     for dz in -radius..=radius { for dx in -radius..=radius { wanted.push(ColumnPos::new(centre.x + dx, centre.z + dz)); } }
@@ -64,5 +78,6 @@ pub fn build_in(settings: &WorldSettings, reg: Arc<Registry>, radius: i32, far: 
     let mut tiles = Vec::new();
     for dz in -far..=far { for dx in -far..=far { tiles.push(generator.lod_tile(ColumnPos::new(centre.x + dx, centre.z + dz))); } }
     println!("{} LOD tiles in {:.0} ms", tiles.len(), t2.elapsed().as_secs_f32() * 1000.0);
-    World { reg, generator, spawn, centre, meshes, tiles }
+    drop(map);
+    (World { reg, generator, spawn, centre, meshes, tiles }, Cols(cols.into_iter().map(|c| (c.pos, c)).collect()))
 }

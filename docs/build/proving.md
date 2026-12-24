@@ -32,11 +32,15 @@ Words -> promises -> draft -> validate and worth -> trial in a pocket world -> l
 | Set | Kept before mending | After | Every promise kept |
 |---|---|---|---|
 | 500 prompts, first run of the round | 75.7 % | 81.8 % | 361 |
-| 500 prompts, now | 88.4 % | 97.3 % of 932 | 479 |
+| 500 prompts, now | 90.5 % | 98.4 % of 930 | 485 |
 | 300 held-out prompts, first look | 85.7 % | 95.3 % | 272 |
-| 300 held-out prompts, now (some causes found there were fixed) | 87.4 % | 97.2 % of 617 | 283 |
-Two thirds of both sets are templated from everyday words; hand-written ones are 180 and 60. 51 and 33 promises could not be put to the test ("is small" of a house) and are not counted. Words nobody understood are not promises; the page lists them.
-Time per gate: median 30 ms, p90 73, p99 151 with three gates at once; alone 15 to 45 ms. `--example proving_time` shows where it goes. Nothing on trial costs one comparison a tick.
+| 300 held-out prompts, now (causes found there were fixed) | 88.9 % | 97.6 % of 619 | 285 |
+| 40 weak-spot prompts (pulling, hours, seasons, two-part spells) | 78.6 % | 91.1 % of 56 | 35 |
+| 100 odd inputs | 88.6 % | 97.1 % of 175 | 98 |
+Two thirds of the first two sets are templated from everyday words; hand-written ones are 180 and 60. 51 and 33 promises could not be put to the test ("is small" of a house) and are not counted. Words nobody understood are not promises; the page lists them.
+Time per built-in draft, one gate at a time, machine at load 27: median 15 to 18 ms, p90 35 to 41, p99 68 to 79, worst 98. `--example proving_time` shows where it goes. Nothing on trial costs one comparison a tick.
+
+Fusions (`--example proving_fusions` finds things that set off each of the 183 reactions and gates the result): every reaction has fired in at least one search, though a single search misses up to a dozen of the chained ones. Of 183 results 102 to 110 come through with everything kept and none is refused; 87 to 91 % of what the results promise is kept. What is missed is mostly inherited habits that wait for a rare moment. Reactions are frozen for v1.
 
 ## What the trials found in the real game
 - Every described or fused spell was compiled into the glyphs Touch Raise Heat: all of them set fire to things. Now `magic_words.rs`: worded spells run their own rules (docs/build/magic.md).
@@ -48,7 +52,7 @@ Time per gate: median 30 ms, p90 73, p99 151 with three gates at once; alone 15 
 New behaviour: `shows` in proving_checks.rs says what it looks like in the log, `kin` in promise.rs what else it may come out as. New facet: `Facet`, `implied`, `judge_facet`, `fix_facet`. Look thresholds: top of look_check.rs. Harm limits: `judge_risk`. Waiting times, versions kept: top of proving_state.rs.
 
 ## Known gaps
-- Pull on a slow or armoured creature, two-clause spells that mix "me" and "animals", and changes to worn things at an hour are the most common misses.
+- Pulling from a block one stands on, pulling animals, strength from a hat at noon, and "makes villagers love you" are the most common misses.
 - A page of a spell's rank is not shown: a strong spell may be proven and still ask for a rank the player has not reached.
-- Time words ("turns night into day") have no effect to stand for them; the spell comes out plain.
+- Nothing can move the sun or wait for a season: "turns night into day" clears the sky, seasons are heard as their weather, and the page says so.
 - `gate_drafts` trusts the caller's `paid`; the sim caps the result again (`gifts::enrich_cap`).

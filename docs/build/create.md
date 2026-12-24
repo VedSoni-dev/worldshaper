@@ -51,3 +51,11 @@ One pipeline, `make.rs`: a `Draft` (a definition plus working properties) is fil
 ## Check
 `scripts/cargo-lock.sh run --release -p ws-create --example imagine [describe|fuse|truth|world]` prints 110 prompts, 100 fusions, 32 truths, 9 worlds.
 `scripts/cargo-lock.sh test --release -p ws-create` (12 integration tests incl. 20k random sentences and ~22k fusion pairs both ways).
+
+## Names with an opinion (`wit.rs`, content/naming/wit.ron)
+Things described in words are named by what they do, then by what they mostly are, the way a local would ("Goodbye Lamb", "Cold Shoulder", "Mind the Chimney"); a material stays in the animal's name ("Doorstep Glasswolf"). Fusions keep their compounds, and a thing named for what it brings forth keeps that ("Goldapple Tree"). Laws take titles from the same file ("A Truce with Wolves"). Add a row: `on` an act or a property ("-" for little of it), `of` the kind, `n` names split by `|`.
+
+## Odd inputs (`hear.rs`)
+Short typos (swapped neighbours, one lost letter), questions with no thing in them (`ANSWERS`), real places plus violence (a party popper and a kind word), asking words in front ("make me a"). 100 of them: ws-sim/examples/proving_odd.txt, printed by `--example odd`.
+Seasons are heard as their weather, "turns night into day" clears the sky: no rule can wait for a month or move the sun.
+

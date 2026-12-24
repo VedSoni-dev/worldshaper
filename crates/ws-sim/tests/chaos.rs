@@ -80,8 +80,6 @@ fn torture(seed: u64, ticks: u64, every: u64) -> Result<String, String> {
         // soon after a load is when a forgotten field shows
         let save = t >= due && b.light_settled() && a.light_settled(); if t > due + 2000 { return Err(format!("seed {seed} tick {t}: the light never settles")); }
         if last > 0 && t - last == 1 { let l = a.light_state(&b); if l.1 > 0 { return Err(format!("seed {seed} tick {t}: light differs after loading: {l:?} {:?}", l.2.map(|x| (a.registry().block(a.block(x.0)).key, a.block_neighbours(x.0))))); } }
-        // after a jump one twin may still have the new place in its pocket and the other not: both arrive before they are compared
-        settle(&mut a); settle_from(&mut b, &store);
         if save || t % every == 0 || (last > 0 && matches!(t - last, 1 | 2 | 5 | 20 | 60 | 200 | 600)) {
             let (pa, pb) = (a.state_hash_parts(), b.state_hash_parts());
             if pa != pb { let diff: Vec<&str> = pa.iter().zip(&pb).filter(|(x, y)| x != y).map(|(x, _)| x.0.as_str()).collect(); return Err(format!("seed {seed} tick {t} (world tick {} / {}): last load {last}: differs in {diff:?}; {}", a.tick, b.tick, explain(&a, &b))); }

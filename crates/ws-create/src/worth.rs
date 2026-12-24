@@ -291,10 +291,16 @@ pub fn clamp_to(c: &mut Creation, paid: Worth, reg: &Registry) -> bool {
     let _ = tame(c, reg);
     if of_creation(c, reg).within(paid) { return false; }
     let Some(orig) = make::props_mut(c).map(|p| *p) else { return false };
-    let (mut lo, mut hi) = (0u32, 100u32);
     let at = |c: &mut Creation, pct: u32| { if let Some(p) = make::props_mut(c) { for &k in Prop::ALL { if weight(k) > 0 || matches!(k, P::Hard | P::Value) { p.set(k, (orig.get(k) as u32 * pct / 100) as u8); } } } };
-    while lo < hi { let mid = (lo + hi).div_ceil(2); at(c, mid); if of_creation(c, reg).within(paid) { lo = mid; } else { hi = mid - 1; } }
-    at(c, lo);
+    // give up what it leaves behind first, then its last habits, before it is watered down below half
+    loop {
+        let (mut lo, mut hi) = (0u32, 100u32);
+        while lo < hi { let mid = (lo + hi).div_ceil(2); at(c, mid); if of_creation(c, reg).within(paid) { lo = mid; } else { hi = mid - 1; } }
+        at(c, lo);
+        if lo >= 50 && of_creation(c, reg).within(paid) { break; }
+        let shed = match c { Creation::Block(BlockDef { drops, .. }) | Creation::Species(SpeciesDef { drops, .. }) if !drops.is_empty() => { drops.pop(); true } _ => false } || make::rules_mut(c).is_some_and(|r| r.len() > 1 && r.pop().is_some());
+        if !shed { break; }
+    }
     if !of_creation(c, reg).within(paid) { if let Some(r) = make::rules_mut(c) { r.clear(); } match c { Creation::Block(d) => d.drops.clear(), Creation::Species(d) => { d.drops.clear(); d.hp = d.hp.min(1); d.damage = 0; } Creation::Item(d) => d.places = Sym::NONE, _ => {} } }
     true
 }

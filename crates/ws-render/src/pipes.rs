@@ -55,6 +55,11 @@ fn make(gpu: &Gpu, d: Desc) -> wgpu::RenderPipeline {
     })
 }
 
+/// Shader text by file name. `WS_SHADERS=<dir>` reads the files from disk instead, so a look can be tuned without compiling.
+fn source(name: &str, built_in: &'static str) -> std::borrow::Cow<'static, str> {
+    match std::env::var_os("WS_SHADERS").map(|d| std::fs::read_to_string(std::path::Path::new(&d).join(name))) { Some(Ok(s)) => s.into(), _ => built_in.into() }
+}
+
 impl Pipes {
     pub fn new(gpu: &Gpu, shared: &Shared, post: &PostLayouts, sections: &wgpu::BindGroupLayout, lod: &wgpu::BindGroupLayout) -> Self {
         let dev = &gpu.device;
@@ -71,11 +76,12 @@ impl Pipes {
         let l_clouds = layout("clouds", &[g, s, Some(&post.depth)]);
         let l_post = layout("post", &[g, Some(&post.post)]);
 
-        let terrain = gpu.shader("terrain", &[GLOBALS_WGSL, SCENE_WGSL, include_str!("shaders/terrain.wgsl")]);
-        let lod_m = gpu.shader("lod", &[GLOBALS_WGSL, SCENE_WGSL, include_str!("shaders/lod.wgsl")]);
-        let sky = gpu.shader("sky", &[GLOBALS_WGSL, SCENE_WGSL, include_str!("shaders/sky.wgsl")]);
-        let fx = gpu.shader("fx", &[GLOBALS_WGSL, SCENE_WGSL, include_str!("shaders/fx.wgsl")]);
-        let post_m = gpu.shader("post", &[GLOBALS_WGSL, include_str!("shaders/post.wgsl")]);
+        let (globals, scene) = (source("globals.wgsl", GLOBALS_WGSL), source("scene.wgsl", SCENE_WGSL));
+        let terrain = gpu.shader("terrain", &[&globals, &scene, &source("terrain.wgsl", include_str!("shaders/terrain.wgsl"))]);
+        let lod_m = gpu.shader("lod", &[&globals, &scene, &source("lod.wgsl", include_str!("shaders/lod.wgsl"))]);
+        let sky = gpu.shader("sky", &[&globals, &scene, &source("sky.wgsl", include_str!("shaders/sky.wgsl"))]);
+        let fx = gpu.shader("fx", &[&globals, &scene, &source("fx.wgsl", include_str!("shaders/fx.wgsl"))]);
+        let post_m = gpu.shader("post", &[&globals, &source("post.wgsl", include_str!("shaders/post.wgsl"))]);
 
         let hdr = Some(gpu.hdr_target());
         let hdr_blend = Some(gpu.hdr_blend_target());

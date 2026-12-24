@@ -263,9 +263,8 @@ impl Hero {
             for b in self.builds.iter_mut().flatten() { b.update(0.0, meshes, now); }
             let col = BlockPos::from_vec(eye).column();
             // the first moments are in mist, so the near land is enough
-            let meshed = meshes.progress_within(col, 2) >= 0.98 && renderer.pending_uploads() < 24;
+            let meshed = meshes.progress_within(col, 2) >= 0.98 && renderer.pending_sections() < 24;
             let built = self.builds[0].as_ref().is_none_or(|b| b.ready()) || self.load_t > 4.0;
-            log::debug!("home: {:.2} s, land {:.2}, uploads {}, word {built}", self.load_t, meshes.progress_within(col, 2), renderer.pending_uploads());
             if (meshed && built && self.load_t > 0.15) || self.load_t > LOAD_LIMIT { log::info!("home scene ready after {:.2} s (land {meshed}, word {built})", self.load_t); self.phase = Phase::Running; }
         }
 

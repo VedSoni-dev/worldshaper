@@ -57,9 +57,8 @@ pub fn pocket_settings() -> WorldSettings {
 
 /// A flat meadow, three columns a side, holding this world's definitions and its laws.
 pub fn pocket(reg: &Arc<Registry>, laws: &[Law]) -> World {
-    let mut w = World::fresh(pocket_settings(), &PlayerProfile::default());
+    let mut w = World::fresh_with(pocket_settings(), &PlayerProfile::default(), reg.clone());
     w.pocket = true;
-    w.reg = Arc::new(Registry::clone(reg));
     let reg = w.reg.clone();
     let (stone, turf) = (Cell::new(reg.block_id(sym!("stone"))), Cell::new(reg.block_id(sym!("meadow_turf"))));
     let bi = reg.biome_ix.get(&sym!("home_valley")).copied().unwrap_or(0) as u8;

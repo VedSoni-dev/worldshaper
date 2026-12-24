@@ -69,7 +69,7 @@ fn main() {
         return;
     }
 
-    let world::World { reg, generator, spawn, centre: _, meshes, tiles } = world::build(radius);
+    let world::World { reg, generator, spawn, centre: _, meshes, tiles, .. } = world::build(radius);
     let sp = Vec3::new(spawn.x as f32 + 0.5, spawn.y as f32, spawn.z as f32 + 0.5);
 
     let app = AppSettings::default();

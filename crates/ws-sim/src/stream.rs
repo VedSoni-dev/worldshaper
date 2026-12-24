@@ -104,9 +104,16 @@ pub(crate) fn jumped(w: &mut World) {
     for c in far.drain(..) { deactivate(w, c); }
     w.scratch_cols = far;
     w.cols.staged.retain(|c, _| cheb(*c, pc) <= R_UNLOAD + 1);
-    // columns that were waiting in the prefetch ring of the new place can go in now
-    let near: Vec<ColumnPos> = w.cols.staged.keys().copied().filter(|c| cheb(*c, pc) <= R_BLOCK).collect();
+    // columns that wait in the prefetch ring go in with the rest when the next tick begins (`land`): what the world is after this
+    // tick, and what a save of it holds, must not depend on how far ahead the workers happened to be
     w.booting = true;
+}
+
+/// Before the tick after a jump: everything the new place needs is here (`ready`), so what was still waiting goes in, all at once.
+pub(crate) fn land(w: &mut World) {
+    if !w.booting { return; }
+    let pc = w.player_column();
+    let near: Vec<ColumnPos> = w.cols.staged.keys().copied().filter(|c| cheb(*c, pc) <= R_BLOCK).collect();
     for c in near { if let Some(col) = w.cols.staged.remove(&c) { w.boot_new.push(c); place(w, col); } }
 }
 
@@ -116,20 +123,21 @@ pub(crate) fn step(w: &mut World) {
     if w.booting {
         // the columns are already in place; the other systems hear of them in sorted order, a batch per tick
         w.booting = false;
-        let must = std::mem::take(&mut w.must_have);
-        w.boot_restoring = !must.is_empty();
+        let mut must = std::mem::take(&mut w.must_have); must.sort();
         w.boot_new.sort_by(|a, b| b.cmp(a)); w.boot_new.dedup();
         // a new or loaded world has its light finished before anything reads it; after a jump the rest is budgeted
-        if w.boot_restoring || w.tick <= 1 { crate::light::settle(w); }
+        if !must.is_empty() || w.tick <= 1 { crate::light::settle(w); }
+        // columns that were active when the world was saved are told of at once (it must continue exactly as it was); those nobody
+        // had been told of yet wait their turn below, as they did before
+        if !must.is_empty() {
+            w.restoring = true;
+            let (mut back, wait): (Vec<ColumnPos>, Vec<ColumnPos>) = std::mem::take(&mut w.boot_new).into_iter().partition(|c| must.binary_search(c).is_ok());
+            w.boot_new = wait;
+            while let Some(c) = back.pop() { if w.cols.has(c) { crate::rules::on_column(w, c, true); crate::spawn::on_column(w, c, true); } }
+            w.restoring = false;
+        }
     }
-    if !w.boot_new.is_empty() {
-        w.restoring = w.boot_restoring;
-        // a loaded save tells everyone at once (it must continue exactly as it was); otherwise 48 columns a tick
-        let n = if w.boot_restoring { usize::MAX } else { BOOT_HOOKS_PER_TICK };
-        for _ in 0..n { let Some(c) = w.boot_new.pop() else { break }; if w.cols.has(c) { crate::rules::on_column(w, c, true); crate::spawn::on_column(w, c, true); } }
-        w.restoring = false;
-        if w.boot_new.is_empty() { w.boot_restoring = false; }
-    }
+    for _ in 0..BOOT_HOOKS_PER_TICK { let Some(c) = w.boot_new.pop() else { break }; if w.cols.has(c) { crate::rules::on_column(w, c, true); crate::spawn::on_column(w, c, true); } }
     // ---- unload beyond R_UNLOAD (all at once: the set must not depend on how fast we got here)
     let mut far = std::mem::take(&mut w.scratch_cols); far.clear();
     for c in &w.cols.order { if cheb(*c, pc) > R_UNLOAD { far.push(*c); } }

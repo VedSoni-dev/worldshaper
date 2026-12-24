@@ -112,3 +112,16 @@ They get short instructions, a trimmed draft and less to do (`Style::Small`): En
 
 ## Mods on demand (`pack.rs`)
 `Ai::request_pack(PackRequest)` answers with one `AiReply::Pack` per finished draft, each holding all drafts so far; laws carry `draft_tag(i)`. Leave `promises` empty and they are read off `words` on the AI thread. `Ai::repair_pack(id, failed)` is the one second attempt; the first draft is remembered as soon as it is written. The model's own rules push out inherited ones when a thing is full (8). What a breeding thing or an endless rule hands out is marked down to common stuff (`worth::gives_without_end`, `mark_down`). A small local model only names the draft and picks behaviours from the menu. Nothing here is trusted: every draft goes through the Proving Ground (docs/build/proving.md). Tested against the mock server only.
+
+## Real models on whole mods (2026-12-24, `crates/ws-app/examples/mods.rs`)
+| | Usable answers | Promises kept after proving | Beat the built-in draft | Time |
+|---|---|---|---|---|
+| qwen2.5:1.5b through Ollama, 30 prompts | 30 of 30 | 36/38 (built-in 36/38) | 28 of 30, on name and lore only | median 1.2 s, worst 3.6 s |
+| Claude haiku over ACP, 8 prompts | 8 of 8 | 11/12 (built-in 12/12) | 7 of 8 | median 9.7 s, worst 14.4 s |
+
+- **Qwen 1.5b** picks habits at random: a train that explodes when touched. A pick is now taken only where the built-in draft left a promise without a rule. It is good for names and one-line stories, nothing more.
+- **Claude** is clearly better than the built-in imagination: parts and laws that belong together ("Memory Loaf" with its ash crumbs, a rain-shy fox with leaf piles and a charm). The built-in draft keeps the promises just as well, with plainer words. Its spell that "turns anger into butterflies" lost to the built-in one, which does it.
+- Three faults of ours showed up and are fixed: rules naming the pack's own parts were thrown out before the parts existed, a richer draft could lose what the built-in one already did, and fitting a draft to its price threw away all its habits instead of the last ones.
+- Requests spent: Qwen 34 (four prompts changed between two runs), Claude 12. Four of the 12 went out with garbage prompts because another process had overwritten the prompt file in the shared temp folder; they are not in the table. The repair turn (`repair_pack`) is tested against the mock only.
+- Settings says this in one line per choice (`ws-ui` `ai_blurb`, `Ai::advice`).
+

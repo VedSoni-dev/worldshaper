@@ -351,6 +351,7 @@ impl Renderer {
     /// Sections worth meshing first are the ones in view.
     pub fn visible(&self, p: SectionPos) -> bool { self.sections.is_visible(p) }
     /// Meshes queued but not yet on the GPU, and LOD tiles waiting to be meshed.
+    pub fn pending_sections(&self) -> usize { self.sections.pending() }
     pub fn pending_uploads(&self) -> usize { self.sections.pending() + self.lod.pending() }
     /// Upload everything that is queued now (captures, benchmarks, loading screens). Not for the game loop.
     pub fn flush_uploads(&mut self) {

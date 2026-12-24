@@ -82,6 +82,8 @@ impl Bot {
         out.clear(); let t = w.tick; if w.player.dead { if t.is_multiple_of(40) { out.push(Command::Respawn); } return; }
         // the book, read once in a while: tie what belongs together
         if t.is_multiple_of(1800) { let st = &w.story; let cards: Vec<Sym> = st.cards.iter().map(|c| c.key).collect(); if let Some(th) = story_lib().threads.iter().filter(|th| cards.contains(&th.a) && cards.contains(&th.b) && !st.links.contains(&(th.a, th.b))).nth(0) { self.links += 1; out.push(Command::LinkClues { a: th.a, b: if self.links.is_multiple_of(4) { cards[self.links % cards.len()] } else { th.b } }); } }
+        // a page in an open crate is taken
+        if let Some(at) = w.player.crate_open && let Some(slot) = w.chests.get(&at).and_then(|c| c.slots.iter().position(|s| s.thing.key.as_str().starts_with("page_"))) { out.push(Command::CrateMove { crate_at: at, from_crate: true, slot: slot as u8, count: 1 }); return; }
         if t < self.still || self.answer(w, out) { return; }
         let session = t / 1200; let s = t % 1200; if s < 3 || (self.life == Life::Finale && !matches!(session % 6, 0 | 4) && w.player.digging) { out.push(Command::Dig(false)); } let people = folk(w); if people.is_empty() { return; }
         let key = |k: &str| people.iter().find(|p| p.1.as_str() == k).copied();

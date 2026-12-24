@@ -14,12 +14,12 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let verbose = args.iter().any(|a| a == "v");
     let mut file = format!("{}/examples/proving_prompts.txt", std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| "crates/ws-sim".into())); let mut only = String::new(); let mut own: Vec<String> = Vec::new();
-    for a in &args { if let Some(f) = a.strip_prefix("file=") { file = f.into(); } else if let Some(o) = a.strip_prefix("only=") { only = o.into(); } else if a != "v" && !a.starts_with("plans=") { own.push(a.clone()); } }
+    for a in &args { if let Some(f) = a.strip_prefix("file=") { file = f.into(); } else if let Some(o) = a.strip_prefix("only=") { only = o.into(); } else if a != "v" && !a.starts_with("plans=") && !a.starts_with("threads=") { own.push(a.clone()); } }
     let prompts: Vec<String> = if !own.is_empty() { own } else { std::fs::read_to_string(&file).expect("prompts").lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty() && l.contains(&only)).collect() };
     let mut reg = ws_content::content().registry.clone(); reg.rebuild(&[]); let reg = Arc::new(reg);
     let next = AtomicUsize::new(0); let done: Mutex<Vec<(usize, Result<Outcome, String>)>> = Mutex::new(Vec::new());
     let t0 = std::time::Instant::now();
-    let threads = if prompts.len() < 20 { 1 } else { 3 };
+    let threads = args.iter().find_map(|a| a.strip_prefix("threads=")).and_then(|n| n.parse().ok()).unwrap_or(if prompts.len() < 20 { 1 } else { 3 });
     std::thread::scope(|s| for _ in 0..threads { s.spawn(|| { let mut g = Ground::new(reg.clone(), vec![]); loop { let i = next.fetch_add(1, Ordering::Relaxed); let Some(w) = prompts.get(i) else { break }; let o = g.gate_words(i as u32, w, None); done.lock().unwrap().push((i, o)); } }); });
     let mut done = done.into_inner().unwrap(); done.sort_by_key(|d| d.0);
     // plans=path: the proven buildings, for `ws-create --example raise -- <dir> plans=path` to draw

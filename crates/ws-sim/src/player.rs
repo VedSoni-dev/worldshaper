@@ -737,7 +737,7 @@ fn vitals(w: &mut World, swimming: bool) {
         if p.stamina <= 0 && p.winded == 0 && (p.sprinting || swimming) { p.winded = 40; }
         p.stamina = p.stamina.clamp(0, FULL);
         // breath
-        if head_under && p.eff.get(Prop::Swimming) < 60 { p.breath -= 1; if p.breath <= 0 && tick.is_multiple_of(20) { damage = Some((5, DamageKind::Drown)); } } else { p.breath = (p.breath + 10).min(300); }
+        if head_under && p.eff.get(Prop::Swimming) < 60 { p.breath = (p.breath - 1).max(0); if p.breath <= 0 && tick.is_multiple_of(20) { damage = Some((5, DamageKind::Drown)); } } else { p.breath = (p.breath + 10).min(300); }
         // poison
         if p.poison > 0 { p.poison -= 1; if tick.is_multiple_of(20) { damage = Some((1, DamageKind::Poison)); } }
         if p.flags & Flag::Burning as u8 != 0 { if p.eff.get(Prop::Flammable) == 0 { p.flags &= !(Flag::Burning as u8); } else if tick.is_multiple_of(20) { damage = Some((2, DamageKind::Fire)); } }

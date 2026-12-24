@@ -19,6 +19,7 @@ pub enum Command {
     Cast { spell: Sym }, LearnSpell { spell: SpellDef }, Respawn,
     LawStatus { law: LawId, status: LawStatus }, SetOptions(Box<WorldSettings>), SetLook(Box<PlayerProfile>), RetireCreation(Thing), PlaceBuilding { key: Sym, at: BlockPos, turn: u8 }, Import(Box<Creation>), SaveBuilding { a: BlockPos, b: BlockPos, name: String },
     /** AI results arrive as data and are validated like any import. */ Ai(Box<AiReply>),
+    /** Creative, or with the matching gift; a plain sentence becomes a law. */ WriteLaw { words: String }, SetWeather(WeatherKind),
     /** Debug and playtest bots only. */ Teleport { x: f32, y: f32, z: f32 }, SkipTicks(u32), SetTime(u32),
 }
 
@@ -46,7 +47,7 @@ pub enum EventKind {
     PlayerDied { kind: DamageKind }, Respawned, Slept, Ate { item: Sym }, Crafted { thing: Thing, count: u16 }, Harvested { crop: Sym }, Planted { crop: Sym }, Moved { meters: u16 }, IdleFor { ticks: u32 }, Landmark { key: Sym }, BiomeEntered { biome: Sym },
     Said { to: EntityId, words: String }, ClaimMade { topic: Sym, text: String, believed: u8 }, ConvictionSpread { topic: Sym, text: String, holders: u8, of: u8 }, Gave { to: EntityId, thing: Thing, count: u16 }, Traded { with: EntityId, thing: Thing }, Stole { from: EntityId, thing: Thing }, BellRung, VillagerMood { who: EntityId, mood: Mood },
     Created { thing: Thing, how: Verb, words: String }, CreationStage { thing: Thing, stage: u8 }, Cast { spell: Sym, clean: bool }, Miscast { spell: Sym, severity: u8 }, Omen { text: String }, LawBorn { law: LawId, key: Sym }, LawChanged { law: LawId, status: LawStatus },
-    DayPhase(Phase), WeatherStarted(WeatherKind), SeasonStarted(u8), SignalFired { signal: Sym }, Recorded { kind: Sym }, BaseFound { blocks: u16 },
+    DayPhase(Phase), WeatherStarted(WeatherKind), SeasonStarted(u8), SignalFired { signal: Sym }, Recorded { kind: Sym }, BaseFound { blocks: u16 }, GiftEarned { gift: Gift, level: u8, how: String },
 }
 
 /// Changes requested by the thinking crates (mind, law, Director, magic). ws-sim validates and applies them in order. Deterministic, not logged.
@@ -96,7 +97,7 @@ pub struct HudView {
     pub hp: u16, pub hp_max: u16, pub food: u16, pub food_max: u16, pub stamina: u16, pub sway: u16, pub sway_max: u16, pub breath: Option<u16>,
     /// 0..9 hotbar, 9..45 bag, 45..49 armour (head, chest, legs, feet).
     pub slots: Vec<ItemStack>, pub selected: u8, pub target_name: String, pub target_note: String, pub mode: GameMode, pub spells: Vec<SpellDef>, pub spell: u8, pub strain: u8,
-    pub known_recipes: Vec<Sym>, pub stations: Vec<StationKind>, pub crafting: Option<(Sym, f32)>, pub crate_open: Option<(BlockPos, Vec<ItemStack>)>, pub talk: Option<TalkView>, pub laws: Vec<Law>, pub history: Arc<Vec<HistoryEntry>>, pub pressures: Vec<Pressure>, pub settings: Arc<WorldSettings>, pub biome: String, pub pos: BlockPos, pub creations: Vec<Thing>, pub hint: String,
+    pub known_recipes: Vec<Sym>, pub stations: Vec<StationKind>, pub crafting: Option<(Sym, f32)>, pub crate_open: Option<(BlockPos, Vec<ItemStack>)>, pub talk: Option<TalkView>, pub laws: Vec<Law>, pub history: Arc<Vec<HistoryEntry>>, pub pressures: Vec<Pressure>, pub settings: Arc<WorldSettings>, pub biome: String, pub pos: BlockPos, pub creations: Vec<Thing>, pub hint: String, pub gifts: Vec<GiftView>, pub wonder: u16,
 }
 pub const HOTBAR: usize = 9; pub const BAG: usize = 36; pub const ARMOR_AT: usize = HOTBAR + BAG; pub const SLOTS: usize = ARMOR_AT + 4;
 /// A law that may be forming, for the book's "Forming" page.

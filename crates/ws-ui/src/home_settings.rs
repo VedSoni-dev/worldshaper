@@ -203,7 +203,7 @@ fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) 
                 ui.stroke(c, 9.0, if sel { th.accent } else { th.ink3 }, 1.5);
                 if sel { ui.fill(c.inset(4.5), 4.5, th.accent); }
                 let (ink, ink_b) = if ok { (th.ink1, th.ink2) } else { (th.ink2, th.ink3) };
-                let (st1, st2, st3) = if ui.on_paper { (TextStyle::BookEm, super::craft::HAND, super::craft::HAND) } else { (TextStyle::Headline, TextStyle::Callout, TextStyle::Caption) };
+                let (st1, st2, st3) = if ui.on_paper { (TextStyle::BookEm, TextStyle::BookItalic, TextStyle::BookItalic) } else { (TextStyle::Headline, TextStyle::Callout, TextStyle::Caption) };
                 ui.text(r.x + 48.0, r.y + 8.0, p.label(), st1, ink);
                 // Status on the right: a word and a dot, never colour alone.
                 let word = if !status.is_empty() { status } else if in_use { "In use" } else if ok { "Ready" } else { "Not available" };

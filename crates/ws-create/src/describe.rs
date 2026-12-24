@@ -189,7 +189,7 @@ fn adj_need(u: &AdjUse) -> Option<(Prop, Cmp, u8)> {
     Some(if (v > 0) != u.neg { (p, Cmp::Ge, 30) } else { (p, Cmp::Le, 10) })
 }
 fn known(n: &'static Lex, lx: &Lexicon, reg: &Registry) -> Option<Thing> { let k = lx.kind_of(n); [n.base, lx.root(n).base].into_iter().find(|b| b.is_some() && reg.exists(Thing { kind: k, key: *b })).map(|b| Thing { kind: k, key: b }) }
-fn target_of(np: &Np, lx: &Lexicon, reg: &Registry) -> Option<Target> {
+pub(crate) fn target_of(np: &Np, lx: &Lexicon, reg: &Registry) -> Option<Target> {
     if np.is_empty() { return None; }
     let mut who = None; let mut block = false;
     let (mut sel, mut living) = if let Some(n) = np.nouns.last() { block = lx.kind_of(n) == ThingKind::Block; noun_sel(n, lx, reg) } else if let Some(g) = np.group { who = g.who; let s = g.sel.clone().unwrap_or_default(); block = s.kinds == Kinds::BLOCK; let l = s.kinds.0 & Kinds::LIVING.0 != 0 && s.kinds.0 & Kinds::BLOCK.0 == 0; (s, l) } else if let Some(k) = np.kind { block = k == ThingKind::Block; (Sel::kind(match k { ThingKind::Creature => Kinds(6), ThingKind::Item => Kinds::ITEM, ThingKind::Spell => Kinds::SPELL, _ => Kinds::BLOCK }), k == ThingKind::Creature) } else { (Sel::default(), false) };
@@ -489,7 +489,7 @@ fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map(|f| f.to_upp
 fn article(s: &str) -> String { if s.ends_with('s') && !s.ends_with("ss") { s.to_string() } else { acts::article(s) } }
 
 /// "makes you fast": the act behind a describing word.
-fn cause_act(u: &AdjUse) -> Option<Act> {
+pub(crate) fn cause_act(u: &AdjUse) -> Option<Act> {
     if let Some(a) = u.e.act { return Some(match (a, u.neg) { (Act::Mod(p, v), true) => Act::Mod(p, -v), (a, _) => a }); }
     let (p, v) = u.e.d.iter().copied().filter(|x| make::legal(ThingKind::Creature, x.0)).max_by_key(|x| x.1.abs()).or_else(|| u.e.set.iter().find(|x| make::legal(ThingKind::Creature, x.0)).map(|(p, v)| (*p, if *v < 50 { -40 } else { 40 })))?;
     let v = (v as f32 * u.mult).clamp(-100.0, 100.0) as i8;

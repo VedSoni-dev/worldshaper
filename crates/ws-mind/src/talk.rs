@@ -74,7 +74,7 @@ impl MindState {
             let r = self.rel_mut(v, PLAYER); was_met = r.flags & R_MET != 0; r.flags |= R_MET;
             let p = &mut self.people[v as usize];
             p.convo.lines.push((true, said.clone())); if p.convo.lines.len() > 6 { p.convo.lines.remove(0); }
-            p.convo.said = p.convo.said.saturating_add(1); p.convo.readout.clear();
+            p.convo.said = p.convo.said.saturating_add(1); p.convo.readout.clear(); p.convo.last_claim = NO_CLAIM;
             p.add_need(COMPANY, 8);
         }
         self.player.words += 1;

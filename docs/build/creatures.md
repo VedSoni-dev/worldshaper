@@ -114,3 +114,25 @@ graze thresholds (60 / 90). `spawn.rs`: `CELL_CAPS`, `SPAWN_MIN/MAX`, `DESPAWN`,
 - Flyers under a roof take the ceiling as their cruise height only straight above them.
 - Unloaded populations do not hunt each other; only breeding back is modelled.
 - A mounted flyer cruises at its own height; the rider cannot steer up or down.
+
+## Round 2 (real terrain, full roster)
+- **Harness**: `crates/ws-sim/tests/ecology.rs` (ignored tests). `scripts/cargo-lock.sh test --release -p ws-sim --test ecology -- --ignored --nocapture`
+  runs the whole tick for 10 days in the valley, wood, pines, fen, steppe, crag and shore and prints `loaded+unloaded` per
+  species per day, plus `first_night_in_wrenfold` (Survival, who comes near, who gets hurt) and a 300 % density run.
+- **Population tuning**: one group of a kind per cell; predators hold territories (1 cell in 4 has any); births stop at
+  the cell's category cap, at 8 of a kind per cell and at 30 loaded (10 for predators); a giant can live in 1 cell in 48,
+  alone, and not before day 3. Hungry hunters leave their range to look for prey.
+- **Fair spawns**: anything predatory, dark, giant or with Aggressive >= 50 never appears within 32 m, in the player's
+  view (within 80 m with a clear line), or within 40 m of a villager. Groups never land inside 24 m.
+- **Separation**: near-tier bodies that overlap push apart (checked every 4 ticks). Mid and far tiers now walk their
+  step a metre at a time, so walls, cliffs over 3 blocks, harm and (for non-swimmers) water stop them.
+- **Giants** (`giant` tag or Size >= 70): step up 2 blocks, never ask for routes (no squeezing through lanes), footfalls
+  send `RenderEvent::Shake` + `step_stone` + dust every 14 ticks while walking, wind-up 20 ticks standing still with a
+  dust mark on the target and a shake, long recovery.
+- **Noticing**: idle animals watch a near player (`brain.look_at`, head pitch); sniff dropped food; flee burning or very
+  hot cells within 4 m; bolt at lightning (Fearful >= 50); in rain, snow and storms land animals look for cover within
+  10 m and wait there; herds walk together before sleeping; young follow the nearest adult of their kind; wanderers
+  prefer `path` blocks; idle ones sit (`Anim::Sit`) or preen/nibble (`Anim::Eat`).
+- **For the lead**: `e.brain.look_at` is the value for `EntView::look_at`. Projectile hits now raise `Strikes` on
+  `Host::Item { holder: shooter, item: ammo }`. Player props are read from `player.eff`.
+- Touch damage from sharp blocks now starts at Sharp 20 (the same line steering avoids); heavy animals no longer sink.

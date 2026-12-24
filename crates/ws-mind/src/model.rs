@@ -229,7 +229,7 @@ pub struct Villager {
     /// Indexes into `MindState::factions`, 255 = none.
     pub clan: u8, pub faith: u8,
     pub stock: [u8; 4],
-    pub activity: Activity, pub act_until: u32, pub goal_tick: u32, pub goal: GoalKind, pub goal_at: BlockPos,
+    pub activity: Activity, pub act_until: u32, pub goal_tick: u32, pub goal: GoalKind, pub goal_at: BlockPos, pub goal_target: EntityId,
     pub pos: BlockPos, pub loaded: bool, pub near_player: bool,
     pub last_think: u32, pub talk_cd: u32, pub bark_cd: u32, pub last_partner: Vid,
     pub last_lines: [u32; 6],

@@ -598,7 +598,29 @@ impl Bubbles {
     pub fn clear(&mut self) { self.list.clear(); }
     pub fn len(&self) -> usize { self.list.len() }
     pub fn is_empty(&self) -> bool { self.list.is_empty() }
-    /// Advance and emit. `view_proj` is camera-relative; `canvas` is the UI canvas in points.
+    /// Advance and emit through the shared layout of ws-ui (`Scribe::speech_scrap`), so speech in the world and on the Talk screen
+    /// look the same. Call `scribe.begin(px_per_pt)` first. `view_proj` is camera-relative; `canvas` is the UI canvas in points.
+    pub fn draw_scraps(&mut self, dt: f32, ents: &Entities, cam: Vec3, view_proj: Mat4, canvas: [f32; 2], scribe: &mut ws_ui::Scribe, out: &mut Vec<Draw>) {
+        for b in &mut self.list { b.age += dt; }
+        self.list.retain(|b| b.age < b.dur);
+        self.order.clear();
+        for (i, b) in self.list.iter().enumerate() { if let Some(a) = ents.anchor(b.who) { self.order.push((a.distance(cam), i)); } }
+        self.order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for &(dist, i) in &self.order {
+            let b = &self.list[i];
+            let Some(a) = ents.anchor(b.who) else { continue };
+            // the anchor floats above the head; the mouth is a little lower
+            let c = view_proj * (a - Vec3::Y * 0.4 - cam).extend(1.0);
+            if c.w <= 0.05 || dist > 44.0 { continue; }
+            let mouth = [(c.x / c.w * 0.5 + 0.5) * canvas[0], (0.5 - c.y / c.w * 0.5) * canvas[1]];
+            if mouth[0] < -200.0 || mouth[0] > canvas[0] + 200.0 || mouth[1] < -100.0 || mouth[1] > canvas[1] + 300.0 { continue; }
+            let chars = b.text.chars().count().max(1) as f32;
+            let alpha = (b.age / 0.16).min(1.0) * ((b.dur - b.age) / 0.35).clamp(0.0, 1.0) * (1.0 - ((dist - 34.0) / 10.0).clamp(0.0, 1.0));
+            if alpha <= 0.0 { continue; }
+            scribe.speech_scrap(&ws_ui::Scrap { text: &b.text, mood: b.mood, progress: (b.age / (0.2 + chars * 0.035)).min(1.0), distance: dist, seed: b.seed, kind: ws_ui::ScrapKind::Said, age: b.age, alpha }, mouth, canvas, out);
+        }
+    }
+    /// The same scraps laid out here with any text source (used before the shared layout existed and by tools without the embedded fonts).
     pub fn draw(&mut self, dt: f32, ents: &Entities, cam: Vec3, view_proj: Mat4, canvas: [f32; 2], text: &mut dyn BubbleText, out: &mut Vec<Draw>) {
         use ws_ui::{Edge, InkKind, Stuff, IDENTITY, SIDES_ALL};
         for b in &mut self.list { b.age += dt; }

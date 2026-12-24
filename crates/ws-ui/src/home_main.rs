@@ -443,7 +443,7 @@ pub(super) fn player_tab(ui: &mut Ui, tab: usize, p: &mut PlayerProfile) {
                             let r = ui.alloc(ui.avail().w, 64.0);
                             let sel = p.kit as usize == i;
                             let resp = tile(ui, k.name, r, sel, 12.0, |ui, r, _| {
-                                let (st1, st2) = if ui.on_paper { (TextStyle::BookEm, super::craft::HAND) } else { (TextStyle::Headline, TextStyle::Callout) };
+                                let (st1, st2) = if ui.on_paper { (TextStyle::BookEm, TextStyle::BookItalic) } else { (TextStyle::Headline, TextStyle::Callout) };
                                 ui.text(r.x + 16.0, r.y + 10.0, k.name, st1, th.ink1);
                                 ui.text_in(Rect::new(r.x + 16.0, r.y + 34.0, r.w * 0.55, 22.0), k.blurb, st2, th.ink2, Align::Left);
                                 // The things themselves, right-aligned: you see what you get.

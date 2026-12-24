@@ -92,19 +92,21 @@ pub struct CauseIn<'a> { pub contrib: &'a [Contrib], pub names: &'a Names, pub b
 /// Build the shared `Cause` from contributions: at most four deeds, each with its real count and its share.
 pub fn cause(i: CauseIn) -> (Cause, ArrayVec<u8, 4>) {
     let sh = shares(i.contrib);
-    let mut parts: Vec<String> = Vec::new(); let mut counts = Vec::new();
+    let mut parts: Vec<(String, u8)> = Vec::new(); let mut counts = Vec::new();
     let mut last_who = None;
     for (c, pct) in i.contrib.iter().zip(&sh) {
         let named = c.what.key.is_some() && c.what == i.bind || c.sub != SUB_NONE && i.bind.key.is_some();
         let mut p = phrase(c, i.names, named, i.quote, i.of, i.parent);
         if c.sub != SUB_BELIEF && last_who != Some(c.who) { p = format!("{} {p}", if c.who == Who::You { "you" } else { "the villagers" }); }
         last_who = if c.sub == SUB_BELIEF { None } else { Some(c.who) };
-        if i.contrib.len() > 1 { p.push_str(&format!(" ({pct} %)")); }
         counts.push(count_label(c, i.names, named));
         // A deed that weighed under one percent stays in the table but out of the sentence.
         if *pct == 0 && !parts.is_empty() { last_who = None; continue; }
-        parts.push(p);
+        parts.push((p, *pct));
     }
+    // Shares are only worth printing when there is more than one thing to share between.
+    let several = parts.len() > 1;
+    let mut parts: Vec<String> = parts.into_iter().map(|(p, pct)| if several { format!("{p} ({pct} %)") } else { p }).collect();
     let joined = match parts.len() { 0 => "nobody is quite sure".to_string(), 1 => parts.remove(0), n => { let tail = parts.remove(n - 1); format!("{} and {tail}", parts.join(", ")) } };
     let mut line = cap_first(&joined); line.push('.');
     if i.witnessed { line.push_str(" A villager saw."); }

@@ -346,6 +346,7 @@ fn talk_view_and_trade() {
     assert_eq!(v.name, "Sela Tull"); assert_eq!(v.job, "Baker"); assert_eq!(v.lines.len(), 2); assert!(v.lines[0].0 && !v.lines[1].0);
     assert_eq!(v.chips.len(), 4, "{:?}", v.chips);
     assert!(m.readout(sela).unwrap().contains("of 12 in Wrenfold"), "{:?}", m.readout(sela));
+    assert!(v.readout.contains("of 12 in Wrenfold") && v.belief.is_some(), "{:?} {:?}", v.readout, v.belief);
     assert!(v.wares.iter().any(|x| x.0 == Thing::item(Sym::new("bread"))));
     let bread = Thing::item(Sym::new("bread"));
     let p0 = m.price(&w, sela, bread).unwrap();

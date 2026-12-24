@@ -2,7 +2,7 @@
 // `animate` marks things only a creature can do; `d` are properties the doer gains.
 [
 (w: "explode|explodes|exploding|exploded|blow up|blows up|detonate|detonates|goes boom|go boom|erupt|erupts|explosive|blows itself up|combust|combusts|go off|goes off|bursts apart|blasts", c: Verb, act: Explode, s: "boom"),
-(w: "burn|burns|burning|ignite|ignites|scorch|scorches|sets fire to|set fire to|sets things on fire|sets on fire|set on fire|sets alight|kindle|kindles|incinerate|incinerates|torches|sear|sears|immolate|immolates|sets ablaze|cooks|roasts|breathes fire|breathe fire|spits fire|shoots fire|shoots flames|breathes flames", c: Verb, act: Ignite, s: "ember"),
+(w: "burn|burns|burning|ignite|ignites|scorch|scorches|sets fire to|set fire to|sets things on fire|sets on fire|set on fire|sets alight|kindle|kindles|incinerate|incinerates|sear|sears|immolate|immolates|sets ablaze|cooks|roasts|breathes fire|breathe fire|spits fire|shoots fire|shoots flames|breathes flames", c: Verb, act: Ignite, s: "ember"),
 (w: "freeze|freezes|froze|chill|chills|ices|ice over|ices over|frosts|turns to ice|encases in ice|breathes ice|breathes frost|shoots ice|numbs", c: Verb, act: Freeze, s: "rime"),
 (w: "shock|shocks|zap|zaps|electrocute|electrocutes|electrify|electrifies|jolt|jolts|shoots lightning|throws lightning|calls down lightning|spits lightning", c: Verb, act: Shock, s: "zap"),
 (w: "poisons|envenoms|sickens|infects|taints|poisoning|makes sick|makes ill", c: Verb, act: Poison, s: "bane"),

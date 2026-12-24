@@ -190,7 +190,7 @@ impl MindState {
         self.people[v as usize].activity = act;
         if info.is_none() { let pos = self.schedule_pos(v, act); self.people[v as usize].pos = pos; }
         // Tell the body where to go.
-        if info.is_some() { self.send_goal(v, act, threat, w, ops); }
+        if let Some(i) = info { self.send_goal(v, act, threat, i.goal, w, ops); }
         // Things worth saying aloud.
         let p = &self.people[v as usize];
         if p.near_player {
@@ -244,7 +244,7 @@ impl MindState {
         let p = &mut self.people[v as usize]; p.mood = mood; p.mood_val = val as i8;
     }
 
-    fn send_goal(&mut self, v: Vid, act: Activity, threat: EntityId, w: &dyn WorldRead, ops: &mut Vec<Op>) {
+    fn send_goal(&mut self, v: Vid, act: Activity, threat: EntityId, body_goal: GoalKind, w: &dyn WorldRead, ops: &mut Vec<Op>) {
         let now = self.now;
         let p = &self.people[v as usize];
         let mut target = EntityId::NONE; let mut speed = 100u8;
@@ -262,13 +262,20 @@ impl MindState {
             Activity::Confront => (GoalKind::Seek, p.goal_at), Activity::Errand => (p.errand.1, p.errand.0), Activity::Follow => { target = EntityId::PLAYER; speed = 120; (GoalKind::Follow, self.player.pos) }
             Activity::Secret => (GoalKind::Seek, self.secret_spot(v)), Activity::Watch => (GoalKind::Guard, p.work),
         };
-        if let Some(y) = w.surface_y(at.x, at.z) && act != Activity::Secret { at.y = y; }
-        let moved = goal != p.goal || dist2(at, p.goal_at) > 4;
-        if !moved && now < p.goal_tick + 200 { return; }
+        // Places written with y 0 mean "on the ground there".
+        if at.y == 0 { at.y = w.surface_y(at.x, at.z).unwrap_or(self.square.y); }
+        // A body starts its route afresh whenever a goal arrives, so only send one when something changed:
+        // another goal, another person to go to, another place. A goal the body lost (a law's rule took it over for a
+        // while, it was knocked about) is sent again once the body is idle, or after ten seconds.
+        let chasing = !target.is_none() && matches!(goal, GoalKind::Talk | GoalKind::Follow | GoalKind::Flee);
+        let changed = goal != p.goal || target != p.goal_target || (!chasing && dist2(at, p.goal_at) > 2) || at.y != p.goal_at.y && !chasing;
+        let lost = body_goal != goal && (body_goal == GoalKind::Idle || now >= p.goal_tick + 200) && now >= p.goal_tick + 20;
+        if !changed && !lost { return; }
         let id = p.id;
-        let p = &mut self.people[v as usize]; p.goal = goal; p.goal_at = at; p.goal_tick = now;
-        ops.push(Op::Goal { who: id, goal, target, at, ticks: 400, speed_pct: speed });
+        let p = &mut self.people[v as usize]; p.goal = goal; p.goal_at = at; p.goal_tick = now; p.goal_target = target;
+        ops.push(Op::Goal { who: id, goal, target, at, ticks: 0, speed_pct: speed });
     }
+
 
     /// Two people within arm's reach, both free to talk: one tells the other the thing most on their mind.
     fn pair_talk(&mut self, v: Vid, w: &dyn WorldRead, ops: &mut Vec<Op>) {

@@ -105,6 +105,7 @@ impl MockWorld {
                 Op::Goal { who, at, speed_pct, target, goal, .. } => {
                     let at = if goal == GoalKind::Follow && target == EntityId::PLAYER { BlockPos::from_vec(self.pos(EntityId::PLAYER)) } else { at };
                     self.goals.retain(|g| g.0 != who); self.goals.push((who, at, 0.215 * speed_pct as f32 / 100.0));
+                    if let Some(e) = self.ents.iter_mut().find(|e| e.id == who) { e.goal = goal; e.target = target; }
                 }
                 Op::Emit(e) => self.pending.push(*e),
                 other => self.ops.push(other),

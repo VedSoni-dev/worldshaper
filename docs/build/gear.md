@@ -42,3 +42,74 @@ Made from creature drops, same conventions as above. No new signals, blocks or c
 - **13 building recipes** turn trophies into blocks that already exist (candle, brazier, paper lantern, lantern x2, hide rug, hammock, bed, wind chime, tapestry, chandelier, forge) and drift silk into cloth. I own no block file, so there is no new trophy block; a wall mount for giant relics would need one.
 - The same sim gaps apply: 17 of the 48 depend on worn or carried `Every`, 6 on `Touched`.
 - New icon keys: ladle dibber rake claws mitts candle.
+
+# Icon keys added by gear and trophies (silhouettes for the icon renderer)
+Every other item file uses only the base keys listed in economy.md. These 65 are new; each should read at 32 px as one shape. Tools and material-template pieces are tinted by the material's `look.base`, everything else by the item's own look.
+
+| Key | Silhouette |
+|---|---|
+| `apron` | bib apron with neck loop |
+| `bar` | flat bar bent at one end |
+| `bell` | hand bell with handle |
+| `belt` | belt with a round buckle |
+| `billhook` | pole with a hooked blade |
+| `boat` | round basket boat seen from the side |
+| `bolas` | three stones on joined cords |
+| `bomb` | round gourd with a fuse |
+| `bottle` | narrow-necked bottle with a cord |
+| `caltrop` | four-point spike |
+| `candle` | short candle with flame |
+| `cap` | brimless cap |
+| `censer` | cup hanging from three chains |
+| `chisel` | short chisel, blade down |
+| `claws` | knuckle bar with three hooks |
+| `cloak` | hooded cloak, open front |
+| `coat` | long coat with sleeves |
+| `collar` | open strap with buckle |
+| `crook` | staff with a curled top |
+| `crown` | ring of upright points |
+| `dagger` | short blade with crossguard |
+| `dart` | thin dart with fletching |
+| `decoy` | straw bird on a peg |
+| `dibber` | pointed peg with a T handle |
+| `drum` | shallow drum with lacing |
+| `flail` | handle, short chain, swingle |
+| `flask` | round-bottomed flask, stoppered |
+| `floats` | three gourds on a cord |
+| `flute` | straight pipe with holes |
+| `fork` | Y-shaped rod |
+| `goad` | stick with a lump on a string |
+| `gong` | plate hanging from two cords |
+| `hammer` | square-headed hammer |
+| `harp` | triangular frame with strings |
+| `harpoon` | barbed head on a shaft with a line |
+| `hood` | hood with shoulder cape |
+| `jar` | wide jar with a lid |
+| `ladle` | deep cup on a long handle |
+| `lens` | lens in a ring with a handle |
+| `locket` | oval locket on a chain |
+| `lyre` | U-shaped frame with strings |
+| `mask` | face mask with a breathing tube |
+| `mirror` | round hand mirror |
+| `mitts` | pair of clawed mittens |
+| `nail` | single large nail |
+| `net` | round weighted net |
+| `pan` | shallow pan, tilted |
+| `pipe` | long straight tube |
+| `plough` | blade on a T frame |
+| `pouch` | drawstring pouch |
+| `puff` | mushroom bursting into dots |
+| `rake` | pole with a row of tines |
+| `rammer` | post with a block on the end |
+| `scythe` | curved blade on a long snath |
+| `skate` | blade strapped under a sole |
+| `snare` | wire loop on a peg |
+| `snowshoe` | teardrop frame with webbing |
+| `staff` | tall plain staff |
+| `tap` | spout over a small bowl |
+| `torch` | stick with a flame |
+| `trap` | open toothed jaws |
+| `wand` | short rod with a knob |
+| `whip` | coiled lash with handle |
+| `whistle` | small tube with a notch |
+| `wreath` | ring of leaves and flowers |

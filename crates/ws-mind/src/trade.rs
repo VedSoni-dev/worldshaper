@@ -31,7 +31,8 @@ impl MindState {
         let belief = self.belief_mult(v, Term::of_thing(thing))?;
         // In hundredths of a value unit.
         let mut price = value as u64 * scarcity as u64 * liking as u64 * greed as u64 * belief as u64 / 16_000_000;
-        price = price * if job.dealer { 130 } else { 100 } / 100 * w.dial(Dial::TradePrice).clamp(25, 400) as u64 / 100;
+        // The TradePrice dial is applied by the sim on top of this.
+        price = price * if job.dealer { 130 } else { 100 } / 100;
         if self.player.outcast { price *= 2; }
         Some(price.div_ceil(100).clamp(1, 9999) as u16)
     }

@@ -134,3 +134,9 @@ pub struct AuthoredVillager { pub key: Sym, pub name: String, pub age: u8, pub j
 pub struct LootDef { pub key: Sym, pub rolls_min: u8, pub rolls_max: u8, pub picks: Vec<LootPick> }
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
 pub struct LootPick { pub thing: Thing, pub min: u8, pub max: u8, pub weight: u16, /** Material for tools and armour. */ pub material: Sym }
+
+choice!(
+/// Powers a survival player earns. Design: docs/GIFTS.md.
+Gift { Joining = "Joining", Imagining = "Imagining", Kinship = "Kinship", Spellcraft = "Spellcraft", Raising = "Raising", Lightness = "Lightness", Weathering = "Weathering", Voice = "Voice", Lawspeaking = "Lawspeaking" } default Joining);
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct GiftView { pub gift: Gift, /** 0 = not yet, up to 3 */ pub level: u8, /** Toward the next level. */ pub pct: u8, /** What it lets you do now. */ pub can: String, /** A hint, never a checklist. */ pub hint: String }

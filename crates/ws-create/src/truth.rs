@@ -59,6 +59,7 @@ fn abstract_truth(w: &[String], lx: &Lexicon, o: &mut Out) -> bool {
         o.rule(all.clone(), r); o.modp(Sel::kind(Kinds::CREATURE), P::Aging, Math::Set, 0);
         o.says.push("Whatever is about to die is pulled back and mended, and nothing dies of old age.".into()); return true;
     }
+    if any(&["lie", "lies", "lying", "liar", "liars", "dishonest"]) && (lv == Some(Level::Off) || has("nobody") || has("cannot")) { o.dial(Dial::GossipSpeed, 300, "Nobody can keep a lie: what is said travels three times as fast and is believed.".into()); o.dial(Dial::TradePrice, 80, "Honest dealing makes things a little cheaper.".into()); return true; }
     // sky, grass and water colours
     if let Some((c, name)) = colour { for (keys, dial, what) in [(&["sky", "skies", "heavens"][..], Dial::SkyTint, "sky"), (&["grass", "meadows", "meadow", "fields", "leaves"][..], Dial::GrassTint, "grass"), (&["water", "sea", "seas", "rivers", "river", "ocean", "lakes"][..], Dial::WaterTint, "water")] { if any(keys) { o.dial(dial, c, format!("The {what} is {name}.")); did = true; } } if did { return true; } }
     // moons
@@ -110,8 +111,10 @@ fn thing_truth(w: &[String], lx: &'static Lexicon, reg: &Registry, o: &mut Out) 
     let p: Parsed = describe::parse(w, lx);
     // subject
     let universal_neg = w.iter().take(3).any(|x| matches!(x.as_str(), "nothing" | "nobody" | "noone" | "none")) || (w.first().is_some_and(|x| x == "no") && w.get(1).is_some_and(|x| x == "one"));
-    let (mut sel, label, kinds): (Sel, String, ThingKind) = if let Some(n) = p.head.nouns.last() { let (s, living) = describe::noun_sel(n, lx, reg); let k = if living { ThingKind::Creature } else if s.kinds == Kinds::ITEM { ThingKind::Item } else { ThingKind::Block }; (s, naming::title(n.word()), k) }
-        else if let Some(g) = p.head.group { let s = g.sel.clone().unwrap_or_default(); let k = if s.kinds.0 & Kinds::LIVING.0 != 0 && s.kinds.0 & 1 == 0 { ThingKind::Creature } else if s.kinds == Kinds::ITEM { ThingKind::Item } else { ThingKind::Block }; (s, naming::title(g.word()), k) }
+    let typed = |d: &str| capital(&p.head.text.last().cloned().unwrap_or_else(|| d.to_string()));
+    let (mut sel, label, kinds): (Sel, String, ThingKind) = if let Some(n) = p.head.nouns.last() { let (s, living) = describe::noun_sel(n, lx, reg); let k = if living { ThingKind::Creature } else if s.kinds == Kinds::ITEM { ThingKind::Item } else { ThingKind::Block }; (s, typed(n.word()), k) }
+        else if let Some(g) = p.head.group { let s = g.sel.clone().unwrap_or_default(); let k = if s.kinds.0 & Kinds::LIVING.0 != 0 && s.kinds.0 & 1 == 0 { ThingKind::Creature } else if s.kinds == Kinds::ITEM { ThingKind::Item } else { ThingKind::Block }; (s, typed(g.word()), k) }
+        else if let Some(k) = p.kind.and_then(|k| k.k).filter(|k| matches!(k, ThingKind::Creature | ThingKind::Block | ThingKind::Item)) { (Sel::kind(match k { ThingKind::Creature => Kinds::CREATURE, ThingKind::Item => Kinds::ITEM, _ => Kinds::BLOCK }), match k { ThingKind::Creature => "Creatures", ThingKind::Item => "Items", _ => "Blocks" }.into(), k) }
         else if universal_neg { (Sel::default(), "Everything".into(), ThingKind::Block) } else { return false };
     let universal = sel == Sel::default();
     // A universal truth is about beings when it speaks of things only beings do.
@@ -152,12 +155,48 @@ fn thing_truth(w: &[String], lx: &'static Lexicon, reg: &Registry, o: &mut Out) 
     if !said.is_empty() { o.says.push(format!("{label}: {}.", said.join(", "))); }
     for r in d.explicit { let mut r = r; if r.budget.cap < 24 { r.budget = Budget { cap: 24, regen: 12 }; } if o.rule(sel.clone(), r) { did = true; } }
     for s in &d.does { o.says.push(format!("{label} {}.", plural_verb(s))); }
+    if d.notes.iter().any(|n| n.starts_with("A block cannot change with the hour")) { o.says.push("It holds at every hour: only living things can follow the clock.".into()); }
+    did
+}
+/// Truths whose subject is a weather or an hour: "rain makes creatures grow", "the sun burns the undead", "moonlight heals".
+fn weather_truth(w: &[String], lx: &'static Lexicon, reg: &Registry, o: &mut Out) -> bool {
+    let w: Vec<String> = w.iter().skip_while(|x| x.as_str() == "the").cloned().collect();
+    let lead = (1..=2.min(w.len())).rev().find_map(|n| { let e = lx.exact(&w[..n].join(" ")).or_else(|| lx.exact(&format!("the {}", w[..n].join(" "))))?; let when = match (e.c, e.act) { (Class::Noun, _) => e.when, (Class::Verb, Some(Act::Rain)) => Some(When::Rain), (Class::Verb, Some(Act::Snow)) => Some(When::Snow), (Class::Verb, Some(Act::Storm)) => Some(When::Storm), _ => None }?; Some((n, when)) });
+    let Some((n, when)) = lead else { return false };
+    if w.len() <= n { return false; }
+    let p = describe::parse(&w[n..], lx);
+    let host = acts::Host { kind: ThingKind::Creature, role: ItemRole::Material, slot: ArmorSlot::None, form: SpellForm::Touch, radius: 0, reg };
+    let (_, Some(cond)) = acts::when_parts(when, None, &host) else { return false };
+    let mut did = false;
+    for c in &p.clauses {
+        let act = if let Some(u) = &c.result { describe::cause_act(u) } else if let Some(u) = c.adjs.first() { describe::cause_act(u) } else { c.verb.and_then(|v| v.act.or_else(|| v.d.iter().copied().max_by_key(|x| x.1.abs()).map(|(k, dv)| Act::Mod(k, dv.clamp(-100, 100) as i8)))) };
+        let Some(act) = act else { continue };
+        let t = describe::target_of(&c.target, lx, reg);
+        let (sel, label, living) = match &t { Some(t) if t.block => (t.sel.clone(), t.label.clone(), false), Some(t) => (if t.sel == Sel::default() { acts::living() } else { t.sel.clone() }, t.label.clone(), true), None => (acts::living(), "everything alive".to_string(), true) };
+        let me = Who::Me;
+        let (eff, text): (Vec<Effect>, String) = if living { match act {
+            Act::Heal => (vec![Effect::Heal { who: me, amount: 6 }, fx("heal", "")], "is mended".into()), Act::Ignite | Act::Melt => (vec![Effect::Damage { who: me, amount: 3, kind: DamageKind::Fire }, fx("flame", "")], "is burned".into()),
+            Act::Harm | Act::Corrode | Act::Wither => (vec![Effect::Damage { who: me, amount: 3, kind: DamageKind::Magic }, fx("fizzle", "")], "is hurt".into()), Act::Freeze => (vec![Effect::Damage { who: me, amount: 2, kind: DamageKind::Cold }, Effect::ModProp { who: me, prop: P::Speed, op: Math::Sub, v: 30, dur: 120 }, fx("frost", "")], "is chilled and slowed".into()),
+            Act::Poison => (vec![Effect::Damage { who: me, amount: 2, kind: DamageKind::Poison }, fx("poison", "")], "sickens".into()), Act::Shock => (vec![Effect::Damage { who: me, amount: 4, kind: DamageKind::Shock }, fx("shock", "")], "is shocked".into()),
+            Act::Scare | Act::Flee => (vec![Effect::Feel { at: Where::Here, mood: Mood::Fear, delta: 8 }, Effect::Goal { who: me, goal: GoalKind::Flee, toward: me, dur: 100 }], "is afraid".into()), Act::Cheer | Act::Sing => (vec![Effect::Feel { at: Where::Here, mood: Mood::Joy, delta: 8 }, fx("hearts", "")], "is glad".into()),
+            Act::Anger | Act::Hunt => (vec![Effect::Feel { at: Where::Here, mood: Mood::Anger, delta: 8 }, Effect::ModProp { who: me, prop: P::Aggressive, op: Math::Add, v: 30, dur: 120 }], "grows angry".into()), Act::Sadden => (vec![Effect::Feel { at: Where::Here, mood: Mood::Sorrow, delta: 8 }, fx("tears", "")], "grows sad".into()),
+            Act::Sleep => (vec![Effect::Goal { who: me, goal: GoalKind::Sleep, toward: me, dur: 200 }], "falls asleep".into()), Act::Fertilize => (vec![Effect::ModProp { who: me, prop: P::Size, op: Math::Add, v: 30, dur: 120 }, fx("petals", "")], "grows".into()),
+            Act::Mod(prop, v) => (vec![Effect::ModProp { who: me, prop, op: if v >= 0 { Math::Add } else { Math::Sub }, v: v.unsigned_abs().min(100), dur: 120 }], format!("has {} {}{}", prop.name(), if v >= 0 { "+" } else { "-" }, v.unsigned_abs())),
+            _ => continue } } else { match act {
+            Act::Fertilize | Act::Heal => (vec![Effect::SetLevel { at: Where::Here, delta: 3 }, fx("petals", "")], "grows".into()), Act::Ignite => (vec![Effect::SetFlag { at: Where::Here, flag: Flag::Burning, on: true }], "catches fire".into()),
+            Act::Melt => (vec![Effect::SetBlock { at: Where::Here, to: BlockRef::Form(Form::Melted) }], "melts".into()), Act::Freeze => (vec![Effect::SetBlock { at: Where::Here, to: BlockRef::Form(Form::Frozen) }], "freezes".into()),
+            Act::Wither | Act::Poison => (vec![Effect::SetBlock { at: Where::Here, to: BlockRef::Form(Form::Withered) }], "withers".into()), Act::Corrode | Act::Break | Act::Harm => (vec![Effect::Break { at: Where::Here, drop: false }, fx("crumble", "")], "crumbles".into()),
+            Act::Soak => (vec![Effect::SetFlag { at: Where::Here, flag: Flag::Wet, on: true }], "is soaked".into()), _ => continue } };
+        let mut r = Rule::new(if living { Trigger::Every { ticks: 100 } } else { Trigger::RandomTick }, std::slice::from_ref(&cond), &eff); r.budget = Budget { cap: 32, regen: 20 }; if !living { r.chance = 2500; }
+        if o.rule(sel, r) { o.says.push(format!("{}, {} {}.", capital(&when.label("", ThingKind::Creature)), if label.is_empty() { "everything alive".to_string() } else { label }, text)); did = true; }
+    }
     did
 }
 /// "explodes when touched" -> "explode when touched", for plural subjects.
 fn plural_verb(s: &str) -> String {
     let mut it = s.splitn(2, ' '); let v = it.next().unwrap_or(""); let rest = it.next().unwrap_or("");
-    let base = if v == "never" { return format!("never {rest}"); } else if v.ends_with("ies") { format!("{}y", &v[..v.len() - 3]) } else if v.ends_with("shes") || v.ends_with("ches") || v.ends_with("sses") || v.ends_with("zes") && !v.ends_with("ezes") { v[..v.len() - 2].to_string() } else if v.ends_with('s') && !v.ends_with("ss") { v[..v.len() - 1].to_string() } else { v.to_string() };
+    let rest = &rest.replace("touches it", "touches them").replace("it strikes", "they strike").replace("strikes it", "strikes them").replace("it meets", "they meet").replace("it sees", "they see").replace("eats it", "eats them").replace("when it dies", "when they die").replace("hurt it", "hurt them").replace("breaks it", "breaks them");
+    let base = if v == "never" { return format!("never {}", plural_verb(rest)); } else if v == "does" { "do".to_string() } else if v == "is" { "are".to_string() } else if v == "has" { "have".to_string() } else if v.ends_with("ies") { format!("{}y", &v[..v.len() - 3]) } else if v.ends_with("shes") || v.ends_with("ches") || v.ends_with("sses") || v.ends_with("zes") && !v.ends_with("ezes") { v[..v.len() - 2].to_string() } else if v.ends_with('s') && !v.ends_with("ss") { v[..v.len() - 1].to_string() } else { v.to_string() };
     if rest.is_empty() { base } else { format!("{base} {rest}") }
 }
 
@@ -171,7 +210,7 @@ pub fn truth_to_law(words: &str, reg: &Registry) -> Option<Law> {
         if frag.is_empty() { continue; }
         // "here", "in this world" add nothing.
         let frag: Vec<String> = frag.iter().filter(|x| !matches!(x.as_str(), "here" | "there")).cloned().collect();
-        if !abstract_truth(&frag, lx, &mut o) { thing_truth(&frag, lx, reg, &mut o); }
+        if !abstract_truth(&frag, lx, &mut o) && !weather_truth(&frag, lx, reg, &mut o) { thing_truth(&frag, lx, reg, &mut o); }
     }
     let mut law = o.law;
     if law.rules.is_empty() && law.mods.is_empty() && law.dials.is_empty() { return None; }

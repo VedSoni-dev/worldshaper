@@ -69,7 +69,11 @@ impl MindState {
         let by_player = e.actor == EntityId::PLAYER;
         let mut ws: ArrayVec<Vid, 16> = ArrayVec::new();
         match &e.kind {
-            EventKind::Said { to, words } if by_player => { if let Some(v) = self.vid(*to) { self.player_says(v, words, w, ops); } }
+            EventKind::Said { to, words } if by_player => {
+                // Said to nobody in particular: whoever is nearest and awake takes it as meant for them.
+                let v = self.vid(*to).or_else(|| if to.is_none() { self.witnesses(e.pos, 8, &mut ws); ws.first().copied() } else { None });
+                if let Some(v) = v { self.player_says(v, words, w, ops); }
+            }
             EventKind::Gave { to, thing, count } if by_player => { if let Some(v) = self.vid(*to) { self.gift(v, *thing, *count, w, ops); } }
             EventKind::Traded { with, thing } if by_player => {
                 if let Some(v) = self.vid(*with) {

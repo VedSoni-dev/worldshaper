@@ -8,7 +8,8 @@
 //! `timing` plays the whole reel at 30 fps and prints frame times.
 use super::*;
 use crate::game::write_png;
-use crate::meshing::LodDirector;
+use crate::colgen::ColumnSource;
+use crate::meshing::{LodDirector, PreviewDirector};
 use crate::pool::{default_layout, Pool};
 use crate::syncworld::SyncWorld;
 use ws_render::FrameInput;
@@ -16,7 +17,7 @@ use ws_sim::VoxelEvent;
 use ws_ui::DrawList;
 
 struct Rig {
-    w: SyncWorld, r: Renderer, meshes: MeshDirector, lod: LodDirector, hero: Hero, pool: Arc<Pool>, registry: Arc<Registry>, generator: Arc<Generator>,
+    w: SyncWorld, r: Renderer, meshes: MeshDirector, lod: LodDirector, preview: PreviewDirector, source: Arc<ColumnSource>, lod_seen: u64, hero: Hero, pool: Arc<Pool>, registry: Arc<Registry>, generator: Arc<Generator>,
     list: DrawList, time: f32, size: (u32, u32), vox: Vec<VoxelEvent>, rev: Vec<RenderEvent>, snap: Snapshot,
     staged: bool, reduce: bool, mouse: [f32; 2], scrim: bool, last: Option<HeroOut>,
 }
@@ -38,7 +39,8 @@ impl Rig {
         meshes.radius_m = app.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0;
         let (registry, generator) = (w.registry.clone(), w.generator.clone());
         let snap = w.snap.clone();
-        let mut rig = Rig { w, r, meshes, lod: LodDirector::new(), hero: Hero::new(), pool, registry, generator, list: DrawList { items: Vec::new(), scale: size.1 as f32 / 720.0, atlas_dirty: None }, time: 0.0, size,
+        let source = Arc::new(ColumnSource { generator: generator.clone(), store: None, overlay: Default::default() });
+        let mut rig = Rig { w, r, meshes, lod: LodDirector::new(), preview: PreviewDirector::new(), source, lod_seen: 0, hero: Hero::new(), pool, registry, generator, list: DrawList { items: Vec::new(), scale: size.1 as f32 / 720.0, atlas_dirty: None }, time: 0.0, size,
             vox: Vec::new(), rev: Vec::new(), snap, staged, reduce: false, mouse: [f32::NAN; 2], scrim: true, last: None };
         rig.r.registry(rig.registry.clone());
         rig.pump();
@@ -73,6 +75,10 @@ impl Rig {
         self.meshes.drain(&mut self.r, t);
         self.meshes.schedule(out.focus, &mut self.r, &self.pool, &self.registry, t);
         self.lod.step(out.focus, &mut self.r, &self.pool, &self.generator, true);
+        // Terrain away from the player, as `Game` does it for the backdrop.
+        let (hero, meshes) = (&mut self.hero, &mut self.meshes);
+        self.preview.take(4, |col| for y in 0..COLUMN_SECTIONS { let p = col.pos.section(y); let (b, l) = (col.sections[y as usize].clone(), col.light[y as usize].clone()); hero.on_section(p, &b, &l, 0); meshes.on_section(p, b, l, 0, false, t); });
+        self.preview.request(out.focus, &self.meshes, &self.pool, &self.source, &self.registry);
         self.list.items.clear();
         self.list.items.extend_from_slice(self.hero.draws());
         if self.scrim {
@@ -83,7 +89,7 @@ impl Rig {
         let f = FrameInput { snap: self.hero.snapshot(), alpha: 1.0, cam: out.cam, time: self.time, dt, ui: Some(&self.list), atlas: &[], hide_hand: true };
         self.r.frame(&f)
     }
-    fn idle(&self) -> bool { self.meshes.pending() == 0 && self.meshes.in_flight() == 0 && self.pool.idle() && self.r.pending_uploads() == 0 && self.lod.done() }
+    fn idle(&mut self) -> bool { let lod_still = self.lod.tiles == self.lod_seen; self.lod_seen = self.lod.tiles; lod_still && self.meshes.pending() == 0 && self.meshes.in_flight() == 0 && self.pool.idle() && self.r.pending_uploads() == 0 }
     /// Frames without time passing until nothing is left to mesh or upload.
     fn settle(&mut self, max: u32) -> u32 {
         let mut calm = 0;

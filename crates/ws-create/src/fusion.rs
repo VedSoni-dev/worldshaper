@@ -25,7 +25,7 @@ pub fn fuse(a: Thing, b: Thing, binder: Option<Thing>, reg: &Registry) -> Result
     let (dn, mn) = (dc.name().to_string(), mc.name().to_string());
     if let Creation::Building(base) = &dc { return fuse_building(base, &mc, mt, parents, reg); }
 
-    let mut lead = None;
+    let lead;
     let mut d = Draft::start(dc, naming::stem_of(dt, &dn, lx), seed);
     d.parents = parents; d.revert = Some(dt);
     d.depth = 1 + make::depth(a, reg, 6).max(make::depth(b, reg, 6));

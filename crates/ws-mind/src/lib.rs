@@ -262,13 +262,13 @@ impl MindState {
         let v = self.vid(id)?; let p = &self.people[v as usize];
         let r = self.rel_of(v, PLAYER);
         let mut beliefs: Vec<(String, u8)> = Vec::new();
-        if !p.convo.readout.is_empty() { beliefs.push((p.convo.readout.clone(), p.conf(p.convo.last_claim))); }
         let mut held: Vec<&Belief> = p.beliefs.iter().filter(|b| b.held()).collect();
         held.sort_by(|a, b| b.conf.cmp(&a.conf).then(a.claim.cmp(&b.claim)));
         for b in held.into_iter().take(6) { if let Some(c) = self.claims.get(b.claim as usize) { beliefs.push((voice::cap(&self.claim_text(&c.claim, NOBODY, NOBODY)), b.conf)); } }
         Some(TalkView {
             who: id, name: p.name.clone(), job: self.job_of(v).name.clone(), mood: p.mood.word().into(), affinity: r.affinity, trust: r.trust,
-            lines: p.convo.lines.clone(), chips: self.chips(v), beliefs, wares: self.wares(v, w), thinking: p.convo.ai_until > self.now, readout: String::new(), belief: None })
+            lines: p.convo.lines.clone(), chips: self.chips(v), beliefs, wares: self.wares(v, w), thinking: p.convo.ai_until > self.now,
+            readout: p.convo.readout.clone(), belief: if p.convo.last_claim != NO_CLAIM && !p.convo.readout.is_empty() { Some(p.conf(p.convo.last_claim)) } else { None } })
     }
     /// Four things worth saying to this person right now.
     fn chips(&self, v: Vid) -> Vec<String> {
@@ -290,8 +290,12 @@ impl MindState {
     }
     pub fn name(&self, id: EntityId) -> Option<&str> { self.vid(id).map(|v| self.people[v as usize].name.as_str()) }
     pub fn look(&self, id: EntityId) -> Option<&Appearance> { self.vid(id).map(|v| &self.people[v as usize].look) }
-    /// Price in value units; None = will not trade.
-    pub fn price(&self, w: &dyn WorldRead, with: EntityId, t: Thing) -> Option<u16> { let v = self.vid(with)?; self.price_of(v, t, w) }
+    /// Price in value units; None = will not trade. For a thing they sell it is what they ask for one; for anything else it is
+    /// what they will credit for one (the sim asks for both sides of a barter through this one call). `asking` and
+    /// `offer_worth` give the two meanings separately.
+    pub fn price(&self, w: &dyn WorldRead, with: EntityId, t: Thing) -> Option<u16> { let v = self.vid(with)?; self.price_of(v, t, w).or_else(|| if self.job_of(v).sells.contains(&t) { None } else { self.offer_worth(w, with, t) }) }
+    /// What they ask for one of a thing they sell; None when it is not theirs to sell or they will not deal with you.
+    pub fn asking(&self, w: &dyn WorldRead, with: EntityId, t: Thing) -> Option<u16> { let v = self.vid(with)?; self.price_of(v, t, w) }
     /// (topic hash, percent of villagers holding it)
     pub fn adoption(&self) -> Vec<(u64, u8)> { self.adoption_list() }
     /// AI wrote a nicer line for a reply already given.

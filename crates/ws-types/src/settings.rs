@@ -23,6 +23,10 @@ choice!(BiomeMix { Balanced = "Balanced", Lush = "Lush", Arid = "Arid", Frozen =
 choice!(DirectorKind { Balanced = "Storyteller", Gentle = "Gentle", Trickster = "Trickster", Tragedian = "Tragedian", Warden = "Warden", Naturalist = "Naturalist", Chaotic = "Chaotic", Silent = "Silent" } default Balanced);
 choice!(WeatherMode { Calm = "Calm", Natural = "Natural", Stormy = "Stormy", Off = "Always clear" } default Natural);
 
+choice!(
+/// How survival players come by powers. Creative always has all of them.
+Powers { Earned = "Earned", Given = "From the start", None = "None" } default Earned);
+
 impl WorldSize {
     /// Half width in blocks.
     pub const fn half_extent(self) -> i32 { match self { Self::Small => 512, Self::Medium => 2048, Self::Large => 16384, Self::Infinite => crate::coords::WORLD_LIMIT } }
@@ -59,6 +63,7 @@ pub struct WorldSettings {
     pub change_wildness_pct: u16,
     pub director: DirectorKind,
     pub ai_enabled: bool,
+    pub powers: Powers,
     pub rules: RuleToggles,
 }
 
@@ -84,7 +89,7 @@ impl Default for WorldSettings {
             sea_level: crate::coords::DEFAULT_SEA_LEVEL as u8, strange_truth: String::new(),
             mode: GameMode::Survival, difficulty: Difficulty::Fair, gravity_pct: 100, day_minutes: 20, seasons: true, season_days: 6,
             weather: WeatherMode::Natural, creature_pct: 100, villager_count: 12, emotion_pct: 100, magic_pct: 100,
-            change_speed_pct: 100, change_wildness_pct: 100, director: DirectorKind::Balanced, ai_enabled: true, rules: RuleToggles::default(),
+            change_speed_pct: 100, change_wildness_pct: 100, director: DirectorKind::Balanced, ai_enabled: true, powers: Powers::Earned, rules: RuleToggles::default(),
         }
     }
 }

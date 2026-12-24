@@ -52,7 +52,7 @@ pub(crate) fn make(w: &mut World, def: u16, at: Vec3, baby: bool, bred: bool) ->
         });
     }
     // births stop when the land is full: the same caps that limit spawning limit breeding
-    if bred && w.ents.census.get(def as usize).copied().unwrap_or(0) >= BRED_PER_SPECIES { return None; }
+    if bred && w.ents.census.get(def as usize).copied().unwrap_or(0) >= if k.cat == CAT_PREDATOR { BRED_PER_SPECIES / 3 } else { BRED_PER_SPECIES } { return None; }
     if in_sec >= PER_SECTION || (bred && (in_cell >= BRED_PER_CELL || cat_in_cell >= cat_cap(w, k.cat).max(2))) { return None; }
     let reg = w.reg.clone(); let d = reg.species.get(def as usize)?;
     let mut rng = w.rng(w.ents.next_id as u64, 0x6d6b);
@@ -112,8 +112,8 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
     let mut rng = Rng::new(w.seed, first as u64, rng::hash_pos(0x706f, cell.0, first as i32, cell.1), 0x706f70);
     let mut pop = w.creatures.pops.remove(&cell).unwrap_or_default();
     for cat in [CAT_GRAZER, CAT_PREDATOR, CAT_DARK] {
-        // hunters hold territories: two cells in three have none
-        if cat == CAT_PREDATOR && !rng::hash_pos(w.seed ^ 0x7072, cell.0, 0, cell.1).is_multiple_of(3) { continue; }
+        // hunters hold territories: three cells in four have none
+        if cat == CAT_PREDATOR && !rng::hash_pos(w.seed ^ 0x7072, cell.0, 0, cell.1).is_multiple_of(4) { continue; }
         let cap = cat_cap(w, cat);
         let mut total: u32 = pop.rows.iter().filter(|r| reg.species_ix.get(&r.species).and_then(|d| w.creatures.kinds.get(*d as usize)).is_some_and(|k| k.cat == cat)).map(|r| r.cap as u32).sum();
         let mut weights: arrayvec::ArrayVec<(u16, u32), 64> = arrayvec::ArrayVec::new();

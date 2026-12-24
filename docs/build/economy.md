@@ -82,15 +82,45 @@ Exit code 1 while any ERR or UNREACHABLE remains. The engine hands over two thin
 
 One finding changes how recipes must be written: **a block with a `drops` list never gives itself** (`ws-sim/player.rs`). Reed, fern, tall grass, bramble and every leaf drop fiber, sticks or seeds, so a recipe that asks for the block (`Exact((kind: Block, key: "reed"))`, `Tag("leaf")`) can never be made. Use the dropped item, or give the block a self-drop.
 
-Last run: `458 items, 749 recipes, 625 blocks (606 in the world), 160 creatures (160 appear), 6 stations, final bite 98: 2 errors, 24 unreachable, 0 dead-end items, 0 drops no recipe uses`. Nothing in `gear.ron` or `trophies.ron` is listed. What is left, by owner:
+**Sickle rule (final round).** The sim now drops the block itself when a block tagged `plant`, `leaf`, `vine` or `fungus` is broken with a Cut-class tool. The check knows it (`CUT_TAGS`): once the bot holds any item with `tool: Cut`, those blocks are held whole. That alone made every reed, fern, tall grass, bramble and leaf recipe reachable, so those recipes were left as written.
 
-| Owner file | Problem | Fix |
-|---|---|---|
-| recipes/base.ron | `bellows_pump` needs block `reed` (so item `bellows_pump` is unreachable). `fiber_from_reed`, `fiber_from_tall_grass`, `compost` (`Tag("leaf")`), `compost_from_plants` can never be crafted either (their outputs are reached another way, so the check does not list them) | ask for `fiber` instead of the block |
-| recipes/building.ron | `reed_mat`, `reed_thatch` (block `reed`), `sod_roof` (block `tall_grass`), `bullseye_pane`, `hedge_from_fern` (block `fern`), `hedge` (`Tag("leaf")`): outputs unreachable. `flower_box` has 5 inputs | swap to `fiber` / `stick`; cut one input |
-| recipes/machines.ron | `gust_vent`, `tone_pipe` need block `reed` | swap to `fiber` or `stick` |
-| recipes/food.ron | `graft_gloamthorn`, `graft_wallrose` need block `bramble`; `graft_whisperrye` needs block `tall_grass`; those three plants appear nowhere else | swap the input, or add the plants to a biome |
-| recipes/sea.ron | `storm_harness` has 5 inputs | cut one input |
-| items/sea.ron, blocks/sea.ron | `vent_nodule` drops only from `smoker_vent` and `vent_scale`, which no biome, ore, structure or rule puts in the world | place the vents (ore or structure) |
+Last run: `458 items, 750 recipes, 625 blocks, 170 creatures, 6 stations, final bite 98: 0 errors, 0 unreachable, 0 dead-end items, 0 drops no recipe uses`, exit 0.
 
-Fixed in my own files this round: five gear recipes asked for block `reed` (fen blowpipe, fen mask, game call, reed coracle, reed pipe) and now take fiber or sticks. Every drop that was a dead end or had no recipe (`bog_candle`, `agate`, `static_fleece`, `drift_silk`, `lyre_plume`, `husk_core`, and the drops whose only use was their own rule, material or fuel value) now feeds at least one recipe in `recipes/trophies.ron`.
+Fixed in recipe files (now all mine except machines.ron):
+- `flower_box` and `storm_harness` had five inputs; each lost one (bluebell, cord).
+- `vent_nodule` only dropped from vent blocks nothing places in the world; `vent_nodule_from_wyrm_scale` (Forge, 1 scale -> 4) makes it reachable. The vents still want an ore or structure entry (blocks/sea.ron, ores).
+- Round 2: five gear recipes moved off block `reed`; every drop feeds at least one recipe (recipes/trophies.ron).
+
+## Progression by tier
+The check plays four bots, each inside what progression.md 15 allows by then, and counts the distinct useful things some recipe gives (`--tier` lists them):
+
+| Tier | Stations | Bite | Map | Creatures |
+|---|---|---|---|---|
+| 10 min | Hand, Bench, Hearth | 50 (chert) | home valley, its structures, ores reaching y 90 | harmless, hp <= 60, living in the valley |
+| 1 h | + Kiln, Loom | 58 (russet) | ordinary biomes (`weird` < 30), surface structures, ores reaching y 91 | no deep or giant, hp <= 90 |
+| 5 h | + Forge | 88 (harrow) | every surface biome, the lumen grotto, dungeons | all but the 14 bosses, hp <= 300 |
+| 20 h | + Resonator | 98 | everything | everything |
+
+| Tier | Total | New | Share | Tools | Weapons | Worn | Food | Building | Other |
+|---|---|---|---|---|---|---|---|---|---|
+| 10 min | 235 | 235 | 35 % | 12 | 24 | 13 | 23 | 108 | 51 |
+| 1 h | 529 | 294 | 44 % | +19 | +4 | +11 | +56 | +153 | +50 |
+| 5 h | 633 | 104 | 15 % | +5 | +3 | +6 | +12 | +48 | +29 |
+| 20 h | 674 | 41 | 6 % | +4 | +5 | +8 | +4 | +3 | +17 |
+
+The check fails on pacing when a tier's share leaves 10-35 / 25-45 / 15-35 / 5-20 %, when a tier adds nothing to tools, weapons, worn, food or building, or when a later tier loses something.
+
+Before the fixes the split was 38 / 50 / 6 / 5 %: nearly everything was makeable inside the first hour and the Forge opened almost nothing. What moved:
+- **Out of the first ten minutes (needs russet or the Loom):** carved stone and chalk, pillars, tiles, statue, well, birdbath, market counter, bookshelf, and the panel and shingle of each wood now take 1 russet; the six dyed wools are Loom work.
+- **To the Forge (5 h):** stained panes, glazed tiles, lumen, leaded and smoked glass, glass block, bullseye pane, saltglass pane; chain, grille, sealed and verdigris plate, wen tile, gilt trim, clock, chandelier, weathervane, lamp post, storm and shuttered lanterns, mirror, scales, sconce, brazier, high seat, sundial, wind chime; bell, grapnel, saddle, hand lantern, lanterns from a core; the bellmetal gear (frost brand, gust bag, bell shield, crier's bell, censer, storm jar, storm glider, barding, tripwire chime, bell collar, hush lyre, rain rattle, keepsake brooch, pearl focus); eleven draughts (bitter, ember, featherfall, gill, ironbark, stride, thunder cordial, springheel jelly, mendwort salve, moon milk, starwort tisane).
+- **To the Resonator (20 h):** blink tonic, giant tonic, shade elixir.
+
+Still uneven, and not fixable from recipe files:
+- Building is 108 of the 235 things at ten minutes, because the valley's own cottages hand over clearpane, brick and four woods.
+- Wen drops from the tidewalker (hp 50, shore), so bellmetal is reachable in the first hour without finding wen ore. The Forge moves above keep bellmetal *work* at 5 h; the metal itself arrives early.
+- The 5 h tier adds only 5 tools and 3 weapons.
+
+## Notes for recipes/machines.ron (its author still edits it)
+- No errors and nothing unreachable in it today. `gust_vent` and `tone_pipe` ask for block `reed`; that works only through the sickle rule, so the player needs a sickle before either.
+- About 37 machine blocks become makeable in the 1 h tier at the Bench and almost none later. Moving the powered pieces (anything taking bellmetal, wen, a lantern core or quicksilt) to `station: Forge` would lift the thin 5 h tier and take pressure off the first hour.
+- `keening_fork`, `rain_drum` and `keening_lamp` are its only 20 h pieces.

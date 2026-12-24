@@ -1,6 +1,7 @@
 //! My Worlds as small framed paintings on shelves, Creations as specimens pinned to a cloth board, Import as a
 //! letter being checked (docs/ART_UI.md). Selection, filtering and actions are the v1 ones in home_library.rs.
 use super::{craft::*, library::{fact, KINDS}, main::{HomeUi, Screen}, model::*, paper::object_rect};
+use crate::scribe::Face;
 use crate::*;
 use ws_types::*;
 
@@ -14,6 +15,15 @@ fn note(ui: &mut Ui, key: &str, r: Rect, seed: u32, body: impl FnOnce(&mut Ui, f
     let foot = Rect::new(b.x, b.bottom() - 36.0, b.w, 36.0);
     on_paper(ui, |ui| ui.scroll(key, Rect::new(b.x, b.y, b.w, b.h - 48.0), |ui| { let w = ui.avail().w; body(ui, w); ui.space(8.0); }));
     foot
+}
+
+/// The ink drawing of a creation: of the thing itself when this game knows it, else of what its name and origin suggest.
+fn specimen(ui: &mut Ui, r: Rect, c: &CreationCard, seed: u32) {
+    let reg = &ws_content::content().registry;
+    let mut sk = if reg.exists(c.thing) { Sketch::of_thing(c.thing, reg) } else { Sketch::of_words(&c.name, reg) };
+    if matches!(sk, Sketch::Unknown) { sk = Sketch::of_words(&c.made_from, reg); }
+    if matches!(sk, Sketch::Unknown) { sk = match c.thing.kind { ThingKind::Creature => Sketch::Person, ThingKind::Block => Sketch::Block(Shape::Cube), ThingKind::Item => Sketch::Item(ItemRole::Material, ToolClass::None), ThingKind::Spell => Sketch::Spell, ThingKind::Building => Sketch::House }; }
+    ui.sketch(r, &sk, &Pen::ink(1.3).seed(seed).wobble(0.5));
 }
 
 fn heading(ui: &mut Ui, text: &str) { let c = ui.th.ink3; ui.space(6.0); ui.label(text, TextStyle::BookCaption, c); }
@@ -35,7 +45,7 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
             plank(ui, Rect::new(r.x + r.w * 0.5 - 260.0, pic.bottom() + 9.0, 520.0, 14.0), Wood::Dark, 3);
             frame(ui, pic, 1, 0.0);
             ui.fill(pic, 0.0, rgb(PAPER_DIM));
-            ui.text_in(pic, "nothing painted yet", HAND, rgba(INK, 0.6), Align::Center);
+            hand_in(ui, pic, "nothing painted yet", rgba(INK, 0.6), Align::Center);
             chalk(ui, Rect::new(r.x, pic.bottom() + 44.0, r.w, 30.0), "Every world starts in the same valley. Yours will not stay that way.", TextStyle::Book, Align::Center);
             if tag(ui, "New World", Rect::new(r.x + r.w * 0.5 - 88.0, pic.bottom() + 92.0, 176.0, 44.0), Tag::Stamp).clicked { go = Some(Screen::NewWorld); }
             done = tag(ui, "Back", Rect::new(r.x + r.w * 0.5 - 50.0, pic.bottom() + 150.0, 100.0, 36.0), Tag::Plain).clicked;
@@ -75,15 +85,19 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
                         let resp = ui.interact_r(id, base.inset(-9.0), 3.0);
                         let lift = ui.spring("lift", if chosen { 1.0 } else if resp.hovered { 0.5 } else { 0.0 }, 0.3, 0.7);
                         let pic = base.offset(0.0, -5.0 * lift);
+                        // Leaning against the wall: turned a hair about its foot on the shelf.
+                        let turn = (h01(seed, 5) - 0.5) * 0.04 * (1.0 - lift);
+                        ui.with_rot(turn, [pic.x + pic.w * 0.5, pic.bottom() + 9.0], |ui| {
                         frame(ui, pic, seed, lift);
-                        if x.thumb != 0 { ui.image(pic, x.thumb, 0.0); } else { ui.fill(pic, 0.0, rgb(PAPER_DIM)); ui.text_in(pic, "not painted yet", HAND, rgba(INK, 0.55), Align::Center); }
+                        if x.thumb != 0 { ui.image(pic, x.thumb, 0.0); } else { ui.fill(pic, 0.0, rgb(PAPER_DIM)); hand_in(ui, pic, "not painted yet", rgba(INK, 0.55), Align::Center); }
                         if !chosen && !resp.hovered { ui.fill(pic, 0.0, rgba(0x000000, 0.16)); }
+                        });
                         // The name on a scrap tucked under the shelf's edge.
                         let name = safe(&x.name, 28);
-                        let lw = (ui.measure(&name, HAND) + 24.0).min(pw + 10.0);
+                        let lw = (hand_w(ui, &name) + 24.0).min(pw + 10.0);
                         let lr = Rect::new(base.x + (pw - lw) * 0.5, shelf_y + 16.0, lw, 24.0);
-                        ui.gradient(lr, 1.5, rgb(PAPER_LIT), rgb(PAPER));
-                        ui.text_in(lr.inset_xy(6.0, 0.0), &name, HAND, rgb(INK), Align::Center);
+                        ui.with_rot((h01(seed, 6) - 0.5) * 0.06, lr.center(), |ui| scrap(ui, lr, seed, 1.5));
+                        hand_in(ui, lr.inset_xy(6.0, 0.0), &name, rgb(INK), Align::Center);
                         if chosen { ui.fill(Rect::new(lr.x + 8.0, lr.bottom() - 4.0, lr.w - 16.0, 1.5), 0.0, rgba(RED_INK, 0.9)); }
                         if resp.hovered { ui.cursor = Cursor::Pointer; }
                         if resp.clicked { if chosen { play = Some(i); } else { pick = Some(i); } }
@@ -109,15 +123,15 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
                 lib.buf.clear(); ago(x.now, x.last_played, &mut lib.buf); fact(ui, "Played", &lib.buf);
                 lib.buf.clear(); file_size(x.bytes, &mut lib.buf); fact(ui, "Size", &lib.buf);
                 if !x.forked_from.is_empty() { let s = safe(&x.forked_from, 48); fact(ui, "Fork of", &s); }
-                if !x.truth.is_empty() { heading(ui, "Its strange truth"); let s = safe(&x.truth, 200); ui.paragraph(&s, HAND, th.ink1); }
+                if !x.truth.is_empty() { heading(ui, "Its strange truth"); let s = safe(&x.truth, 200); hand_par(ui, &s, th.ink1); }
                 heading(ui, "Lately");
-                if x.history.is_empty() { ui.label("Nothing has changed here yet.", HAND, th.ink3); }
+                if x.history.is_empty() { hand_label(ui, "Nothing has changed here yet.", th.ink3); }
                 for line in x.history.iter().take(5) {
                     let s = safe(line, 96);
-                    let hgt = ui.measure_wrap(&s, HAND, aw - 14.0).max(20.0);
+                    let hgt = hand_h(ui, &s, aw - 14.0).max(20.0);
                     let r = ui.alloc(aw, hgt);
                     ui.fill(Rect::new(r.x, r.y + 11.0, 6.0, 1.5), 0.0, rgba(INK, 0.7));
-                    ui.text_wrap(Rect::new(r.x + 14.0, r.y, r.w - 14.0, r.h), &s, HAND, th.ink1, 3);
+                    hand_wrap(ui, Rect::new(r.x + 14.0, r.y, r.w - 14.0, r.h), &s, th.ink1, 3);
                 }
             });
             if tag(ui, "Play", Rect::new(foot.right() - 110.0, foot.y - 6.0, 110.0, 44.0), Tag::Stamp).clicked { ui.emit(UiAction::OpenWorld(x.id.clone())); }
@@ -176,7 +190,7 @@ pub(super) fn import(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, open: bool) -
             ui.area(Rect::new(b.x, b.y, b.w, b.h - 50.0), |ui| {
                 let name = safe(&im.file, 64);
                 ui.label(&name, TextStyle::BookTitle, th.ink1);
-                ui.label("Treated as a stranger's letter: read, never obeyed.", HAND, th.ink2);
+                hand_label(ui, "Treated as a stranger's letter: read, never obeyed.", th.ink2);
                 ui.space(6.0);
                 // The checks, ticked off in ink as they pass.
                 for (step, state, why) in &im.steps {
@@ -190,9 +204,9 @@ pub(super) fn import(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, open: bool) -
                     let s = safe(step, 48);
                     ui.text_in(Rect::new(r.x + 30.0, r.y, 220.0, r.h), &s, TextStyle::Book, if *state == StepState::Pending { th.ink3 } else { th.ink1 }, Align::Left);
                     let s = if why.is_empty() { word.to_string() } else { safe(why, 64) };
-                    ui.text_in(Rect::new(r.x + 250.0, r.y, r.w - 250.0, r.h), &s, HAND, if *state == StepState::Failed { th.bad } else { th.ink2 }, Align::Right);
+                    hand_in(ui, Rect::new(r.x + 250.0, r.y, r.w - 250.0, r.h), &s, if *state == StepState::Failed { th.bad } else { th.ink2 }, Align::Right);
                 }
-                for wn in im.warnings.iter().take(4) { let s = safe(wn, 96); ui.label(&s, HAND, th.warn); }
+                for wn in im.warnings.iter().take(4) { let s = safe(wn, 96); hand_label(ui, &s, th.warn); }
                 ui.space(6.0);
                 if im.failed() {
                     ui.paragraph("This one could not be brought in. Nothing was kept.", TextStyle::Book, th.ink1);
@@ -206,13 +220,12 @@ pub(super) fn import(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, open: bool) -
                             frame(ui, pic, 5, 0.0);
                             if w.thumb != 0 { ui.image(pic, w.thumb, 0.0); } else { ui.fill(pic, 0.0, rgb(PAPER_DIM)); }
                             ui.text_in(Rect::new(r.x + 160.0, r.y + 22.0, r.w - 240.0, 26.0), &name, TextStyle::BookEm, th.ink1, Align::Left);
-                            ui.text_in(Rect::new(r.x + 160.0, r.y + 48.0, r.w - 240.0, 22.0), &line, HAND, th.ink2, Align::Left);
+                            hand_in(ui, Rect::new(r.x + 160.0, r.y + 48.0, r.w - 240.0, 22.0), &line, th.ink2, Align::Left);
                             // Passed: sealed in wax.
                             let seal = Rect::new(r.right() - 62.0, r.y + 22.0, 50.0, 50.0);
-                            ui.shadow(seal.offset(1.0, 3.0), 25.0, 4.0, rgba(0x000000, 0.3));
-                            ui.gradient(seal, 25.0, rgb(0xB5483A), rgb(0x8C2F2A));
-                            ui.stroke(seal.inset(6.0), 19.0, rgba(0x5E1D1A, 0.6), 1.5);
-                            ui.icon(seal.inset(15.0), Icon::Check, rgba(0x5E1D1A, 0.9));
+                            ui.seal(seal.center(), 25.0, rgb(0x8A2B22), 7, 1.0);
+                            let cc = seal.center();
+                            ui.stroke_path(&Pen::new(InkKind::Carve, 2.2, rgba(0x4E1512, 0.9)).wobble(0.0), &[[cc[0] - 9.0, cc[1] + 1.0], [cc[0] - 3.0, cc[1] + 8.0], [cc[0] + 10.0, cc[1] - 8.0]]);
                         }
                         None => ui.label("Brought in. It is on the shelf.", TextStyle::Book, th.ink1),
                     }
@@ -245,11 +258,10 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         // The board: undyed cloth stretched in a plain wooden frame.
         let gw = r.w - NOTE_W - 28.0;
         let board = Rect::new(r.x, r.y, gw, r.h);
-        ui.shadow(board.offset(2.0, 8.0), 3.0, 12.0, rgba(0x000000, 0.32));
-        ui.gradient(board, 3.0, rgb(WOOD_LIT), rgb(WOOD));
-        let cloth = board.inset(10.0);
-        ui.gradient(cloth, 1.0, rgb(0xDAD0B6), rgb(LINEN));
-        ui.stroke(cloth, 1.0, rgba(0x000000, 0.22), 1.0);
+        ui.stuff(board, Stuff::Wood).radius(2.0).lift(8.0).thick(4.0).seed(41).draw();
+        let cloth = board.inset(11.0);
+        ui.fill(cloth.inset(-1.5), 1.0, rgba(0x20160C, 0.5));
+        ui.stuff(cloth, Stuff::Canvas).seed(43).draw();
         let b = cloth.inset_xy(18.0, 14.0);
         on_paper(ui, |ui| {
             let th = ui.th;
@@ -261,7 +273,7 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
             let grid = Rect::new(b.x, b.y + 82.0, b.w, b.h - 82.0 - 46.0);
             if cs.is_empty() {
                 ui.text_in(Rect::new(grid.x, grid.y + 70.0, grid.w, 30.0), "Nothing pinned yet", TextStyle::BookTitle, th.ink1, Align::Center);
-                ui.text_in(Rect::new(grid.x, grid.y + 106.0, grid.w, 26.0), "Fuse or describe something in a world, then keep it.", HAND, th.ink2, Align::Center);
+                hand_in(ui, Rect::new(grid.x, grid.y + 106.0, grid.w, 26.0), "Fuse or describe something in a world, then keep it.", th.ink2, Align::Center);
             } else if lib.corder.is_empty() {
                 ui.text_in(Rect::new(grid.x, grid.y + 70.0, grid.w, 30.0), "Nothing of that kind", TextStyle::BookTitle, th.ink1, Align::Center);
             }
@@ -282,15 +294,18 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
                             let resp = ui.interact_r(id, card, 3.0);
                             let lift = ui.spring("lift", if chosen { 1.0 } else if resp.hovered { 0.5 } else { 0.0 }, 0.3, 0.7);
                             let card = card.offset(0.0, -3.0 * lift);
-                            ui.shadow(card.offset(1.5, 3.0 + 4.0 * lift), 2.0, 5.0 + 4.0 * lift, rgba(0x000000, 0.26));
-                            ui.gradient(card, 2.0, rgb(PAPER_LIT), rgb(PAPER));
-                            ui.thing(Rect::new(card.x + (card.w - 70.0) * 0.5, card.y + 16.0, 70.0, 70.0), c.thing, false);
+                            // Hanging from one pin, so it turns a little about it.
+                            let turn = (h01(seed, 9) - 0.5) * 0.07;
+                            ui.with_rot(turn, [card.x + card.w * 0.5, card.y + 7.0], |ui| {
+                            scrap(ui, card, seed, 2.0 + 3.0 * lift);
+                            specimen(ui, Rect::new(card.x + (card.w - 74.0) * 0.5, card.y + 14.0, 74.0, 74.0), c, seed);
                             let name = safe(&c.name, 48);
                             let nr = Rect::new(card.x + 8.0, card.y + 90.0, card.w - 16.0, 24.0);
-                            ui.text_in(nr, &name, HAND, th.ink1, Align::Center);
+                            hand_in(ui, nr, &name, th.ink1, Align::Center);
                             ui.text_in(Rect::new(card.x + 8.0, card.y + 113.0, card.w - 16.0, 18.0), c.thing.kind.label(), TextStyle::BookCaption, th.ink3, Align::Center);
-                            if chosen { let w = (ui.measure(&name, HAND) + 22.0).min(nr.w + 6.0); ink_ring(ui, Rect::new(nr.x + (nr.w - w) * 0.5, nr.y, w, nr.h), RED_INK, 1.0); }
+                            if chosen { let w = (hand_w(ui, &name) + 22.0).min(nr.w + 6.0); ink_ring(ui, Rect::new(nr.x + (nr.w - w) * 0.5, nr.y, w, nr.h), RED_INK, 1.0); }
                             pin(ui, card.x + card.w * 0.5, card.y + 7.0);
+                            });
                             if resp.hovered { ui.cursor = Cursor::Pointer; }
                             if resp.clicked { pick = Some(c.thing); ui.sound("click"); }
                         });
@@ -308,16 +323,16 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
             let foot = note(ui, "specimen_note", nr, 33, |ui, aw| {
                 let th = ui.th;
                 let t = ui.alloc(aw, 108.0);
-                ui.thing(Rect::new(t.x + (t.w - 100.0) * 0.5, t.y + 4.0, 100.0, 100.0), c.thing, false);
+                specimen(ui, Rect::new(t.x + (t.w - 104.0) * 0.5, t.y + 2.0, 104.0, 104.0), c, 7);
                 let name = safe(&c.name, 48);
                 ui.label(&name, TextStyle::BookTitle, th.ink1);
                 lib.buf.clear(); lib.buf.push_str(c.thing.kind.label());
                 if !c.origin.is_empty() { lib.buf.push_str(", from "); lib.buf.push_str(&safe(&c.origin, 32)); }
                 ui.label(&lib.buf, TextStyle::BookCaption, th.ink3);
-                if !c.made_from.is_empty() { let s = safe(&c.made_from, 120); ui.paragraph(&s, HAND, th.ink2); }
+                if !c.made_from.is_empty() { let s = safe(&c.made_from, 120); hand_par(ui, &s, th.ink2); }
                 if !c.props.is_empty() { heading(ui, "What it is"); ui.prop_bars(&c.props[..c.props.len().min(6)]); }
-                if !c.behaviours.is_empty() { heading(ui, "What it does"); for s in c.behaviours.iter().take(3) { let s = safe(s, 160); ui.paragraph(&s, HAND, th.ink1); } }
-                if !c.limits.is_empty() { heading(ui, "Limits"); for s in c.limits.iter().take(4) { let s = safe(s, 120); ui.paragraph(&s, HAND, th.warn); } }
+                if !c.behaviours.is_empty() { heading(ui, "What it does"); for s in c.behaviours.iter().take(3) { let s = safe(s, 160); hand_par(ui, &s, th.ink1); } }
+                if !c.limits.is_empty() { heading(ui, "Limits"); for s in c.limits.iter().take(4) { let s = safe(s, 120); hand_par(ui, &s, th.warn); } }
             });
             let bring = Rect::new(foot.right() - 172.0, foot.y - 6.0, 172.0, 44.0);
             on_paper(ui, |ui| match last_world {

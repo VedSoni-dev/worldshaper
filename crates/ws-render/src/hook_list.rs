@@ -5,7 +5,7 @@
 use crate::entities::{self, Bubbles, Entities, EntityFrame, PartBatch, PartGpu, PartInst, PartView, SceneParams, MAX_BLOBS, MAX_PARTS};
 use crate::forming::{Forming, FormingGpu};
 use crate::particles::{ParticleGpu, Particles, MAX_PARTICLES};
-use crate::ui_pass::{FontText, UiPass};
+use crate::ui_pass::UiPass;
 use crate::{gpu::Gpu, hooks::*, FrameInput, DEPTH_FORMAT, SHADOW_FORMAT};
 use glam::{Mat4, Vec3};
 use std::sync::Arc;
@@ -18,7 +18,7 @@ struct Extras {
     reg: Arc<Registry>, people: Arc<Vec<Appearance>>,
     ents: Entities, parts: PartGpu, view: PartView, shadow_view: PartView, hand_view: PartView, batch: PartBatch, blob_batch: PartBatch, hand_batch: PartBatch, hand: Vec<PartInst>,
     particles: Particles, particle_gpu: ParticleGpu, forming: Forming, forming_gpu: FormingGpu,
-    ui: UiPass, bubbles: Bubbles, text: FontText, bubble_draws: Vec<Draw>,
+    ui: UiPass, bubbles: Bubbles, scribe: ws_ui::Scribe, bubble_draws: Vec<Draw>,
     shadows: bool, hi: bool, draws: u32,
 }
 impl Extras {
@@ -27,7 +27,7 @@ impl Extras {
         let parts = PartGpu::with_shadows(d, q, gpu.hdr_format, DEPTH_FORMAT, SHADOW_FORMAT, 1, true, Some((&shared.shadow_view, &shared.shadow_sampler)));
         Extras { reg: Arc::new(Registry::default()), people: Arc::new(Vec::new()), ents: Entities::new(), view: parts.view(d), shadow_view: parts.view(d), hand_view: parts.view(d), batch: parts.batch(d, MAX_PARTS), blob_batch: parts.batch(d, MAX_BLOBS), hand_batch: parts.batch(d, 256), hand: Vec::with_capacity(256), parts,
             particles: Particles::new(), particle_gpu: ParticleGpu::new(d, gpu.hdr_format, Some(DEPTH_FORMAT), 1, true), forming: Forming::new(), forming_gpu: FormingGpu::new(d, gpu.hdr_format, Some(DEPTH_FORMAT), 1, true),
-            ui: UiPass::new(d, q, gpu.out_format), bubbles: Bubbles::default(), text: FontText::new(), bubble_draws: Vec::with_capacity(256), shadows: false, hi: true, draws: 0 }
+            ui: UiPass::new(d, q, gpu.out_format), bubbles: Bubbles::default(), scribe: ws_ui::Scribe::new(), bubble_draws: Vec::with_capacity(256), shadows: false, hi: true, draws: 0 }
     }
 }
 /// Scene uniform that matches what the terrain shaders see (docs/build/render-hooks.md).
@@ -86,9 +86,10 @@ impl Pass for Extras {
         self.ui.begin(ctx.time);
         let scale = f.ui.map(|l| l.scale).filter(|s| *s > 0.0).unwrap_or((ctx.out_size.1 as f32 / 720.0).clamp(1.0, 3.0));
         let canvas = [ctx.out_size.0 as f32 / scale, ctx.out_size.1 as f32 / scale];
-        self.text.fonts.begin(scale, 1.0); self.bubble_draws.clear();
-        self.bubbles.draw(ctx.dt, &self.ents, cam, ctx.view_proj, canvas, &mut self.text, &mut self.bubble_draws);
-        let dirty = self.text.fonts.take_dirty(); self.ui.upload_atlas(q, 1, self.text.fonts.atlas(), dirty);
+        // speech is laid out by ws-ui's shared scrap function with the embedded fonts; its atlas is the pass's second glyph atlas
+        self.scribe.begin(scale); self.bubble_draws.clear();
+        self.bubbles.draw_scraps(ctx.dt, &self.ents, cam, ctx.view_proj, canvas, &mut self.scribe, &mut self.bubble_draws);
+        let dirty = self.scribe.take_dirty(); self.ui.upload_atlas(q, 1, self.scribe.atlas(), dirty);
         self.ui.add(&self.bubble_draws, scale, true);
         if let Some(list) = f.ui { self.ui.upload_atlas(q, 0, f.atlas, list.atlas_dirty); self.ui.add(&list.items, scale, false); }
         self.ui.finish(&gpu.device, q, ctx.out_size);

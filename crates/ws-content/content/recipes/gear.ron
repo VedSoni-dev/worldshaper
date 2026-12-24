@@ -79,7 +79,7 @@
 (key: "barding", inputs: [(Exact((kind: Item, key: "hide")), 4), (Exact((kind: Item, key: "bellmetal")), 2), (Exact((kind: Item, key: "cord")), 2)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "barding"), 1), known: true),
 (key: "riding_goad", inputs: [(Exact((kind: Item, key: "stick")), 1), (Exact((kind: Item, key: "honeycomb")), 1), (Exact((kind: Item, key: "cord")), 1)], output: ((kind: Item, key: "riding_goad"), 1), known: true),
 (key: "guard_collar", inputs: [(Exact((kind: Item, key: "hide")), 1), (Exact((kind: Item, key: "fang")), 2), (Exact((kind: Item, key: "russet")), 1)], station: Bench, ticks: 20, output: ((kind: Item, key: "guard_collar"), 1), known: true),
-(key: "bell_collar", inputs: [(Exact((kind: Item, key: "hide")), 1), (Exact((kind: Item, key: "bellmetal")), 1), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 20, output: ((kind: Item, key: "bell_collar"), 1), known: true),
+(key: "bell_collar", inputs: [(Exact((kind: Item, key: "hide")), 1), (Exact((kind: Item, key: "bellmetal")), 1), (Exact((kind: Item, key: "cord")), 1)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "bell_collar"), 1), known: true),
 // ---- Gadgets and travel
 (key: "gust_bag", inputs: [(Exact((kind: Item, key: "bellows")), 2), (Exact((kind: Item, key: "bellmetal")), 1), (Exact((kind: Item, key: "cord")), 2)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "gust_bag"), 1), known: true),
 (key: "vault_pole", inputs: [(Exact((kind: Item, key: "stick")), 6), (Exact((kind: Item, key: "cord")), 2)], output: ((kind: Item, key: "vault_pole"), 1), known: true),
@@ -92,7 +92,7 @@
 (key: "game_call", inputs: [(Exact((kind: Item, key: "stick")), 1), (Exact((kind: Item, key: "feather")), 1), (Exact((kind: Item, key: "fiber")), 1)], output: ((kind: Item, key: "game_call"), 1), known: true),
 (key: "shrill_whistle", inputs: [(Exact((kind: Item, key: "bone")), 1), (Exact((kind: Item, key: "fang")), 1)], output: ((kind: Item, key: "shrill_whistle"), 1), known: true),
 (key: "marching_drum", inputs: [(Exact((kind: Item, key: "hide")), 1), (Exact((kind: Block, key: "plank")), 2), (Exact((kind: Item, key: "cord")), 2)], station: Bench, ticks: 20, output: ((kind: Item, key: "marching_drum"), 1), known: true),
-(key: "hush_lyre", inputs: [(Exact((kind: Block, key: "plank")), 2), (Exact((kind: Item, key: "wen")), 2), (Exact((kind: Item, key: "cord")), 4)], station: Bench, ticks: 40, output: ((kind: Item, key: "hush_lyre"), 1), known: true),
+(key: "hush_lyre", inputs: [(Exact((kind: Block, key: "plank")), 2), (Exact((kind: Item, key: "wen")), 2), (Exact((kind: Item, key: "cord")), 4)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "hush_lyre"), 1), known: true),
 (key: "crier_bell", inputs: [(Exact((kind: Item, key: "bellmetal")), 2), (Exact((kind: Item, key: "stick")), 1)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "crier_bell"), 1), known: true),
 (key: "moth_flute", inputs: [(Exact((kind: Item, key: "bone")), 1), (Exact((kind: Item, key: "lumen_dust")), 2)], station: Bench, ticks: 20, output: ((kind: Item, key: "moth_flute"), 1), known: true),
 (key: "deep_song_harp", inputs: [(Exact((kind: Item, key: "keening")), 2), (Exact((kind: Item, key: "harrow")), 1), (Exact((kind: Item, key: "cord")), 4)], station: Resonator, ticks: 400, output: ((kind: Item, key: "deep_song_harp"), 1), known: false),

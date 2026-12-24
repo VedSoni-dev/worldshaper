@@ -132,7 +132,7 @@ Each wild biome has a fast-breeding prey base, a larger grazer, at least one hun
 - New local signals: `lamp_out`, `air_scatter`, `fig_alarm`. None chain.
 - Habitat `y_max` was raised for hum_bee and whistlepup (230), dustrunner (200), and shorepincher, wrackpicker, surfrunner, tidewalker, stiltwader (120) so they fit the higher or inland biomes they were given.
 - No species is without a home: every one lists a biome or has `biomes: []`, which means anywhere its light, depth and cave limits allow.
-- Not placed in wild biomes on purpose: sea fish (water deeper than about 7 blocks is `open_sea` on every coast), cave species (they use `in_caves` under any biome), and the giants except thunderhoof (veldt).
+- Not placed in wild biomes on purpose: sea fish (water deeper than about 7 blocks is `open_sea` on every coast), cave species (they use `in_caves` under any biome), and the boss giants of `giants.ron` except thunderhoof (veldt). They keep their base biomes.
 
 ## Tuning
 - More or fewer of a species: `habitat.weight` (1 = once-a-world rare, 30 = everywhere).

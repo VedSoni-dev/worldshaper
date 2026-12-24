@@ -145,7 +145,7 @@
 // ---- furniture
 (key: "table", inputs: [(Exact((kind: Block, key: "plank")), 3), (Exact((kind: Item, key: "stick")), 4)], station: Bench, ticks: 20, output: ((kind: Block, key: "table"), 2), known: true),
 (key: "chair", inputs: [(Exact((kind: Block, key: "plank")), 2), (Exact((kind: Item, key: "stick")), 4)], station: Bench, ticks: 20, output: ((kind: Block, key: "chair"), 2), known: true),
-(key: "high_seat", inputs: [(Exact((kind: Block, key: "elder_plank")), 4), (Exact((kind: Item, key: "bellmetal")), 1), (Exact((kind: Item, key: "dyed_cloth")), 1)], station: Bench, ticks: 40, output: ((kind: Block, key: "high_seat"), 1), known: true),
+(key: "high_seat", inputs: [(Exact((kind: Block, key: "elder_plank")), 4), (Exact((kind: Item, key: "bellmetal")), 1), (Exact((kind: Item, key: "dyed_cloth")), 1)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Block, key: "high_seat"), 1), known: true),
 (key: "cushion", inputs: [(Exact((kind: Item, key: "cloth")), 2), (Exact((kind: Item, key: "wool_tuft")), 4)], station: Loom, ticks: 60, output: ((kind: Block, key: "cushion"), 2), known: true),
 (key: "shelf", inputs: [(Exact((kind: Block, key: "plank")), 2), (Exact((kind: Item, key: "stick")), 2)], station: Bench, ticks: 20, output: ((kind: Block, key: "shelf"), 4), known: true),
 (key: "bookshelf", inputs: [(Exact((kind: Block, key: "plank")), 6), (Exact((kind: Item, key: "hide")), 1), (Exact((kind: Item, key: "dye_black")), 1), (Exact((kind: Item, key: "russet")), 1)], station: Bench, ticks: 40, output: ((kind: Block, key: "bookshelf"), 1), known: true),
@@ -157,7 +157,7 @@
 (key: "strongbox", inputs: [(Exact((kind: Block, key: "harrow_plate")), 4), (Exact((kind: Item, key: "bellmetal")), 1)], station: Bench, ticks: 40, output: ((kind: Block, key: "strongbox"), 1), known: true),
 (key: "mirror", inputs: [(Exact((kind: Block, key: "clearpane")), 2), (Exact((kind: Item, key: "wen")), 1)], station: Forge, ticks: 200, fuel: 2, output: ((kind: Block, key: "mirror"), 2), known: true),
 (key: "clock", inputs: [(Exact((kind: Block, key: "elder_plank")), 4), (Exact((kind: Item, key: "bellmetal")), 3), (Exact((kind: Item, key: "cord")), 1), (Exact((kind: Block, key: "clearpane")), 1)], station: Forge, ticks: 200, fuel: 2, output: ((kind: Block, key: "clock"), 1), known: true),
-(key: "sundial", inputs: [(Exact((kind: Block, key: "dressed_stone")), 1), (Exact((kind: Item, key: "bellmetal")), 1)], station: Bench, ticks: 20, output: ((kind: Block, key: "sundial"), 1), known: true),
+(key: "sundial", inputs: [(Exact((kind: Block, key: "dressed_stone")), 1), (Exact((kind: Item, key: "bellmetal")), 1)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Block, key: "sundial"), 1), known: true),
 // ---- market
 (key: "market_counter", inputs: [(Exact((kind: Block, key: "plank")), 4), (Exact((kind: Block, key: "stonework")), 1), (Exact((kind: Item, key: "russet")), 1)], station: Bench, ticks: 20, output: ((kind: Block, key: "market_counter"), 2), known: true),
 (key: "awning", inputs: [(Exact((kind: Item, key: "cloth")), 2), (Exact((kind: Item, key: "stick")), 2), (Exact((kind: Item, key: "resin")), 1)], station: Loom, ticks: 60, output: ((kind: Block, key: "awning"), 4), known: true),
@@ -181,7 +181,7 @@
 (key: "bird_table", inputs: [(Exact((kind: Block, key: "plank")), 1), (Exact((kind: Item, key: "stick")), 2), (Exact((kind: Item, key: "hullgrain")), 2)], station: Bench, ticks: 20, output: ((kind: Block, key: "bird_table"), 1), known: true),
 (key: "stepping_stones", inputs: [(Exact((kind: Block, key: "stone")), 2)], station: Bench, ticks: 20, output: ((kind: Block, key: "stepping_stones"), 6), known: true),
 (key: "statue", inputs: [(Exact((kind: Block, key: "dressed_stone")), 3), (Exact((kind: Item, key: "russet")), 1)], station: Bench, ticks: 100, output: ((kind: Block, key: "statue"), 1), known: true),
-(key: "wind_chime", inputs: [(Exact((kind: Item, key: "bone")), 2), (Exact((kind: Item, key: "bellmetal")), 1), (Exact((kind: Item, key: "cord")), 2)], station: Bench, ticks: 20, output: ((kind: Block, key: "wind_chime"), 1), known: true),
+(key: "wind_chime", inputs: [(Exact((kind: Item, key: "bone")), 2), (Exact((kind: Item, key: "bellmetal")), 1), (Exact((kind: Item, key: "cord")), 2)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Block, key: "wind_chime"), 1), known: true),
 (key: "weathervane", inputs: [(Exact((kind: Item, key: "bellmetal")), 2), (Exact((kind: Item, key: "russet")), 1)], station: Forge, ticks: 200, fuel: 2, output: ((kind: Block, key: "weathervane"), 1), known: true),
 // ---- signs
 (key: "wall_sign", inputs: [(Exact((kind: Block, key: "plank")), 2), (Exact((kind: Item, key: "stick")), 1)], station: Bench, ticks: 20, output: ((kind: Block, key: "wall_sign"), 3), known: true),

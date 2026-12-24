@@ -18,3 +18,5 @@
 - [ ] sim: fire `Eaten` on items fed to creatures; honour Size, Levity, Charged, Flammable 0 on the player.
 - [ ] sim: player reverts emit `LawChanged` with actor = PLAYER; villager `EntityInfo.species` = villager key.
 - [ ] sim: feeding raises `Ate` with the player as Other, so `Ate(what: honeycomb)` never matches; the item key should be testable.
+- [ ] rules: re-hop charge from supported cells; per-cell cooldowns for cell rules; port three machine scenarios from docs/build/machines_check.py as tests; Touched on cells for creatures and items; fans and launchers move all entities.
+- [ ] audio/content: pitch on Fx sounds for music machines.

@@ -77,6 +77,7 @@ pub(crate) fn die(w: &mut World, e: &mut Entity, by: EntityId, kind: DamageKind)
     if w.player.mounted == e.id { w.player.mounted = EntityId::NONE; }
     if !e.stack.is_empty() { let st = std::mem::take(&mut e.stack); w.drop_item(e.center(), st, Vec3::new(0.0, 2.0, 0.0)); }
     if e.kind != EntKind::Creature { return; }
+    if by == EntityId::PLAYER { mourn(w, e); }
     // who killed it decides what is left: a wild hunter eats its kill, anyone else leaves the drops
     let mut eaten = false;
     if by.0 != 0 && by != EntityId::PLAYER {
@@ -103,6 +104,29 @@ pub(crate) fn die(w: &mut World, e: &mut Entity, by: EntityId, kind: DamageKind)
         let v = Vec3::new(rng.frange(-1.5, 1.5), 3.0, rng.frange(-1.5, 1.5));
         w.drop_item(e.center(), ItemStack::new(d.item, n), v);
     }
+}
+
+/// The player killed one of a social kind: the others that are near learn. Each loss makes them warier of
+/// people; after three they hide by day, go darker and quieter. This is the animal's own memory; the law
+/// engine may make the same change permanent for the whole kind.
+fn mourn(w: &mut World, dead: &Entity) {
+    if dead.props.get(Prop::Social) < 50 { return; }
+    let (def, pos, now, day) = (dead.def, dead.pos, w.tick, w.settings.ticks_per_day());
+    let mut losses = 1u16;
+    if dead.brain.pack != 0 && let Some(p) = w.creatures.packs.get_mut(dead.brain.pack as usize - 1) { p.losses = p.losses.saturating_add(1); losses = p.losses; p.next_birth = now + day * (1 + p.losses.min(6) as u64); }
+    let mut any = false;
+    for o in w.ents.list.iter_mut() {
+        if !o.alive || o.kind != EntKind::Creature || o.def != def || o.brain.state == State::Dead || o.owner.0 != 0 || o.pos.distance_squared(pos) > 56.0 * 56.0 { continue; }
+        any = true;
+        let aggr = o.props.get(Prop::Aggressive);
+        // wary: from the second loss on they run from people instead of standing their ground
+        let fear = (o.props.get(Prop::Fearful) + 20).max(if losses >= 2 || o.brain.pack == 0 { aggr.saturating_add(10) } else { 0 }).min(95);
+        o.props.set(Prop::Fearful, fear);
+        if losses >= 3 { o.props.set(Prop::Nocturnal, o.props.get(Prop::Nocturnal).max(80)); o.props.set(Prop::Stealth, (o.props.get(Prop::Stealth) + 20).min(90)); o.tint = 0x4A4E58; }
+        o.brain.foe = EntityId::PLAYER; o.brain.foe_until = now + day * 2;
+        if !o.brain.has(bit::FORCED) { o.brain.go(State::Flee); o.target = EntityId::PLAYER; }
+    }
+    if any { w.sound(pos, sym!("howl"), 1.0, 0.8); }
 }
 
 /// Land the blows queued while their attackers were being updated.

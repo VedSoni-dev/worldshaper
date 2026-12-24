@@ -28,6 +28,12 @@ pub struct CreatureState {
     /// Doors opened by villagers, closed again at the tick.
     pub doors: Vec<(BlockPos, u64)>,
     pub burrow_tokens: u8,
+    /// Packs with a den and a territory (spawn.rs).
+    pub packs: Vec<spawn::Pack>,
+    /// The start-of-world animals have been placed.
+    pub seeded: bool,
+    /// Middle and radius of where villagers live; wild hunters keep out. Radius 0 = no village loaded.
+    pub village: [f32; 3], pub village_r: f32,
     /// Running totals for tests, the bench and the Director.
     pub births: u32, pub kills_by_creatures: u32, pub spawned: u32, pub folded: u32,
     #[serde(skip)] pub scratch: Scratch,
@@ -188,16 +194,24 @@ fn needs(w: &mut World, e: &mut Entity, k: &Kind) {
 
 fn breed(w: &mut World, e: &mut Entity, rng: &mut Rng) {
     let br = e.props.get(Prop::Breeds) as u32;
-    if br == 0 || e.brain.has(bit::BABY) || e.brain.food < 5000 || w.tick < e.brain.breed_at || rng.below(1000) >= br || e.brain.state == State::Dead { return; }
+    let hunter = w.creatures.kinds.get(e.def as usize).is_some_and(|k| k.bits & K_HUNTER != 0);
+    // only the well fed breed; hunters need a full belly
+    let fed: u16 = if hunter { 7000 } else { 5500 };
+    if br == 0 || e.brain.has(bit::BABY) || e.brain.food < fed || w.tick < e.brain.breed_at || rng.below(1000) >= br || e.brain.state == State::Dead { return; }
     let (def, now, me) = (e.def, w.tick, e.id); let mut mate = None;
-    w.ents.for_near(e.pos, 4.0, |i, o| { if mate.is_none() && o.kind == EntKind::Creature && o.def == def && o.id != me && !o.brain.has(bit::BABY) && o.brain.food >= 5000 && now >= o.brain.breed_at && o.brain.state != State::Dead { mate = Some(i); } });
+    w.ents.for_near(e.pos, 4.0, |i, o| { if mate.is_none() && o.kind == EntKind::Creature && o.def == def && o.id != me && !o.brain.has(bit::BABY) && o.brain.food >= fed && now >= o.brain.breed_at && o.brain.state != State::Dead { mate = Some(i); } });
     let Some(m) = mate else { return };
+    // territory: a herd or pack only grows to the size its kind keeps; beyond that the land is taken
+    let room = w.reg.species.get(def as usize).map(|d| d.habitat.group_max.max(d.habitat.group_min).max(2) as u32 + 2).unwrap_or(6);
+    let mut kin = 1u32; w.ents.for_near(e.pos, if hunter { 56.0 } else { 26.0 }, |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { kin += 1; } });
+    if kin >= room { e.brain.breed_at = now + 600; return; }
     let at = (e.pos + w.ents.list[m].pos) * 0.5;
     let Some(id) = spawn::make(w, def, at, true, true) else { return };
     let rest = now + w.settings.ticks_per_day() / 2;
     e.brain.breed_at = rest; e.brain.food -= 1500;
     let o = &mut w.ents.list[m]; o.brain.breed_at = rest; o.brain.food = o.brain.food.saturating_sub(1500);
     if e.owner.0 != 0 && let Some(c) = w.ents.get_mut(id) { c.owner = e.owner; c.persist = true; c.brain.trust = 100; }
+    if e.brain.pack != 0 && let Some(c) = w.ents.get_mut(id) { c.brain.pack = e.brain.pack; c.brain.home = e.brain.home; }
     w.creatures.births += 1;
     w.emit(BlockPos::from_vec(at), me, EventKind::Born { who: id, species: e.species });
     w.fx(at + Vec3::Y * 0.8, sym!("hearts"), 0, 3);
@@ -330,7 +344,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     }
     if fighting { return; }
     // a hungry hunter with nothing in sight leaves its range to look for prey
-    if hunter && hungry && owner.is_none() && matches!(st0, State::Idle | State::Sleep) && e.brain.t > 40 && p.has(Prop::Speed)
+    if hunter && hungry && owner.is_none() && e.brain.pack == 0 && matches!(st0, State::Idle | State::Sleep) && e.brain.t > 40 && p.has(Prop::Speed)
         && let Some(d) = pick_wander(w, e, k, &mut rng, 28.0) { e.brain.home = BlockPos::from_vec(e.pos); e.brain.go(State::Wander); e.brain.set_dest(d); return; }
     // 6. food lying about
     if let Some((_, t)) = s.food { if st0 != State::Take || e.target != t { e.brain.go(State::Take); e.target = t; } return; }
@@ -388,9 +402,27 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
         let c = s.herd_c / s.herd_n as f32;
         if hdist(c, pos) > 16.0 - social as f32 / 10.0 { e.brain.go(State::Herd); e.brain.set_dest(c); return; }
     }
+    // wild hunters keep clear of where people live
+    let vr = w.creatures.village_r; let village = Vec3::from(w.creatures.village);
+    if hunter && vr > 0.0 && owner.is_none() && !enraged && hdist(village, pos) < vr + 20.0 && st0 != State::Return {
+        let away = (Vec3::new(pos.x - village.x, 0.0, pos.z - village.z)).normalize_or_zero();
+        let h = e.brain.home.center(); let d = if hdist(h, village) > vr + 30.0 { h } else { pos + away * 30.0 };
+        e.brain.go(State::Return); e.brain.set_dest(d); return;
+    }
+    // a pack shows itself at the edge of its wood at dusk, on the side the people are on
+    let pack = e.brain.pack as usize;
+    let range = if pack != 0 { w.creatures.packs.get(pack - 1).map(|p| p.r as f32).unwrap_or(40.0) } else { 40.0 };
+    if pack != 0 && w.time.phase == Phase::Dusk && matches!(st0, State::Idle | State::Wander) && let Some(pk) = w.creatures.packs.get(pack - 1) {
+        let c = pk.center.center(); let toward = if vr > 0.0 { village } else { pl.pos };
+        let dir = Vec3::new(toward.x - c.x, 0.0, toward.z - c.z).normalize_or_zero();
+        let side = rot(dir, ((me.0 % 7) as f32 - 3.0) * 0.16);
+        let edge = c + side * (pk.r as f32 * 0.82);
+        if hdist(edge, pos) > 6.0 { if let Some(q) = path::settle(w, BlockPos::from_vec(Vec3::new(edge.x, pos.y + 2.0, edge.z)), &Caps::BEAST).or_else(|| w.stand_y(edge.x.floor() as i32, edge.z.floor() as i32).map(|y| BlockPos::new(edge.x.floor() as i32, y, edge.z.floor() as i32))) { e.brain.go(State::Wander); e.brain.set_dest(Vec3::new(q.x as f32 + 0.5, q.y as f32, q.z as f32 + 0.5)); return; } }
+        else { if st0 != State::Idle { e.brain.go(State::Idle); } if e.tier == 0 && rng.below(40) == 0 { w.sound(pos, k.voice, 1.0, 0.9); } return; }
+    }
     // 12. home range
     let home = e.brain.home.center();
-    if st0 != State::Return && owner.is_none() && hdist(home, pos) > 40.0 { e.brain.go(State::Return); e.brain.set_dest(home); return; }
+    if st0 != State::Return && owner.is_none() && hdist(home, pos) > range { e.brain.go(State::Return); e.brain.set_dest(home); return; }
     // a sniff at food somebody dropped
     if let Some((d, it)) = s.sniff && st0 == State::Idle && d > 1.2 && e.brain.cd == 0 && rng.below(200) < p.get(Prop::Curious) as u32 + 20 && let Some(ip) = w.ents.get(it).map(|o| o.pos) {
         e.brain.go(State::Seek); e.brain.set_dest(ip); e.brain.look_at = it; e.brain.cd = 200; return;
@@ -421,13 +453,16 @@ fn find_food(w: &World, e: &Entity, rng: &mut Rng) -> Option<Vec3> {
 }
 
 fn pick_wander(w: &World, e: &Entity, k: &Kind, rng: &mut Rng, range: f32) -> Option<Vec3> {
-    let home = e.brain.home.center(); let far = hdist(home, e.pos) > 24.0 && e.owner.is_none(); let mut fallback = None;
+    let home = e.brain.home.center(); let pack_r = if e.brain.pack != 0 { w.creatures.packs.get(e.brain.pack as usize - 1).map(|p| p.r as f32 * 0.75) } else { None };
+    let far = hdist(home, e.pos) > pack_r.unwrap_or(24.0) && e.owner.is_none(); let mut fallback = None;
+    let shy = k.bits & K_HUNTER != 0 && e.owner.is_none() && w.creatures.village_r > 0.0;
     for _ in 0..4 {
         let a = rng.f32() * std::f32::consts::TAU; let d = rng.frange(3.0, range);
         let mut t = e.pos + Vec3::new(a.cos() * d, 0.0, a.sin() * d);
         if far { t = e.pos + (home - e.pos).normalize_or_zero() * d; t.y = e.pos.y; }
         let c = BlockPos::from_vec(t + Vec3::Y * 0.1);
         if !w.is_loaded(c) { continue; }
+        if shy && hdist(t, Vec3::from(w.creatures.village)) < w.creatures.village_r + 24.0 { continue; }
         if k.bits & K_WATER != 0 {
             for dy in [0, -1, 1, -2] { let q = c.offset(0, dy, 0); if w.flags(q) & P_FLUID != 0 && (w.flags(q.up()) & P_FLUID != 0 || dy <= 0) { return Some(Vec3::new(q.x as f32 + 0.5, q.y as f32 + 0.2, q.z as f32 + 0.5)); } }
             continue;
@@ -517,7 +552,9 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, sc: &mut Scratch, pl: &Pl, dt: u
                             // packs circle before they close in
                             if p.get(Prop::Social) >= 50 && k.bits & K_HUNTER != 0 && !e.brain.has(bit::STRUCK) && d < 7.0 && d > reach + 1.5 && !t.fleeing && !e.id.0.is_multiple_of(3) { e.brain.state = State::Circle; e.brain.t = 0; }
                             go = Some((t.pos, 1.0, reach * 0.7));
-                            let lost = d > 48.0 || (!e.brain.has(bit::FORCED) && e.brain.t > 500);
+                            let vr = w.creatures.village_r;
+                            let shy = vr > 0.0 && e.target != EntityId::PLAYER && e.owner.is_none() && !e.brain.has(bit::FORCED) && p.get(Prop::Aggressive) < 75 && e.brain.foe != e.target && hdist(t.pos, Vec3::from(w.creatures.village)) < vr + 8.0;
+                            let lost = d > 48.0 || shy || (!e.brain.has(bit::FORCED) && e.brain.t > 500);
                             if lost { e.brain.go(State::Idle); e.target = EntityId::NONE; e.brain.cd = 60; }
                             else if e.brain.stuck > 10 { unstick(w, e, sc, t.pos, dt); }
                         }
@@ -603,7 +640,7 @@ fn eat_block(w: &mut World, e: &mut Entity, at: BlockPos) {
     if w.settings.rules.creatures_grief {
         // plants get eaten down now and then; turf wears to its withered form under heavy grazing
         if f & P_SOLID == 0 { if rng.below(100) < 15 { w.set_cell(q, Cell::AIR); } }
-        else if rng.below(100) < 2 { let to = w.reg.form(cell.block(), Form::Withered); if to != cell.block() { w.set_block(q, to); } }
+        else if rng.below(100) < 4 { let to = w.reg.form(cell.block(), Form::Withered); if to != cell.block() { w.set_block(q, to); } }
     }
     if w.creatures.fires.len() < 512 { w.creatures.fires.push(Fire::new(&Trigger::Eaten, Host::Cell(q), q).by(e.id)); }
     if e.tier == 0 && rng.below(3) == 0 { w.sound(e.pos, sym!("eat"), 0.4, 1.0); }

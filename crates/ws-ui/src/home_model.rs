@@ -26,6 +26,10 @@ pub struct HomeData {
     pub bindings: Vec<(Action, String)>,
     /// The action waiting for a key press after `UiAction::Rebind`.
     pub listening: Option<Action>,
+    /// Bundles the player tied up with `UiAction::SavePreset` (name, settings), kept by ws-app. Up to 8 are shown.
+    pub presets: Vec<(String, WorldSettings)>,
+    /// Nothing has ever been played on this Mac: Home shows the first-run moment (name, look, go) instead of the signpost.
+    pub first_run: bool,
     /// True while the menu is drawn over a running game (Pause -> Settings). Hides nothing, only wording.
     pub in_game: bool,
 }
@@ -236,7 +240,7 @@ pub const OPTIONS: &[OptDef] = &[
     def(Opt::Villagers, "Villagers", "How many people live in Wrenfold at the start", OptTab::People, false, false, Ctl::Stepper { min: 0, max: 64 }),
     def(Opt::Emotion, "Emotion", "How strongly villagers feel and remember", OptTab::People, false, false, slider(0, 300, 10, Unit::Percent, FEEL_NAMES)),
     def(Opt::Magic, "Magic", "Strength of magic. None means no magicians.", OptTab::People, false, false, slider(0, 300, 10, Unit::Percent, MAGIC_NAMES)),
-    def(Opt::Powers, "Powers", "In survival: earned by what you do, yours from the start, or none. Creative has them all.", OptTab::People, false, false, Ctl::Segmented(POWERS)),
+    def(Opt::Powers, "Powers", "Fusing, imagining, flight and the rest: earned one by one from what you do, yours from the start, or never", OptTab::People, false, false, Ctl::Segmented(POWERS)),
     def(Opt::ChangeSpeed, "How fast the world changes", "How soon your deeds become laws", OptTab::Change, true, false, slider(0, 500, 10, Unit::Percent, SPEED_NAMES)),
     def(Opt::Wildness, "How wild changes get", "From sensible consequences to dream logic", OptTab::Change, true, false, slider(0, 300, 10, Unit::Percent, WILD_NAMES)),
     def(Opt::Director, "Director", "The hidden hand that turns events into stories", OptTab::Change, true, false, Ctl::Dropdown(DIRECTORS, DIRECTOR_HELP)),
@@ -364,6 +368,17 @@ pub fn apply_preset(s: &mut WorldSettings, i: usize) {
     enforce_classic(s);
 }
 
+/// Apply a bundle the player saved: its rules, on this world's own land, seed and truth (like the built-in ones).
+pub fn apply_saved(s: &mut WorldSettings, p: &WorldSettings) {
+    let keep = s.clone();
+    *s = WorldSettings { seed: keep.seed, classic_valley: keep.classic_valley, size: keep.size, terrain: keep.terrain, biomes: keep.biomes, single_biome: keep.single_biome, sea_level: keep.sea_level, strange_truth: keep.strange_truth, ai_enabled: keep.ai_enabled, ..p.clone() };
+    enforce_classic(s); s.sanitize();
+}
+/// Which saved bundle these settings are, if any.
+pub fn saved_of(s: &WorldSettings, saved: &[(String, WorldSettings)]) -> Option<usize> {
+    saved.iter().take(8).position(|(_, p)| { let mut t = s.clone(); apply_saved(&mut t, p); t == *s })
+}
+
 /// Which preset these settings are, if any. Geography, seed, truth and AI do not count, except where the
 /// preset itself sets them.
 pub fn preset_of(s: &WorldSettings) -> Option<usize> {
@@ -402,6 +417,7 @@ pub fn summary(s: &WorldSettings, biome_names: &[String], out: &mut String) {
         out.push('.');
     }
     let _ = write!(out, " {}, {}.", s.mode.label(), s.difficulty.label().to_lowercase());
+    if s.mode == GameMode::Creative { out.push_str(" Everything is unlocked from the first moment."); }
     // nature
     let mut bits: Vec<String> = Vec::new();
     if !s.rules.time_passes { bits.push("The sun never moves".into()); }
@@ -416,7 +432,7 @@ pub fn summary(s: &WorldSettings, biome_names: &[String], out: &mut String) {
     match s.villager_count { 0 => bits.push("Nobody lives here".into()), 1 => bits.push("One villager lives here".into()), n if n != d.villager_count => bits.push(format!("{n} villagers live here")), _ => {} }
     if s.emotion_pct != 100 { bits.push(format!("feelings run {}", name_for(FEEL_NAMES, s.emotion_pct as i32).unwrap_or("normal").to_lowercase())); }
     if s.magic_pct == 0 || !s.rules.magicians { bits.push("there is no magic".into()); } else if s.magic_pct != 100 { bits.push(format!("magic is {}", name_for(MAGIC_NAMES, s.magic_pct as i32).unwrap_or("normal").to_lowercase())); }
-    match s.powers { Powers::Earned => {} Powers::Given => bits.push("you begin with every power".into()), Powers::None => bits.push("you have no powers".into()) }
+    if s.mode != GameMode::Creative { match s.powers { Powers::Earned => {} Powers::Given => bits.push("you begin with every power".into()), Powers::None => bits.push("you never gain powers".into()) } }
     sentence(out, &bits);
     // change
     if s.change_speed_pct == 0 || !s.rules.laws_enabled {
@@ -710,7 +726,7 @@ pub fn demo_data() -> HomeData {
             (AiProvider::ChatGpt, false, "Not signed in on this Mac".into()), (AiProvider::ApiKey, false, "No key saved".into()), (AiProvider::Off, true, String::new()),
         ],
         ai_in_use: AiProvider::Local, key_tail: String::new(), key_from_env: false, version: "0.1.0".into(), import: ImportView::default(),
-        bindings: Action::ALL.iter().map(|a| (*a, crate::key_label(*a).to_string())).collect(), listening: None, in_game: false,
+        bindings: Action::ALL.iter().map(|a| (*a, crate::key_label(*a).to_string())).collect(), listening: None, in_game: false, presets: Vec::new(), first_run: false,
     }
 }
 

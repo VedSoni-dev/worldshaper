@@ -26,6 +26,7 @@ pub struct EditorCtx<'a> {
 }
 
 pub const WHY_FIXED: &str = "Set when the world was made";
+pub const WHY_CREATIVE: &str = "Creative: every power, thing and spell is yours from the first moment.";
 pub const WHY_CLASSIC: &str = "The Classic valley is the same for everyone. Turn it off to change this.";
 
 /// Draws the editor into the current area (put it inside a `scroll`). Returns true when `s` changed.
@@ -73,6 +74,12 @@ fn row(ui: &mut Ui, ed: &mut OptionEditor, s: &mut WorldSettings, d: &OptDef, cx
     if d.id == Opt::SingleBiome && (s.biomes != BiomeMix::Single || cx.biomes.is_empty()) { return false; }
     if d.id == Opt::SeasonDays && !s.seasons { return false; }
     if d.id == Opt::ClassicValley && cx.in_game { return false; }
+    if d.id == Opt::Powers && s.mode == GameMode::Creative {
+        // Creative has no unlocking at all: say so instead of offering a choice that does nothing.
+        ui.disabled(WHY_CREATIVE, |ui| { let mut all = 1usize; ui.segmented(d.label, &mut all, &["", "Everything unlocked", ""]); });
+        note(ui, WHY_CREATIVE);
+        return false;
+    }
     let why = if cx.in_game && d.fixed { WHY_FIXED } else if s.classic_valley && locked_by_classic(d.id) { WHY_CLASSIC } else { "" };
     let mut changed = false;
     if why.is_empty() { changed = control(ui, ed, s, d, cx); } else { ui.disabled(why, |ui| { control(ui, ed, s, d, cx); }); }

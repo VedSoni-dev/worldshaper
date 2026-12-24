@@ -15,6 +15,13 @@ pub const WOOD_LIT: u32 = 0xD2B588;
 pub const WOOD_DARK: u32 = 0x7C5C3D;
 pub const WOOD_OLD: u32 = 0x94806A;
 pub const PAINT: u32 = 0xEDE3C8;
+/// The wood material's own colour and the tints the boards use (for contrast checks).
+pub const WOOD_BASE: u32 = 0xB58D5C;
+pub const WOOD_TINT_OLD: u32 = 0x9E9A92;
+pub const WOOD_TINT_DARK: u32 = 0xA98A72;
+/// Lettering paint: cream on dark boards, umber on pale ones.
+pub const LETTER_CREAM: u32 = 0xF6EFDD;
+pub const LETTER_UMBER: u32 = 0x2A1C10;
 pub const PAINT_INK: u32 = 0x24403F;
 pub const BRASS: u32 = 0xC29A4E;
 pub const LINEN: u32 = 0xCFC3A6;
@@ -52,7 +59,7 @@ pub enum Wood { /** planed paleleaf */ Fresh, /** grey from weather */ Old, /** 
 
 /// A sawn plank: the wood material, a little thick, casting a small shadow on whatever is behind.
 pub fn plank(ui: &mut Ui, r: Rect, wood: Wood, seed: u32) {
-    let tint = match wood { Wood::Fresh | Wood::Painted => rgb(0xFFFFFF), Wood::Old => rgb(0xC4C0B6), Wood::Dark => rgb(0xA98A72) };
+    let tint = match wood { Wood::Fresh | Wood::Painted => rgb(0xFFFFFF), Wood::Old => rgb(WOOD_TINT_OLD), Wood::Dark => rgb(WOOD_TINT_DARK) };
     ui.stuff(r, Stuff::Wood).radius(2.0).seed(seed).tint(tint).lift(3.0).thick(3.0).draw();
     if wood == Wood::Painted {
         // One coat of limewash: the grain still shows through, the ends are left bare.
@@ -226,6 +233,21 @@ pub fn slip(ui: &mut Ui, key: &str, title: &str, open: bool, f: impl FnOnce(&mut
     if close { ui.sound("close"); }
     SheetResponse { visible: true, close }
 }
+
+/// Lettering cut into a board and then painted in: the paint is what you read, the cut gives it an edge.
+pub fn painted(ui: &mut Ui, r: Rect, s: &str, style: TextStyle, paint: Color, cut: Color, align: Align) {
+    ui.text_in(r.offset(0.7, 1.1), s, style, cut, align);
+    ui.text_in(r, s, style, paint, align);
+}
+
+/// WCAG contrast ratio of two sRGB colours (0xRRGGBB).
+pub fn contrast(a: u32, b: u32) -> f32 {
+    let lum = |c: u32| { let f = |v: u32| { let x = (v & 255) as f32 / 255.0; if x <= 0.03928 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) } }; 0.2126 * f(c >> 16) + 0.7152 * f(c >> 8) + 0.0722 * f(c) };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+/// `base` multiplied by `tint`, the way a tinted `Sheet` comes out.
+pub fn tinted(base: u32, tint: u32) -> u32 { let m = |s: u32| ((base >> s & 255) * (tint >> s & 255) / 255) << s; m(16) | m(8) | m(0) }
 
 /// Carved lettering: a dark cut with a thin lit lower edge.
 pub fn carved(ui: &mut Ui, r: Rect, s: &str, style: TextStyle, cut: Color, align: Align) {

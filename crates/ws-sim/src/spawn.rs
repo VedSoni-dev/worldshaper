@@ -14,8 +14,8 @@ pub const CELL_CAPS: [u32; 3] = [12, 3, 8];
 /// Loaded animals of one species allowed per 32 m section, and per cell when they breed.
 pub const PER_SECTION: u32 = 6;
 pub const BRED_PER_CELL: u32 = 8;
-/// Births stop here, below the hard cap of 48, so one kind never fills the whole view.
-pub const BRED_PER_SPECIES: u32 = 30;
+/// Backstop only: herds and packs are held by food and territory (creatures::breed) well before this.
+pub const BRED_PER_SPECIES: u32 = 44;
 pub const SPAWN_MIN: f32 = 24.0;
 pub const SPAWN_MAX: f32 = 96.0;
 pub const DESPAWN: f32 = 128.0;
@@ -24,6 +24,11 @@ pub const DESPAWN: f32 = 128.0;
 pub struct PopRow { pub species: Sym, /** not loaded right now */ pub n: u8, /** what the cell carries */ pub cap: u8 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CellPop { pub rows: Vec<PopRow>, /** species known when the table was last filled */ pub species_seen: u16 }
+
+/// A pack with a den: a fixed band that lives in its territory from the first tick, is never lost to
+/// distance, and grows back slowly (more slowly the more of it the player has killed).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Pack { pub species: Sym, pub den: BlockPos, /** middle and radius of the territory */ pub center: BlockPos, pub r: u16, pub want: u8, /** members not loaded right now */ pub virt: u8, /** killed by the player */ pub losses: u16, pub next_birth: u64 }
 
 #[inline] pub fn cell_of(x: i32, z: i32) -> (i32, i32) { (x >> 6, z >> 6) }
 #[inline] fn cell_of_pos(p: Vec3) -> (i32, i32) { cell_of(p.x.floor() as i32, p.z.floor() as i32) }
@@ -97,7 +102,9 @@ pub fn on_column(w: &mut World, c: ColumnPos, loaded: bool) {
 /// Put a loaded animal back into its cell's table and remove it without a trace.
 fn fold(w: &mut World, i: usize) {
     let (species, cell, dead) = { let e = &w.ents.list[i]; (e.species, cell_of_pos(e.pos), e.brain.state == State::Dead) };
-    if !dead && let Some(p) = w.creatures.pops.get_mut(&cell) && let Some(r) = p.rows.iter_mut().find(|r| r.species == species) && r.n < r.cap.max(1) { r.n += 1; }
+    let pk = w.ents.list[i].brain.pack as usize;
+    if !dead && pk != 0 && let Some(p) = w.creatures.packs.get_mut(pk - 1) { p.virt = p.virt.saturating_add(1); }
+    else if !dead && let Some(p) = w.creatures.pops.get_mut(&cell) && let Some(r) = p.rows.iter_mut().find(|r| r.species == species) && r.n < r.cap.max(1) { r.n += 1; }
     w.ents.list[i].alive = false; w.creatures.folded += 1;
     if w.player.mounted == w.ents.list[i].id { w.player.mounted = EntityId::NONE; }
 }
@@ -121,6 +128,10 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
         for (i, d) in reg.species.iter().enumerate().skip(first) {
             let Some(k) = w.creatures.kinds.get(i) else { continue };
             if k.cat != cat || !habitat_fits(&d.habitat, biome) || weights.is_full() { continue; }
+            // every kind has its own ranges: half the cells that would suit it are somebody else's
+            if rng::hash_pos(w.seed ^ 0x7465, cell.0, i as i32, cell.1) & 1 == 1 { continue; }
+            // a den's own pack is the only one of its kind around it
+            if w.creatures.packs.iter().any(|p| p.species == d.key && (p.center.x - (cell.0 * 64 + 32)).abs().max((p.center.z - (cell.1 * 64 + 32)).abs()) < p.r as i32 + 128) { continue; }
             // giants and bosses are events: one cell in 48 can hold a given one, and only one of it
             if k.bits & crate::entity::K_GIANT != 0 && !rng::hash_pos(w.seed ^ 0x6769, cell.0, i as i32, cell.1).is_multiple_of(48) { continue; }
             weights.push((i as u16, d.habitat.weight as u32));
@@ -186,9 +197,14 @@ pub fn step(w: &mut World) {
     for i in (phase..w.ents.list.len()).step_by(8) {
         let e = &w.ents.list[i];
         if !e.alive || e.kind != EntKind::Creature || e.persist || e.owner.0 != 0 || e.brain.state == State::Dead || e.brain.has(bit::FORCED) { continue; }
+        // a pack stays in its territory as long as the land is loaded
+        if e.brain.pack != 0 { continue; }
         if (e.pos.x - pp.x).abs().max((e.pos.z - pp.z).abs()) > DESPAWN { fold(w, i); }
     }
     if round.is_multiple_of(60) { regrow(w); }
+    if !w.creatures.seeded && w.is_loaded(BlockPos::from_vec(pp)) { w.creatures.seeded = true; seed(w); }
+    if round.is_multiple_of(20) { find_village(w); }
+    packs_step(w, round);
     if w.settings.creature_pct == 0 { return; }
     for a in 0..2u64 {
         let mut rng = w.rng(0x7370, a);
@@ -254,6 +270,108 @@ fn regrow(w: &mut World) {
         }
     }
     w.creatures.pops = pops;
+}
+
+fn find_village(w: &mut World) {
+    let (mut sum, mut n) = (Vec3::ZERO, 0u32);
+    for e in &w.ents.list { if e.alive && e.kind == EntKind::Villager { sum += e.brain.home.center(); n += 1; } }
+    if n < 3 { w.creatures.village_r = 0.0; return; }
+    let c = sum / n as f32; let mut r = 0.0f32;
+    for e in &w.ents.list { if e.alive && e.kind == EntKind::Villager { r = r.max(crate::entity::hdist(e.brain.home.center(), c)); } }
+    w.creatures.village = c.into(); w.creatures.village_r = r.clamp(12.0, 80.0);
+}
+
+fn ground_at(w: &World, x: i32, z: i32) -> Option<Vec3> {
+    let y = w.stand_y(x, z)?; let p = BlockPos::new(x, y, z);
+    (w.flags(p) & (P_SOLID | P_FLUID | P_HARM) == 0 && w.flags(p.down()) & P_HARM == 0).then(|| Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5))
+}
+
+/// Once, when the world starts: dens become packs, and there is life in view of where the player stands.
+fn seed(w: &mut World) {
+    let pp = w.player.pos; let (px, pz) = (pp.x.floor() as i32, pp.z.floor() as i32);
+    let marks = w.generator.landmarks(px, pz, 600);
+    // `<species>_den` is a den of that species; `<species>_wood` (if there is one) is its territory
+    for m in &marks {
+        let Some(name) = m.key.as_str().strip_suffix("_den") else { continue };
+        let species = Sym::new(name); let Some(d) = w.reg.species(species) else { continue };
+        let wood = marks.iter().find(|x| x.key.as_str().strip_suffix("_wood") == Some(name));
+        let (center, r) = wood.map(|x| (x.at, x.r.clamp(24, 96))).unwrap_or((m.at, 48));
+        let want = (d.habitat.group_max.max(d.habitat.group_min) as u32 + 1).clamp(4, 7) as u8;
+        if w.creatures.packs.len() < 16 && !w.creatures.packs.iter().any(|p| p.den == m.at) { w.creatures.packs.push(Pack { species, den: m.at, center, r, want, virt: want, losses: 0, next_birth: 0 }); }
+    }
+    // tables near a den must not hold more of its kind
+    let packs = w.creatures.packs.clone();
+    for p in &packs { for (c, pop) in w.creatures.pops.iter_mut() { if (p.center.x - (c.0 * 64 + 32)).abs().max((p.center.z - (c.1 * 64 + 32)).abs()) < p.r as i32 + 128 { pop.rows.retain(|r| r.species != p.species); } } }
+    // life in view at the first moment: a herd grazing close by, hens at the water, a deer at the trees.
+    // Each is skipped where the world has no such animal or no such place.
+    let f = crate::entity::dir_of(w.player.yaw); let mut rng = Rng::new(w.seed, 0, 0x73656564, 1);
+    if let Some(&def) = w.reg.species_ix.get(&sym!("woolback")) {
+        'herd: for a in [0.0f32, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 3.1] { let c = pp + crate::entity::rot(f, a) * 19.0; let mut n = 0;
+            for _ in 0..12 { if let Some(p) = ground_at(w, c.x as i32 + rng.range(-5, 5), c.z as i32 + rng.range(-5, 5)) && (p.y - pp.y).abs() < 6.0 && make(w, def, p, false, false).is_some() { n += 1; if n >= 5 { break 'herd; } } }
+            if n > 0 { break; } }
+    }
+    if let Some(&def) = w.reg.species_ix.get(&sym!("fenhen")) {
+        'water: for ring in [10, 16, 22, 30, 40, 52, 64] { for i in 0..16 { let a = (i as f32 * 2.4 + ring as f32) * 0.39; let (x, z) = (px + (a.cos() * ring as f32) as i32, pz + (a.sin() * ring as f32) as i32);
+            let Some(p) = ground_at(w, x, z) else { continue };
+            let wet = [(2, 0), (-2, 0), (0, 2), (0, -2)].iter().any(|(dx, dz)| w.stand_y(x + dx, z + dz).is_some_and(|y| w.flags(BlockPos::new(x + dx, y, z + dz)) & P_FLUID != 0));
+            if !wet { continue; }
+            let mut n = 0; for _ in 0..10 { if let Some(q) = ground_at(w, x + rng.range(-3, 3), z + rng.range(-3, 3)) && (q.y - p.y).abs() < 3.0 && make(w, def, q, false, false).is_some() { n += 1; if n >= 3 { break; } } }
+            if n > 0 { break 'water; } } }
+    }
+    if let Some(&def) = w.reg.species_ix.get(&sym!("branchdeer")) {
+        'trees: for ring in [26, 34, 42, 52, 64, 78] { for i in 0..20 { let a = (i as f32 + ring as f32 * 0.37) * 0.314; let (x, z) = (px + (a.cos() * ring as f32) as i32, pz + (a.sin() * ring as f32) as i32);
+            let Some(p) = ground_at(w, x, z) else { continue }; let b = BlockPos::from_vec(p);
+            // under leaves, with open sky a few steps toward the player: the treeline
+            let toward = (pp - p).normalize_or_zero() * 4.0; let o = BlockPos::from_vec(p + toward);
+            if w.sees_sky(b) || !w.stand_y(o.x, o.z).is_some_and(|y| w.sees_sky(BlockPos::new(o.x, y, o.z))) { continue; }
+            if make(w, def, p, false, false).is_some() { if let Some(q) = ground_at(w, x + 2, z + 1) { make(w, def, q, false, false); } break 'trees; } } }
+    }
+}
+
+/// Dens put their members into the world when their land is loaded, keep prey in the territory, and breed
+/// back one at a time.
+fn packs_step(w: &mut World, round: u64) {
+    if w.creatures.packs.is_empty() { return; }
+    let pp = w.player.pos; let day = w.settings.ticks_per_day();
+    for i in 0..w.creatures.packs.len() {
+        let pk = w.creatures.packs[i].clone();
+        let Some(&def) = w.reg.species_ix.get(&pk.species) else { continue };
+        let den = pk.den.center();
+        if !w.is_loaded(pk.den) || !w.is_loaded(pk.center) { continue; }
+        if pk.virt > 0 && (w.tick < 40 || crate::entity::hdist(den, pp) > 40.0) {
+            let mut rng = w.rng(0x7061 + i as u64, pk.virt as u64);
+            let (x, z) = (pk.den.x + rng.range(-5, 5), pk.den.z + rng.range(-5, 5));
+            let at = crate::path::settle(w, BlockPos::new(x, pk.den.y + 1, z), &crate::path::Caps::BEAST).map(|q| Vec3::new(q.x as f32 + 0.5, q.y as f32, q.z as f32 + 0.5)).or_else(|| ground_at(w, x, z));
+            if let Some(at) = at && let Some(id) = make(w, def, at, false, true) {
+                w.creatures.packs[i].virt -= 1;
+                if let Some(e) = w.ents.get_mut(id) { e.brain.pack = i as u8 + 1; e.brain.home = pk.center; e.brain.food = e.brain.food.max(3500); }
+            }
+        }
+        if round.is_multiple_of(20) {
+            // prey in the territory: drawn from the tables of its cells, never near the player
+            let c = pk.center.center(); let (mut prey, mut members) = (0, 0);
+            w.ents.for_near(c, pk.r as f32, |_, o| { if o.kind == EntKind::Creature && o.brain.state != State::Dead { if o.brain.pack as usize == i + 1 { members += 1; } else if o.props.get(Prop::Edible) >= 30 { prey += 1; } } });
+            if prey < 8 {
+                let mut rng = w.rng(0x7072 + i as u64, round);
+                let a = rng.f32() * std::f32::consts::TAU; let d = rng.frange(8.0, pk.r as f32 * 0.9);
+                let (x, z) = ((c.x + a.cos() * d).floor() as i32, (c.z + a.sin() * d).floor() as i32);
+                if w.is_loaded(BlockPos::new(x, 0, z)) && crate::entity::hdist(Vec3::new(x as f32, 0.0, z as f32), pp) > SPAWN_MIN {
+                    let cell = cell_of(x, z); ensure_pop(w, cell, w.biome_at(x, z));
+                    let reg = w.reg.clone();
+                    let pick = w.creatures.pops.get(&cell).and_then(|p| p.rows.iter().position(|r| r.n > 0 && reg.species(r.species).is_some_and(|d| d.props.get(Prop::Edible) >= 30 && !d.habitat.in_water)));
+                    if let Some(row) = pick {
+                        let sp = w.creatures.pops[&cell].rows[row].species; let sdef = reg.species_ix[&sp]; let d = &reg.species[sdef as usize];
+                        let props = reg.eff_species.get(sdef as usize).copied().unwrap_or(d.props); let mut made = 0;
+                        for _ in 0..(w.creatures.pops[&cell].rows[row].n.min(4)) { if let Some(p) = place(w, d, &props, x + rng.range(-3, 3), z + rng.range(-3, 3), &mut rng) && make(w, sdef, p, false, false).is_some() { made += 1; } }
+                        if let Some(p) = w.creatures.pops.get_mut(&cell) && let Some(r) = p.rows.get_mut(row) { r.n = r.n.saturating_sub(made); }
+                    }
+                }
+            }
+            let p = &mut w.creatures.packs[i];
+            if round.is_multiple_of(60) && (members as u32 + p.virt as u32) < p.want as u32 && w.tick >= p.next_birth { p.virt += 1; p.next_birth = w.tick + day * (1 + p.losses.min(6) as u64); }
+        }
+    }
+    flush_fires(w);
 }
 
 /// Group spawn for tests, the bench and creative tools: up to `count` of a species around `at`.

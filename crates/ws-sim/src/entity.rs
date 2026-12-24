@@ -45,6 +45,8 @@ pub struct Brain {
     pub look_at: EntityId,
     /// Push away from bodies it overlaps (x, z).
     pub sep: [f32; 2],
+    /// Member of `CreatureState::packs[pack - 1]`; 0 = none.
+    pub pack: u8,
 }
 impl Brain {
     #[inline] pub fn dest(&self) -> Vec3 { Vec3::from(self.dest) }

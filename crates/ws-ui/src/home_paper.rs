@@ -77,9 +77,10 @@ fn signpost_body(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings
                     }
                 }
             } else {
-                let cut = if wood == Wood::Dark { rgba(0x1C120A, 0.92) } else { rgba(0x3A2A1A, if hot { 1.0 } else { 0.86 }) };
-                let x = signpost_post(c).right() + 16.0;
-                carved(ui, Rect::new(x.max(r.x + 14.0), r.y, r.right() - x - 12.0, r.h), label, if i == 6 { TextStyle::BookEm } else { TextStyle::BookTitle }, cut, Align::Left);
+                // Cut in and painted, so it reads from across the valley: cream on the dark and weathered boards, umber on the pale.
+                let (paint, cut) = if wood == Wood::Fresh { (rgb(LETTER_UMBER), rgba(0xFFF3D6, 0.35)) } else { (rgb(LETTER_CREAM), rgba(0x1A0F06, 0.75)) };
+                let x = (signpost_post(c).right() + 16.0).max(r.x + 14.0);
+                painted(ui, Rect::new(x, r.y, r.right() - x - 10.0, r.h), label, if i == 6 { TextStyle::BookEm } else { TextStyle::BookTitle }, if hot { paint } else { fade(paint, 0.94) }, cut, Align::Left);
             }
             });
             if resp.hovered { ui.cursor = Cursor::Pointer; }

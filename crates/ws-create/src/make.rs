@@ -627,7 +627,8 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     set_look(&mut d.c, l);
 
     // 9. name: the strongest word joins the head; the small get the name of the young, the huge a title.
-    d.mods.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    // With no thing named, the describing word leads and the doing word ends: "Driftsong".
+    if d.head.is_empty() { d.mods.sort_by_key(|m| if m.0 == 3 { 0 } else { m.0 + 1 }); } else { d.mods.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1))); }
     let adj = f.adjs.first().cloned().unwrap_or_default();
     let (mut head, mut plain) = (d.head.clone(), d.plain.clone());
     if kind == ThingKind::Creature && d.size < 0 && !head.is_empty() {
@@ -644,8 +645,6 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
         (None, true, Some(m)) => { let tail = d.mods.iter().skip(1).find(|x| x.0 < 9).map(|x| x.2.clone()).unwrap_or_else(|| Stem::one(match kind { ThingKind::Creature => "ling", ThingKind::Item => "thing", ThingKind::Spell => "spell", _ => "stone" })); naming::coin(&m.2, &Stem::new(&tail.back, &tail.back), &adj, "") }
         (None, true, None) => if adj.is_empty() { "Curio".into() } else { naming::title(&format!("{adj} Curio")) },
     };
-    // A strong describing word rides in front of a name coined from what it does: "Golden Boomsheep".
-    if coined && !name.contains(' ') && name.len() <= 11 && d.mods.first().is_some_and(|m| m.0 < 3) && let Some((w, e, top)) = &d.epithet && *w >= 40 && d.mods.len() >= 2 && !d.topics.contains(top) && !name.to_lowercase().contains(&e[..e.len().min(4)]) { name = format!("{} {name}", naming::title(e)); }
     if coined && d.size != 0 && !head.is_empty() {
         let bare = d.mods.is_empty();
         name = match (d.size, bare, kind) {
@@ -656,6 +655,8 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
             _ => name,
         };
     }
+    // A strong describing word rides in front of a name coined from what it does: "Angry Boomlamb".
+    if coined && !head.is_empty() && !name.contains(' ') && name.len() <= 11 && d.mods.first().is_some_and(|m| m.0 < 3) && let Some((w, e, top)) = &d.epithet && *w >= 40 && d.mods.len() >= 2 && !d.topics.contains(top) && !name.to_lowercase().contains(&e[..e.len().min(4)]) { name = format!("{} {name}", naming::title(e)); }
     let me = d.c.thing().kind; let words = d.words.clone(); let parents = d.parents.clone();
     let (name, key) = naming::unique(&name, |k| { let t = Thing { kind: me, key: k }; match from_registry(t, reg).as_ref().map(origin) { Some(Origin::Player { parents: p2, words: w2 }) => !(*p2 == parents && *w2 == words), Some(_) => true, None => k.as_str() == "air" || k.as_str() == "dross" } });
 

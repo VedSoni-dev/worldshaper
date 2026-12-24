@@ -77,7 +77,7 @@ impl GameUi {
                 ui.write_max(r.x + 78.0, r.y + 36.0, title, Typeface::Fell, 22.0, rgb(INK), lw); ui.write_wrap(Rect::new(r.x + 78.0, r.y + 64.0, lw, 0.0), line, Typeface::TextItalic, 15.5, 19.0, rgba(INK, 0.75), 3, 1.0);
                 // The thud of wax.
                 let sp = ((age - 0.35) / 0.18).clamp(0.0, 1.0); if sp > 0.0 { let c = [r.right() - 34.0, r.bottom() - 30.0]; ui.seal(c, 15.0 * (1.5 - 0.5 * sp), rgb(WAX), 6, sp); let (icon, _) = ui.th.cause(kind); ui.icon(Rect::new(c[0] - 7.0, c[1] - 7.0, 14.0, 14.0), icon, rgba(0x4A0F0A, 0.7 * sp)); }
-                let k = crate::controls::key_label(Action::History); let kw = ui.key_cap_w(k); ui.key_cap_at(Rect::new(r.right() - 62.0 - kw, r.bottom() - 40.0, kw, 20.0), k);
+                let k = crate::guide::key_of(app, Action::History); let kw = ui.key_cap_w(k); ui.key_cap_at(Rect::new(r.right() - 62.0 - kw, r.bottom() - 40.0, kw, 20.0), k);
             }));
         }
         // Whispers: one handwritten line each, no box.
@@ -110,6 +110,7 @@ impl GameUi {
                 if let Some((label, n)) = law.cause.counts.last() { ui.hand(r.x + 14.0, r.y + 40.0, &tmp!("{} {}", n, label), Typeface::Note, 20.0, rgba(0x3A3350, 0.92), 1.0, 5); } else { ui.write_max(r.x + 14.0, r.y + 42.0, &law.text, Typeface::TextItalic, 14.0, rgba(INK, 0.72), r.w - 28.0); } });
         }
         if !matches!(self.overlay, Overlay::Death | Overlay::Talk) { self.v_vitals(ui, hud, &l); }
+        if !quiet { self.v_boss(ui, hud); }
         if !self.overlay.is_bench() && !matches!(self.overlay, Overlay::Death | Overlay::Talk) { self.v_belt(ui, hud, false); }
         // Wonder: a jar of light, only when it has just changed.
         if self.wonder_age < 5.0 && hud.mode != GameMode::Creative && !quiet { let a = (self.wonder_age / 0.3).min(1.0) * ((5.0 - self.wonder_age) / 0.6).clamp(0.0, 1.0); let jar = Rect::new(l.hotbar.x - 70.0, l.hotbar.y - 12.0, 34.0, 52.0); self.wonder_jar(ui, jar, hud.wonder, a, false); Self::over_world(ui, jar.x - 4.0, jar.y - 26.0, &tmp!("{}", hud.wonder), Typeface::Fell, 18.0, a); }

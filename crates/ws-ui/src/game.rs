@@ -74,7 +74,7 @@ pub struct GameUi {
     pub(crate) death_line: String,
     // valley style and gifts
     pub(crate) book_page: usize, pub(crate) page_cool: f32, pub(crate) gifts_seen: [u8; 9], pub(crate) gifts_init: bool, pub(crate) bloom: Option<(Gift, u8, f32)>, pub(crate) wonder_seen: u16, pub(crate) wonder_age: f32,
-    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) title: Option<crate::valley_story::TitleCard>,
+    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) title: Option<crate::valley_story::TitleCard>, pub(crate) thread_from: Sym, pub(crate) thread_try: (Sym, Sym, f32), pub(crate) clue_sel: Sym, pub(crate) quest_sel: Sym, pub(crate) met_sel: Option<Thing>, pub(crate) met_kind_sel: usize, pub(crate) tweak: String, pub(crate) tweaks: u8, pub(crate) making_seen: u64,
     /// Help for beginners: margin notes, "What can I do?", the recipe helper (guide.rs; docs/build/ui-api.md, "Guide").
     pub guide: crate::guide::Guide,
 }
@@ -89,7 +89,7 @@ impl GameUi {
             held: None, inspect: 255, craft_search: String::new(), craft_sel: Sym::NONE, craft_n: 1, craft_can: false, craft_material: 255, fuse: [255; 3], made_seen: usize::MAX, made: None, waiting: 0.0,
             describe: String::new(), describe_kind: 0, describe_words: Vec::new(), describe_for: String::new(), spell_sel: 0, spell_tab: 0, comp: [0, 0, 0], comp_power: 40.0, comp_name: String::new(),
             say: String::new(), talk_mode: 0, book_tab: 0, book_sel: EntryId(0), book_law: LawId(0), book_search: String::new(), book_filter: 0, book_rows: Vec::new(), book_key: (usize::MAX, 0, 0, 0), confirm: None, also: 0, pressure_sel: 0,
-            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None,
+            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None, thread_from: Sym::NONE, thread_try: (Sym::NONE, Sym::NONE, 0.0), clue_sel: Sym::NONE, quest_sel: Sym::NONE, met_sel: None, met_kind_sel: 0, tweak: String::new(), tweaks: 0, making_seen: 0,
         }
     }
     /// Call on `RenderEvent::Registry`.
@@ -132,6 +132,7 @@ impl GameUi {
             }
             RenderEvent::Forming { kind, ticks, .. } => { if self.forming.len() < 3 { self.forming.push(FormingRow { label: format!("Forming: a new {}", kind.label().to_lowercase()), left: *ticks as f32 / TPS as f32 + 0.5 }); } }
             RenderEvent::Died => { self.open(Overlay::Death); }
+            RenderEvent::Title { text, sub, style } => { self.title = Some(crate::valley_story::TitleCard::new(text, sub, *style)); }
             RenderEvent::Saved => self.whisper("World saved", None),
             RenderEvent::Registry(r) => self.reg = r.clone(),
             _ => {}
@@ -148,6 +149,7 @@ impl GameUi {
         self.tick(dt, &hud, snap);
         self.keys(ui, &hud);
         if (!self.hud_hidden || self.overlay != Overlay::None) && !matches!(self.overlay, Overlay::Options | Overlay::Settings) { self.hud(ui, snap, &hud, app); }
+        if ui.valley() { self.v_title(ui); } else if let Some(t) = self.title.take() { self.whisper(&if t.sub.is_empty() { t.text } else { format!("{} \u{00B7} {}", t.text, t.sub) }, None); }
         self.bench(ui, snap, &hud);
         self.talk(ui, &hud);
         self.book(ui, snap, &hud);
@@ -181,6 +183,8 @@ impl GameUi {
         // Wonder and gifts: notice the moment they change.
         if hud.wonder != self.wonder_seen { if self.gifts_init { self.wonder_age = 0.0; } self.wonder_seen = hud.wonder; } self.wonder_age += dt;
         for g in hud.gifts.iter() { let i = (g.gift as usize).min(8); if g.level > self.gifts_seen[i] { if self.gifts_init && self.bloom.is_none() { self.bloom = Some((g.gift, g.level, 0.0)); } self.gifts_seen[i] = g.level; } }
+        if let Some(t) = &mut self.title { t.age += dt; if t.age > t.life() { self.title = None; } } if self.thread_try.0.is_some() { self.thread_try.2 += dt; }
+        if hud.making.as_ref().is_some_and(|m| !m.done) { self.waiting = 0.0; }
         self.gifts_init = true; if let Some(b) = &mut self.bloom { b.2 += dt; if b.2 > 6.0 { self.bloom = None; } }
         if hud.creations.len() > self.made_seen { self.made = hud.creations.last().copied(); self.waiting = 0.0; } self.made_seen = hud.creations.len();
         if snap.player.dead && !matches!(self.overlay, Overlay::Death | Overlay::History) { self.open(Overlay::Death); }

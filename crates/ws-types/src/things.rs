@@ -83,11 +83,11 @@ pub struct ItemDef {
 }
 impl Default for ItemDef { fn default() -> Self { ItemDef { key: Sym::NONE, name: String::new(), lore: String::new(), tags: vec![], props: Props::EMPTY, rules: vec![], look: Look::default(), role: ItemRole::Material, tool: ToolClass::None, slot: ArmorSlot::None, stack: 64, damage_pct: 100, cooldown: 10, reach_dm: 30, icon: Sym::NONE, workable: false, places: Sym::NONE, origin: Origin::Core } } }
 
-choice!(BodyPlan { Quadruped = "quadruped", Biped = "biped", Bird = "bird", Fish = "fish", Serpent = "serpent", Bug = "bug", Blob = "blob", Ray = "ray", Crab = "crab", Giant = "giant", Person = "person", Wisp = "wisp" } default Quadruped);
+choice!(BodyPlan { Quadruped = "quadruped", Biped = "biped", Bird = "bird", Fish = "fish", Serpent = "serpent", Bug = "bug", Blob = "blob", Ray = "ray", Crab = "crab", Giant = "giant", Person = "person", Wisp = "wisp", Stalker = "stalker", Spider = "spider", Centipede = "centipede", Tentacled = "tentacled", Mask = "mask", Treant = "treant", Golem = "golem", Dragon = "dragon", Jelly = "jelly", Swarm = "swarm", Centaur = "centaur", Worm = "worm", Skeletal = "skeletal", Shade = "shade" } default Quadruped);
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
 /// Proportions in percent, 100 = the plan's default. Parts are procedural boxes, no models.
-pub struct BodyDef { pub plan: BodyPlan, pub leg_pct: u8, pub neck_pct: u8, pub tail_pct: u8, pub head_pct: u8, pub girth_pct: u8, pub horns: u8, pub ears: u8, pub wings: bool, pub spikes: bool, pub mane: bool, pub shell: bool, pub glow_eyes: bool, pub eyes: u8 }
-impl Default for BodyDef { fn default() -> Self { BodyDef { plan: BodyPlan::Quadruped, leg_pct: 100, neck_pct: 100, tail_pct: 100, head_pct: 100, girth_pct: 100, horns: 0, ears: 1, wings: false, spikes: false, mane: false, shell: false, glow_eyes: false, eyes: 2 } } }
+pub struct BodyDef { pub plan: BodyPlan, pub leg_pct: u8, pub neck_pct: u8, pub tail_pct: u8, pub head_pct: u8, pub girth_pct: u8, pub horns: u8, pub ears: u8, pub wings: bool, pub spikes: bool, pub mane: bool, pub shell: bool, pub glow_eyes: bool, pub eyes: u8, /** arm length %, 0 = the plan's own */ pub arm_pct: u8, /** extra heads */ pub heads: u8, /** 0 none, 1 small, 2 wide, 3 far too wide, 4 vertical, 5 on the belly */ pub mouth: u8, /** showing bone, ribs, skull */ pub bones: bool, /** hanging cloth, hair or moss, 0..=100 */ pub veil: u8, /** 0 smooth .. 100 jerky, wrong way of moving */ pub twitch: u8, /** lantern, bell, chains, crown, antler-tree... */ pub carry: Sym, /** floats this many dm above ground */ pub hover: u8 }
+impl Default for BodyDef { fn default() -> Self { BodyDef { plan: BodyPlan::Quadruped, leg_pct: 100, neck_pct: 100, tail_pct: 100, head_pct: 100, girth_pct: 100, horns: 0, ears: 1, wings: false, spikes: false, mane: false, shell: false, glow_eyes: false, eyes: 2, arm_pct: 0, heads: 0, mouth: 0, bones: false, veil: 0, twitch: 0, carry: Sym::NONE, hover: 0 } } }
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
 pub struct Habitat { /** Biome keys, empty = anywhere. */ pub biomes: Vec<Sym>, pub weight: u8, pub group_min: u8, pub group_max: u8, pub y_min: u8, pub y_max: u8, pub light_min: u8, pub light_max: u8, pub in_water: bool, pub in_caves: bool }
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
@@ -140,3 +140,8 @@ choice!(
 Gift { Joining = "Joining", Imagining = "Imagining", Kinship = "Kinship", Spellcraft = "Spellcraft", Raising = "Raising", Lightness = "Lightness", Weathering = "Weathering", Voice = "Voice", Lawspeaking = "Lawspeaking" } default Joining);
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct GiftView { pub gift: Gift, /** 0 = not yet, up to 3 */ pub level: u8, /** Toward the next level. */ pub pct: u8, /** What it lets you do now. */ pub can: String, /** A hint, never a checklist. */ pub hint: String }
+
+impl BodyPlan {
+    /// The nearest of the twelve original plans, for code that has no own answer for a newer one.
+    pub const fn base(self) -> BodyPlan { use BodyPlan::*; match self { Stalker | Skeletal | Shade => Biped, Spider | Centipede | Swarm => Bug, Tentacled | Jelly => Blob, Mask => Wisp, Treant | Golem => Giant, Dragon | Centaur => Quadruped, Worm => Serpent, x => x } }
+}

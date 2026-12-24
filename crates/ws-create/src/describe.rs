@@ -293,7 +293,7 @@ fn run_clean(w: &[String], name: Option<String>, reg0: &Registry, deep: bool, to
     let mut p = parse(w, lx);
     if name.is_some() { p.name = name; }
     // One bare word for something the world already has: make it its own, not a second copy.
-    if top && p.name.is_none() && p.head.nouns.len() == 1 && p.head.adjs.is_empty() && p.head.colours.is_empty() && p.head.group.is_none() && p.head.unknown.is_empty() && p.kind.is_none() && p.materials.is_empty() && p.parts.is_empty() && p.clauses.is_empty() && p.loose_whens.is_empty()
+    if top && p.name.is_none() && p.head.nouns.len() == 1 && p.head.adjs.is_empty() && p.head.colours.is_empty() && p.head.group.is_none() && p.head.unknown.is_empty() && p.kind.is_none() && p.materials.is_empty() && p.parts.is_empty() && p.clauses.is_empty() && p.loose_whens.is_empty() && p.toks.iter().all(|t| t.used || t.comma)
         && let Some(t) = known(p.head.nouns[0], lx, reg0).filter(|t| matches!(t.kind, ThingKind::Creature | ThingKind::Block | ThingKind::Item)) {
         let noun = p.head.surf[0].clone(); let used = made_words(reg0);
         if let Some((tw, sentence)) = hear::twist(&noun, t.kind, rng::hash_str(&noun), &|s| used.contains(&s)) {

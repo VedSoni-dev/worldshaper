@@ -57,7 +57,9 @@ impl GameUi {
     }
     /// The bag: thirty-six stitched pockets.
     fn v_pockets(&mut self, ui: &mut Ui, g: Rect, hud: &HudView) {
-        for i in 0..BAG { let idx = (HOTBAR + i) as u8; let sr = Rect::new(g.x + (i % 9) as f32 * 52.0, g.y + (i / 9) as f32 * 52.0, 48.0, 48.0); let picked = self.overlay == Overlay::Fuse && self.fuse.contains(&idx); let view = self.slot_view(hud.slots.get(idx as usize), idx, picked, 0); self.slot_live(ui, hud, idx, sr, view); }
+        for i in 0..BAG { let idx = (HOTBAR + i) as u8; let sr = Rect::new(g.x + (i % 9) as f32 * 52.0, g.y + (i / 9) as f32 * 52.0, 48.0, 48.0); let picked = self.overlay == Overlay::Fuse && self.fuse.contains(&idx); let view = self.slot_view(hud.slots.get(idx as usize), idx, picked, 0); self.slot_live(ui, hud, idx, sr, view);
+            // What the pinned thing still wants is ringed in pencil, or ticked when there is enough of it.
+            if let Some(st) = hud.slots.get(idx as usize).filter(|s| !s.is_empty()) && let Some((have, need)) = self.guide.wanted(st.thing) { if have >= need { ui.ink_tick([sr.x + 9.0, sr.y + 10.0], 11.0, 1.0, rgb(INK), i as u32); } else { ui.stroke_ellipse(&Pen::pencil(1.3).seed(i as u32).color(rgba(GRAPHITE, 0.9)), sr.inset(2.0)); } } }
     }
 
     fn v_pack(&mut self, ui: &mut Ui, b: Rect, hud: &HudView) {
@@ -209,6 +211,7 @@ impl GameUi {
         }
         let rx = s.x + 300.0; let rw = s.right() - rx - 18.0;
         if level == 0 { let hint = self.gift_hint(hud, Gift::Joining, "The standing stones have an altar. It is asleep. So is this."); self.v_quiet(ui, [rx, s.y + 40.0], rw, hint, true); return; }
+        if let Some(m) = self.making_shown(hud) { let c = Rect::new(rx - 8.0, s.y + 8.0, rw + 18.0, s.h - 18.0); ui.with_rot(-0.01, c.center(), |ui| ui.stuff(c, Stuff::Paper).edge(Edge::Deckle).lift(5.0).curl(0.6).seed(33).draw()); self.v_making(ui, c.inset_xy(14.0, 14.0), hud, m, true); return; }
         if let Some(t) = self.made { self.v_made(ui, Rect::new(rx - 6.0, s.y + 10.0, rw + 14.0, s.h - 22.0), t); return; }
         let (Some(a), Some(c)) = (things[0], things[1]) else { ui.write_wrap(Rect::new(rx, s.y + 26.0, rw, 0.0), "Lay two things in the hollows. Shift-click them in your pack. The same pair always joins the same way here.", Typeface::TextItalic, 16.0, 21.0, rgba(CREAM, 0.8), 5, 1.0); return; };
         ui.carve(rx, s.y + 16.0, &tmp!("{} and {}", reg.name(a), reg.name(c).to_lowercase()), Typeface::Fell, 20.0, rgb(0x23272B), rgba(0xE4EAEE, 0.55));
@@ -226,7 +229,10 @@ impl GameUi {
     // ---------- Describe: an empty page and a quill ----------
     fn v_describe(&mut self, ui: &mut Ui, b: Rect, hud: &HudView) {
         let ink = rgb(INK); let reg = self.reg.clone(); let level = self.gift(hud, Gift::Imagining);
-        let p = Rect::new(b.x + 50.0, b.y, b.w - 150.0, b.h); ui.with_rot(-0.007, p.center(), |ui| ui.stuff(p, Stuff::Paper).edge(Edge::Deckle).lift(9.0).thick(3.0).curl(0.6).seed(41).draw());
+        let p = Rect::new(b.x + 50.0, b.y, b.w - 150.0, b.h);
+        // Earlier versions of the thing being made lie underneath, older and a little askew.
+        if self.making_shown(hud).is_some() { for k in (1..=self.tweaks.min(3) as u32).rev() { let o = k as f32; ui.with_rot(-0.007 + 0.016 * o * if k % 2 == 0 { -1.0 } else { 1.0 }, p.center(), |ui| ui.stuff(p.offset(5.0 * o, 4.0 * o), Stuff::Paper).edge(Edge::Deckle).lift(3.0).tint(rgb(0xE4D9C0)).seed(41 + k).draw()); } }
+        ui.with_rot(-0.007, p.center(), |ui| ui.stuff(p, Stuff::Paper).edge(Edge::Deckle).lift(9.0).thick(3.0).curl(0.6).seed(41).draw());
         // The quill and its pot, to the right of the page.
         let q = [p.right() + 30.0, b.y + 70.0]; ui.blot(Rect::new(q[0] - 4.0, q[1] + 232.0, 60.0, 22.0), rgba(0x1A120A, 0.35), 0.9, 2); ui.stuff(Rect::new(q[0] + 4.0, q[1] + 200.0, 40.0, 42.0), Stuff::Stone).radius(9.0).tint(rgb(0x6A6F78)).lift(4.0).thick(3.0).seed(3).draw(); ui.blot(Rect::new(q[0] + 12.0, q[1] + 204.0, 24.0, 10.0), rgb(0x14161C), 0.2, 4);
         let quill = Pen::new(InkKind::Ink, 1.3, rgb(CREAM)).seed(6); ui.stroke_path(&quill, &[[q[0] + 22.0, q[1] + 206.0], [q[0] + 30.0, q[1] + 120.0], [q[0] + 52.0, q[1] + 10.0]]);
@@ -234,6 +240,7 @@ impl GameUi {
         for i in 0..6 { let t = i as f32 / 6.0; let a = [q[0] + 32.0 + 18.0 * t, q[1] + 110.0 - 86.0 * t]; ui.stroke_line(&Pen::new(InkKind::Ink, 0.8, rgba(CREAM, 0.7)).seed(i), a, [a[0] - 14.0 + 4.0 * t, a[1] - 14.0]); ui.stroke_line(&Pen::new(InkKind::Ink, 0.8, rgba(CREAM, 0.7)).seed(i + 9), a, [a[0] + 12.0 - 2.0 * t, a[1] - 4.0]); }
         let a = p.inset_xy(34.0, 26.0);
         if level == 0 { let hint = self.gift_hint(hud, Gift::Imagining, "Not yet. See more of the world first. Then sleep under the oldest tree."); self.v_quiet(ui, [a.x + 20.0, a.y + 120.0], a.w - 60.0, hint, false); ui.sketch(Rect::new(a.right() - 130.0, a.y + 230.0, 110.0, 100.0), &Sketch::Tree(TreeShape::Round), &Pen::pencil(1.1).progress(0.6).color(rgba(GRAPHITE, 0.5))); return; }
+        if let Some(m) = self.making_shown(hud) { self.v_making(ui, a, hud, m, false); return; }
         if let Some(t) = self.made { self.v_made(ui, a.inset_xy(20.0, 30.0), t); return; }
         ui.write(a.x, a.y - 6.0, "Describe it", Typeface::Fell, 28.0, ink);
         let scope = match level { 1 => "A plant or a simple block, for now.", 2 => "Plants, blocks, items and tools.", _ => "Anything small enough to carry or tame." }; ui.hand(a.x + 150.0, a.y + 2.0, scope, Typeface::Note, 20.0, rgba(NOTE_INK, 0.9), 1.0, 5);

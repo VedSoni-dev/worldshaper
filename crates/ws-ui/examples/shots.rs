@@ -75,7 +75,7 @@ fn main() {
         sc("12_book", open(Overlay::History), vec![wait(30)]),
         sc("13_book_laws", open(Overlay::History), vec![wait(20), click(1108.0, 174.0), at(1108.0, 174.0), wait(4), click(397.0, 328.0), at(397.0, 328.0), wait(40)]),
         sc("14_book_forming", open(Overlay::History), vec![wait(20), click(1107.0, 210.0), at(1107.0, 210.0), wait(30)]),
-        sc("14_book_gifts", open(Overlay::History), vec![wait(20), click(1109.0, 282.0), at(1109.0, 282.0), wait(30)]),
+        sc("14_book_gifts", open(Overlay::History), vec![wait(20), click(1109.0, 390.0), at(1109.0, 390.0), wait(30)]),
         sc("13_book_struck", open(Overlay::History), vec![wait(20), click(1108.0, 174.0), at(1108.0, 174.0), wait(4), click(397.0, 381.0), at(397.0, 381.0), wait(60)]),
         sc("15_book_revert", open(Overlay::History), vec![wait(20), click(1108.0, 174.0), at(1108.0, 174.0), wait(4), click(397.0, 222.0), at(397.0, 222.0), wait(6), click(736.0, 575.0), at(736.0, 575.0), wait(30)]),
         sc("16_map", open(Overlay::Map), vec![wait(30)]),
@@ -101,7 +101,7 @@ fn main() {
         if let Some(o) = &only && !scn.name.contains(o.as_str()) { continue; }
         let (mut hud, mut snap) = world(&reg); let mut app = AppSettings { last_world: "Hollow Vale".into(), ..Default::default() };
         let mut ui = Ui::new(); if plain { ui.set_style(UiStyle::Plain); } let mut g = GameUi::new(); g.set_registry(reg.clone());
-        (scn.setup)(&mut g, &mut hud, &mut snap, &mut app); snap.hud = Arc::new(hud);
+        (scn.setup)(&mut g, &mut hud, &mut snap, &mut app); app.plain_ui = plain; snap.hud = Arc::new(hud);
         let mut gallery = Gallery::default(); let mut actions = Vec::new(); let t0 = std::time::Instant::now(); let mut frames = 0u32;
         for st in &scn.steps { for f in 0..st.frames.max(1) * if st.click || st.right { 2 } else { 1 } {
             let pressed = (st.click || st.right) && f == 0; let released = (st.click || st.right) && f == 1;

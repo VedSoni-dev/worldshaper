@@ -1,0 +1,95 @@
+// Red threads that hold. Tie the two cards on the Loose Threads page and the chronicler writes `line` beside the knot.
+// Order within a pair does not matter. Truth cards (story/truths.ron) can be tied like any other.
+[
+// ------------------------------------------------------------------ there was a fourth
+(a: "clue_struck_name", b: "clue_torn_shelf", line: "A bare plinth, fourth of seven. A missing book, fourth of seven. One household came over the pass and has been taken out of the count so thoroughly that the country can no longer say the number."),
+(a: "clue_milestone_zero", b: "clue_two_wells", line: "Roads with no fourth milestone, and a well bricked up for saying 'four'. It is not only a name that is missing. It is everything the name was attached to, down to the arithmetic."),
+(a: "clue_star_table", b: "clue_mirror_pair", line: "A light with no star. A flame with no candle. The stone and the glass both remember something the world was told to forget. Reflections are loyal like that. It is their whole job."),
+(a: "skipped_name", b: "maro_count", line: "They cannot say the name and they cannot say four. Maro counts one, two, three, five, and gets seven sheep out of six. The hole in this valley is exactly one person wide."),
+(a: "odra_says", b: "dov_says", line: "A tall woman who sang and a stooped man with burned hands. They cannot both be right, and they agree on one thing by accident: the left hand."),
+(a: "boundary_marks", b: "fingerpost", line: "Stones numbered one, two, three, five. A post with three arms and four sockets. Wrenfold does nothing by fours. Ask why and they will count you the reasons: one, two, three."),
+(a: "dov_says", b: "pip_says", line: "'Counted out loud,' says the smith. 'Counts the buckets,' says the child. Forty years apart, the same habit. Habits are harder to strike out than names."),
+(a: "wessa_says", b: "wessa_ledger", line: "No such person, says Wessa, and here is her forty-year bill made out to them. You do not charge interest to a committee you invented."),
+(a: "tam_says", b: "empty_shrine", line: "Tam says it stepped out. The plinth says it wore shoes. The statue was of a neighbour. You don't kneel to a neighbour unless they have done something you could not."),
+(a: "brannoc_says", b: "boundary_marks", line: "Brannoc inherits a field from a grandfather who counted aloud, along stones cut by a hand that was not his grandfather's. Everyone here has filled the hole with whoever they needed."),
+(a: "gap_stars", b: "clue_star_table", line: "Six lanterns over the Gap and a dark place fourth along. A table with one light too many. Wrenfold has the sky that was corrected. The table still has the first draft."),
+(a: "bell_answer", b: "count_stones", line: "One stroke from the tower, and one more from a hill with no bell on it. The fourth household still answers the roll. It just can't say 'here'."),
+(a: "islet", b: "skipped_name", line: "Everything lost in this valley washes up at Glasswater, sorted by size. A struck name is not lost. Whoever struck it knew exactly where they were putting it."),
+(a: "empty_chair", b: "grace", line: "A chair nobody sits in and a beat nobody sings. The same person is missing from both. Wrenfold has been setting a place for a gap."),
+
+// ------------------------------------------------------------------ eight were sung, one was written
+(a: "clue_nine_stones", b: "clue_nine_seats", line: "Eight real stones and one of plaster. Eight seats to the fire and one to the dark. Eight laws were put to the valley. The ninth was only made to look as if it had been."),
+(a: "clue_stair_to_nothing", b: "leaf_sound", line: "Seven steps to stand on and be heard, and a first law that says what all seven sing shall be so. Nobody was ever meant to make a law sitting down, alone, with the door shut."),
+(a: "clue_nine_seats", b: "leaf_time", line: "The ninth seat faces away and the ninth leaf has one woman's name on it. You do not send for the village when the law you are writing is about one of the village."),
+(a: "bridge_carving", b: "clue_nine_stones", line: "Nine dots under a rail, the ninth only scratched. Nine stones on a hill, the ninth only plaster. The same shame, a long walk apart, in the same left hand."),
+(a: "leaf_time", b: "leaf_sound", line: "One: what all of us sing shall be so. Nine: Odra Venn shall not grieve. Read the first and the last together and you can hear how far a person can travel while meaning well the whole way."),
+(a: "locked", b: "count_stones", line: "Seven stones at The Count, and every law the valley sang there was sung by all seven. You locked yours with one finger. I would only point out that the finger was not asked either."),
+
+// ------------------------------------------------------------------ the ninth law wrote a person
+(a: "leaf_time", b: "undone", line: "You undid a law and found that what it changed stays changed. The Founder undid the ninth within the week. Odra has had forty years of the difference."),
+(a: "leaf_time", b: "oak_rings", line: "She cannot grieve, so she gardens. Four every morning for forty years, a can of water for the tree she planted over the desk where it was written. It is the nearest she can get to shouting at somebody."),
+(a: "clue_carved_three", b: "leaf_time", line: "A hand writing; a hand holding itself back. Between those two stones there is exactly one law, and it has one woman's name in it."),
+(a: "noon_oak", b: "oak_rings", line: "No shadow at noon, and a forty-year-old tree planted to stand in the way of noticing. Odra did not plant an oak to remember something. She planted it so that nobody would look at the ground."),
+
+// ------------------------------------------------------------------ why the world wants deeds
+(a: "listening_well", b: "wrote_law", line: "The world listens to everything and believes nothing it hears. Then it took your word for a law. Either it has forgotten its instructions or it thinks it knows your voice."),
+(a: "last_line", b: "listening_well", line: "'After me, let no one be believed on their word alone.' That is why the well only listens. It was the last thing the world was ever told, and it has done as it was told for forty years: it watches hands."),
+(a: "last_line", b: "red_line", line: "The last sentence, and then a red line. The same pen, the same sitting. They made the rule that no one's word should be enough, and then they tried it out on their own name."),
+(a: "empty_chair", b: "dusk_chair", line: "Nine chairs kept for nobody. Nobody wrote that down as a law. Forty years of laying a place did it. That is how laws are made now: by doing a thing until the valley believes you. Wrenfold taught the world that and never noticed."),
+(a: "clue_lone_gate", b: "leaf_space", line: "The law about doors was struck forty years ago and people still will not walk round a gate. A habit kept long enough is a law with no author. Remember that. It is the only kind you are allowed."),
+(a: "clue_inkwell", b: "wrote_law", line: "A pen left standing in wet ink for forty years, and a world that has just taken your word for something. I would not go near that inkwell again unless you mean it."),
+
+// ------------------------------------------------------------------ the red ink was their own
+(a: "clue_carved_three", b: "clue_door_on_wall", line: "A hand holding back its own wrist, and a red line at signing height on a wall with a door hung over it. There was no mob. There was no trial. It was signed for."),
+(a: "clue_struck_name", b: "clue_buried_bell", line: "Red cloth laid over a plinth, a stone lid over a bell. Careful, both. People who hate a name hack at it. This one was put away the way you put your own things away before a long journey."),
+(a: "red_line", b: "lightning_desk", line: "Lightning taught to write, and one black line through its homework. A red line through mine. Crossing out is the one mark only a person makes."),
+(a: "noon_oak", b: "struck_desk", line: "Noon falls on that table through an oak, four blocks of earth and forty years, and leaves no shadow. Something was begun at that desk that the light still goes round."),
+(a: "tunnel", b: "struck_desk", line: "Kessa digs for a hoard and is four blocks off a desk. The Founder's treasure is a chair pushed back. She would be so disappointed. I find I should like to see her face."),
+(a: "clue_shadowless", b: "clue_inkwell", line: "A dial with its gnomon taken away, and a pen left standing in wet ink. They removed the thing that told the time and kept the thing that did the deed. Noon was when."),
+(a: "clue_shadowless", b: "noon_oak", line: "Two oaks with no shadow at noon, a long walk apart: one where the ninth law was written and one where the last line was. The light is not broken. It is being tactful."),
+(a: "oak_undone", b: "noon_oak", line: "You struck the oak's law out of your book and the oak still has no shadow. You cannot undo it because nobody did it. It is not a law. It is where one was torn out."),
+(a: "clue_letter_box", b: "clue_buried_bell", line: "Letters with the name cut out by the people who wrote them; a bell buried by the people who used to ring it. Nobody did this to the valley. The valley woke one noon unable to say a word, and tidied round the gap."),
+(a: "clue_unfinished_hall", b: "clue_door_on_wall", line: "A room drawn with no door, and a door hung on no room. Somebody was planning where to put a thing that was never to be visited. In the end they did not need the hall. A page was enough."),
+
+// ------------------------------------------------------------------ the voice is the name
+(a: "red_line", b: "first_death", line: "A red line came into your book the day your first law did, and another the day you died. Both times somebody wrote something true and thought better of it. You know my hand by now."),
+(a: "clue_listening_shell", b: "clue_two_wells", line: "A worn patch behind the shell where somebody stood and took notes. A well that would give you the next number. Something in this country listens, counts and writes it down, and has no body to do it with. I have a suspect."),
+(a: "yawn_echo", b: "well_voice", line: "An echo with one step too many and a well that counts back. I said it wasn't me. I keep the book. I never said I keep it honestly."),
+(a: "pip_says", b: "well_voice", line: "'In a dry voice,' she said. I have reviewed my own entries. I concede the point."),
+(a: "t_one", b: "t_own_hand", line: "One person, struck out by their own hand. Now ask what is left of a person when the name is gone. Something that can remember but not act. Something that can only write it down."),
+(a: "tam_roof", b: "tam_says", line: "He tells you it is coming back and tells the moon he doubts it. Tam lost his faith and kept his job. I have some sympathy. I lost rather more and kept the book."),
+
+// ------------------------------------------------------------------ you are the hands
+(a: "half_written", b: "inn_ledger", line: "The front of your book and the last line of that ledger are one hand. You have not been to that inn. Your handwriting has."),
+(a: "half_written", b: "clue_torn_shelf", line: "A gap on a shelf, fourth of seven, the size of the book in your pack. A book in your pack, half full, in your hand. You are not carrying a diary. You are carrying a volume taken out of a set."),
+(a: "clue_second_bed", b: "clue_empty_chair", line: "A bed laid fresh each night and a table laid for two. Somebody out here is keeping a place for one traveller, and has kept it forty years. You woke up very recently. Do the sum. I'll wait."),
+(a: "sela_notes", b: "inn_ledger", line: "A note on a shrine door and an unfinished name in an inn a long walk off. Same slope. Same impatient t. Both in the hand that is holding this book."),
+(a: "fingerpost", b: "half_written", line: "A fourth arm unpegged from the post, pointing at the knoll. A book half full, in a pack, on the knoll. Somebody left themselves directions and then took down the sign."),
+(a: "t_voice", b: "half_written", line: "My memory. Your handwriting. One of us is missing a body and the other a past. I do not think that is a coincidence. I think that is a red line, seen from both sides."),
+(a: "t_voice", b: "dusk_chair", line: "I kept the name and lost the hands. Nine chairs are the right height for you. Do you want me to say it, or shall we go on pretending I am the mysterious one?"),
+(a: "clue_red_thread", b: "half_written", line: "Red wool on fence posts, pinned as far as a frayed end. A book half full. Both stop in the same place: the day before somebody would have had to write down what they had done."),
+(a: "clue_kept_garden", b: "clue_second_bed", line: "A bed laid fresh, a garden kept, both a long way from anyone. Somebody out here remembers enough to wait and not enough to know for whom. I have a list of who it could be. It has one name on it and I can't read it."),
+(a: "t_voice", b: "t_hands", line: "The name without hands. The hands without a name. One book between us. Forty years ago the valley asked the Founder a question and got a red line for an answer. It is going to ask again. I can't answer this time. I haven't the hands."),
+
+// ------------------------------------------------------------------ the leaves and their receipts
+(a: "leaf_heat", b: "empty_shrine", line: "The second leaf was inside the statue. The statue is in the ploughs. Dov melted the Founder down to feed a forge that a law had already promised would never go cold. He is the most loyal man in the valley and has no idea."),
+(a: "leaf_gravity", b: "clue_small_cairn", line: "'No one shall fall to their death in this valley.' And one small cairn, set apart. A law does not end when it is struck. It ends at noon, in mid-air, over whoever happens to be falling."),
+(a: "leaf_water", b: "spring_stone", line: "'It did not have to be asked.' Carved by the person who wrote the water law, afterwards. They were already sorry at three. They went on to nine. Being sorry is not the same as stopping."),
+(a: "leaf_light", b: "hesk_scar", line: "'Nothing in the dark of this valley shall mean us harm.' Hesk has the teeth marks of the evening that stopped being true. He is not contradicting the leaf. He is the date on it."),
+(a: "leaf_light", b: "stepping_wolves", line: "Wolves that stop at a sentence that isn't there any more. Laws don't end when you strike them. They leak, and then they leak less. Maro is three sheep into finding out how much less."),
+(a: "leaf_scale", b: "clue_empty_chair", line: "'Room at every table for one more.' The law was struck. The room stayed. A table in a meadow, nine tables in a village, all laid for one too many. It is the gentlest haunting I have ever had to minute."),
+(a: "leaf_space", b: "tunnel", line: "No door could be shut against a neighbour, so Wrenfold learned to keep its private things where a door was no help. Kessa's tunnel is forty years old in its habits. So is every secret in that village."),
+(a: "leaf_direction", b: "clue_milestone_zero", line: "'Every road in this valley shall lead home.' And four roads that stop short of a stone marked nought. The law made it easy to come back. It took them years to notice it had also made it impossible to leave."),
+(a: "leaf_sound", b: "clue_tuned_pipes", line: "The first law was sung by everyone. Five pipes are left, and a socket. When the name went it took its note with it, and the first law has been one voice short of true ever since. It still holds. Only just."),
+(a: "leaf_scale", b: "pip_draws", line: "Pip rubs out her wolves before dark, 'in case'. In case something turns up because a place was left for it. She has never read the fourth leaf. Nobody under fifty has. They just know not to leave room."),
+
+// ------------------------------------------------------------------ the tune
+(a: "dov_hum", b: "weir_tune", line: "The smith stops one note short. The water rests one note long. Five sung, one missing. A name is exactly one note wide."),
+(a: "weir_tune", b: "choir", line: "The river has five notes. The vault has the same five and then rings on for one more with nothing sounding. Stone remembers. It is water that was told to forget."),
+(a: "grace", b: "clue_tuned_pipes", line: "A beat of silence in a grace; an empty socket in a row of pipes. The tune has six notes and the country sings five. They are not being careless. They are being polite."),
+
+// ------------------------------------------------------------------ small things that are also true
+(a: "clue_honest_scales", b: "wessa_ledger", line: "'Owed to ———: one valley, with improvements.' And a pan that weighs exactly that with nothing in it. Wessa has been charging interest on the only honest debt she holds."),
+(a: "red_ink", b: "red_line", line: "You have made red ink, and there is a red line in your book. I would ask you, as a personal favour, to keep the one away from the other."),
+(a: "floating_rock", b: "clue_inkwell", line: "A rock told to stay and a pen left waiting. Forty years of obedience and nobody to say 'good'."),
+]

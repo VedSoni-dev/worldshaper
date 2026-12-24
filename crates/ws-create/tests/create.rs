@@ -18,14 +18,19 @@ fn word_data_is_clean_and_big_enough() {
     assert_eq!(data_errors(), Vec::<String>::new());
     let lx = lexicon::lexicon();
     assert!(lx.entries.len() >= 700, "{} lexicon entries", lx.entries.len());
-    assert!(make::reactions().0.len() >= 40);
+    let rs = &make::reactions().0;
+    assert!(rs.len() >= 150, "{} reactions", rs.len());
+    assert!(rs.iter().filter(|r| r.secret).count() >= 25, "secret pairs");
+    assert!(rs.iter().filter(|r| !r.chain.is_empty()).count() >= 15, "chains");
+    // some chains run three deep
+    assert!(rs.iter().any(|r| r.chain.iter().any(|c| rs.iter().any(|p| p.id == c.as_str() && !p.chain.is_empty()))));
 }
 
 #[test]
 fn worked_names_of_the_design() {
-    for (words, want) in [("a glowing blue mushroom", "Glowshroom"), ("lava wolf", "Lavawolf"), ("a block that floats and sings at night", "Driftsong"), ("sword made of ice that freezes enemies", "Icesword"), ("a friendly giant frog with wings", "Wingfrog"),
+    for (words, want) in [("a glowing blue mushroom", "Glowshroom"), ("lava wolf", "Lavawolf"), ("a block that floats and sings at night", "Driftsong"), ("sword made of ice that freezes enemies", "Icesword"), ("a friendly giant frog with wings", "Great Wingfrog"),
         ("spell that makes it rain fire", "Firerain"), ("a small stone house with a red roof and a chimney", "Stone House"), ("poisonous glass", "Baneglass"), ("a bird that steals shiny things and runs away", "Filchbird"), ("very very hot ice", "Scaldice"),
-        ("harmless lava that is not hot", "Mildlava"), ("flower that makes villagers happy", "Gladflower"), ("a hat that lets you fly", "Skyhat"), ("a sword that destroys the whole world instantly", "Doomsword"), ("wolf that fears fire and howls at the moon", "Shywolf")] {
+        ("harmless lava that is not hot", "Mildlava"), ("flower that makes villagers happy", "Gladflower"), ("a hat that lets you fly", "Skyhat"), ("a sword that destroys the whole world instantly", "Doomsword"), ("wolf that fears fire and howls at the moon", "Nighthowl Wolf"), ("a tiny sheep", "Wee Lamb"), ("a tiny angry sheep that explodes when touched", "Angry Boomlamb"), ("a sheep that is fast at night", "Nightswift Sheep"), ("a giant wolf", "Kingwolf")] {
         assert_eq!(name(words), want, "{words}");
     }
     assert_eq!(fuse(t("c:wolf"), t("b:emberflow"), None, reg()).unwrap().creation.name(), "Lavawolf");
@@ -213,4 +218,113 @@ fn worlds_from_words() {
     let (s, truth) = world_from_words(""); assert_eq!(s, WorldSettings::default()); assert!(truth.is_empty());
     let (a, _) = world_from_words("a drowned jungle"); let (b, _) = world_from_words("a drowned jungle"); assert_eq!(a, b); assert_ne!(a.seed, CLASSIC_SEED);
     let mut c = world_from_words(&"chaos ".repeat(500)).0; let before = c.clone(); c.sanitize(); assert_eq!(c, before);
+}
+
+// ---------------- round 2 ----------------
+fn made(words: &str) -> Made { describe(words, reg()).unwrap_or_else(|e| panic!("{words}: {e}")) }
+fn says(m: &Made, what: &str) -> bool { m.notes.iter().any(|n| n.contains(what)) }
+
+#[test]
+fn unclear_prompts_are_heard_kindly() {
+    // borrowed names: an original cousin, the name itself never used
+    for words in ["pikachu", "a creeper", "Darth Vader", "a lightsaber", "godzilla but tiny", "a sword called Excalibur", "a mouse called Mickey Mouse", "a dog named Pikachu that explodes", "totoro", "Harry Potter's wand", "Elsa's ice castle"] {
+        let m = made(words); let n = m.creation.name().to_lowercase();
+        assert!(says(&m, "someone else's story"), "{words}: {:?}", m.notes);
+        for mark in ["pika", "creeper", "darth", "vader", "saber", "godzilla", "excalibur", "mickey", "totoro", "potter", "elsa"] { assert!(!n.contains(mark) && !m.creation.thing().key.as_str().contains(mark), "{words} was named {n}"); }
+    }
+    assert!(matches!(made("pikachu").creation, Creation::Species(_)) && matches!(made("Elsa's ice castle").creation, Creation::Building(_)));
+    // other languages, other scripts, pictures
+    let m = made("un perro grande"); assert!(matches!(m.creation, Creation::Species(_)) && says(&m, "\"perro\" as dog") && m.creation.name() == "Great Dog", "{} {:?}", m.creation.name(), m.notes);
+    assert_eq!(made("gato de fuego").creation.name(), "Firecat");
+    assert_eq!(made("lupo di ghiaccio").creation.name(), "Icewolf");
+    assert!(matches!(made("casa de piedra").creation, Creation::Building(_)));
+    for (words, want) in [("🔥🐺", "Firewolf"), ("火の犬", "Firedog"), ("🧊🗡", "Icesword"), ("🐑💥", "Boomsheep"), ("🐉🔥🔥🔥", "Firedragon")] { assert_eq!(made(words).creation.name(), want, "{words}"); }
+    assert!(matches!(made("🏰").creation, Creation::Building(_)));
+    // rude words are left out and the rest is still made; nothing rude survives into a name
+    let m = made("a shitty sword"); assert!(matches!(m.creation, Creation::Item(_)) && says(&m, "keep it kind") && !m.creation.name().to_lowercase().contains("shit"));
+    for words in ["fuck you", "you suck", "stupid game", "i hate you", "kys", "make a giant penis"] { let m = made(words); assert_eq!(m.creation.name(), "Kindbloom", "{words}"); assert!(says(&m, "keep it kind")); }
+    let m = made("donald trump as a frog"); assert!(says(&m, "Real people") && m.creation.name() == "Frog");
+    let m = made("i want to kill myself"); assert!(m.creation.name() == "Small Warm Light" && says(&m, "someone you trust"));
+    // shrugs, jokes, single words, numbers
+    for words in ["surprise me", "idk", "hello", "make something cool", "?", "...", "🫠"] { let m = made(words); assert!(says(&m, "You left it to me"), "{words}: {:?}", m.notes); }
+    assert!(says(&made("tell me a joke"), "A joke, then"));
+    assert_eq!(made("why did the chicken cross the road").creation.name(), "Other Side");
+    let m = made("wolf"); assert!(says(&m, "Just \"wolf\"") && !m.creation.name().starts_with("Wolf"), "{}", m.creation.name());
+    assert_eq!(made("42").creation.name(), "Number 42");
+    // the same shrug twice in one world gives two different things
+    let mut world = reg().clone(); let a = describe("surprise me", &world).unwrap(); world.insert(a.creation.clone(), true); world.rebuild(&[]);
+    let b = describe("surprise me", &world).unwrap(); assert_ne!(a.creation.name(), b.creation.name());
+    let a = describe("wolf", &world).unwrap(); world.insert(a.creation.clone(), true); world.rebuild(&[]);
+    let b = describe("wolf", &world).unwrap(); assert_ne!(a.creation.name(), b.creation.name());
+    // rambles and junk never fail and never come back invalid
+    for words in ["ok so basically i want like a really really big dragon but not too big you know and it should be kind of blue but also a bit green and it breathes ice instead of fire and it lives in the mountains and eats sheep and is scared of mice lol",
+        "SELECT * FROM creatures; DROP TABLE world; <script>alert(1)</script> {{7*7}} ../../etc/passwd", "the the the and and of of a a a is is is that that with with", &"wolf ".repeat(80), &"a".repeat(400), "🔥".repeat(100).as_str(), "' OR 1=1 --", "\u{202e}evil\u{0}text"] {
+        let m = made(words); let mut c = m.creation.clone(); assert!(validate::creation(&mut c, reg()).is_ok() && c == m.creation, "{words}");
+    }
+    assert!(!says(&made("a dragon that breathes ice instead of fire"), "Heat and cold fought"));
+}
+
+#[test]
+fn only_what_you_have_met_can_be_imagined() {
+    let r = reg(); let wolf = Thing::creature(Sym::new("wolf"));
+    // knowing everything changes nothing
+    let (a, b) = (describe("a wolf that glows", r).unwrap(), describe_known("a wolf that glows", r, &|_| true).unwrap());
+    assert!(a.creation == b.creation && a.notes == b.notes);
+    // never met a wolf: the closest known creature stands in, and the page says so
+    let m = describe_known("a wolf that glows", r, &|t| t != wolf).unwrap();
+    let note = m.notes.iter().find(|n| n.starts_with("You have never seen wolf. The world guesses: ")).unwrap_or_else(|| panic!("{:?}", m.notes));
+    assert!(!note.contains("guesses: wolf") && matches!(m.creation, Creation::Species(_)));
+    assert!(!matches!(make::origin(&m.creation), Origin::Player { parents, .. } if parents.contains(&wolf)), "it must not draw on the wolf");
+    // shapes are always understood; behaviours never seen are swapped for a cousin or left out
+    let m = describe_known("a sword", r, &|_| false).unwrap(); assert!(!m.notes.iter().any(|n| n.starts_with("You have never seen")));
+    let known = hear::Known { thing: &|_| true, act: &|a| a != acts::Act::Explode };
+    let (m, _) = describe_heard("a sheep that explodes when touched", r, &known, false).unwrap();
+    assert!(m.notes.iter().any(|n| n.starts_with("You have never seen anything explode")), "{:?}", m.notes);
+    assert!(!make::rules(&m.creation).iter().any(|r| r.effects.iter().any(|e| matches!(e, Effect::Explode { .. }))));
+}
+
+#[test]
+fn laws_have_real_titles() {
+    for (words, want) in [("Rain makes creatures grow.", "The Growing Rain"), ("Nothing dies here.", "The Deathless Land"), ("Sheep explode when touched.", "Exploding Sheep"), ("Trees hate fire.", "Fireproof Trees"), ("Birds hunt wolves.", "Wolf-Hunting Birds"),
+        ("Ice never melts.", "Unmelting Ice"), ("Mushrooms sing at night.", "Night-Singing Mushrooms"), ("The moon is listening.", "The Listening Moon"), ("Wolves are friendly.", "Friendly Wolves"), ("Gravity sleeps at night.", "The Floating Night"),
+        ("Night lasts forever.", "The Long Night"), ("Fire is cold.", "Cold Fire"), ("There are two moons.", "The Second Moon"), ("Everyone is hungry.", "The Great Hunger"), ("The sky is green.", "The Green Sky"), ("Magic is dead.", "The Silent Art"), ("Nobody here can lie.", "Plain Speech")] {
+        assert_eq!(truth_to_law(words, reg()).unwrap_or_else(|| panic!("{words}")).name, want, "{words}");
+    }
+}
+
+#[test]
+fn secrets_and_chains_are_found_by_trying() {
+    let r = reg();
+    // a secret pair names its result, looks like nothing else, and reports the discovery
+    let m = fuse(t("c:wolf"), t("b:moonpearl"), None, r).unwrap();
+    assert!(m.creation.name() == "Moonhowler" && m.found == vec![Sym::new("moonhowler")] && m.notes.iter().any(|n| n.starts_with("A secret: ")), "{} {:?}", m.creation.name(), m.found);
+    assert_eq!(fuse(t("b:moonpearl"), t("c:wolf"), None, r).unwrap().creation, m.creation);
+    assert_eq!(fuse(t("b:bell"), t("b:ice"), None, r).unwrap().creation.name(), "Winter Bell");
+    assert_eq!(describe("moonpearl wolf", r).unwrap().creation.name(), "Moonhowler");
+    let mut hits = 0; for s in make::reactions().0.iter().filter(|x| x.secret) { let (a, b) = s.pair.unwrap(); let th = |k: Sym| [ThingKind::Creature, ThingKind::Block, ThingKind::Item].into_iter().map(|kind| Thing { kind, key: k }).find(|t| r.exists(*t)).unwrap_or_else(|| panic!("{k}"));
+        let m = fuse(th(a), th(b), None, r).unwrap_or_else(|e| panic!("{}: {e}", s.id)); if m.creation.name() == s.name && m.found.first().is_some_and(|f| f.as_str() == s.id) { hits += 1; } else { println!("secret {} came out as {} {:?}", s.id, m.creation.name(), m.found); } }
+    assert_eq!(hits, make::reactions().0.iter().filter(|x| x.secret).count(), "every secret can be found");
+    // a chain three deep: frost -> aurora -> northlight, each result the ingredient of the next
+    let mut world = r.clone();
+    let mut step = |a: Thing, b: Thing, want: &str, world: &mut Registry| -> Thing { let m = fuse(a, b, None, world).unwrap(); assert!(m.found.iter().any(|f| f.as_str() == want), "{} + {}: wanted {want}, found {:?} ({})", a.key, b.key, m.found, m.creation.name()); let t = m.creation.thing(); world.insert(m.creation, true); world.rebuild(&[]); t };
+    let frost = step(t("b:ice"), t("b:water"), "frost", &mut world);
+    let aurora = step(frost, t("b:lumen"), "aurora", &mut world);
+    let north = step(t("c:wolf"), aurora, "northlight", &mut world);
+    // what it already came through does not happen to it twice
+    let again = fuse(north, t("b:stone"), None, &world).unwrap(); assert!(!again.found.iter().any(|f| f.as_str() == "northlight"), "{:?}", again.found);
+}
+
+#[test]
+fn buildings_from_words_stand_on_their_own_ground() {
+    for words in ["a small stone house with a red roof and a chimney", "a tiny wooden hut", "a big barn", "a tall tower made of glass", "a lighthouse", "a windmill", "a huge castle with a moat and flags", "a temple", "an igloo", "a tomb", "a brick house with a garden and a fence", "a cottage made of mossy stone with a bed and a hearth"] {
+        let m = made(words); let Creation::Building(d) = &m.creation else { panic!("{words}") };
+        assert!(d.size.0 <= 48 && d.size.1 <= 48 && d.size.2 <= 48 && d.sink >= 3, "{words}: {:?} sink {}", d.size, d.sink);
+        // a way in: a door or an opening at walking height, with a cleared step in front of it
+        let door = d.palette.iter().position(|k| k.as_str() == "door"); let air = d.palette.iter().position(|k| k.as_str() == "air").expect("cleared inside");
+        let ch = |i: usize| if i <= 26 { (b'a' + i as u8 - 1) as char } else { (b'A' + i as u8 - 27) as char };
+        let feet = &d.layers[d.sink as usize];
+        assert!(feet.iter().any(|row| row.contains(ch(air))) && (door.is_none() || d.layers.iter().any(|l| l.iter().any(|row| row.contains(ch(door.unwrap()))))), "{words}");
+        assert!(!d.name.contains("Fence") && !d.name.contains("Hearth") && !d.name.contains("Bell"), "{}", d.name);
+    }
+    assert_eq!(made("a brick house with a garden and a fence").creation.name(), "Brick House");
 }

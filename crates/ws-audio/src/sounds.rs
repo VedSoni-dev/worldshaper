@@ -240,7 +240,7 @@ pub fn cry(body: BodyPlan, call: Call, size: f32, r: &mut Xs) -> Patch {
     let mut pa = Patch::new(Bus::World, if call == Call::Idle { 110 } else { 130 }, 0.3);
     pa.radius(36.0 * dm);
     let voiced = |f: f32, f1: f32, a: f32, h: f32, d: f32, g: f32| Layer::osc(Wave::Saw, f, d, g).to(f1, 0.08 * dm).env(a, h, d);
-    match body {
+    match body.base() {
         BodyPlan::Quadruped | BodyPlan::Biped => {
             let low = if body == BodyPlan::Biped { 0.8 } else { 1.0 };
             pa.gain = 0.55;
@@ -337,6 +337,7 @@ pub fn cry(body: BodyPlan, call: Call, size: f32, r: &mut Xs) -> Patch {
             pa.add(Layer::tone(f, 0.6, 0.8).fm(3.5, 0.5, 0.4).vib(4.2, 0.008).env(a, h, 0.35).bend(0.1, b)); pa.add(Layer::tone(f * 1.498, 0.5, 0.5).vib(4.6, 0.008).env(a * 1.3, h, 0.3).bend(0.1, b));
             pa.add(Layer::tone(f * 2.01, 0.35, 0.22).env(a, h, 0.35).bend(0.1, b)); pa.add(Layer::noise(Hp, 7000.0, 0.7, 0.3, 0.05).env(a, h, 0.3));
         }
+        _ => {}
     }
     if body == BodyPlan::Giant || s > 2.8 {
         // felt more than heard

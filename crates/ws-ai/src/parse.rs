@@ -56,7 +56,7 @@ pub(crate) fn parse(req: &AiRequest, text: &str) -> Option<AiReply> {
 }
 
 /// The reply must be one JSON object. (Serde alone would also accept an array as a struct.)
-fn object<T: serde::de::DeserializeOwned>(text: &str) -> Option<T> {
+pub(crate) fn object<T: serde::de::DeserializeOwned>(text: &str) -> Option<T> {
     let v: Value = serde_json::from_str(text).ok()?;
     if !v.is_object() { return None; }
     serde_json::from_value(v).ok()
@@ -72,7 +72,7 @@ fn blocked(s: &str) -> bool {
 fn has_link(s: &str) -> bool { let s = s.to_ascii_lowercase(); s.contains("http:") || s.contains("https:") || s.contains("www.") || s.contains("://") }
 
 /// One line of display text, or None. `strict` refuses any control character instead of treating line breaks as spaces.
-fn line(raw: &str, max: usize, strict: bool) -> Option<String> {
+pub(crate) fn line(raw: &str, max: usize, strict: bool) -> Option<String> {
     let raw = raw.trim();
     if raw.chars().any(|c| c.is_control() && (strict || !c.is_whitespace())) { return None; }
     let s = clean(raw, max + 1);
@@ -81,7 +81,7 @@ fn line(raw: &str, max: usize, strict: bool) -> Option<String> {
 }
 
 /// `^[A-Za-z][A-Za-z '-]{2,23}$`, no doubled or trailing separators.
-fn name_ok(s: &str) -> bool {
+pub(crate) fn name_ok(s: &str) -> bool {
     let b = s.as_bytes();
     (3..=24).contains(&b.len()) && b[0].is_ascii_alphabetic() && b[b.len() - 1].is_ascii_alphabetic()
         && b.iter().all(|c| c.is_ascii_alphabetic() || matches!(c, b' ' | b'\'' | b'-'))
@@ -91,7 +91,7 @@ fn name_ok(s: &str) -> bool {
 
 fn numbers(s: &str) -> Vec<&str> { s.split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty()).collect() }
 
-fn named<T: Copy + std::fmt::Debug>(all: &[T], label: fn(T) -> &'static str, s: &str) -> Option<T> {
+pub(crate) fn named<T: Copy + std::fmt::Debug>(all: &[T], label: fn(T) -> &'static str, s: &str) -> Option<T> {
     let s = s.trim();
     if s.is_empty() || s.len() > 32 { return None; }
     all.iter().copied().find(|v| format!("{v:?}").eq_ignore_ascii_case(s) || label(*v).eq_ignore_ascii_case(s))
@@ -108,7 +108,7 @@ struct LookOut { base: String, accent: String, #[serde(default)] pattern: String
 #[derive(Deserialize)] #[serde(deny_unknown_fields)]
 struct PropOut { prop: String, value: i64 }
 
-fn colour(s: &str) -> Option<u32> {
+pub(crate) fn colour(s: &str) -> Option<u32> {
     let hex = s.trim().strip_prefix('#')?;
     if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
     let v = u32::from_str_radix(hex, 16).ok()?;
@@ -131,7 +131,7 @@ fn deps(draft: &Creation) -> HashSet<String> {
     all.into_iter().filter(|s| is_key(s)).collect()
 }
 
-fn rule(v: &Value, deps: &HashSet<String>) -> Option<Rule> {
+pub(crate) fn rule(v: &Value, deps: &HashSet<String>) -> Option<Rule> {
     // The model writes each rule as a JSON string; a plain object is accepted too.
     let parsed;
     let v = match v { Value::String(s) if s.len() <= RULE_JSON_MAX => { parsed = serde_json::from_str::<Value>(s).ok()?; &parsed } Value::Object(_) => v, _ => return None };
@@ -219,6 +219,13 @@ fn dialogue(text: &str) -> Option<String> {
 
 #[derive(Deserialize)] #[serde(deny_unknown_fields)]
 struct FlavorOut { title: String, text: String }
+
+/// The two lines of a history entry, each clean and within its length, with nothing else checked.
+pub(crate) fn flavor_fields(reply: &str) -> Option<(String, String)> {
+    let text = first_object(reply)?;
+    let out: FlavorOut = object(text)?;
+    Some((line(&out.title, TITLE_MAX, false)?, line(&out.text, TEXT_MAX, false)?))
+}
 
 fn flavor(reply: &str, title_was: &str, text_was: &str) -> Option<(String, String)> {
     let out: FlavorOut = object(reply)?;

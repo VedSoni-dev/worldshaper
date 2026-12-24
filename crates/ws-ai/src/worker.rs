@@ -1,8 +1,9 @@
 //! The two AI threads: looking for providers, cache lookup, one call with retries, strict parsing, reply.
-use crate::{cache, http::Fail, lock, parse, prompt::{self, Kind, Style}, provider, AiError, Job, ProviderTest, Route, Shared};
+use crate::{cache, http::Fail, lock, pack::{self, PackRequest}, parse, prompt::{self, Kind, Prepared, Style}, provider, story::{self, Ask}, AiError, Job, ProviderTest, Route, Shared};
+use std::sync::Arc;
 use crossbeam_channel::{select, Receiver, RecvTimeoutError};
 use std::{panic::{catch_unwind, AssertUnwindSafe}, sync::atomic::Ordering::Relaxed, time::{Duration, Instant, SystemTime}};
-use ws_types::{AiProvider, AiReply, AiRequest, EntityId};
+use ws_types::{AiProvider, AiReply, AiRequest, Creation, EntityId, Law};
 
 const COOLOFF_MAX: Duration = Duration::from_secs(120);
 const AUTH_COOLOFF: Duration = Duration::from_secs(600);
@@ -33,9 +34,15 @@ pub(crate) fn run(shared: &Shared, first: bool, jobs: &Receiver<Job>, wake: &Rec
             recv(jobs) -> job => match job {
                 Err(_) => return,
                 Ok(Job::Test) => { let done = catch_unwind(AssertUnwindSafe(|| test(shared, stop))).unwrap_or(ProviderTest::Idle); *lock(&shared.test) = done; }
+                Ok(Job::Pack(r)) => { shared.sync_store(); let _ = catch_unwind(AssertUnwindSafe(|| pack(shared, stop, &r, None))); shared.in_flight.fetch_sub(1, Relaxed); }
+                Ok(Job::Repair { id, failed }) => {
+                    let kept = lock(&shared.packs).iter().find(|k| k.request.id == id).map(|k| (k.request.clone(), k.first_text.clone()));
+                    match kept { Some((r, text)) => { let _ = catch_unwind(AssertUnwindSafe(|| pack(shared, stop, &r, Some((&text, &failed))))); } None => { let _ = shared.replies.send(AiReply::Failed { id }); } }
+                    shared.in_flight.fetch_sub(1, Relaxed);
+                }
                 Ok(Job::Ask(req)) => {
                     shared.sync_store();
-                    let id = parse::request_id(&req);
+                    let id = parse::request_id(&req.req);
                     // Model output is hostile input. The parser is written not to panic; if it ever does, the thread survives.
                     let reply = catch_unwind(AssertUnwindSafe(|| answer(shared, stop, &req, true))).ok().flatten();
                     match reply { Some(r) => { shared.answered.fetch_add(1, Relaxed); let _ = shared.replies.send(r); } None => { shared.failed.fetch_add(1, Relaxed); let _ = shared.replies.send(AiReply::Failed { id }); } }
@@ -78,7 +85,7 @@ fn test(shared: &Shared, stop: &Receiver<()>) -> ProviderTest {
     };
     let req = AiRequest::Dialogue { id: 0, villager: EntityId::NONE, persona: "Maren, the miller. Dry, kind, a little tired.".into(), context: "A stranger has just walked into the village.".into(), said: "Hello!".into(), draft: "Welcome to Wrenfold. Mind the geese.".into() };
     let t = Instant::now();
-    let reply = answer(shared, stop, &req, false);
+    let reply = answer(shared, stop, &Ask::plain(req), false);
     let millis = t.elapsed().as_millis().min(u32::MAX as u128) as u32;
     match reply {
         Some(AiReply::Dialogue { line, .. }) => ProviderTest::Done { ok: true, millis, sample: line, note: format!("{who}{what} answered in {}.{} s", millis / 1000, millis % 1000 / 100) },
@@ -91,49 +98,94 @@ fn test(shared: &Shared, stop: &Receiver<()>) -> ProviderTest {
     }
 }
 
-fn answer(shared: &Shared, stop: &Receiver<()>, req: &AiRequest, use_cache: bool) -> Option<AiReply> {
+fn answer(shared: &Shared, stop: &Receiver<()>, ask: &Ask, use_cache: bool) -> Option<AiReply> {
     let route = shared.route();
-    let (style, source) = match &route {
+    let p = story::prepare(ask, style_of(&route)?)?;
+    let mut reply = None;
+    fetch(shared, stop, &route, &p, use_cache, &mut |text| { reply = story::parse(ask, text); reply.is_some() })?;
+    reply
+}
+
+fn style_of(route: &Route) -> Option<Style> {
+    match route { Route::Off => None, Route::Local { .. } | Route::Server { small: true, .. } => Some(Style::Small), _ => Some(Style::Full) }
+}
+
+/// Up to three drafts, one request each, every finished draft delivered at once with the ones before it.
+/// `again` is the repair turn: the first draft once more, with the checks it failed.
+fn pack(shared: &Shared, stop: &Receiver<()>, r: &Arc<PackRequest>, again: Option<(&str, &[String])>) {
+    let route = shared.route();
+    let Some(style) = style_of(&route) else { let _ = shared.replies.send(AiReply::Failed { id: r.id }); return };
+    let who = match &route { Route::Agent { provider, .. } if *provider != AiProvider::Agent => provider.label().to_owned(), Route::Agent { .. } => lock(&shared.agent).as_ref().map(|a| a.name.clone()).unwrap_or_else(|| "your agent".to_owned()), Route::ApiKey { model } | Route::Local { model } | Route::Server { model, .. } => model.clone(), Route::Off => String::new() };
+    let wanted = if style == Style::Small || again.is_some() { 1 } else { r.limits.drafts.clamp(1, 3) as usize };
+    let (mut drafts, mut laws, mut avoid, mut first_text): (Vec<Vec<Creation>>, Vec<Law>, Vec<String>, Option<String>) = (Vec::new(), Vec::new(), Vec::new(), None);
+    let previous = again.and_then(|(text, _)| parse::first_object(text)).and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok());
+    for angle in 0..wanted {
+        let repair = match (&previous, again) { (Some(v), Some((_, failed))) => Some((v, failed)), _ => None };
+        let Some(p) = pack::prepare(r, style, angle, &avoid, repair) else { break };
+        let mut built = None;
+        let text = fetch(shared, stop, &route, &p, again.is_none(), &mut |text| { built = pack::build(r, style, text, drafts.len()); built.is_some() });
+        let (Some(text), Some(b)) = (text, built) else { if shared.closing.load(Relaxed) { break } else { continue } };
+        if first_text.is_none() { first_text = Some(text); }
+        avoid.extend(b.things.first().map(|c| c.name().to_owned()));
+        drafts.push(b.things);
+        laws.extend(b.law);
+        let note = match again { Some(_) => format!("{who} tried again. {}", b.note), None => format!("{who}, draft {} of {wanted}. {}", drafts.len(), b.note) };
+        shared.answered.fetch_add(1, Relaxed);
+        let _ = shared.replies.send(AiReply::Pack { id: r.id, drafts: drafts.clone(), laws: laws.clone(), note: note.trim().to_owned() });
+    }
+    if drafts.is_empty() { shared.failed.fetch_add(1, Relaxed); let _ = shared.replies.send(AiReply::Failed { id: r.id }); }
+    else if again.is_none() && let Some(first_text) = first_text {
+        let mut kept = lock(&shared.packs);
+        kept.retain(|k| k.request.id != r.id);
+        if kept.len() >= 4 { kept.remove(0); }
+        kept.push(pack::Remembered { request: r.clone(), style, first_text });
+    }
+}
+
+/// One validated answer for a prepared request: from the cache, or from the provider in use with its retries.
+/// `accept` is the strict reader; only text it accepts is returned or cached.
+fn fetch(shared: &Shared, stop: &Receiver<()>, route: &Route, p: &Prepared, use_cache: bool, accept: &mut dyn FnMut(&str) -> bool) -> Option<String> {
+    let source = match route {
         Route::Off => return None,
-        Route::ApiKey { model } => (Style::Full, format!("api:{model}")), Route::Local { model } => (Style::Small, format!("ollama:{model}")),
-        Route::Agent { provider, model, id } => (Style::Full, format!("agent:{provider:?}:{model}:{id}")),
-        Route::Server { model, small, id, .. } => (if *small { Style::Small } else { Style::Full }, format!("server:{id}:{model}")),
+        Route::ApiKey { model } => format!("api:{model}"), Route::Local { model } => format!("ollama:{model}"),
+        Route::Agent { provider, model, id } => format!("agent:{provider:?}:{model}:{id}"),
+        Route::Server { model, id, .. } => format!("server:{id}:{model}"),
     };
-    let p = prompt::prepare(req, style)?;
-    let key = cache::key(&source, &p);
+    let key = cache::key(&source, p);
     let cached = if use_cache { lock(&shared.cache).get(&key, p.kind) } else { None };
     if let Some(text) = cached {
-        // A cached answer goes through the same parser, so an edited cache file gains nothing.
-        if let Some(r) = parse::parse(req, &text) { shared.from_cache.fetch_add(1, Relaxed); return Some(r); }
+        // A cached answer goes through the same reader, so an edited cache file gains nothing.
+        if accept(&text) { shared.from_cache.fetch_add(1, Relaxed); return Some(text); }
         lock(&shared.cache).remove(&key);
     }
-    let (timeout, attempts) = limits(shared, &route, p.kind);
+    let (timeout, attempts) = limits(shared, route, p.kind);
     let started = Instant::now();
     for n in 0..attempts {
         if lock(&shared.open_until).is_some_and(|t| Instant::now() < t) { return None; }
-        let called = match &route {
+        let called = match route {
             Route::Off => return None,
-            Route::ApiKey { model } => { let secret = shared.key()?; if !shared.spend() { return None; } shared.http.call(&secret, &prompt::body(model, &p), timeout) }
+            Route::ApiKey { model } => { let secret = shared.key()?; if !shared.spend() { return None; } shared.http.call(&secret, &prompt::body(model, p), timeout) }
             // Nothing leaves the Mac and nothing is billed: the daily cap does not apply.
-            Route::Local { model } => shared.ollama.chat(model, &p, timeout),
-            Route::Agent { .. } => { if !shared.spend() { return None; } ask_agent(shared, &prompt::agent_text(&p), timeout) }
+            Route::Local { model } => shared.ollama.chat(model, p, timeout),
+            Route::Agent { .. } => { if !shared.spend() { return None; } ask_agent(shared, &prompt::agent_text(p), timeout) }
             Route::Server { model, capped, .. } => {
                 let server = lock(&shared.server).as_ref().map(|s| s.1.clone())?;
                 if *capped && !shared.spend() { return None; }
-                server.call(shared.server_key().as_deref(), model, &p, timeout)
+                server.call(shared.server_key().as_deref(), model, p, timeout)
             }
         };
         let fail = match called {
             Ok(text) => {
                 shared.online();
-                let reply = parse::parse(req, &text);
-                match &reply { Some(_) => { shared.set_error(AiError::None); lock(&shared.cache).put(&key, p.kind, &text); } None => shared.set_error(AiError::BadReply) }
-                return reply;
+                if !accept(&text) { shared.set_error(AiError::BadReply); return None; }
+                shared.set_error(AiError::None);
+                lock(&shared.cache).put(&key, p.kind, &text);
+                return Some(text);
             }
             Err(f) => f,
         };
         let wait = backoff(shared.backoff_ms, n, &fail);
-        if !fail.retryable() || n + 1 == attempts || started.elapsed() + wait + timeout > timeout * 3 { failed(shared, &route, &fail); return None; }
+        if !fail.retryable() || n + 1 == attempts || started.elapsed() + wait + timeout > timeout * 3 { failed(shared, route, &fail); return None; }
         // Sleeps until the next try, or returns at once when the game is shutting down.
         if stop.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) { return None; }
     }

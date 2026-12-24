@@ -118,6 +118,8 @@ pub fn kind_from(d: &SpeciesDef, p: &Props) -> Kind {
     let cat = if tag(sym!("dark")) { CAT_DARK } else if bits & K_HUNTER != 0 { CAT_PREDATOR } else { CAT_GRAZER };
     let leg = d.body.leg_pct as f32 / 100.0;
     let (w, h) = match d.body.plan {
+        BodyPlan::Stalker => (0.22, 1.5), BodyPlan::Skeletal | BodyPlan::Shade => (0.2, 1.05), BodyPlan::Spider => (0.5, 0.5), BodyPlan::Centipede | BodyPlan::Worm => (0.3, 0.35), BodyPlan::Tentacled => (0.45, 0.9), BodyPlan::Jelly => (0.4, 0.8), BodyPlan::Mask => (0.3, 0.5), BodyPlan::Swarm => (0.5, 0.8),
+        BodyPlan::Treant => (0.35, 1.5), BodyPlan::Golem => (0.45, 1.1), BodyPlan::Dragon => (0.5, 0.8), BodyPlan::Centaur => (0.35, 1.2),
         BodyPlan::Quadruped => (0.30, 0.55 + 0.3 * leg), BodyPlan::Biped => (0.25, 1.0), BodyPlan::Bird => (0.22, 0.5), BodyPlan::Fish => (0.2, 0.3), BodyPlan::Serpent => (0.25, 0.3),
         BodyPlan::Bug => (0.2, 0.3), BodyPlan::Blob => (0.4, 0.7), BodyPlan::Ray => (0.45, 0.15), BodyPlan::Crab => (0.35, 0.35), BodyPlan::Giant => (0.3, 1.0), BodyPlan::Person => (0.17, 1.0), BodyPlan::Wisp => (0.25, 0.8),
     };

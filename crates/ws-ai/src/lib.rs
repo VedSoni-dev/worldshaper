@@ -6,6 +6,7 @@ mod acp;
 mod cache;
 mod http;
 mod ollama;
+mod pack;
 mod parse;
 #[cfg(windows)]
 mod platform_windows;
@@ -13,10 +14,13 @@ mod prompt;
 mod provider;
 mod secret;
 mod server;
+mod story;
 mod worker;
 #[cfg(test)]
 mod tests;
 
+pub use pack::{draft_tag, PackLimits, PackRequest};
+pub use story::{FlavorRequest, FlavorVoice, TalkRequest};
 pub use secret::{KeySource, Secret, KEYCHAIN_ACCOUNT, KEYCHAIN_SERVER_ACCOUNT, KEYCHAIN_SERVICE};
 
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
@@ -69,7 +73,7 @@ pub enum ProviderTest { #[default] Idle, Running, Done { ok: bool, millis: u32, 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Route { Off, ApiKey { model: String }, Local { model: String }, Agent { provider: AiProvider, model: String, id: String }, Server { model: String, small: bool, capped: bool, id: String } }
 
-pub(crate) enum Job { Ask(AiRequest), Test }
+pub(crate) enum Job { Ask(Box<story::Ask>), Pack(Arc<PackRequest>), Repair { id: u32, failed: Vec<String> }, Test }
 
 pub(crate) struct Config {
     pub provider: AiProvider, /** As given; each provider uses it only if it is one of its own models. */ pub model: String, /** `AppSettings::ai_target`. */ pub target: String, pub server_key: Option<Secret>,
@@ -117,7 +121,7 @@ pub(crate) struct Shared {
     /// The Keychain is only touched on the AI threads (or at shutdown): `store_dirty` asks for the stored key to be made equal to the one in memory.
     pub store: Mutex<Box<dyn KeyStore>>, pub store_dirty: AtomicBool,
     pub chosen: Mutex<(AiProvider, String, String)>, route: RwLock<Route>, pub dir: PathBuf,
-    pub detected: Mutex<Vec<DetectedAgent>>, pub server: Mutex<Option<(String, Arc<server::Server>)>>, pub reaped: AtomicBool, pub test: Mutex<ProviderTest>,
+    pub detected: Mutex<Vec<DetectedAgent>>, pub server: Mutex<Option<(String, Arc<server::Server>)>>, pub reaped: AtomicBool, pub test: Mutex<ProviderTest>, pub packs: Mutex<Vec<pack::Remembered>>,
     pub available: Mutex<Vec<(AiProvider, bool, String)>>, pub available_at: Mutex<Option<Instant>>,
     /// Children we own. The pids are kept apart so that shutdown can signal them without waiting for a lock.
     pub ollama_child: Mutex<Option<Child>>, pub ollama_pid: AtomicI32, pub agent: Mutex<Option<acp::Acp>>, pub agent_pid: AtomicI32, pub agent_ready: AtomicBool, pub agent_cwd: Mutex<Option<PathBuf>>,
@@ -217,7 +221,7 @@ impl Ai {
             http: http::Http::new(&cfg.base_url), ollama: ollama::Ollama::new(&cfg.ollama_url), attempts: cfg.attempts.max(1), backoff_ms: cfg.backoff_ms, cooloff_ms: cfg.cooloff_ms, timeout_ms: cfg.timeout_ms, agent_start: cfg.agent_start,
             key: RwLock::new(cfg.key.map(Arc::new)), key_source: AtomicU8::new(source as u8), store: Mutex::new(cfg.store), store_dirty: AtomicBool::new(false),
             server_key_loaded: AtomicBool::new(cfg.server_key.is_some()), server_key: RwLock::new(cfg.server_key.map(Arc::new)), server_key_dirty: AtomicBool::new(false),
-            dir: cfg.cache_dir.clone(), detected: Mutex::new(Vec::new()), server: Mutex::new(None), reaped: AtomicBool::new(false), test: Mutex::new(ProviderTest::Idle),
+            dir: cfg.cache_dir.clone(), detected: Mutex::new(Vec::new()), server: Mutex::new(None), reaped: AtomicBool::new(false), test: Mutex::new(ProviderTest::Idle), packs: Mutex::new(Vec::new()),
             chosen: Mutex::new((cfg.provider, cfg.model, cfg.target)), route: RwLock::new(Route::Off), available: Mutex::new(Vec::new()), available_at: Mutex::new(None),
             ollama_child: Mutex::new(None), ollama_pid: AtomicI32::new(0), agent: Mutex::new(None), agent_pid: AtomicI32::new(0), agent_ready: AtomicBool::new(false), agent_cwd: Mutex::new(None),
             retry_agent_at: Mutex::new(None), retry_ollama_at: Mutex::new(None), warmed: Mutex::new(String::new()),
@@ -241,10 +245,42 @@ impl Ai {
     /// Never blocks. Refused requests answer with `AiReply::Failed`: no provider in use, queue full, or nothing to ask.
     pub fn request(&self, r: AiRequest) {
         let id = parse::request_id(&r);
+        self.enqueue(id, Job::Ask(Box::new(story::Ask::plain(r))));
+    }
+    fn enqueue(&self, id: u32, job: Job) {
         if self.shared.route() == Route::Off { self.refuse(id); return; }
         self.shared.in_flight.fetch_add(1, Relaxed);
-        if self.jobs.try_send(Job::Ask(r)).is_err() { self.shared.in_flight.fetch_sub(1, Relaxed); self.refuse(id); }
+        if self.jobs.try_send(job).is_err() { self.shared.in_flight.fetch_sub(1, Relaxed); self.refuse(id); }
     }
+    /// Dialogue with what the villager remembers and is hiding. Secrets are never revealed unless the draft already says them:
+    /// a line that gives one away is refused and the caller's own line stands. Answers with `AiReply::Dialogue` or `Failed`.
+    pub fn request_talk(&self, r: TalkRequest) { self.enqueue(r.id, Job::Ask(Box::new(story::Ask::talk(r)))); }
+    /// A history entry in a chosen voice: chronicle, omen (never a spoiler) or echo of an old deed. Answers with `AiReply::Flavor` or `Failed`.
+    pub fn request_flavor(&self, r: FlavorRequest) { self.enqueue(r.id, Job::Ask(Box::new(story::Ask::flavor(r)))); }
+    /// Mods on demand. Answers with one `AiReply::Pack` per finished draft, each carrying all drafts so far (so the first
+    /// can be proven while the next is written), or `Failed` if none came. Laws are tagged `draft_tag(i)`.
+    /// A small local model returns one draft: the built-in one, named, with behaviours picked from a menu.
+    pub fn request_pack(&self, r: PackRequest) { self.enqueue(r.id, Job::Pack(Arc::new(r))); }
+    /// The one repair turn: sends the first draft of pack `id` back with the checks it failed in the Proving Ground, in plain words.
+    /// Answers with `AiReply::Pack` holding the mended draft, or `Failed` (also when the pack is no longer remembered; the last 4 are).
+    pub fn repair_pack(&self, id: u32, failed: Vec<String>) { self.enqueue(id, Job::Repair { id, failed }); }
+    /// One line for the Settings screen: what the provider in use is good for, from what was measured (docs/build/ai.md).
+    pub fn advice(&self) -> String {
+        match self.shared.route() {
+            Route::Off => "The game imagines by itself: instant, and it never needs the network.".to_owned(),
+            Route::Local { model } | Route::Server { model, small: true, .. } => {
+                let tag = model.split(':').nth(1).unwrap_or("");
+                let size: f32 = tag.trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse().unwrap_or(0.0);
+                if tag.ends_with('m') || (size > 0.0 && size < 4.0) { format!("{model}: quick and private. Good for names, one-line flavour and picking behaviours; not for whole packs or keeping secrets.") }
+                else { format!("{model}: private and free. Good for names, flavour and dialogue; packs are picked from a menu, not composed.") }
+            }
+            Route::Server { .. } => "Your server writes names, dialogue, history and whole packs. Quality depends on the model you run there.".to_owned(),
+            Route::ApiKey { .. } => "Claude Haiku: best all-round. Writes whole packs, keeps secrets in dialogue, answers in about a second.".to_owned(),
+            Route::Agent { provider: AiProvider::Claude, .. } => "Claude: writes whole packs and keeps secrets in dialogue. Uses your subscription; a pack takes several seconds.".to_owned(),
+            Route::Agent { .. } => "Your agent writes names, dialogue, history and whole packs. Slower than an API, and it uses your own account.".to_owned(),
+        }
+    }
+
     fn refuse(&self, id: u32) { self.shared.failed.fetch_add(1, Relaxed); let _ = self.shared.replies.send(AiReply::Failed { id }); }
 
     pub fn poll(&self) -> Option<AiReply> { self.replies.try_recv().ok() }

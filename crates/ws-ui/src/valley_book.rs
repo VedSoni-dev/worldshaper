@@ -36,14 +36,15 @@ impl GameUi {
         let ink = rgb(INK); let reg = self.reg.clone(); let mid = r.x + r.w * 0.5;
         ui.stuff(r.inset(-9.0), Stuff::Leather).edge(Edge::Stitched).radius(7.0).lift(12.0).thick(5.0).seed(77).draw();
         // Ribbons come out from between the pages on the right.
-        let tabs = [("Timeline", 0x8E2F2Au32), ("Laws", 0x27365E), ("Forming", 0x6E6A5C), ("Your deeds", 0x7A5A1E), ("Gifts", 0x3F6B4E)];
-        for (i, (name, col)) in tabs.iter().enumerate() {
-            let on = self.book_tab == i; let cy = r.y + 46.0 + i as f32 * 36.0; let id = ui.id(name); let resp = ui.interact_r(id, Rect::new(r.right() - 2.0, cy - 13.0, 86.0, 26.0), 4.0);
+        // One object, a ribbon for each part of it: the history, the mystery, what people ask, what was met, what was earned.
+        let tabs = [("Timeline", 0x8E2F2Au32, 0usize), ("Laws", 0x27365E, 1), ("Forming", 0x6E6A5C, 2), ("Your deeds", 0x7A5A1E, 3), ("Threads", 0x6B2440, 5), ("Errands", 0x2F5E6B, 6), ("Met", 0x55612E, 7), ("Gifts", 0x3F6B4E, 4)];
+        for (i, (name, col, tab)) in tabs.iter().enumerate() {
+            let on = self.book_tab == *tab; let cy = r.y + 46.0 + i as f32 * 36.0; let id = ui.id(name); let resp = ui.interact_r(id, Rect::new(r.right() - 2.0, cy - 13.0, 86.0, 26.0), 4.0);
             let ext = ui.spring(name, if on { 82.0 } else if resp.hovered { 72.0 } else { 62.0 }, 0.25, 0.8); let l = 40.0 + ext; let cx = r.right() - 40.0 + l * 0.5;
             ui.stuff(Rect::new(cx - 12.0, cy - l * 0.5, 24.0, l), Stuff::Cloth).edge(Edge::Notched).rot(-std::f32::consts::FRAC_PI_2).tint(if on { rgb(*col) } else { mix(rgb(*col), rgb(0x2A1C10), 0.28) }).lift(2.0).seed(i as u32).draw();
             ui.write(r.right() + 10.0, cy - 10.0, name, Typeface::FellSc, 13.5, rgba(CREAM, if on { 1.0 } else { 0.8 }));
             if resp.hovered { ui.cursor = Cursor::Pointer; }
-            if resp.clicked && !on { self.book_tab = i; self.book_page = 0; ui.sound("page"); }
+            if resp.clicked && !on { self.book_tab = *tab; self.book_page = 0; self.thread_from = Sym::NONE; ui.sound("page"); }
         }
         // The page blocks: thicker on the left the more has happened.
         let left_n = (1 + hud.history.len() / 5).min(6) as i32;
@@ -56,7 +57,7 @@ impl GameUi {
         let l = Rect::new(lp.x + 36.0, lp.y + 24.0, lp.w - 36.0 - 34.0, lp.h - 46.0); let rr = Rect::new(rp.x + 34.0, rp.y + 24.0, rp.w - 34.0 - 36.0, rp.h - 46.0);
         // A page that has just been turned to settles in.
         let turn = ui.presence(&tmp!("turn{}-{}", self.book_tab, self.book_page), true);
-        match self.book_tab { 2 => ui.with_alpha(turn, |ui| self.v_forming(ui, l, rr, hud, &reg)), 4 => ui.with_alpha(turn, |ui| self.v_gifts(ui, l, rr, hud, &reg)), _ => self.v_list_and_entry(ui, l, rr, lp, snap, hud, &reg, turn) }
+        match self.book_tab { 2 => ui.with_alpha(turn, |ui| self.v_forming(ui, l, rr, hud, &reg)), 4 => ui.with_alpha(turn, |ui| self.v_gifts(ui, l, rr, hud, &reg)), 5 => ui.with_alpha(turn, |ui| self.v_threads(ui, l, rr, hud, &reg)), 6 => ui.with_alpha(turn, |ui| self.v_errands(ui, l, rr, hud, &reg)), 7 => ui.with_alpha(turn, |ui| self.v_met(ui, l, rr, hud, &reg)), _ => self.v_list_and_entry(ui, l, rr, lp, snap, hud, &reg, turn) }
         let _ = ink;
         if ui.put(Rect::new(r.right() - 30.0, r.y + 8.0, 24.0, 24.0)).icon_button(Icon::Close, "Close the book").clicked { self.close(); }
     }

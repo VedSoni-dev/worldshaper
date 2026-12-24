@@ -27,6 +27,7 @@ fn a_newcomer_who_stands_still_is_told_how_to_move_and_then_left_in_peace() {
     // ten idle minutes: a handful of notes, never a stream
     run(&mut w, 6000, &[]);
     let (said, _) = notes(&mut w);
+    eprintln!("{:#?}", said.iter().map(|s| s.0.clone()).collect::<Vec<_>>());
     assert!(said.len() <= 14, "{} notes in five idle minutes: {said:?}", said.len());
     for pair in said.windows(2) { assert_ne!(pair[0].0, pair[1].0, "the same note twice in a row"); }
 }
@@ -128,7 +129,7 @@ fn a_pit_grows_steps() {
     let deep = w.player.pos.y;
     assert!(deep < at.y as f32 - 3.0, "did not fall in: {deep}");
     let yaw = w.player.yaw; let mut said = false;
-    for t in 0..500 { settle(&mut w); w.advance(&[Command::Move(MoveInput { yaw, jump: t % 12 < 3, ..Default::default() })]); if notes(&mut w).0.iter().any(|s| s.0 == "pit") { said = true; break; } }
+    for t in 0..500 { settle(&mut w); w.advance(&[Command::Move(MoveInput { yaw, jump: t % 12 < 3, ..Default::default() })]); let n = notes(&mut w).0; if !n.is_empty() || t % 50 == 0 { eprintln!("t{t} y{} dead{} jumps{} at{:?} since{} notes{:?}", w.player.pos.y, w.player.dead, w.guide.pit_jumps, w.guide.pit_at, w.guide.pit_since, n); } if n.iter().any(|s| s.0 == "pit") { said = true; break; } }
     assert!(said, "nobody noticed the pit");
     run(&mut w, 3, &[]);
     // one neighbour of the hole floor is now a step with air above it

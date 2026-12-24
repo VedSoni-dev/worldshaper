@@ -24,7 +24,7 @@ impl Pal {
 /// Height of the sim's hit box per metre of `EntView::scale` (mirrors ws-sim `entity::kind_from`). Models are fitted to it,
 /// so a species' Size prop means the same thing to the eye as to the physics.
 pub fn sim_height(d: &BodyDef) -> f32 {
-    match d.plan { BodyPlan::Quadruped => 0.55 + 0.3 * pc(d.leg_pct), BodyPlan::Biped | BodyPlan::Giant | BodyPlan::Person => 1.0, BodyPlan::Bird => 0.5, BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug => 0.3,
+    match d.plan { BodyPlan::Stalker | BodyPlan::Treant => 1.5, BodyPlan::Skeletal | BodyPlan::Shade => 1.05, BodyPlan::Spider | BodyPlan::Mask => 0.5, BodyPlan::Centipede | BodyPlan::Worm => 0.35, BodyPlan::Tentacled => 0.9, BodyPlan::Jelly | BodyPlan::Swarm | BodyPlan::Dragon => 0.8, BodyPlan::Golem => 1.1, BodyPlan::Centaur => 1.2, BodyPlan::Quadruped => 0.55 + 0.3 * pc(d.leg_pct), BodyPlan::Biped | BodyPlan::Giant | BodyPlan::Person => 1.0, BodyPlan::Bird => 0.5, BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug => 0.3,
         BodyPlan::Blob => 0.7, BodyPlan::Ray => 0.15, BodyPlan::Crab => 0.35, BodyPlan::Wisp => 0.8 }
 }
 fn hare(d: &BodyDef) -> bool { d.plan == BodyPlan::Quadruped && d.ears >= 4 && d.neck_pct <= 60 && d.horns == 0 }
@@ -69,6 +69,7 @@ fn raw_dims(d: &BodyDef) -> Vec3 {
         BodyPlan::Giant => v3(1.1 * g, 0.7 * lg + 1.4 + 0.5 * hd, 0.8),
         BodyPlan::Person => v3(0.45, 1.65, 0.3),
         BodyPlan::Wisp => v3(0.4 * g, 0.9 + 0.3 * hd, 0.4),
+        x => raw_dims(&BodyDef { plan: x.base(), ..*d }),
     }
 }
 
@@ -79,6 +80,7 @@ fn raw(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
         BodyPlan::Serpent => serpent(b, d, pal, p), BodyPlan::Bug => bug(b, d, pal, p), BodyPlan::Blob => blob(b, d, pal, p), BodyPlan::Ray => ray(b, d, pal, p),
         BodyPlan::Crab => crab(b, d, pal, p), BodyPlan::Giant => giant(b, d, pal, p), BodyPlan::Wisp => wisp(b, d, pal, p),
         BodyPlan::Person => { let look = Appearance { skin: pal.body, hair: pal.dark, top: pal.accent, bottom: pal.dark, ..Appearance::default() }; super::person::person(b, &look, p, None, &Registry::default()) }
+        x => raw(b, &BodyDef { plan: x.base(), ..*d }, pal, p),
     }
 }
 

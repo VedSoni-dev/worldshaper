@@ -236,7 +236,7 @@ def prospector_dig():
     s.set(4, g+1, 2, 'russet_ore'); s.set(1, g+1, 6, 'chert')
     return s
 
-@reg(["saltflat"], 760, 80)
+@reg(["saltflat", "shore", "dry_steppe"], 760, 80)
 def salt_pans():
     s = S("salt_pans", "Salt pans", 21, 6, 17, 1, ("find", "work"),
           "Six evaporating pans. Two still hold brine, three have crusted over, and one somebody turned into a window: the first sheet of saltglass, propped up to cool.")

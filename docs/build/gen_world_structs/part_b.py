@@ -181,7 +181,7 @@ def snow_house():
     s.set(10, 3, 12, 'snow'); s.set(10, 4, 12, 'fence'); s.set(2, 3, 12, 'snow'); s.set(2, 4, 12, 'fence'); s.set(9, 3, 14, 'pine_log'); s.set(9, 3, 15, 'pine_log'); s.set(9, 4, 14, 'pine_log')
     return s
 
-@reg(["saltflat"], 900, 75)
+@reg(["saltflat", "dry_steppe"], 900, 75)
 def salt_glasshouse():
     s = S("salt_glasshouse", "Glass-windowed house", 17, 8, 13, 0, ("find", "home", "house"),
           "White chalk walls, rose saltglass windows, and a walled garden where someone fought the salt for every knobroot. The garden lost slowly. The scarecrow is facing the house.")

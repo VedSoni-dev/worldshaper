@@ -7,3 +7,6 @@ Rules: `docs/BRIEF.md`, `docs/DECISIONS.md`. Use `scripts/cargo-lock.sh` and `sc
   - Done: voxel, light, mesher, terrain, valley, magic, saves, AI providers, audio, menus v1, in-game UI v1, entities/particles/icons, sim core, base content + laws.
   - Running: renderer core, rule engine, creatures, minds, divergence, Director, fusion/describe, app, hero scene, Windows port, UI v2 (docs/ART_UI.md), biomes/trees, deep creatures, structures, machines.
   - Gaps to close: docs/INTEGRATION.md
+  - 2026-12-23 22:45 FIRST PLAYABLE: `scripts/bundle.sh` -> dist/Worldshaper.app, installed to /Applications. Bot run OK (0.75 ms median frame offscreen, M6).
+  - Second rounds running for: sim core (gifts hooks), rules, creatures, minds, Director, renderer, valley art, UI v2 theme, audio, structures+loot, machines, laws. New: D1 gifts (docs/GIFTS.md), B1 hero, B2 Windows.
+  - Then: integrate, clippy, test, bench baseline, Wave 5 playtest (24 personas), Wave 6 polish x3.

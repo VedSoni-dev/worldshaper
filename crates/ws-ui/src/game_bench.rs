@@ -168,66 +168,63 @@ impl GameUi {
 
     // ---------- Craft ----------
     fn craft(&mut self, ui: &mut Ui, a: Rect, hud: &HudView) {
-        let th = ui.th; let (list, detail) = (Rect::new(a.x, a.y, 228.0, a.h), Rect::new(a.x + 244.0, a.y, a.w - 244.0, a.h));
+        let th = ui.th; let whole = a; let a = Rect::new(a.x, a.y + 38.0, a.w, a.h - 38.0); let (list, detail) = (Rect::new(a.x, a.y, 228.0, a.h), Rect::new(a.x + 244.0, a.y, a.w - 244.0, a.h));
+        for (i, g) in crate::craft_cards::GROUPS.iter().enumerate() {
+            if ui.put(Rect::new(whole.x + i as f32 * 80.0, whole.y, 76.0, 28.0)).chip(g, None, self.craft_group == i && self.craft_search.trim().is_empty()).clicked { self.craft_group = i; self.craft_search.clear(); }
+        }
         ui.put(Rect::new(list.x, list.y, list.w, 36.0)).search_field("craft-search", &mut self.craft_search, "Search recipes");
-        let mut can_only = self.craft_can;
-        if ui.put(Rect::new(list.x, list.y + 44.0, 148.0, 28.0)).chip("Can make now", Some(Icon::Check), can_only).clicked { can_only = !can_only; } self.craft_can = can_only;
-        let reg = self.reg.clone(); let needle = self.craft_search.to_lowercase(); let mut sel = self.craft_sel; let mut first = Sym::NONE; let mut shown = 0;
+        let reg = self.reg.clone();
+        if ui.put(Rect::new(list.x, list.y + 44.0, 148.0, 28.0)).chip("Can make now", Some(Icon::Check), self.craft_can).clicked { self.craft_can = !self.craft_can; }
+        self.sort_cards(hud); self.keep_choice(hud);
         ui.scroll("recipes", Rect::new(list.x, list.y + 82.0, list.w, list.h - 82.0), |ui| {
-            for r in &reg.recipes {
-                let known = self.knows(r, hud); let (n, station) = self.can_make(r, hud); let has_any = r.inputs.iter().any(|(i, _)| self.have(i, hud) > 0);
-                if !known && !has_any { continue; }
-                let name = if known { reg.name(r.output.0) } else { "?" };
-                if !needle.is_empty() && !name.to_lowercase().contains(&needle) { continue; }
-                if can_only && (n == 0 || !station || !known) { continue; }
-                if first.is_none() { first = r.key; } shown += 1;
-                let row = ui.alloc(0.0, 40.0); let id = ui.id(r.key.as_str()); let resp = ui.interact(id, row); let on = sel == r.key;
+            for k in 0..self.cards.len() {
+                let card = self.cards[k]; let r = &reg.recipes[card.recipe]; let ready = card.ready();
+                let row = ui.alloc(0.0, 40.0); let id = ui.id(&tmp!("{}/{}", r.key.as_str(), card.of.key.as_str())); let resp = ui.interact(id, row); let on = self.chosen(&card);
                 ui.fill(row, 8.0, if on { th.fill_press } else if resp.hovered { th.fill0 } else { CLEAR });
-                if known { ui.thing(Rect::new(row.x + 6.0, row.y + 4.0, 32.0, 32.0), r.output.0, n == 0 || !station); } else { ui.fill(Rect::new(row.x + 8.0, row.y + 6.0, 28.0, 28.0), 8.0, th.fill0); }
-                let ready = n > 0 && station && known;
-                ui.text_max(row.x + 46.0, row.y + 3.0, name, TextStyle::Callout, if ready { th.ink1 } else { th.ink3 }, row.w - 86.0);
-                let from = match r.inputs.first() { Some((Ingredient::Exact(t), _)) => tmp!("from {}", reg.name(*t).to_lowercase()), Some((Ingredient::Tag(t), _)) => tmp!("from any {}", t.as_str()), None => tmp!("") };
-                ui.text_max(row.x + 46.0, row.y + 20.0, &from, TextStyle::Caption, th.ink3, row.w - 86.0);
-                if ready { let s = tmp!("{}", (n * r.output.1 as u32).min(999)); ui.text_in(Rect::new(row.right() - 44.0, row.y, 36.0, row.h), &s, TextStyle::NumSmall, th.ink3, Align::Right); }
-                if resp.clicked { sel = r.key; self.craft_n = 1; self.craft_material = 255; }
+                ui.thing(Rect::new(row.x + 6.0, row.y + 4.0, 32.0, 32.0), r.output.0, !ready); self.chip(ui, Rect::new(row.x + 2.0, row.y + 2.0, 14.0, 14.0), card.of.key);
+                ui.text_max(row.x + 46.0, row.y + 10.0, &self.card_name(r, card.of), TextStyle::Callout, if ready { th.ink1 } else { th.ink3 }, row.w - 76.0);
+                if ready { ui.icon(Rect::new(row.right() - 24.0, row.y + 12.0, 16.0, 16.0), Icon::Check, th.good); }
+                if resp.clicked { self.choose(&card); }
                 ui.space(-6.0);
             }
-            if shown == 0 { ui.space(16.0); ui.paragraph(if can_only { "Nothing can be made from what you carry." } else { "No recipe by that name." }, TextStyle::Callout, th.ink3); }
+            if self.cards.is_empty() { ui.space(16.0); ui.paragraph("Pick things up: what they can become shows here.", TextStyle::Callout, th.ink3); }
         });
-        if sel.is_none() || reg.recipe(sel).is_none() { sel = first; } self.craft_sel = sel;
+        let sel = self.craft_sel;
         ui.vline(a.x + 236.0, a.y, a.h, th.hairline);
         let Some(r) = reg.recipe(sel) else { ui.text_wrap(Rect::new(detail.x, detail.y + 8.0, detail.w, 0.0), "Hold an ingredient and the things it can become appear here.", TextStyle::Body, th.ink2, 4); return; };
-        let known = self.knows(r, hud); let (n, station) = self.can_make(r, hud);
-        ui.fill(Rect::new(detail.x, detail.y, 56.0, 56.0), 12.0, th.well); if known { ui.thing(Rect::new(detail.x + 6.0, detail.y + 6.0, 44.0, 44.0), r.output.0, false); }
-        ui.text_max(detail.x + 68.0, detail.y + 4.0, if known { reg.name(r.output.0) } else { "Something unknown" }, TextStyle::Headline, th.ink1, detail.w - 68.0);
-        let sub = if r.station == StationKind::Hand { tmp!("Makes {} \u{00B7} by hand", r.output.1) } else { tmp!("Makes {} \u{00B7} at a {}", r.output.1, r.station.label().to_lowercase()) };
+        let at = reg.recipes.iter().position(|x| x.key == r.key).unwrap_or(0); let of = self.craft_of; let card = self.card(at, of, hud); let (known, n, station) = (card.known, card.n, card.station);
+        ui.fill(Rect::new(detail.x, detail.y, 56.0, 56.0), 12.0, th.well); if known { ui.thing(Rect::new(detail.x + 6.0, detail.y + 6.0, 44.0, 44.0), r.output.0, false); self.chip(ui, Rect::new(detail.x + 3.0, detail.y + 3.0, 18.0, 18.0), of.key); }
+        let name = self.card_name(r, of); ui.text_max(detail.x + 68.0, detail.y + 4.0, if known { &name } else { "Something unknown" }, TextStyle::Headline, th.ink1, detail.w - 68.0);
+        let sub = if r.station == StationKind::Hand { tmp!("Makes {} \u{00B7} by hand", r.output.1) } else { tmp!("Makes {} \u{00B7} next to a {}", r.output.1, r.station.label().to_lowercase()) };
         ui.text_max(detail.x + 68.0, detail.y + 28.0, &sub, TextStyle::Callout, if station { th.ink2 } else { th.warn }, detail.w - 68.0);
-        let mut y = detail.y + 72.0; ui.text(detail.x, y, "NEEDS", TextStyle::Caption, th.ink3); y += 20.0;
-        for (ing, need) in r.inputs.iter().take(6) {
-            let have = self.have(ing, hud); let ok = have >= *need as u32 * self.craft_n.max(1) as u32;
-            let name = match ing { Ingredient::Exact(t) => tmp!("{}", reg.name(*t)), Ingredient::Tag(t) => tmp!("Any {}", t.as_str()) };
-            if let Ingredient::Exact(t) = ing { ui.thing(Rect::new(detail.x, y + 2.0, 24.0, 24.0), *t, !ok); } else { ui.fill(Rect::new(detail.x + 2.0, y + 4.0, 20.0, 20.0), 6.0, th.fill0); }
+        let mut y = detail.y + 72.0; ui.text(detail.x, y, "YOU NEED", TextStyle::Caption, th.ink3); y += 20.0;
+        let rows = (of.key.is_some()).then_some((Ingredient::Exact(of), r.material_units)); let rounds = self.craft_n.max(1) as u32;
+        for (i, (ing, need)) in rows.iter().chain(r.inputs.iter()).take(6).enumerate() {
+            let have = if i == 0 && of.key.is_some() { self.stock(of, hud) } else { self.have(ing, hud) }; let want = *need as u32 * rounds; let ok = have >= want;
+            let (name, pic) = match ing { Ingredient::Exact(t) if i == 0 && of.key.as_str() == "stone" => (tmp!("Stone, any kind"), *t), Ingredient::Exact(t) => (tmp!("{}", reg.name(*t)), *t), Ingredient::Tag(t) => (tmp!("{}", crate::craft_cards::any_of(t.as_str())), self.example(*t, hud)) };
+            if pic.key.is_some() { ui.thing(Rect::new(detail.x, y + 2.0, 24.0, 24.0), pic, !ok); }
             ui.text_in(Rect::new(detail.x + 32.0, y, detail.w - 110.0, 28.0), &name, TextStyle::Callout, th.ink1, Align::Left);
-            let c = tmp!("{}/{}", have.min(9999), *need as u32 * self.craft_n.max(1) as u32); ui.text_in(Rect::new(detail.right() - 78.0, y, 78.0, 28.0), &c, TextStyle::Num, if ok { th.good } else { th.bad }, Align::Right);
+            let c = tmp!("{} / {}", have.min(999), want); ui.text_in(Rect::new(detail.right() - 78.0, y, 78.0, 28.0), &c, TextStyle::Num, if ok { th.good } else { th.bad }, Align::Right);
             y += 30.0;
         }
-        if r.material_units > 0 {
-            ui.text(detail.x, y + 4.0, "MADE OF", TextStyle::Caption, th.ink3); y += 24.0; let mut x = detail.x;
+        if r.material_units > 0 && of.key.is_none() {
+            ui.text(detail.x, y + 4.0, &tmp!("MADE OF {} OF ANY ONE", r.material_units), TextStyle::Caption, th.ink3); y += 24.0; let mut x = detail.x;
             for (i, s) in hud.slots.iter().enumerate().take(ARMOR_AT) {
-                if s.is_empty() || s.thing.kind != ThingKind::Item || !reg.item(s.thing.key).is_some_and(|d| d.workable) || s.count < r.material_units as u16 { continue; }
+                if s.is_empty() || !reg.makes(r, s.thing) || s.count < r.material_units as u16 { continue; }
                 let sr = Rect::new(x, y, 40.0, 40.0); if sr.right() > detail.right() { break; }
                 if self.craft_material == 255 { self.craft_material = i as u8; }
                 let v = SlotView { thing: s.thing, count: s.count, selected: self.craft_material == i as u8, ..Default::default() };
                 if ui.put(sr).slot(&tmp!("mat{i}"), &v).clicked { self.craft_material = i as u8; } ui.tooltip(reg.name(s.thing)); x += 44.0;
             }
+            if x < detail.x + 1.0 { ui.text(detail.x, y, "Hide or metal. You have none yet.", TextStyle::Callout, th.warn); }
         }
-        // Quantity and Make, pinned to the bottom.
-        let by = detail.bottom() - 36.0; let max = (n as i32).clamp(1, 64); self.craft_n = self.craft_n.clamp(1, max);
+        // Quantity and Make, pinned to the bottom, with what is in the way said above them.
+        let by = detail.bottom() - 36.0; let max = (n as i32).clamp(1, 64); self.craft_n = self.craft_n.clamp(1, max); let why = self.craft_block(r, &card);
+        if !why.is_empty() { ui.text_max(detail.x, by - 26.0, &why, TextStyle::Callout, th.warn, detail.w); }
         ui.push_id("qty", |ui| { ui.put(Rect::new(detail.x, by, 110.0, 36.0)).stepper("", &mut self.craft_n, 1..=max); });
-        let ready = known && station && n > 0 && (r.material_units == 0 || self.craft_material != 255);
-        if let Some((what, p)) = hud.crafting && what == r.key { ui.meter(p, th.accent, Rect::new(detail.x, by - 12.0, detail.w, 3.0)); }
-        let reason = if !known { "You have not learned this yet" } else if !station { "The station it needs is not near" } else { "You are missing ingredients" };
-        ui.enabled_if(ready, reason, |ui| { if ui.put(Rect::new(detail.x + 120.0, by, detail.w - 120.0, 36.0)).button("Make", ButtonKind::Primary).clicked { ui.emit(UiAction::Command(Command::Craft { recipe: r.key, count: self.craft_n as u8, material: if r.material_units > 0 { self.craft_material } else { 255 } })); ui.sound("craft"); } });
+        let ready = card.ready() && (r.material_units == 0 || self.craft_material != 255);
+        if let Some((what, p)) = hud.crafting && what == r.key { ui.meter(p, th.accent, Rect::new(detail.x, by - 6.0, detail.w, 3.0)); }
+        ui.enabled_if(ready, &why, |ui| { if ui.put(Rect::new(detail.x + 120.0, by, detail.w - 120.0, 36.0)).button("Make", ButtonKind::Primary).clicked { ui.emit(UiAction::Command(Command::Craft { recipe: r.key, count: self.craft_n as u8, material: if r.material_units > 0 { self.craft_material } else { 255 } })); ui.sound("craft"); } });
     }
 
     // ---------- Fuse ----------

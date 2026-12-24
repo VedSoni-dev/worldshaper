@@ -13,7 +13,7 @@ pub fn tool_stats(s: &ItemStack, reg: &Registry) -> ToolStats {
     if s.is_empty() || s.thing.kind != ThingKind::Item { return HAND; }
     let Some(def) = reg.item(s.thing.key) else { return HAND };
     // The material decides; a tool without one (found, fused or described) is its own material.
-    let mut p = if s.material.is_some() && reg.item(s.material).is_some() { reg.props(Thing::item(s.material)) } else if s.material.is_some() && reg.block_ix.contains_key(&s.material) { reg.props(Thing::block(s.material)) } else { reg.props(s.thing) };
+    let mut p = if s.material.is_some() && (reg.item(s.material).is_some() || reg.block_ix.contains_key(&s.material)) { reg.tool_props(s.material) } else { reg.props(s.thing) };
     let own = reg.props(s.thing);
     for (k, v) in &s.tuned { p.set(*k, p.get(*k).max((*v).min(100))); }
     let (hard, sharp, mass, armor) = (p.get(Prop::Hard) as u32, p.get(Prop::Sharp) as u32, p.get(Prop::Mass) as u32, p.get(Prop::Armor) as u32);
@@ -59,7 +59,7 @@ pub fn craft_plan(r: &RecipeDef, count: u8, slots: &[ItemStack], material: Optio
     let mut left: Vec<u32> = slots.iter().map(|s| s.count as u32).collect(); let mut take = vec![0u32; slots.len()];
     if r.material_units > 0 {
         let need = r.material_units as u32 * n;
-        let workable = |s: &ItemStack| !s.is_empty() && s.thing.kind == ThingKind::Item && reg.item(s.thing.key).is_some_and(|d| d.workable);
+        let workable = |s: &ItemStack| !s.is_empty() && reg.makes(r, s.thing);
         let slot = match material { Some(m) => Some(m as usize).filter(|m| slots.get(*m).is_some_and(|s| workable(s) && s.count as u32 >= need)), None => slots.iter().position(|s| workable(s) && s.count as u32 >= need) }?;
         left[slot] -= need; take[slot] += need;
     }

@@ -46,7 +46,7 @@ pub fn reset_tab(app: &mut AppSettings, tab: usize) {
         1 => { app.fps_cap = d.fps_cap; app.background_fps = d.background_fps; app.battery_mode = d.battery_mode; app.thermal_auto = d.thermal_auto; }
         2 => { app.mouse_sensitivity_pct = d.mouse_sensitivity_pct; app.invert_y = d.invert_y; app.toggle_sprint = d.toggle_sprint; app.toggle_crouch = d.toggle_crouch; app.keys.clear(); }
         3 => { app.vol_master = d.vol_master; app.vol_music = d.vol_music; app.vol_world = d.vol_world; app.vol_voices = d.vol_voices; app.vol_ui = d.vol_ui; }
-        4 => { app.plain_ui = d.plain_ui; app.ui_scale_pct = d.ui_scale_pct; app.large_text = d.large_text; app.high_contrast = d.high_contrast; app.reduce_motion = d.reduce_motion; app.reduce_flashes = d.reduce_flashes; app.color_vision = d.color_vision; app.captions = d.captions; app.view_bob = d.view_bob; }
+        4 => { app.plain_ui = d.plain_ui; app.show_fps = d.show_fps; app.ui_scale_pct = d.ui_scale_pct; app.large_text = d.large_text; app.high_contrast = d.high_contrast; app.reduce_motion = d.reduce_motion; app.reduce_flashes = d.reduce_flashes; app.color_vision = d.color_vision; app.captions = d.captions; app.view_bob = d.view_bob; }
         5 => { app.ai_provider = d.ai_provider; app.ai_model = d.ai_model; app.ai_target = d.ai_target; }
         _ => {}
     }
@@ -116,6 +116,7 @@ pub(super) fn tab_body(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &
                 }
                 4 => {
                     u8s(ui, "Interface size", &mut app.ui_scale_pct, 80, 150, 5, Fmt::Pct, "Scales every menu and the HUD");
+                    flag(ui, "Frame counter", &mut app.show_fps, "Frames per second, small, in the top right corner");
                     flag(ui, "Plain interface", &mut app.plain_ui, "Flat panels and system letters instead of paper, wood and ink");
                     flag(ui, "Larger text", &mut app.large_text, "Text grows, layout stays");
                     flag(ui, "High contrast", &mut app.high_contrast, "Solid panels, stronger lines, brighter secondary text");

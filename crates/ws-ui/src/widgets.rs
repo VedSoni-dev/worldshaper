@@ -32,7 +32,7 @@ pub struct Response { pub rect: Rect, pub hovered: bool, pub focused: bool, pub 
 #[derive(Clone, Copy, Debug)] pub struct SheetRects { pub outer: Rect, pub header: Rect, pub sidebar: Rect, pub body: Rect, pub footer: Rect }
 #[derive(Clone, Copy, Debug, Default)] pub struct SheetResponse { pub visible: bool, pub close: bool }
 #[derive(Clone, Copy, Debug)] pub enum Fmt { Int, Pct, Times, Mins, Days, Secs, Deg, Named(&'static [(f32, &'static str)]) }
-#[derive(Clone, Copy, Debug, Default)] pub struct SlotView { pub thing: Thing, pub count: u16, pub wear: Option<f32>, pub selected: bool, pub dim: bool, /** 1..=9 shows the hotbar digit; 0 none */ pub digit: u8 }
+#[derive(Clone, Copy, Debug, Default)] pub struct SlotView { pub thing: Thing, pub count: u16, pub wear: Option<f32>, pub selected: bool, pub dim: bool, /** 1..=9 shows the hotbar digit; 0 none */ pub digit: u8, /** what a tool is made of: a chip of it sits in the corner */ pub of: Sym }
 
 /// Accessibility switches for this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

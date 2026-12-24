@@ -261,7 +261,7 @@
  props: {Hard: 1, Alive: 20, Sunfed: 40, Flammable: 55, Fuel: 4, Edible: 10, Stealth: 20},
  shape: Tuft, tool: Cut, sound: "step_grass", look: (base: 0x8CA66B, accent: 0x748F58, pattern: Grain, contrast: 36),
  forms: [(Withered, "air")],
- drops: [(item: (kind: Item, key: "fiber"), min: 1, max: 1, chance_pct: 40), (item: (kind: Item, key: "hullgrain_seed"), min: 1, max: 1, chance_pct: 8)],
+ drops: [(item: (kind: Item, key: "fiber"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "hullgrain_seed"), min: 1, max: 1, chance_pct: 8)],
  rules: [
   (on: RandomTick, when: [(c: Near(what: (id: "tall_grass"), r: 3, cmp: Lt, n: 5)), (c: Light(cmp: Ge, v: 8))], do: [Spread(to: Me, into: (kinds: 1, tag: "grass", need: [(Fertile, Ge, 20)]), dirs: 51, count: 1)], chance: 500, cooldown: 20, budget: (cap: 6, regen: 3)),
  ]),

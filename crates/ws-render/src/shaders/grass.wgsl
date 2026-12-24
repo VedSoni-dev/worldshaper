@@ -1,7 +1,7 @@
 // ---- grass.wgsl : blades and small flowers on the turf near the camera. One record per square metre, see grass.rs ----
 struct Square { at: vec3<i32>, info: u32 };
 @group(2) @binding(0) var<storage, read> squares: array<Square>;
-const BLADES: u32 = 22u;
+const BLADES: u32 = 9u;
 const REACH: f32 = 30.0;
 struct GOut { @builtin(position) clip: vec4<f32>, @location(0) rel: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) @interpolate(flat) flower: vec4<f32>, @location(3) color: vec3<f32>, @location(4) @interpolate(flat) light: vec2<f32>, @location(5) n: vec3<f32> };
 
@@ -20,7 +20,7 @@ struct GOut { @builtin(position) clip: vec4<f32>, @location(0) rel: vec3<f32>, @
     let d = length(mid);
     let near = 1.0 - smoothstep(REACH * 0.55, REACH, d);
     // fewer blades far off, each a little wider, so the turf keeps its cover
-    if (near <= 0.0 || (tri < BLADES && f32(tri) > mix(5.0, f32(BLADES), 1.0 - smoothstep(6.0, REACH * 0.7, d)))) { return o; }
+    if (near <= 0.0 || (tri < BLADES && f32(tri) > mix(3.0, f32(BLADES), 1.0 - smoothstep(6.0, REACH * 0.7, d)))) { return o; }
     // drifts of longer and shorter grass
     let xz = mid.xz + G.cam_wrap.xz;
     let drift = noise_at(xz, 16.0);
@@ -31,7 +31,7 @@ struct GOut { @builtin(position) clip: vec4<f32>, @location(0) rel: vec3<f32>, @
     let m = materials[mat];
     let green = m.color_top.rgb * mix(vec3<f32>(1.0), green_at(mid), G.grass_tint.w);
     if (tri < BLADES) {
-        let tall = G.land.w * (0.45 + 0.95 * r.z) * (0.55 + 0.9 * drift) * near;
+        let tall = G.land.w * 0.7 * (0.55 + 0.7 * r.z) * (0.55 + 0.9 * drift) * near;
         if (tall < 0.02) { return o; }
         let root = base + vec3<f32>(r.x, -0.02, r.y);
         let ang = r.w * 6.2832;
@@ -44,13 +44,13 @@ struct GOut { @builtin(position) clip: vec4<f32>, @location(0) rel: vec3<f32>, @
         o.flower = vec4<f32>(0.0);
         // dark at the root among the others, light and a little yellow at the tip; some blades are dry
         let dry = smoothstep(0.90, 1.0, r.z * 0.5 + r2 * 0.5);
-        o.color = green * mix(0.62, 1.30 + 0.25 * (r.x - 0.5), up) * mix(vec3<f32>(1.0), vec3<f32>(1.12, 1.03, 0.72), up * (0.5 + 0.5 * drift)) + green.ggg * vec3<f32>(0.5, 0.25, 0.0) * dry * up;
+        o.color = green * mix(0.85, 1.12 + 0.12 * (r.x - 0.5), up) * mix(vec3<f32>(1.0), vec3<f32>(1.12, 1.03, 0.72), up * (0.5 + 0.5 * drift)) + green.ggg * vec3<f32>(0.5, 0.25, 0.0) * dry * up;
         o.n = normalize(vec3<f32>(-sin(ang) * 0.35, 1.0, cos(ang) * 0.35));
         o.rel = p;
     } else {
         // one square in a few carries a flower, more in some drifts
         let pick = cell_hash(sq.at + vec3<i32>(3, 1, 9));
-        if (u01(pick) > G.bloom.w * (0.3 + 1.6 * smoothstep(0.45, 0.75, noise_at(xz + vec2<f32>(40.0, 11.0), 32.0))) || d > REACH * 0.8) { return o; }
+        if (u01(pick) > G.bloom.w * 0.4 * (0.3 + 1.6 * smoothstep(0.45, 0.75, noise_at(xz + vec2<f32>(40.0, 11.0), 32.0))) || d > REACH * 0.8) { return o; }
         let q = vec2<f32>(f32((pick >> 16u) & 255u), f32(pick >> 24u)) / 255.0;
         let size = (0.030 + 0.022 * q.x) * near;
         let c = array<vec2<f32>, 6>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(-1.0, 1.0), vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0))[(vi - BLADES * 3u) % 6u];

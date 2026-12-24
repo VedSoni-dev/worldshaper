@@ -481,6 +481,7 @@ impl Ui {
         if v.selected { self.stroke(r.inset(-1.0), 11.0, acc, 2.0); } }
         if v.count > 0 && v.thing.key.is_some() {
             let pad = (r.w * 0.14).round(); self.thing(r.inset(pad), v.thing, v.dim);
+            if v.of.is_some() { let chip = match v.of.as_str() { "plank" | "stone" => Thing::block(v.of), _ => Thing::item(v.of) }; self.thing(Rect::new(r.x + 2.0, r.y + 2.0, 15.0, 15.0), chip, v.dim); }
             if v.count > 1 { let mut s = ArrayString::<32>::new(); let _ = write!(s, "{}", v.count); self.with_text_shadow(|ui| ui.text_in(Rect::new(r.x, r.bottom() - 17.0, r.w - 5.0, 14.0), &s, TextStyle::NumSmall, if v.dim { fade(ink1, 0.5) } else { ink1 }, Align::Right)); }
             if let Some(w) = v.wear { let c = if w > 0.75 { self.th.bad } else if w > 0.5 { self.th.warn } else { self.th.good }; let br = Rect::new(r.x + 6.0, r.bottom() - 6.0, r.w - 12.0, 2.5); self.fill(br, 1.25, rgba(0x000000, 0.5)); self.fill(Rect::new(br.x, br.y, br.w * (1.0 - w).clamp(0.0, 1.0), br.h), 1.25, c); }
         }

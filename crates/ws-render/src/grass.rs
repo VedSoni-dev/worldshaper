@@ -12,7 +12,7 @@ pub const MAX_CELLS: usize = 4096;
 /// Grass is grown to this distance, metres; it shrinks away over the last third.
 pub const REACH: f32 = 30.0;
 /// Triangles per square: blades first, then two for a flower.
-pub const BLADES: u32 = 22;
+pub const BLADES: u32 = 9;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]

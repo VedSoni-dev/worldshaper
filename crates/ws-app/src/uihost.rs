@@ -25,6 +25,7 @@ impl Default for UiHost { fn default() -> Self { Self::new() } }
 impl UiHost {
     pub fn new() -> UiHost {
         let data = HomeData { version: env!("CARGO_PKG_VERSION").to_string(), ai_in_use: AiProvider::Off, ..Default::default() };
+        ws_ui::guide::KEEP.store(true, std::sync::atomic::Ordering::Relaxed);
         UiHost { ui: Ui::new(), home: HomeUi::new(), game: GameUi::new(), data, notes: Vec::new(), copy: None, drawn: false, load_shown: 0.0 }
     }
     pub fn set_registry(&mut self, r: Arc<Registry>) { self.game.set_registry(r); }

@@ -35,7 +35,19 @@ pub struct GuideCtx { /** any overlay of GameUi is open */ pub overlay: bool, pu
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Profile { notes: Notes, retired: Vec<String>, pinned: Option<Thing> }
+struct Profile { notes: Notes, retired: Vec<String>, pinned: Option<Thing>, /** how many of `STEPS` are behind the player */ steps: u8 }
+
+/// The first day, one thing at a time: what to do, how, and the picture beside it. Finishing a later one finishes those before it.
+pub(crate) const STEPS: [(&str, &str, &str); 8] = [
+    ("Get some wood", "Walk up to a tree and hold {Dig}.", "tree"),
+    ("Make planks", "Press {Inventory}, pick Craft, then Plank.", "block:plank"),
+    ("Make a bench", "4 planks. Set it down with {Use}.", "block:bench"),
+    ("Make a wood pick", "Craft, Tools, top row: 3 planks, 2 sticks.", "item:pick"),
+    ("Dig some stone", "Hold the pick, then {Dig} grey rock.", "block:stone"),
+    ("Make a stone pick", "Craft, Tools, second row. It digs ore.", "item:pick"),
+    ("Make a bedroll", "6 fiber, from tall grass you {Dig}.", "block:bedroll"),
+    ("Sleep till morning", "Set it down with {Use}, then {Use} it at night.", "moon"),
+];
 
 /// A key cap that is not one of the rebindable actions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -166,18 +178,20 @@ pub struct Guide {
     // the pin
     pub(crate) pin_rows: Vec<PinRow>, pub(crate) pin_next: Vec<Run>, pub(crate) pin_sig: u64, pub(crate) pin_name: String, pub(crate) pin_ready: bool,
     hold: f32, hold_fired: bool, want_close: bool, saw: [bool; 3], /** the page last open: drawn while it folds away */ pub(crate) shown: GuidePage,
-    s_guide: Sym, s_done: Sym,
+    s_guide: Sym, s_done: Sym, /** seconds since the last first step was finished */ step_age: f32, step_day: Option<u32>, /** the line of the step showing, already split into words and keys */ step_runs: (u8, Vec<Run>),
 }
 impl Default for Guide { fn default() -> Self { Self::new() } }
 
+/// Only the game itself keeps the player's progress; tests and screenshot tools must never write to their library.
+pub static KEEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn home_dir() -> Option<std::path::PathBuf> {
-    if cfg!(test) { return None; }
+    if !KEEP.load(std::sync::atomic::Ordering::Relaxed) { return None; }
     if let Some(h) = std::env::var_os("WORLDSHAPER_HOME") && !h.is_empty() { return Some(h.into()); }
     if cfg!(windows) { std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("Worldshaper")) } else { std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/Application Support/Worldshaper")) }
 }
 
 /// Changes when what the player carries or stands near changes: the plans are worked out again only then.
-fn pack_sig(hud: &HudView, reg_version: u32) -> u64 {
+pub(crate) fn pack_sig(hud: &HudView, reg_version: u32) -> u64 {
     let mut h = 0x9E37_79B9_7F4A_7C15u64 ^ reg_version as u64;
     for s in hud.slots.iter().take(ARMOR_AT) { if s.count > 0 { h = (h ^ s.thing.key.stable_hash() ^ ((s.count as u64) << 48) ^ ((s.thing.kind as u64) << 60)).wrapping_mul(0x100_0000_01B3); } else { h = h.wrapping_mul(31).wrapping_add(7); } }
     for s in &hud.stations { h = (h ^ *s as u64).wrapping_mul(0x100_0000_01B3); }
@@ -188,7 +202,7 @@ impl Guide {
     pub fn new() -> Guide {
         Guide { profile: Profile::default(), loaded: false, dirty: 0.0, note: None, page: GuidePage::Closed, asked: false, ask_age: 0.0, ideas: Vec::new(), ideas_src: Vec::new(),
             search: String::new(), results: Vec::new(), results_for: None, sel: None, plan: None, plan_lines: Vec::new(), plan_sig: 0,
-            pin_rows: Vec::new(), pin_next: Vec::new(), pin_sig: 0, pin_name: String::new(), pin_ready: false, hold: 0.0, hold_fired: false, want_close: false, saw: [false; 3], shown: GuidePage::Ideas, s_guide: Sym::new("guide"), s_done: Sym::new("guide_done") }
+            pin_rows: Vec::new(), pin_next: Vec::new(), pin_sig: 0, pin_name: String::new(), pin_ready: false, hold: 0.0, hold_fired: false, want_close: false, saw: [false; 3], shown: GuidePage::Ideas, s_guide: Sym::new("guide"), s_done: Sym::new("guide_done"), step_age: 9.0, step_day: None, step_runs: (255, Vec::new()) }
     }
     fn load(&mut self) {
         self.loaded = true;
@@ -206,8 +220,27 @@ impl Guide {
     /// How much is written in the margin, and the switch for it.
     pub fn notes(&self) -> Notes { self.profile.notes }
     pub fn set_notes(&mut self, n: Notes) { if self.profile.notes != n { self.profile.notes = n; if n == Notes::Off { self.note = None; } self.touch(); } }
+    /// The first steps are still going: the smaller notes hold their tongue so there is one thing to read at a time.
+    pub fn teaching(&self) -> bool { self.loaded && self.profile.notes != Notes::Off && (self.profile.steps as usize) < STEPS.len() }
+    /// See how far along the first day is from what the player carries and stands by.
+    fn walk_steps(&mut self, hud: &HudView, reg: &Registry, day: u32) {
+        if !self.teaching() || hud.mode == GameMode::Creative { return; }
+        let has = |f: &dyn Fn(&ItemStack) -> bool| hud.slots.iter().any(|s| !s.is_empty() && f(s)); let block = |k: &'static str| Thing::block(Sym::new(k));
+        let trunk = Sym::new("trunk"); let pick = Sym::new("pick"); let wood = Sym::new("plank");
+        let mut n = self.profile.steps;
+        if has(&|s| reg.tags(s.thing).contains(&trunk)) { n = n.max(1); }
+        if has(&|s| s.thing == block("plank")) { n = n.max(2); }
+        if hud.stations.contains(&StationKind::Bench) && n >= 1 { n = n.max(3); }
+        if has(&|s| s.thing == Thing::item(pick)) { n = n.max(4); }
+        if n >= 4 && has(&|s| reg.is_rock(s.thing)) { n = n.max(5); }
+        if has(&|s| s.thing == Thing::item(pick) && s.material.is_some() && s.material != wood) { n = n.max(6); }
+        if n >= 6 && has(&|s| s.thing == block("bedroll")) { n = n.max(7); }
+        // the last one is done when a new day comes up
+        if n == 7 { match self.step_day { None => self.step_day = Some(day), Some(d) if day > d => n = 8, _ => {} } }
+        if n != self.profile.steps { self.profile.steps = n; self.step_age = 0.0; self.touch(); }
+    }
     /// Show every note again (Settings: "Teach me again").
-    pub fn forget(&mut self) { self.profile.retired.clear(); self.touch(); }
+    pub fn forget(&mut self) { self.profile.steps = 0; self.profile.retired.clear(); self.touch(); }
     pub fn page(&self) -> GuidePage { self.page }
     /// The help page is up: the pointer should be free and other overlays should stay shut.
     pub fn is_open(&self) -> bool { self.page != GuidePage::Closed }
@@ -215,6 +248,8 @@ impl Guide {
     pub fn close(&mut self) { self.page = GuidePage::Closed; }
     /// `?` was pressed (ws-app, while the mouse steers the world; with the page open the page hears `?` itself).
     pub fn press_help(&mut self) { if self.is_open() { self.close(); } else { self.open(GuidePage::Ideas); self.want_close = true; } }
+    /// Open the help page from a menu: `want_close` makes it dismiss whatever overlay is up (the pause menu).
+    pub fn open_help(&mut self, page: GuidePage) { let page = if page == GuidePage::Closed { GuidePage::Ideas } else { page }; if self.page == GuidePage::Closed { self.asked = false; } self.page = page; self.want_close = true; }
     /// Tell it every frame whether the History key is down: half a second of holding opens the page.
     pub fn hold_help(&mut self, held: bool, dt: f32) {
         if !held { self.hold = 0.0; self.hold_fired = false; return; }
@@ -240,7 +275,7 @@ impl Guide {
         if !self.loaded { self.load(); }
         let mut parts = packed.split('\u{1F}'); let text = parts.next().unwrap_or(""); let short = parts.next().unwrap_or(""); let icon = parts.next().unwrap_or(""); let pri: u8 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(50);
         if text.is_empty() || self.profile.notes == Notes::Off || self.profile.retired.iter().any(|r| r == key) { return; }
-        if self.profile.notes == Notes::Few && pri < 80 { return; }
+        if (self.profile.notes == Notes::Few || self.teaching()) && pri < 80 { return; }
         let words = text.split_whitespace().count() as f32;
         self.note = Some(Note { key: key.to_string(), runs: runs(text), short: runs(if short.is_empty() { text } else { short }), icon: icon.to_string(), age: 0.0, life: 6.5 + words * 0.32, done: None });
     }
@@ -263,10 +298,11 @@ impl Guide {
         // the pin: worked out again when the pack changes
         let sig = pack_sig(hud, reg.version) ^ self.profile.pinned.map(|t| t.key.stable_hash()).unwrap_or(1);
         if sig != self.pin_sig { self.pin_sig = sig; self.refresh_pin(hud, reg); }
+        self.walk_steps(hud, reg, snap.sky.day as u32); self.step_age += dt;
         if let Some(n) = &mut self.note { n.age += dt; if let Some(d) = &mut n.done { *d += dt; } if n.age > n.life + 0.6 || n.done.is_some_and(|d| d > 1.4) { self.note = None; } }
         if !ctx.quiet && !ctx.talk && !self.is_open() {
             if !ctx.overlay { self.draw_note(ui, app, reg); }
-            if !ctx.book && !ctx.map { self.draw_pin(ui, app, reg, ctx.overlay); }
+            if !ctx.book && !ctx.map { if self.profile.pinned.is_some() { self.draw_pin(ui, app, reg, ctx.overlay); } else if hud.mode != GameMode::Creative { self.draw_step(ui, app, reg, ctx.overlay); } }
         }
         self.draw_page(ui, snap, app, reg);
         close_others
@@ -315,6 +351,28 @@ impl Guide {
             // done: a tick in red ink
             if let Some(d) = n.done { let p = if calm { 1.0 } else { (d / 0.3).min(1.0) }; let (ax, ay) = (tx + w + 10.0, y + 8.0); ui.stroke_path(&Pen::new(InkKind::Ink, 2.6, rgb(0xE8573F)).wobble(0.4).seed(3).progress(p), &[[ax, ay + 9.0], [ax + 6.0, ay + 16.0], [ax + 18.0, ay - 2.0]]); }
         });
+    }
+
+    /// The first steps: one plain card under the day, with the thing to do now, how to do it, and how many are left.
+    fn draw_step(&mut self, ui: &mut Ui, app: &AppSettings, reg: &Registry, in_overlay: bool) {
+        if !self.teaching() { return; }
+        let i = self.profile.steps as usize; let (title, how, icon) = STEPS[i]; let valley = ui.valley();
+        // beside an open page the card is narrower, and hidden where there is no room for it at all
+        let room = if in_overlay { (ui.canvas().w - 800.0) * 0.5 - 22.0 } else { 292.0 }; if room < 200.0 { return; }
+        let r = Rect::new(22.0, 66.0, room.min(292.0), if room < 290.0 { 122.0 } else { 96.0 }); let (ink, soft) = if valley { (rgb(INK), rgba(INK, 0.78)) } else { (ui.th.ink1, ui.th.ink2) };
+        if self.step_runs.0 != self.profile.steps { self.step_runs = (self.profile.steps, runs(how)); } let how = std::mem::take(&mut self.step_runs.1); let a = if ui.a11y().reduce_motion { 1.0 } else { (self.step_age / 0.35).clamp(0.0, 1.0) };
+        if valley { ui.stuff(r, Stuff::Paper).radius(4.0).lift(4.0).seed(43).tint(rgb(0xFBF5E6)).draw(); } else { ui.surface(r, 12.0, Material::Thin); }
+        ui.with_alpha(a, |ui| {
+            let pic = Rect::new(r.x + 12.0, r.y + 14.0, 42.0, 42.0);
+            match icon.split_once(':') { Some(("block", k)) => ui.thing(pic, Thing::block(Sym::new(k)), false), Some(("item", k)) => ui.thing(pic, Thing::item(Sym::new(k)), false), _ => ui.sketch(pic, &Self::icon_sketch(icon, reg), &Pen::new(InkKind::Ink, 1.6, ink).seed(4)) }
+            let x = r.x + 66.0; let w = r.right() - 12.0 - x;
+            if valley { ui.write_max(x, r.y + 8.0, title, Typeface::Fell, 20.0, ink, w); } else { ui.text_max(x, r.y + 10.0, title, TextStyle::CalloutEm, ink, w); }
+            let set = Set { face: Typeface::Text, size: 15.0, line: 20.0, color: soft, plain: TextStyle::Caption, hand: false, shadow: false };
+            ui.rich(x, r.y + 34.0, w, &how, &set, app, usize::MAX, true);
+        });
+        self.step_runs.1 = how;
+        let done = if valley { rgb(0x3F6B2E) } else { ui.th.good }; let left = if valley { rgba(INK, 0.2) } else { ui.th.fill0 };
+        for k in 0..STEPS.len() { ui.fill(Rect::new(r.x + 14.0 + k as f32 * (r.w - 24.0) / 8.0, r.bottom() - 12.0, (r.w - 24.0) / 8.0 - 4.0, 4.0), 2.0, if k < i { done } else { left }); }
     }
 
     /// The pinned thing: a scrap under the compass. With the pack open it sits beside the roll and lists everything.
@@ -372,7 +430,10 @@ mod tests {
     }
     #[test]
     fn notes_are_shown_once_and_retired_for_good() {
-        let mut g = Guide::new(); g.loaded = true;
+        let mut g = Guide::new(); g.loaded = true; assert!(g.teaching());
+        let toast0 = |key: &str| RenderEvent::Toast { title: key.into(), text: "Run.\u{1F}run\u{1F}\u{1F}40".into(), icon: Sym::new("guide"), entry: EntryId(0) };
+        g.event(&toast0("sprint")); assert!(g.note.is_none(), "small notes wait for the first steps");
+        g.profile.steps = STEPS.len() as u8;
         let toast = |icon: &str, key: &str, text: &str| RenderEvent::Toast { title: key.into(), text: text.into(), icon: Sym::new(icon), entry: EntryId(0) };
         assert!(!g.event(&toast("law", "x", "y")));
         assert!(g.event(&toast("guide", "dig_wood", "That's wood. Hold {Dig}.\u{1F}hold {Dig}\u{1F}tree\u{1F}75")));
@@ -384,6 +445,6 @@ mod tests {
         g.set_notes(Notes::Few); g.event(&toast("guide", "sprint", "Run.\u{1F}run\u{1F}\u{1F}40")); assert!(g.note.is_none());
         g.event(&toast("guide", "hungry", "Eat.\u{1F}eat\u{1F}bread\u{1F}90")); assert!(g.note.is_some());
         g.set_notes(Notes::Off); assert!(g.note.is_none()); g.event(&toast("guide", "hungry", "Eat.\u{1F}eat\u{1F}bread\u{1F}90")); assert!(g.note.is_none());
-        g.forget(); g.set_notes(Notes::All); g.event(&toast("guide", "dig_wood", "That's wood.\u{1F}\u{1F}\u{1F}75")); assert!(g.note.is_some());
+        g.forget(); g.set_notes(Notes::All); assert!(g.teaching()); g.profile.steps = STEPS.len() as u8; g.event(&toast("guide", "dig_wood", "That's wood.\u{1F}\u{1F}\u{1F}75")); assert!(g.note.is_some());
     }
 }

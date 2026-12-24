@@ -118,6 +118,7 @@ impl GameUi {
             ui.push_id("pause", |ui| ui.area_gap(layout::pause(c).offset(slide, 0.0), 4.0, |ui| {
                 ui.focus_default(ui.id("Resume"));
                 if ui.menu_row("Resume").clicked { next = Some(Overlay::None); }
+                if ui.menu_row("How to Play").clicked { self.guide.open_help(crate::guide::GuidePage::Ideas); }
                 if ui.menu_row("World History").clicked { next = Some(Overlay::History); }
                 if ui.menu_row("Map").clicked { next = Some(Overlay::Map); }
                 if ui.menu_row("World Options").clicked { next = Some(Overlay::Options); }
@@ -235,7 +236,7 @@ impl GameUi {
                     1 => { ui.section("LOOKING AND MOVING"); pct(ui, "Mouse sensitivity", &mut s.mouse_sensitivity_pct, 10.0, 300.0, 5.0, Fmt::Pct); ui.toggle("Invert vertical look", &mut s.invert_y); ui.toggle("Sprint stays on", &mut s.toggle_sprint); ui.toggle("Crouch stays on", &mut s.toggle_crouch); ui.toggle("Camera bob", &mut s.view_bob); }
                     2 => { ui.section("VOLUME"); for (l, v) in [("Everything", &mut s.vol_master), ("Music", &mut s.vol_music), ("World", &mut s.vol_world), ("Voices", &mut s.vol_voices), ("Interface", &mut s.vol_ui)] { pct8(ui, l, v, 0.0, 100.0, 5.0, Fmt::Pct); } ui.toggle("Captions", &mut s.captions); }
                     4 => Self::ai_tab(ui, &self.ai, &mut s),
-                    _ => { ui.section("SEEING"); ui.toggle("Plain interface", &mut s.plain_ui); ui.toggle("Larger text", &mut s.large_text); ui.toggle("High contrast", &mut s.high_contrast); pick(ui, "Colour vision", &mut s.color_vision, ColorVision::ALL, &["Off", "Protan", "Deutan", "Tritan"], true);
+                    _ => { ui.section("SEEING"); ui.toggle("Plain interface", &mut s.plain_ui); ui.toggle("Larger text", &mut s.large_text); ui.toggle("High contrast", &mut s.high_contrast); ui.toggle("Frame counter", &mut s.show_fps); pick(ui, "Colour vision", &mut s.color_vision, ColorVision::ALL, &["Off", "Protan", "Deutan", "Tritan"], true);
                         ui.section("MOTION"); ui.toggle("Reduce motion", &mut s.reduce_motion); ui.toggle("Limit flashes", &mut s.reduce_flashes); pct8(ui, "Particles", &mut s.particles_pct, 0.0, 100.0, 10.0, Fmt::Pct); }
                 }
                 ui.space(16.0);

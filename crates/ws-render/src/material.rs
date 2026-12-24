@@ -154,7 +154,7 @@ pub fn material_of(def: &BlockDef, props: &Props, t: &TagsRef) -> MaterialGpu {
     let weather = if fluid || glow > 0.3 || heat > 0.5 { 0.0 } else if has(t.built) { 0.6 } else { 1.0 };
     MaterialGpu {
         color_a: [a[0], a[1], a[2], layer],
-        color_b: [b[0], b[1], b[2], (look.contrast.min(100) as f32) / 100.0],
+        color_b: [b[0], b[1], b[2], (look.contrast.min(100) as f32) * 0.72 / 100.0],
         color_top: top,
         emissive,
         params: [class, rough.clamp(0.05, 1.0), sway, alpha],

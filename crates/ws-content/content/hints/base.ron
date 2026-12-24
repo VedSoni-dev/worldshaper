@@ -95,10 +95,9 @@
 (key: "died", kind: Praise, on: (Died, 1), icon: "eye", short: "up again", text: "You fell. The valley went on. Your things lie where you dropped them."),
 
 // ---------------------------------------------------------------- what to make, in order (ideas plan toward the first one never held)
-(key: "g_chert", kind: Goal, thing: (kind: Item, key: "knapped_chert")),
-(key: "g_axe", kind: Goal, thing: (kind: Item, key: "axe")),
 (key: "g_bench", kind: Goal, thing: (kind: Block, key: "bench")),
 (key: "g_pick", kind: Goal, thing: (kind: Item, key: "pick")),
+(key: "g_axe", kind: Goal, thing: (kind: Item, key: "axe")),
 (key: "g_hearth", kind: Goal, thing: (kind: Block, key: "hearth")),
 (key: "g_torch", kind: Goal, when: [Lacks("torch")], thing: (kind: Block, key: "torch")),
 (key: "g_bedroll", kind: Goal, thing: (kind: Block, key: "bedroll")),
@@ -119,6 +118,11 @@
   text: "You're hurt. Eat until you are full and keep out of trouble a while: a full belly mends you."),
 (key: "i_sleep", kind: Idea, group: "need", pri: 92, when: [Night, Has("bedroll", 1)], icon: "block:bedroll",
   text: "It's night and you carry a bedroll. Set it down with {Use}, then {Use} it again: the night passes in a breath."),
+// ---------------------------------------------------------------- notes: sleep
+(key: "bedroll_place", when: [Hold("bedroll"), Late, Not(Slept)], after: 30, pri: 84, done: (Slept, 1), icon: "block:bedroll", short: "{Use} it down",
+  text: "{Use} sets the bedroll on the ground. {Use} it again at night to sleep till dawn."),
+(key: "bed_use", when: [AimTag("bedroll"), Not(Slept)], after: 20, pri: 80, done: (Slept, 1), icon: "block:bedroll", short: "{Use} to sleep",
+  text: "{Use} the bedroll to sleep, once the sun is down."),
 (key: "i_dark", kind: Idea, group: "need", pri: 92, when: [Night, Has("torch", 1), Not(Light)], icon: "block:torch",
   text: "It's night. Take the torch from loop {light_slot} and {Use} it onto the ground. Stay inside its ring until dawn."),
 (key: "i_shelter", kind: Idea, group: "need", pri: 91, when: [Late, HoldBlock, Not(Dawn), Survival], icon: "house",

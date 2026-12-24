@@ -85,7 +85,7 @@ fn main() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut want: Vec<String> = args.collect();
     let plain = want.iter().any(|w| w == "--plain"); want.retain(|w| w != "--plain");
-    let mut scenes: Vec<String> = ["home", "home_empty", "new", "new_truth", "new_describe", "worlds", "worlds_delete", "import", "import_busy", "import_done", "import_failed", "creations", "creations_delete", "creations_bring", "first", "loading", "new_bundle"].iter().map(|s| s.to_string()).collect();
+    let mut scenes: Vec<String> = ["home", "home_empty", "new", "new_truth", "new_describe", "worlds", "worlds_delete", "import", "import_busy", "import_done", "import_failed", "creations", "creations_delete", "creations_bring", "first", "howto", "loading", "new_bundle"].iter().map(|s| s.to_string()).collect();
     for i in 0..5 { scenes.push(format!("new_adv:{i}")); scenes.push(format!("player:{i}")); }
     for i in 0..7 { scenes.push(format!("settings:{i}")); }
     scenes.push("settings_key:5".into()); scenes.push("settings_agent:5".into()); scenes.push("settings_server:5".into());

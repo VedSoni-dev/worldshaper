@@ -37,6 +37,31 @@ impl Registry {
             ThingKind::Spell => self.spell(t.key).map(|s| s.props).unwrap_or_default(), ThingKind::Building => Props::EMPTY,
         }
     }
+    /// Any plain rock out of the ground: rubble, slate and chalk are as good as stone for a first tool. Ores are not.
+    pub fn is_rock(&self, t: Thing) -> bool {
+        if t.kind != ThingKind::Block { return false; }
+        let has = |k: &str| self.tags(t).iter().any(|x| x.as_str() == k);
+        t.key.as_str() == "stone" || has("stone") && (has("natural") || t.key.as_str() == "cobble") && !has("ore") && !has("magic") && self.props(t).get(crate::Prop::Solid) > 0
+    }
+    /// Does `t` serve where `of` is asked for as the material of a tool? Rock stands in for rock.
+    pub fn same_stuff(&self, of: Thing, t: Thing) -> bool { of == t || of.kind == ThingKind::Block && of.key.as_str() == "stone" && self.is_rock(t) }
+    /// Wood and stone make plain tools straight from the block, before any metal: the first two rungs of the ladder.
+    /// Wood digs stone (40); stone digs the first ore (48); the ores after that want metal.
+    pub fn tool_props(&self, key: Sym) -> Props {
+        if let Some(d) = self.item(key) { return self.props(Thing::item(d.key)); }
+        let mut p = self.props(Thing::block(key));
+        let rung = match key.as_str() { "plank" => [40, 14, 6], _ if self.is_rock(Thing::block(key)) => [50, 30, 13], _ => return p };
+        for (k, v) in [crate::Prop::Hard, crate::Prop::Sharp, crate::Prop::Mass].into_iter().zip(rung) { p.set(k, v); }
+        p
+    }
+    /// Can `t` be the material of this recipe's output? Any workable item; for tools and weapons also plain planks and stone.
+    pub fn makes(&self, r: &RecipeDef, t: Thing) -> bool {
+        match t.kind {
+            ThingKind::Item => self.item(t.key).is_some_and(|d| d.workable),
+            ThingKind::Block => (t.key.as_str() == "plank" || self.is_rock(t)) && self.item(r.output.0.key).is_some_and(|d| r.output.0.kind == ThingKind::Item && matches!(d.role, ItemRole::Tool | ItemRole::Weapon)),
+            _ => false,
+        }
+    }
     pub fn name(&self, t: Thing) -> &str {
         match t.kind { ThingKind::Block => self.block_by_key(t.key).map(|d| d.name.as_str()), ThingKind::Item => self.item(t.key).map(|d| d.name.as_str()), ThingKind::Creature => self.species(t.key).map(|d| d.name.as_str()), ThingKind::Spell => self.spell(t.key).map(|d| d.name.as_str()), ThingKind::Building => self.structure(t.key).map(|d| d.name.as_str()) }.unwrap_or("Something")
     }

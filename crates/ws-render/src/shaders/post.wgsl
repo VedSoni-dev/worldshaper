@@ -73,15 +73,17 @@ fn curve(x: vec3<f32>) -> vec3<f32> {
     let piv = 0.16;
     c *= pow(clamp(l, 0.045, 2.0) / piv, G.grade_lo.w - 1.0);
     c *= mix(G.grade_lo.rgb * vec3<f32>(0.95, 1.0, 1.06), G.grade_hi.rgb * vec3<f32>(1.04, 1.0, 0.95), smoothstep(0.03, 0.8, l));
+    // lift the deep shadows a little: what stands in shade stays readable
+    c += c * 0.45 * (1.0 - smoothstep(0.0, 0.16, l));
     var m = curve(c);
     let ml = luma(m);
-    m = max(mix(vec3<f32>(ml), m, G.grade_hi.w * 1.17), vec3<f32>(0.0));
+    m = max(mix(vec3<f32>(ml), m, G.grade_hi.w * 1.10), vec3<f32>(0.0));
     // vignette and paper grain
     let q = (v.uv - 0.5) * vec2<f32>(1.0, 0.82);
-    m *= 1.0 - 0.28 * smoothstep(0.32, 0.95, length(q) * 1.25);
+    m *= 1.0 - 0.10 * smoothstep(0.32, 0.95, length(q) * 1.25);
     let gr = hash21(floor(v.pos.xy * 0.75) + vec2<f32>(f32(G.cam_block.w & 63), 0.0)) - 0.5;
     let paper = hash21(floor(v.pos.xy * 0.5)) - 0.5;
-    m += (gr * 0.008 + paper * 0.010) * (0.25 + 0.75 * smoothstep(0.02, 0.35, ml));
+    m += (gr * 0.004 + paper * 0.003) * (0.25 + 0.75 * smoothstep(0.02, 0.35, ml));
     // half a step of noise so 8 bits show no bands in the dark
     m += (vec3<f32>(gr, paper, -gr) * m + vec3<f32>(gr) * 0.02) * 0.012;
     // brightness setting: gamma around the default

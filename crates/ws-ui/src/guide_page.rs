@@ -88,7 +88,7 @@ impl Guide {
                 if self.results.len() >= 14 { break; }
                 if !(r.known || hud.known_recipes.contains(&r.key)) || !(r.station == StationKind::Hand || hud.stations.contains(&r.station)) || self.results.contains(&r.output.0) { continue; }
                 let ok = r.inputs.iter().all(|(ing, n)| match ing { Ingredient::Exact(t) => plan::count_of(&hud.slots, *t) >= *n as u16, Ingredient::Tag(tag) => hud.slots.iter().take(ARMOR_AT).filter(|s| s.count > 0 && reg.tags(s.thing).contains(tag)).map(|s| s.count as u32).sum::<u32>() >= *n as u32 })
-                    && (r.material_units == 0 || hud.slots.iter().take(ARMOR_AT).any(|s| s.count >= r.material_units as u16 && s.thing.kind == ThingKind::Item && reg.item(s.thing.key).is_some_and(|d| d.workable)));
+                    && (r.material_units == 0 || hud.slots.iter().take(ARMOR_AT).any(|s| s.count >= r.material_units as u16 && !s.is_empty() && reg.makes(r, s.thing)));
                 if ok { self.results.push(r.output.0); }
             }
             for (k, block) in BASICS { let t = if block { Thing::block(Sym::new(k)) } else { Thing::item(Sym::new(k)) }; if reg.exists(t) && !self.results.contains(&t) { self.results.push(t); } }

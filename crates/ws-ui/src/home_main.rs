@@ -126,6 +126,8 @@ pub struct NewWorld {
     /// Naming a bundle of notes to keep (the save-preset slip).
     pub(super) naming: bool,
     pub(super) bundle_name: String,
+    /// Every option is showing; otherwise only a name and how to play.
+    pub more: bool,
 }
 
 pub struct PlayerEd { pub(super) tab: usize, pub(super) rolls: u64 }
@@ -148,6 +150,8 @@ pub struct HomeUi {
     pub(super) buf: String,
     /// The first-run moment has been answered (or skipped) in this run.
     pub(super) met: bool,
+    /// First run: the name is given and the how-to-play page is up.
+    pub(super) briefed: bool,
 }
 
 impl Default for HomeUi { fn default() -> Self { Self::new() } }
@@ -163,8 +167,8 @@ impl HomeUi {
         let biomes = ws_content::content().registry.biomes.iter().map(|b| if b.name.is_empty() { b.key.as_str().replace('_', " ") } else { b.name.clone() }).collect();
         let mut s = HomeUi {
             stack: Vec::with_capacity(4), alive: [false; 6], entropy,
-            nw: NewWorld { start: Start::Classic, name: String::new(), settings: WorldSettings::default(), editor: OptionEditor::default(), deal: 0, pick: None, own_truth: String::new(), words: String::new(), read_words: String::new(), chips: Vec::new(), names: 0, naming: false, bundle_name: String::new() },
-            player: PlayerEd { tab: 0, rolls: 0 }, lib: Library::default(), set: SettingsEd::default(), biomes, summary: String::new(), summary_for: None, last_app: None, last_import: String::new(), buf: String::new(), met: false,
+            nw: NewWorld { start: Start::Classic, name: String::new(), settings: WorldSettings::default(), editor: OptionEditor::default(), deal: 0, pick: None, own_truth: String::new(), words: String::new(), read_words: String::new(), chips: Vec::new(), names: 0, naming: false, bundle_name: String::new(), more: false },
+            player: PlayerEd { tab: 0, rolls: 0 }, lib: Library::default(), set: SettingsEd::default(), biomes, summary: String::new(), summary_for: None, last_app: None, last_import: String::new(), buf: String::new(), met: false, briefed: false,
         };
         s.reset_new_world();
         s
@@ -195,13 +199,14 @@ impl HomeUi {
         let (name, arg) = scene.split_once(':').unwrap_or((scene, ""));
         let n: usize = arg.parse().unwrap_or(0);
         match name {
-            "first" => { self.met = false; }
-            "new_bundle" => { self.open(Screen::NewWorld); self.nw.name = "Far Crossing".into(); self.nw.settings.gravity_pct = 60; self.nw.settings.day_minutes = 40; self.nw.naming = true; self.nw.bundle_name = "Slow moon".into(); }
+            "first" => { self.met = false; self.briefed = false; }
+            "howto" => { self.met = false; self.briefed = true; }
+            "new_bundle" => { self.open(Screen::NewWorld); self.nw.more = true; self.nw.name = "Far Crossing".into(); self.nw.settings.gravity_pct = 60; self.nw.settings.day_minutes = 40; self.nw.naming = true; self.nw.bundle_name = "Slow moon".into(); }
             "creations_bring" => { self.open(Screen::Creations); self.lib.bring = true; }
             "new" => { self.open(Screen::NewWorld); self.nw.name = "Hollow Vale".into(); }
-            "new_truth" => { self.open(Screen::NewWorld); self.nw.name = "Lantern Fen".into(); self.nw.pick = Some(1); self.nw.set_start(Start::Truth); }
-            "new_describe" => { self.open(Screen::NewWorld); self.nw.name = "Salt Reach".into(); self.nw.words = "a drowned world of storms where villagers worship lighthouses".into(); self.nw.set_start(Start::Describe); self.nw.reread(); }
-            "new_adv" => { self.open(Screen::NewWorld); self.nw.name = "Far Crossing".into(); self.nw.editor.advanced = true; self.nw.editor.tab = n; if n == 0 { self.nw.settings.classic_valley = false; self.nw.settings.seed = 4_815_162_342; self.nw.settings.terrain = TerrainStyle::Archipelago; self.nw.settings.sea_level = 112; } }
+            "new_truth" => { self.open(Screen::NewWorld); self.nw.more = true; self.nw.name = "Lantern Fen".into(); self.nw.pick = Some(1); self.nw.set_start(Start::Truth); }
+            "new_describe" => { self.open(Screen::NewWorld); self.nw.more = true; self.nw.name = "Salt Reach".into(); self.nw.words = "a drowned world of storms where villagers worship lighthouses".into(); self.nw.set_start(Start::Describe); self.nw.reread(); }
+            "new_adv" => { self.open(Screen::NewWorld); self.nw.more = true; self.nw.name = "Far Crossing".into(); self.nw.editor.advanced = true; self.nw.editor.tab = n; if n == 0 { self.nw.settings.classic_valley = false; self.nw.settings.seed = 4_815_162_342; self.nw.settings.terrain = TerrainStyle::Archipelago; self.nw.settings.sea_level = 112; } }
             "player" => { self.open(Screen::Player); self.player.tab = n; }
             "worlds" => self.open(Screen::MyWorlds),
             "worlds_delete" => { self.open(Screen::MyWorlds); self.lib.stage_delete(false); }
@@ -218,7 +223,7 @@ impl HomeUi {
         n.names += 1;
         n.start = Start::Classic; n.settings = WorldSettings::default(); n.name = world_name(self.entropy ^ n.names);
         n.editor = OptionEditor::default(); n.editor.entropy = self.entropy;
-        n.naming = false; n.bundle_name.clear(); n.pick = None; n.own_truth.clear(); n.words.clear(); n.read_words.clear(); n.chips.clear();
+        n.more = false; n.naming = false; n.bundle_name.clear(); n.pick = None; n.own_truth.clear(); n.words.clear(); n.read_words.clear(); n.chips.clear();
     }
 
     /// Draw the menus. `app` is edited in place; every change is also sent as `UiAction::Settings`.

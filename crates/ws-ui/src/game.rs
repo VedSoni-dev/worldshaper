@@ -78,6 +78,9 @@ pub struct GameUi {
     // valley style and gifts
     pub(crate) book_page: usize, pub(crate) page_cool: f32, pub(crate) gifts_seen: [u8; 9], pub(crate) gifts_init: bool, pub(crate) bloom: Option<(Gift, u8, f32)>, pub(crate) wonder_seen: u16, pub(crate) wonder_age: f32,
     pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) spell_turned: usize, /** the last finished making stays on the page after the sim has put it away */ pub(crate) made_page: Option<MakingView>, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) title: Option<crate::valley_story::TitleCard>, pub(crate) thread_from: Sym, pub(crate) thread_try: (Sym, Sym, f32), pub(crate) clue_sel: Sym, pub(crate) quest_sel: Sym, pub(crate) met_sel: Option<Thing>, pub(crate) met_kind_sel: usize, pub(crate) tweak: String, pub(crate) tweaks: u8, pub(crate) making_seen: u64, /** what the AI is doing, for the AI tab of Settings (ws-app fills it) */ pub ai: crate::game_menus::AiPage,
+    /** A smoothed frame counter, for the corner of play (set each frame in `tick`). */ pub(crate) fps: f32,
+    /// The Craft page (craft_cards.rs): the group shown, its cards, and the material of the chosen one.
+    pub(crate) craft_group: usize, pub(crate) craft_was: usize, pub(crate) craft_of: Thing, pub(crate) cards: Vec<crate::craft_cards::Card>, pub(crate) cards_sig: u64,
     /// Help for beginners: margin notes, "What can I do?", the recipe helper (guide.rs; docs/build/ui-api.md, "Guide").
     pub guide: crate::guide::Guide,
 }
@@ -92,7 +95,7 @@ impl GameUi {
             held: None, inspect: 255, craft_search: String::new(), craft_sel: Sym::NONE, craft_n: 1, craft_can: false, craft_material: 255, fuse: [255; 3], made_seen: usize::MAX, made: None, waiting: 0.0,
             describe: String::new(), describe_kind: 0, describe_words: Vec::new(), describe_for: String::new(), spell_sel: 0, spell_tab: 0, comp: [0, 0, 0], comp_power: 40.0, comp_name: String::new(),
             say: String::new(), talk_mode: 0, book_tab: 0, book_sel: EntryId(0), book_law: LawId(0), book_search: String::new(), book_filter: 0, book_rows: Vec::new(), book_key: (usize::MAX, 0, 0, 0), confirm: None, also: 0, pressure_sel: 0,
-            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, spell_turned: 0, made_page: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None, thread_from: Sym::NONE, thread_try: (Sym::NONE, Sym::NONE, 0.0), clue_sel: Sym::NONE, quest_sel: Sym::NONE, met_sel: None, met_kind_sel: 0, tweak: String::new(), tweaks: 0, making_seen: 0, ai: Default::default(),
+            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, spell_turned: 0, made_page: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None, thread_from: Sym::NONE, thread_try: (Sym::NONE, Sym::NONE, 0.0), clue_sel: Sym::NONE, quest_sel: Sym::NONE, met_sel: None, met_kind_sel: 0, tweak: String::new(), tweaks: 0, making_seen: 0, ai: Default::default(), fps: 60.0, craft_group: 0, craft_was: 0, craft_of: Thing::default(), cards: Vec::new(), cards_sig: 0,
         }
     }
     /// Call on `RenderEvent::Registry`.
@@ -192,6 +195,8 @@ impl GameUi {
         if hud.hp != self.hp_seen { if self.hp_seen != 0 { self.hp_flash = 1.0; } self.hp_seen = hud.hp; } self.hp_flash = (self.hp_flash - dt * 3.0).max(0.0);
         if hud.food != self.food_seen { if self.food_seen != 0 && hud.food < self.food_seen { self.food_flash = 1.0; } self.food_seen = hud.food; } self.food_flash = (self.food_flash - dt * 3.0).max(0.0);
         self.waiting = (self.waiting - dt).max(0.0);
+        // The frame counter: a spring toward the real frame rate, so it settles rather than flickers.
+        let inst = (1.0 / dt).clamp(1.0, 1000.0); let target = if self.fps <= 0.0 { inst } else { self.fps + (inst - self.fps) * 0.15 }; self.fps = target;
         // A conversation opened by the sim opens the panel; one that ended closes it.
         let who = hud.talk.as_ref().map(|t| t.who).unwrap_or(EntityId::NONE);
         if who != self.talk_seen { self.talk_seen = who; if !who.is_none() && self.overlay == Overlay::None { self.open(Overlay::Talk); }
@@ -368,7 +373,7 @@ impl GameUi {
     }
     pub(crate) fn slot_view(&self, st: Option<&ItemStack>, index: u8, selected: bool, digit: u8) -> SlotView {
         let Some(s) = st else { return SlotView { selected, digit, ..Default::default() } };
-        let mut v = SlotView { thing: s.thing, count: s.count, wear: None, selected, dim: false, digit };
+        let mut v = SlotView { thing: s.thing, count: s.count, wear: None, selected, dim: false, digit, of: s.material };
         if s.wear > 0 && s.count > 0 { v.wear = Some((s.wear as f32 / 400.0).clamp(0.02, 1.0)); }
         if let Some((from, n)) = self.held && from == index { v.count = s.count.saturating_sub(n); v.dim = v.count == 0; if v.count == 0 { v.count = 1; } }
         v

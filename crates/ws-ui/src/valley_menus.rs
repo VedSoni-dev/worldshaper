@@ -55,11 +55,11 @@ impl GameUi {
                     y += 78.0;
                 }
                 // The small things, on paper tags tied below.
-                let tags = [("History", 0u8), ("Map", 1), ("Settings", 2), ("Fork", 3), ("Export", 4)]; let tw = 94.0; let gap = 8.0; let total = tags.len() as f32 * tw + (tags.len() - 1) as f32 * gap; let mut tx = cx - total * 0.5; let ty = y + 4.0;
+                let tags = [("How to Play", 0u8), ("History", 1), ("Map", 2), ("Settings", 3), ("Fork", 4), ("Export", 5)]; let tw = 94.0; let gap = 8.0; let total = tags.len() as f32 * tw + (tags.len() - 1) as f32 * gap; let mut tx = cx - total * 0.5; let ty = y + 4.0;
                 for (label, k) in tags {
                     ui.stroke_line(&Pen::new(InkKind::Thread, 1.0, rgba(0x9A8262, 0.9)).wobble(0.0), [tx + tw * 0.5, ty - 22.0], [tx + tw * 0.5, ty + 2.0]);
-                    if ui.put(Rect::new(tx, ty, tw, 34.0)).button(label, ButtonKind::Normal).clicked { match k { 0 => next = Some(Overlay::History), 1 => next = Some(Overlay::Map), 2 => next = Some(Overlay::Settings),
-                        3 => { ui.emit(UiAction::ForkWorld(app.last_world.clone())); ui.toast("A copy of this world was made", ToastKind::Good); } _ => ui.emit(UiAction::ExportWorld(app.last_world.clone())) } }
+                    if ui.put(Rect::new(tx, ty, tw, 34.0)).button(label, ButtonKind::Normal).clicked { match k { 0 => self.guide.open_help(crate::guide::GuidePage::Ideas), 1 => next = Some(Overlay::History), 2 => next = Some(Overlay::Map), 3 => next = Some(Overlay::Settings),
+                        4 => { ui.emit(UiAction::ForkWorld(app.last_world.clone())); ui.toast("A copy of this world was made", ToastKind::Good); } _ => ui.emit(UiAction::ExportWorld(app.last_world.clone())) } }
                     tx += tw + gap;
                 }
             });

@@ -26,3 +26,10 @@ Rules: `docs/BRIEF.md`, `docs/DECISIONS.md`. Use `scripts/cargo-lock.sh` and `sc
 - Public downloads (no source): https://github.com/VedSoni-dev/worldshaper-releases/releases/tag/phase-1 (Mac arm64 zip and Windows x64 zip). Source stays private; tag `phase-1` here.
 - Windows was never run: Actions on this account are locked by billing, the public repo too. The smoke workflow is in worldshaper-releases, ready to run (`gh workflow run windows-smoke.yml -R VedSoni-dev/worldshaper-releases -f tag=phase-1`).
 - AI: any OpenAI-compatible server works (tested with Gemma 4 31B); in-game Settings > AI shows the activity.
+
+## 2026-12-24 afternoon: simpler start (user: "overcomplicated, overwhelming, make it like mc")
+- Tools climb wood > stone (any natural rock) > metal: `Registry::{tool_props, makes, is_rock, same_stuff}`. Bench = 4 planks. Straw bedroll = 6 fiber.
+- Craft page: `ws-ui/src/craft_cards.rs`, one card per thing, groups Basics/Tools/Build/Food/Wear/More. Fuse/Describe tabs hidden until their gift is earned.
+- New World opens on a short page (name, mode, how to play); all options behind "More options". First run shows "How to play".
+- First-day steps card (`guide.rs` STEPS), hearts and food always on, frame counter off by default.
+- Calmer picture: 9 grass blades (was 22), 40% of the tall grass, softer block patterns, weaker vignette, lifted shadows.

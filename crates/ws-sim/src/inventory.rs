@@ -122,6 +122,8 @@ pub fn craft(w: &mut World, recipe: Sym, count: u8, material: u8) -> bool {
     if let Some(m) = mat && let Some(s) = w.inv.get(m) { mat_key = s.thing.key; }
     if !creative {
         let Some(plan) = ws_create::craft_plan(r, count, &w.inv.slots[..ARMOR_AT], mat, &reg) else { deny(w, "Something is missing."); return false };
+        // no material named: it is made of whatever the plan took
+        if r.material_units > 0 && mat.is_none() && let Some(s) = w.inv.slots[..ARMOR_AT].iter().find(|s| !s.is_empty() && s.count as u32 >= r.material_units as u32 * count as u32 && reg.makes(r, s.thing)) { mat_key = s.thing.key; }
         // fuel comes from whatever is left after the inputs
         let need_fuel = r.fuel as u32 * count as u32;
         if need_fuel > 0 {

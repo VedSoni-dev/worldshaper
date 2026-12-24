@@ -109,11 +109,12 @@ impl<'a> Ctx<'a> {
         }
     }
     /// What a tool or armour piece is made of: the hardest workable thing in the pack, else the first one hands can make.
-    fn material(&self, units: u32) -> Thing {
-        let workable = |t: Thing| t.kind == ThingKind::Item && self.reg.item(t.key).is_some_and(|d| d.workable);
-        let hard = |t: Thing| self.reg.props(t).get(Prop::Hard);
-        if let Some(s) = self.stock.iter().filter(|s| s.1 >= units && workable(s.0)).max_by_key(|s| (hard(s.0), s.0.key.as_str())) { return s.0; }
-        if let Some(s) = self.stock.iter().filter(|s| s.1 > 0 && workable(s.0) && hard(s.0) >= 40).max_by_key(|s| (s.1, s.0.key.as_str())) { return s.0; }
+    fn material(&self, r: &RecipeDef, units: u32) -> Thing {
+        let hard = |t: Thing| self.reg.tool_props(t.key).get(Prop::Hard);
+        if let Some(s) = self.stock.iter().filter(|s| s.1 >= units && self.reg.makes(r, s.0)).max_by_key(|s| (hard(s.0), s.0.key.as_str())) { return s.0; }
+        // tools start with wood; anything else with the first workable thing hands can make
+        let plank = Thing::block(Sym::new("plank")); if self.reg.exists(plank) && self.reg.makes(r, plank) { return plank; }
+        if let Some(s) = self.stock.iter().filter(|s| s.1 > 0 && self.reg.makes(r, s.0) && hard(s.0) >= 40).max_by_key(|s| (s.1, s.0.key.as_str())) { return s.0; }
         self.reg.items.iter().filter(|d| d.workable && d.origin == Origin::Core && self.reg.recipes.iter().any(|r| r.output.0 == Thing::item(d.key) && r.station == StationKind::Hand && r.known))
             .min_by_key(|d| (d.props.get(Prop::Hard), d.key.as_str())).map(|d| Thing::item(d.key)).unwrap_or_default()
     }
@@ -121,7 +122,7 @@ impl<'a> Ctx<'a> {
     fn shortfall(&self, r: &RecipeDef) -> u32 {
         let mut s = 0;
         for (ing, c) in &r.inputs { let (t, _) = self.pick(ing); s += (*c as u32).saturating_sub(self.stock_of(t)); }
-        if r.material_units > 0 { s += (r.material_units as u32).saturating_sub(self.stock_of(self.material(r.material_units as u32))); }
+        if r.material_units > 0 { s += (r.material_units as u32).saturating_sub(self.stock_of(self.material(r, r.material_units as u32))); }
         s
     }
     fn best_recipe(&self, t: Thing) -> Option<&'a RecipeDef> {
@@ -150,7 +151,7 @@ impl<'a> Ctx<'a> {
         }
         if !here { ok = false; }
         for (ing, c) in &r.inputs { let (th, tg) = self.pick(ing); ok &= self.want(th, tg, *c as u32 * times, depth + 1); }
-        if r.material_units > 0 { let m = self.material(r.material_units as u32 * times); ok &= self.want(m, Sym::new("workable"), r.material_units as u32 * times, depth + 1); }
+        if r.material_units > 0 { let m = self.material(r, r.material_units as u32 * times); ok &= self.want(m, Sym::new("workable"), r.material_units as u32 * times, depth + 1); }
         if r.fuel > 0 && !self.stock.iter().any(|s| s.1 > 0 && self.reg.props(s.0).get(Prop::Fuel) > 0) { ok &= self.want(Thing::block(Sym::new("plank")), Sym::new("fuel"), 1, depth + 1); }
         self.stack.pop();
         let known = self.knows(r);
@@ -255,26 +256,27 @@ mod tests {
     fn i(k: &str) -> Thing { Thing::item(Sym::new(k)) }
 
     #[test]
-    fn an_axe_from_nothing_names_logs_and_chert() {
+    fn an_axe_from_nothing_only_needs_a_tree() {
         let s = slots(&[]); let p = plan(reg(), Have { slots: &s, stations: &[StationKind::Hand], known: &[] }, i("axe"), 1);
         assert!(!p.can_now && !p.all_here);
-        assert!(p.missing.iter().any(|m| m.0 == b("chert") && m.2 == 6), "{:?}", p.missing);
-        assert!(p.missing.iter().any(|m| reg().tags(m.0).iter().any(|t| t.as_str() == "trunk")), "{:?}", p.missing);
+        assert!(!p.missing.is_empty() && p.missing.iter().all(|m| reg().tags(m.0).iter().any(|t| t.as_str() == "trunk")), "{:?}", p.missing);
         assert!(matches!(p.steps.last(), Some(Step::Make { out, .. }) if *out == i("axe")));
         // fetching comes before the making that uses it
-        let get = p.steps.iter().position(|s| matches!(s, Step::Get { thing, .. } if *thing == b("chert"))).unwrap();
-        let make = p.steps.iter().position(|s| matches!(s, Step::Make { out, .. } if *out == i("knapped_chert"))).unwrap();
+        let get = p.steps.iter().position(|s| matches!(s, Step::Get { .. })).unwrap();
+        let make = p.steps.iter().position(|s| matches!(s, Step::Make { out, .. } if *out == b("plank"))).unwrap();
         assert!(get < make);
         for s in &p.steps { assert!(!step_line(reg(), s).is_empty()); }
     }
     #[test]
     fn an_axe_with_everything_is_only_making() {
-        let s = slots(&[(b("plank"), 16), (b("chert"), 6)]); let p = plan(reg(), Have { slots: &s, stations: &[StationKind::Hand], known: &[] }, i("axe"), 1);
+        let s = slots(&[(b("plank"), 16)]); let p = plan(reg(), Have { slots: &s, stations: &[StationKind::Hand], known: &[] }, i("axe"), 1);
         assert!(p.all_here && p.missing.is_empty(), "{:?}", p.steps);
         assert!(p.steps.iter().all(|s| matches!(s, Step::Make { .. })));
-        assert!(p.wanted.iter().any(|w| w.0 == b("chert") && w.1 == 6 && w.2 == 6), "{:?}", p.wanted);
-        let s = slots(&[(i("stick"), 2), (i("knapped_chert"), 3)]); let p = plan(reg(), Have { slots: &s, stations: &[StationKind::Hand], known: &[] }, i("axe"), 1);
-        assert!(p.can_now && p.steps.len() == 1);
+        // the best material in the pack is the one used
+        for m in [i("knapped_chert"), b("stone"), b("plank")] {
+            let s = slots(&[(i("stick"), 2), (m, 3)]); let p = plan(reg(), Have { slots: &s, stations: &[StationKind::Hand], known: &[] }, i("axe"), 1);
+            assert!(p.can_now && p.steps.len() == 1, "{m:?}: {:?}", p.steps);
+        }
     }
     #[test]
     fn a_station_recipe_asks_for_the_station() {

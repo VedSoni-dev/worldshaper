@@ -281,7 +281,8 @@ fn first_run_asks_one_thing_and_plays() {
     // Enter in the name field with nothing typed still goes: the default name is filled in.
     let c = [38.0 + 236.0 + 4.0 + 32.0 + 60.0, 720.0 - 326.0 + 34.0 + 74.0 + 20.0];
     r.click(c); r.frame(c, false, false, false, &[], "Vesper"); r.key(UiKey::Enter); r.idle(2);
-    let a = r.take();
+    // then one page on how to play, and Enter again is in
+    let mut a = r.take(); assert!(!a.iter().any(|x| matches!(x, UiAction::Play)), "how to play comes first"); r.key(UiKey::Enter); r.idle(2); a.extend(r.take());
     assert!(a.iter().any(|x| matches!(x, UiAction::Play)), "{a:?}");
     assert!(a.iter().any(|x| matches!(x, UiAction::Settings(s) if s.profile.name == "Vesper")), "{a:?}");
     // Asked once: afterwards Home is the signpost even while the flag is still set.

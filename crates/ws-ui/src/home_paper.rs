@@ -105,9 +105,37 @@ fn signpost_body(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings
 
 // ------------------------------------------------------------------ First run: a name, a look, and in
 
+/// The keys that matter, and the first day in order. The keys are the player's own.
+fn how_to(ui: &mut Ui, r: Rect, app: &AppSettings) {
+    use crate::guide::{runs, Set};
+    let th = ui.th; let set = Set { face: Typeface::Text, size: 17.0, line: 25.0, color: th.ink1, plain: TextStyle::Body, hand: false, shadow: false };
+    let mut y = r.y;
+    for line in ["{Move} to walk, {Look} to look, {Jump} to jump.", "Hold {Dig} to break things.", "{Use} places what you hold, opens doors, and sleeps in beds.", "{Inventory} opens your pack. Crafting is in there.", "Stuck? Press {Help}."] {
+        y += ui.rich(r.x, y, r.w, &runs(line), &set, app, usize::MAX, true).0 + 8.0;
+    }
+    y += 4.0; rule(ui, r.x, y, r.w); y += 12.0;
+    ui.text(r.x, y, "Your first day", TextStyle::BookEm, th.ink1); y += 28.0;
+    for (i, line) in ["Hit a tree for wood, and turn it into planks.", "Make a bench, then a wood pick.", "Dig stone, and make a stone pick.", "Make a bedroll from grass, and sleep when it gets dark."].iter().enumerate() {
+        let n = ["1", "2", "3", "4"][i]; ui.write(r.x + 2.0, y, n, Typeface::Fell, 18.0, rgb(RED_INK)); ui.write_max(r.x + 24.0, y, line, Typeface::Text, 16.5, th.ink1, r.w - 24.0); y += 25.0;
+    }
+}
+
 /// The very first launch: who are you, what do you look like, go. Everything else can wait for the signpost.
 pub(super) fn first_run(h: &mut HomeUi, ui: &mut Ui, _data: &HomeData, app: &mut AppSettings) {
     let c = ui.canvas();
+    if h.briefed {
+        // Before the first step: how to play, on one sheet.
+        let r = Rect::new(((c.w - 520.0) * 0.5).round(), ((c.h - 470.0) * 0.5).round(), 520.0, 470.0);
+        ui.fill(c, 0.0, rgba(0x0B0D10, 0.35)); paper(ui, r, 92);
+        on_paper(ui, |ui| {
+            let b = r.inset_xy(38.0, 30.0); let ink = ui.th.ink1;
+            ui.text(b.x, b.y, "How to play", TextStyle::BookTitle, ink);
+            how_to(ui, Rect::new(b.x, b.y + 46.0, b.w, b.h - 100.0), app);
+            if tag(ui, "Start playing", Rect::new(b.right() - 196.0, b.bottom() - 42.0, 196.0, 46.0), Tag::Stamp).clicked || ui.key(UiKey::Enter) { h.met = true; ui.emit(UiAction::Play); ui.sound("open"); }
+            if tag(ui, "Back", Rect::new(b.x - 8.0, b.bottom() - 38.0, 90.0, 36.0), Tag::Quiet).clicked { h.briefed = false; }
+        });
+        return;
+    }
     let p = &mut app.profile;
     // You, standing in the valley. Drag to turn. All of it keeps to the lower left: the word stands above and beside it.
     let stage = Rect::new((c.w * 0.03).round(), c.h - 404.0, 236.0, 392.0);
@@ -138,7 +166,7 @@ pub(super) fn first_run(h: &mut HomeUi, ui: &mut Ui, _data: &HomeData, app: &mut
             ui.tooltip("New worlds, settings and the rest: the signpost");
             if go {
                 if ws_types::text::clean(&p.name, 24).is_empty() { p.name = PlayerProfile::default().name; }
-                h.met = true; ui.emit(UiAction::Play); ui.sound("open");
+                h.briefed = true; ui.sound("page");
             }
         });
     });
@@ -192,6 +220,33 @@ pub(super) fn new_world(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         let (lp, rp) = journal(ui, r);
         ribbon(ui, r.x + r.w * 0.5 + 60.0, r.y - 2.0, 34.0, RED_INK);
         let th = ui.th;
+        if !nw.more {
+            // The short way in: a name, how you want to play, go. Everything else is behind one button.
+            ui.text(lp.x, lp.y, "New world", TextStyle::BookTitle, th.ink1);
+            let row = Rect::new(lp.x, lp.y + 48.0, lp.w, 36.0); let (dice, field) = row.split_right(36.0);
+            ui.put(Rect::new(field.x, field.y, field.w - 8.0, field.h)).text_field("world_name", &mut nw.name, "Name this world", 32, false);
+            if ui.put(dice).icon_button(Icon::Dice, "Suggest another name").clicked { nw.names += 1; nw.name = world_name(entropy ^ nw.names); }
+            const WAYS: [(GameMode, &str, &str); 3] = [
+                (GameMode::Survival, "Survival", "Gather, craft, eat, and last the night."),
+                (GameMode::Peaceful, "Peaceful", "The same, but nothing hunts you."),
+                (GameMode::Creative, "Creative", "Every block is yours. Just build."),
+            ];
+            for (i, (mode, title, blurb)) in WAYS.iter().enumerate() {
+                let tr = Rect::new(lp.x - 6.0, lp.y + 104.0 + i as f32 * 72.0, lp.w + 6.0, 62.0); let chosen = nw.settings.mode == *mode;
+                let resp = tile(ui, title, tr, chosen, 12.0, |ui, r, _| {
+                    ui.text(r.x + 16.0, r.y + 8.0, title, TextStyle::BookEm, th.ink1);
+                    ui.write_max(r.x + 16.0, r.y + 32.0, blurb, Typeface::Text, 15.5, th.ink2, r.w - 28.0);
+                });
+                if resp.clicked && !chosen { nw.settings.mode = *mode; ui.sound("click"); }
+            }
+            if tag(ui, "More options", Rect::new(lp.x - 6.0, lp.bottom() - 40.0, 136.0, 36.0), Tag::Quiet).clicked { nw.more = true; ui.sound("page"); }
+            ui.text(rp.x, rp.y, "How to play", TextStyle::BookTitle, th.ink1);
+            how_to(ui, Rect::new(rp.x, rp.y + 44.0, rp.w, rp.h - 100.0), app);
+            let fy = rp.bottom() - 40.0;
+            create = tag(ui, "Create World", Rect::new(rp.right() - 176.0, fy - 4.0, 176.0, 44.0), Tag::Stamp).clicked;
+            cancel = tag(ui, "Cancel", Rect::new(rp.right() - 276.0, fy, 88.0, 36.0), Tag::Quiet).clicked;
+            return;
+        }
         // Left page: how it begins, and what it all adds up to in the chronicler's words.
         ui.text(lp.x, lp.y, "A new world", TextStyle::BookTitle, th.ink1);
         ui.write(lp.x, lp.y + 36.0, "How does it begin?", Typeface::Hand, HAND_PT, th.ink2);

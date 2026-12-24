@@ -14,7 +14,6 @@ use std::fmt::Write;
 use ws_types::*;
 
 const NOTE_INK: u32 = 0x3A3350;
-fn h01(i: u32, k: u32) -> f32 { crate::soft::hash2(i as i32, k as i32, 57) }
 
 impl GameUi {
     /// Level 0..=3 of a gift for this player: creative and "given" worlds have them all.
@@ -24,8 +23,11 @@ impl GameUi {
     pub(crate) fn v_bench_body(&mut self, ui: &mut Ui, r: Rect, snap: &Snapshot, hud: &HudView) {
         let creative = hud.mode == GameMode::Creative; let law = creative || self.gift(hud, Gift::Lawspeaking) >= 3;
         let mut tabs: arrayvec::ArrayVec<(&str, Overlay), 8> = arrayvec::ArrayVec::new();
-        tabs.push(("Pack", Overlay::Pack)); if creative { tabs.push(("Everything", Overlay::Catalogue)); } tabs.push(("Craft", Overlay::Craft)); tabs.push(("Fuse", Overlay::Fuse)); tabs.push(("Describe", Overlay::Describe));
-        if !hud.spells.is_empty() || hud.settings.magic_pct > 0 { tabs.push(("Spells", Overlay::Spells)); }
+        tabs.push(("Pack", Overlay::Pack)); if creative { tabs.push(("Everything", Overlay::Catalogue)); } tabs.push(("Craft", Overlay::Craft));
+        // The stranger pages turn up once they are any use: a gift earned, a spell known, or their own key pressed.
+        if self.gift(hud, Gift::Joining) > 0 || self.overlay == Overlay::Fuse { tabs.push(("Fuse", Overlay::Fuse)); }
+        if self.gift(hud, Gift::Imagining) > 0 || self.overlay == Overlay::Describe { tabs.push(("Describe", Overlay::Describe)); }
+        if !hud.spells.is_empty() || hud.settings.magic_pct > 0 && self.gift(hud, Gift::Spellcraft) > 0 || self.overlay == Overlay::Spells { tabs.push(("Spells", Overlay::Spells)); }
         if creative { tabs.push(("Sky", Overlay::Sky)); }
         if law { tabs.push(("Law", Overlay::WriteLaw)); }
         let names: arrayvec::ArrayVec<&str, 8> = tabs.iter().map(|t| t.0).collect(); let mut t = tabs.iter().position(|x| x.1 == self.overlay).unwrap_or(0);
@@ -99,57 +101,55 @@ impl GameUi {
         let ink = rgb(INK); let reg = self.reg.clone();
         ui.stuff(b, Stuff::Wood).radius(4.0).lift(9.0).thick(7.0).seed(3).draw();
         for y in [b.y + b.h * 0.34, b.y + b.h * 0.68] { ui.stroke_line(&Pen::new(InkKind::Carve, 1.0, rgba(0x3A2A1C, 0.55)).wobble(0.0).seed(y as u32), [b.x + 3.0, y], [b.right() - 3.0, y]); }
-        let slip = Rect::new(b.x + 18.0, b.y + 14.0, 196.0, 36.0); ui.stuff(slip, Stuff::Paper).edge(Edge::Torn).sides(SIDE_LEFT | SIDE_RIGHT).lift(2.0).seed(5).draw(); ui.put(slip.inset_xy(6.0, 0.0)).search_field("craft-search", &mut self.craft_search, "Find a recipe");
-        if ui.put(Rect::new(slip.right() + 12.0, slip.y + 4.0, 150.0, 28.0)).chip("Can make now", None, self.craft_can).clicked { self.craft_can = !self.craft_can; self.cat_page = 0; }
-        // The cards pinned to the bench.
-        let needle = self.craft_search.to_lowercase(); let mut list: arrayvec::ArrayVec<(usize, bool, u32, bool), 512> = arrayvec::ArrayVec::new();
-        for (i, r) in reg.recipes.iter().enumerate() { let known = self.knows(r, hud); let (n, station) = self.can_make(r, hud); let has_any = r.inputs.iter().any(|(ing, _)| self.have(ing, hud) > 0); if !known && !has_any { continue; }
-            if !needle.is_empty() && (!known || !reg.name(r.output.0).to_lowercase().contains(&needle)) { continue; }
-            if self.craft_can && (n == 0 || !station || !known) { continue; }
-            if list.try_push((i, known, n, station)).is_err() { break; } }
-        const PER: usize = 12; let pages = list.len().div_ceil(PER).max(1); self.cat_page = self.cat_page.min(pages - 1);
-        if (self.craft_sel.is_none() || reg.recipe(self.craft_sel).is_none()) && let Some(f) = list.first() { self.craft_sel = reg.recipes[f.0].key; }
-        if list.is_empty() { ui.carve(b.x + 24.0, b.y + 90.0, "Nothing to make from what you carry.", Typeface::TextItalic, 17.0, rgb(0x3A2A1C), rgba(0xFFF3D6, 0.4)); }
-        for (k, (i, known, n, station)) in list.iter().skip(self.cat_page * PER).take(PER).enumerate() {
-            let r = &reg.recipes[*i]; let c = Rect::new(b.x + 22.0 + (k % 4) as f32 * 104.0, b.y + 66.0 + (k / 4) as f32 * 122.0, 94.0, 110.0); let id = ui.id(r.key.as_str()); let resp = ui.interact_r(id, c, 3.0); let hv = ui.hover_t(id, resp.hovered); let on = self.craft_sel == r.key; let ready = *known && *n > 0 && *station;
-            let seed = *i as u32 * 7 + 1; let rot = (h01(seed, 1) - 0.5) * 0.07;
-            ui.with_rot(rot, [c.center()[0], c.y + 6.0], |ui| {
-                ui.stuff(c.offset(0.0, -2.0 * hv), Stuff::Paper).radius(2.0).lift(2.0 + 3.0 * hv + if on { 2.0 } else { 0.0 }).curl(0.5).tint(if !*known { rgb(0xD9CDB0) } else if ready { rgb(0xFCF6E6) } else { rgb(0xEEE5D0) }).seed(seed).draw(); ui.vp_pin([c.center()[0], c.y + 5.0]);
-                if *known {
-                    ui.blot(Rect::new(c.x + 22.0, c.y + 60.0, 50.0, 10.0), rgba(0x1A120A, 0.2), 0.85, seed); ui.thing(Rect::new(c.x + 23.0, c.y + 17.0, 48.0, 48.0), r.output.0, !ready);
-                    ui.write_in(Rect::new(c.x + 4.0, c.y + 74.0, c.w - 8.0, 20.0), reg.name(r.output.0), Typeface::Fell, 15.0, if ready { ink } else { rgba(INK, 0.55) }, Align::Center);
-                    if ready { ui.write_in(Rect::new(c.x + 4.0, c.y + 90.0, c.w - 8.0, 16.0), &tmp!("makes {}", (*n * r.output.1 as u32).min(999)), Typeface::Note, 15.0, rgba(NOTE_INK, 0.9), Align::Center); }
-                } else { ui.hatch(&Pen::pencil(0.9).seed(seed), &[[c.x + 10.0, c.y + 14.0], [c.right() - 10.0, c.y + 14.0], [c.right() - 10.0, c.bottom() - 10.0], [c.x + 10.0, c.bottom() - 10.0]], 7.0, 0.8); }
-                if on { ui.stroke_rect(&Pen::new(InkKind::Ink, 1.3, rgb(RED_INK)).seed(seed), c.inset(3.0).offset(0.0, -2.0 * hv)); }
-            });
+        let slip = Rect::new(b.x + 18.0, b.y + 10.0, 196.0, 34.0); ui.stuff(slip, Stuff::Paper).edge(Edge::Torn).sides(SIDE_LEFT | SIDE_RIGHT).lift(2.0).seed(5).draw(); if ui.put(slip.inset_xy(6.0, 0.0)).search_field("craft-search", &mut self.craft_search, "Find a recipe").changed { self.cat_page = 0; }
+        if ui.put(Rect::new(slip.right() + 12.0, slip.y + 3.0, 150.0, 28.0)).chip("Can make now", None, self.craft_can).clicked { self.craft_can = !self.craft_can; self.cat_page = 0; }
+        for (i, g) in crate::craft_cards::GROUPS.iter().enumerate() {
+            if ui.put(Rect::new(b.x + 20.0 + i as f32 * 69.0, b.y + 50.0, 65.0, 28.0)).chip(g, None, self.craft_group == i && self.craft_search.trim().is_empty()).clicked { self.craft_group = i; self.craft_search.clear(); self.cat_page = 0; ui.sound("page"); }
+        }
+        // The cards pinned to the bench: one for each thing.
+        self.sort_cards(hud); self.keep_choice(hud);
+        const PER: usize = 12; let pages = self.cards.len().div_ceil(PER).max(1); self.cat_page = self.cat_page.min(pages - 1);
+        if self.cards.is_empty() { let line = if !self.craft_search.trim().is_empty() { "No recipe by that name." } else if self.craft_can { "Nothing here you can make yet." } else { "Pick things up: what they can become shows here." }; ui.carve(b.x + 24.0, b.y + 100.0, line, Typeface::TextItalic, 17.0, rgb(0x3A2A1C), rgba(0xFFF3D6, 0.4)); }
+        let page: arrayvec::ArrayVec<crate::craft_cards::Card, PER> = self.cards.iter().skip(self.cat_page * PER).take(PER).copied().collect();
+        for (k, card) in page.iter().enumerate() {
+            let r = &reg.recipes[card.recipe]; let c = Rect::new(b.x + 22.0 + (k % 4) as f32 * 104.0, b.y + 88.0 + (k / 4) as f32 * 112.0, 94.0, 104.0); let id = ui.id(&tmp!("{}/{}", r.key.as_str(), card.of.key.as_str())); let resp = ui.interact_r(id, c, 3.0); let hv = ui.hover_t(id, resp.hovered); let on = self.chosen(card); let ready = card.ready();
+            let seed = card.recipe as u32 * 7 + 1; let name = self.card_name(r, card.of);
+            ui.stuff(c.offset(0.0, -2.0 * hv), Stuff::Paper).radius(2.0).lift(2.0 + 3.0 * hv + if on { 2.0 } else { 0.0 }).tint(if ready { rgb(0xFFFBF0) } else { rgb(0xE3D8BF) }).seed(seed).draw();
+            ui.thing(Rect::new(c.x + 23.0, c.y + 10.0, 48.0, 48.0), r.output.0, false); self.chip(ui, Rect::new(c.x + 8.0, c.y + 8.0, 20.0, 20.0), card.of.key);
+            ui.write_in(Rect::new(c.x + 3.0, c.y + 62.0, c.w - 6.0, 20.0), &name, Typeface::Fell, 15.0, if ready { ink } else { rgba(INK, 0.85) }, Align::Center);
+            if ready { ui.write_in(Rect::new(c.x + 4.0, c.y + 80.0, c.w - 8.0, 18.0), "can make", Typeface::TextBold, 13.0, rgb(0x3F6B2E), Align::Center); }
+            if on { ui.stroke_rect(&Pen::new(InkKind::Ink, 1.8, rgb(RED_INK)).seed(seed), c.inset(3.0).offset(0.0, -2.0 * hv)); }
             if resp.hovered { ui.cursor = Cursor::Pointer; }
-            if resp.clicked { self.craft_sel = r.key; self.craft_n = 1; self.craft_material = 255; ui.sound("page"); }
+            if resp.clicked { self.choose(card); ui.sound("page"); }
         }
         if pages > 1 { let y = b.bottom() - 34.0; ui.carve(b.x + 190.0, y + 4.0, &tmp!("{} of {}", self.cat_page + 1, pages), Typeface::TextItalic, 15.0, rgb(0x3A2A1C), rgba(0xFFF3D6, 0.4));
             ui.enabled_if(self.cat_page > 0, "", |ui| { if ui.put(Rect::new(b.x + 150.0, y, 28.0, 28.0)).icon_button(Icon::ChevronLeft, "Earlier cards").clicked { self.cat_page -= 1; } }); ui.enabled_if(self.cat_page + 1 < pages, "", |ui| { if ui.put(Rect::new(b.x + 250.0, y, 28.0, 28.0)).icon_button(Icon::ChevronRight, "More cards").clicked { self.cat_page += 1; } }); }
         // The card on the working side.
         let w = Rect::new(b.x + 448.0, b.y + 16.0, b.w - 466.0, b.h - 34.0); ui.with_rot(0.006, w.center(), |ui| ui.stuff(w, Stuff::Paper).edge(Edge::Deckle).lift(4.0).curl(0.5).seed(27).draw());
         let Some(r) = reg.recipe(self.craft_sel) else { ui.write_wrap(Rect::new(w.x + 18.0, w.y + 24.0, w.w - 36.0, 0.0), "Hold an ingredient and the things it can become are pinned here.", Typeface::TextItalic, 16.5, 21.0, rgba(INK, 0.72), 4, 1.0); return; };
-        let known = self.knows(r, hud); let (n, station) = self.can_make(r, hud);
-        if known { ui.thing(Rect::new(w.x + 16.0, w.y + 16.0, 48.0, 48.0), r.output.0, false); }
-        ui.write_max(w.x + 74.0, w.y + 14.0, if known { reg.name(r.output.0) } else { "Something unknown" }, Typeface::Fell, 21.0, ink, w.w - 86.0);
-        let sub = if r.station == StationKind::Hand { tmp!("makes {}, by hand", r.output.1) } else { tmp!("makes {}, at a {}", r.output.1, r.station.label().to_lowercase()) }; ui.write_max(w.x + 74.0, w.y + 40.0, &sub, Typeface::TextItalic, 15.0, if station { rgba(INK, 0.72) } else { rgb(RED_INK) }, w.w - 86.0);
-        let mut y = w.y + 78.0; ui.write(w.x + 18.0, y, "Needs", Typeface::FellSc, 13.5, rgba(INK, 0.72)); y += 22.0;
-        for (ing, need) in r.inputs.iter().take(5) {
-            let have = self.have(ing, hud); let want = *need as u32 * self.craft_n.max(1) as u32; let ok = have >= want;
-            let name = match ing { Ingredient::Exact(t) => tmp!("{}", reg.name(*t)), Ingredient::Tag(t) => tmp!("any {}", t.as_str()) };
-            if let Ingredient::Exact(t) = ing { ui.thing(Rect::new(w.x + 16.0, y, 24.0, 24.0), *t, !ok); } else { ui.stroke_circle(&Pen::pencil(1.0), [w.x + 28.0, y + 12.0], 8.0); }
-            ui.write_max(w.x + 48.0, y + 1.0, &name, Typeface::Text, 16.0, ink, w.w - 196.0); ui.write_in(Rect::new(w.right() - 144.0, y - 2.0, 128.0, 26.0), &if ok { tmp!("{} of your {}", want, have.min(9999)) } else { tmp!("{}, you have {}", want, have.min(9999)) }, Typeface::Note, 19.0, if ok { rgba(NOTE_INK, 0.95) } else { rgb(RED_INK) }, Align::Right); y += 29.0;
+        let at = reg.recipes.iter().position(|x| x.key == r.key).unwrap_or(0); let of = self.craft_of; let card = self.card(at, of, hud); let (known, n, station) = (card.known, card.n, card.station);
+        if known { ui.thing(Rect::new(w.x + 16.0, w.y + 16.0, 48.0, 48.0), r.output.0, false); self.chip(ui, Rect::new(w.x + 10.0, w.y + 12.0, 20.0, 20.0), of.key); }
+        let name = self.card_name(r, of); ui.write_max(w.x + 74.0, w.y + 14.0, if known { &name } else { "Something unknown" }, Typeface::Fell, 21.0, ink, w.w - 86.0);
+        let sub = if r.station == StationKind::Hand { tmp!("makes {}, by hand", r.output.1) } else { tmp!("makes {}, next to a {}", r.output.1, r.station.label().to_lowercase()) }; ui.write_max(w.x + 74.0, w.y + 40.0, &sub, Typeface::TextItalic, 15.0, if station { rgba(INK, 0.72) } else { rgb(RED_INK) }, w.w - 86.0);
+        let mut y = w.y + 78.0; ui.write(w.x + 18.0, y, "You need", Typeface::FellSc, 14.5, rgba(INK, 0.8)); y += 24.0;
+        // The material first, then the rest; what is short is in red with how many you have.
+        let rows = (of.key.is_some()).then_some((Ingredient::Exact(of), r.material_units)); let rounds = self.craft_n.max(1) as u32;
+        for (i, (ing, need)) in rows.iter().chain(r.inputs.iter()).take(6).enumerate() {
+            let have = if i == 0 && of.key.is_some() { self.stock(of, hud) } else { self.have(ing, hud) }; let want = *need as u32 * rounds; let ok = have >= want;
+            let (name, pic) = match ing { Ingredient::Exact(t) if i == 0 && of.key.as_str() == "stone" => (tmp!("Stone, any kind"), *t), Ingredient::Exact(t) => (tmp!("{}", reg.name(*t)), *t), Ingredient::Tag(t) => (tmp!("{}", crate::craft_cards::any_of(t.as_str())), self.example(*t, hud)) };
+            if pic.key.is_some() { ui.thing(Rect::new(w.x + 14.0, y - 2.0, 28.0, 28.0), pic, false); }
+            ui.write_max(w.x + 50.0, y + 1.0, &name, Typeface::Text, 16.0, ink, w.w - 130.0); ui.write_in(Rect::new(w.right() - 84.0, y - 1.0, 68.0, 26.0), &tmp!("{} / {}", have.min(999), want), Typeface::TextBold, 16.0, if ok { rgb(0x3F6B2E) } else { rgb(RED_INK) }, Align::Right); y += 31.0;
         }
-        if r.material_units > 0 { ui.write(w.x + 18.0, y + 2.0, "Made of", Typeface::FellSc, 13.5, rgba(INK, 0.72)); y += 22.0; let mut x = w.x + 16.0;
-            for (i, s) in hud.slots.iter().enumerate().take(ARMOR_AT) { if s.is_empty() || s.thing.kind != ThingKind::Item || !reg.item(s.thing.key).is_some_and(|d| d.workable) || s.count < r.material_units as u16 { continue; } let sr = Rect::new(x, y, 40.0, 40.0); if sr.right() > w.right() - 8.0 { break; }
-                if self.craft_material == 255 { self.craft_material = i as u8; } let v = SlotView { thing: s.thing, count: s.count, selected: self.craft_material == i as u8, ..Default::default() }; if ui.put(sr).slot(&tmp!("mat{i}"), &v).clicked { self.craft_material = i as u8; } ui.tooltip(reg.name(s.thing)); x += 44.0; } }
-        if known && y < w.bottom() - 150.0 { let lore = self.lore(r.output.0); if !lore.is_empty() { ui.with_rot(-0.012, [w.center()[0], y + 40.0], |ui| { ui.write_wrap(Rect::new(w.x + 20.0, y + 18.0, w.w - 40.0, 0.0), lore, Typeface::Note, 20.0, 23.0, rgba(NOTE_INK, 0.85), 3, 1.0); }); } }
+        if r.material_units > 0 && of.key.is_none() { ui.write(w.x + 18.0, y + 2.0, &tmp!("Made of {} of any one:", r.material_units), Typeface::Text, 15.0, rgba(INK, 0.8)); y += 24.0; let mut x = w.x + 16.0;
+            for (i, s) in hud.slots.iter().enumerate().take(ARMOR_AT) { if s.is_empty() || !reg.makes(r, s.thing) || s.count < r.material_units as u16 { continue; } let sr = Rect::new(x, y, 40.0, 40.0); if sr.right() > w.right() - 8.0 { break; }
+                if self.craft_material == 255 { self.craft_material = i as u8; } let v = SlotView { thing: s.thing, count: s.count, selected: self.craft_material == i as u8, ..Default::default() }; if ui.put(sr).slot(&tmp!("mat{i}"), &v).clicked { self.craft_material = i as u8; } ui.tooltip(reg.name(s.thing)); x += 44.0; }
+            if x < w.x + 17.0 { ui.write_max(w.x + 18.0, y, "hide or metal; you have none yet", Typeface::TextItalic, 15.0, rgb(RED_INK), w.w - 36.0); } }
         let by = w.bottom() - 46.0; let max = (n as i32).clamp(1, 64); self.craft_n = self.craft_n.clamp(1, max);
+        let ready = card.ready() && (r.material_units == 0 || self.craft_material != 255); let why = self.craft_block(r, &card);
+        if !why.is_empty() { ui.write_max(w.x + 18.0, by - 30.0, &why, Typeface::TextItalic, 16.0, rgb(RED_INK), w.w - 36.0); }
         ui.push_id("qty", |ui| { ui.put(Rect::new(w.x + 12.0, by, 108.0, 36.0)).stepper("", &mut self.craft_n, 1..=max); });
-        if let Some((what, p)) = hud.crafting && what == r.key { ui.stroke_line(&Pen::ink(2.2).progress(p.clamp(0.02, 1.0)), [w.x + 18.0, by - 10.0], [w.right() - 18.0, by - 10.0]); }
-        let ready = known && station && n > 0 && (r.material_units == 0 || self.craft_material != 255); let reason = if !known { "You have not learned this yet" } else if !station { "The station it needs is not near" } else { "You are missing ingredients" };
-        ui.enabled_if(ready, reason, |ui| { if ui.put(Rect::new(w.x + 128.0, by, w.w - 144.0, 36.0)).button("Make", ButtonKind::Primary).clicked { ui.emit(UiAction::Command(Command::Craft { recipe: r.key, count: self.craft_n as u8, material: if r.material_units > 0 { self.craft_material } else { 255 } })); ui.sound("craft"); } });
+        if let Some((what, p)) = hud.crafting && what == r.key { ui.stroke_line(&Pen::ink(2.2).progress(p.clamp(0.02, 1.0)), [w.x + 18.0, by - 8.0], [w.right() - 18.0, by - 8.0]); }
+        ui.enabled_if(ready, &why, |ui| { if ui.put(Rect::new(w.x + 128.0, by, w.w - 144.0, 36.0)).button("Make", ButtonKind::Primary).clicked { ui.emit(UiAction::Command(Command::Craft { recipe: r.key, count: self.craft_n as u8, material: if r.material_units > 0 { self.craft_material } else { 255 } })); ui.sound("craft"); } });
     }
 
     /// What the world asks, and what it says: the things it would take, the price, a refusal, a substitution. Returns the height used.

@@ -145,14 +145,14 @@ pub struct AppSettings {
     pub fullscreen: bool, pub fov: u8, pub render_scale_pct: u8, pub brightness_pct: u8, pub shadows: bool, pub bloom: bool, pub clouds: bool, pub particles_pct: u8, pub view_bob: bool,
     pub mouse_sensitivity_pct: u16, pub invert_y: bool, pub toggle_sprint: bool, pub toggle_crouch: bool, pub keys: Vec<(Action, u16)>,
     pub vol_master: u8, pub vol_music: u8, pub vol_world: u8, pub vol_voices: u8, pub vol_ui: u8, pub captions: bool,
-    pub ui_scale_pct: u8, pub high_contrast: bool, pub reduce_motion: bool, pub reduce_flashes: bool, pub color_vision: ColorVision, pub large_text: bool, /** Simple panels instead of the valley's objects. */ pub plain_ui: bool,
+    pub ui_scale_pct: u8, pub high_contrast: bool, pub reduce_motion: bool, pub reduce_flashes: bool, pub color_vision: ColorVision, pub large_text: bool, /** Simple panels instead of the valley's objects. */ pub plain_ui: bool, /** A small frame counter in the corner of play. */ pub show_fps: bool,
     pub profile: PlayerProfile, pub last_world: String, pub ai_provider: AiProvider, /** empty = the provider's default */ pub ai_model: String, /** Agent: the command that speaks ACP on stdio, e.g. `gemini --acp`. Server: base URL of an OpenAI-compatible API. Only ever typed or picked by the player, never read from a world or creation file. */ pub ai_target: String,
 }
 impl Default for AppSettings {
     fn default() -> Self {
         Self { quality: Quality::Auto, view_chunks: 12, fps_cap: 60, background_fps: 10, battery_mode: false, thermal_auto: true, fullscreen: false, fov: 75, render_scale_pct: 100, brightness_pct: 50, shadows: true, bloom: true, clouds: true, particles_pct: 100, view_bob: true,
             mouse_sensitivity_pct: 100, invert_y: false, toggle_sprint: false, toggle_crouch: false, keys: Vec::new(), vol_master: 80, vol_music: 60, vol_world: 90, vol_voices: 80, vol_ui: 60, captions: false,
-            ui_scale_pct: 100, high_contrast: false, reduce_motion: false, reduce_flashes: false, color_vision: ColorVision::Off, large_text: false, plain_ui: false, profile: PlayerProfile::default(), last_world: String::new(), ai_provider: AiProvider::Auto, ai_model: String::new(), ai_target: String::new() }
+            ui_scale_pct: 100, high_contrast: false, reduce_motion: false, reduce_flashes: false, color_vision: ColorVision::Off, large_text: false, plain_ui: false, show_fps: false, profile: PlayerProfile::default(), last_world: String::new(), ai_provider: AiProvider::Auto, ai_model: String::new(), ai_target: String::new() }
     }
 }
 

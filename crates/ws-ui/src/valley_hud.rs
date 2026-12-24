@@ -16,6 +16,12 @@ use ws_types::*;
 pub(crate) fn whisper_life(s: &str) -> f32 { 4.3 + (s.len() as f32 - 40.0).max(0.0) * 0.045 }
 fn mood_of(word: &str) -> Mood { struct W<'a>(&'a str); impl W<'_> { fn contains(&self, n: &str) -> bool { crate::sketch::find_ci(self.0, n).is_some() } } let w = W(word); if w.contains("ang") || w.contains("furious") { Mood::Anger } else if w.contains("fear") || w.contains("afraid") || w.contains("scared") { Mood::Fear } else if w.contains("sad") || w.contains("sorrow") || w.contains("grie") { Mood::Sorrow } else if w.contains("joy") || w.contains("happy") || w.contains("glad") { Mood::Joy } else if w.contains("awe") || w.contains("devout") || w.contains("rever") { Mood::Awe } else if w.contains("curious") { Mood::Curiosity } else if w.contains("disgust") { Mood::Disgust } else { Mood::Content } }
 
+/// A small heart cut from squares, `cols` of its seven columns wide, grown by `out` for the dark edge behind it.
+fn heart(ui: &mut Ui, x: f32, y: f32, px: f32, cols: usize, c: Color, out: f32) {
+    const ROWS: [&[(usize, usize)]; 6] = [&[(1, 3), (4, 6)], &[(0, 7)], &[(0, 7)], &[(1, 6)], &[(2, 5)], &[(3, 4)]];
+    for (j, row) in ROWS.iter().enumerate() { for (a, b) in row.iter() { let b = (*b).min(cols); if b > *a { ui.fill(Rect::new(x + *a as f32 * px - out, y + j as f32 * px - out, (b - a) as f32 * px + out * 2.0, px + out * 2.0), 0.0, c); } } }
+}
+
 impl GameUi {
     /// Cream words written straight onto the world, with a soft shadow so they read on anything.
     fn over_world(ui: &mut Ui, x: f32, y: f32, s: &str, face: Typeface, size: f32, alpha: f32) -> f32 { let mut w = 0.0; ui.with_alpha(alpha, |ui| ui.with_text_shadow(|ui| { let room = (ui.canvas().w - x - 12.0).clamp(40.0, 700.0); w = ui.write_max(x, y, s, face, size, rgb(CREAM), room); })); w }
@@ -62,6 +68,13 @@ impl GameUi {
             let x = tag.right();
             if hud.settings.rules.show_coordinates { Self::over_world(ui, c[0] + 26.0, c[1] + 17.0, &tmp!("{}, {}, {}  {}", hud.pos.x, hud.pos.y, hud.pos.z, hud.biome), Typeface::Hand, 14.0, 0.9); }
             let _ = x;
+        }
+        // A small frame counter in the corner, for those tuning the machine. Faint, so it never asks for attention.
+        if app.show_fps && !matches!(self.overlay, Overlay::Death | Overlay::Talk) {
+            let fps = self.fps.max(1.0); let s = tmp!("{:.0}", fps); let sw = ui.face_measure(&s, Typeface::Fell, 14.0);
+            let x = ui.canvas().w - sw - 16.0; let y = if self.overlay == Overlay::None { 30.0 } else { 16.0 };
+            let a = if self.overlay == Overlay::None { 0.85 } else { 0.6 };
+            Self::over_world(ui, x, y, &s, Typeface::Fell, 14.0, a);
         }
         // Something forming: a pencil drawing that keeps starting over, and a line in a hand.
         if !matches!(self.overlay, Overlay::Death) {
@@ -135,22 +148,17 @@ impl GameUi {
     fn v_vitals(&mut self, ui: &mut Ui, hud: &HudView, l: &layout::HudRects) {
         if hud.mode != GameMode::Survival { return; }
         let hp = hud.hp as f32 / hud.hp_max.max(1) as f32; let food = hud.food as f32 / hud.food_max.max(1) as f32; let bench = self.overlay.is_bench();
-        // Health: a stitched red cord; what is lost hangs loose and unravelled.
-        let a = ui.presence("vit-hp", hp < 0.999 || self.hp_flash > 0.0 || bench);
-        if a > 0.01 { let y = l.health.y - 2.0; let (x0, x1) = (l.health.x + 4.0, l.health.right() - 4.0); let cut = x0 + (x1 - x0) * hp.clamp(0.0, 1.0); let red = mix(rgb(0xA3271C), rgb(0xFFFFFF), self.hp_flash * 0.5);
-            ui.with_alpha(a, |ui| {
-                if hp < 0.999 { let sag = 7.0 + 6.0 * (1.0 - hp); ui.stroke_path(&Pen::new(InkKind::Stitch, 2.6, rgba(0x7A4038, 0.85)).seed(4).wobble(0.6), &[[cut, y], [cut + (x1 - cut) * 0.3, y + sag], [cut + (x1 - cut) * 0.7, y + sag * 0.6], [x1, y + 2.0]]); }
-                if hp > 0.0 { ui.stroke_path(&Pen::new(InkKind::Thread, 4.6, red).seed(2).wobble(0.0), &[[x0, y], [(x0 + cut) * 0.5, y + 0.8], [cut, y]]); ui.seal([x0 - 2.0, y], 3.4, rgb(0x6E1A12), 2, 0.0); }
-            }); }
-        // Food: a loaf, shorter by every bite.
-        let a = ui.presence("vit-food", hud.settings.rules.hunger && (food < 0.999 || self.food_flash > 0.0 || bench));
-        if a > 0.01 { let y = l.hunger.y - 1.0; let x1 = l.hunger.right() - 6.0; let f = food.clamp(0.0, 1.0); let len = 18.0 + 82.0 * f; let whole = f > 0.999; let loaf = Rect::new(x1 - len, y - 9.0, len, 17.0);
-            ui.with_alpha(a, |ui| {
-                ui.stuff(loaf, Stuff::Paper).edge(if whole { Edge::Straight } else { Edge::Jagged }).sides(SIDE_LEFT).radius(8.0).tint(mix(rgb(0xB67A38), rgb(0xFFFFFF), self.food_flash * 0.4)).lift(2.5).thick(2.0).seed(6).draw();
-                ui.blot(Rect::new(loaf.x + 6.0, loaf.y + 2.0, loaf.w - 12.0, 5.0), rgba(0xE8C182, 0.55), 0.8, 21);
-                let mut x = loaf.right() - 16.0; let mut i = 0u32; while x > loaf.x + 10.0 { ui.stroke_line(&Pen::new(InkKind::Ink, 1.3, rgba(0x5A3310, 0.75)).seed(i).wobble(0.3), [x - 4.0, loaf.y + 12.0], [x + 4.0, loaf.y + 4.0]); x -= 19.0; i += 1; }
-                if !whole { ui.blot(Rect::new(loaf.x - 2.0, loaf.y + 2.0, 9.0, 13.0), rgba(0xF0DCA8, 0.95), 0.35, 3); for j in 0..3 { ui.blot(Rect::new(loaf.x - 8.0 - j as f32 * 5.0, loaf.bottom() - 2.0 - (j % 2) as f32 * 3.0, 2.6, 2.0), rgba(0xE3C282, 0.95), 0.4, j); } }
-            }); }
+        let _ = bench;
+        // Ten hearts on the left, ten bites of food on the right, always there and always in the same place.
+        for k in 0..10 {
+            let y = l.health.y - 11.0; let fill = |v: f32| (v * 10.0 - k as f32).clamp(0.0, 1.0); let dark = rgba(0x1A0C06, 0.62);
+            let h = Rect::new(l.health.x - 4.0 + k as f32 * 21.0, y, 19.0, 19.0); let f = fill(hp); let red = mix(rgb(0xE0392B), rgb(0xFFFFFF), self.hp_flash * 0.6);
+            heart(ui, h.x, h.y, 2.6, 7, dark, 1.3); if f > 0.05 { heart(ui, h.x, h.y, 2.6, if f >= 0.95 { 7 } else { 4 }, red, 0.0); ui.fill(Rect::new(h.x + 2.6, h.y + 2.6, 2.6, 2.6), 0.0, rgba(0xFFFFFF, 0.55)); }
+            if hud.settings.rules.hunger {
+                let b = Rect::new(l.hunger.right() - 15.0 - k as f32 * 21.0, y + 1.0, 17.0, 17.0); let f = fill(food); let crust = mix(rgb(0xE0A04A), rgb(0xFFFFFF), self.food_flash * 0.6);
+                ui.fill(b.inset(-0.5), 7.0, dark); if f > 0.05 { let w = if f >= 0.95 { 1.0 } else { 0.5 }; let c = b.inset(2.0); ui.fill(Rect::new(c.right() - c.w * w, c.y, c.w * w, c.h), 5.5, crust); ui.fill(Rect::new(c.right() - c.w * w + 2.0, c.y + 2.0, (c.w * w - 4.0).max(1.0), 3.0), 1.5, rgba(0xFFF0C8, 0.6)); }
+            }
+        }
         // Breath: bubbles in a jar.
         if let Some(b) = hud.breath { let v = (b as f32 / 300.0).clamp(0.0, 1.0); let jar = Rect::new(l.hotbar.x - 60.0, l.hotbar.y + 4.0, 30.0, 40.0); let cream = rgb(CREAM); let pen = Pen::new(InkKind::Ink, 1.3, cream).seed(3).wobble(0.3);
             ui.stroke_path(&pen, &[[jar.x + 4.0, jar.y], [jar.x + 1.0, jar.y + 8.0], [jar.x, jar.bottom() - 5.0], [jar.x + 5.0, jar.bottom()], [jar.right() - 5.0, jar.bottom()], [jar.right(), jar.bottom() - 5.0], [jar.right() - 1.0, jar.y + 8.0], [jar.right() - 4.0, jar.y]]);
@@ -165,6 +173,9 @@ impl GameUi {
                 if let Some(sp) = self.spell_now(hud) { Self::over_world(ui, base[0] + 14.0, l.spell.y + 22.0, &sp.name, Typeface::Hand, 16.0, a); } } }
     }
 
+    /// A small chip of what a tool is made of, so a stone pick and a wood pick can be told apart at a glance.
+    pub(crate) fn chip(&self, ui: &mut Ui, r: Rect, of: Sym) { if of.is_none() { return; } let t = if self.reg.item_ix.contains_key(&of) { Thing::item(of) } else { Thing::block(of) }; if self.reg.exists(t) { ui.thing(r, t, false); } }
+
     /// The belt: leather, nine loops, a brass buckle. The chosen loop's strap lifts.
     pub(crate) fn v_belt(&mut self, ui: &mut Ui, hud: &HudView, live: bool) {
         let l = layout::hud(ui.canvas()); let r = l.hotbar; let belt = Rect::new(r.x - 14.0, r.y - 3.0, r.w + 64.0, 54.0);
@@ -176,7 +187,7 @@ impl GameUi {
             let lift = ui.spring(&tmp!("loop{i}"), if on { 1.0 } else if hovered { 0.5 } else { 0.0 }, 0.18, 0.75);
             // the loop behind, the thing, then the strap over it
             ui.blot(Rect::new(sr.x + 7.0, sr.y + 6.0, 34.0, 38.0), rgba(0x1A0C06, 0.4), 0.7, i as u32);
-            if view.count > 0 && view.thing.key.is_some() { ui.thing(Rect::new(sr.x + 7.0, sr.y + 4.0 - 5.0 * lift, 34.0, 34.0), view.thing, view.dim); }
+            if view.count > 0 && view.thing.key.is_some() { ui.thing(Rect::new(sr.x + 7.0, sr.y + 4.0 - 5.0 * lift, 34.0, 34.0), view.thing, view.dim); self.chip(ui, Rect::new(sr.x + 3.0, sr.y + 1.0 - 5.0 * lift, 15.0, 15.0), view.of); }
             let strap = Rect::new(sr.x + 3.0, sr.y + 29.0 - 4.0 * lift, 42.0, 11.0); ui.stuff(strap, Stuff::Leather).radius(2.5).tint(mix(rgb(0xD9B9A6), rgb(0xFFE9D6), lift)).lift(1.5 + 3.0 * lift).thick(1.0).seed(40 + i as u32).draw();
             if on { ui.stroke_line(&Pen::new(InkKind::Stitch, 1.3, rgb(0xF0E2C0)).wobble(0.0), [strap.x + 4.0, strap.center()[1]], [strap.right() - 4.0, strap.center()[1]]); }
             if view.count > 1 { let s = tmp!("{}", view.count); ui.with_text_shadow(|ui| ui.write_in(Rect::new(sr.x, sr.y + 1.0 - 4.0 * lift, sr.w - 2.0, 15.0), &s, Typeface::TextBold, 13.5, rgb(CREAM), Align::Right)); }
@@ -186,7 +197,7 @@ impl GameUi {
         }
         // The name of what is in hand, in a hand, for a moment.
         if !live && self.overlay == Overlay::None && self.sel_age < 1.9 && let Some(s) = hud.slots.get(hud.selected as usize) && !s.is_empty() {
-            let a = (self.sel_age / 0.12).min(1.0) * ((1.9f32 - self.sel_age) / 0.4).clamp(0.0, 1.0); let name = self.reg.name(s.thing); let w = ui.face_measure(name, Typeface::Fell, 18.5);
+            let a = (self.sel_age / 0.12).min(1.0) * ((1.9f32 - self.sel_age) / 0.4).clamp(0.0, 1.0); let made = if s.material.is_some() { crate::craft_cards::rung(&self.reg, s.material) } else { "" }; let name = if made.is_empty() { tmp!("{}", self.reg.name(s.thing)) } else { tmp!("{} {}", made, self.reg.name(s.thing)) }; let name: &str = &name; let w = ui.face_measure(name, Typeface::Fell, 18.5);
             Self::over_world(ui, (r.center()[0] - w * 0.5).round(), r.y - if hud.mode == GameMode::Survival { 56.0 } else { 36.0 }, name, Typeface::Fell, 18.5, a);
         }
     }

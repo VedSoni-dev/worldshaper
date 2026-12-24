@@ -297,6 +297,33 @@
   (thing: (kind: Item, key: "hunters_pot"), min: 1, max: 1, weight: 8),
   (thing: (kind: Spell, key: "tall_tale"), min: 1, max: 1, weight: 3),
   (thing: (kind: Spell, key: "round_of_soup"), min: 1, max: 1, weight: 3)]),
+(key: "leaf", rolls_min: 1, rolls_max: 2, picks: [
+  (thing: (kind: Item, key: "map_shard"), min: 1, max: 2, weight: 20),
+  (thing: (kind: Item, key: "lumen_dust"), min: 1, max: 3, weight: 20),
+  (thing: (kind: Item, key: "history_book"), min: 1, max: 1, weight: 6),
+  (thing: (kind: Item, key: "chart"), min: 1, max: 1, weight: 5),
+  (thing: (kind: Item, key: "essence"), min: 1, max: 1, weight: 8),
+  (thing: (kind: Item, key: "focus_stone"), min: 1, max: 1, weight: 4),
+  (thing: (kind: Item, key: "amber"), min: 1, max: 1, weight: 10)]),
+(key: "final", rolls_min: 1, rolls_max: 1, picks: [
+  (thing: (kind: Item, key: "history_book"), min: 1, max: 1, weight: 10),
+  (thing: (kind: Item, key: "chart"), min: 1, max: 1, weight: 10),
+  (thing: (kind: Item, key: "map_shard"), min: 2, max: 3, weight: 10)]),
+(key: "clue", rolls_min: 1, rolls_max: 2, picks: [
+  (thing: (kind: Item, key: "map_shard"), min: 1, max: 1, weight: 30),
+  (thing: (kind: Item, key: "cloth"), min: 1, max: 1, weight: 15),
+  (thing: (kind: Item, key: "cord"), min: 1, max: 1, weight: 15),
+  (thing: (kind: Item, key: "honeycomb"), min: 1, max: 1, weight: 10),
+  (thing: (kind: Item, key: "lumen_dust"), min: 1, max: 1, weight: 10),
+  (thing: (kind: Item, key: "history_book"), min: 1, max: 1, weight: 3)]),
+(key: "arena", rolls_min: 1, rolls_max: 3, picks: [
+  (thing: (kind: Item, key: "poultice"), min: 1, max: 2, weight: 20),
+  (thing: (kind: Item, key: "mendwort_salve"), min: 1, max: 1, weight: 12),
+  (thing: (kind: Item, key: "arrow"), min: 4, max: 8, weight: 15),
+  (thing: (kind: Item, key: "travel_cake"), min: 1, max: 2, weight: 15),
+  (thing: (kind: Item, key: "salt_pinch"), min: 2, max: 4, weight: 15),
+  (thing: (kind: Item, key: "lumen_flash"), min: 1, max: 2, weight: 8),
+  (thing: (kind: Item, key: "map_shard"), min: 1, max: 1, weight: 10)]),
 (key: "wren_longhouse_cellar", rolls_min: 2, rolls_max: 3, picks: [
   (thing: (kind: Item, key: "knobroot"), min: 3, max: 6, weight: 30),
   (thing: (kind: Item, key: "gourd"), min: 1, max: 3, weight: 20),

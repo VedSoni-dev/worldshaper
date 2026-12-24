@@ -169,7 +169,7 @@ fn observe(w: &World, st: &mut GuideState, d: &Data) {
             EventKind::Planted { .. } if mine => { st.bump(Deed::Planted, tick); st.novelty_at = tick; }
             EventKind::Crafted { thing, .. } if mine => {
                 st.bump(Deed::Made, tick); st.novelty_at = tick;
-                if thing.kind == ThingKind::Item && reg.item(thing.key).is_some_and(|i| matches!(i.role, ItemRole::Tool | ItemRole::Weapon) && i.tool != ToolClass::None || matches!(i.role, ItemRole::Weapon)) { st.bump(Deed::Tool, tick); }
+                if thing.kind == ThingKind::Item && reg.item(thing.key).is_some_and(|i| i.tool != ToolClass::None || i.role == ItemRole::Weapon) { st.bump(Deed::Tool, tick); }
             }
             EventKind::Ate { .. } => { st.bump(Deed::Ate, tick); st.novelty_at = tick; }
             EventKind::Said { .. } if mine => { st.bump(Deed::Talked, tick); st.novelty_at = tick; }
@@ -423,7 +423,7 @@ fn fill(_w: &World, text: &str, words: &Words) -> Option<String> {
     out.push_str(rest);
     Some(out)
 }
-fn line(d: &Data, key: &str) -> Option<&'static HintDef> { let d: &'static Data = data(); let _ = d; data().defs.iter().find(|h| h.kind == HintKind::Line && h.key.as_str() == key) }
+fn line(_d: &Data, key: &str) -> Option<&'static HintDef> { data().defs.iter().find(|h| h.kind == HintKind::Line && h.key.as_str() == key) }
 /// One of the `|`-separated variants of a line, picked by the world's own dice.
 fn variant(w: &World, text: &str, salt: u64) -> String { let v: Vec<&str> = text.split('|').map(|s| s.trim()).filter(|s| !s.is_empty()).collect(); if v.is_empty() { return String::new(); } let mut r = w.rng(0x6017, salt); v[r.range(0, v.len() as i32 - 1).clamp(0, v.len() as i32 - 1) as usize].to_string() }
 
@@ -537,9 +537,9 @@ fn root_stair(w: &mut World, st: &mut GuideState, d: &Data) {
     let mut best: Option<(i32, Face)> = None;
     for f in Face::SIDES {
         let dir = f.dir();
-        // how many steps until the step's own top is open ground
+        // the stair ends where a walker can stand without help: free, headroom, ground under it
         let mut n = None;
-        for i in 1..=12 { let c = BlockPos::new(feet.x + dir.x * i, feet.y + i - 1, feet.z + dir.z * i); if !w.is_loaded(c) { break; } if !w.solid(c) && !w.solid(c.up()) && (w.solid(c.down()) || i > 1) && !(1..=3).any(|k| w.solid(c.offset(dir.x, k, dir.z))) && w.solid(c.offset(dir.x, 0, dir.z)) == false && i > 1 { n = Some(i); break; } if !w.solid(c) && w.solid(c.down()) && !w.solid(c.up()) && i > 1 { n = Some(i); break; } }
+        for i in 2..=12 { let s = BlockPos::new(feet.x + dir.x * i, feet.y + i - 1, feet.z + dir.z * i); if !w.is_loaded(s) { break; } if !w.solid(s) && !w.solid(s.up()) && w.solid(s.down()) { n = Some(i); break; } }
         if let Some(n) = n && best.is_none_or(|b| n < b.0) { best = Some((n, f)); }
     }
     let Some((n, f)) = best else { return };

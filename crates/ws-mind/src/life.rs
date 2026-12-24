@@ -204,7 +204,13 @@ impl MindState {
         self.people[v as usize].activity = act;
         if info.is_none() { let pos = self.schedule_pos(v, act); self.people[v as usize].pos = pos; }
         // Tell the body where to go.
-        if let Some(i) = info { self.send_goal(v, act, threat, i.goal, w, ops); }
+        if let Some(i) = info {
+            // Headway: moved two blocks, or is where it meant to be.
+            let p = &mut self.people[v as usize];
+            if dist2(p.pos, p.headway.0) > 4 || dist2(p.pos, p.goal_at) <= 9 || matches!(p.goal, GoalKind::Wander | GoalKind::Idle | GoalKind::Talk | GoalKind::Follow) { p.headway = (p.pos, now); }
+            else if now.saturating_sub(p.headway.1) > 600 && p.detour_until <= now { p.detour_until = now + 500; p.headway = (p.pos, now); }
+            self.send_goal(v, act, threat, i.goal, w, ops);
+        }
         // Things worth saying aloud.
         let p = &self.people[v as usize];
         if p.near_player {
@@ -292,11 +298,20 @@ impl MindState {
             Activity::Confront => (GoalKind::Seek, p.goal_at), Activity::Errand => (p.errand.1, p.errand.0), Activity::Follow => { target = EntityId::PLAYER; speed = 120; (GoalKind::Follow, self.player.pos) }
             Activity::Secret => (GoalKind::Seek, self.secret_spot(v)), Activity::Watch => (GoalKind::Guard, p.work),
         };
-        // A long walk is done in legs the body's pathfinder can manage, over the bridge when the river is in the way.
+        // A long walk is done in legs the body's pathfinder can manage, along the paths and over the bridge.
         let (mut goal, mut at) = (goal, at);
         let chase = !target.is_none() && matches!(goal, GoalKind::Talk | GoalKind::Follow | GoalKind::Flee);
         if !chase && goal != GoalKind::Wander {
             let here = p.pos;
+            // Stuck against something for half a minute: go round by the square and try again from there.
+            if p.detour_until > now && dist2(here, self.square) > 6 * 6 && act != Activity::Flee { at = self.square; goal = GoalKind::Seek; }
+            // Going home: to the doorstep first, then in.
+            else if at == p.home && matches!(goal, GoalKind::Sleep | GoalKind::Return) && dist2(here, at) > 4 * 4 && dist2(here, at) <= 44 * 44
+                && let Some((x, y, z)) = data().personas.get(p.persona as usize).and_then(|x| x.door) && dist2(here, BlockPos::new(x, y, z)) > 3 && !(p.goal == goal && p.goal_at == at) {
+                self.people[v as usize].journey = (at, goal);
+                goal = GoalKind::Seek; at = BlockPos::new(x, y, z);
+            }
+            let p = &self.people[v as usize];
             if dist2(here, at) > 44 * 44 {
                 let leg = if p.journey.0 == at && dist2(here, p.goal_at) > 5 * 5 && p.goal == GoalKind::Seek && dist2(p.goal_at, at) > 4 { p.goal_at } else { self.next_leg(here, at) };
                 self.people[v as usize].journey = (at, goal);
@@ -322,6 +337,7 @@ impl MindState {
     /// The next stop on a long walk from `from` to `to`: the near end of a bridge, then its far end, when the straight line
     /// crosses the river; otherwise a point some thirty-six blocks on. y 0 = on the ground there.
     pub(crate) fn next_leg(&self, from: BlockPos, to: BlockPos) -> BlockPos {
+        if let Some(leg) = self.road_leg(from, to) { return leg; }
         let cross = |a: (i32, i32), b: (i32, i32)| -> bool {
             let o = |p: (i32, i32), q: (i32, i32), r: (i32, i32)| ((q.0 - p.0) as i64 * (r.1 - p.1) as i64 - (q.1 - p.1) as i64 * (r.0 - p.0) as i64).signum();
             self.river.windows(2).any(|s| o(a, b, s[0]) != o(a, b, s[1]) && o(s[0], s[1], a) != o(s[0], s[1], b))
@@ -337,6 +353,60 @@ impl MindState {
             }
         }
         self.stride(from, to)
+    }
+    /// Turn path lines ("x,z;x,z") into a graph with a point every twenty blocks, joined along each line and wherever
+    /// two lines come within six blocks of each other.
+    pub(crate) fn build_roads(&mut self, lines: &[String]) {
+        self.roads.clear(); self.links.clear();
+        for line in lines {
+            let pts: Vec<(i32, i32)> = line.split(';').filter_map(|p| { let mut it = p.split(',').filter_map(|x| x.trim().parse::<i32>().ok()); Some((it.next()?, it.next()?)) }).collect();
+            let mut prev: Option<u8> = None;
+            for (i, s) in pts.windows(2).enumerate() {
+                let (a, b) = (s[0], s[1]); let len = (((b.0 - a.0).pow(2) + (b.1 - a.1).pow(2)) as f32).sqrt(); let n = (len / 20.0).ceil().max(1.0) as i32;
+                for k in (if i == 0 { 0 } else { 1 })..=n {
+                    if self.roads.len() >= 250 { return; }
+                    let p = (a.0 + (b.0 - a.0) * k / n, a.1 + (b.1 - a.1) * k / n);
+                    let id = match self.roads.iter().position(|q| *q == p) { Some(j) => j as u8, None => { self.roads.push(p); (self.roads.len() - 1) as u8 } };
+                    if let Some(pv) = prev && pv != id && !self.links.contains(&(pv.min(id), pv.max(id))) { self.links.push((pv.min(id), pv.max(id))); }
+                    prev = Some(id);
+                }
+            }
+        }
+        for i in 0..self.roads.len() { for j in i + 1..self.roads.len() {
+            let (a, b) = (self.roads[i], self.roads[j]);
+            if (a.0 - b.0).pow(2) + (a.1 - b.1).pow(2) <= 36 && !self.links.contains(&(i as u8, j as u8)) { self.links.push((i as u8, j as u8)); }
+        } }
+    }
+    /// The next point to walk to along the paths, or None when the paths are no help for this walk.
+    fn road_leg(&self, from: BlockPos, to: BlockPos) -> Option<BlockPos> {
+        let n = self.roads.len(); if n < 2 { return None; }
+        let d = |p: (i32, i32), q: (i32, i32)| (((p.0 - q.0).pow(2) + (p.1 - q.1).pow(2)) as f32).sqrt();
+        let (f, t) = ((from.x, from.z), (to.x, to.z));
+        let near = |p: (i32, i32)| (0..n).min_by(|a, b| d(self.roads[*a], p).total_cmp(&d(self.roads[*b], p)).then(a.cmp(b)));
+        let (a, b) = (near(f)?, near(t)?);
+        if a == b || d(self.roads[a], f) > 45.0 || d(self.roads[b], t) > 100.0 { return None; }
+        // Shortest way along the paths (Dijkstra over at most 250 points, no heap).
+        let mut dist = [f32::MAX; 250]; let mut prev = [255u8; 250]; let mut done = [false; 250];
+        dist[b] = 0.0;
+        for _ in 0..n {
+            let Some(u) = (0..n).filter(|i| !done[*i] && dist[*i] < f32::MAX).min_by(|x, y| dist[*x].total_cmp(&dist[*y]).then(x.cmp(y))) else { break; };
+            done[u] = true; if u == a { break; }
+            for &(x, y) in &self.links {
+                let v = if x as usize == u { y as usize } else if y as usize == u { x as usize } else { continue; };
+                let nd = dist[u] + d(self.roads[u], self.roads[v]);
+                if nd < dist[v] { dist[v] = nd; prev[v] = u as u8; }
+            }
+        }
+        if dist[a] == f32::MAX { return None; }
+        // Walk from a toward b; skip points already behind us.
+        let mut cur = a;
+        for _ in 0..n {
+            let nxt = prev[cur]; if nxt == 255 { break; }
+            let here = d(self.roads[cur], f);
+            if here < 5.0 || d(self.roads[nxt as usize], f) < d(self.roads[cur], self.roads[nxt as usize]) { cur = nxt as usize; } else { break; }
+        }
+        if cur == b && d(self.roads[b], f) < 5.0 { return None; }
+        Some(BlockPos::new(self.roads[cur].0, 0, self.roads[cur].1))
     }
     fn stride(&self, from: BlockPos, to: BlockPos) -> BlockPos {
         let (dx, dz) = ((to.x - from.x) as f32, (to.z - from.z) as f32); let l = (dx * dx + dz * dz).sqrt();

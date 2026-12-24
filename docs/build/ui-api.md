@@ -66,13 +66,35 @@ interact(id, r)   interact_r(id, r, ring_radius /* < 0 = no ring */)   id(key)  
 ## Tune
 Colours and contrast: `Theme::new` / `Theme::on_paper` in `widgets.rs`. Type sizes: `TextStyle::spec` in `text.rs`. HUD and overlay rects: `game::layout` (table-tested). Spring constants: `hover_t`, `press_t`, `presence_id`. Banner timing: `GameUi::event` (6 s + 2 s per extra line). Whisper 4 s, max 4. Describe vocabulary: `VOCAB` in `game_bench.rs`.
 
-## Measured (M6, 1280x720 at 2x, release)
-HUD 0.002 ms per frame, 166 draws, 0 allocations in 600 frames. History 0.007 ms / 593 draws, Pack 0.008 / 329, Options 0.004 / 269, Map 0.005 / 349, Talk 0.007 / 356. First frame of a screen pays glyph rasterising (0.2 to 0.4 ms). 42 tests in `-p ws-ui` (8 in `tests/game_ui.rs`).
+## Two styles (art direction v2, docs/ART_UI.md)
+`Ui` draws in one of two styles: `UiStyle::Valley` (default: paper, ink, leather, canvas, wood, stone, wax, with embedded OFL fonts) and `UiStyle::Plain` (v1 exactly, system fonts, the old draw items only; the accessibility style). `ui.set_style(s)` between frames, `ui.style()`, `ui.valley()`. The glyph atlas in `UiOutput` is the style's own, and a switch marks it all dirty. Settings > Comfort has "Plain interface"; it is kept in `Ui` only, so ws-app should store it (see requests).
+Every kit control keeps its signature and paints itself per style: button = stamped paper tag, menu row = hanging board, toggle = wooden peg, slider = bead on a cord, segmented = word with an ink ring, text field = ruled line (hand face when `ui.hand_text`), chip = loose slip, slot = stitched pocket, card = pinned paper, focus = hand-drawn ink ring, scrim = vignette. The materials, ink, sketches and the themed text calls are in `docs/build/ui-materials.md`.
+
+## In-game screens (GameUi), valley style
+- HUD (`valley_hud.rs`): brass compass, cord for health, loaf for food, breath jar, candle for sway, leather belt with nine straps, law = page corner with a wax thud, whispers = one handwritten line, forming = pencil, wonder = jar of light only when it changes.
+- Talk: world visible; speech scraps by the head (`set_talk_anchor(Some([x, y]))` from ws-app each frame, canvas pt of the mouth, else a default), reply slips, your strip written by hand, belief = drawing that fills with ink, trust = one plain line.
+- Bench (`valley_bench.rs`): Pack = canvas roll and paper doll; Craft = bench top with pinned cards; Fuse = slate with two hollows and a crack of light; Describe = page and quill, words grey to ink, the thing sketches itself; Spells = carved stones in a ring. Creative adds `Overlay::Catalogue` (everything in the registry, search, by kind, this world's creations; click = `CreativeGive` 1, Shift = 64, spells = `LearnSpell`), `Overlay::Sky` (`SetTime`, `SetWeather`) and `Overlay::WriteLaw` (`WriteLaw { words }`; also shown at Lawspeaking 3).
+- Gifts (docs/GIFTS.md): `HudView.gifts`, `wonder`, `settings.powers`. A making page whose gift is not earned is there but quiet: one pencilled hint (`GiftView::hint`), nothing to press, nothing sent. The History book has a Gifts spread (inked plates and pencil silhouettes). A level rising plays a full-view ink bloom (about 6 s, any key or click ends it; also `GameUi::show_gift(gift, level)`; sound key `gift`).
+- Price: `GameUi::set_offer(Some(Offer { worth, offered, wonder, lines, things }))` from `ws_create` shows the things laid on the page, the price and up to three lines (refusal, substitution, the closest known cousin of an unknown word). `None` shows one standing sentence.
+- History (`valley_book.rs`): leather-bound book at a slight angle, ribbons, laws with a sketch, margin notes with the real counts, seal = wax, strike = red ink, forming in pencil. Pause = half-closed eyes and three hanging boards; Death = dark page and one written line; Map = ink on hide (`valley_menus.rs`).
+
+## Measured (M7, 1280x720 at 2x, release, valley style)
+HUD 0.0045 ms per frame, 219 draws, 0 allocations in 600 frames (Plain: 0.0024 ms, 168 draws, 0). History 0.11 ms / 1185 draws, Map 0.18 / 846, Craft 0.10 / 508, Catalogue 0.065 / 1201, Talk 0.024 / 391, Describe 0.022 / 447, Pack 0.014 / 442, Fuse 0.014 / 505, Pause 0.006 / 307. Every screen in both styles is asserted under 0.5 ms. 54 tests in `-p ws-ui` (41 lib with the home screens, 13 in `tests/game_ui.rs`: both styles for allocation, budgets, determinism, Reduce Motion, key reach, hostile text; valley book, gift gating, creative pages, the bloom, the speech scrap function).
+Look at it: `scripts/cargo-lock.sh run --release -p ws-ui --example shots -- <out dir> 2 - <dir with day.png>` (`PLAIN=1` for the Plain style); 35 scenes.
+
+## Requests to other crates
+- ws-types: `AppSettings::plain_ui: bool` so the Plain choice is saved (today it lives in `Ui` for the session).
+- ws-app: call `GameUi::set_talk_anchor` with the talker's mouth on screen, and `GameUi::set_offer` while Fuse or Describe is open; play sound key `gift`; `GameUi::pauses_sim()` is unchanged.
+- ws-render: handle `Draw::Transform` in the Plain style too (`with_scale` emits it); `Draw::Viewport` on the pack page is now a paper doll cut-out (same rect semantics).
+- ws-create: fill `Offer::things` and `lines`; the interface never computes worth.
 
 ## Known gaps
 - Player-facing strings are literals in the screen code, not `ui_strings.ron` / `t(key)`; there is no language switch.
 - No gamepad input type in `UiInput` and no on-screen keyboard or phrase builder; `InputKind::Pad` only exists as a setter.
-- Describe is one tab-high panel without the pack grid (ui.md kept the grid on every tab but Craft); Spells is a fifth tab ui.md did not list.
+- Describe and Craft have no pack grid on the page; the belt stays usable below them.
+- The Kinds on the Describe page are not narrowed by the Imagining level (the scope is one handwritten line; the sim refuses).
+- Item sketches are generic by role (a pouch, a tool); cards and the tray therefore show the real thing icon, and ink drawings are kept for creatures, blocks, trees, sky and beliefs.
+- The hide of the map is one sheet with a torn edge, not an animal outline.
 - Fuse shows a property-range preview computed in the interface (min..max of the two things), not `ws_create`'s own preview; clamp notes on the result card are one standing sentence, because `Made::notes` does not reach `HudView`.
 - "Show me" waypoints, sound-caption text for arbitrary sounds (only 7 named ones), and a debug overlay are not here.
 - History export is "copy as text" to the clipboard (`UiOutput::copy`); there is no file export action.

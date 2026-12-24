@@ -41,7 +41,11 @@ fn entry_at<'a>(toks: &[String], i: usize, lx: &'a Lexicon) -> Option<(usize, &'
 fn list(v: &[String]) -> String { match v { [] => String::new(), [a] => a.clone(), [rest @ .., last] => format!("{} and {last}", rest.join(", ")) } }
 
 /// One pass before the describer. `salt` separates one shrug from the next in the same world.
-pub fn hear(typed: &str, taken: &dyn Fn(&str) -> bool) -> Heard {
+pub fn hear(typed: &str, salt: &dyn Fn() -> u64) -> Heard { hear_inner(typed, &|_| false, Some(salt)) }
+/// The same, for a world that remembers: `taken` says a sentence was already used to make something here, so a second
+/// shrug gets a different surprise. `describe` uses this one; what it heard comes back in `Made::words`.
+pub fn hear_fresh(typed: &str, taken: &dyn Fn(&str) -> bool) -> Heard { hear_inner(typed, taken, None) }
+fn hear_inner(typed: &str, taken: &dyn Fn(&str) -> bool, salt: Option<&dyn Fn() -> u64>) -> Heard {
     let lx = lexicon();
     let clean = text::clean(typed, limits::DESCRIBE_LEN);
     let (read, lost) = read_signs(&clean);
@@ -112,7 +116,7 @@ pub fn hear(typed: &str, taken: &dyn Fn(&str) -> bool) -> Heard {
     // Nothing left to make: a kind answer, a joke, or a surprise.
     let content = out.iter().filter(|t| t.as_str() != "," && !FILLER.contains(&t.as_str())).count();
     let joined = out.join(" ");
-    let pick = |pool: &[&'static str]| -> &'static str { let n = pool.len() as u64; (0..n).map(|i| pool[((seed.wrapping_add(i)) % n) as usize]).find(|s| !taken(s)).unwrap_or(pool[(seed % n) as usize]) };
+    let pick = |pool: &[&'static str]| -> &'static str { let n = pool.len() as u64; let from = seed.wrapping_add(salt.map_or(0, |f| f())); (0..n).map(|i| pool[((from.wrapping_add(i)) % n) as usize]).find(|s| !taken(s)).unwrap_or(pool[(from % n) as usize]) };
     if joined.contains("chicken cross the road") { set_piece(&mut h, "a brave chicken that runs away fast", Some("Other Side"), "To get to the other side. Here is the chicken.".into()); return h; }
     if !rude && (joined == "your mom" || joined == "ur mom" || joined == "yo mama" || joined == "your mum" || joined == "your mother") { set_piece(&mut h, "a huge friendly bear that follows you and heals you", Some("Mama Bear"), "She is lovely. Here is someone else who looks after you.".into()); return h; }
     if joined.contains("walks into a bar") { let s = pick(JOKES); set_piece(&mut h, s, None, format!("...and the bartender says: {s}.")); return h; }

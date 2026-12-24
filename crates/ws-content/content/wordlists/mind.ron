@@ -89,4 +89,9 @@
 // The Classic valley's river (x,z points, west to east) and its bridge (north end, south end): long walks go over the bridge.
 (key: "river_wrenfold", words: ["-200,-96", "-120,-70", "-60,-48", "0,-36", "40,-30", "80,-6", "92,20", "120,36"]),
 (key: "bridges_wrenfold", words: ["0,-46,0,-26"]),
+// The trodden paths of the Classic valley (ws-gen valley.rs PATHS, plus the bridge deck), as "x,z;x,z;..." lines.
+// Long walks follow them: they are open ground, they cross the river, and they pass no garden fences.
+(key: "roads_wrenfold", words: ["0,-5;0,-28", "0,-28;0,-44", "0,-44;0,-62", "-13,-100;13,-100;13,-62;-13,-62;-13,-100", "-24,-62;24,-62", "14,-80;26,-80;40,-88;51,-103;60,-99;66,-107",
+  "-14,-75;-28,-75;-46,-84", "-46,-84;-54,-100;-60,-109;-63,-112", "-60,-56;-56,-66;-46,-84", "-2,-5;-8,-13;-13,-18;-14,-22", "-40,-28;-52,-34;-60,-40", "1,5;10,40;17,74", "5,3;40,14;84,26",
+  "9,-101;9,-150;10,-200", "-78,-86;-60,-86;-46,-84", "-14,-22;-24,-26;-40,-28", "0,-5;1,5;5,3"]),
 ]

@@ -125,8 +125,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let out = Path::new(args.first().map(String::as_str).unwrap_or("."));
     std::fs::create_dir_all(out).unwrap();
-    let (mut n, mut r) = (6usize, 4000); let mut settings = WorldSettings::default(); let mut want: Vec<&str> = Vec::new();
-    for a in args.iter().skip(1) { match a.split_once('=') { Some(("n", v)) => n = v.parse().unwrap_or(6), Some(("r", v)) => r = v.parse().unwrap_or(4000), Some(("seed", v)) => settings.seed = v.parse().unwrap_or(settings.seed), _ => want.push(a) } }
+    let (mut n, mut r) = (6usize, 4000); let mut settings = WorldSettings::default(); let mut want: Vec<&str> = Vec::new(); let mut story: Option<&str> = None; let mut valley = false;
+    for a in args.iter().skip(1) { match a.split_once('=') { Some(("story", v)) => story = Some(v), Some(("valley", _)) => valley = true, Some(("n", v)) => n = v.parse().unwrap_or(6), Some(("r", v)) => r = v.parse().unwrap_or(4000), Some(("seed", v)) => settings.seed = v.parse().unwrap_or(settings.seed), _ => want.push(a) } }
     let reg = std::sync::Arc::new(ws_content::content().registry.clone());
     let g = Generator::new(&settings, reg.clone());
     let all = g.settlements_near(0, 0, r);
@@ -154,6 +154,37 @@ fn main() {
         let mut eye = [c.x as f32 - 17.0, c.y as f32 + 8.5, c.z as f32 + 19.0];
         while eye[1] < c.y as f32 + 40.0 && (0..3).any(|k| !w.cell(eye[0] as i32, eye[1] as i32 + k - 1, eye[2] as i32).is_air()) { eye[1] += 1.0; }
         save(&out.join(format!("{file}_roof.png")), 640, 360, &view(&mut w, eye, [c.x as f32 + 4.0, c.y as f32 + 1.0, c.z as f32 - 6.0], 640, 360));
+    }
+    // The one-of-a-kind places: story=all lists them, story=prefix (leaf_, clue_, arena_, or a key) draws them from above and from the ground.
+    if let Some(sel) = story {
+        let t = std::time::Instant::now();
+        let places = w.g.story_places();
+        println!("{} unique places (found in {:.0} ms)", places.len(), t.elapsed().as_secs_f64() * 1000.0);
+        for (key, at) in &places {
+            let d = ((at.x as f64).powi(2) + (at.z as f64).powi(2)).sqrt();
+            let gr = w.g.ground(at.x, at.z);
+            println!("  {:<24} {:>6},{:>3},{:>6}  {:>5.0} m  {}", key.as_str(), at.x, at.y, at.z, d, reg.biomes.get(gr.biome as usize).map_or("?", |b| b.key.as_str()));
+            if sel == "all" || !key.as_str().starts_with(sel) { continue; }
+            let def = reg.structure(*key).unwrap();
+            let half = (def.size.0.max(def.size.2) as i32) / 2 + 8;
+            w.cols.clear();
+            let (pw, ph, px) = iso(&mut w, at.x - half, at.y - 4 - def.sink as i32, at.z - half, 2 * half, def.size.1 as i32 + 10, 2 * half, 4);
+            save(&out.join(format!("{key}_top.png")), pw, ph, &px);
+            // Walk up to it: from outside the footprint at eye height, and from the middle looking out.
+            let (ex, ez) = (at.x + half - 3, at.z + half + 2);
+            let under = at.y < w.g.ground_y(at.x, at.z) - 6;
+            let eye = if under { [at.x as f32 + 3.5, at.y as f32 + 2.62, at.z as f32 + (def.size.2 as f32) * 0.3] } else { [ex as f32 + 0.5, w.g.ground_y(ex, ez).max(at.y) as f32 + 2.62, ez as f32 + 0.5] };
+            save(&out.join(format!("{key}_walk.png")), 640, 360, &view(&mut w, eye, [at.x as f32 + 0.5, at.y as f32 + (def.size.1 as f32 - def.sink as f32) * 0.3, at.z as f32 + 0.5], 640, 360));
+        }
+    }
+    if valley {
+        w.cols.clear();
+        let (pw, ph, px) = iso(&mut w, -50, 90, -420, 120, 60, 200, 3); save(&out.join("valley_gap_road.png"), pw, ph, &px);
+        w.cols.clear();
+        let (pw, ph, px) = iso(&mut w, 70, 86, -70, 360, 50, 150, 3); save(&out.join("valley_river_road.png"), pw, ph, &px);
+        let eye = [10.5, w.g.ground_y(10, -236) as f32 + 2.62, -236.5];
+        save(&out.join("valley_gap_walk.png"), 640, 360, &view(&mut w, eye, [11.0, eye[1] - 1.0, -300.0], 640, 360));
+        for road in w.g.roads_near(0, 0, 450) { println!("valley road: {:?} ... {:?} ({} points)", road[0], road[road.len() - 1], road.len()); }
     }
     // A road where it crosses water, if any is near: the bridge and what stands beside it.
     let roads = w.g.roads_near(0, 0, r.min(3000));

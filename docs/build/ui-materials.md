@@ -94,3 +94,10 @@ pub enum ScrapKind { Said, Overheard, Child, Spell }
 impl Scribe { pub fn speech_scrap(&mut self, s: &Scrap, mouth: [f32; 2], canvas: [f32; 2], out: &mut Vec<Draw>) -> Rect }
 ```
 `Scribe` is the embedded-font engine (`ws_ui::Scribe`): it owns its own R8 atlas (`scribe.atlas()`, `scribe.take_dirty()`, `scribe.begin(px_per_pt)` once a frame), so ws-render keeps one for the world (its "atlas 1") exactly as it keeps a `Fonts` today. `mouth` = the speaker's mouth on the canvas; the scrap places itself up and to the side, keeps inside `canvas`, and returns its rect. All of the mood rules of ART_UI.md are inside: torn strip, sharp-torn and shaking once, wavering, damp and running, bouncing baseline, deep blue paper with gold ink, letters that settle, crayon, scribble that resolves with distance (legible within 6 m, pure scribble beyond 14 m), smaller with a dotted edge when overheard, a torn sliver toward the mouth.
+
+## Notes from building the screens
+- Large `Blot`s (a bloom over the whole view, an eyelid, shade under the spell ring) are drawn two or three times with different seeds: one blot is 85% dense with grain, which reads as static when it is the size of the screen.
+- Focus under a `Transform` uses the widget's own size about its turned centre (`Ui::nav_rect`), not the bounding box, so rows on a tilted page do not overlap for the direction keys.
+- `Ui::carve` and text over the world are cut to the canvas width; a scrap cuts a word that would leave its paper (hostile text stays one scrap: under 600 items).
+- `Scribe::speech_scrap` allocates nothing after the first call with a warm `Vec`; the tail sliver is a `Notched` sheet whose long axis points from the paper to the mouth (`rot = atan2(-d.x, d.y)`).
+

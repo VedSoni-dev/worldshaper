@@ -12,3 +12,5 @@ Rules: `docs/BRIEF.md`, `docs/DECISIONS.md`. Use `scripts/cargo-lock.sh` and `sc
   - Then: integrate, clippy, test, bench baseline, Wave 5 playtest (24 personas), Wave 6 polish x3.
 - Repo: https://github.com/VedSoni-dev/worldshaper (private). Push after each integration.
 - When everything is done: put Windows zip and Mac app in a GitHub release, then email the user (their own Gmail address) the Windows .exe download link. Gmail blocks .exe attachments, even zipped, so send a link.
+- Windows zip builds (scripts/windows-build.sh); never run on Windows. GitHub Actions gives startup_failure on all the user's private repos (billing?): workflow .github/workflows/windows-smoke.yml is ready (`gh workflow run windows-smoke.yml -f tag=<release>`). Do not make the repo public without asking.
+- Running squads: E1 story, E2 guide, E3 vfx/impact, E4 bosses, E5 proving ground (docs/PEAK.md) + round 2-4 of the others.

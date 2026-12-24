@@ -36,6 +36,8 @@ pub struct MindState {
     recent: ArrayVec<(u32, u32), 24>,
     /// Water the village has to walk around: the river as a line of points, and the bridges over it as (near end, far end).
     river: Vec<(i32, i32)>, bridges: Vec<((i32, i32), (i32, i32))>,
+    /// Trodden paths as a small graph: points every twenty blocks or so, and which are joined.
+    roads: Vec<(i32, i32)>, links: Vec<(u8, u8)>,
     /// Shrines, torches, bars and other marks the village's beliefs leave on the world.
     pub works: works::Works,
     /// Authored relations and beliefs waiting for everyone to exist.
@@ -173,6 +175,7 @@ impl MindState {
             let nums = |s: &String| -> Vec<i32> { s.split(',').filter_map(|x| x.trim().parse().ok()).collect() };
             self.river = d0.list("river_wrenfold").iter().map(nums).filter(|v| v.len() == 2).map(|v| (v[0], v[1])).take(16).collect();
             self.bridges = d0.list("bridges_wrenfold").iter().map(nums).filter(|v| v.len() == 4).map(|v| ((v[0], v[1]), (v[2], v[3]))).take(4).collect();
+            self.build_roads(d0.list("roads_wrenfold"));
         }
         // A place with none of the Classic twelve in it has its own name.
         if !self.people.iter().any(|p| d0.persona(p.key).is_some()) { let (a, b) = (d0.list("village_a"), d0.list("village_b")); if !a.is_empty() && !b.is_empty() { let h = hash2(self.seed, 0x76696c); self.village = format!("{}{}", a[(h % a.len() as u64) as usize], b[((h >> 24) % b.len() as u64) as usize]); } }

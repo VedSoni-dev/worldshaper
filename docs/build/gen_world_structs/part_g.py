@@ -117,7 +117,7 @@ def leaf_time():
 
 @one(17, ["highcrag", "pinehold", "heather_moor", "sky_meadow"])
 def leaf_water():
-    s = S("leaf_water", "The River that Climbs", 15, 17, 35, 0, LEAF,
+    s = S("leaf_water", "The River that Climbs", 15, 19, 35, 0, LEAF,
           "Seven stone basins up a hillside, each brim-full, each spilling into the one above. At the bottom, where a river would start, is a dry bowl with moss in it and a bucket. Fish live in the top pool. They got there the usual way: they swam upstream.")
     for i in range(7):
         z0 = 30 - i * 4; y = 1 + i * 2

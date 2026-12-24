@@ -232,6 +232,8 @@ pub struct Villager {
     pub activity: Activity, pub act_until: u32, pub goal_tick: u32, pub goal: GoalKind, pub goal_at: BlockPos, pub goal_target: EntityId,
     /// Long walks are done in legs: where the journey ends and what to do there.
     pub journey: (BlockPos, GoalKind),
+    /// Where they were when last seen to make headway, and when; someone stuck is sent round by the square.
+    pub headway: (BlockPos, u32), pub detour_until: u32,
     pub pos: BlockPos, pub loaded: bool, pub near_player: bool,
     pub last_think: u32, pub talk_cd: u32, pub bark_cd: u32, pub last_partner: Vid,
     /// Lines said lately: (hash, tick). Nothing in here is said again within a day.

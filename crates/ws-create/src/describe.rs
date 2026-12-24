@@ -269,7 +269,7 @@ fn made_words(reg: &Registry) -> Vec<&str> {
     reg.blocks.iter().filter_map(|d| w(&d.origin)).chain(reg.items.iter().filter_map(|d| w(&d.origin))).chain(reg.species.iter().filter_map(|d| w(&d.origin))).collect()
 }
 fn run(words: &str, reg0: &Registry, deep: bool, known: Option<&Known>) -> Result<(Made, Vec<Made>), String> {
-    let mut h = hear::hear(words, &|s| made_words(reg0).contains(&s));
+    let mut h = hear::hear_fresh(words, &|s| made_words(reg0).contains(&s));
     if h.blank { return Err("Say what it is, in a few words.".into()); }
     if let Some(k) = known { let (w, mut n) = hear::hear_known(&h.words, reg0, k); h.words = w; h.notes.append(&mut n); }
     let (mut m, parts) = run_clean(&h.words, h.name.take(), reg0, deep, true)?;

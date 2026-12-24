@@ -151,7 +151,7 @@ def arena_pilgrim():
     s.box(4, 0, 0, 10, 0, 46, 'stone_tiles'); s.box(5, 0, 0, 9, 0, 46, 'dressed_stone'); s.box(3, 1, 0, 11, 7, 46, 'air')
     for i, z in enumerate(range(3, 46, 7)):
         for x in (3, 11): s.box(x, 0, z, x, 4 + (i % 2), z, 'stone_pillar'); s.set(x, 5 + (i % 2), z, 'carved_stone')
-        s.set(2, 1, z + 2, 'bench'); s.set(12, 1, z + 2, 'candle'); s.set(12, 0, z + 2, 'carved_stone'); s.set(2, 0, z + 2, 'carved_stone')
+        if z + 2 < 47: s.set(2, 1, z + 2, 'bench'); s.set(12, 1, z + 2, 'candle'); s.set(12, 0, z + 2, 'carved_stone'); s.set(2, 0, z + 2, 'carved_stone')
         s.set(7, 0, z, 'carved_stone')
     s.set(7, 1, 45, 'shrine'); s.set(7, 0, 45, 'carved_stone'); s.set(6, 1, 46, 'trail_marker'); s.set(8, 1, 46, 'trail_marker')
     return s
@@ -365,7 +365,7 @@ def arena_tide():
     s.set(7, 0, 15, 'russet_plate'); s.set(7, 1, 15, 'dressed_stone'); s.set(7, 2, 15, 'dressed_stone'); s.set(7, 3, 15, 'hand_lever'); s.set(7, 1, 14, 'russet_plate'); s.set(7, 2, 14, 'russet_plate')
     for i in range(4): s.set(18, 1 + i, 27 - 0, 'air');
     for i in range(g): s.set(17, 1 + i, 26 - i, 'stone_stairs') if False else None
-    for y in range(1, g + 2): s.set(34, y, 3, 'ladder')
+    for y in range(1, g + 1): s.set(34, y, 3, 'ladder')
     return s
 
 @one(31)

@@ -17,7 +17,7 @@ pub(crate) fn day_of(tick: u64, s: &WorldSettings) -> u64 { tick / s.ticks_per_d
 fn status_word(s: LawStatus) -> &'static str { match s { LawStatus::Active => "ACTIVE", LawStatus::Locked => "LOCKED", LawStatus::Reverted => "REVERTED", LawStatus::Expired => "FADED" } }
 pub(crate) fn dial_sentence(d: &DialMod) -> crate::game::Tmp {
     let l = d.dial.label();
-    if matches!(d.dial, Dial::SkyTint | Dial::GrassTint | Dial::WaterTint) { tmp!("The {l} changes.") } else if d.v == 0 { tmp!("There is no more {l}.") } else if d.v > 100 { tmp!("More {l}: {}%.", d.v) } else { tmp!("Less {l}: {}%.", d.v) }
+    if matches!(d.dial, Dial::SkyTint | Dial::GrassTint | Dial::WaterTint) { tmp!("The {l} changes.") } else if d.v == 0 { tmp!("There is no more {l}.") } else if d.v > 100 { tmp!("{}{}: {}% of what it was.", l[..1].to_uppercase(), &l[1..], d.v) } else { tmp!("{}{}: {}% of what it was.", l[..1].to_uppercase(), &l[1..], d.v) }
 }
 
 impl GameUi {

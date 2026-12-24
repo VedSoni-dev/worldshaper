@@ -53,11 +53,12 @@ pub(crate) type Tmp = ArrayString<96>;
 macro_rules! tmp { ($($a:tt)*) => {{ let mut s = $crate::game::Tmp::new(); let _ = write!(s, $($a)*); s }}; }
 pub(crate) use tmp;
 pub use crate::game_menus::changes as changed_options;
+pub use crate::game_menus::{AiPage, AiRow};
 
 pub struct GameUi {
     pub(crate) reg: Arc<Registry>, pub(crate) look: Appearance, pub(crate) overlay: Overlay, pub(crate) hud_hidden: bool, pub(crate) yaw: f32, pub(crate) eye: glam::Vec3,
     // hud
-    pub(crate) banners: VecDeque<Banner>, pub(crate) whispers: Vec<Whisper>, pub(crate) captions: Vec<Caption>, pub(crate) forming: Vec<FormingRow>,
+    pub(crate) banners: VecDeque<Banner>, title_next: Option<crate::valley_story::TitleCard>, pub(crate) whispers: Vec<Whisper>, pub(crate) captions: Vec<Caption>, pub(crate) forming: Vec<FormingRow>,
     sel_seen: u8, pub(crate) sel_age: f32, hp_seen: u16, pub(crate) hp_flash: f32, food_seen: u16, pub(crate) food_flash: f32, pub(crate) pinned: Option<LawId>, talk_seen: EntityId,
     // workbench
     pub(crate) held: Option<(u8, u16)>, pub(crate) inspect: u8, pub(crate) craft_search: String, pub(crate) craft_sel: Sym, pub(crate) craft_n: i32, pub(crate) craft_can: bool, pub(crate) craft_material: u8,
@@ -76,7 +77,7 @@ pub struct GameUi {
     pub(crate) death_line: String,
     // valley style and gifts
     pub(crate) book_page: usize, pub(crate) page_cool: f32, pub(crate) gifts_seen: [u8; 9], pub(crate) gifts_init: bool, pub(crate) bloom: Option<(Gift, u8, f32)>, pub(crate) wonder_seen: u16, pub(crate) wonder_age: f32,
-    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) spell_turned: usize, /** the last finished making stays on the page after the sim has put it away */ pub(crate) made_page: Option<MakingView>, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) title: Option<crate::valley_story::TitleCard>, pub(crate) thread_from: Sym, pub(crate) thread_try: (Sym, Sym, f32), pub(crate) clue_sel: Sym, pub(crate) quest_sel: Sym, pub(crate) met_sel: Option<Thing>, pub(crate) met_kind_sel: usize, pub(crate) tweak: String, pub(crate) tweaks: u8, pub(crate) making_seen: u64,
+    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) spell_turned: usize, /** the last finished making stays on the page after the sim has put it away */ pub(crate) made_page: Option<MakingView>, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) title: Option<crate::valley_story::TitleCard>, pub(crate) thread_from: Sym, pub(crate) thread_try: (Sym, Sym, f32), pub(crate) clue_sel: Sym, pub(crate) quest_sel: Sym, pub(crate) met_sel: Option<Thing>, pub(crate) met_kind_sel: usize, pub(crate) tweak: String, pub(crate) tweaks: u8, pub(crate) making_seen: u64, /** what the AI is doing, for the AI tab of Settings (ws-app fills it) */ pub ai: crate::game_menus::AiPage,
     /// Help for beginners: margin notes, "What can I do?", the recipe helper (guide.rs; docs/build/ui-api.md, "Guide").
     pub guide: crate::guide::Guide,
 }
@@ -87,11 +88,11 @@ impl GameUi {
         GameUi {
             guide: crate::guide::Guide::new(),
             reg: Arc::new(ws_content::content().registry.clone()), look: Appearance::default(), overlay: Overlay::None, hud_hidden: false, yaw: 0.0, eye: glam::Vec3::ZERO,
-            banners: VecDeque::new(), whispers: Vec::new(), captions: Vec::new(), forming: Vec::new(), sel_seen: 255, sel_age: 9.0, hp_seen: 0, hp_flash: 0.0, food_seen: 0, food_flash: 0.0, pinned: None, talk_seen: EntityId::NONE,
+            banners: VecDeque::new(), title_next: None, whispers: Vec::new(), captions: Vec::new(), forming: Vec::new(), sel_seen: 255, sel_age: 9.0, hp_seen: 0, hp_flash: 0.0, food_seen: 0, food_flash: 0.0, pinned: None, talk_seen: EntityId::NONE,
             held: None, inspect: 255, craft_search: String::new(), craft_sel: Sym::NONE, craft_n: 1, craft_can: false, craft_material: 255, fuse: [255; 3], made_seen: usize::MAX, made: None, waiting: 0.0,
             describe: String::new(), describe_kind: 0, describe_words: Vec::new(), describe_for: String::new(), spell_sel: 0, spell_tab: 0, comp: [0, 0, 0], comp_power: 40.0, comp_name: String::new(),
             say: String::new(), talk_mode: 0, book_tab: 0, book_sel: EntryId(0), book_law: LawId(0), book_search: String::new(), book_filter: 0, book_rows: Vec::new(), book_key: (usize::MAX, 0, 0, 0), confirm: None, also: 0, pressure_sel: 0,
-            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, spell_turned: 0, made_page: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None, thread_from: Sym::NONE, thread_try: (Sym::NONE, Sym::NONE, 0.0), clue_sel: Sym::NONE, quest_sel: Sym::NONE, met_sel: None, met_kind_sel: 0, tweak: String::new(), tweaks: 0, making_seen: 0,
+            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, spell_turned: 0, made_page: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None, thread_from: Sym::NONE, thread_try: (Sym::NONE, Sym::NONE, 0.0), clue_sel: Sym::NONE, quest_sel: Sym::NONE, met_sel: None, met_kind_sel: 0, tweak: String::new(), tweaks: 0, making_seen: 0, ai: Default::default(),
         }
     }
     /// Call on `RenderEvent::Registry`.
@@ -132,7 +133,9 @@ impl GameUi {
         match e {
             RenderEvent::Toast { title, text, icon, entry } => {
                 let kind = cause_from_icon(*icon);
-                if entry.0 != 0 { if self.banners.len() < 8 { let lines = 1 + text.len() / 60; self.banners.push_back(Banner { title: ws_types::text::clean(title, 64), line: ws_types::text::clean(text, 160), kind: kind.unwrap_or(CauseKind::Director), age: 0.0, hold: 6.0 + 2.0 * (lines.saturating_sub(1)) as f32 }); } }
+                if entry.0 != 0 { // the page of a law comes with its ripple: an act of the story steps back and is said again after
+                    if let Some(mut t) = self.title.take_if(|t| t.style == 1) { t.age = 0.0; self.title_next = Some(t); }
+                    if self.banners.len() < 8 { let lines = 1 + text.len() / 60; self.banners.push_back(Banner { title: ws_types::text::clean(title, 64), line: ws_types::text::clean(text, 160), kind: kind.unwrap_or(CauseKind::Director), age: 0.0, hold: 6.0 + 2.0 * (lines.saturating_sub(1)) as f32 }); } }
                 else { let t = if text.is_empty() { title.clone() } else if title.is_empty() { text.clone() } else { format!("{title} \u{00B7} {text}") }; self.whisper(&t, kind); }
             }
             RenderEvent::Bubble { text, .. } => { if self.captions.len() >= 3 { self.captions.remove(0); } self.captions.push(Caption { text: ws_types::text::clean(text, 140), age: 0.0, dir: None }); }
@@ -142,7 +145,8 @@ impl GameUi {
             }
             RenderEvent::Forming { kind, ticks, .. } => { if self.forming.len() < 3 { self.forming.push(FormingRow { label: format!("Forming: a new {}", kind.label().to_lowercase()), left: *ticks as f32 / TPS as f32 + 0.5 }); } }
             RenderEvent::Died => { self.open(Overlay::Death); }
-            RenderEvent::Title { text, sub, style } => { self.title = Some(crate::valley_story::TitleCard::new(text, sub, *style)); }
+            // One great moment at a time: an act of the story waits until the page of a new law has been read.
+            RenderEvent::Title { text, sub, style } => { let t = crate::valley_story::TitleCard::new(text, sub, *style); if t.style == 1 && !self.banners.is_empty() { self.title_next = Some(t); } else { self.title = Some(t); } }
             RenderEvent::Impact { .. } | RenderEvent::Telegraph { .. } => if let Some(t) = &mut self.title { t.hurry(); },
             RenderEvent::Saved => self.whisper("World saved", None),
             RenderEvent::Registry(r) => self.reg = r.clone(),
@@ -158,6 +162,7 @@ impl GameUi {
         self.eye = snap.player.pos + glam::Vec3::new(0.0, snap.player.eye, 0.0);
         if self.look != app.profile.look { self.look = app.profile.look.clone(); }
         self.tick(dt, &hud, snap);
+        let talking = self.overlay == Overlay::Talk;
         self.keys(ui, &hud);
         if (!self.hud_hidden || self.overlay != Overlay::None) && !matches!(self.overlay, Overlay::Options | Overlay::Settings) { self.hud(ui, snap, &hud, app); }
         if ui.valley() { self.v_title(ui); } else if let Some(t) = self.title.take() { self.whisper(&if t.sub.is_empty() { t.text } else { format!("{} \u{00B7} {}", t.text, t.sub) }, None); }
@@ -169,6 +174,8 @@ impl GameUi {
         self.settings(ui, app);
         self.pause(ui, snap, &hud, app);
         self.death(ui, snap, &hud);
+        // Closing the Talk panel (Esc, T, a click outside, another page) lets go of them; otherwise they stay held.
+        if talking && self.overlay != Overlay::Talk && hud.talk.is_some() { ui.emit(UiAction::Command(Command::EndTalk)); }
         { let ctx = crate::guide::GuideCtx { overlay: self.overlay != Overlay::None, pack: self.overlay.is_bench(), book: self.overlay == Overlay::History, map: self.overlay == Overlay::Map, talk: self.overlay == Overlay::Talk, quiet: hud.boss.is_some() || (self.hud_hidden && self.overlay == Overlay::None) || matches!(self.overlay, Overlay::Pause | Overlay::Death | Overlay::Options | Overlay::Settings) };
             let reg = self.reg.clone(); if self.guide.frame(ui, snap, app, &reg, ctx) { self.close(); } }
         if ui.valley() { self.v_bloom(ui, &hud); } else if let Some((g, _, age)) = self.bloom && age < 0.02 { self.whisper(&format!("A gift: {}", g.label()), None); }
@@ -176,7 +183,8 @@ impl GameUi {
     }
 
     fn tick(&mut self, dt: f32, hud: &HudView, snap: &Snapshot) {
-        if let Some(b) = self.banners.front_mut() { b.age += dt; if b.age > b.hold + 0.75 { self.banners.pop_front(); } }
+        if self.title.is_none() && let Some(b) = self.banners.front_mut() { b.age += dt; if b.age > b.hold + 0.75 { self.banners.pop_front(); } }
+        if self.title.is_none() && self.banners.is_empty() { self.title = self.title_next.take(); }
         if hud.boss.is_none() { for w in &mut self.whispers { w.age += dt; } } self.whispers.retain(|w| w.age < crate::valley_hud::whisper_life(&w.text));
         for c in &mut self.captions { c.age += dt; } self.captions.retain(|c| c.age < 4.0 + c.text.len() as f32 * 0.04);
         for f in &mut self.forming { f.left -= dt; } self.forming.retain(|f| f.left > 0.0);
@@ -213,7 +221,7 @@ impl GameUi {
         if ui.key(UiKey::Action(Action::Map)) { toggle(self, Overlay::Map); }
         if ui.key(UiKey::Action(Action::Talk)) && hud.talk.is_some() { toggle(self, Overlay::Talk); }
         if ui.key(UiKey::Action(Action::HideUi)) { self.hud_hidden = !self.hud_hidden; }
-        if self.overlay == Overlay::None && (ui.key(UiKey::Action(Action::Pause)) || ui.key(UiKey::Escape)) { self.open(Overlay::Pause); ui.sound("open"); }
+        if self.overlay == Overlay::None && (ui.key(UiKey::Action(Action::Pause)) | ui.key(UiKey::Escape)) { self.open(Overlay::Pause); ui.sound("open"); }
     }
 
     // ---------- HUD ----------
@@ -276,7 +284,7 @@ impl GameUi {
             }
         }
         // The law banner: what changed, and why.
-        if let Some(b) = self.banners.front() {
+        if let Some(b) = self.banners.front().filter(|b| b.age > 0.0) {
             let p = ui.presence("law-banner", b.age < b.hold); let drop = if ui.a11y().reduce_motion { 0.0 } else { ui.spring("law-drop", if b.age < b.hold { 0.0 } else { -12.0 }, 0.45, 0.85) };
             let lines = { let lw = l.banner.w - 76.0 - 84.0; (ui.measure_wrap(&b.line, TextStyle::Callout, lw) / ui.line_h(TextStyle::Callout)).round().clamp(1.0, 3.0) };
             let r = Rect::new(l.banner.x, l.banner.y + drop - (1.0 - p) * 24.0, l.banner.w, 38.0 + 18.0 * lines); let (icon, col) = th.cause(b.kind);

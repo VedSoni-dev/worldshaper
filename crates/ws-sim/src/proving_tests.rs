@@ -177,3 +177,12 @@ fn a_built_in_draft_is_proven_within_its_budget() {
     // the budget is 60 ms; other tests are running beside this one
     assert!(ms[ms.len() / 2] < 180.0, "{ms:?}");
 }
+
+/// A law that settles is told with its page in the book, so the interface gives it its moment and not a slip of paper.
+#[test]
+fn a_law_that_settles_is_announced_with_its_page() {
+    let mut w = world(false); let law = ws_create::truth_to_law("wolves are friendly", &w.reg).expect("a law"); w.ops.push(Op::ProposeLaw(Box::new(law)));
+    let mut told = false;
+    for _ in 0..5 { w.step(&[]); told |= w.render.iter().any(|e| matches!(e, RenderEvent::Toast { title, entry, .. } if entry.0 != 0 && w.law.laws.iter().any(|l| l.name == *title))); }
+    assert!(told, "no announcement carried a page: {:?}", w.law.laws.iter().map(|l| &l.name).collect::<Vec<_>>());
+}

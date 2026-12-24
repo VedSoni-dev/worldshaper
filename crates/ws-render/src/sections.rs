@@ -53,6 +53,8 @@ struct Slot {
     /// Feet of waterfalls in this section (section-local position, width, height), for mist.
     falls: [[f32; 5]; MAX_FALLS],
     n_falls: u8,
+    /// Any face of it has sky light. One without lies wholly under others: no sun or rain reaches it, so it shades nothing that is not shaded already.
+    open: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -117,6 +119,8 @@ pub struct Sections {
     pub shadow_dirty: bool,
     /// Same for the rain map.
     pub rain_dirty: bool,
+    /// The last cull found a way out of the detailed land (or a section not there yet): distant terrain may be in view. Deep in a cave it is not.
+    pub outside: bool,
     resync: Vec<(ColumnPos, f32)>,
     pub uploaded_bytes: u64,
 }
@@ -136,7 +140,7 @@ impl Sections {
             grid: vec![NONE; CELLS], pending: Vec::with_capacity(256), frame: 1,
             mark: vec![0; CELLS], entered: vec![0; CELLS], queue: Vec::with_capacity(CELLS * 6), vis: Vec::with_capacity(MAX_SLOTS), sort: Vec::with_capacity(1024),
             lists: DrawLists { opaque: Vec::with_capacity(4096), fading: Vec::with_capacity(1024), cutout: Vec::with_capacity(2048), water: Vec::with_capacity(1024), translucent: Vec::with_capacity(1024), shells: Vec::with_capacity(256), shells_near: Vec::with_capacity(128), leaves: Vec::with_capacity(1024), falls: Vec::with_capacity(256), quads: 0, sections: 0 },
-            shadow: [Vec::with_capacity(2048), Vec::with_capacity(4096), Vec::with_capacity(512)], shadow_leaf: [Vec::with_capacity(512), Vec::with_capacity(1024), Vec::with_capacity(256)], shadow_cut: [Vec::with_capacity(512), Vec::with_capacity(1024), Vec::with_capacity(256)], shadow_dirty: true, rain_dirty: true, resync: Vec::with_capacity(512), uploaded_bytes: 0,
+            shadow: [Vec::with_capacity(2048), Vec::with_capacity(4096), Vec::with_capacity(512)], shadow_leaf: [Vec::with_capacity(512), Vec::with_capacity(1024), Vec::with_capacity(256)], shadow_cut: [Vec::with_capacity(512), Vec::with_capacity(1024), Vec::with_capacity(256)], outside: true, shadow_dirty: true, rain_dirty: true, resync: Vec::with_capacity(512), uploaded_bytes: 0,
         }
     }
     fn make_quads(gpu: &Gpu, quads: u32) -> wgpu::Buffer {
@@ -272,14 +276,17 @@ impl Sections {
             else if n_falls < MAX_FALLS { falls[n_falls] = cand; n_falls += 1; }
             else if let Some(f) = falls.iter_mut().min_by(|a, b| a[4].total_cmp(&b[4])) && cand[4] > f[4] { *f = cand; }
         }
-        let s = Slot { pos: m.pos, used: true, off, len: total, face, cutout, water, translucent, conn: m.connectivity & ALL_CONNECTED,
+        // sky light sits in the high nibbles of word 1 (in detail quads among them: other bits there can only err towards true)
+        let open = [&m.opaque, &m.cutout, &m.translucent].iter().any(|l| l.iter().any(|q| q.0[1] & 0xF0F0_F0F0 != 0));
+        let was_open = old.is_some_and(|i| self.slots[i as usize].open);
+        let s = Slot { open, pos: m.pos, used: true, off, len: total, face, cutout, water, translucent, conn: m.connectivity & ALL_CONNECTED,
             aabb_min: if empty { [0; 3] } else { m.aabb_min }, aabb_max: if empty { [32; 3] } else { m.aabb_max }, fade_t0, seen: self.slots[i as usize].seen, counted, falls, n_falls: n_falls as u8 };
         self.slots[i as usize] = s;
         if old.is_none() { self.map.insert(m.pos, i); }
         let o = m.pos.origin();
         gpu.queue.write_buffer(&self.table_buf, i as u64 * 16, bytemuck::bytes_of(&SectionGpu { origin: [o.x, o.y, o.z], fade_t0 }));
         if m.pos.in_height() { self.grid[cell_index(m.pos)] = i; }
-        self.shadow_dirty = true; self.rain_dirty = true;
+        if open || was_open { self.shadow_dirty = true; self.rain_dirty = true; }
         total as u64 * QUAD_BYTES
     }
 
@@ -330,6 +337,7 @@ impl Sections {
         }
         for k in 0..self.resync.len() { let (col, t) = self.resync[k]; self.set_column_fade(gpu, col, t); }
         let start = SectionPos::new(cs.x, cs.y.clamp(0, WIN_Y - 1), cs.z);
+        self.outside = start.y != cs.y;
         let rel_min = |p: SectionPos| Vec3::new(((p.x << 5) - cam_block.x) as f32, ((p.y << 5) - cam_block.y) as f32, ((p.z << 5) - cam_block.z) as f32) - cam_frac;
         // queue entry: cell index | from face (0..5, 6 = none) << 16 | travelled directions << 20
         let c0 = cell_index(start);
@@ -346,13 +354,16 @@ impl Sections {
             let pz = cs.z + (((wz - cs.z) & (WIN - 1)) ^ (WIN / 2)) - WIN / 2;
             let p = SectionPos::new(px, y, pz);
             let conn = if occlusion { self.slot_at(p).map(|s| s.conn).unwrap_or(ALL_CONNECTED) } else { ALL_CONNECTED };
+            // a cave that runs off the edge of the detailed land shows rock there, not the distance
+            let buried = self.slot_at(p).is_some_and(|s| s.len > 0 && !s.open);
             for f in 0..6usize {
                 let opp = f ^ 1;
                 if dirs >> opp & 1 != 0 { continue; }
                 if from < 6 && !faces_connected(conn, from, f) { continue; }
                 let d = ws_types::Face::ALL[f].dir();
                 let n = SectionPos::new(p.x + d.x, p.y + d.y, p.z + d.z);
-                if n.y < 0 || n.y >= WIN_Y || (n.x - cs.x).abs() > radius || (n.z - cs.z).abs() > radius { continue; }
+                if n.y < 0 { continue; }
+                if n.y >= WIN_Y || (n.x - cs.x).abs() > radius || (n.z - cs.z).abs() > radius { self.outside |= !buried; continue; }
                 let ni = cell_index(n);
                 if self.mark[ni] != frame { self.mark[ni] = frame; self.entered[ni] = 0; }
                 if self.entered[ni] >> opp & 1 != 0 { continue; }
@@ -435,7 +446,7 @@ impl Sections {
         let lit = [light.x > 0.02, light.x < -0.02, light.y > 0.02, light.y < -0.02, light.z > 0.02, light.z < -0.02];
         for (&pos, &i) in &self.map {
             let s = &self.slots[i as usize];
-            if s.len == 0 { continue; }
+            if s.len == 0 || !s.open { continue; }
             let c = Vec3::new(((pos.x << 5) - cam_block.x) as f32 + 16.0, ((pos.y << 5) - cam_block.y) as f32 + 16.0, ((pos.z << 5) - cam_block.z) as f32 + 16.0) - cam_frac - center;
             let along = c.dot(light);
             let perp = (c - light * along).length();

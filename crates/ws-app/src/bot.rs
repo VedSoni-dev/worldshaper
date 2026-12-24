@@ -21,11 +21,13 @@ pub fn run(args: &Args) -> i32 {
     // Settings that must be known before the game exists.
     let (mut w, mut h) = (1280u32, 720u32);
     let mut start = StartMode::New { name: game::CLASSIC_NAME.into(), settings: Box::default(), persist: false };
+    let mut ai = None;
     let mut home = args.path("--home").unwrap_or_else(|| shots.join("home"));
     for (_, c) in &lines {
         match (c[0].as_str(), c.get(1).map(|s| s.as_str()), c.get(2)) {
             ("size", Some(a), Some(b)) => { w = a.parse().unwrap_or(w).clamp(320, 3840); h = b.parse().unwrap_or(h).clamp(200, 2160); }
             ("home", Some(d), _) => home = PathBuf::from(d),
+            ("ai", Some(p), _) => ai = AiProvider::ALL.iter().find(|x| format!("{x:?}").eq_ignore_ascii_case(p)).map(|x| (*x, rest(c, 2))),
             ("world", Some("home"), _) => start = StartMode::Home,
             ("world", Some("new"), _) => start = StartMode::New { name: "Bot World".into(), settings: Box::default(), persist: true },
             ("world", Some("classic"), _) => {}
@@ -38,7 +40,7 @@ pub fn run(args: &Args) -> i32 {
     unsafe { std::env::set_var("WORLDSHAPER_HOME", &home); }
     let _ = std::fs::create_dir_all(&home);
 
-    let opts = GameOpts { start, automation: true, workers: args.workers(), job_delay_ms: args.num("--job-delay-ms", 0), lock_quality: true };
+    let opts = GameOpts { start, automation: true, workers: args.workers(), job_delay_ms: args.num("--job-delay-ms", 0), lock_quality: true, ai };
     let mut off = match Offscreen::new(w, h, opts) { Ok(o) => o, Err(e) => { eprintln!("bot: renderer failed: {e}"); return 1; } };
     off.game.screenshot_dir = Some(shots.clone());
     let mut bot = Bot { off, fight: 0.0, next_blow: 0.0, next_hop: 0.0, blows: 0, watch: None, foe: None, shots: shots.clone(), failures: Vec::new(), shot_names: Vec::new(), log: Vec::new() };
@@ -93,7 +95,7 @@ impl Bot {
     fn step(&mut self, c: &[String]) -> Result<bool, String> {
         let a1 = c.get(1).map(|s| s.as_str()).unwrap_or("");
         match c[0].as_str() {
-            "size" | "home" | "world" => {}
+            "size" | "home" | "world" | "ai" => {}
             "wait" => { let until = crate::platform::now_s() + num::<f64>(c, 1)?; while crate::platform::now_s() < until && !self.off.game.quit_requested() { self.beat(); } }
             "frames" => self.off.frames(num(c, 1)?),
             "wait_ticks" => { if !self.off.wait_ticks(num(c, 1)?, opt(c, 2, 120.0)) { return Err("the simulation did not advance in time".into()); } }
@@ -177,7 +179,7 @@ impl Bot {
             "plain" => { self.off.game.settings.plain_ui = a1 != "off"; self.off.frame(); }
             "third" => { self.off.game.look.third_person = a1 != "off"; self.off.frame(); }
             // What was heard and seen so far, into the report.
-            "stats" => { let g = &self.off.game; let a = g.audio.stats(); let (around, sources) = g.sound.surroundings();
+            "stats" => { let g = &self.off.game; self.log.push(format!("draws {} of them [opaque, cutout, water and glass, far tiles, shadow near, shadow far list] {:?}, sections {}", g.last_stats.draws, g.renderer.draw_split(), g.last_stats.sections)); let a = g.audio.stats(); let (around, sources) = g.sound.surroundings();
                 self.log.push(format!("audio: device {} voices {}/{} cpu {:.1} % peak {:.2} lite {} | soundscape {:?} enclosed {:.2} sources {sources}", a.device, a.voices, a.voice_cap, a.cpu * 100.0, a.peak, a.lite, g.sound.counts, around.enclosed));
                 self.log.push(format!("swing {} hp {} blows {} | events: {}", g.snapshot().player.swing, g.snapshot().hud.hp, self.blows, g.seen.list().iter().filter(|x| x.1 > 0).map(|x| format!("{} {}", x.0, x.1)).collect::<Vec<_>>().join(", "))); }
             "expect" => self.expect(c)?,
@@ -199,7 +201,7 @@ impl Bot {
                 let (yaw, pitch) = crate::camera::aim(eye, e.pos + glam::Vec3::Y * 0.5 * e.scale.clamp(0.4, 3.0));
                 let snap_jump = snap.player.speed < 0.6 && snap.player.on_ground;
                 g.look.yaw = yaw; g.look.pitch = pitch;
-                let far = glam::Vec3::new(e.pos.x - eye.x, 0.0, e.pos.z - eye.z).length(); let stand = 1.6 + (0.45 * e.scale).min(1.3); let walk = if far > stand { 1.0 } else { 0.0 };
+                let far = glam::Vec3::new(e.pos.x - eye.x, 0.0, e.pos.z - eye.z).length(); let stand = 1.6 + (0.55 * e.scale).min(2.2); let walk = if far > stand { 1.0 } else { 0.0 };
                 g.auto_move = Some(MoveInput { dir: [0.0, walk], yaw, pitch, jump: far > stand && snap_jump, sprint: far > 3.0, crouch: false, rise: 0.0 });
                 // a foe that runs is caught up with
                 if far > stand + 1.6 && now >= self.next_hop { self.next_hop = now + 0.5; let d = glam::Vec3::new(eye.x - e.pos.x, 0.0, eye.z - e.pos.z).normalize_or(glam::Vec3::Z) * (stand - 0.1); self.off.game.command(Command::Teleport { x: e.pos.x + d.x, y: e.pos.y + 0.1, z: e.pos.z + d.z }); }
@@ -269,7 +271,8 @@ impl Bot {
             "fuse" => Command::Fuse { a: num(c, 2)?, b: num(c, 3)?, binder: opt(c, 4, 255) },
             "craft" => Command::Craft { recipe: Sym::try_new(c.get(2).map(|s| s.as_str()).unwrap_or("")).ok_or("bad recipe key")?, count: opt(c, 3, 1), material: opt(c, 4, 255) },
             "learn" => { let reg = self.off.game.registry().ok_or("no world yet")?; let k = c.get(2).map(|s| s.as_str()).unwrap_or(""); Command::LearnSpell { spell: reg.spells.iter().find(|s| s.key.as_str() == k).cloned().ok_or("no such spell")? } }
-            "options" => { let mut s = (*snap.hud.settings).clone(); for kv in &c[2..] { let Some((k, v)) = kv.split_once('=') else { continue }; match k { "animals" => s.creature_pct = v.parse().map_err(|_| "bad number")?, "magic" => s.magic_pct = v.parse().map_err(|_| "bad number")?, _ => return Err(format!("unknown option {k}")) } } Command::SetOptions(Box::new(s)) }
+            "options" => { let mut s = (*snap.hud.settings).clone(); for kv in &c[2..] { let Some((k, v)) = kv.split_once('=') else { continue }; match k { "difficulty" => s.difficulty = match v { "gentle" => Difficulty::Gentle, "hard" => Difficulty::Hard, "brutal" => Difficulty::Brutal, _ => Difficulty::Fair }, "animals" => s.creature_pct = v.parse().map_err(|_| "bad number")?, "magic" => s.magic_pct = v.parse().map_err(|_| "bad number")?, _ => return Err(format!("unknown option {k}")) } } Command::SetOptions(Box::new(s)) }
+            "tie" => Command::LinkClues { a: Sym::try_new(c.get(2).map(|s| s.as_str()).unwrap_or("")).ok_or("bad card")?, b: Sym::try_new(c.get(3).map(|s| s.as_str()).unwrap_or("")).ok_or("bad card")? },
             "cast" => Command::Cast { spell: Sym::try_new(c.get(2).map(|s| s.as_str()).unwrap_or("")).ok_or("bad spell key")? },
             "respawn" => Command::Respawn, "place" => Command::Place, "use" => Command::Use, "pick" => Command::Pick, "attack" => Command::Attack,
             "dig" => Command::Dig(c.get(2).map(|s| s.as_str()) != Some("off")),

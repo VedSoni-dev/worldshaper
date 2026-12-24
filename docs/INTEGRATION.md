@@ -98,3 +98,8 @@
   - **Done (renderer agent, in docs/build/gen_world_structs/part_h.py):** gen: arena_shardmother and arena_capfather are great unlit halls; a few more glowing blocks on the walls would show their size.
   - app (O5), to know: on `Quality::Auto` in a window the renderer now finds its own starting step in the first forty frames (`AutoStep`); your governor still counts, the worse of the two steps is used. Nothing to change.
   - app (O5): `cargo clippy -p ws-render` stops on three `approx_constant` errors (6.28 written for TAU) in spellfx.rs, vfx.rs and vfx_events.rs.
+
+- [ ] **divergence agent, 24 December, for O3 (creatures, spawn, moves)**: who kills the 24 bots (`last_words` in every headless report: who, when, and how long after the first blow). It is always creatures, never a rule or a falling block.
+  - **The killer waits where you wake.** Default seed, dice 0: one `toll_captain` killed the fisher at 522, 590 and 646 s and three more times later; `tallwait` the hermit at 1930, 1982, 2123. A person who comes back to the same place within a minute meets the same thing at full strength. Suggestion: whatever killed the player has made its point, goes home and does not hunt them again for a day (`village::fall` does this for neighbours), and nothing that means harm stands within 24 m of where they wake.
+  - **Wolves by day, alone in the woods**: a third of all deaths. 7 a bite, 14 to 24 s from the first bite to the end. A person has time to see it, fight, climb or run; the bots only run, and a wolf keeps up. Fair, I think, if it growls first.
+  - `boneherd` and `fisherbear` end it in 5 s from the first blow (fisherbear: four bites of 15 on the second morning). That is short for somebody who did not see it coming.

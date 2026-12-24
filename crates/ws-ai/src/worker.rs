@@ -145,6 +145,42 @@ fn pack(shared: &Shared, stop: &Receiver<()>, r: &Arc<PackRequest>, again: Optio
 /// One validated answer for a prepared request: from the cache, or from the provider in use with its retries.
 /// `accept` is the strict reader; only text it accepts is returned or cached.
 fn fetch(shared: &Shared, stop: &Receiver<()>, route: &Route, p: &Prepared, use_cache: bool, accept: &mut dyn FnMut(&str) -> bool) -> Option<String> {
+    let (t, cache_before) = (Instant::now(), shared.from_cache.load(Relaxed));
+    let out = fetch_once(shared, stop, route, p, use_cache, accept);
+    note(shared, route, p.kind, out.as_deref(), shared.from_cache.load(Relaxed) != cache_before, t.elapsed());
+    out
+}
+
+/// Writes one line in the activity list of the AI page.
+fn note(shared: &Shared, route: &Route, kind: Kind, text: Option<&str>, cached: bool, took: Duration) {
+    let source = match route { Route::Off => return, Route::ApiKey { model } | Route::Local { model } | Route::Agent { model, .. } | Route::Server { model, .. } => if model.is_empty() { "agent".to_owned() } else { model.clone() } };
+    let kind = match kind { Kind::Dialogue => "Villager line", Kind::Enrich => "New thing", Kind::Flavor => "History", Kind::World => "World", Kind::Pack => "Mod pack" };
+    let line = match text {
+        Some(t) => gist(t),
+        None => match AiError::from_u8(shared.last_error.load(Relaxed)) { AiError::BadReply => "The answer did not pass the game's checks; the built-in version is used".into(), AiError::Timeout => "Took too long; the built-in version is used".into(),
+            AiError::Network => "Could not reach it".into(), AiError::Auth => "It refused the key".into(), AiError::RateLimited => "Too many requests; waiting".into(), AiError::Refused => "The model declined".into(), AiError::Server => "The server had an error".into(),
+            _ => "No answer; the built-in version is used".into() },
+    };
+    let a = crate::AiActivity { kind, source, ok: text.is_some(), cached, millis: took.as_millis().min(u32::MAX as u128) as u32, line, at: shared.born.elapsed().as_secs() as u32 };
+    let mut log = lock(&shared.activity); if log.len() >= crate::ACTIVITY_KEEP { log.pop_front(); } log.push_back(a);
+}
+
+/// The part of an answer a person wants to read: a name and its lore, the line said, a title and text. Never raw JSON.
+fn gist(text: &str) -> String {
+    let v = parse::first_object(text).and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok());
+    let get = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_owned);
+    let s = match &v {
+        Some(v) => {
+            let thing = v.get("things").and_then(|t| t.get(0)).or_else(|| v.get("creations").and_then(|t| t.get(0))).unwrap_or(v);
+            let parts: Vec<String> = ["name", "say", "line", "title", "text", "lore", "truth"].iter().filter_map(|k| get(thing, k)).filter(|s| !s.trim().is_empty()).take(2).collect();
+            if parts.is_empty() { "An answer the game accepted".to_owned() } else { parts.join(" \u{00B7} ") }
+        }
+        None => text.to_owned(),
+    };
+    ws_types::text::clean(&s, 160)
+}
+
+fn fetch_once(shared: &Shared, stop: &Receiver<()>, route: &Route, p: &Prepared, use_cache: bool, accept: &mut dyn FnMut(&str) -> bool) -> Option<String> {
     let source = match route {
         Route::Off => return None,
         Route::ApiKey { model } => format!("api:{model}"), Route::Local { model } => format!("ollama:{model}"),
@@ -177,7 +213,15 @@ fn fetch(shared: &Shared, stop: &Receiver<()>, route: &Route, p: &Prepared, use_
         let fail = match called {
             Ok(text) => {
                 shared.online();
-                if !accept(&text) { shared.set_error(AiError::BadReply); return None; }
+                if !accept(&text) {
+                    shared.set_error(AiError::BadReply);
+                    // A server's model is whatever the player picked; one that slips on a long reply often gets it right when asked again.
+                    if matches!(route, Route::Server { .. }) && n + 1 < attempts && started.elapsed() + timeout <= timeout * 3 {
+                        if let Some(sv) = lock(&shared.server).as_ref().map(|s| s.1.clone()) { sv.loosen(); }
+                        continue;
+                    }
+                    return None;
+                }
                 shared.set_error(AiError::None);
                 lock(&shared.cache).put(&key, p.kind, &text);
                 return Some(text);

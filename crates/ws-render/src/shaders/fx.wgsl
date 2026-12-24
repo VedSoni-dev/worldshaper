@@ -27,7 +27,8 @@ struct TOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @l
     let e = min(min(v.uv.x, 1.0 - v.uv.x), min(v.uv.y, 1.0 - v.uv.y));
     let n1 = textureSample(noise_tex, repeat_samp, v.uv * 0.31 + vec2<f32>(f32(v.face) * 0.37, 0.11)).a;
     // a chalk line: uneven width, slightly broken
-    let wdt = 0.022 + 0.018 * n1;
+    // up close it stays a line and does not grow into a white bar across the view
+    let wdt = (0.022 + 0.018 * n1) * clamp(length(v.rel) * 0.4, 0.1, 1.0);
     let line = (1.0 - smoothstep(wdt * 0.5, wdt, e)) * smoothstep(0.12, 0.3, n1 + 0.25);
     // cracks grow from fine to wide as digging goes on
     let cr = textureSample(patterns, repeat_samp, v.uv * 0.42 + vec2<f32>(f32(v.face) * 0.21, 0.4), 6).r;

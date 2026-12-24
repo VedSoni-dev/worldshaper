@@ -86,8 +86,8 @@ fn matrix(w: &[Kept]) -> Value {
 }
 
 fn play(p: &'static Persona, mut settings: WorldSettings, ticks: u64, pool: Arc<Pool>, verbose: bool, dice: u64) -> (Value, Kept) {
-    // Somebody whose whole day is magic has started a world where people have their gifts already, as the new-world page offers.
-    if own_verbs(p).iter().any(|v| matches!(v, Verb::Fuse | Verb::Describe | Verb::Cast)) { settings.powers = Powers::Given; }
+    // Somebody who means to use magic has started a world where people have their gifts already, as the new-world page offers.
+    if p.acts.iter().any(|a| matches!(a.0, Act::Fuse | Act::Describe | Act::Cast)) { settings.powers = Powers::Given; }
     let t0 = now_s();
     let profile = PlayerProfile { name: p.name.to_string(), kit: p.kit, ..Default::default() };
     let mut w = SyncWorld::new(settings.clone(), &profile, pool);
@@ -99,12 +99,20 @@ fn play(p: &'static Persona, mut settings: WorldSettings, ticks: u64, pool: Arc<
     let mut first_law: Option<u64> = None; let mut first_history: Option<u64> = None;
     let mut laws_seen = w.snap.hud.laws.len(); let hist0 = w.snap.hud.history.len();
     let (mut max_hp_loss, mut dist, mut last) = (0u16, 0.0f64, w.snap.player.pos);
-    let (mut max_ents, mut hash_at_half) = (0usize, 0u64); let mut deaths: BTreeMap<String, u32> = BTreeMap::new();
+    let (mut max_ents, mut hash_at_half) = (0usize, 0u64); let mut deaths: BTreeMap<String, u32> = BTreeMap::new(); let mut hits: Vec<(u64, String)> = Vec::new(); let mut last_words: Vec<Value> = Vec::new();
     let t1 = now_s();
     for i in 0..ticks {
         let cmds: Vec<Command> = { let world = &w.world; brain.think_with(&w.snap, &w.registry, &w.generator, &|q| world.get_cell(q).block()).to_vec() };
         w.tick(&cmds);
-        for e in w.world.events_this_tick() { if let EventKind::PlayerDied { kind } = &e.kind { *deaths.entry(format!("{kind:?} while {}", brain.doing())).or_default() += 1; } }
+        for e in w.world.events_this_tick() {
+            let by = |id: EntityId| w.world.ents.get(id).map(|x| x.species.as_str().to_string()).unwrap_or_else(|| if id.is_none() { "the world".into() } else { "something gone".into() });
+            if let EventKind::Hurt { who, amount, kind, .. } = &e.kind && *who == EntityId::PLAYER { if hits.first().is_some_and(|h: &(u64, String)| h.0 + 600 < w.snap.tick) { hits.clear(); } if hits.len() < 64 { hits.push((w.snap.tick, format!("{} {kind:?} {amount}", by(e.actor)))); } }
+            if let EventKind::PlayerDied { kind } = &e.kind {
+                *deaths.entry(format!("{kind:?} by {} while {}", by(e.actor), brain.doing())).or_default() += 1;
+                if last_words.len() < 24 { last_words.push(json!({ "t_s": (w.snap.tick - start_tick) as f64 / TPS as f64, "time": w.snap.sky.time, "by": by(e.actor), "kind": format!("{kind:?}"), "first_hit_s_before": hits.first().map(|h| (w.snap.tick.saturating_sub(h.0)) as f64 / TPS as f64), "hits": hits.iter().rev().take(6).map(|h| h.1.clone()).collect::<Vec<_>>() })); }
+                hits.clear();
+            }
+        }
         let s = &w.snap;
         if s.hud.laws.len() > laws_seen { laws_seen = s.hud.laws.len(); first_law.get_or_insert(s.tick - start_tick); }
         if s.hud.history.len() > hist0 { first_history.get_or_insert(s.tick - start_tick); }
@@ -127,7 +135,7 @@ fn play(p: &'static Persona, mut settings: WorldSettings, ticks: u64, pool: Arc<
     let mut deeds: Vec<(String, u32)> = Vec::new(); for (k, _, n) in w.world.law.top_deeds(None, None, 400) { let v = format!("{:?}", k.verb); match deeds.iter_mut().find(|d| d.0 == v) { Some(d) => d.1 += n, None => deeds.push((v, n)) } } deeds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let kept = Kept { name: p.name, sig: sig1.clone(), sig0: sig0.clone(), laws: laws.clone() };
     (json!({
-        "dice": dice, "deeds": deeds.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(), "death_causes": deaths, "attention_s": w.world.law.attention().iter().map(|(v, n)| (format!("{v:?}"), json!(n))).collect::<serde_json::Map<_, _>>(), "pacing": format!("{:?}", w.world.law.pacing()), "distance_parts": format!("{:?}", ws_law::distance_components(&sig0, &sig1)), "forming_all": w.world.law.forming().iter().filter(|f| f.pct >= 40).map(|f| format!("{} {} {:?}{}", f.template, f.pct, f.stage, if f.blocked { " blocked" } else { "" })).collect::<Vec<_>>(), "lasting": laws,
+        "dice": dice, "deeds": deeds.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(), "death_causes": deaths, "last_words": last_words, "attention_s": w.world.law.attention().iter().map(|(v, n)| (format!("{v:?}"), json!(n))).collect::<serde_json::Map<_, _>>(), "pacing": format!("{:?}", w.world.law.pacing()), "distance_parts": format!("{:?}", ws_law::distance_components(&sig0, &sig1)), "forming_all": w.world.law.forming().iter().filter(|f| f.pct >= 40).map(|f| format!("{} {} {:?}{}", f.template, f.pct, f.stage, if f.blocked { " blocked" } else { "" })).collect::<Vec<_>>(), "lasting": laws,
         "persona": p.name, "about": p.about, "ok": true,
         "seed": settings.seed, "ticks": ticks, "game_minutes": ticks as f64 / 1200.0, "load_s": load_s, "wall_s": wall, "ticks_per_s": ticks as f64 / wall.max(1e-9), "speedup": ticks as f64 / wall.max(1e-9) / TPS as f64,
         "hardware": { "model": hw.model, "chip": hw.chip, "cores": format!("{}P+{}E", hw.p_cores, hw.e_cores), "ram_gb": hw.ram_gb, "os": hw.os, "target_verified": hw.is_target() },

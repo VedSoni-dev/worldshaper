@@ -544,6 +544,7 @@ impl Renderer {
         // a burst while the land around a new camera is still empty, then a trickle
         let tiles = if self.lod.pending() > 200 { 14 } else { 6 };
         self.lod.update(&self.gpu, &self.sections, cam_block, cam_frac, &frustum, q.far, now, tiles);
+        if !self.sections.outside { self.lod.hide(); }
         split.cull = ms(ta);
         let ta = Instant::now();
 

@@ -26,7 +26,7 @@ pub fn run(args: &Args) -> i32 {
     let mut file = match std::fs::File::create(&out) { Ok(f) => std::io::BufWriter::new(f), Err(e) => { eprintln!("soak: cannot write {}: {e}", out.display()); return 2; } };
 
     let settings = WorldSettings::default();
-    let opts = GameOpts { start: StartMode::New { name: "Soak".into(), settings: Box::new(settings.clone()), persist: true }, automation: true, workers: args.workers(), job_delay_ms: 0, lock_quality: true };
+    let opts = GameOpts { start: StartMode::New { name: "Soak".into(), settings: Box::new(settings.clone()), persist: true }, automation: true, workers: args.workers(), job_delay_ms: 0, lock_quality: true, ai: None };
     let mut off = match Offscreen::new(args.num("--width", 1280), args.num("--height", 720), opts) { Ok(o) => o, Err(e) => { eprintln!("soak: renderer failed: {e}"); return 1; } };
     off.fps = args.num("--fps", 30);
     if !off.wait_playing(180.0) { eprintln!("soak: the world did not become playable"); off.game.shutdown(); return 1; }

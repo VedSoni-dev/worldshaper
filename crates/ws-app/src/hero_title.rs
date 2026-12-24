@@ -9,17 +9,25 @@ use std::sync::Arc;
 use ws_types::*;
 use ws_voxel::{LightSection, Section};
 
-pub const WORD: &str = "WORLDSHAPER";
+/// Two rows on two terraces: the first stands above and behind the second, so the whole name is close to a square block
+/// that can be read at a glance from almost any angle in front.
+pub const ROWS: [&str; 2] = ["WORLD", "SHAPER"];
 pub const GLYPH_W: i32 = 6;
 pub const GLYPH_H: i32 = 7;
 pub const GAP: i32 = 1;
 pub const DEPTH: i32 = 3;
-/// Blocks from the first column of W to the last of R.
-pub const WORD_LEN: i32 = WORD.len() as i32 * (GLYPH_W + GAP) - GAP;
+const fn row_len(r: usize) -> i32 { let b = ROWS[r].as_bytes(); let (mut n, mut i) = (-GAP, 0); while i < b.len() { n += width(b[i]) + GAP; i += 1; } n }
+/// A W at the width of the others reads as an H: it gets two columns more for its middle stroke.
+pub const fn width(ch: u8) -> i32 { if ch == b'W' { 8 } else { GLYPH_W } }
+const W: [u8; 7] = [0b11000011, 0b11000011, 0b11011011, 0b11011011, 0b11011011, 0b11111111, 0b01100110];
+/// Blocks across the longer row.
+pub const WORD_LEN: i32 = row_len(1);
+/// How far above and behind the lower row the upper one stands.
+pub const RISE: i32 = GLYPH_H + 2;
+pub const STEP_BACK: i32 = DEPTH + 3;
 
 /// 5 x 7 capitals, top row first, bit 4 = left column. Drawn two wide per stem (see `lit`).
-const FONT: [(u8, [u8; 7]); 10] = [
-    (b'W', [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001]),
+const FONT: [(u8, [u8; 7]); 9] = [
     (b'O', [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110]),
     (b'R', [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001]),
     (b'L', [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111]),
@@ -34,6 +42,7 @@ const FONT: [(u8, [u8; 7]); 10] = [
 /// Is column `x` (0..GLYPH_W), row `y` (0 = bottom) of a letter filled? Every pixel of the 5 x 7 glyph is smeared one
 /// column to the right, which gives two-block stems and one-block bars: a slab face that still reads from 150 m.
 pub fn lit(ch: u8, x: i32, y: i32) -> bool {
+    if ch == b'W' { return (0..GLYPH_H).contains(&y) && (0..8).contains(&x) && W[(GLYPH_H - 1 - y) as usize] & (1 << (7 - x)) != 0; }
     let Some(g) = FONT.iter().find(|g| g.0 == ch) else { return false };
     if !(0..GLYPH_H).contains(&y) || !(0..GLYPH_W).contains(&x) { return false; }
     let row = g.1[(GLYPH_H - 1 - y) as usize];
@@ -69,43 +78,71 @@ pub struct Plan {
 pub struct Placement { pub origin: BlockPos, pub along: (i32, i32), pub back: (i32, i32) }
 impl Placement {
     pub fn at(&self, i: i32, y: i32, d: i32) -> BlockPos { BlockPos::new(self.origin.x + self.along.0 * i + self.back.0 * d, self.origin.y + y, self.origin.z + self.along.1 * i + self.back.1 * d) }
-    pub fn centre(&self) -> Vec3 { let a = self.at(0, 0, 0).center(); let b = self.at(WORD_LEN - 1, GLYPH_H - 1, DEPTH - 1).center(); (a + b) * 0.5 }
+    pub fn centre(&self) -> Vec3 { let a = self.at(0, 0, 0).center(); let b = self.at(WORD_LEN - 1, RISE + GLYPH_H - 1, STEP_BACK + DEPTH - 1).center(); (a + b) * 0.5 }
+    /// Bottom front left block of row `r`.
+    pub fn row(&self, r: usize) -> BlockPos { self.at((WORD_LEN - row_len(r)) / 2, if r == 0 { RISE } else { 0 }, if r == 0 { STEP_BACK } else { 0 }) }
+    /// The corners of the front of both rows: what a camera must keep in view.
+    pub fn corners(&self) -> [Vec3; 8] {
+        let mut out = [Vec3::ZERO; 8]; let (al, f) = (self.reading(), self.front());
+        for r in 0..2 { let o = self.row(r).center() - al * 0.5 + f * 0.5 - Vec3::Y * 0.5; for k in 0..4 { out[r * 4 + k] = o + al * if k & 1 == 1 { row_len(r) as f32 } else { 0.0 } + Vec3::Y * if k & 2 == 2 { GLYPH_H as f32 } else { 0.0 }; } }
+        out
+    }
     /// Unit vector towards the reader.
     pub fn front(&self) -> Vec3 { Vec3::new(-self.back.0 as f32, 0.0, -self.back.1 as f32) }
     pub fn reading(&self) -> Vec3 { Vec3::new(self.along.0 as f32, 0.0, self.along.1 as f32) }
 }
 
-/// The letters, planted: every column of a letter is carried down to `ground(x, z)` (the top solid block) so that a
-/// dip in the meadow never leaves a letter hanging. Letters rise one after another, each from its foot upwards, starting
-/// at the last letter (where the opening shot stands) and running back to the first.
-pub fn word(p: &Placement, block: Cell, foot: Cell, ground: &dyn Fn(i32, i32) -> i32) -> Plan {
-    const LETTER_EVERY: f32 = 0.42;
-    const ROW_EVERY: f32 = 0.12;
+/// What the word is made of.
+#[derive(Clone, Copy)]
+pub struct Stuff { pub letter: Cell, pub foot: Cell, pub earth: Cell, pub turf: Cell }
+
+/// The two rows, planted: every column of the lower one is carried down to `ground(x, z)` (the top solid block) so that a
+/// dip in the meadow never leaves a letter hanging; the upper one stands on a grassed bank that rises first. Letters come
+/// in reading order, each from its foot upwards, and all of them stand within three seconds.
+pub fn word(p: &Placement, m: Stuff, ground: &dyn Fn(i32, i32) -> i32) -> Plan {
+    const LETTER_EVERY: f32 = 0.15;
+    const ROW_EVERY: f32 = 0.07;
+    const BANK_SECS: f32 = 0.7;
     let mut plan = Plan { centre: p.centre(), ..Default::default() };
-    for (li, ch) in WORD.bytes().enumerate() {
-        let i0 = li as i32 * (GLYPH_W + GAP);
-        let t0 = (WORD.len() - 1 - li) as f32 * LETTER_EVERY;
-        for x in 0..GLYPH_W { for d in 0..DEPTH {
-            for y in 0..GLYPH_H {
-                if !lit(ch, x, y) { continue; }
-                let at = p.at(i0 + x, y, d);
-                let jitter = hash01(at.x as u32 ^ (at.z as u32) << 11, at.y as u32 ^ 0x51) * 0.30;
-                plan.pieces.push(Piece { at, t: t0 + y as f32 * ROW_EVERY + jitter, cell: block });
-            }
-            // A foot under every column that reaches the baseline.
-            if lit(ch, x, 0) {
-                let b = p.at(i0 + x, 0, d);
-                let g = ground(b.x, b.z);
-                for y in (g + 1)..b.y { if b.y - y <= 6 { plan.pieces.push(Piece { at: BlockPos::new(b.x, y, b.z), t: t0 + hash01(b.x as u32, y as u32 ^ (b.z as u32) << 9) * 0.2, cell: foot }); } }
-            }
-        } }
-        let c = (p.at(i0, 0, 0).center() + p.at(i0 + GLYPH_W - 1, GLYPH_H - 1, DEPTH - 1).center()) * 0.5;
-        plan.sites.push(Site { at: c, size: GLYPH_H as f32, t0: (t0 - 0.35).max(0.0), secs: GLYPH_H as f32 * ROW_EVERY + 0.55 });
+    // The bank: a flat top one block wider than the letters all round, its ends stepping down into the meadow.
+    for d in (STEP_BACK - 1)..=(STEP_BACK + DEPTH + 1) { for i in -9..(WORD_LEN + 9) {
+        let out = (-1 - i).max(i - WORD_LEN).max(0);
+        let top = RISE - 1 - out;
+        let b = p.at(i, 0, d);
+        let g = ground(b.x, b.z);
+        for y in (g + 1)..=(b.y + top) {
+            if b.y - y > 8 { continue; }
+            let t = ((y - b.y).max(0) as f32 / RISE as f32) * BANK_SECS + hash01(b.x as u32 ^ (b.z as u32) << 10, y as u32) * 0.12;
+            plan.pieces.push(Piece { at: BlockPos::new(b.x, y, b.z), t, cell: if y == b.y + top { m.turf } else { m.earth } });
+        }
+    } }
+    let mut nth = 0;
+    for (r, row) in ROWS.iter().enumerate() {
+        let o = p.row(r); let base = Placement { origin: o, ..*p };
+        let mut next = 0;
+        for ch in row.bytes() {
+            let i0 = next; next += width(ch) + GAP;
+            let t0 = 0.55 + nth as f32 * LETTER_EVERY; nth += 1;
+            for x in 0..width(ch) { for d in 0..DEPTH {
+                for y in 0..GLYPH_H {
+                    if !lit(ch, x, y) { continue; }
+                    let at = base.at(i0 + x, y, d);
+                    let jitter = hash01(at.x as u32 ^ (at.z as u32) << 11, at.y as u32 ^ 0x51) * 0.18;
+                    plan.pieces.push(Piece { at, t: t0 + y as f32 * ROW_EVERY + jitter, cell: m.letter });
+                }
+                // A foot under every column that reaches the baseline of the lower row.
+                if r == 1 && lit(ch, x, 0) {
+                    let b = base.at(i0 + x, 0, d);
+                    let g = ground(b.x, b.z);
+                    for y in (g + 1)..b.y { if b.y - y <= 6 { plan.pieces.push(Piece { at: BlockPos::new(b.x, y, b.z), t: t0 + hash01(b.x as u32, y as u32 ^ (b.z as u32) << 9) * 0.2, cell: m.foot }); } }
+                }
+            } }
+        }
     }
     plan.pieces.sort_by(|a, b| a.t.total_cmp(&b.t));
     plan.secs = plan.pieces.last().map_or(0.0, |x| x.t);
     // A forecourt as well: nothing tall between the word and whoever reads it.
-    let (a, b) = (p.at(-4, -2, -30), p.at(WORD_LEN + 13, GLYPH_H + 14, DEPTH + 2));
+    let (a, b) = (p.at(-16, -4, -64), p.at(WORD_LEN + 16, RISE + GLYPH_H + 10, STEP_BACK + DEPTH + 4));
     plan.clear = Some((BlockPos::new(a.x.min(b.x), a.y, a.z.min(b.z)), BlockPos::new(a.x.max(b.x), b.y, a.z.max(b.z))));
     plan
 }
@@ -262,46 +299,45 @@ mod tests {
     use super::*;
     #[test]
     fn every_letter_of_the_word_has_a_glyph_and_stands_on_its_baseline() {
-        for ch in WORD.bytes() {
-            assert!(FONT.iter().any(|g| g.0 == ch), "no glyph for {}", ch as char);
-            assert!((0..GLYPH_W).any(|x| lit(ch, x, 0)), "{} has nothing on the baseline", ch as char);
-            assert!((0..GLYPH_W).any(|x| lit(ch, x, GLYPH_H - 1)), "{} has no top row", ch as char);
-            assert!(!lit(ch, GLYPH_W, 0) && !lit(ch, -1, 0) && !lit(ch, 0, GLYPH_H));
+        for ch in ROWS.iter().flat_map(|r| r.bytes()) {
+            assert!(ch == b'W' || FONT.iter().any(|g| g.0 == ch), "no glyph for {}", ch as char);
+            assert!((0..width(ch)).any(|x| lit(ch, x, 0)), "{} has nothing on the baseline", ch as char);
+            assert!((0..width(ch)).any(|x| lit(ch, x, GLYPH_H - 1)), "{} has no top row", ch as char);
+            assert!(!lit(ch, width(ch), 0) && !lit(ch, -1, 0) && !lit(ch, 0, GLYPH_H));
         }
     }
     #[test]
-    fn the_word_is_planted_and_rises_from_its_last_letter() {
+    fn the_word_is_planted_on_two_terraces_and_reads_from_the_first_letter() {
         let p = Placement { origin: BlockPos::new(10, 100, -20), along: (1, 0), back: (0, -1) };
-        let plan = word(&p, Cell(5), Cell(6), &|x, _| 96 + (x & 1));
-        assert!(plan.pieces.len() > 300 && plan.sites.len() == WORD.len());
+        let plan = word(&p, Stuff { letter: Cell(5), foot: Cell(6), earth: Cell(7), turf: Cell(8) }, &|x, _| 96 + (x & 1));
         assert!(plan.pieces.windows(2).all(|w| w[0].t <= w[1].t));
-        // Feet reach the ground under every baseline column, and nothing is below the ground.
         let lowest = plan.pieces.iter().map(|x| x.at.y).min().unwrap();
         assert!((97..=98).contains(&lowest), "lowest piece at {lowest}");
-        // The first piece belongs to the R at the end, the last to the W.
-        assert!(plan.pieces[0].at.x >= 10 + WORD_LEN - GLYPH_W && plan.pieces.last().unwrap().at.x < 10 + GLYPH_W);
-        assert!((p.centre() - Vec3::new(10.0 + WORD_LEN as f32 * 0.5, 103.5, -20.0)).length() < 1.0);
-        assert!(plan.secs > 3.0 && plan.secs < 7.0, "assembly takes {}", plan.secs);
+        let letters: Vec<_> = plan.pieces.iter().filter(|x| x.cell == Cell(5)).collect();
+        assert!(letters[0].at.y >= 100 + RISE && letters.last().unwrap().at.y < 100 + GLYPH_H, "WORLD first, then SHAPER");
+        // every column of the upper row stands on the bank
+        for l in letters.iter().filter(|l| l.at.y == 100 + RISE) { assert!(plan.pieces.iter().any(|b| b.cell == Cell(8) && b.at == l.at.down()), "{:?} hangs", l.at); }
+        assert!(plan.secs > 1.5 && plan.secs < 3.2, "assembly takes {}", plan.secs);
     }
     #[test]
     fn a_build_only_fills_air_and_gives_the_world_back() {
         let reg = Registry::default();
         let p = Placement { origin: BlockPos::new(2, 4, 2), along: (1, 0), back: (0, 1) };
-        let mut b = Build::new(word(&p, Cell(5), Cell(6), &|_, _| 3), &reg);
+        let mut b = Build::new(word(&p, Stuff { letter: Cell(5), foot: Cell(5), earth: Cell(5), turf: Cell(5) }, &|_, _| 3), &reg);
         assert!(!b.ready());
         let mut meshes = MeshDirector::new();
         let mut cells = vec![Cell::AIR; SECTION_VOLUME];
-        cells[BlockPos::new(2, 4, 2).local()] = Cell(9);
+        cells[BlockPos::new(3, 4, 2).local()] = Cell(9);
         let light = Arc::new(LightSection::uniform(0xF0));
         for s in b.zone().to_vec() { let sec = Arc::new(if s == SectionPos::new(0, 0, 0) { Section::from_cells(&cells) } else { Section::default() }); meshes.on_section(s, sec.clone(), light.clone(), 3, false, 0); b.on_section(s, &sec, &light, 3); }
         assert!(b.ready());
         b.start(); b.finish();
         assert!(b.update(0.1, &mut meshes, 1));
         assert!(b.standing());
-        assert_eq!(meshes.cell(BlockPos::new(2, 4, 2)), Some(Cell(9)), "an existing block is never overwritten");
-        assert_eq!(meshes.cell(BlockPos::new(2, 5, 2)), Some(Cell(5)));
+        assert_eq!(meshes.cell(BlockPos::new(3, 4, 2)), Some(Cell(9)), "an existing block is never overwritten");
+        assert_eq!(meshes.cell(BlockPos::new(6, 5, 2)), Some(Cell(5)));
         b.remove(&mut meshes, 2);
-        assert_eq!(meshes.cell(BlockPos::new(2, 5, 2)), Some(Cell::AIR));
-        assert_eq!(meshes.cell(BlockPos::new(2, 4, 2)), Some(Cell(9)));
+        assert_eq!(meshes.cell(BlockPos::new(6, 5, 2)), Some(Cell::AIR));
+        assert_eq!(meshes.cell(BlockPos::new(3, 4, 2)), Some(Cell(9)));
     }
 }

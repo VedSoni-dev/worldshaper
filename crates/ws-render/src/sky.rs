@@ -227,9 +227,10 @@ pub fn env_mood(sky: &SkyState, m: &Mood) -> Env {
 
     let night = 1.0 - day;
     // a sky that a law has made near black shows its stars by day
-    let void = sstep(0.30, 0.06, bright);
-    let stars = night.max(void) * m.stars.min(1.6) * (1.0 - overcast);
+    // (not underground: a dark cave biome's sky tint is not a sky the player can see)
     let cave = sky.in_cave.clamp(0.0, 1.0);
+    let void = sstep(0.30, 0.06, bright) * (1.0 - cave);
+    let stars = night.max(void) * m.stars.min(1.6) * (1.0 - overcast);
     // Haze is the horizon's colour (which already leans to the biome's fog), a touch bluer and deeper.
     let mut fog_tint = (fog_k / haze_k).clamp(Vec3::splat(0.5), Vec3::splat(2.0)) * Vec3::new(0.84, 0.92, 1.0) * 0.94;
     let mut fog_density = (0.0017 * thickness(m.fog) + (dens - 0.0017)) * m.air;

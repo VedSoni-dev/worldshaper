@@ -58,6 +58,8 @@ pub struct HeroIn<'a> {
     pub covered: bool,
     /// The first-run card stands in the lower left.
     pub greeting: bool,
+    /// Share of the width the signpost takes on the left.
+    pub left: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -80,7 +82,7 @@ pub struct Hero {
     snap: Snapshot, draws: Vec<Draw>,
     cover: f32, cut_cover: f32, cover_rgb: [[u8; 3]; 2], sampled: bool,
     par: Vec2, lift: f32, flash: f32, tint: (Vec3, Vec3, f32, f32), seed: u64,
-    cam: Camera, fx_shock: Sym, fx_spark: Sym, fx_motes: Sym, people_sent: bool,
+    cam: Camera, fx_shock: Sym, fx_spark: Sym, fx_motes: Sym, people_sent: bool, /** which HudView and biome `snap.hud` was made from */ land: (usize, u8),
 }
 
 impl Default for Hero { fn default() -> Self { Self::new() } }
@@ -96,7 +98,7 @@ impl Hero {
             snap: Snapshot::default(), draws: Vec::with_capacity(4), cover: 1.0, cut_cover: 0.0, cover_rgb: DAWN, sampled: false,
             par: Vec2::ZERO, lift: 0.0, flash: 0.0, tint: (Vec3::ONE, Vec3::ONE, 1.0, 1.0), seed: 0x5EED,
             cam: Camera { pos: Vec3::new(0.0, 120.0, 0.0), yaw: 0.0, pitch: 0.0, fov_deg: 50.0, third_person: false },
-            fx_shock: Sym::new("shock"), fx_spark: Sym::new("spark"), fx_motes: Sym::new("glow_motes"), people_sent: false }
+            fx_shock: Sym::new("shock"), fx_spark: Sym::new("spark"), fx_motes: Sym::new("glow_motes"), people_sent: false, land: (0, 255) }
     }
 
     /// The hero's own view of the world: its sky and its cast. Give this to the renderer instead of the session's.
@@ -142,7 +144,8 @@ impl Hero {
         self.builds = [None, None];
         if let (Some(p), Some(block)) = (&stage.title, pick(&["chalk", "stonework", "stone"])) {
             let ground = |x: i32, z: i32| g.ground_y(x, z);
-            self.builds[0] = Some(Build::new(title::word(p, block, block, &ground), reg));
+            let earth = pick(&["loam", "dirt"]).unwrap_or(block); let turf = pick(&["meadow_turf", "turf"]).unwrap_or(earth);
+            self.builds[0] = Some(Build::new(title::word(p, title::Stuff { letter: block, foot: block, earth, turf }, &ground), reg));
         }
         if let (Some(base), Some(wall)) = (stage.tower, pick(&["stonework", "brick", "stone"])) {
             let cap = pick(&["plank", "stonework"]).unwrap_or(wall);
@@ -170,7 +173,6 @@ impl Hero {
         self.at = 0;
         if let Some(b) = &mut self.builds[0] { b.restart(); if !assemble { b.finish(); } }
         if let Some(b) = &mut self.builds[1] { b.restart(); }
-        if !assemble && !i.reduce_motion { self.at = self.next_shot(0); }
         self.arm();
     }
 
@@ -226,9 +228,12 @@ impl Hero {
 
         // ---- camera ----
         let u = if i.reduce_motion { if shot.once { 1.0 } else { 0.6 } } else { t / shot.secs };
-        let (mut eye, look) = (shot.eye.at(u), shot.look.at(u));
         let fov = shot.fov.0 + (shot.fov.1 - shot.fov.0) * u;
         let aspect = if i.size[1] > 1.0 { (i.size[0] / i.size[1]).clamp(0.5, 4.0) } else { 16.0 / 9.0 };
+        // The name keeps clear of the signpost, or of the first-run card in the lower left.
+        let fitted = shot.fit.map(|f| f.camera(u, fov, aspect, if i.greeting { [0.10, 0.06, 0.95, 0.50] } else { [(i.left + 0.035).clamp(0.05, 0.6), 0.12, 0.955, 0.80] }));
+        let fov = fitted.map_or(fov, |f| f.3);
+        let (mut eye, look) = match fitted { Some((e, yaw, pitch, _)) => (e, e + crate::camera::forward(yaw, pitch) * 50.0), None => (shot.eye.at(u), shot.look.at(u)) };
         if !shot.free {
             // Stay out of the ground and out of tree crowns.
             let b = BlockPos::from_vec(eye);
@@ -255,7 +260,7 @@ impl Hero {
         let (yaw, pitch) = aim(eye, look);
         let off = (shot.frame_x * (fov.to_radians() * 0.5).tan() * aspect).atan();
         // The very first launch has a card in the lower left: the word stands above and beside it.
-        let (off, pitch) = if i.greeting { let th = (fov.to_radians() * 0.5).tan(); (((shot.frame_x + 0.10) * th * aspect).atan(), pitch - (0.30 * th).atan()) } else { (off, pitch) };
+        let (off, pitch) = if i.greeting && fitted.is_none() { let th = (fov.to_radians() * 0.5).tan(); (((shot.frame_x + 0.10) * th * aspect).atan(), pitch - (0.30 * th).atan()) } else { (off, pitch) };
         let cam = Camera { pos: eye, yaw: crate::camera::wrap_angle(yaw - off), pitch, fov_deg: fov, third_person: false };
         self.cam = cam;
 
@@ -361,7 +366,9 @@ impl Hero {
         let s = &mut self.snap;
         s.tick = i.snap.tick; s.publish_ns = i.snap.publish_ns; s.paused = false; s.sky = sky;
         s.player = PlayerView { target: None, target_entity: EntityId::NONE, dig: 0.0, hurt_flash: 0.0, swing: 0, ..i.snap.player };
-        if !Arc::ptr_eq(&s.hud, &i.snap.hud) { s.hud = i.snap.hud.clone(); }
+        // The look of a land hangs on its name. The paused world has not walked anywhere yet, and the camera stands elsewhere.
+        let here = i.generator.ground(cam.pos.x.floor() as i32 , cam.pos.z.floor() as i32).biome; let from = Arc::as_ptr(&i.snap.hud) as usize;
+        if self.land != (from, here) { self.land = (from, here); let mut hud = (*i.snap.hud).clone(); hud.biome = reg.biomes.get(here as usize).map(|b| b.name.clone()).unwrap_or_default(); s.hud = Arc::new(hud); }
         s.ents.clear();
         if !self.cast.is_empty() {
             if !self.people_sent { self.people_sent = true; renderer.people(self.cast.looks.clone()); }

@@ -11,6 +11,18 @@ const SPEED: Fmt = Fmt::Named(&[(0.0, "Still"), (25.0, "Slow"), (75.0, "Normal")
 const WILD: Fmt = Fmt::Named(&[(0.0, "Grounded"), (50.0, "Odd"), (100.0, "Strange"), (200.0, "Unhinged")]);
 const DIRECTORS: [&str; 8] = ["Balanced, a bit of everything", "Gentle growth, few shocks", "Harmless reversals", "Loss and consequence", "Protects what you build", "Nature takes the lead", "Anything, any time", "No one is watching"];
 
+/// One request the AI was asked, as the AI tab shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AiRow { pub kind: String, pub source: String, pub ok: bool, pub cached: bool, pub millis: u32, pub line: String, /** seconds ago */ pub ago: u32 }
+/// Everything the in-game AI tab shows. ws-app fills it about once a second.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AiPage {
+    /** what is answering, "" = nothing (built-in only) */ pub provider: Option<AiProvider>, pub model: String, /** one plain line from the provider: "Connected to …", or what is wrong */ pub note: String,
+    pub answered: u32, pub from_cache: u32, pub failed: u32, pub sent_today: u32, pub cap: u32, pub rows: Vec<AiRow>,
+    /** None = never tried; Some((running, ok, millis, line)) */ pub test: Option<(bool, bool, u32, String)>,
+    /** this world lets the AI add things */ pub world_on: bool,
+}
+
 /// How many options differ between two settings (each becomes one History entry when applied).
 pub fn changes(a: &WorldSettings, b: &WorldSettings) -> usize {
     let (x, y) = (&a.rules, &b.rules);
@@ -165,12 +177,55 @@ impl GameUi {
         if resp.visible { self.opts = Some(o); }
     }
 
+    // ---------- AI: what is answering, what it did, and the switch ----------
+    fn ai_tab(ui: &mut Ui, ai: &AiPage, s: &mut AppSettings) {
+        let th = ui.th;
+        ui.section("ANSWERING NOW");
+        let (word, color) = match ai.provider { Some(p) if p != AiProvider::Off => (tmp!("{}{}{}", p.label(), if ai.model.is_empty() { "" } else { " \u{00B7} " }, ai.model), th.good), _ => (tmp!("Built-in only: nothing is connected"), th.ink2) };
+        let r = ui.alloc(0.0, 26.0); ui.fill(Rect::new(r.x, r.y + 10.0, 7.0, 7.0), 3.5, color); ui.text_in(Rect::new(r.x + 16.0, r.y, r.w - 16.0, r.h), &word, TextStyle::BodyEm, th.ink1, Align::Left);
+        if !ai.note.is_empty() { ui.paragraph(&ai.note, TextStyle::Callout, th.ink2); }
+        if !ai.world_on { ui.paragraph("This world has AI switched off in its own options, so nothing new is asked here.", TextStyle::Callout, th.warn); }
+        ui.section("USE");
+        pick(ui, "Provider", &mut s.ai_provider, &[AiProvider::Server, AiProvider::Local, AiProvider::Auto, AiProvider::Off], &["Your server", "This Mac", "Automatic", "Off"], true);
+        match s.ai_provider {
+            AiProvider::Server => {
+                let target = &mut s.ai_target; ui.setting_row("Address", |ui, r| { ui.put(r).text_field("ai_server_url_g", target, "https://gateway.api.tamu.ai/v1", 160, false); });
+                let model = &mut s.ai_model; ui.setting_row("Model", |ui, r| { ui.put(r).text_field("ai_model_g", model, "google/gemma-4-31B-it", 64, false); });
+                ui.label("The key is set on the Home screen (Settings, AI) and kept in the Keychain.", TextStyle::Caption, th.ink3);
+            }
+            AiProvider::Local => { let model = &mut s.ai_model; ui.setting_row("Model", |ui, r| { ui.put(r).text_field("ai_model_l", model, "Largest installed Qwen that fits", 64, false); }); ui.label("Runs with Ollama on this Mac: free and private, slower and simpler.", TextStyle::Caption, th.ink3); }
+            _ => {}
+        }
+        if s.ai_provider != AiProvider::Off {
+            let r = ui.alloc(0.0, 40.0); let (b, rest) = r.split_left(112.0); let running = matches!(ai.test, Some((true, ..)));
+            ui.enabled_if(!running, "Still asking", |ui| { if ui.put(b.inset_xy(0.0, 2.0)).button("Try it", ButtonKind::Normal).clicked { ui.emit(UiAction::TestAi); } });
+            let tr = Rect::new(rest.x + 14.0, rest.y, rest.w - 14.0, rest.h);
+            match &ai.test {
+                None => ui.text_in(tr, "Asks for one line and times it.", TextStyle::Callout, th.ink2, Align::Left),
+                Some((true, ..)) => ui.text_in(tr, "Asking\u{2026}", TextStyle::Callout, th.info, Align::Left),
+                Some((false, ok, ms, line)) => { let t = if *ok { tmp!("Answered in {}.{} s", ms / 1000, ms % 1000 / 100) } else { tmp!("No answer") }; ui.text_in(tr, &t, TextStyle::BodyEm, if *ok { th.good } else { th.bad }, Align::Left); if !line.is_empty() { ui.paragraph(&ws_types::text::clean(line, 200), TextStyle::Callout, th.ink2); } }
+            }
+        }
+        ui.section("SO FAR");
+        let cap = if ai.cap == 0 { tmp!("") } else { tmp!(" \u{00B7} {} of {} sent today", ai.sent_today, ai.cap) };
+        ui.paragraph(&tmp!("{} answered \u{00B7} {} remembered \u{00B7} {} fell back to built-in{}", ai.answered, ai.from_cache, ai.failed, cap), TextStyle::Callout, th.ink2);
+        ui.section("WHAT IT DID");
+        if ai.rows.is_empty() { ui.paragraph("Nothing asked yet. Talk to someone, describe a new thing, or let a day pass; each request shows up here with what came back.", TextStyle::Callout, th.ink3); }
+        for row in ai.rows.iter().take(16) {
+            let ago = if row.ago < 60 { tmp!("{} s ago", row.ago) } else if row.ago < 3600 { tmp!("{} min ago", row.ago / 60) } else { tmp!("{} h ago", row.ago / 3600) };
+            let how = if row.cached { tmp!("remembered") } else if row.millis >= 1000 { tmp!("{}.{} s", row.millis / 1000, row.millis % 1000 / 100) } else { tmp!("{} ms", row.millis) };
+            let head = tmp!("{} \u{00B7} {} \u{00B7} {} \u{00B7} {}", row.kind, ws_types::text::clean(&row.source, 40), how, ago);
+            let r = ui.alloc(0.0, 20.0); ui.fill(Rect::new(r.x, r.y + 7.0, 6.0, 6.0), 3.0, if row.ok { th.good } else { th.warn }); ui.text_in(Rect::new(r.x + 14.0, r.y, r.w - 14.0, r.h), &head, TextStyle::Caption, th.ink2, Align::Left);
+            ui.paragraph(&row.line, TextStyle::Callout, if row.ok { th.ink1 } else { th.ink2 }); ui.space(4.0);
+        }
+    }
+
     // ---------- Settings (the ones worth reaching mid-game) ----------
     pub(crate) fn settings(&mut self, ui: &mut Ui, app: &AppSettings) {
         let open = self.overlay == Overlay::Settings; if !open && self.app_edit.is_none() { return; }
         let mut s = self.app_edit.take().unwrap_or_else(|| Box::new(app.clone())); let before = (*s).clone(); let mut tab = self.set_tab;
         let resp = ui.sheet("quick-settings", "Settings", open, true, |ui, sh| {
-            ui.area_gap(sh.sidebar.inset(12.0), 2.0, |ui| { for (i, (name, icon)) in [("Display", Icon::Sun), ("Controls", Icon::Hand), ("Sound", Icon::Sound), ("Comfort", Icon::Eye)].iter().enumerate() { if ui.sidebar_row(name, Some(*icon), tab == i).clicked { tab = i; } } });
+            ui.area_gap(sh.sidebar.inset(12.0), 2.0, |ui| { for (i, (name, icon)) in [("Display", Icon::Sun), ("Controls", Icon::Hand), ("Sound", Icon::Sound), ("Comfort", Icon::Eye), ("AI", Icon::Spark)].iter().enumerate() { if ui.sidebar_row(name, Some(*icon), tab == i).clicked { tab = i; } } });
             ui.scroll("settings", sh.body.inset_xy(32.0, 0.0), |ui| {
                 ui.space(12.0);
                 match tab {
@@ -179,6 +234,7 @@ impl GameUi {
                         ui.section("INTERFACE"); pct8(ui, "Interface size", &mut s.ui_scale_pct, 80.0, 150.0, 5.0, Fmt::Pct); }
                     1 => { ui.section("LOOKING AND MOVING"); pct(ui, "Mouse sensitivity", &mut s.mouse_sensitivity_pct, 10.0, 300.0, 5.0, Fmt::Pct); ui.toggle("Invert vertical look", &mut s.invert_y); ui.toggle("Sprint stays on", &mut s.toggle_sprint); ui.toggle("Crouch stays on", &mut s.toggle_crouch); ui.toggle("Camera bob", &mut s.view_bob); }
                     2 => { ui.section("VOLUME"); for (l, v) in [("Everything", &mut s.vol_master), ("Music", &mut s.vol_music), ("World", &mut s.vol_world), ("Voices", &mut s.vol_voices), ("Interface", &mut s.vol_ui)] { pct8(ui, l, v, 0.0, 100.0, 5.0, Fmt::Pct); } ui.toggle("Captions", &mut s.captions); }
+                    4 => Self::ai_tab(ui, &self.ai, &mut s),
                     _ => { ui.section("SEEING"); ui.toggle("Plain interface", &mut s.plain_ui); ui.toggle("Larger text", &mut s.large_text); ui.toggle("High contrast", &mut s.high_contrast); pick(ui, "Colour vision", &mut s.color_vision, ColorVision::ALL, &["Off", "Protan", "Deutan", "Tritan"], true);
                         ui.section("MOTION"); ui.toggle("Reduce motion", &mut s.reduce_motion); ui.toggle("Limit flashes", &mut s.reduce_flashes); pct8(ui, "Particles", &mut s.particles_pct, 0.0, 100.0, 10.0, Fmt::Pct); }
                 }
@@ -210,6 +266,7 @@ impl GameUi {
                 if ui.put(Rect::new(inner.x + inner.w * 0.5 + 4.0, inner.bottom() - 36.0, inner.w * 0.5 - 4.0, 36.0)).button("Respawn", ButtonKind::Primary).clicked { act = 1; } });
         });
         let _ = resp;
+        if open && act == 0 && ui.key(UiKey::Enter) { act = 1; }
         if act == 1 { ui.emit(UiAction::Command(Command::Respawn)); self.close(); } else if act == 2 { self.overlay = Overlay::History; }
     }
 }

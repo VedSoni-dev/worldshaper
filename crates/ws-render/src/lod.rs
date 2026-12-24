@@ -141,6 +141,8 @@ impl Lod {
         }
     }
 
+    /// Nothing of the distance can be seen from here (deep in a cave): draw none of it this frame.
+    pub fn hide(&mut self) { self.solid.clear(); self.fading.clear(); self.trees_solid.clear(); self.trees_fading.clear(); self.quads = 0; }
     /// Mesh what changed (bounded per frame), drop tiles that fell far behind, and list what to draw.
     pub fn update(&mut self, gpu: &Gpu, secs: &Sections, cam_block: IVec3, cam_frac: Vec3, frustum: &Frustum, far: f32, now: f32, budget: usize) {
         let cam_col = ColumnPos::new(cam_block.x >> 5, cam_block.z >> 5);

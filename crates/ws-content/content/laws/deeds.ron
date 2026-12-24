@@ -1402,7 +1402,7 @@
     ],
   ),
   tier: Epochal, wild: 2, group: Folk, aspect: "hivemind",
-  feeds: [(src: LawActive("rumour_mill"), pts_pct: 300), (src: Deed(Claim)), (src: Deed(Talk), pts_pct: 60)],
+  feeds: [(src: LawActive("rumour_mill"), pts_pct: 300), (src: Deed(Claim))],
   omen: "You sneezed by the well and three people at the far end of the village said bless you.",
   omen_rules: [
     (host: (kinds: 4), rule: (on: Sees(what: (kinds: 4)), do: [Goal(who: Me, goal: Talk, toward: Other, dur: 100)], chance: 3000, cooldown: 1200)),

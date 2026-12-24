@@ -41,7 +41,7 @@ impl GameUi {
             // What the key does: a wooden key and a word.
             if !hud.hint.is_empty() {
                 let (capk, rest) = crate::game::split_hint(&hud.hint); let cw = if capk.is_empty() { 0.0 } else { ui.key_cap_w(capk) + 8.0 }; let room = 300.0 - cw;
-                ui.face_lines(rest, Typeface::Fell, 18.5, room); let lines = std::mem::take(&mut ui.lines); let n = lines.len().min(3); let mut tw = 0.0f32; for (a, b) in lines.iter().take(n) { tw = tw.max(ui.face_measure(&rest[*a as usize..*b as usize], Typeface::Fell, 18.5)); }
+                ui.face_lines(rest, Typeface::Fell, 18.5, room); let lines = std::mem::take(&mut ui.lines); let n = lines.len().min(6); let mut tw = 0.0f32; for (a, b) in lines.iter().take(n) { tw = tw.max(ui.face_measure(&rest[*a as usize..*b as usize], Typeface::Fell, 18.5)); }
                 let tw = tw.min(room); let x = (l.prompt.center()[0] - (cw + tw) * 0.5).round();
                 Self::scrap_under(ui, Rect::new(x - 14.0, l.prompt.y - 1.0, cw + tw + 28.0, 9.0 + 21.0 * n as f32), 61, 1.0);
                 if !capk.is_empty() { ui.key_cap_at(Rect::new(x, l.prompt.y + 3.5, cw - 8.0, 21.0), capk); }
@@ -75,15 +75,15 @@ impl GameUi {
             }
         }
         // A law has settled: a page corner flips in from the top and takes a seal.
-        if let Some(b) = self.banners.front() {
+        if let Some(b) = self.banners.front().filter(|b| b.age > 0.0) {
             let p = ui.presence("law-page", b.age < b.hold); let drop = if ui.a11y().reduce_motion { 0.0 } else { (1.0 - p) * -70.0 }; let lw = l.banner.w - 110.0;
-            let lines = (ui.face_wrap_height(&b.line, Typeface::TextItalic, 15.5, 19.0, lw) / 19.0).round().clamp(1.0, 3.0); let r = Rect::new(l.banner.x - 10.0, l.banner.y - 34.0 + drop, l.banner.w + 20.0, 78.0 + 19.0 * lines);
+            let lines = (ui.face_wrap_height(&b.line, Typeface::TextItalic, 15.5, 19.0, lw) / 19.0).round().clamp(1.0, 3.0); let r = Rect::new(l.banner.x - 10.0, l.banner.y - 34.0 + drop, l.banner.w + 20.0, 92.0 + 19.0 * lines);
             let (title, line, kind, age) = (&b.title, &b.line, b.kind, b.age);
             ui.with_alpha(p.min(1.0), |ui| ui.with_rot(0.012 + (1.0 - p) * 0.06, [r.center()[0], r.y], |ui| {
                 ui.stuff(r, Stuff::Paper).edge(Edge::Deckle).sides(SIDE_LEFT | SIDE_RIGHT | SIDE_BOTTOM).lift(7.0).thick(2.0).curl(1.0).seed(17).draw();
                 let subject = Sketch::of_words(title, &reg); let subject = if matches!(subject, Sketch::Unknown) { Sketch::of_words(line, &reg) } else { subject };
-                ui.sketch(Rect::new(r.x + 16.0, r.y + 38.0, 50.0, 50.0), &subject, &Pen::ink(1.15).seed(5).progress((age / 0.9).min(1.0)));
-                ui.write_max(r.x + 78.0, r.y + 36.0, title, Typeface::Fell, 22.0, rgb(INK), lw); ui.write_wrap(Rect::new(r.x + 78.0, r.y + 64.0, lw, 0.0), line, Typeface::TextItalic, 15.5, 19.0, rgba(INK, 0.75), 3, 1.0);
+                ui.sketch(Rect::new(r.x + 12.0, r.y + 40.0, 60.0, 60.0), &subject, &Pen::ink(1.15).seed(5).progress((age / 0.9).min(1.0)));
+                let size = (30.0 * (lw + 10.0) / ui.face_measure(title, Typeface::Fell, 30.0).max(1.0)).clamp(19.0, 30.0); ui.write_max(r.x + 84.0, r.y + 36.0 + (30.0 - size) * 0.8, title, Typeface::Fell, size, rgb(INK), lw + 16.0); ui.write_wrap(Rect::new(r.x + 84.0, r.y + 75.0, lw, 0.0), line, Typeface::TextItalic, 15.5, 19.0, rgba(INK, 0.75), 3, 1.0);
                 // The thud of wax.
                 let sp = ((age - 0.35) / 0.18).clamp(0.0, 1.0); if sp > 0.0 { let c = [r.right() - 34.0, r.bottom() - 30.0]; ui.seal(c, 15.0 * (1.5 - 0.5 * sp), rgb(WAX), 6, sp); let (icon, _) = ui.th.cause(kind); ui.icon(Rect::new(c[0] - 7.0, c[1] - 7.0, 14.0, 14.0), icon, rgba(0x4A0F0A, 0.7 * sp)); }
                 let k = crate::guide::key_of(app, Action::History); let kw = ui.key_cap_w(k); ui.key_cap_at(Rect::new(r.right() - 62.0 - kw, r.bottom() - 40.0, kw, 20.0), k);
@@ -92,12 +92,12 @@ impl GameUi {
         // Whispers: a handwritten line each on a torn strip, wrapped so it never reaches the belt. The newest is lowest.
         // They wait while a giant is being fought.
         if (!quiet || self.overlay.is_bench()) && hud.boss.is_none() {
-            let mut bottom = l.whisper.bottom() + 2.0;
+            let mut bottom = l.whisper.bottom() + 2.0; let floor = self.guide.note_floor(ui.canvas());
             for (i, w) in self.whispers.iter().enumerate().rev() {
                 let hold = whisper_life(&w.text); let a = (w.age / 0.25).min(1.0) * ((hold - w.age) / 0.4).clamp(0.0, 1.0); let lead = if w.kind.is_some() { 24.0 } else { 0.0 }; let room = l.whisper.w - 34.0 - lead;
                 ui.face_lines(&w.text, Typeface::Hand, 17.0, room); let lines = std::mem::take(&mut ui.lines); let n = lines.len().min(6); let h = n as f32 * 21.0 + 9.0;
                 let mut wide = 0.0f32; for (s, e) in lines.iter().take(n) { wide = wide.max(ui.face_measure(&w.text[*s as usize..*e as usize], Typeface::Hand, 17.0)); }
-                let r = Rect::new(l.whisper.x - 10.0, bottom - h, wide.min(room) + lead + 32.0, h); bottom -= h + 5.0;
+                let r = Rect::new(l.whisper.x - 10.0, bottom - h, wide.min(room) + lead + 32.0, h); if r.y < floor { ui.lines = lines; break; } bottom -= h + 5.0;
                 Self::scrap_under(ui, r, w.text.len() as u32 + 7, a);
                 ui.with_alpha(a, |ui| {
                     if let Some(k) = w.kind { let (icon, _) = ui.th.cause(k); ui.icon(Rect::new(r.x + 13.0, r.y + 6.0, 17.0, 17.0), icon, rgba(INK, 0.8)); }
@@ -201,7 +201,7 @@ impl GameUi {
             let cream = rgb(CREAM); let mood = mood_of(&t.mood);
             // Their words: paper held up beside their head.
             let mouth = self.talk_anchor.unwrap_or([c.w * 0.5 + 10.0, c.h * 0.4]); let seed = t.who.0.wrapping_mul(31) + 7;
-            if let Some(prev) = t.lines.iter().rev().filter(|x| !x.0).nth(1) { ui.speech_scrap(&Scrap { text: &prev.1, mood: Mood::Content, progress: 1.0, distance: 0.0, seed: seed + 1, kind: ScrapKind::Overheard, age: 9.0, alpha: 0.72 }, [mouth[0] - 150.0, mouth[1] - 96.0]); }
+            if let Some(prev) = t.lines.iter().rev().filter(|x| !x.0).nth(1).filter(|p| p.1 != last && !t.thinking) { ui.speech_scrap(&Scrap { text: &prev.1, mood: Mood::Content, progress: 1.0, distance: 0.0, seed: seed + 1, kind: ScrapKind::Overheard, age: 9.0, alpha: 0.72 }, [mouth[0] - 150.0, mouth[1] - 96.0]); }
             if t.thinking { ui.speech_scrap(&Scrap { text: ". . .", mood, progress: ((ui.time() * 1.5).fract() * 1.3).min(1.0), distance: 0.0, seed, kind: ScrapKind::Said, age: 9.0, alpha: 1.0 }, mouth); }
             else if !last.is_empty() { let chars = last.chars().count().max(1) as f32; ui.speech_scrap(&Scrap { text: last, mood, progress: (self.talk_age * 28.0 / chars).min(1.0), distance: 0.0, seed, kind: ScrapKind::Said, age: self.talk_age, alpha: 1.0 }, mouth); }
             // Who, and one plain line about how they stand with you.

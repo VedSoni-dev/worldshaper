@@ -468,6 +468,8 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
             if !e.charge(cr, cx.pos, Lane::Rule, n as u32) { return Out::Denied; }
             let at = match &cx.me { Some(m) => m.pos + Vec3::new(0.0, 0.4, 0.0), None => cx.pos.center() + Vec3::new(0.0, if e.props(ix, w, cx.pos, cx.cell.block()).get(Prop::Solid) >= 50 { 0.75 } else { 0.0 }, 0.0) };
             w.drop_item(at, thing, n as u16); out = Out::Done;
+            // a fish landed with something in your own hand is a deed, like one that was speared
+            if *item == sym!("raw_fish") && matches!(cx.host, Subject::Held { holder: EntityId::PLAYER, .. }) { w.emit(cx.pos, EntityId::PLAYER, EventKind::Recorded { kind: sym!("fish_caught") }); }
         }
         Effect::Consume => match cx.host {
             Subject::Cell(p) => if e.edit(w, p, EditOp::Block(BlockId::AIR), cx.host) { out = Out::Done; },

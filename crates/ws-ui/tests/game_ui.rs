@@ -279,3 +279,12 @@ fn a_speech_scrap_is_one_function_for_the_world_and_the_page() {
     let evil = format!("{}\u{202E}\n{}", "W".repeat(5000), "\u{1F43A}".repeat(900)); let mut out = Vec::new(); let r = s.speech_scrap(&Scrap { text: &evil, mood: Mood::Anger, progress: 1.0, distance: 0.0, seed: 1, kind: ScrapKind::Said, age: 0.1, alpha: 1.0 }, [10.0, 10.0], [1280.0, 720.0], &mut out);
     assert!(out.len() < 600 && r.w <= 1280.0 && r.h < 300.0, "{} items, {r:?}", out.len());
 }
+
+#[test]
+fn enter_wakes_the_dead_without_a_focused_button() { for style in STYLES {
+    let mut r = rig_in(style); r.snap.player.dead = true; r.g.event(&RenderEvent::Died);
+    // the hand is on the mouse: no button has the focus
+    let still = input([300.0, 300.0], false, false, false, &[], ""); for _ in 0..240 { r.step(&still); }
+    r.step(&input([300.0, 300.0], false, false, false, &[UiKey::Enter], ""));
+    assert!(r.actions.iter().any(|a| matches!(a, UiAction::Command(Command::Respawn))), "{style:?}: Enter does nothing on the death page");
+} }

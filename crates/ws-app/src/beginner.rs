@@ -9,11 +9,11 @@ use glam::Vec3;
 use std::path::Path;
 use ws_types::*;
 
-struct Newcomer<'a> { off: &'a mut Offscreen, rng: Rng, t0: f64, shots: &'a Path, seed: u64, log: &'a mut Vec<String>, note: String, notes: Vec<String>, best_at: f64, anchor: Vec3, sig: u64, walked: f32, last: Vec3, deaths: u32, was_dead: bool, stuck: u32, reported: bool, next_shot: f64, shot_n: u32 }
+struct Newcomer<'a> { off: &'a mut Offscreen, rng: Rng, t0: f64, shots: &'a Path, seed: u64, log: &'a mut Vec<String>, note: String, notes: Vec<String>, best_at: f64, anchor: Vec3, sig: u64, walked: f32, last: Vec3, deaths: u32, was_dead: bool, stuck: u32, reported: bool, next_shot: f64, shot_n: u32, laws: usize, law_at: f64 }
 
 pub fn play(off: &mut Offscreen, seed: u64, minutes: f64, shots: &Path, log: &mut Vec<String>) {
     let at = off.game.snapshot().player.pos; let now = now_s();
-    let mut n = Newcomer { off, rng: Rng::from_seed(seed.wrapping_mul(0x9E37)), t0: now, shots, seed, log, note: String::new(), notes: Vec::new(), best_at: now, anchor: at, sig: 0, walked: 0.0, last: at, deaths: 0, was_dead: false, stuck: 0, reported: false, next_shot: now + 5.0, shot_n: 0 };
+    let mut n = Newcomer { off, rng: Rng::from_seed(seed.wrapping_mul(0x9E37)), t0: now, shots, seed, log, note: String::new(), notes: Vec::new(), best_at: now, anchor: at, sig: 0, walked: 0.0, last: at, deaths: 0, was_dead: false, stuck: 0, reported: false, next_shot: now + 5.0, shot_n: 0, laws: 0, law_at: 0.0 };
     let until = now + minutes * 60.0;
     while now_s() < until && !n.off.game.quit_requested() && n.off.game.mode == Mode::Playing { n.something(); }
     n.off.game.input(InputEvent::Cursor { x: 10.0, y: 10.0 });
@@ -39,6 +39,9 @@ impl Newcomer<'_> {
             (s.player.pos, s.player.dead, h, (g.last_note != self.note).then(|| g.last_note.clone())) };
         let step = pos.distance(self.last); if step < 3.0 { self.walked += step; } self.last = pos;
         if dead && !self.was_dead { self.deaths += 1; self.say(format!("died at {pos:.0}")); self.shot("died"); } self.was_dead = dead;
+        let laws = self.off.game.snapshot().hud.laws.len();
+        if laws > self.laws { self.laws = laws; self.say("A LAW".into()); self.law_at = now + 1.4; }
+        if self.law_at > 0.0 && now >= self.law_at { self.law_at = 0.0; self.shot("law"); }
         if let Some(n) = note { self.note = n; if !self.notes.contains(&self.note) { self.notes.push(self.note.clone()); } let t = self.note.clone(); self.say(format!("note: {t}")); }
         if sig != self.sig || pos.distance(self.anchor) > 10.0 { if self.reported { self.say(format!("free again after {:.0} s", now - self.best_at)); } self.sig = sig; self.anchor = pos; self.best_at = now; self.reported = false; }
         if now - self.best_at > 30.0 && !self.reported { self.reported = true; self.stuck += 1; let (target, hint) = { let h = &self.off.game.snapshot().hud; (h.target_name.clone(), h.hint.clone()) }; self.say(format!("STUCK: 30 s with nothing new at {pos:.0}, looking at {target:?}, hint {hint:?}")); self.shot("stuck"); }
@@ -62,7 +65,7 @@ impl Newcomer<'_> {
     fn close(&mut self) { for _ in 0..4 { if !self.menu_open() { return; } self.off.key(input::vk::ESCAPE, true); self.off.frame(); self.off.key(input::vk::ESCAPE, false); self.run(0.5); } if self.menu_open() { self.say("STUCK: Escape four times and a page is still open".into()); self.shot("menu"); } }
 
     fn something(&mut self) {
-        if self.off.game.snapshot().player.dead { self.run(3.0); let (w, h) = self.off.game.size_px(); let (w, h) = (w as f32, h as f32); for y in [0.5f32, 0.56, 0.62, 0.68, 0.74, 0.8] { for x in [0.42f32, 0.5, 0.58] { if !self.off.game.snapshot().player.dead { return; } self.click(w * x, h * y); } } return; }
+        if self.off.game.snapshot().player.dead { self.run(4.0); if self.menu_open() { self.off.key(input::vk::RETURN, true); self.run(0.05); self.off.key(input::vk::RETURN, false); } self.run(1.5); if self.off.game.snapshot().player.dead { self.say("STUCK: dead, and Enter does not wake me".into()); self.shot("dead"); self.close(); } return; }
         if self.menu_open() { self.close(); }
         // Two times in three, do what the margin says.
         if !self.note.is_empty() && self.rng.chance(0.62) {

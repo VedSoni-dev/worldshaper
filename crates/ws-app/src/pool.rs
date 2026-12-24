@@ -21,7 +21,7 @@ pub enum Job {
     /// Generate a column and lay saved sections over it. None = generation failed.
     Column { src: Arc<ColumnSource>, reg: Arc<Registry>, pos: ColumnPos, tx: Sender<(ColumnPos, Option<Column>)> },
     Mesh { input: MeshInput, reg: Arc<Registry>, id: u64, tx: Sender<(u64, Box<MeshOutput>)> },
-    Lod { generator: Arc<Generator>, pos: ColumnPos, tx: Sender<LodTile> },
+    Lod { generator: Arc<Generator>, pos: ColumnPos, tx: Sender<(LodTile, [u8; 4])> },
     #[cfg(test)]
     Call(Box<dyn FnOnce(&mut Scratch) + Send + 'static>),
 }
@@ -40,7 +40,7 @@ impl Job {
                 drop(input);
                 let _ = tx.send((id, out));
             }
-            Job::Lod { generator, pos, tx } => { if let Ok(t) = catch_unwind(AssertUnwindSafe(|| generator.lod_tile(pos))) { let _ = tx.send(t); } }
+            Job::Lod { generator, pos, tx } => { if let Ok(t) = catch_unwind(AssertUnwindSafe(|| (generator.lod_tile(pos), [(8, 8), (24, 8), (8, 24), (24, 24)].map(|(x, z)| generator.ground(pos.x * 32 + x, pos.z * 32 + z).biome)))) { let _ = tx.send(t); } }
             // A job that panics must not take the worker with it.
             #[cfg(test)]
             Job::Call(f) => { let _ = catch_unwind(AssertUnwindSafe(|| f(scratch))); }

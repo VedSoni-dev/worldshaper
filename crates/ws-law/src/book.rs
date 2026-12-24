@@ -35,7 +35,7 @@ pub fn phrase(c: &Contrib, n: &Names, named: bool, quote: &str, of: (u8, u8), pa
             Steal => format!("stole {}", times(k)), Trade => format!("made {}", count(k, "trade", "trades")), Feed => format!("fed animals {}", times(k)), Tame => format!("tamed {}", count(k, "animal", "animals")),
             Burn => format!("set fire to {}", count(k, "block", "blocks")), Light => format!("set out {}", count(k, "light", "lights")), Eat => format!("ate {}", count(k, "meal", "meals")), Sleep => format!("slept through {}", count(k, "night", "nights")),
             Walk => format!("walked {} metres", k.saturating_mul(64)), Swim => format!("swam {} metres", k.saturating_mul(8)), Discover => format!("found {}", count(k, "new place", "new places")), Die => format!("died {}", times(k)),
-            Idle => format!("stood still for {}", minutes(k.saturating_mul(600))), Build => format!("built {}", count(k, "base", "bases")), Worship => format!("prayed {}", times(k)),
+            Idle => format!("stood still for {}", minutes(k.saturating_mul(600))), Build => format!("built {}", count(k, "base", "bases")), Worship => format!("preached {}", times(k)),
             Break => format!("broke {}", count(k, "built block", "built blocks")), Neglect => format!("looked away for {}", minutes(k)),
         };
     }
@@ -47,7 +47,7 @@ pub fn phrase(c: &Contrib, n: &Names, named: bool, quote: &str, of: (u8, u8), pa
         Talk => format!("talked about {uu} {}", times(k)), Claim => if quote.is_empty() { format!("made claims about {} {}", n.ss, times(k)) } else { format!("said so {}", times(k)) }, Give => format!("gave {u} as a gift {}", times(k)), Steal => format!("stole {u} {}", times(k)),
         Trade => format!("traded {u} {}", times(k)), Feed => format!("fed {uu} {}", times(k)), Tame => format!("tamed {}", count(k, u, uu)), Burn => format!("set fire to {} of {u}", count(k, "block", "blocks")), Light => if c.what.key.as_str() == "night_awake" { format!("stayed up under the open sky for {}", count(k, "night", "nights")) } else { format!("set out {}", count(k, "light", "lights")) },
         Eat => format!("ate {u} {}", times(k)), Sleep => format!("slept through {}", count(k, "night", "nights")), Walk => format!("walked {} metres", k.saturating_mul(64)), Swim => format!("swam {} metres", k.saturating_mul(8)), Discover => format!("found {u}"),
-        Die => format!("died {}", times(k)), Idle => format!("stood still for {}", minutes(k.saturating_mul(600))), Build => format!("built {}", count(k, "base", "bases")), Worship => format!("prayed to {u} {}", times(k)),
+        Die => format!("died {}", times(k)), Idle => format!("stood still for {}", minutes(k.saturating_mul(600))), Build => format!("built {}", count(k, "base", "bases")), Worship => format!("preached {u} {}", times(k)),
         Break => format!("broke {} of {u}", count(k, "block", "blocks")), Neglect => format!("looked away from {uu} for {}", minutes(k)),
     }
 }
@@ -59,7 +59,7 @@ pub fn count_label(c: &Contrib, n: &Names, named: bool) -> (String, u32) {
         4 => "nights spent indoors".into(), 0..=7 => format!("minutes of neglect ({})", NEGLECT[c.sub as usize]),
         _ => match c.verb {
             Verb::Walk => "metres walked".into(), Verb::Swim => "metres swum".into(), Verb::Idle => "minutes stood still".into(), Verb::Sleep => "nights slept".into(), Verb::Die => "deaths".into(),
-            Verb::Hurt => "blows landed on villagers".into(), Verb::Talk => "things said to villagers".into(),
+            Verb::Hurt => "blows landed on villagers".into(), Verb::Talk => "things said to villagers".into(), Verb::Worship => "sermons given".into(),
             v if named => format!("{} {}", n.uu, v.label()), v => format!("{} {}", match v { Verb::Kill | Verb::Tame | Verb::Feed => "animals", Verb::Dig | Verb::Place | Verb::Burn | Verb::Break | Verb::Light => "blocks", Verb::Fell => "logs", Verb::Cast | Verb::Miscast => "spells", Verb::Claim => "claims", Verb::Give => "gifts", _ => "things" }, v.label()),
         },
     };

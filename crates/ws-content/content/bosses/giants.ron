@@ -207,8 +207,8 @@
 (
     key: "capfather", name: "The Capfather", epithet: "whose garden you are standing in", hours: Any, returns: 10, arena: 18.0, gentle: true, tough: 200, bite: 75,
     phases: [
-        (title: "He would like you off the moss", gap: 25, moves: ["cf_slam", "cf_spores", "cf_puff", "cf_mycelium"], arena: [Fx(fx: "poison", color: 0xC9BFA6, n: 12, r: 12), Scatter(block: "puffcap", n: 8, r: 14)]),
-        (title: "He pulls up his roots", gap: 21, moves: ["cf_slam", "cf_spores", "cf_puff", "cf_mycelium", "cf_ring", "cf_bounce", "cf_rot"], arena: [Zone(r: 2.6, dmg: 1, hurt: Poison, status: Slow, ticks: 1000, n: 5, spread: 13, color: 0x7FA04A, fx: "poison"), Pillars(block: "bouncecap", n: 5, r: 12, h: 1)]),
+        (title: "He would like you off the moss", gap: 25, moves: ["cf_slam", "cf_spores", "cf_puff", "cf_mycelium"], arena: [Fx(fx: "poison", color: 0xC9BFA6, n: 12, r: 12), Scatter(block: "puffcap", n: 8, r: 14), Scatter(block: "glowcap", n: 9, r: 15)]),
+        (title: "He pulls up his roots", gap: 21, moves: ["cf_slam", "cf_spores", "cf_puff", "cf_mycelium", "cf_ring", "cf_bounce", "cf_rot"], arena: [Zone(r: 2.6, dmg: 1, hurt: Poison, status: Slow, ticks: 1000, n: 5, spread: 13, color: 0x7FA04A, fx: "poison"), Pillars(block: "bouncecap", n: 5, r: 12, h: 1), Scatter(block: "glowcap", n: 7, r: 15)]),
         (title: "Everything in here is him", gap: 17, moves: ["cf_slam", "cf_puff", "cf_mycelium", "cf_bounce", "cf_rot", "cf_burst"], arena: [Zone(r: 3.0, dmg: 1, hurt: Poison, status: Slow, ticks: 1200, n: 6, spread: 14, color: 0x7FA04A, fx: "poison"), Shake(0.4)]),
     ],
     trick: (when: [ItemNear(prop: Sacred, v: 10, r: 4), Light(cmp: Ge, v: 9)], window: 90, cd: 260, bonus: 90,

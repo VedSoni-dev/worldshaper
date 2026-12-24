@@ -7,12 +7,12 @@ use ws_types::*;
 
 /// Seconds (q8, half-life 30 divergence-minutes) spent at each verb, in all, and at nothing in particular.
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Attention { pub at: [u32; VERBS], pub last: [u64; VERBS], pub all: u32, pub idle: u32 }
+pub struct Attention { pub at: [u32; VERBS], pub last: [u64; VERBS], pub all: u32, pub idle: u32, /** seconds of standing about, by choice or for want of one */ pub still: u32, /** when something was last said, and what `last` was before that */ pub said: (u64, u64) }
 
 /// How many seconds one deed keeps somebody occupied. 0 = background: it takes no attention.
 fn holds(v: Verb) -> u64 {
     use Verb::*;
-    match v { Walk | Swim | Discover | Idle | Eat | Die | Sleep | Light | Neglect => 0, Dig | Place | Fell | Break | Harvest => 6, Plant | Talk | Craft | Cast | Miscast | Burn => 12, Claim => 7, Hurt | Trade | Give | Feed | Fuse | Describe => 20, Kill | Tame | Build | Worship => 45, Steal => 90 }
+    match v { Walk | Swim | Discover | Idle | Eat | Die | Sleep | Light | Neglect => 0, Dig | Place | Fell | Break | Harvest => 6, Talk => 5, Plant | Craft | Cast | Miscast | Burn => 12, Claim | Worship => 12, Hurt | Trade | Give | Feed | Fuse | Describe => 20, Kill | Tame | Build => 45, Steal => 90 }
 }
 pub fn background(v: Verb) -> bool { holds(v) == 0 }
 
@@ -22,24 +22,29 @@ pub const FAINT: u32 = 50;
 const ONE_IN: u32 = 4;
 
 impl Attention {
-    pub fn note(&mut self, v: Verb, tick: u64) { if let Some(l) = self.last.get_mut(v as usize) && !background(v) { *l = tick.max(1); } }
+    pub fn note(&mut self, v: Verb, tick: u64) { if v == Verb::Talk && self.said.0 != tick { self.said = (tick, self.last[Verb::Talk as usize]); } if let Some(l) = self.last.get_mut(v as usize) && (!background(v) || v == Verb::Idle) { *l = tick.max(1); } }
+    /// What was just said turned out to be a sermon, a claim or an offer: that is what it counts as.
+    pub fn unsay(&mut self, tick: u64) { if self.said.0 != 0 && tick <= self.said.0 + 3 { self.last[Verb::Talk as usize] = self.said.1; self.said.0 = 0; } }
     /// Once a second.
     pub fn second(&mut self, tick: u64) {
         let mut any = false;
         for &v in Verb::ALL { let (h, i) = (holds(v), v as usize); if h > 0 && i < VERBS && self.last[i] != 0 && tick.saturating_sub(self.last[i]) < h * 20 { self.at[i] = self.at[i].saturating_add(256); any = true; } }
+        let i = Verb::Idle as usize; if self.last[i] != 0 && tick.saturating_sub(self.last[i]) < 600 { self.still = self.still.saturating_add(256); }
         self.all = self.all.saturating_add(256); if !any { self.idle = self.idle.saturating_add(256); }
     }
-    pub fn decay(&mut self) { for x in self.at.iter_mut().chain([&mut self.all, &mut self.idle]) { *x = (*x as u64 * 9962 / 10_000) as u32; } }
+    pub fn decay(&mut self) { for x in self.at.iter_mut().chain([&mut self.all, &mut self.idle, &mut self.still]) { *x = (*x as u64 * 9962 / 10_000) as u32; } }
     /// Three quarters of the time goes to nothing in particular: a wanderer, a hermit, somebody asleep.
     pub fn wanders(&self) -> bool { self.all as u64 * 3 <= self.idle as u64 * 4 }
     /// Weight of the background: faint for the busy, the whole person for a true wanderer, and in between for somebody who mostly
     /// walks but does have a trade (a thief between houses, a fisher along the shore).
     fn drift(&self) -> u32 { if !self.wanders() { 20 } else if self.at.iter().copied().max().unwrap_or(0) as u64 * 20 >= self.all as u64 { 100 } else { 240 } }
-    /// 60..=300 for something done on purpose, by its share of the busiest; the background is faint unless it is the whole person.
+    /// 50..=300 for something done on purpose, by its share of the busiest; the background is faint unless it is the whole person.
     pub fn weight(&self, v: Verb) -> u32 {
+        // Half a life spent sitting still is a way to live, whatever else is done in the other half.
+        if matches!(v, Verb::Idle | Verb::Sleep) && self.wanders() { return self.drift().max((50 + 400 * self.still as u64 / self.all.max(1) as u64).min(300) as u32); }
         if background(v) { return self.drift(); }
         let top = self.at.iter().copied().max().unwrap_or(0); if top < 20 * 256 { return 100; }
-        60 + (240 * self.at.get(v as usize).copied().unwrap_or(0) as u64 / top as u64) as u32
+        50 + (250 * self.at.get(v as usize).copied().unwrap_or(0) as u64 / top as u64) as u32
     }
 }
 
@@ -49,7 +54,7 @@ impl LawState {
         match c.sub {
             SUB_NONE => if c.who == Who::You { a.weight(c.verb) } else { FAINT },
             // Beliefs: yours are your words at work. The rest is the village talking to itself.
-            SUB_BELIEF => if c.who == Who::You { a.weight(Verb::Claim) } else { FAINT + 10 },
+            SUB_BELIEF => if c.who == Who::You { a.weight(c.verb) } else { FAINT + 10 },
             // What grows out of a law is as much yours as that law was.
             SUB_CHAIN => match parent.and_then(|p| self.core.meta.iter().find(|m| m.id == p)) { Some(m) if depth < 4 => self.weigh(&m.cause, m.parent, depth + 1), _ => FAINT },
             // Leaving alone what you made yourself is not the same as never having met the village.
@@ -64,7 +69,7 @@ impl LawState {
     }
     pub(crate) fn weight_of(&self, r: &Record) -> u32 { self.weigh(&r.contrib, r.parent, 0) }
     /// Order among forming laws: how ripe, times how much it is yours, with a grain of chance that comes from when it began.
-    pub(crate) fn rank(&self, r: &Record, pct: u32) -> u32 { pct.min(200) * self.weight_of(r) / 10 * (85 + (rng::hash2(r.tpl.stable_hash(), r.first_tick / 200) % 31) as u32) / 100 * 100 / (100 + 60 * self.answered_by(&r.contrib)) }
+    pub(crate) fn rank(&self, r: &Record, pct: u32) -> u32 { pct.min(125) * self.weight_of(r) / 10 * (85 + (rng::hash2(r.tpl.stable_hash(), r.first_tick / 200) % 31) as u32) / 100 * 100 / (100 + 60 * self.answered_by(&r.contrib)) }
     /// How many laws in force already answer the same deed: somebody who trades, gives and talks should hear about all three.
     fn answered_by(&self, cause: &[Contrib]) -> u32 {
         let top = |c: &[Contrib]| c.iter().filter(|c| matches!(c.sub, SUB_NONE | SUB_BELIEF) && c.who == Who::You).max_by_key(|c| c.pts).map(|c| c.verb);

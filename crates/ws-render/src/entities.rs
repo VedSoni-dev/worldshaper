@@ -576,7 +576,7 @@ impl Entities {
             let mut b = Builder::new(&mut self.parts, cap, Xf::new(lean_q * yaw_quat(yaw) * tq, p), 1.0);
             b.shine = dark; b.fade = tfade;
             // under a giant's belly its body would be the whole view: it thins out while the eye is inside it
-            if scale > 2.0 { let d = pos - f.cam; let dy = (-d.y).clamp(0.0, e.scale) + d.y; let k = ((Vec3::new(d.x, dy, d.z).length() / scale - 0.28) / 0.24).clamp(0.0, 1.0); b.fade = (b.fade as f32 * (0.3 + 0.7 * k)) as u8; }
+            if scale > 2.0 { let d = pos - f.cam; let dy = (-d.y).clamp(0.0, e.scale) + d.y; let k = ((Vec3::new(d.x, dy, d.z).length() / scale - 0.12) / 0.2).clamp(0.0, 1.0); b.fade = (b.fade as f32 * (0.45 + 0.55 * k)) as u8; }
             b.scl = scl; b.lod = lod; b.sky = st.sky as u8; b.block = st.blk as u8; b.tint = e.tint;
             // a small thing lights up whole; on a giant the same flash would be the whole view, and hide what it is about to do
             let big = 1.0 - 0.75 * ((scale - 1.5) / 2.5).clamp(0.0, 1.0);

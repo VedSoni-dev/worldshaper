@@ -211,17 +211,19 @@ fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) 
                 // Status on the right: a word and a dot, never colour alone.
                 let word = if !status.is_empty() { status } else if in_use { "In use" } else if ok { "Ready" } else { "Not available" };
                 let color = if in_use { th.good } else if ok { th.ink2 } else { th.warn };
-                let w = ui.measure(word, st3).min(r.w * 0.45);
+                // All the room the name leaves; what still does not fit is written out below for the chosen one.
+                let w = ui.measure(word, st3).min(r.w - 42.0 - ui.measure(p.label(), st1) - 44.0);
                 let sr = Rect::new(r.right() - 16.0 - w, r.y, w, r.h);
                 ui.fill(Rect::new(sr.x - 12.0, sr.y + r.h * 0.5 - 3.0, 6.0, 6.0), 3.0, color);
                 ui.text_in(sr, word, st3, color, Align::Left);
             }).clicked;
         });
-        ui.tooltip(ai_blurb(p));
+        ui.tooltip(if ok || status.is_empty() { ai_blurb(p) } else { status });
         if clicked && !sel { app.ai_provider = p; ui.sound("click"); }
     }
     ui.space(2.0);
     ui.paragraph(ai_blurb(app.ai_provider), TextStyle::BookItalic, th.ink1);
+    { let (ok, status) = data.ai_row(app.ai_provider); if !status.is_empty() && !matches!(app.ai_provider, AiProvider::Off) { ui.paragraph(status, TextStyle::BookItalic, if ok { th.good } else { th.warn }); } }
     if matches!(app.ai_provider, AiProvider::Claude | AiProvider::ChatGpt) {
         ui.label("Starts your signed-in agent as a helper with no tools: it cannot read files or run anything.", TextStyle::Caption, th.ink3);
     }
@@ -250,7 +252,7 @@ fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) 
         }
         let target = &mut app.ai_target;
         ui.setting_row("Command", |ui, r| { ui.put(r).text_field("ai_agent_cmd", target, "gemini --acp", 120, false); });
-        ui.label("Any command that speaks ACP on its standard input and output. It is started with no tools: it cannot read files or run anything.", TextStyle::Caption, th.ink2);
+        ui.paragraph("Any command that speaks ACP on its standard input and output. It is started with no tools: it cannot read files or run anything.", TextStyle::Caption, th.ink2);
     }
     if app.ai_provider == AiProvider::Server {
         ui.section("Server");
@@ -263,13 +265,6 @@ fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) 
     if app.ai_provider == AiProvider::ApiKey {
         ui.section("Key");
         key_rows(ui, ed, data);
-    }
-    if !matches!(app.ai_provider, AiProvider::Off) {
-        ui.section("Model");
-        let hint = match app.ai_provider { AiProvider::Local => "Largest installed Qwen that fits", AiProvider::ApiKey => "claude-haiku-5-5", AiProvider::Server => "The model name the server expects", _ => "The provider's default" };
-        let model = &mut app.ai_model;
-        ui.setting_row("Model name", |ui, r| { ui.put(r).text_field("ai_model", model, hint, 64, false); });
-        ui.label("Optional. Leave empty for the default. Each world can switch AI off in its own options.", TextStyle::Caption, th.ink3);
     }
     if !matches!(app.ai_provider, AiProvider::Off) {
         // Try it: one small request, timed, with what came back.
@@ -295,6 +290,13 @@ fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) 
                 ui.paragraph(&ed.buf, TextStyle::BookItalic, if t.state == TestState::Passed { th.ink1 } else { th.ink2 });
             }
         }
+    }
+    if !matches!(app.ai_provider, AiProvider::Off) {
+        ui.section("Model");
+        let hint = match app.ai_provider { AiProvider::Local => "Largest installed Qwen that fits", AiProvider::ApiKey => "claude-haiku-5-5", AiProvider::Server => "The model name the server expects", _ => "The provider's default" };
+        let model = &mut app.ai_model;
+        ui.setting_row("Model name", |ui, r| { ui.put(r).text_field("ai_model", model, hint, 64, false); });
+        ui.label("Optional. Leave empty for the default. Each world can switch AI off in its own options.", TextStyle::Caption, th.ink3);
     }
 }
 

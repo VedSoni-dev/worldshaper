@@ -224,7 +224,7 @@ impl Guide {
     /// Call at the top of `GameUi::keys`. True = the page is open and has the keyboard: open nothing else.
     pub fn keys(&mut self, ui: &mut Ui) -> bool {
         if !self.is_open() { return false; }
-        if !ui.typing() && (ui.key(UiKey::Escape) || ui.key(UiKey::Action(Action::Pause)) || ui.input().text.contains('?')) { self.close(); ui.sound("close"); return true; }
+        if !ui.typing() && (ui.key(UiKey::Escape) | ui.key(UiKey::Action(Action::Pause)) | ui.input().text.contains('?')) { self.close(); ui.sound("close"); return true; }
         // the other pages of the game still open from here, and take over
         for a in [Action::Inventory, Action::History, Action::Map, Action::Fuse, Action::Describe] { if !ui.typing() && ui.has_key(UiKey::Action(a)) && !(a == Action::History && self.hold_fired) { self.close(); return false; } }
         true
@@ -292,6 +292,8 @@ impl Guide {
     pub(crate) fn sketch_of<'a>(icon: &str, reg: &'a Registry) -> Sketch<'a> { Self::icon_sketch(icon, reg) }
 
     /// The margin: one line in the chronicler's hand, written on as you watch, ticked when you have done it.
+    /// The lowest point a margin note reaches while one is up: slips of paper stay below it.
+    pub fn note_floor(&self, c: Rect) -> f32 { if self.note.is_some() { (c.h * 0.60).round() + 84.0 } else { 0.0 } }
     fn draw_note(&mut self, ui: &mut Ui, app: &AppSettings, reg: &Registry) {
         let Some(n) = &self.note else { return };
         let c = ui.canvas(); let few = self.profile.notes == Notes::Few; let calm = ui.a11y().reduce_motion;

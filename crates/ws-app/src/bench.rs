@@ -149,7 +149,7 @@ fn run_once(name: &str, cfg: &Cfg, index: usize) -> Result<Run, String> {
     let mut r = Run { thermal: (platform::thermal_state(), Thermal::Nominal), ..Default::default() };
     let t_start = now_s();
     let start = if name == "boot" { StartMode::Home } else { StartMode::New { name: game::CLASSIC_NAME.into(), settings: Box::default(), persist: false } };
-    let mut off = Offscreen::new(cfg.w, cfg.h, GameOpts { start, automation: true, workers: cfg.workers, job_delay_ms: 0, lock_quality: true })?;
+    let mut off = Offscreen::new(cfg.w, cfg.h, GameOpts { start, automation: true, workers: cfg.workers, job_delay_ms: 0, lock_quality: true, ai: None })?;
     off.fps = cfg.fps;
     off.frames(2);
     off.game.renderer.capture(16, 9); // the first frame has really been drawn

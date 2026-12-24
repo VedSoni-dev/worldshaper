@@ -70,6 +70,10 @@ impl Server {
         }
     }
 
+    /// An answer under a strict schema did not pass the game's reader: some servers (vLLM behind a gateway) garble
+    /// long constrained replies, so from now on ask for any JSON object with the schema written into the prompt.
+    pub fn loosen(&self) { let _ = self.level.compare_exchange(0, 1, Relaxed, Relaxed); }
+
     #[cfg(test)]
     pub fn level(&self) -> u8 { self.level.load(Relaxed) }
 }

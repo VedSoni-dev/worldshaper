@@ -142,7 +142,7 @@ impl LawState {
                         // pressure stops at half. Belief becomes law when enough of them hold it.
                         if (adoption < 34 || holders < 4.min(of)) && self.record_ix(tp.t.law.key, bind).is_ok_and(|i| self.pct(&self.core.records[i], tp.t.tier, 100) >= 50) { continue; }
                         let pts = adoption * f.pts_pct as u32 / 100;
-                        self.feed(cp, ti, bind, Contrib { who: if yours { Who::You } else { Who::Folk }, verb: Verb::Worship, what: bind, sub: SUB_BELIEF, pts, count: holders as u32 }, pos, w, None);
+                        self.feed(cp, ti, bind, Contrib { who: if yours { Who::You } else { Who::Folk }, verb: deeds::said_as(pred), what: bind, sub: SUB_BELIEF, pts, count: holders as u32 }, pos, w, None);
                         if let Some(r) = self.record_mut(tp.t.law.key, bind) { if holders >= r.of.0 || of != r.of.1 { r.of = (holders, of); } if r.quote.is_empty() { r.names = inst::belief_names(reg, about, &text, tp.generic); r.quote = text.clone(); } }
                     }
                 }
@@ -316,7 +316,8 @@ impl LawState {
             let need = (gate.min as u64 * 100 / self.core.speed.max(1) as u64 * g as u64 / 100 * first / 100).max(1);
             let have: u64 = if gate.sel.id == sy.bind { if bind.key.is_none() { 0 } else { led.recent(gate.verb, bind) as u64 } } else {
                 let hit = |t: Thing| { let (kind, tags, props) = deeds::facts(reg, t, sy); gate.sel.matches(kind, t.key, tags, &props) };
-                led.of_verb(Who::You, gate.verb).filter(|(t, _)| hit(*t)).map(|(_, c)| c.recent() as u64).sum::<u64>() + led.of_verb(Who::Folk, gate.verb).filter(|(t, _)| hit(*t)).map(|(_, c)| c.recent() as u64).sum::<u64>() / 4
+                // five different things taken are five thefts: the fractions are added before they are rounded
+                led.of_verb(Who::You, gate.verb).filter(|(t, _)| hit(*t)).map(|(_, c)| c.recent_q8 as u64).sum::<u64>() / 256 + led.of_verb(Who::Folk, gate.verb).filter(|(t, _)| hit(*t)).map(|(_, c)| c.recent_q8 as u64).sum::<u64>() / 1024
             };
             have >= need
         })
@@ -586,7 +587,8 @@ impl LawState {
             let ripe = pct >= 40 && self.gates_ok(tp, r.bind, 100, w.registry()); let faint = self.weight_of(r) < attend::FAINT;
             // What the player did on purpose first, even if it is only half done; then the background; then anything at all.
             let class = if ripe && !faint { 0 } else if !faint && !tp.quiet && pct >= 10 && self.gates_ok(tp, r.bind, 100, w.registry()) { 1 } else if ripe { 2 } else if tp.quiet { 3 } else { 4 };
-            v.push((class, self.rank(r, pct), r.tpl, r.bind));
+            // Ripe enough to show itself is ripe enough: from there on it is only a question of whose it is.
+            v.push((class, self.rank(r, pct.min(65)), r.tpl, r.bind));
         }
         v.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
         v.into_iter().map(|(class, _, k, b)| { let pct = self.record_ix(k, b).ok().and_then(|i| Some(self.pct(&self.core.records[i], cp.tpl[*cp.by_key.get(&k)? as usize].t.tier, 100))).unwrap_or(0); (k, b, pct, matches!(class, 0 | 2)) }).collect()
@@ -623,6 +625,11 @@ impl LawState {
         if law.expires.is_none() && law.cause.kind == CauseKind::Magic && self.core.gov.last_bend_dc != 0 && self.core.dc.saturating_sub(self.core.gov.last_bend_dc) < 25 * DC_MIN { law.expires = Some(tick + self.core.day_ticks); }
         else if law.cause.kind == CauseKind::Magic && law.expires.is_none() { self.core.gov.last_bend_dc = self.core.dc.max(1); }
         if paced && !(self.slot_free_now() && self.outside_turn()) { self.enqueue(law, tick); return None; }
+        // Nothing comes twice under one name while the first stands. A passing copy gives way to the lasting law it was a taste of.
+        if let Some(i) = self.laws.iter().position(|l| is_on(l.status) && l.name == law.name) {
+            let (old, passing) = (self.laws[i].id, self.laws[i].expires.is_some());
+            if passing && law.expires.is_none() { self.end_law(old, LawStatus::Expired, End::Expired, tick); } else if !never_refused { return None; }
+        }
         let (tier, group, aspect) = outside_class(&law);
         let bind = law.cause.thing.unwrap_or_default();
         let cand = Cand { key: law.key, aspect, bind, tier, group, rules: law.rules.len(), replaces: law.replaces.clone() };

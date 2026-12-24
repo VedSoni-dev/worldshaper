@@ -84,10 +84,12 @@ pub struct Shot {
     pub title: bool,
     /// The camera may be inside the hill: no terrain push-up.
     pub free: bool,
+    /// Solve the camera from what must stay in view (the title); `eye` and `look` then only say roughly where.
+    pub fit: Option<Fit>,
 }
 impl Shot {
     pub fn new(name: &'static str, secs: f32, eye: Curve, look: Curve, fov: (f32, f32), sky: Sky) -> Shot {
-        Shot { name, secs, eye, look, fov, frame_x: 0.3, sky, cues: Vec::new(), emits: Vec::new(), cast: 0, once: false, title: false, free: false }
+        Shot { name, secs, eye, look, fov, frame_x: 0.3, sky, cues: Vec::new(), emits: Vec::new(), cast: 0, once: false, title: false, free: false, fit: None }
     }
     pub fn cast(mut self, g: u32) -> Shot { self.cast = g; self }
     pub fn frame(mut self, x: f32) -> Shot { self.frame_x = x; self }
@@ -113,21 +115,61 @@ fn emit(a: Vec3, b: Vec3, key: &str, color: u32, n: u8, rate: f32) -> Emit { Emi
 
 /// Where the word stands in the Classic valley: across the meadow south of the Waking Knoll, reading west to east and
 /// facing south. The first sun comes along it from the east; the knoll and the bell tower of Wrenfold stand behind it.
-pub const CLASSIC_TITLE: (i32, i32) = (-46, 26);
+pub const CLASSIC_TITLE: (i32, i32) = (-28, 26);
 
-/// The opening: low and close at the last letters as they rise, then up and back until the whole word stands in the
-/// right two thirds of the frame, its lit ends towards the camera. `evening` = the word faces west and is shot at sunset.
-fn title_shot(p: &Placement, evening: bool, lift: &dyn Fn(Vec3) -> Vec3) -> Shot {
-    let (tc, f, r) = (p.centre(), p.front(), p.reading());
-    let half = WORD_LEN as f32 * 0.5;
-    let e0 = tc + r * (half + 8.0) + f * 13.0 - Vec3::Y * 1.0;
-    let mid = tc + r * (half + 8.0) + f * 32.0 + Vec3::Y * 3.0;
-    let e1 = tc + r * (half - 8.0) + f * 50.0 + Vec3::Y * 9.0;
-    let sky = if evening { Sky::day(0.474, 0.490) } else { Sky::day(0.010, 0.028) };
-    Shot::new("title", 15.0, Curve::via(lift(e0), lift(mid), lift(e1)), Curve::line(tc + r * 22.0 + Vec3::Y * 0.5, tc - r * 4.0), (52.0, 64.0), sky.cloud(0.36))
-        .frame(0.0).once()
-        .cue(1.2, Ev::Build(0))
-        .cue(8.4, Ev::Ripple { at: tc - Vec3::Y * 3.0, color: GOLD })
+/// A shot that keeps the whole name in a given part of the frame whatever the window: only the direction the camera looks
+/// from is authored, the distance and the aim are solved every frame (`Fit::camera`).
+#[derive(Clone, Copy, Debug)]
+pub struct Fit { pub corners: [Vec3; 8], pub front: Vec3, /** degrees to the reader's right of straight ahead, start and end */ pub turn: (f32, f32), /** degrees above, start and end */ pub rise: (f32, f32), /** share of the room it fills, start and end */ pub fill: (f32, f32) }
+impl Fit {
+    /// Eye, yaw, pitch and field of view for moment `u` (0..1). `room` = the free part of the frame, (left, top, right, bottom) from 0 to 1.
+    pub fn camera(&self, u: f32, fov_deg: f32, aspect: f32, room: [f32; 4]) -> (Vec3, f32, f32, f32) {
+        // a narrow room would push the camera back into the hills: from FAR on the lens widens instead
+        const FAR: f32 = 54.0;
+        let s = self.solve(u, fov_deg, aspect, room);
+        if s.3 <= FAR { return (s.0, s.1, s.2, fov_deg); }
+        let mut wide = fov_deg;
+        for _ in 0..4 { let s = self.solve(u, wide, aspect, room); wide = (2.0 * ((wide.to_radians() * 0.5).tan() * s.3 / FAR).atan()).to_degrees().clamp(20.0, 85.0); }
+        let s = self.solve(u, wide, aspect, room);
+        (s.0, s.1, s.2, wide)
+    }
+    /// (eye, yaw, pitch, distance)
+    fn solve(&self, u: f32, fov_deg: f32, aspect: f32, room: [f32; 4]) -> (Vec3, f32, f32, f32) {
+        let u = { let u = u.clamp(0.0, 1.0); u * u * (3.0 - 2.0 * u) }; let mix = |a: (f32, f32)| a.0 + (a.1 - a.0) * u;
+        let (turn, rise, fill) = (mix(self.turn).to_radians(), mix(self.rise).to_radians(), mix(self.fill));
+        let c = self.corners.iter().copied().sum::<Vec3>() / 8.0;
+        let right = Vec3::new(self.front.z, 0.0, -self.front.x);
+        let out = (self.front * turn.cos() + right * turn.sin()) * rise.cos() + Vec3::Y * rise.sin();
+        let th = (fov_deg.to_radians() * 0.5).tan();
+        let (want_w, want_h) = ((room[2] - room[0]) * 2.0 * fill, (room[3] - room[1]) * 2.0 * fill);
+        let (want_x, want_y) = ((room[0] + room[2]) - 1.0, 1.0 - (room[1] + room[3]));
+        let (yaw0, pitch0) = crate::camera::aim(out, Vec3::ZERO);
+        let (mut dist, mut yaw, mut pitch) = (50.0f32, yaw0, pitch0);
+        for _ in 0..12 {
+            let cam = ws_render::Camera { pos: c + out * dist, yaw, pitch, fov_deg, third_person: false };
+            let (f, r, up) = cam.basis();
+            let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+            for p in &self.corners { let d = *p - cam.pos; let z = d.dot(f).max(1.0); let q = [d.dot(r) / (z * th * aspect), d.dot(up) / (z * th)]; for k in 0..2 { lo[k] = lo[k].min(q[k]); hi[k] = hi[k].max(q[k]); } }
+            dist = (dist * ((hi[0] - lo[0]) / want_w).max((hi[1] - lo[1]) / want_h)).clamp(12.0, 200.0);
+            yaw += (((lo[0] + hi[0]) * 0.5 - want_x) * th * aspect).atan();
+            pitch += (((lo[1] + hi[1]) * 0.5 - want_y) * th).atan();
+        }
+        (c + out * dist, yaw, pitch, dist)
+    }
+}
+
+/// The opening: the name stands in the free part of the frame from the first moment to the last while the camera swings
+/// slowly past the front of it. `evening` = the word faces west and is shot at sunset.
+fn title_shot(p: &Placement, evening: bool) -> Shot {
+    let tc = p.centre();
+    let sky = if evening { Sky::day(0.462, 0.478) } else { Sky::day(0.020, 0.040) };
+    let mut s = Shot::new("title", 24.0, Curve::hold(tc + p.front() * 50.0), Curve::hold(tc), (50.0, 50.0), sky.cloud(0.36))
+        .frame(0.0)
+        .cue(0.2, Ev::Build(0))
+        .cue(5.0, Ev::Ripple { at: p.at(super::title::WORD_LEN / 2, 0, -3).center(), color: GOLD });
+    let (a, b) = if evening { (12.0, -14.0) } else { (-13.0, 14.0) };
+    s.fit = Some(Fit { corners: p.corners(), front: p.front(), turn: (a, b), rise: (5.0, 11.0), fill: (0.97, 0.90) });
+    s
 }
 
 /// The Classic valley, staged. Heights assume sea level 96; `dy` moves everything with the world's sea level.
@@ -138,12 +180,12 @@ pub fn classic(g: &Generator) -> Stage {
     let (tx, tz) = CLASSIC_TITLE;
     #[cfg(test)]
     let (tx, tz) = std::env::var("HERO_TITLE").ok().and_then(|s| { let (a, b) = s.split_once(',')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) }).unwrap_or((tx, tz));
-    let base = (0..WORD_LEN).map(|i| g.ground_y(tx + i, tz)).max().unwrap_or(100) + 1;
+    let base = (0..WORD_LEN).flat_map(|i| (0..3).map(move |d| (i, d))).map(|(i, d)| g.ground_y(tx + i, tz - d)).max().unwrap_or(100) + 1;
     let title = Placement { origin: BlockPos::new(tx, base, tz), along: (1, 0), back: (0, -1) };
     let mut s = Vec::new();
 
     // 0. The word assembles.
-    s.push(title_shot(&title, false, &|p| Vec3::new(p.x, p.y.max(top(p.x.floor() as i32, p.z.floor() as i32) + 2.2), p.z)).cast(G_VILLAGE | G_FARM | G_WILD | G_SKY).done());
+    s.push(title_shot(&title, false).cast(G_VILLAGE | G_FARM | G_WILD | G_SKY).done());
 
     // 1. Wrenfold at golden hour: a drone comes up off the river and the village opens out under its smoke.
     s.push(Shot::new("wrenfold", 14.0,
@@ -283,7 +325,7 @@ pub fn generic(g: &Generator, home: Vec3) -> Stage {
     let title = Placement { origin: BlockPos::new(spot.1, tbase, spot.2), along, back };
 
     // 0. The word assembles.
-    s.push(title_shot(&title, evening, &|p| lift(p, 2.5, p, p)).done());
+    s.push(title_shot(&title, evening).done());
 
     // 1. Crane: from the grass at home up to the view.
     let (a, b) = (centre - view * 16.0 + side * 5.0, centre - view * 30.0 + side * 12.0 + Vec3::Y * 22.0);
@@ -326,6 +368,19 @@ pub fn generic(g: &Generator, home: Vec3) -> Stage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_name_stays_in_its_part_of_the_frame_in_every_window() {
+        let p = Placement { origin: BlockPos::new(-28, 101, 26), along: (1, 0), back: (0, -1) };
+        let shot = title_shot(&p, false); let fit = shot.fit.unwrap();
+        for aspect in [16.0 / 9.0, 16.0 / 10.0, 4.0 / 3.0, 21.0 / 9.0] { for room in [[0.33f32, 0.10, 0.96, 0.84], [0.47, 0.10, 0.96, 0.84], [0.06, 0.06, 0.96, 0.50]] { for k in 0..=24 {
+            let (pos, yaw, pitch, fov) = fit.camera(k as f32 / 24.0, 50.0, aspect, room);
+            let (f, r, up) = ws_render::Camera { pos, yaw, pitch, fov_deg: fov, third_person: false }.basis(); let th = (fov.to_radians() * 0.5).tan();
+            assert!((pos - p.centre()).length() < 56.0, "backs into the hills: {}", (pos - p.centre()).length());
+            for c in fit.corners { let d = c - pos; let z = d.dot(f); let (x, y) = (0.5 + 0.5 * d.dot(r) / (z * th * aspect), 0.5 - 0.5 * d.dot(up) / (z * th)); assert!(z > 5.0 && x > room[0] - 0.01 && x < room[2] + 0.01 && y > room[1] - 0.01 && y < room[3] + 0.01, "aspect {aspect} room {room:?} step {k}: {x:.3} {y:.3}"); }
+            // letters keep their width: the far end is never less than three fifths of the near one
+            let (a, b) = ((fit.corners[4] - pos).dot(f), (fit.corners[5] - pos).dot(f)); assert!(a.min(b) / a.max(b) > 0.6, "{}", a.min(b) / a.max(b));
+        } } }
+    }
     #[test]
     fn curves_start_and_end_where_they_say() {
         let c = Curve::via(v(0.0, 0.0, 0.0), v(5.0, 9.0, 0.0), v(10.0, 0.0, 0.0));

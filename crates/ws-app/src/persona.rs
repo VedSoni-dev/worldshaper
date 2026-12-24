@@ -54,7 +54,7 @@ pub const PERSONAS: &[Persona] = &[
     Persona { name: "gardener", about: "Plants saplings and flowers everywhere", kit: 2, extras: &[("block", "paleleaf_sapling", 48), ("block", "daisy", 48), ("block", "bluebell", 48), ("block", "poppy", 48), ("item", "hand_plough", 1), ("item", "bread", 60)], acts: &[(Act::Garden, 6), (Act::Farm, 2), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
     Persona { name: "architect", about: "Builds tall and imagines buildings", kit: 2, extras: &[("block", "stonework", 64), ("block", "stonework", 64), ("block", "brick", 64), ("block", "plank", 64), ("item", "bread", 60)], acts: &[(Act::Build, 4), (Act::Tower, 3), (Act::Describe, 1)], says: KIND, dreams: PLANS, far: 0.0 },
     Persona { name: "trickster", about: "A little of every kind of mischief", kit: 2, extras: &[("item", "striker", 1), ("item", "bread", 60)], acts: &[(Act::Talk, 2), (Act::Fuse, 2), (Act::Describe, 2), (Act::Bell, 1), (Act::Burn, 1), (Act::Steal, 1)], says: TRICKS, dreams: DREAMS, far: 0.0 },
-    Persona { name: "healer", about: "Feeds villagers and animals, casts gentle magic", kit: 2, extras: &[("item", "bread", 64), ("item", "stew", 1), ("item", "poultice", 16), ("item", "focus_stone", 1)], acts: &[(Act::Gift, 4), (Act::Talk, 2), (Act::Tame, 2), (Act::Cast, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "healer", about: "Feeds villagers and animals, casts gentle magic", kit: 2, extras: &[("item", "bread", 64), ("item", "stew", 1), ("item", "poultice", 48), ("item", "focus_stone", 1)], acts: &[(Act::Gift, 4), (Act::Talk, 2), (Act::Tame, 2), (Act::Cast, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
     Persona { name: "sleeper", about: "Sleeps and waits; tests what neglect does", kit: 2, extras: &[("item", "bread", 60)], acts: &[(Act::Sleep, 6), (Act::Idle, 4)], says: KIND, dreams: DREAMS, far: 0.0 },
 ];
 /// A bit of everything, for soak runs. Not one of the 24.
@@ -209,7 +209,6 @@ impl Brain {
         *self.act_ticks.entry(act_name(self.act)).or_insert(0) += 1;
         let eye = p.pos + Vec3::new(0.0, if p.eye > 0.1 { p.eye } else { 1.62 }, 0.0);
         let t = tick - self.act_started;
-        let target = hud.target_name.to_lowercase();
         // Stuck detection for everything that walks.
         let moved = (p.pos - self.last_pos).length();
         if tick.is_multiple_of(10) { self.still = if moved < 0.25 { self.still + 1 } else { 0 }; self.last_pos = p.pos; }
@@ -310,6 +309,13 @@ impl Brain {
                     else { self.act_until = tick; }
                 } else { self.restock(tick, hud, reg); }
             }
+            // A rod in the pack: find a bank, stand, and cast. Fish that come close get the gig.
+            Act::Fish if slot_where(hud, |th| th.key.as_str() == "fishing_rod").is_some() && nearest(snap, p.pos, 6.0, |e| e.kind == EntKind::Creature && reg.species.get(e.def as usize).is_some_and(|d| d.tags.iter().any(|x| x.as_str() == "fish"))).is_none() => {
+                match self.seek(tick, feet, eyes, reg, 24, 6, 2, |d, q| (d.key.as_str() == "water" && eyes(q.up()).is_air()).then_some(0)) {
+                    Some(g) => if self.reach(tick, p, eye, g, g.center(), 3.4, eyes, reg, &mut mv, &mut walking) { self.goal_since = tick; if t.is_multiple_of(62) && self.hold_where(hud, |th| th.key.as_str() == "fishing_rod") { self.push(Command::Use); } },
+                    None => { self.yaw = turn_toward(self.yaw, self.heading, 0.15); self.pitch = -0.1; mv.dir = [0.0, 1.0]; walking = true; if t.is_multiple_of(200) { self.heading = wrap_angle(self.heading + rng.frange(-1.0, 1.0)); } }
+                }
+            }
             Act::Hunt | Act::Guard | Act::Fish | Act::Tame => {
                 let want = |e: &EntView| -> bool {
                     if e.kind != EntKind::Creature { return false; }
@@ -356,7 +362,7 @@ impl Brain {
                                 let goods: Vec<u8> = hud.slots.iter().take(HOTBAR + BAG).enumerate().filter(|(_, s)| !s.is_empty() && s.thing.kind == ThingKind::Item && s.thing.key.as_str() != "history_book" && s.thing != want).map(|(i, _)| i as u8).collect();
                                 if let Some(&s) = goods.get(self.say_ix % goods.len().max(1)) { self.push(Command::Trade { with: e.id, offer: s, count: 1, want }); }
                             }
-                            _ => { if let Some(s) = slot_where(hud, |th| reg.item(th.key).is_some_and(|d| d.role == ItemRole::Food)).or_else(|| slot_where(hud, |th| th.key.as_str() != "history_book")) { self.push(Command::Give { to: e.id, slot: s, count: 1 }); } }
+                            _ => { if let Some(s) = (if t.is_multiple_of(160) { slot_where(hud, |th| th.kind == ThingKind::Item && reg.props(th).get(Prop::Healing) > 0) } else { None }).or_else(|| slot_where(hud, |th| reg.item(th.key).is_some_and(|d| d.role == ItemRole::Food))).or_else(|| slot_where(hud, |th| th.key.as_str() != "history_book")) { self.push(Command::Give { to: e.id, slot: s, count: 1 }); } }
                         }
                     }
                 } else if let Some(v) = self.village {

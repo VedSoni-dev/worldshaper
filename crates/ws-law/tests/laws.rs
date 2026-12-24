@@ -349,3 +349,13 @@ fn background_deeds_cannot_beat_an_active_signature() {
     let mut run = Run::with(style("walker", vec![h(Walk, 10.0, Roam), h(Explore, 0.5, Roam)]), WorldSettings::default(), 9, shipped.laws.clone(), shipped.registry.clone(), "ember_bolt"); run.w.pops.insert(s("wolf"), 1_000); run.run_to(72_000);
     let first = run.law.laws.iter().min_by_key(|l| l.born).expect("a law"); let d = run.law.cause_detail(first.id).unwrap(); assert!(d.lines.iter().any(|c| matches!(c.verb, Verb::Walk | Verb::Discover)), "{:?}", first.cause.line);
 }
+
+/// Two events of one name: the second is refused while the first stands, and a passing taste gives way to the lasting law.
+#[test]
+fn nothing_comes_twice_under_one_name() {
+    let mut run = Run::new(by_name("casual"), WorldSettings::default(), 5); run.run_to(14_000); let t = run.w.tick;
+    let law = |key: &str, passing: bool| Law { key: s(key), name: "The driftfish came back".into(), text: "They came back.".into(), dials: vec![DialMod { dial: Dial::RainRate, v: 110 }], cause: Cause { kind: CauseKind::Director, line: "They were left alone.".into(), ..Default::default() }, expires: passing.then_some(t + 9_000), strength: 60, ..Law::default() };
+    let first = run.law.enact(law("back_1", true), t).expect("a passing law is let in"); assert!(run.law.enact(law("back_2", true), t).is_none(), "the same thing twice");
+    run.law.enact(law("back_3", false), t); run.run_to(t + 40_000);
+    let on: Vec<&Law> = run.law.active().filter(|l| l.name == "The driftfish came back").collect(); assert!(on.len() == 1 && on[0].id != first, "{:?}", on.iter().map(|l| (l.key, l.expires)).collect::<Vec<_>>());
+}

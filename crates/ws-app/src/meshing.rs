@@ -332,20 +332,21 @@ impl PreviewDirector {
 
 /// Distant terrain tiles around the player.
 pub struct LodDirector {
-    sent: FxHashSet<ColumnPos>, flying: usize, tx: Sender<LodTile>, rx: Receiver<LodTile>, center: Option<ColumnPos>, ring: Vec<ColumnPos>, at: usize,
+    sent: FxHashSet<ColumnPos>, flying: usize, tx: Sender<(LodTile, [u8; 4])>, rx: Receiver<(LodTile, [u8; 4])>, on: bool, center: Option<ColumnPos>, ring: Vec<ColumnPos>, at: usize,
     pub radius: i32, pub tiles: u64,
 }
 impl Default for LodDirector { fn default() -> Self { Self::new() } }
 impl LodDirector {
     pub fn new() -> LodDirector {
         let (tx, rx) = bounded(64);
-        LodDirector { sent: FxHashSet::default(), flying: 0, tx, rx, center: None, ring: Vec::with_capacity(1200), at: 0, radius: limits::R_LOD, tiles: 0 }
+        LodDirector { sent: FxHashSet::default(), flying: 0, tx, rx, center: None, ring: Vec::with_capacity(1200), at: 0, radius: limits::R_LOD, tiles: 0, on: true }
     }
     pub fn clear(&mut self) { self.sent.clear(); self.center = None; self.ring.clear(); self.at = 0; }
     pub fn step(&mut self, cam: Vec3, r: &mut Renderer, pool: &Pool, generator: &Arc<Generator>, enabled: bool) {
         let mut n = 0;
-        while n < 16 { let Ok(t) = self.rx.try_recv() else { break }; self.flying = self.flying.saturating_sub(1); r.lod(t); self.tiles += 1; n += 1; }
-        if !enabled { return; }
+        // the biome of every column in reach goes along, so greens change at the border and not with the player
+        while n < 16 { let Ok((t, biomes)) = self.rx.try_recv() else { break }; self.flying = self.flying.saturating_sub(1); r.biomes(t.pos, biomes); if enabled { r.lod(t); } self.tiles += 1; n += 1; }
+        if enabled != self.on { self.on = enabled; if enabled { self.clear(); } }
         let c = BlockPos::from_vec(cam).column();
         if self.center != Some(c) {
             self.center = Some(c);

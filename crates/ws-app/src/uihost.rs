@@ -15,7 +15,7 @@ pub struct UiView<'a> { pub mode: UiMode<'a>, pub snap: &'a Snapshot, pub yaw: f
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UiFrameOut { pub wants_pointer: bool, pub wants_keys: bool, pub pause: bool, pub text_cursor: bool, pub hud_hidden: bool }
 #[derive(Clone, Debug, Default)]
-pub struct AiInfo { pub providers: Vec<(AiProvider, bool, String)>, pub in_use: AiProvider, pub key_tail: String, pub key_from_env: bool, /** (name, command, ready, status) */ pub agents: Vec<(String, String, bool, String)>, /** None = never run; Some((running, ok, millis, line)) */ pub test: Option<(bool, bool, u32, String)>, pub test_on: AiProvider }
+pub struct AiInfo { pub providers: Vec<(AiProvider, bool, String)>, pub in_use: AiProvider, pub key_tail: String, pub key_from_env: bool, /** (name, command, ready, status) */ pub agents: Vec<(String, String, bool, String)>, /** None = never run; Some((running, ok, millis, line)) */ pub test: Option<(bool, bool, u32, String)>, pub test_on: AiProvider, /** for the in-game AI tab */ pub page: ws_ui::game::AiPage }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ImportStage { Reading, Checking, Done, FailedRead, FailedCheck }
 
@@ -42,12 +42,15 @@ impl UiHost {
     /// What is being thought of on the Describe or Fuse page.
     pub fn idea(&self, snap: &Snapshot) -> Option<ws_ui::game::Idea> { self.game.idea(&snap.hud) }
     pub fn set_offer(&mut self, offer: Option<ws_ui::game::Offer>, words: Option<(&str, Vec<(String, bool)>)>) { self.game.set_offer(offer); if let Some((t, w)) = words { self.game.set_describe_words(t, w); } }
+    pub fn talk_open(&self) -> bool { self.game.overlay() == ws_ui::game::Overlay::Talk }
     pub fn map_open(&self) -> bool { self.game.overlay() == ws_ui::game::Overlay::Map }
     pub fn set_map(&mut self, m: (u64, [f32; 2], f32)) { self.game.set_map_image(Some(m)); }
     pub fn go_home(&mut self) { self.game.close(); self.game.guide.close(); }
     pub fn enter_game(&mut self) { self.game.close(); self.home.close_all(); }
     /// A sheet (New World, My Worlds, Settings...) covers most of the Home backdrop.
     pub fn sheet_open(&self) -> bool { self.home.screen().is_some() }
+    /// Right edge of the signpost's longest board, as a share of the width.
+    pub fn signpost_right(&self) -> f32 { let c = self.ui.canvas(); if c.w < 1.0 { 0.35 } else { ws_ui::home::signpost_boards(c).iter().map(|b| b.right()).fold(0.0, f32::max) / c.w } }
     /// The first-run card is on screen.
     pub fn greeting(&self) -> bool { self.data.first_run && self.home.greeting() }
     pub fn take_copy(&mut self) -> Option<String> { self.copy.take() }
@@ -133,6 +136,7 @@ impl UiHost {
             Some((false, ok, millis, line)) => AiTest { state: if *ok { TestState::Passed } else { TestState::Failed }, provider: a.test_on, millis: *millis, line: line.clone() },
         };
         if self.data.ai_test != test { self.data.ai_test = test; }
+        if self.game.ai != a.page { self.game.ai = a.page.clone(); }
     }
     pub fn set_import(&mut self, file: &str, stage: ImportStage, reason: &str, world: &str) {
         let name = std::path::Path::new(file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| file.to_string());

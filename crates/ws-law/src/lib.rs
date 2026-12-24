@@ -26,6 +26,7 @@ use std::sync::Arc;
 use ws_types::*;
 
 pub use book::explain;
+pub use deeds::said_as;
 pub use ledger::Cell as DeedCell;
 pub use sig::{components as distance_components, distance, distance_centi, target_centi, Signature};
 pub use state::{Stage, Who as Actor, DC_MIN, OMEN_ID_BASE, SLOT_MIN};
@@ -447,6 +448,8 @@ impl LawState {
             }
             if e.actor.is_none() && !matches!(e.kind, EventKind::PlayerDied { .. }) { continue; }
             let cx = deeds::Ctx { w, sy: &cp.sy, harvested: &harvested, planted: &planted };
+            // a sentence is counted for what it says, not also for having been said
+            if let EventKind::ClaimMade { topic, .. } = &e.kind && e.actor == EntityId::PLAYER && deeds::said_as(ledger::split_topic(*topic).pred) != Verb::Talk { self.core.ledger.attention.unsay(w.tick()); }
             // what changes hands in a bargain is not a present
             if let EventKind::Gave { to, .. } = &e.kind && events.iter().any(|x| x.actor == e.actor && matches!(&x.kind, EventKind::Traded { with, .. } if with == to)) { continue; }
             if let Some(d) = deeds::classify(e, &cx, &mut self.core.ledger) { self.credit(&cp, w, &d, e); }

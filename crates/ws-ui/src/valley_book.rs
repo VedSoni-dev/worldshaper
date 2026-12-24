@@ -67,7 +67,7 @@ impl GameUi {
         let ink = rgb(INK); let ink2 = rgba(INK, 0.72); let ink3 = rgba(INK, 0.5); let red = rgb(RED_INK);
         ui.write(l.x, l.y - 6.0, "World History", Typeface::Fell, 30.0, ink);
         let (act, sealed, struck) = hud.laws.iter().fold((0, 0, 0), |c, x| match x.status { LawStatus::Active => (c.0 + 1, c.1, c.2), LawStatus::Locked => (c.0 + 1, c.1 + 1, c.2), LawStatus::Reverted => (c.0, c.1, c.2 + 1), _ => c });
-        let line = if sealed + struck == 0 { tmp!("Day {}. {} laws stand.", snap.sky.day + 1, act) } else { tmp!("Day {}. {} laws stand, {} sealed, {} struck out.", snap.sky.day + 1, act, sealed, struck) };
+        let line = if sealed + struck == 0 { tmp!("Day {}. {} law{} stand{}.", snap.sky.day + 1, act, if act == 1 { "" } else { "s" }, if act == 1 { "s" } else { "" }) } else { tmp!("Day {}. {} laws stand, {} sealed, {} struck out.", snap.sky.day + 1, act, sealed, struck) };
         ui.hand(l.x + 2.0, l.y + 31.0, &line, Typeface::Note, 21.0, rgba(NOTE_INK, 0.92), 1.0, 4);
         ui.put(Rect::new(l.right() - 118.0, l.y - 2.0, 118.0, 30.0)).search_field("book-search", &mut self.book_search, "Search");
         let before = self.book_key; self.rebuild_rows(hud); if self.book_key != before { self.book_page = 0; }
@@ -86,10 +86,12 @@ impl GameUi {
             let id = ui.id(&tmp!("row{kind}-{ix}")); let resp = ui.interact_r(id, row, 3.0); let hv = ui.hover_t(id, resp.hovered); let seed = ix.wrapping_mul(13) + 7;
             let struck = status == Some(LawStatus::Reverted); let pen = if struck { Pen::ink(1.0).color(ink3) } else { Pen::ink(1.05) };
             ui.sketch(Rect::new(row.x + 4.0, row.y + 3.0, 42.0, 44.0), &self.subject(title, cause, reg), &pen.seed(seed));
-            let tw = ui.write_max(row.x + 56.0, row.y + 1.0, title, Typeface::Fell, 19.5, if struck { ink3 } else { ink }, row.w - 56.0 - 58.0);
+            // Omens are sentences: a long title is set smaller before it is cut, and only the day's first row gives way to the date.
+            let day = day_of(tick, &hud.settings); let room = row.w - 58.0 - if day != last_day { 56.0 } else { 0.0 }; let full = ui.face_measure(title, Typeface::Fell, 19.5); let size = if full > room { (19.5 * room / full).max(15.0) } else { 19.5 };
+            let tw = ui.write_max(row.x + 56.0, row.y + 1.0 + (19.5 - size) * 0.8, title, Typeface::Fell, size, if struck { ink3 } else { ink }, room);
             if struck { let y = row.y + 15.0; ui.stroke_path(&Pen::new(InkKind::Ink, 1.5, red).seed(seed), &[[row.x + 53.0, y + 1.0], [row.x + 56.0 + tw * 0.4, y - 1.0], [row.x + 56.0 + tw * 0.75, y + 1.5], [row.x + 60.0 + tw, y - 0.5]]); }
             ui.write_max(row.x + 56.0, row.y + 27.0, sub, Typeface::TextItalic, 14.5, ink2, row.w - 62.0);
-            let day = day_of(tick, &hud.settings); if day != last_day { last_day = day; ui.write_in(Rect::new(row.right() - 60.0, row.y + 4.0, 56.0, 14.0), &tmp!("Day {day}"), Typeface::FellSc, 12.0, ink3, Align::Right); }
+            if day != last_day { last_day = day; ui.write_in(Rect::new(row.right() - 60.0, row.y + 4.0, 56.0, 14.0), &tmp!("Day {day}"), Typeface::FellSc, 12.0, ink3, Align::Right); }
             if status == Some(LawStatus::Locked) { ui.seal([row.right() - 12.0, row.y + 32.0], 7.0, rgb(WAX), seed, 1.0); }
             if sel { ui.stroke_path(&Pen::new(InkKind::Ink, 1.6, red).seed(3), &[[row.x - 12.0, row.y + 12.0], [row.x - 7.0, row.y + 20.0], [row.x + 0.0, row.y + 6.0]]); ui.stroke_path(&Pen::ink(0.9).seed(seed), &[[row.x + 56.0, row.y + 25.5], [row.x + 56.0 + tw * 0.5, row.y + 26.5], [row.x + 56.0 + tw, row.y + 25.0]]); }
             else if hv > 0.05 { ui.stroke_path(&Pen::pencil(1.0).seed(seed).progress(hv), &[[row.x + 56.0, row.y + 25.5], [row.x + 56.0 + tw * 0.5, row.y + 26.5], [row.x + 56.0 + tw, row.y + 25.0]]); }
@@ -122,12 +124,15 @@ impl GameUi {
         ui.write(rr.x, rr.y - 4.0, &tmp!("{} \u{00B7} Day {}", kind, day_of(tick, &hud.settings)), Typeface::FellSc, 13.5, ink2);
         // The drawing of what it is about, top right.
         let pic = Rect::new(rr.right() - 108.0, rr.y - 2.0, 108.0, 100.0); ui.sketch(pic, &self.subject(title, cause, reg), &Pen::ink(1.25).seed(key * 7 + 3).color(if struck { rgba(INK, 0.5) } else { ink }));
-        let tw = rr.w - 118.0; let th = ui.write_wrap(Rect::new(rr.x, rr.y + 16.0, tw, 0.0), title, Typeface::Fell, 28.0, 31.0, if struck { rgba(INK, 0.55) } else { ink }, 3, 1.0);
+        let tw = rr.w - 118.0;
+        // an omen is a whole sentence: long titles are set smaller, never cut
+        let (size, line) = if ui.face_wrap_height(title, Typeface::Fell, 28.0, 31.0, tw) > 3.0 * 31.0 { (21.0, 24.0) } else { (28.0, 31.0) };
+        let th = ui.write_wrap(Rect::new(rr.x, rr.y + 16.0, tw, 0.0), title, Typeface::Fell, size, line, if struck { rgba(INK, 0.55) } else { ink }, 5, 1.0);
         if struck {
             // Struck through in red; the ink has soaked in.
-            let p = ui.presence(&tmp!("strike{key}"), true); let lines = (th / 31.0).round() as usize;
-            ui.face_lines(title, Typeface::Fell, 28.0, tw); let n = ui.lines.len().min(lines.max(1));
-            for i in 0..n { let (a, b) = ui.lines[i]; let w = ui.face_measure(&title[a as usize..b as usize], Typeface::Fell, 28.0); let y = rr.y + 16.0 + i as f32 * 31.0 + 19.0;
+            let p = ui.presence(&tmp!("strike{key}"), true); let lines = (th / line).round() as usize;
+            ui.face_lines(title, Typeface::Fell, size, tw); let n = ui.lines.len().min(lines.max(1));
+            for i in 0..n { let (a, b) = ui.lines[i]; let w = ui.face_measure(&title[a as usize..b as usize], Typeface::Fell, size); let y = rr.y + 16.0 + i as f32 * line + line * 0.61;
                 ui.blot(Rect::new(rr.x - 6.0, y - 7.0, (w + 12.0) * p, 14.0), rgba(RED_INK, 0.13), 0.5, key + i as u32);
                 ui.stroke_path(&Pen::new(InkKind::Ink, 2.0, red).seed(key + i as u32).progress(p), &[[rr.x - 4.0, y + 1.0], [rr.x + w * 0.3, y - 1.5], [rr.x + w * 0.65, y + 1.5], [rr.x + w + 5.0, y - 1.0]]); }
             ui.hand(rr.x + 2.0, rr.y + 20.0 + th, "Struck out. The world is turning it back.", Typeface::Note, 20.0, rgba(RED_INK, 0.9), 1.0, key);
@@ -136,6 +141,8 @@ impl GameUi {
         let (icon, col) = ui.th.cause_paper(cause.kind); ui.icon(Rect::new(rr.x, y + 2.0, 16.0, 16.0), icon, col); ui.write(rr.x + 22.0, y, cause.kind.label(), Typeface::TextItalic, 15.5, col); y += 26.0;
         y = y.max(rr.y + 104.0);
         let text = law.map(|x| x.text.as_str()).filter(|t| !t.is_empty()).or(entry.map(|e| e.text.as_str())).unwrap_or("");
+        // where the page only repeats its cause, the cause is enough
+        let text = if cause.line.is_empty() { text } else { text.strip_prefix(cause.line.as_str()).unwrap_or(text).trim_start() };
         if !text.is_empty() { y += ui.write_wrap(Rect::new(rr.x, y, rr.w, 0.0), text, Typeface::Text, 17.5, 23.0, ink, 4, 1.0) + 10.0; }
         if y < limit - 84.0 {
             let w = ui.write(rr.x, y, "Because", Typeface::FellSc, 13.5, ink2); ui.stroke_line(&Pen::ink(0.8).color(rgba(INK, 0.3)).wobble(0.0), [rr.x + w + 8.0, y + 10.0], [rr.x + w + 60.0, y + 10.0]); y += 22.0;
@@ -156,8 +163,8 @@ impl GameUi {
         if let Some(x) = law && y < limit - 44.0 && (!x.dials.is_empty() || !x.mods.is_empty() || !x.rules.is_empty()) {
             y += 6.0; let w = ui.write(rr.x, y, "What it does", Typeface::FellSc, 13.5, ink2); ui.stroke_line(&Pen::ink(0.8).color(rgba(INK, 0.3)).wobble(0.0), [rr.x + w + 8.0, y + 10.0], [rr.x + w + 60.0, y + 10.0]); y += 22.0;
             for d in x.dials.iter().take(2) { if y > limit - 22.0 { break; } ui.write_max(rr.x, y, &dial_sentence(d), Typeface::Text, 17.0, ink, rr.w); y += 22.0; }
-            for m in x.mods.iter().take(3) { if y > limit - 22.0 { break; } let who = if m.sel.id.is_some() { reg.name(Thing::creature(m.sel.id)).to_lowercase() } else if m.sel.tag.is_some() { format!("everything {}", m.sel.tag) } else { "everything".to_owned() }; let verb = match m.op { Math::Add | Math::Max => "more", Math::Sub | Math::Min => "less", Math::Set => "now" };
-                ui.write_max(rr.x, y, &tmp!("{} is {} {}.", cap(&who), verb, m.prop.name().to_lowercase()), Typeface::Text, 17.0, ink, rr.w); y += 22.0; }
+            for m in x.mods.iter().take(3) { if y > limit - 22.0 { break; } let who = if m.sel.id.is_some() { reg.name(Thing::creature(m.sel.id)).to_lowercase() } else if m.sel.tag.is_some() { m.sel.tag.as_str().replace('_', " ") } else { "everything".to_owned() }; let verb = match m.op { Math::Add | Math::Max => "more", Math::Sub | Math::Min => "less", Math::Set => "a new" };
+                ui.write_max(rr.x, y, &tmp!("{}: {} {}.", cap(&who), verb, m.prop.name().to_lowercase()), Typeface::Text, 17.0, ink, rr.w); y += 22.0; }
         }
         // What the village says instead, in someone else's hand.
         if let Some(b) = entry.and_then(|e| e.believed.as_deref()) && !b.is_empty() && y < limit - 30.0 {

@@ -23,9 +23,9 @@
 (key: "tide_roll", name: "Tide roll", lore: "Fish, glasswort and a kelp wrapper. The whole shore in three bites, salt included.", tags: ["food"], props: {Edible: 40, Healing: 10, Value: 10}, look: (base: 0x5E7F5A, accent: 0xD9C3A5, pattern: Rings, contrast: 45), icon: "loaf", stack: 20, role: Food),
 
 // ---- Fishing
-// A fish every 8 casts or so, three in the creel at most and one more a minute. Now and then an oyster.
+// A fish every 8 casts or so, six in the creel at most and three more a minute. Now and then an oyster.
 (key: "fishing_rod", name: "Fishing rod", lore: "A stick, a string and a bone hook: the oldest way of doing nothing that still counts as work.", tags: ["tool"], props: {Mass: 3, Value: 10}, look: (base: 0x9B7B54, accent: 0xE6DFCB, pattern: Grain, contrast: 35), icon: "hook", stack: 1, role: Tool, cooldown: 20, reach_dm: 60, rules: [
-  (on: Used, when: [(c: Near(what: (id: "water"), r: 3, cmp: Ge, n: 8))], do: [Drop(item: "raw_fish", count: 1), Fx(fx: "splash", sound: "splash")], chance: 1200, cooldown: 60, budget: (cap: 3, regen: 1)),
+  (on: Used, when: [(c: Near(what: (id: "water"), r: 3, cmp: Ge, n: 8))], do: [Drop(item: "raw_fish", count: 1), Fx(fx: "splash", sound: "splash")], chance: 1200, cooldown: 60, budget: (cap: 6, regen: 3)),
   (on: Used, when: [(c: Near(what: (id: "water"), r: 3, cmp: Ge, n: 8)), (not: true, c: Height(cmp: Gt, y: 100))], do: [Drop(item: "oyster_bed", count: 1), Fx(fx: "stars", sound: "splash")], chance: 150, cooldown: 600, budget: (cap: 1, regen: 1)),
 ]),
 (key: "fish_gig", name: "Fish gig", lore: "Three bone tines on a long pole. The fish sees one of them coming, which is two too few.", tags: ["weapon", "tool"], props: {Hard: 40, Sharp: 35, Mass: 8, Value: 12}, look: (base: 0x9B7B54, accent: 0xE6DFCB, pattern: Grain, contrast: 40), icon: "spear", stack: 1, role: Weapon, damage_pct: 80, cooldown: 14, reach_dm: 45, rules: [

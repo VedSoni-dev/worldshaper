@@ -22,7 +22,7 @@ fn is_line(c: &ClueView) -> bool { c.sketch.is_none() && c.links.len() == 2 }
 fn card_at(slot: usize, seed: u32, l: Rect, rr: Rect) -> (Rect, f32) {
     let (page, top) = if slot < 6 { (l, l.y + 72.0) } else { (rr, rr.y + 4.0) }; let k = slot % 6; let cw = page.w * 0.5;
     let cx = page.x + cw * ((k % 2) as f32 + 0.5) + (h01(seed, 1) - 0.5) * 34.0; let cy = top + (k / 2) as f32 * 116.0 + 54.0 + (h01(seed, 2) - 0.5) * 14.0;
-    (Rect::new((cx - 44.0).round(), (cy - 50.0).round(), 88.0, 100.0), (h01(seed, 3) - 0.5) * 0.11)
+    (Rect::new((cx - 44.0).round(), (cy - 53.0).round(), 100.0, 108.0), (h01(seed, 3) - 0.5) * 0.11)
 }
 fn pin_of(c: Rect) -> [f32; 2] { [c.center()[0], c.y + 8.0] }
 /// Red thread between two pins, hanging a little.
@@ -51,9 +51,13 @@ impl GameUi {
             ui.with_rot(rot, pin_of(r), |ui| {
                 ui.stuff(r.offset(0.0, -2.0 * hv), Stuff::Paper).radius(2.0).lift(2.0 + 3.0 * hv).curl(0.5).tint(mix(rgb(0xEFE6CF), rgb(0xFCF6E6), h01(seed, 5))).seed(seed).draw();
                 let p = ui.presence(&tmp!("cluein{}", c.key.as_str()), true);
-                ui.sketch(Rect::new(r.x + 16.0, r.y + 16.0 - 2.0 * hv, 56.0, 52.0), &Sketch::of_key(c.sketch, reg), &Pen::ink(1.15).seed(seed).progress(p));
-                ui.write_in(Rect::new(r.x + 3.0, r.y + 72.0 - 2.0 * hv, r.w - 6.0, 20.0), &c.title, Typeface::Fell, 14.0, ink, Align::Center);
-                if sel { ui.stroke_line(&Pen::new(InkKind::Ink, 1.2, rgb(RED_INK)).seed(seed).wobble(0.4), [r.x + 14.0, r.bottom() - 7.0], [r.right() - 14.0, r.bottom() - 8.0]); }
+                ui.sketch(Rect::new(r.x + 24.0, r.y + 15.0 - 2.0 * hv, 52.0, 50.0), &Sketch::of_key(c.sketch, reg), &Pen::ink(1.15).seed(seed).progress(p));
+                // The whole title: one line, two, or three small ones.
+                let (size, step) = if ui.face_measure(&c.title, Typeface::Fell, 14.0) <= (r.w - 8.0) * 1.8 { (14.0, 15.0) } else { (12.5, 12.0) };
+                ui.face_lines(&c.title, Typeface::Fell, size, r.w - 8.0); let lines = std::mem::take(&mut ui.lines); let n = lines.len().min(3); let top = r.y + 85.0 - 2.0 * hv - n as f32 * step * 0.5;
+                for (i, (a, b)) in lines.iter().take(n).enumerate() { ui.write_in(Rect::new(r.x + 3.0, top + i as f32 * step, r.w - 6.0, 16.0), c.title[*a as usize..*b as usize].trim(), Typeface::Fell, size, ink, Align::Center); }
+                ui.lines = lines;
+                if sel { ui.stroke_line(&Pen::new(InkKind::Ink, 1.2, rgb(RED_INK)).seed(seed).wobble(0.4), [r.x + 14.0, r.bottom() - 4.0], [r.right() - 14.0, r.bottom() - 5.0]); }
             });
             ui.vp_pin(pin_of(r)); if resp.hovered { ui.cursor = Cursor::Pointer; }
         }
@@ -72,13 +76,8 @@ impl GameUi {
                 if on_page(j) { thread(ui, pa, pin_of(place(j, *other).0), 1.0, 0.95, key_seed(c.key) ^ key_seed(*other)); }
                 else { let dir = if j < first { -1.0 } else { 1.0 }; let end = [pa[0] + dir * 46.0, pa[1] + 22.0]; thread(ui, pa, end, 0.6, 0.9, key_seed(c.key)); ui.stroke_line(&Pen::new(InkKind::Thread, 1.2, rgba(THREAD, 0.7)).wobble(0.6), end, [end[0] + dir * 7.0, end[1] + 6.0]); } }
         }
-        // What a thread that held made me write, beside it.
-        for c in hud.clues.iter().filter(|c| is_line(c)) {
-            let (Some(i), Some(j)) = (index_of(c.links[0]), index_of(c.links[1])) else { continue }; if !on_page(i) || !on_page(j) { continue; }
-            let (a, b) = (pin_of(place(i, c.links[0]).0), pin_of(place(j, c.links[1]).0)); let m = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5 + 16.0 + (a[0] - b[0]).hypot(a[1] - b[1]) * 0.08]; let (lo, hi) = if a[0] <= b[0] { (a, b) } else { (b, a) };
-            let ang = ((hi[1] - lo[1]).atan2(hi[0] - lo[0])).clamp(-0.22, 0.22); let w = 176.0; let x = (m[0] - w * 0.5).clamp(l.x, rr.right() - w); let p = ui.presence(&tmp!("line{}", c.key.as_str()), true);
-            ui.with_rot(ang, m, |ui| { ui.write_wrap(Rect::new(x, m[1] + 2.0, w, 0.0), if c.text.is_empty() { &c.title } else { &c.text }, Typeface::Note, 18.0, 19.0, note, 3, p); });
-        }
+        // What a thread that held made me write is read at the foot of the page, for the card in hand: written across the board it
+        // would lie on the other cards.
         // The thread in the hand, and one that was tried.
         if self.thread_from.is_some() && let Some(i) = index_of(self.thread_from).filter(|i| on_page(*i)) {
             let pa = pin_of(place(i, self.thread_from).0); let to = if by_mouse { mouse } else { hovered.and_then(index_of).filter(|j| on_page(*j) && *j != i).map(|j| pin_of(place(j, hovered.unwrap_or(Sym::NONE)).0)).unwrap_or([pa[0] + 30.0, pa[1] + 40.0]) };
@@ -97,7 +96,14 @@ impl GameUi {
         ui.stroke_line(&Pen::pencil(0.9).color(rgba(GRAPHITE, 0.4)).seed(8), [foot.x, foot.y - 6.0], [foot.right(), foot.y - 5.0]);
         if ta.is_some() && age > 0.5 { ui.hand(foot.x, foot.y + 6.0, "That does not hold.", Typeface::Note, 22.0, note, 1.0, 3); }
         else if self.thread_from.is_some() { ui.write_max(foot.x, foot.y, show.map(|c| c.title.as_str()).unwrap_or(""), Typeface::Fell, 19.0, ink, foot.w); ui.hand(foot.x, foot.y + 28.0, "The thread is in your hand. Where does it go?", Typeface::Note, 21.0, note, 1.0, 4); }
-        else if let Some(c) = show { ui.write_max(foot.x, foot.y, &c.title, Typeface::Fell, 19.0, ink, foot.w); ui.write_wrap(Rect::new(foot.x, foot.y + 26.0, foot.w, 0.0), &c.text, Typeface::Note, 20.0, 22.0, note, 3, 1.0); }
+        else if let Some(c) = show {
+            ui.write_max(foot.x, foot.y, &c.title, Typeface::Fell, 19.0, ink, foot.w);
+            // The note in full, set as small as it must be; under it, what its thread says.
+            let said = hud.clues.iter().rfind(|x| is_line(x) && x.links.contains(&c.key)).map(|x| if x.text.is_empty() { x.title.as_str() } else { x.text.as_str() }); let room = rr.bottom() - foot.y - 26.0;
+            let (mut size, mut step) = (18.0f32, 20.0f32); while size > 12.5 && ui.face_wrap_height(&c.text, Typeface::Note, size, step, foot.w) + said.map_or(0.0, |t| 6.0 + ui.face_wrap_height(t, Typeface::Note, size, step, foot.w - 14.0)) > room { size -= 1.0; step -= 1.1; }
+            let h = ui.write_wrap(Rect::new(foot.x, foot.y + 26.0, foot.w, 0.0), &c.text, Typeface::Note, size, step, note, 12, 1.0);
+            if let Some(t) = said { let y = foot.y + 32.0 + h; let th = ui.write_wrap(Rect::new(foot.x + 14.0, y, foot.w - 14.0, 0.0), t, Typeface::Note, size, step, rgb(THREAD), 8, 1.0); ui.stroke_line(&Pen::new(InkKind::Thread, 1.6, rgb(THREAD)).wobble(0.0), [foot.x + 4.0, y + 2.0], [foot.x + 4.0, y + th - 2.0]); }
+        }
         else if cards > 0 { ui.write_wrap(Rect::new(foot.x, foot.y + 4.0, foot.w, 0.0), "Tie two that belong together: press one, then the other, or drag the thread across. If it holds I will say why.", Typeface::TextItalic, 15.5, 20.0, ink2, 3, 1.0); }
         else { ui.sketch(Rect::new(l.x + l.w * 0.5 - 50.0, l.y + 170.0, 100.0, 96.0), &Sketch::Chair, &Pen::pencil(1.1).color(rgba(GRAPHITE, 0.45)).progress(0.7)); ui.write_wrap(Rect::new(foot.x, foot.y + 4.0, foot.w, 0.0), "When something is wrong in a way you cannot name, I will draw it here.", Typeface::TextItalic, 15.5, 20.0, ink2, 3, 1.0); }
         if pages > 1 { let y = l.bottom() - 26.0; ui.write_in(Rect::new(l.x + 40.0, y, 80.0, 22.0), &tmp!("{} of {}", self.book_page + 1, pages), Typeface::TextItalic, 15.0, ink2, Align::Center);

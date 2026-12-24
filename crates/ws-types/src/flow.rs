@@ -23,6 +23,7 @@ pub enum Command {
     /** Lawspeaking 2: strengthen or weaken one law a little. */ NudgeLaw { law: LawId, up: bool }, /** Take a made thing apart. */ Dismantle { slot: u8 }, /** Words on a sign. */ WriteSign { at: BlockPos, text: String },
     PinQuest(Sym), DropQuest(Sym), LinkClues { a: Sym, b: Sym }, /** Change something you made, in words: "bigger", "make it follow me". */ Tweak { thing: Thing, words: String }, /** Back to an earlier version. */ Untweak { thing: Thing }, AskHelp,
     /** Debug and playtest bots only. */ Teleport { x: f32, y: f32, z: f32 }, SkipTicks(u32), SetTime(u32),
+    /** The player walked away from the conversation (closed the Talk panel). */ EndTalk,
 }
 
 /// A shareable creation. The same record is used by fusion, describe, AI, the library and world files.

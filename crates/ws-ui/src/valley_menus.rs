@@ -90,6 +90,8 @@ impl GameUi {
                     if ui.put(Rect::new(cx + 8.0, cy + 92.0, 160.0, 40.0)).button("Wake", ButtonKind::Primary).clicked { act = 1; } });
             });
         }));
+        // One key wakes you, also when the hand was on the mouse and no button has the focus.
+        if open && act == 0 && age > 0.62 && ui.key(UiKey::Enter) { act = 1; }
         if act == 1 { ui.emit(UiAction::Command(Command::Respawn)); self.close(); } else if act == 2 { self.overlay = Overlay::History; }
     }
 

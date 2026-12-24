@@ -10,7 +10,7 @@ use ws_types::*;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Sketch<'a> { Body(&'a BodyDef), Block(Shape), Tree(TreeShape), /** By role alone (kept for callers without a registry). */ Item(ItemRole, ToolClass), /** By silhouette, as the icon in the pack. */ Made(crate::sketch_items::ItemInk), Moon, Sun, Star, Flame, Water, Eye, House, Person, Bread, Book, Bell, Stone, Spell,
-    /** Things the mystery is made of. */ Chair, Door, Page, Notes, Hand, Grave, Shadow, Unknown }
+    /** Things the mystery is made of. */ Chair, Door, Page, Notes, Hand, Grave, Shadow, /** A small oddity from a clue card, by its number in `ODD`. */ Odd(u8), Unknown }
 
 const WORDS: &[(&str, u8)] = &[("moon", 0), ("night", 0), ("sun", 1), ("day", 1), ("star", 2), ("sky", 2), ("fire", 3), ("flame", 3), ("burn", 3), ("torch", 3), ("ember", 3), ("warm", 3), ("water", 4), ("rain", 4), ("river", 4), ("sea", 4), ("flood", 4), ("eye", 5), ("watch", 5), ("fate", 5),
     ("house", 6), ("home", 6), ("village", 6), ("shelter", 6), ("built", 6), ("wrenfold", 6), ("bread", 8), ("hunger", 8), ("food", 8), ("grain", 8), ("crop", 8), ("book", 9), ("history", 9), ("bell", 10), ("stone", 11), ("gravity", 11), ("rock", 11), ("magic", 12), ("spell", 12), ("miscast", 12),
@@ -36,6 +36,8 @@ impl<'a> Sketch<'a> {
     }
 }
 
+/// What the clue cards ask for by one exact word (content/clues, `sketch`), and the number of its drawing in `odd`.
+const ODD: &[(&str, u8)] = &[("post", 0), ("ring", 1), ("stones", 1), ("dots", 2), ("tally", 3), ("face", 4), ("rings", 5), ("teeth", 6), ("steps", 7), ("shoe", 8), ("paws", 9), ("drawing", 9), ("desk", 10), ("line", 11), ("mouth", 12), ("bolt", 13), ("plinth", 14), ("law", 15)];
 const MYSTERY: &[(&str, Sketch<'static>)] = &[("chair", Sketch::Chair), ("seat", Sketch::Chair), ("door", Sketch::Door), ("gate", Sketch::Door), ("page", Sketch::Page), ("leaf", Sketch::Page), ("letter", Sketch::Page), ("note", Sketch::Page), ("melody", Sketch::Notes), ("song", Sketch::Notes), ("tune", Sketch::Notes),
     ("hum", Sketch::Notes), ("hand", Sketch::Hand), ("print", Sketch::Hand), ("carving", Sketch::Hand), ("grave", Sketch::Grave), ("cairn", Sketch::Grave), ("tomb", Sketch::Grave), ("shadow", Sketch::Shadow), ("noon", Sketch::Shadow), ("oak", Sketch::Tree(TreeShape::Round)), ("name", Sketch::Page), ("struck", Sketch::Page), ("shaper", Sketch::Person)];
 impl<'a> Sketch<'a> {
@@ -43,6 +45,8 @@ impl<'a> Sketch<'a> {
     /// ("empty_chair", "bell_that_answers"). Clue cards and errands are drawn from this.
     pub fn of_key(key: Sym, reg: &'a Registry) -> Sketch<'a> {
         if key.is_none() { return Sketch::Unknown; }
+        if let Some(o) = ODD.iter().find(|o| o.0 == key.as_str()) { return Sketch::Odd(o.1); }
+        if key.as_str() == "chair" { return Sketch::Chair; }
         for kind in [ThingKind::Creature, ThingKind::Item, ThingKind::Block] { let t = Thing { kind, key }; if reg.exists(t) { return Sketch::of_thing(t, reg); } }
         let k = key.as_str(); for (w, sk) in MYSTERY { if find_ci(k, w).is_some() { return *sk; } }
         Sketch::of_words(k, reg)
@@ -169,6 +173,32 @@ fn mystery(sk: &mut Sk, what: &Sketch) {
         _ => { sk.path(&[[-0.1, 0.5], [-0.06, 0.0], [0.0, -0.4]]); sk.lp(&[[0.0, -0.4], [-0.4, -0.5], [-0.3, -0.8], [0.2, -0.84], [0.44, -0.56]]); sk.ground(-0.5, 0.4, 0.52); sk.dot(0.0, -0.96, 0.05); }
     }
 }
+fn odd(s: &mut Sk, n: u8) {
+    match n {
+        // a fingerpost with an empty socket
+        0 => { s.poly(&[[-0.06, 0.76], [-0.06, -0.8], [0.08, -0.8], [0.08, 0.76]], false); s.poly(&[[0.08, -0.66], [0.56, -0.66], [0.72, -0.54], [0.56, -0.42], [0.08, -0.42]], false); s.poly(&[[-0.06, -0.34], [-0.52, -0.34], [-0.68, -0.22], [-0.52, -0.1], [-0.06, -0.1]], false); s.poly(&[[-0.03, 0.08], [0.05, 0.08], [0.05, 0.2], [-0.03, 0.2]], true); s.ground(-0.5, 0.5, 0.78); }
+        // standing stones in a ring, one of them bare
+        1 => { for i in 0..7 { let a = i as f32 * 0.898 + 0.3; let (x, y) = (a.cos() * 0.62, a.sin() * 0.4 + 0.1); let h = 0.3 + 0.05 * (i % 3) as f32; s.path(&[[x - 0.09, y], [x - 0.08, y - h], [x + 0.06, y - h - 0.03], [x + 0.09, y]]); if i != 3 { s.dot(x, y - h * 0.55, 0.035); } } }
+        2 => { s.poly(&[[-0.76, -0.34], [0.76, -0.4], [0.76, 0.34], [-0.76, 0.4]], true); for i in 0..9 { s.dot(-0.44 + (i % 3) as f32 * 0.44, -0.2 + (i / 3) as f32 * 0.2, 0.05); } }
+        3 => { for (k, x) in [-0.62f32, 0.12].iter().enumerate() { let n = if k == 0 { 4 } else { 2 }; for i in 0..n { let x = x + i as f32 * 0.15; s.path(&[[x, -0.42], [x + 0.02, 0.0], [x - 0.01, 0.42]]); } if k == 0 { s.path(&[[-0.74, 0.26], [-0.4, 0.0], [-0.02, -0.26]]); } } }
+        // somebody whose face nobody agrees on
+        4 => { s.lp(&[[-0.34, -0.3], [-0.24, -0.66], [0.04, -0.76], [0.3, -0.6], [0.36, -0.26], [0.22, 0.12], [0.0, 0.24], [-0.24, 0.1]]); s.path(&[[-0.76, 0.76], [-0.6, 0.42], [-0.16, 0.3], [0.2, 0.3], [0.62, 0.42], [0.78, 0.76]]); s.shade(&[[-0.26, -0.5], [0.24, -0.54], [0.28, -0.2], [0.14, 0.08], [-0.18, 0.06], [-0.28, -0.24]], 0.1); }
+        5 => { for r in [0.12f32, 0.28, 0.44, 0.58] { s.ring(0.02 * r, 0.0, r); } s.ring(0.0, 0.0, 0.74); s.path(&[[0.0, 0.0], [0.34, -0.2], [0.72, -0.3]]); }
+        6 => { s.path(&[[-0.72, -0.1], [-0.4, -0.5], [0.0, -0.62], [0.4, -0.5], [0.72, -0.1]]); s.path(&[[-0.66, 0.16], [-0.36, 0.5], [0.0, 0.6], [0.36, 0.5], [0.66, 0.16]]); for i in 0..5 { let x = -0.46 + i as f32 * 0.23; let d = x * x * 0.7; s.poly(&[[x - 0.07, -0.54 + d], [x, -0.28 + d], [x + 0.07, -0.54 + d]], false); s.poly(&[[x - 0.07, 0.5 - d], [x, 0.26 - d], [x + 0.07, 0.5 - d]], false); } }
+        7 => { s.poly(&[[-0.76, 0.62], [-0.76, 0.34], [-0.4, 0.34], [-0.4, 0.06], [-0.04, 0.06], [-0.04, -0.22], [0.32, -0.22], [0.32, -0.5], [0.7, -0.5]], false); s.poly(&[[0.7, -0.5], [0.7, 0.62], [-0.76, 0.62]], false); s.shade(&[[-0.36, 0.38], [0.0, 0.1], [0.36, -0.18], [0.66, -0.46], [0.66, 0.58], [-0.36, 0.58]], 0.1); }
+        8 => { s.lp(&[[-0.6, -0.4], [-0.16, -0.44], [-0.06, -0.04], [0.34, 0.06], [0.68, 0.22], [0.7, 0.42], [-0.62, 0.42]]); s.path(&[[-0.64, 0.42], [-0.62, 0.52], [0.7, 0.52], [0.72, 0.4]]); for i in 0..3 { let x = -0.04 + i as f32 * 0.13; s.poly(&[[x, -0.06 + i as f32 * 0.04], [x + 0.1, 0.1 + i as f32 * 0.03]], false); } }
+        9 => { for (x, y) in [(-0.36f32, 0.3f32), (0.34, -0.26)] { s.lp(&[[x - 0.16, y + 0.12], [x, y - 0.04], [x + 0.16, y + 0.12], [x, y + 0.24]]); for (a, b) in [(-0.2f32, -0.06f32), (-0.07, -0.2), (0.08, -0.2), (0.21, -0.06)] { s.dot(x + a, y + b, 0.09); } } }
+        10 => { s.poly(&[[-0.74, -0.16], [0.74, -0.16], [0.74, -0.04], [-0.74, -0.04]], true); s.poly(&[[-0.62, -0.04], [-0.62, 0.66]], false); s.poly(&[[0.62, -0.04], [0.62, 0.66]], false); s.poly(&[[0.14, -0.04], [0.14, 0.24], [0.62, 0.24]], false); s.dot(0.38, 0.1, 0.05); s.poly(&[[-0.44, -0.18], [-0.34, -0.36], [0.06, -0.36], [0.0, -0.18]], false); s.ground(-0.76, 0.76, 0.7); }
+        // lines of writing, one of them struck through hard
+        11 => { for y in [-0.46f32, -0.2, 0.32, 0.56] { s.path(&[[-0.66, y], [0.0, y - 0.03], [0.6, y + 0.02]]); } for o in [-0.05f32, 0.0, 0.05] { s.path(&[[-0.74, 0.06 + o], [-0.1, 0.02 - o], [0.74, 0.07 + o]]); } }
+        12 => { s.lp(&[[-0.62, 0.0], [-0.24, -0.26], [0.0, -0.16], [0.24, -0.26], [0.62, 0.0], [0.26, 0.3], [-0.26, 0.3]]); s.path(&[[-0.6, 0.0], [-0.2, 0.05], [0.2, 0.05], [0.6, 0.0]]); }
+        13 => { s.poly(&[[0.16, -0.8], [-0.34, 0.08], [-0.02, 0.08], [-0.2, 0.8], [0.4, -0.16], [0.06, -0.16], [0.34, -0.8]], true); }
+        // a plinth with nothing on it but the marks of two feet
+        14 => { s.poly(&[[-0.5, -0.1], [0.5, -0.1], [0.5, 0.06], [-0.5, 0.06]], true); s.poly(&[[-0.4, 0.06], [-0.4, 0.56], [0.4, 0.56], [0.4, 0.06]], false); s.poly(&[[-0.58, 0.72], [-0.58, 0.56], [0.58, 0.56], [0.58, 0.72]], true); s.dot(-0.13, -0.16, 0.1); s.dot(0.13, -0.16, 0.1); s.shade(&[[0.04, 0.1], [0.36, 0.1], [0.36, 0.54], [0.04, 0.54]], 0.09); }
+        // a law, sealed
+        _ => { s.poly(&[[-0.46, -0.72], [0.46, -0.72], [0.46, 0.5], [-0.46, 0.5]], true); for y in [-0.48f32, -0.28, -0.08] { s.path(&[[-0.3, y], [0.3, y]]); } s.ring(0.14, 0.42, 0.18); s.poly(&[[0.04, 0.58], [0.0, 0.8], [0.12, 0.7]], false); s.poly(&[[0.2, 0.58], [0.28, 0.8], [0.14, 0.7]], false); }
+    }
+}
 pub(crate) fn book(s: &mut Sk) { s.path(&[[0.0, -0.3], [-0.3, -0.46], [-0.72, -0.36]]); s.path(&[[0.0, -0.3], [0.3, -0.46], [0.72, -0.36]]); s.poly(&[[-0.72, -0.36], [-0.72, 0.4]], false); s.poly(&[[0.72, -0.36], [0.72, 0.4]], false); s.path(&[[-0.72, 0.4], [-0.3, 0.3], [0.0, 0.46]]); s.path(&[[0.72, 0.4], [0.3, 0.3], [0.0, 0.46]]); s.poly(&[[0.0, -0.3], [0.0, 0.46]], false); for i in 0..3 { let y = -0.16 + i as f32 * 0.16; s.path(&[[0.14, y - 0.06], [0.36, y - 0.12], [0.58, y - 0.06]]); } }
 fn spell(s: &mut Sk) { s.ring(0.0, 0.0, 0.62); s.poly(&[[-0.14, -0.4], [-0.14, 0.4]], false); s.poly(&[[-0.14, -0.3], [0.26, -0.06], [-0.14, 0.18]], false); for a in [0.6f32, 2.4, 4.3] { s.dot(a.cos() * 0.84, a.sin() * 0.84, 0.035); } }
 
@@ -181,7 +211,7 @@ impl Ui {
         for pass in 0..2 {
             sk.n = 0; sk.dry = pass == 0;
             match what {
-                Sketch::Body(b) => creature(&mut sk, b), Sketch::Block(sh) => block(&mut sk, *sh), Sketch::Tree(t) => tree(&mut sk, *t), Sketch::Made(i) => crate::sketch_items::draw(&mut sk, *i), Sketch::Item(role, tool) => crate::sketch_items::draw(&mut sk, crate::sketch_items::ink_of(&ItemDef { role: *role, tool: *tool, ..Default::default() })), Sketch::Chair | Sketch::Door | Sketch::Page | Sketch::Notes | Sketch::Hand | Sketch::Grave | Sketch::Shadow => mystery(&mut sk, what),
+                Sketch::Body(b) => creature(&mut sk, b), Sketch::Block(sh) => block(&mut sk, *sh), Sketch::Tree(t) => tree(&mut sk, *t), Sketch::Made(i) => crate::sketch_items::draw(&mut sk, *i), Sketch::Item(role, tool) => crate::sketch_items::draw(&mut sk, crate::sketch_items::ink_of(&ItemDef { role: *role, tool: *tool, ..Default::default() })), Sketch::Chair | Sketch::Door | Sketch::Page | Sketch::Notes | Sketch::Hand | Sketch::Grave | Sketch::Shadow => mystery(&mut sk, what), Sketch::Odd(n) => odd(&mut sk, *n),
                 Sketch::Moon => moon(&mut sk), Sketch::Sun => sun(&mut sk), Sketch::Water => water(&mut sk), Sketch::Stone => stone(&mut sk), Sketch::Bread => bread(&mut sk), Sketch::Book => book(&mut sk), Sketch::Spell => spell(&mut sk), Sketch::Person => biped(&mut sk, false),
                 Sketch::Star => sk.poly(&[[0.0, -0.74], [0.18, -0.22], [0.72, -0.22], [0.28, 0.1], [0.44, 0.62], [0.0, 0.3], [-0.44, 0.62], [-0.28, 0.1], [-0.72, -0.22], [-0.18, -0.22]], true),
                 Sketch::Flame => { sk.lp(&[[0.04, -0.8], [0.4, -0.2], [0.44, 0.3], [0.0, 0.66], [-0.44, 0.3], [-0.3, -0.1], [-0.1, 0.0]]); sk.path(&[[0.02, -0.2], [0.2, 0.16], [0.0, 0.44], [-0.16, 0.2]]); sk.ground(-0.4, 0.4, 0.74); }

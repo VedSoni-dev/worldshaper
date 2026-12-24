@@ -240,7 +240,7 @@ Add no new facts, names, numbers, promises or offers, and nothing about game mec
     let flavor = format!("{COMMON}\n\n\
 Task \"flavor\". The game wrote an entry for its World History book, the chronicle the player reads to learn why their world changed. `title` and `text` state what happened in plain words. \
 Rewrite both in the voice of an old chronicle: concrete, a little wry, never purple. \
-The player relies on this book to understand cause and effect, so keep every fact: every number exactly as written, every name, who did what, and what it caused. Invent no events, names or numbers.\n\
+The player relies on this book to understand cause and effect, so keep every fact: every number exactly as written and in digits (34, never thirty-four), every name, who did what, and what it caused. Invent no events, names or numbers.\n\
 `title` is at most 40 characters and is not a sentence. `text` is one or two sentences on one line, at most 220 characters.");
 
     let world = format!("{COMMON}\n\n\

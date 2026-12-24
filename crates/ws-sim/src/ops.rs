@@ -263,7 +263,8 @@ fn apply(w: &mut World, op: Op) {
         }
         Op::SetLaw { law, status, why } => { let why = ws_types::text::clean(&why, limits::LORE_LEN); if w.law.set_status(law, status, &why, w.tick) { let at = BlockPos::from_vec(w.player.pos); w.emit(at, EntityId::NONE, EventKind::LawChanged { law, status }); w.hud_dirty = true; } }
         Op::Record(mut e) => { e.title = ws_types::text::clean(&e.title, limits::NAME_LEN * 3); e.text = ws_types::text::clean(&e.text, limits::LORE_LEN * 2); if e.tick == 0 { e.tick = w.tick; } w.law.record(*e); w.hud_dirty = true; }
-        Op::Toast { title, text, icon } => { w.render.push(RenderEvent::Toast { title: ws_types::text::clean(&title, 80), text: ws_types::text::clean(&text, limits::LORE_LEN), icon, entry: EntryId(0) }); }
+        // A law that has just settled is told with its page in the book: the interface gives it the sealed page instead of a slip.
+        Op::Toast { title, text, icon } => { let entry = w.law.laws.iter().rev().take(8).find(|l| l.name == title && w.tick.saturating_sub(l.born) < 200).map_or(EntryId(0), |l| l.entry); w.render.push(RenderEvent::Toast { title: ws_types::text::clean(&title, 80), text: ws_types::text::clean(&text, limits::LORE_LEN), icon, entry }); }
         Op::Spawn { species, at, count, r } => {
             if !w.reg.species_ix.contains_key(&species) { return; }
             let mut rg = w.rng(rng::hash_pos(species.stable_hash(), at.x, at.y, at.z), 0x59A7);

@@ -61,8 +61,10 @@ pub struct GameOpts {
     pub job_delay_ms: u32,
     /// Hold quality at its best (benchmarks, captures).
     pub lock_quality: bool,
+    /// An AI provider for an automated run that asks for one by name (bot script line `ai`); otherwise automation has none.
+    pub ai: Option<(AiProvider, String)>,
 }
-impl Default for GameOpts { fn default() -> Self { GameOpts { start: StartMode::Home, automation: false, workers: None, job_delay_ms: 0, lock_quality: false } } }
+impl Default for GameOpts { fn default() -> Self { GameOpts { start: StartMode::Home, automation: false, workers: None, job_delay_ms: 0, lock_quality: false, ai: None } } }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode { Home, Loading { since: f64 }, Playing }
@@ -139,13 +141,14 @@ impl Game {
     pub fn new(window: Option<Arc<winit::window::Window>>, w: u32, h: u32, scale_factor: f32, opts: GameOpts) -> Result<Game, String> {
         let mut settings = if opts.automation { AppSettings::default() } else { std::panic::catch_unwind(ws_save::load_settings).unwrap_or_default() };
         if opts.automation { settings.ai_provider = AiProvider::Off; }
+        if let Some((p, target)) = &opts.ai { settings.ai_provider = *p; settings.ai_target.clone_from(target); }
         let renderer = Renderer::new(window, w.max(1), h.max(1), &settings)?;
         let audio = Audio::start(&settings);
         let (hot, cold) = opts.workers.unwrap_or_else(crate::pool::default_layout);
         let pool = Arc::new(Pool::new(hot, cold));
         pool.set_delay_ms(opts.job_delay_ms);
-        // Bots, benchmarks and soak runs never start an AI provider (no child process, no network).
-        let ai = if opts.automation { None } else { Some(Ai::start_with_target(settings.ai_provider, &settings.ai_model, &settings.ai_target, ws_save::home().join("cache").join("ai"))) };
+        // Bots, benchmarks and soak runs never start an AI provider (no child process, no network) unless a script names one.
+        let ai = if opts.automation && opts.ai.is_none() { None } else { Some(Ai::start_with_target(settings.ai_provider, &settings.ai_model, &settings.ai_target, ws_save::home().join("cache").join("ai"))) };
         let mut governor = Governor::new();
         governor.locked = opts.lock_quality;
         let bindings = Bindings::from_settings(&settings);
@@ -405,7 +408,7 @@ impl Game {
             } }
             else if self.mode == Mode::Home && started && snap.publish_ns != 0 && let (Some(registry), Some(generator)) = (reg, generator) {
                 // The menu's backdrop is a directed tour of the paused world (docs/build/hero.md).
-                let out = self.hero.frame(&crate::hero::HeroIn { dt, snap, registry, generator, mouse: self.ui_in.mouse, size: [wpt, hpt], reduce_motion: self.settings.reduce_motion, staged, covered: self.ui.sheet_open(), greeting: self.ui.greeting() }, &mut self.meshes, &mut self.renderer);
+                let out = self.hero.frame(&crate::hero::HeroIn { dt, snap, registry, generator, mouse: self.ui_in.mouse, size: [wpt, hpt], reduce_motion: self.settings.reduce_motion, staged, covered: self.ui.sheet_open(), greeting: self.ui.greeting(), left: self.ui.signpost_right() }, &mut self.meshes, &mut self.renderer);
                 hero_focus = Some(out.focus);
                 out.cam
             } else {
@@ -472,7 +475,7 @@ impl Game {
                 self.preview.request(focus, &self.meshes, &self.pool, source, reg);
             }
             self.meshes.schedule(focus, &mut self.renderer, &self.pool, reg, t_ns);
-            self.lod.step(focus, &mut self.renderer, &self.pool, generator, self.settings.view_chunks >= 6 && s.started);
+            self.lod.step(focus, &mut self.renderer, &self.pool, generator, self.settings.view_chunks >= 6);
         }
 
         // ---- sound ----
@@ -558,7 +561,14 @@ impl Game {
                 let test = match ai.test_result() { ws_ai::ProviderTest::Idle => None, ws_ai::ProviderTest::Running => Some((true, false, 0, String::new())), ws_ai::ProviderTest::Done { ok, millis, sample, note } => Some((false, ok, millis, if ok && !sample.is_empty() { sample } else { note })) };
                 if test.is_none() { self.ai_test_on = self.settings.ai_provider; }
                 AiInfo { providers: ai.available(), in_use: ai.provider_in_use(), key_tail: if self.settings.ai_provider == AiProvider::Server { ai.server_key_hint().unwrap_or_default() } else if env { String::new() } else { ai.key_hint().unwrap_or_default() }, key_from_env: env && self.settings.ai_provider != AiProvider::Server,
-                    agents: ai.detect_agents().into_iter().map(|a| (a.name, a.command, a.ready, a.note)).collect(), test, test_on: self.ai_test_on }
+                    agents: ai.detect_agents().into_iter().map(|a| (a.name, a.command, a.ready, a.note)).collect(), test: test.clone(), test_on: self.ai_test_on,
+                    page: {
+                        let (st, now, in_use) = (ai.stats(), ai.uptime_secs(), ai.provider_in_use());
+                        let note = ai.available().into_iter().find(|p| p.0 == self.settings.ai_provider).map(|p| p.2).unwrap_or_default();
+                        ws_ui::game::AiPage { provider: Some(in_use).filter(|p| *p != AiProvider::Off), model: ai.model_in_use(), note, answered: st.answered, from_cache: st.from_cache, failed: st.failed, sent_today: st.sent_today, cap: st.daily_cap,
+                            rows: ai.activity().into_iter().map(|a| ws_ui::game::AiRow { kind: a.kind.to_owned(), source: a.source, ok: a.ok, cached: a.cached, millis: a.millis, line: a.line, ago: now.saturating_sub(a.at) }).collect(),
+                            test, world_on: self.session.as_ref().is_none_or(|s| s.snap.get().hud.settings.ai_enabled) }
+                    } }
             }
             None => AiInfo::default(),
         };
@@ -640,6 +650,7 @@ impl Game {
                                 _ => { let id = match &**req { AiRequest::Enrich { id, .. } | AiRequest::Dialogue { id, .. } | AiRequest::Flavor { id, .. } | AiRequest::WorldFromWords { id, .. } => *id }; s.sim.send(Command::Ai(Box::new(AiReply::Failed { id }))); }
                             }
                         }
+                        RenderEvent::Bubble { who, .. } if self.ui.talk_open() && s.snap.get().hud.talk.as_ref().is_some_and(|t| t.who == *who) => self.ui.event(&e),
                         _ => { self.renderer.event(&e); self.ui.event(&e); }
                     }
                 }

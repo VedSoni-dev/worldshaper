@@ -65,6 +65,11 @@ pub struct AiStats { /** Requests sent to a paid service today (UTC), retries in
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct DetectedAgent { pub name: String, /** Absolute program path and its options, exactly as `ai_target` takes it. */ pub command: String, /** False when something it needs is missing; `note` says what. */ pub ready: bool, pub note: String, /** True only for agents that were run for real with this game. */ pub verified: bool }
 
+/// One request the AI was asked, for the AI page in Settings: what kind, who answered, how long, and what it gave the game.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct AiActivity { /** "Villager line", "New thing", "History", "World", "Mod pack" */ pub kind: &'static str, /** model or program that answered */ pub source: String, pub ok: bool, pub cached: bool, pub millis: u32, /** the useful part of the answer, or why there was none */ pub line: String, /** seconds since the AI started */ pub at: u32 }
+pub(crate) const ACTIVITY_KEEP: usize = 24;
+
 /// The result of `Ai::test_provider`, for the Settings screen.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub enum ProviderTest { #[default] Idle, Running, Done { ok: bool, millis: u32, /** A line the provider wrote, "" on failure. */ sample: String, /** One plain sentence: what answered and how fast, or what to do about it. */ note: String } }
@@ -132,6 +137,7 @@ pub(crate) struct Shared {
     pub cache: Mutex<cache::Cache>, pub usage: Mutex<cache::Usage>, day: AtomicU64, sent: AtomicU32, daily_cap: AtomicU32,
     pub answered: AtomicU32, pub from_cache: AtomicU32, pub failed: AtomicU32,
     pub replies: Sender<AiReply>, wake: Sender<()>,
+    pub activity: Mutex<std::collections::VecDeque<AiActivity>>, pub born: Instant,
 }
 
 impl Shared {
@@ -231,6 +237,7 @@ impl Ai {
             cache: Mutex::new(cache::Cache::new(cfg.cache_dir.join("entries"), cfg.cache_entries)),
             day: AtomicU64::new(usage.now().day), sent: AtomicU32::new(usage.now().count), daily_cap: AtomicU32::new(cfg.daily_cap), usage: Mutex::new(usage),
             answered: AtomicU32::new(0), from_cache: AtomicU32::new(0), failed: AtomicU32::new(0), replies: reply_tx, wake,
+            activity: Mutex::new(std::collections::VecDeque::new()), born: Instant::now(),
         });
         shared.quick_route();
         *lock(&shared.available) = provider::first_look(&shared);
@@ -369,6 +376,10 @@ impl Ai {
         let s = &self.shared;
         AiStats { sent_today: s.sent_today(), daily_cap: s.daily_cap.load(Relaxed), answered: s.answered.load(Relaxed), from_cache: s.from_cache.load(Relaxed), failed: s.failed.load(Relaxed) }
     }
+    /// The last requests, newest first.
+    /// Seconds since the AI started, the clock of `AiActivity::at`.
+    pub fn uptime_secs(&self) -> u32 { self.shared.born.elapsed().as_secs() as u32 }
+    pub fn activity(&self) -> Vec<AiActivity> { lock(&self.shared.activity).iter().rev().cloned().collect() }
     /// How long a Dialogue line may take before the caller should keep its own line (villagers.md 11).
     pub const DIALOGUE_BUDGET: Duration = Duration::from_millis(1200);
 }

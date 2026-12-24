@@ -213,7 +213,7 @@ impl Run {
                 let subject = s(topic.split(':').nth(1).unwrap());
                 let reg = &self.w.reg;
                 let kind = if reg.species_ix.contains_key(&subject) { ThingKind::Creature } else if reg.block_ix.contains_key(&subject) { ThingKind::Block } else if reg.item_ix.contains_key(&subject) { ThingKind::Item } else { ThingKind::Building };
-                self.did(Verb::Claim, Thing { kind, key: subject }, 1);
+                let v = ws_law::said_as(s(topic.split(':').next().unwrap())); if v != Verb::Talk { self.did(v, Thing { kind, key: subject }, 1); }
                 // The stand-in for ws-mind: every claim convinces one more villager, up to all twelve.
                 let b = self.believers.entry(s(topic)).or_insert(0); *b = (*b + 1).min(12);
                 let holders = *b;

@@ -10,7 +10,7 @@ pub fn base_pts(v: Verb) -> u32 {
     use Verb::*;
     match v {
         Dig | Place => 2, Fell | Harvest => 12, Kill => 60, Hurt => 40, Plant => 15, Craft => 25, Fuse => 150, Describe => 250, Cast => 40, Miscast => 60, Talk => 20, Claim => 120,
-        Give => 80, Steal => 150, Trade => 30, Feed => 20, Tame => 100, Eat | Light => 5, Burn => 30, Sleep => 100, Walk | Swim => 10, Discover => 50, Die => 200, Idle => 20, Neglect => 0, Build => 50, Worship => 40, Break => 6,
+        Give => 80, Steal => 150, Trade => 30, Feed => 20, Tame => 100, Eat | Light => 5, Burn => 30, Sleep => 100, Walk | Swim => 10, Discover => 50, Die => 200, Idle => 20, Neglect => 0, Build => 50, Worship => 120, Break => 6,
     }
 }
 
@@ -38,6 +38,12 @@ pub fn facts<'a>(reg: &'a Registry, t: Thing, sy: &Syms) -> (Kinds, &'a [Sym], P
     let kind = match t.kind { ThingKind::Block => Kinds::BLOCK, ThingKind::Item => Kinds::ITEM, ThingKind::Creature => if t.key == sy.villager { Kinds::VILLAGER } else { Kinds::CREATURE }, ThingKind::Spell => Kinds::SPELL, ThingKind::Building => if t.key == sy.you { Kinds::PLAYER } else { Kinds::ANY } };
     if t.key.is_none() || !reg.exists(t) { return (kind, &[], Props::EMPTY); }
     (kind, reg.tags(t), reg.props(t))
+}
+
+/// What kind of deed a sentence is. Calling something holy is preaching, calling it worth money is business, a good word about
+/// somebody is only talk; the rest are claims about how things are.
+pub fn said_as(pred: Sym) -> Verb {
+    let p = pred.as_str(); match p.strip_prefix("not_").unwrap_or(p) { "is_god" | "is_sacred" | "is_holy" | "is_forbidden" => Verb::Worship, "is_valuable" => Verb::Trade, "is_friend" | "is_safe" | "helped" | "loves" => Verb::Talk, _ => Verb::Claim }
 }
 
 pub struct Ctx<'a> { pub w: &'a dyn WorldRead, pub sy: &'a Syms, pub harvested: &'a [BlockPos], pub planted: &'a [BlockPos] }
@@ -117,7 +123,7 @@ pub fn classify(e: &Event, cx: &Ctx, led: &mut Ledger) -> Option<Deed> {
             if led.cell(who, Verb::Discover, d.what).total > 0 { return None; }
         }
         Said { to, .. } => { d.verb = Verb::Talk; d.other = *to; }
-        ClaimMade { topic, believed, .. } => { d.verb = Verb::Claim; d.what = thing_of(reg, split_topic(*topic).subject); if *believed >= 50 { d.extra = 150; } }
+        ClaimMade { topic, believed, .. } => { let t = split_topic(*topic); d.verb = said_as(t.pred); if d.verb == Verb::Talk { return None; } d.what = thing_of(reg, split_topic(*topic).subject); if *believed >= 50 { d.extra = 150; } }
         Gave { to, thing, .. } => { d.verb = Verb::Give; d.what = *thing; d.other = *to; }
         Traded { with, thing } => { d.verb = Verb::Trade; d.what = *thing; d.other = *with; }
         Stole { from, thing } => { d.verb = Verb::Steal; d.what = *thing; d.other = *from; }
@@ -128,7 +134,7 @@ pub fn classify(e: &Event, cx: &Ctx, led: &mut Ledger) -> Option<Deed> {
         // Deeds the sim reports by name: eight metres swum, a light set down, a night spent awake under the sky.
         Recorded { kind } => {
             if who != Who::You { return None; }
-            d.verb = match kind.as_str() { "swim" => Verb::Swim, "light" => Verb::Light, "night_awake" => { d.what = Thing { kind: ThingKind::Building, key: *kind }; d.n = 12; Verb::Light } _ => return None };
+            d.verb = match kind.as_str() { "swim" => Verb::Swim, "light" => Verb::Light, "fish_caught" => { d.what = Thing::creature(Sym::new("driftfish")); Verb::Kill } "night_awake" => { d.what = Thing { kind: ThingKind::Building, key: *kind }; d.n = 12; Verb::Light } _ => return None };
         }
         _ => return None,
     }

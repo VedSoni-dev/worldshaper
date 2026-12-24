@@ -33,6 +33,7 @@ fn one(w: &mut World, c: &Command) {
         Command::Dig(on) => { w.player.digging = *on && !dead; if !*on { w.player.hold_ticks = 0; } }
         Command::Attack => { if !dead && w.player.attack_cd == 0 { let t = w.player.target_entity; if t.is_none() || w.ents.get(t).is_none() { w.player.swing = w.player.swing.wrapping_add(1); w.player.attack_cd = 6; } else { player::attack(w, t); } } }
         Command::Use => if !dead { player::use_action(w, true) },
+        Command::EndTalk => if !w.player.talk.is_none() { w.player.talk = EntityId::NONE; w.hud_dirty = true; },
         Command::Place => if !dead {
             let block = w.inv.get(w.player.selected).is_some_and(|s| s.thing.kind == ThingKind::Block);
             if block { if w.player.use_cd == 0 { w.player.use_cd = 4; player::place(w, None); } } else { player::use_action(w, false); }

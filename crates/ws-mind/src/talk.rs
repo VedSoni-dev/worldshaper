@@ -1,5 +1,6 @@
 //! The player says something to a villager. Parse it, let it change them, and answer from what is true of them right now.
 use crate::{belief::*, data::*, lex::*, model::*, voice::*, MindState};
+use ws_types::rng::hash2;
 use ws_types::*;
 
 impl MindState {

@@ -140,7 +140,7 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         }
         // Footer: places on the left, what to do with the selected world on the right.
         let (l, rest) = foot.split_left(136.0);
-        if ui.put(l).button("Show in Finder", ButtonKind::Quiet).clicked { ui.emit(UiAction::RevealWorlds); }
+        if ui.put(l).button(crate::os_str!("Show in Finder", "Show in Explorer"), ButtonKind::Quiet).clicked { ui.emit(UiAction::RevealWorlds); }
         let (l, rest) = rest.split_left(120.0);
         if ui.put(l).button("Import\u{2026}", ButtonKind::Quiet).clicked { go = Some(Screen::Import); }
         if let Some(x) = sel {
@@ -151,7 +151,7 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
             ui.tooltip("A copy with the same laws and history, free to go its own way");
             if ui.put(next(96.0)).button("Export\u{2026}", ButtonKind::Normal).clicked { ui.emit(UiAction::ExportWorld(x.id.clone())); }
             ui.tooltip("One .world file with thumbnail and history. Never contains your AI key.");
-            if ui.put(next(132.0)).button("Move to Trash", ButtonKind::Quiet).clicked { lib.confirm_delete = true; }
+            if ui.put(next(132.0)).button(crate::os_str!("Move to Trash", "Move to Recycle Bin"), ButtonKind::Quiet).clicked { lib.confirm_delete = true; }
         } else {
             let (d, _) = rest.split_right(120.0);
             done = ui.put(d).button("Done", ButtonKind::Normal).clicked;
@@ -160,15 +160,15 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
     // Delete is the one destructive thing here: it asks, and it only moves the world to the Trash.
     if let Some(x) = sel {
         let mut title = String::with_capacity(64);
-        title.push_str("Move \u{201C}"); title.push_str(&safe(&x.name, 28)); title.push_str("\u{201D} to the Trash?");
+        title.push_str("Move \u{201C}"); title.push_str(&safe(&x.name, 28)); title.push_str(crate::os_str!("\u{201D} to the Trash?", "\u{201D} to the Recycle Bin?"));
         let (mut yes, mut no) = (false, false);
         let m = ui.modal("confirm_delete_world", &title, lib.confirm_delete && open, |ui| {
             let th = ui.th;
-            ui.paragraph("The world and its history leave My Worlds. You can put it back from the Trash in Finder until you empty it.", TextStyle::Body, th.ink2);
+            ui.paragraph(crate::os_str!("The world and its history leave My Worlds. You can put it back from the Trash in Finder until you empty it.", "The world and its history leave My Worlds. You can put it back from the Recycle Bin until you empty it."), TextStyle::Body, th.ink2);
             ui.space(8.0);
             let r = ui.alloc(ui.avail().w, 40.0);
             let (d, rest) = r.split_right(148.0);
-            yes = ui.put(d).button("Move to Trash", ButtonKind::Danger).clicked;
+            yes = ui.put(d).button(crate::os_str!("Move to Trash", "Move to Recycle Bin"), ButtonKind::Danger).clicked;
             let (c, _) = Rect::new(rest.x, rest.y, rest.w - 8.0, rest.h).split_right(96.0);
             no = ui.put(c).button("Cancel", ButtonKind::Normal).clicked;
         });

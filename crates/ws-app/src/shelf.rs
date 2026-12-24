@@ -85,7 +85,7 @@ impl Shelf {
     }
     pub fn trash(&self, id: String) {
         self.io(move |tx| {
-            let _ = tx.send(match guarded("Could not move the world to the Trash", || ws_save::trash(&id)) { Ok(()) => ShelfMsg::Note("Moved to the Trash".into(), true), Err(e) => ShelfMsg::Note(e, false) });
+            let _ = tx.send(match guarded(ws_ui::os_str!("Could not move the world to the Trash", "Could not move the world to the Recycle Bin"), || ws_save::trash(&id)) { Ok(()) => ShelfMsg::Note(ws_ui::os_str!("Moved to the Trash", "Moved to the Recycle Bin").into(), true), Err(e) => ShelfMsg::Note(e, false) });
             let _ = tx.send(ShelfMsg::Worlds(sorted_worlds()));
         });
     }

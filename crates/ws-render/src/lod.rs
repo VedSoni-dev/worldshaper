@@ -163,9 +163,8 @@ impl Lod {
             if dx.abs().max(dz.abs()) > keep + 4 { evict = Some(i); continue; }
             let base = Vec3::new(((pos.x << 5) - cam_block.x) as f32, -(cam_block.y as f32), ((pos.z << 5) - cam_block.z) as f32) - cam_frac;
             let dist = Vec3::new(base.x + 16.0, 0.0, base.z + 16.0).length();
-            // 4 m cells in the far ring, with hysteresis so tiles do not flip back and forth at the border
-            let want = if dist > 300.0 { 2 } else if dist < 268.0 { 1 } else { t.step };
-            if want != t.step { t.step = want; if !t.dirty { t.dirty = true; self.dirty.push(i); } }
+            // One cell size everywhere: where 2 m and 4 m tiles meet, their skirts are computed against different
+            // neighbour heights and leave slits. The far ring is cheap enough at 2 m (measured in docs/build/renderer.md).
             if t.len == 0 || dist > far + 24.0 { continue; }
             let fade = match secs.column_fade(pos) { None => NEVER, Some(t0) => t0 };
             if fade != NEVER && now >= fade + FADE_TIME { continue; }

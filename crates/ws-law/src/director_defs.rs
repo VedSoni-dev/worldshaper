@@ -34,7 +34,8 @@ impl EvKind {
 }
 /// Per tier: drama cost, minimum gap, live cap, minimum warned ticks, unlock tick.
 pub const TIER_COST: [u32; 4] = [0, 15, 50, 120];
-pub const TIER_GAP: [u64; 4] = [600, 1200, 4800, 14_400];
+/// The design's 600 for Whispers read as chatter in five-hour stories (a book entry every 30 s); 1800 keeps them welcome.
+pub const TIER_GAP: [u64; 4] = [1800, 1200, 4800, 14_400];
 pub const TIER_LIVE: [usize; 4] = [6, 4, 2, 1];
 pub const TIER_OMEN: [u32; 4] = [0, 200, 1200, 3600];
 pub const TIER_UNLOCK: [u64; 4] = [600, 2400, 7200, 24_000];
@@ -77,7 +78,7 @@ pub enum Forbid { LiveKind(EvKind), /** Tag seen within ticks. */ Recent(Sym, u3
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Selector {
-    RegionMaxPressure(Channel), /** Most killed species; the word filters by creature tag, "" = any. */ SpeciesMaxTally(Sym), /** A living species near the player with this tag. */ LocalSpecies(Sym), /** nth species the Director made that still lives. */ DirectorSpecies(u8),
+    RegionMaxPressure(Channel), /** The species the player fed most. */ SpeciesMaxFed, /** Most killed species; the word filters by creature tag, "" = any. */ SpeciesMaxTally(Sym), /** A living species near the player with this tag. */ LocalSpecies(Sym), /** nth species the Director made that still lives. */ DirectorSpecies(u8),
     VillagerMaxGifts, VillagerLeastGifts, VillagerByGrudge, VillagerMaxTrades, VillagerRobbed, /** nth nearest villager to the player. */ VillagerNear(u8),
     BeliefMaxFollowers, /** Latest past event with this tag, "" = any. */ PastEvent(Sym), PendingEvent, NeglectedCreation, DeathSite, /** Adds the top deeds of a channel in the bound place to the cause. */ TopDeeds(Channel, Sym, u8), RecentLaw, /** Latest milestone with this tag. */ Mark(Sym), /** Oldest milestone with this tag. */ OldMark(Sym), /** The channel the player leans on hardest, everywhere. */ TopChannel, Base, Player,
 }

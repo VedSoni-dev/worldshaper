@@ -34,7 +34,7 @@
  effects: [SpawnSpecies(recipe: "feral_make")], avert: Deed(Tame, "", 1, ""), tags: ["create"]),
 
 (id: "sp_grave_bloom", kind: Species, tier: T, tone: Grim, weight: 9, cooldown: 48000, max_per_world: 2, harmful: false,
- needs: [Tally(Kill, "", 20), Hist("death_site", 0)], binds: [Slot("place", DeathSite)],
+ needs: [Hist("kill_ground", 0)], binds: [Slot("place", Mark("kill_ground"))],
  omens: [(Ambient, "o.sp_grave_bloom.1"), (Rumour, "o.sp_grave_bloom.2")],
  effects: [SpawnSpecies(recipe: "grave_bloom"), Scatter(block: "poppy", count: 6, r: 6)], tags: ["death"]),
 
@@ -49,7 +49,7 @@
  effects: [SpawnSpecies(recipe: "bold_prey")], avert: Deed(Quiet, "kill", 1200, ""), tags: ["hunt"]),
 
 (id: "sp_hearth_guard", kind: Species, tier: T, tone: Warm, weight: 10, cooldown: 48000, max_per_world: 1,
- needs: [Pressure(Kind, 60), Tally(Feed, "", 6), Fact(Bases, 1)], binds: [Slot("place", RegionMaxPressure(Kind)), Slot("species", LocalSpecies("livestock"))],
+ needs: [Pressure(Kind, 60), Tally(Feed, "", 6), Fact(Bases, 1)], binds: [Slot("place", RegionMaxPressure(Kind)), Slot("species", SpeciesMaxFed)],
  omens: [(Creatures, "o.sp_hearth_guard.1"), (Ambient, "o.sp_hearth_guard.2")],
  effects: [SpawnSpecies(recipe: "hearth_guard")], tags: ["kind"]),
 
@@ -188,7 +188,7 @@
 
 // ---------------- legends (Whispers, free) ----------------
 (id: "le_epithet", kind: Legend, tier: W, tone: Wry, weight: 8, cooldown: 36000, max_per_world: 4,
- needs: [Fact(TopPressure, 20)], binds: [Slot("deed", TopChannel)],
+ needs: [Fact(TopPressure, 50)], binds: [Slot("deed", TopChannel)],
  effects: [GiveTitle], tags: ["title"]),
 
 (id: "le_tall_tale", kind: Legend, tier: W, tone: Wry, weight: 10, cooldown: 2400,

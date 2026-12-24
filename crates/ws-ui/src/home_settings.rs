@@ -70,7 +70,7 @@ pub(super) fn settings(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &mut A
         ui.scroll("settings_body", col, |ui| {
             match ed.tab {
                 0 => {
-                    pick(ui, "Quality", &mut app.quality, Quality::ALL, &["Auto", "Low", "Medium", "High", "Ultra"], "Auto picks for this Mac and eases off when it runs hot");
+                    pick(ui, "Quality", &mut app.quality, Quality::ALL, &["Auto", "Low", "Medium", "High", "Ultra"], crate::os_str!("Auto picks for this Mac and eases off when it runs hot", "Auto picks for this PC and eases off when frames run slow"));
                     u8s(ui, "View distance", &mut app.view_chunks, 4, 16, 1, Fmt::Int, "Chunks of 16 blocks drawn in full detail. Far land continues beyond.");
                     u8s(ui, "Render scale", &mut app.render_scale_pct, 50, 100, 5, Fmt::Pct, "Lower is faster and softer");
                     u8s(ui, "Field of view", &mut app.fov, 60, 110, 1, Fmt::Deg, "");
@@ -82,10 +82,10 @@ pub(super) fn settings(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &mut A
                     flag(ui, "Full screen", &mut app.fullscreen, "");
                 }
                 1 => {
-                    pick(ui, "Frame rate limit", &mut app.fps_cap, &FPS, &["30", "60", "90", "120", "None"], "A limit keeps the Mac cool and quiet");
+                    pick(ui, "Frame rate limit", &mut app.fps_cap, &FPS, &["30", "60", "90", "120", "None"], crate::os_str!("A limit keeps the Mac cool and quiet", "A limit keeps the PC cool and quiet"));
                     pick(ui, "In the background", &mut app.background_fps, &BG_FPS, &["5", "10", "15", "30"], "Frames per second while another app is in front");
                     flag(ui, "Battery saver", &mut app.battery_mode, "30 frames per second, a shorter view, no blur");
-                    flag(ui, "Ease off when hot", &mut app.thermal_auto, "Quality drops by itself before the Mac gets loud");
+                    flag(ui, "Ease off when hot", &mut app.thermal_auto, crate::os_str!("Quality drops by itself before the Mac gets loud", "Quality drops by itself when the PC falls behind"));
                     ui.label("Target: 60 frames per second at 1080p on a base Apple Silicon Mac.", TextStyle::Caption, th.ink3);
                 }
                 2 => controls(ui, ed, data, app),
@@ -117,7 +117,7 @@ pub(super) fn settings(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &mut A
                     ui.section("Worlds");
                     ui.setting_row("Saved worlds", |ui, r| {
                         let (b, _) = r.split_right(140.0);
-                        if ui.put(b).button("Show in Finder", ButtonKind::Normal).clicked { ui.emit(UiAction::RevealWorlds); }
+                        if ui.put(b).button(crate::os_str!("Show in Finder", "Show in Explorer"), ButtonKind::Normal).clicked { ui.emit(UiAction::RevealWorlds); }
                     });
                     ui.label("A world is one folder. Export makes a single .world file you can share.", TextStyle::Caption, th.ink3);
                     ui.section("About");
@@ -237,7 +237,7 @@ fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) 
             ui.disabled(if ready { "" } else { "Paste a key first" }, |ui| { save |= ui.put(b).button("Save Key", ButtonKind::Primary).clicked; });
             if save { ui.emit(UiAction::SetAiKey(ed.key.trim().to_string())); ed.key.clear(); }
         }
-        ui.label("Kept in your Mac's Keychain. Never written into a world or an export.", TextStyle::Caption, th.ink3);
+        ui.label(crate::os_str!("Kept in your Mac's Keychain. Never written into a world or an export.", "Kept in Windows Credential Manager. Never written into a world or an export."), TextStyle::Caption, th.ink3);
     }
     if !matches!(app.ai_provider, AiProvider::Off) {
         ui.section("Model");

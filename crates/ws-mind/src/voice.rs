@@ -1,6 +1,7 @@
 //! Turning state into sentences: naming things from a speaker's point of view, picking a line nobody has just heard,
 //! filling its slots from what is true right now, and dressing it in the speaker's voice.
 use crate::{data::*, model::*, MindState};
+use ws_types::rng::hash_str;
 use ws_types::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -158,11 +159,11 @@ impl MindState {
             MemKind::SawKill => { let n = self.player.kills.iter().find(|k| k.0 == m.what.key).map(|k| k.1 as u32).unwrap_or(1); if n <= 1 { format!("killed {}", self.np(m.what, true, speaker, PLAYER, true).0) } else { format!("killed {} {}", count_word(n), self.term_name(m.what, true)) } }
             MemKind::SawDestroy => {
                 if m.n > 0 && m.what.kind == TermKind::Concept { format!("felled {} {}", count_word(self.player.felled.max(1)), if self.player.felled > 1 { "trees" } else { "tree" }) }
-                else if m.src == speaker && m.what.is_some() { format!("broke my {}", self.term_name(m.what, false)) }
+                else if m.mine && m.what.is_some() { format!("broke my {}", self.term_name(m.what, false)) }
                 else if self.player.dug > 12 { format!("dug up {} blocks of the valley", count_word(self.player.dug)) } else { format!("broke {}", self.np(m.what, true, speaker, PLAYER, true).0) }
             }
             MemKind::SawBuild => { let t = Term::new(TermKind::Block, self.player.top_placed); if self.player.placed > 3 && self.player.top_placed.is_some() { format!("stacked up {} blocks of {}", count_word(self.player.placed), self.cache.lex.info(t).map(|i| i.name.clone()).unwrap_or_else(|| "something".into())) } else { "started building things".into() } }
-            MemKind::Gifted => format!("gave {} {}", whom(if m.n == 1 { Term::NONE } else { m.who }), self.np(m.what, true, speaker, PLAYER, false).0),
+            MemKind::Gifted => format!("gave {} {}", whom(if m.n == 0 { Term::NONE } else { self.vid_term((m.n - 1).min(255) as Vid) }), self.np(m.what, true, speaker, PLAYER, false).0),
             MemKind::Helped => "brought what was asked, when it was asked".into(),
             MemKind::Told if (m.claim as usize) < self.claims.len() => format!("said that {}", self.claim_text(&self.claims[m.claim as usize].claim, speaker, PLAYER)),
             MemKind::Lied if (m.claim as usize) < self.claims.len() => format!("lied to us that {}", self.claim_text(&self.claims[m.claim as usize].claim, speaker, PLAYER)),
@@ -325,15 +326,16 @@ fn swap_words(text: &str, swaps: &[(String, String)], _p: &Villager) -> String {
     out
 }
 
-/// Capitalise sentence starts, tidy spaces, keep it bubble sized.
+/// Capitalise sentence starts, tidy spaces, keep it bubble sized. Text between asterisks is a gesture and stays as written.
 pub(crate) fn tidy(s: &str) -> String {
-    let mut out = String::with_capacity(s.len()); let mut start = true; let mut prev = ' ';
+    let mut out = String::with_capacity(s.len()); let mut start = true; let mut prev = ' '; let mut gesture = false;
     for c in s.chars() {
         if c == ' ' && prev == ' ' { continue; }
+        if c == '*' { gesture = !gesture; out.push(c); if !gesture { start = true; } prev = c; continue; }
+        if gesture { out.push(c); prev = c; continue; }
         if start && c.is_alphabetic() { for u in c.to_uppercase() { out.push(u); } start = false; }
         else { out.push(c); if c.is_alphanumeric() || c == '\'' || c == '…' || c == ',' { start = false; } }
         if matches!(c, '.' | '!' | '?' | ':') { start = true; }
-        if c == '*' && prev != ' ' && prev != '*' { start = true; }
         prev = c;
     }
     let out = out.trim().to_string();

@@ -1,6 +1,7 @@
 //! A villager's day: needs, mood, the schedule, the thing they hide, the village larder, and who they stop to talk to.
 use crate::{belief::*, data::*, model::*, voice::*, MindState};
 use ws_types::glam::Vec3;
+use ws_types::rng::hash2;
 use ws_types::*;
 
 const NEED_W: [i32; 6] = [30, 20, 30, 15, 15, 10];
@@ -317,8 +318,6 @@ impl MindState {
                 // The loss points straight at them: resentment builds every day it goes on.
                 self.remember(vic, Memory { tick: now, kind: MemKind::Robbed, who: me, weight: 85, valence: -50, src: NOBODY, ..Default::default() });
                 self.affect(vic, v, -35, -30, 0);
-                self.people[v as usize].secret_state |= S_VICTIM_KNOWS & 0;
-                if self.people[vic as usize].grudge(v) && self.people[vic as usize].watch == NOBODY { self.people[vic as usize].watch = NOBODY; }
             } else {
                 self.remember(vic, Memory { tick: now, kind: MemKind::Robbed, who: Term::NONE, weight: 60, valence: -30, src: NOBODY, ..Default::default() });
                 if first || days % 3 == 0 { self.bark(vic, "noticed", &Slots::default(), tick, ops); }
@@ -385,7 +384,7 @@ impl MindState {
         for &o in witnesses {
             if o == holder || o >= PLAYER { continue; }
             let test = |c: &Claim| -> i8 {
-                if let Some(s) = &supports { if c.subj == s.subj && c.pred == s.pred && c.neg == s.neg { return 1; } if opposes(c, s) && false { return -1; } }
+                if let Some(s) = &supports { if c.subj == s.subj && c.pred == s.pred && c.neg == s.neg { return 1; } }
                 if let Some(x) = &collapses && c.subj == x.subj && c.pred == x.pred && c.neg == x.neg { return -1; }
                 if facts.iter().any(|f| f.same_core(c)) { return 1; }
                 0

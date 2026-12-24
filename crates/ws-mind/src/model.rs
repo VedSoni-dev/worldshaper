@@ -111,7 +111,10 @@ pub struct Memory {
     pub text: u8,
     /// Already retold at a gathering.
     pub shared: bool,
+    /// A count that goes with it (how many felled), or 1 + the person a gift went to.
     pub n: u16,
+    /// The thing was the rememberer's own.
+    pub mine: bool,
 }
 
 pub const R_KIN: u8 = 1; pub const R_SPOUSE: u8 = 2; pub const R_FRIEND: u8 = 4; pub const R_RIVAL: u8 = 8; pub const R_GRUDGE: u8 = 16; pub const R_MENTOR: u8 = 32; pub const R_CORE: u8 = 64; pub const R_MET: u8 = 128;
@@ -179,7 +182,7 @@ pub struct Faction {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Rite { #[default] None, Vigil, Tending, Feeding, Procession, Tribute }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize)]
 pub enum Stage { #[default] None, Rumor, Custom, Dogma }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct ClaimStat { pub holders: u8, pub strong: u8, pub convinced: u8, pub stage: Stage, pub since_day: u32, pub dogma_days: u8, pub fade_days: u8, pub told_stage: Stage, pub told_holders: u8 }
@@ -236,7 +239,12 @@ pub struct Villager {
     pub secret_state: u8, pub secret_day: u32, pub secret_days: u16,
     /// Watching for a thief at this hour window.
     pub watch: Vid,
-    pub sick_until: u32, pub tried_day: u32, pub confess_day: u32,
+    pub sick_until: u32, pub tried_day: u32, pub confess_day: u32, pub threat_until: u32,
+    /// Index into the personas content (their own, or a template for invented people); u16::MAX = none.
+    pub persona: u16,
+    /// The other party of their secret, when it has one.
+    pub victim: Sym,
+    pub dead: bool,
     pub convo: Convo,
 }
 

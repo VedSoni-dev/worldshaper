@@ -456,6 +456,15 @@ fn legends_show_believed_beside_true() {
     assert!(s.w.laws.iter().all(|l| l.tags.contains(&sym!("legend"))), "Silent enacted {:?}", s.w.laws.iter().map(|l| l.key).collect::<Vec<_>>());
 }
 
+#[test]
+fn tales_are_told_about_laws_the_director_did_not_make() {
+    let mut s = Sim::new(8, DirectorKind::Silent, Profile::Idle); s.run(3000);
+    let id = s.law.record(HistoryEntry { tick: s.w.tick, kind: EntryKind::Law, title: "Leaves shiver at the axe".into(), text: "Trees in the valley know an axe when they see one.".into(), cause: Cause { kind: CauseKind::Deed, actor: "you".into(), line: "You felled 34 trees by the river.".into(), at: FOREST, counts: vec![("trees felled".into(), 34)], ..Default::default() }, weight: 60, ..Default::default() });
+    s.run(12_000);
+    let tale = s.law.history.iter().find(|e| e.kind == EntryKind::Legend && e.cause.from.contains(&id)).expect("no tale about the divergence law");
+    assert!(tale.title.contains("Leaves shiver") || tale.text.contains("Leaves shiver"), "{tale:?}");
+}
+
 /// `DIRECTOR_SEED=3 cargo test --release -p ws-law stories -- --ignored --nocapture` prints one five-hour story per storyteller.
 #[test] #[ignore]
 fn stories() {

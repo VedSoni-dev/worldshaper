@@ -81,6 +81,10 @@ impl Director {
                     if second { b.other = row.species; } else { b.species = row.species; }
                     place(&mut b, row.at); count(&mut b, row.total, row.last_kill); if b.ch.is_none() { b.ch = Some(Channel::Hunt); }
                 }
+                Selector::SpeciesMaxFed => {
+                    let row = self.deeds.species.iter().filter(|r| r.fed > 0 && reg.species_ix.contains_key(&r.species)).max_by(|x, y| x.fed.cmp(&y.fed).then(y.species.cmp(&x.species)))?;
+                    if second { b.other = row.species; } else { b.species = row.species; }
+                }
                 Selector::LocalSpecies(tag) => {
                     let mut best: Option<(u32, Sym)> = None;
                     for d in &reg.species { if d.key == b.species || d.origin != Origin::Core || !(tag.is_none() || d.tags.contains(tag)) { continue; } let n = w.count_species(d.key); if n > 0 && best.is_none_or(|x| n > x.0) { best = Some((n, d.key)); } }
@@ -116,7 +120,7 @@ impl Director {
                 Selector::PastEvent(tag) => {
                     // Old stories are only worth retelling until the player has made newer ones.
                     let real = self.past.iter().any(|p| !p.tags.contains(&sym!("prehistory")) && p.entry.is_some());
-                    let p = self.past.iter().rev().find(|p| p.entry.is_some() && !p.reverted && (tag.is_none() || p.tags.contains(tag)) && (if p.tags.contains(&sym!("prehistory")) { !real } else { p.kind != EvKind::Legend }) && { let mut x = b; x.past = p.id; self.inherit(&mut x, &p.bind); !self.is_taboo(x.key(t.id), tick) })?;
+                    let p = self.past.iter().rev().find(|p| p.entry.is_some() && !p.reverted && (tag.is_none() || p.tags.contains(tag)) && (if p.tags.contains(&sym!("prehistory")) { !real } else { p.foreign || p.kind != EvKind::Legend }) && { let mut x = b; x.past = p.id; self.inherit(&mut x, &p.bind); !self.is_taboo(x.key(t.id), tick) })?;
                     b.past = p.id; b.from = p.entry; let pb = p.bind; self.inherit(&mut b, &pb); if b.count == 0 { b.count = p.count; b.when = p.tick; }
                 }
                 Selector::PendingEvent => {

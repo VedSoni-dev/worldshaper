@@ -1,5 +1,5 @@
 //! Immediate-mode UI. Produces a DrawList; knows nothing about wgpu. Design: docs/design/ui.md.
-pub mod controls; #[doc(hidden)] pub mod demo; pub mod draw; pub mod game; mod game_bench; mod game_book; mod game_menus; pub mod home; pub mod icons; pub mod widgets;
+pub mod controls; #[doc(hidden)] pub mod demo; pub mod draw; pub mod game; mod game_bench; mod game_book; mod game_menus; pub mod home; pub mod icons; pub mod os; pub mod widgets;
 // Text: CoreText on the Mac, fontdue everywhere else (Windows). The Mac also compiles the other one for its tests.
 #[cfg(all(target_os = "macos", not(feature = "portable-text")))] pub mod text;
 #[cfg(any(not(target_os = "macos"), feature = "portable-text"))] #[path = "text_portable.rs"] pub mod text;

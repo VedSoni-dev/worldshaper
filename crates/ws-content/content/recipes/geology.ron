@@ -1,0 +1,41 @@
+// Geology recipes. Defaults: station Hand, ticks 0, fuel 0. Notes: docs/build/geology.md
+[
+// ---- Hand
+(key: "wardsalt_pinch", inputs: [(Exact((kind: Block, key: "wardsalt")), 1)], output: ((kind: Item, key: "wardsalt_pinch"), 4), known: true),
+(key: "etching_salt", inputs: [(Exact((kind: Block, key: "bitterspar")), 1)], output: ((kind: Item, key: "etching_salt"), 3), known: true),
+(key: "lull_dust", inputs: [(Exact((kind: Block, key: "lull_ore")), 1)], output: ((kind: Item, key: "lull_dust"), 3), known: true),
+(key: "salt_from_lickstone", inputs: [(Exact((kind: Block, key: "lickstone")), 1)], output: ((kind: Item, key: "salt_pinch"), 3), known: true),
+(key: "fiber_from_rockfleece", inputs: [(Exact((kind: Block, key: "rockfleece")), 1)], output: ((kind: Item, key: "fiber"), 3), known: true),
+(key: "dye_yellow_from_ochre", inputs: [(Exact((kind: Block, key: "ochre")), 1)], output: ((kind: Item, key: "dye_yellow"), 4), known: true),
+(key: "dye_green_from_gall", inputs: [(Exact((kind: Item, key: "gall")), 1)], output: ((kind: Item, key: "dye_green"), 3), known: true),
+(key: "fen_dart_from_gall", inputs: [(Exact((kind: Item, key: "gall")), 1), (Exact((kind: Item, key: "stick")), 1), (Exact((kind: Item, key: "feather")), 1)], output: ((kind: Item, key: "fen_dart"), 8), known: true),
+(key: "torch_from_pitch", inputs: [(Exact((kind: Item, key: "stick")), 1), (Exact((kind: Item, key: "pitch")), 1)], output: ((kind: Block, key: "torch"), 6), known: true),
+(key: "candle_from_rockwax", inputs: [(Exact((kind: Item, key: "rockwax")), 1), (Exact((kind: Item, key: "cord")), 1)], output: ((kind: Block, key: "candle"), 3), known: true),
+(key: "old_ice", inputs: [(Exact((kind: Block, key: "ice")), 4), (Exact((kind: Item, key: "hoar_dust")), 1)], output: ((kind: Block, key: "old_ice"), 4), known: true),
+(key: "dowsing_rod_from_rillsilver", inputs: [(Exact((kind: Item, key: "stick")), 2), (Exact((kind: Item, key: "rillsilver")), 1)], output: ((kind: Item, key: "dowsing_rod"), 1), known: true),
+// ---- Hearth
+(key: "rockwax", inputs: [(Exact((kind: Block, key: "candlerock")), 1)], station: Hearth, ticks: 100, fuel: 1, output: ((kind: Item, key: "rockwax"), 3), known: true),
+(key: "dye_red_from_ochre", inputs: [(Exact((kind: Block, key: "ochre")), 1)], station: Hearth, ticks: 100, fuel: 1, output: ((kind: Item, key: "dye_red"), 4), known: true),
+(key: "marrow_tonic", inputs: [(Exact((kind: Item, key: "marrow")), 2), (Exact((kind: Item, key: "honeycomb")), 1), (Exact((kind: Item, key: "bowl")), 1)], station: Hearth, ticks: 100, fuel: 1, output: ((kind: Item, key: "marrow_tonic"), 1), known: true),
+// ---- Bench
+(key: "blast_charge", inputs: [(Exact((kind: Block, key: "blastrock")), 2), (Exact((kind: Item, key: "brimstone")), 2), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 40, output: ((kind: Block, key: "blast_charge"), 1), known: true),
+(key: "draw_hook", inputs: [(Exact((kind: Item, key: "drawstone")), 2), (Exact((kind: Item, key: "cord")), 2), (Exact((kind: Item, key: "stick")), 1)], station: Bench, ticks: 40, output: ((kind: Item, key: "draw_hook"), 1), known: true),
+(key: "rime_plate", inputs: [(Exact((kind: Item, key: "rime")), 3), (Exact((kind: Block, key: "stonework")), 1)], station: Bench, ticks: 40, output: ((kind: Block, key: "rime_plate"), 1), known: true),
+(key: "loft_block", inputs: [(Exact((kind: Item, key: "loftmetal")), 4), (Exact((kind: Block, key: "plank")), 2)], station: Bench, ticks: 40, output: ((kind: Block, key: "loft_block"), 2), known: true),
+(key: "loft_plume", inputs: [(Exact((kind: Item, key: "loftmetal")), 1), (Exact((kind: Item, key: "feather")), 2), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 40, output: ((kind: Item, key: "loft_plume"), 1), known: true),
+(key: "skip_shard", inputs: [(Exact((kind: Block, key: "skip_ore")), 1), (Exact((kind: Item, key: "etching_salt")), 1)], station: Bench, ticks: 40, output: ((kind: Item, key: "skip_shard"), 3), known: true),
+(key: "wellspar_focus", inputs: [(Exact((kind: Block, key: "wellspar")), 1), (Exact((kind: Item, key: "rillsilver")), 1), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 40, output: ((kind: Item, key: "wellspar_focus"), 1), known: true),
+// ---- Kiln
+(key: "rillsilver", inputs: [(Exact((kind: Block, key: "rill_ore")), 1)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Item, key: "rillsilver"), 1), known: true),
+(key: "hushlead", inputs: [(Exact((kind: Block, key: "hush_ore")), 1)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Item, key: "hushlead"), 1), known: true),
+(key: "fawngold", inputs: [(Exact((kind: Block, key: "fawngold_ore")), 1)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Item, key: "fawngold"), 1), known: true),
+(key: "rime", inputs: [(Exact((kind: Block, key: "rime_ore")), 1)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Item, key: "rime"), 1), known: true),
+(key: "drawstone", inputs: [(Exact((kind: Block, key: "drawstone_ore")), 1)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Item, key: "drawstone"), 1), known: true),
+(key: "shearglass", inputs: [(Exact((kind: Block, key: "shearglass_seam")), 1), (Exact((kind: Item, key: "etching_salt")), 1)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Item, key: "shearglass"), 2), known: true),
+(key: "russet_from_bog", inputs: [(Exact((kind: Block, key: "bog_russet")), 3)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Item, key: "russet"), 1), known: true),
+(key: "porcelain", inputs: [(Exact((kind: Block, key: "white_clay")), 1)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Block, key: "porcelain"), 1), known: true),
+// ---- Forge
+(key: "loftmetal", inputs: [(Exact((kind: Block, key: "loft_ore")), 2), (Exact((kind: Item, key: "char")), 1)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "loftmetal"), 1), known: true),
+(key: "starmetal", inputs: [(Exact((kind: Block, key: "starfall_ore")), 2), (Exact((kind: Item, key: "char")), 1)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "starmetal"), 1), known: true),
+(key: "murksteel", inputs: [(Exact((kind: Block, key: "murk_ore")), 2), (Exact((kind: Item, key: "gloam_dust")), 1)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "murksteel"), 1), known: true),
+]

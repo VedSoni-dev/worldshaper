@@ -152,7 +152,7 @@ impl Deeds {
                     if predator { self.key_add(Verb::Kill, sym!("predator"), 1); if self.tally(Verb::Kill, sym!("predator")) >= 6 { self.mark(sym!("predator_scarce"), *species, pos, 1, tick); } }
                     if total >= 10 && (left <= 3 || total >= 16) { self.mark(sym!("species_wiped"), *species, pos, 1, tick); }
                     else if let Some(m) = self.marks.iter_mut().find(|m| m.tag == sym!("species_wiped") && m.what == *species) { m.tick = tick; m.bias = 0; m.n += 1; }
-                    let row = self.row_mut(region, tick); row.kills += 1; if row.kills >= 20 { self.mark(sym!("death_site"), *species, pos, 1, tick); }
+                    let row = self.row_mut(region, tick); row.kills += 1; let k = row.kills; if k >= 20 { self.mark(sym!("kill_ground"), Sym::new("ground"), pos, 0, tick).n = k; }
                 } else {
                     // A person died.
                     self.mark(sym!("death_site"), *species, pos, 1, tick); self.mark(sym!("fresh_grave"), *species, pos, 1, tick);

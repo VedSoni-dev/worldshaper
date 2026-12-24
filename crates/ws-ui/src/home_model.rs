@@ -70,8 +70,8 @@ pub struct CreationCard {
 /// One plain line per provider: what choosing it means.
 pub const fn ai_blurb(p: AiProvider) -> &'static str {
     match p {
-        AiProvider::Auto => "Uses the best one that is ready: this Mac first, then your API key, else built-in.",
-        AiProvider::Local => "Free and private. Runs on this Mac, nothing leaves it.",
+        AiProvider::Auto => crate::os_str!("Uses the best one that is ready: this Mac first, then your API key, else built-in.", "Uses the best one that is ready: this PC first, then your API key, else built-in."),
+        AiProvider::Local => crate::os_str!("Free and private. Runs on this Mac, nothing leaves it.", "Free and private. Runs on this PC, nothing leaves it."),
         AiProvider::Claude => "Uses your own signed-in Claude account and its allowance.",
         AiProvider::ChatGpt => "Uses your own signed-in ChatGPT account and its allowance.",
         AiProvider::ApiKey => "Your own API key. You pay per use.",
@@ -89,7 +89,7 @@ impl HomeData {
     /// The short line for the Home corner and the world option: what is imagining right now.
     pub fn ai_line(&self) -> &'static str {
         match self.ai_in_use {
-            AiProvider::Local => "Imagination: Qwen on this Mac",
+            AiProvider::Local => crate::os_str!("Imagination: Qwen on this Mac", "Imagination: Qwen on this PC"),
             AiProvider::Claude => "Imagination: Claude",
             AiProvider::ChatGpt => "Imagination: ChatGPT",
             AiProvider::ApiKey => "Imagination: API key",

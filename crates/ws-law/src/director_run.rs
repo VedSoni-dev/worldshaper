@@ -135,7 +135,7 @@ impl Director {
         self.record(ops, inst.id, true, HistoryEntry { tick, kind: t.kind.entry(), title, text, cause: inst.cause.clone(), believed: inst.believed.take(), weight, ..Default::default() });
         self.boredom = 0; self.last_entry_tick = tick; self.any_story = true;
         if t.needs_peak() { self.peak_event = inst.id; if self.pending == inst.id { self.pending = 0; } }
-        if t.tier >= EvTier::T { self.any_turn = true; }
+        if t.tier >= EvTier::T { self.any_turn = true; if t.is_harmful() { self.harm_last = Some(tick); } }
         if t.kind != EvKind::Legend { self.thread_join(inst.id, &inst.bind, inst.law_key, inst.made, tick); }
         true
     }
@@ -155,7 +155,7 @@ impl Director {
         if outcome == Outcome::Averted && t.kind == EvKind::Disaster { tags.push(sym!("averted_disaster")); }
         if self.peak_event == inst.id { self.peak_done = true; }
         let mut bind = inst.bind; if inst.made.is_some() { bind.other = bind.species; bind.species = inst.made; }
-        self.push_past(Past { id: inst.id, template: t.id, kind: t.kind, tier: t.tier, outcome, tick, entry: inst.main, bind, law_key: inst.law_key, law: inst.law, made: inst.made, title: std::mem::take(&mut inst.title), tags, reverted: inst.reverted, harmful: t.is_harmful(), missed: outcome == Outcome::Faded, count: inst.cause.counts.first().map(|c| c.1).unwrap_or(inst.bind.count), bind_key: inst.bind_key });
+        self.push_past(Past { id: inst.id, template: t.id, kind: t.kind, tier: t.tier, outcome, tick, entry: inst.main, bind, law_key: inst.law_key, law: inst.law, made: inst.made, title: std::mem::take(&mut inst.title), tags, reverted: inst.reverted, harmful: t.is_harmful(), missed: outcome == Outcome::Faded, count: inst.cause.counts.first().map(|c| c.1).unwrap_or(inst.bind.count), bind_key: inst.bind_key, foreign: false });
     }
     /// A counter-deed landed in time. It still goes in the book, and it earns a tale.
     fn averted(&mut self, inst: &mut EventInstance, t: &EventTemplate, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) {
@@ -166,11 +166,13 @@ impl Director {
         let title = clip(self.say(w, "t.averted", inst, t, &slots), TITLE); let text = self.say(w, &format!("av.{}", t.id), inst, t, &slots);
         self.record(ops, inst.id, true, HistoryEntry { tick, kind: t.kind.entry(), title, text, cause: inst.cause.clone(), weight: TIER_WEIGHT[t.tier.ix()] / 2 + 10, ..Default::default() });
         ops.push(Op::Fx { at: self.probe.pos.up(), fx: sym!("stars"), color: 0xF0C674, sound: sym!("forming_end") });
-        self.deeds.mark(sym!("averted"), t.id, inst.bind.at, 1, tick); if t.kind == EvKind::Disaster { self.deeds.mark(sym!("averted_disaster"), t.id, inst.bind.at, 1, tick); }
+        // Keeping still is not heroism: only a deed done earns the tale and the stone.
+        let active = !matches!(t.avert, Some(Avert::Deed(AvertKind::Quiet | AvertKind::Attend, ..)));
+        if active { self.deeds.mark(sym!("averted"), t.id, inst.bind.at, 1, tick); if t.kind == EvKind::Disaster { self.deeds.mark(sym!("averted_disaster"), t.id, inst.bind.at, 1, tick); } }
         inst.title = name; self.boredom = 0; self.last_entry_tick = tick; self.any_story = true;
         self.thread_join(inst.id, &inst.bind, Sym::NONE, Sym::NONE, tick);
         self.finish(inst, t, Outcome::Averted, tick);
-        self.queue_legend(sym!("le_tall_tale"), inst.id, tick);
+        if active { self.queue_legend(sym!("le_tall_tale"), inst.id, tick); } else if let Some(p) = self.past.last_mut() { p.tags.retain(|x| *x != sym!("averted_disaster")); }
     }
 
     /// Free ground around a spot: loaded, outside every base, at least `min_player` metres from the player.

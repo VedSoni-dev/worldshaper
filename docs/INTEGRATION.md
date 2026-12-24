@@ -1,0 +1,13 @@
+# Integration queue (orchestrator). Work through once sim, renderer and app land.
+- [ ] sim: `Push(Me, Toward)` goes nowhere. Player base Speed/Jump props so `ModProp Speed Add 10` (honeycomb) speeds up instead of crawling at 10/54.
+- [ ] sim: Every/Touched/FlagSet for worn and dropped items; player effective props from gear (docs/build/gear.md); bows run Strikes of the ammo.
+- [ ] sim: scoped laws (Sphere/Region); magic plan.hits, take_npc_casts.
+- [ ] sim: events for Swim and Light deeds (laws.md).
+- [ ] gen: biome plant/ore lines for reef, vents, oysters + wreck; giant trees 16x too rare; break up the south cliff; pin valley hash.
+- [ ] render: entity light + shadows; EntView look_at; Renderer::settings -> set_player_look; glass luma clamp.
+- [ ] app: audio extras (say, creature, strangeness, strain, duck_birds, water_source, captions); flush_settings at quit; Notice::SectionLost; g.set_view(yaw).
+- [ ] ui: BringCreation with world id, save preset, import confirm, creation rename, Made::notes in HudView.
+- [ ] content: tag on plank; wall-flat shape for signs/tapestries; sign text entry; base_world.rs biome count test must be >= 12; economy_check.py for swarm items; items for antler, tusk, shell, claw.
+- [ ] save: drop crc32fast from root manifest; law EntryId = max + 1.
+- [ ] audio: live callback 4.7% worst vs 3% budget; user listening test.
+- [ ] ai: orphaned `ollama serve` after a hard kill.

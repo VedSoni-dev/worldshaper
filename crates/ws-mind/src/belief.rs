@@ -1,5 +1,6 @@
 //! Beliefs: the claim table, the acceptance formula, evidence, gossip, and how a held belief becomes a custom, a faith or a law.
 use crate::{data::*, model::*, voice::*, MindState};
+use ws_types::rng::{hash2, hash_str};
 use ws_types::*;
 
 /// Why a claim landed the way it did, so the reply can say so.
@@ -329,7 +330,7 @@ impl MindState {
         for b in p.beliefs.iter().filter(|b| b.held()) {
             let Some(rec) = self.claims.get(b.claim as usize) else { continue; };
             // People hear what is said about them last.
-            if rec.claim.subj == to_term || (rec.claim.obj == to_term && rec.claim.pred.is_charge() && false) { continue; }
+            if rec.claim.subj == to_term { continue; }
             let novelty = if self.people[to as usize].conf(b.claim) < 30 { 4 } else { 1 };
             let fresh = if rec.old { 1 } else { 2 };
             let score = b.conf as u32 * self.salience(&rec.claim) * novelty * fresh * (50 + p.traits[TALKATIVE] as u32) / 100;

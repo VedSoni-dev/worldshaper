@@ -695,7 +695,7 @@ impl Game {
             }
             UiAction::RevealWorlds => if !self.opts.automation { platform::reveal(&ws_save::home().join("worlds")) },
             UiAction::Settings(s) => { self.settings = *s; self.settings_changed(); }
-            UiAction::SetAiKey(k) => { if let Some(ai) = &self.ai { match ai.set_key(k.trim()) { Ok(()) => self.ui.notify("Key saved in your Keychain", true), Err(e) => self.ui.notify(&e, false) } } self.push_ai_info(); }
+            UiAction::SetAiKey(k) => { if let Some(ai) = &self.ai { match ai.set_key(k.trim()) { Ok(()) => self.ui.notify(ws_ui::os_str!("Key saved in your Keychain", "Key saved in Credential Manager"), true), Err(e) => self.ui.notify(&e, false) } } self.push_ai_info(); }
             UiAction::ClearAiKey => { if let Some(ai) = &self.ai { ai.clear_key(); } self.push_ai_info(); }
             UiAction::SaveCreation(t) => match self.registry().and_then(|r| shelf::creation_in(r, t)) { Some(c) => self.shelf.save_creation(c), None => self.ui.notify("That cannot be saved.", false) },
             UiAction::DeleteCreation(t) => self.shelf.delete_creation(t),

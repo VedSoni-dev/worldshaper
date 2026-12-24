@@ -14,3 +14,9 @@ Rules: `docs/BRIEF.md`, `docs/DECISIONS.md`. Use `scripts/cargo-lock.sh` and `sc
 - When everything is done: put Windows zip and Mac app in a GitHub release, then email the user (their own Gmail address) the Windows .exe download link. Gmail blocks .exe attachments, even zipped, so send a link.
 - Windows zip builds (scripts/windows-build.sh); never run on Windows. GitHub Actions gives startup_failure on all the user's private repos (billing?): workflow .github/workflows/windows-smoke.yml is ready (`gh workflow run windows-smoke.yml -f tag=<release>`). Do not make the repo public without asking.
 - Running squads: E1 story, E2 guide, E3 vfx/impact, E4 bosses, E5 proving ground (docs/PEAK.md) + round 2-4 of the others.
+
+## 2026-12-23 23:55: Fable quota gone for good, everything continues on Opus 5.6 (user said so)
+- Tree compiles, app installed in /Applications, `good` git tag = last bot-verified build. `scripts/fresh-build.sh` = build + bot + bundle + install.
+- Opus crew: O1 story/quests/echoes engine + wiring, O2 Proving Ground wiring + AI packs, O3 bosses/horrors/folk, O4 fantastic/beasts + monster models, O5 app/UI/VFX/sound integration.
+- Unfinished from before: laws/deeds.ron and words.ron (~90 laws), Director lane + 24x24 distance matrix in ws-law, rules-engine round 2 leftovers, describe round 2 (150 reactions), renderer round 4 (moving lights, 32 biome moods), machines round 3, creature round 4, chaos torture test.
+- Then: bench baseline, Wave 5 playtest (24 personas), 3 polish rounds, soak 30 min, Windows zip + release + email link.

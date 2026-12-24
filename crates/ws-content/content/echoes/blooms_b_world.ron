@@ -282,7 +282,7 @@
   (id: "went", kind: Fair, by: Leave(400), text: "You left them to it. They have scratched a line there, all the way along. Young ones are brought to be shown it.", then: [Law("echo_empty_wood", 6000)]),
  ],
  after: 3000, silence: (text: "They got up, in their own time, and stretched, and went. They had only wanted you to see that they knew.", then: [Law("echo_hunted_ground", 6000)])),
-(id: "gp_the_wrong_end_of_it", force: Want, deeds: [GavePower, UsedPower], has: [Item, Holder], place: Near, near: Holder, hour: Dusk, min_ripe: 60, min_signs: 3, harm: true, weight: 16,
+(id: "gp_the_wrong_end_of_it", force: Want, deeds: [GavePower, UsedPower], has: [Item, Holder], place: Village, min_ripe: 55, min_signs: 1, harm: true, weight: 16,
  title: "The other end of {item}",
  text: ["You have never seen {item} from this side. {holder} has it, and it is pointing at you, and {holder} is as surprised as anyone. 'I only wanted to see what you'd look like,' says {holder}. It has already gone off, a little."],
  open: [Come(Holder), Strike(Holder, 18), Fx(Player, "flash", "cast"), Mood(Holder, Fear, 80)],

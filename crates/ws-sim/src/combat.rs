@@ -84,7 +84,7 @@ pub(crate) fn hurt_ent(w: &mut World, e: &mut Entity, amount: u16, kind: DamageK
     if !quiet && e.tier == 0 { let p = e.center(); w.sound(p, sym!("hurt"), 0.6, (1.4 - e.scale * 0.25).clamp(0.6, 1.6)); }
     fire(w, &Trigger::Hurt, e.id, at, by);
     if by.0 != 0 { fire(w, &Trigger::Hit { by: Sel::default() }, e.id, at, by); }
-    if e.hp == 0 { die(w, e, by, kind); } else if down { crate::village::fall(w, e, by); }
+    if e.hp == 0 { if e.kind == EntKind::Villager { crate::village::dead(w, e.id); } die(w, e, by, kind); } else if down { crate::village::fall(w, e, by); }
     dealt.max(down as u16)
 }
 

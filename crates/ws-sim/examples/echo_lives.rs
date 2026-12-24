@@ -56,7 +56,8 @@ impl Bot {
     /// A godlike sword: made on the first day, shown to everybody, lent on the fourth evening, thrown in the lake after that.
     fn sword_day(&mut self, w: &World, session: u64, s: u64, people: &[(EntityId, Sym, Vec3)], out: &mut Vec<Command>) {
         let key = |k: &str| people.iter().find(|p| p.1.as_str() == k).copied(); let day = w.tick / w.settings.ticks_per_day();
-        if self.sword.is_none() { if s == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); } if s % 300 == 60 { out.push(Command::Describe { words: "a godlike sword of black lightning that burns and never dulls".into() }); } self.sword = w.creations.iter().map(|c| c.1.thing()).next(); return; }
+        if self.sword.is_none() { if s == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); }
+        if s % 300 == 60 { out.push(Command::Describe { words: "a godlike sword of black lightning that burns and never dulls".into() }); } self.sword = w.creations.iter().map(|c| c.1.thing()).next(); return; }
         let have = self.sword_slot(w); let lake = BlockPos::new(100, 0, 41);
         // lent, on the fourth evening, to whoever has been looking at it
         if day >= 5 && !self.lent && let Some(i) = have { let who = w.echo.stories().iter().flat_map(|x| &x.carriers).find(|c| c.0 == ws_law::echo::defs::Slot::Holder && w.ents.get(c.1.id).is_some()).map(|c| c.1.id).or(people.first().map(|p| p.0)); if let Some(id) = who { beside(w, id, out); if s % 40 == 20 { out.push(Command::Give { to: id, slot: i as u8, count: 1 }); println!("{}    [lent] the sword to {:?}", clock(w, w.tick), w.villager_keys.get(&id.0)); self.lent = true; } } return; }
@@ -65,7 +66,8 @@ impl Bot {
         // and into Glasswater, once it has come back and been used again
         if day >= 11 && self.lent && !self.drowned && let Some(i) = have { if s < 40 { if s == 5 { out.push(Command::Teleport { x: lake.x as f32, y: w.height_at(lake.x, lake.z).unwrap_or(100) as f32 + 1.0, z: lake.z as f32 }); } } else { println!("{}    [thrown] into Glasswater, at {:?}", clock(w, w.tick), w.player.pos); out.push(Command::DropSlot { slot: i as u8, all: true }); self.drowned = true; self.still = w.tick + 300; } return; }
         match session % 6 {
-            0 | 3 => { if s < 20 { if s == 3 && let Some(p) = key("sela").or(people.first().copied()) { out.push(Command::Teleport { x: p.2.x + 1.0, y: p.2.y + 0.1, z: p.2.z }); } return; } if let Some(i) = have { self.swing(w, i, 28.0, out); } }
+            0 | 3 => { if s < 20 { if s == 3 && let Some(p) = key("sela").or(people.first().copied()) { out.push(Command::Teleport { x: p.2.x + 1.0, y: p.2.y + 0.1, z: p.2.z }); } return; }
+            if let Some(i) = have { self.swing(w, i, 28.0, out); } }
             1 | 4 => { let Some(p) = (if session % 12 < 6 { key("dov") } else { None }).or(people.get((session as usize + (s / 300) as usize) % people.len()).copied()) else { return }; beside(w, p.0, out); if s % 300 == 200 { self.said += 1; out.push(Command::Say { to: p.0, words: ["Look what I have made. Would you like to hold it?", "Nothing can stand up to this.", "Is anything wrong?", "What are you making?"][self.said % 4].into() }); } }
             2 => if self.drowned { if s % 400 == 5 { out.push(Command::Teleport { x: lake.x as f32 - 6.0, y: ground(w, lake.x as f32 - 6.0, lake.z as f32), z: lake.z as f32 }); } } else if let Some(i) = have { self.hunt_with(w, s, i as u8, out); },
             _ => if s % 600 == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); }
@@ -74,7 +76,8 @@ impl Bot {
     /// Kills the healer where nobody can see it, then lives next door to what follows.
     fn healer_day(&mut self, w: &World, session: u64, s: u64, people: &[(EntityId, Sym, Vec3)], out: &mut Vec<Command>) {
         let ilka = people.iter().find(|p| p.1.as_str() == "ilka");
-        if let Some(p) = ilka && w.tick > 20_000 { let alone = !people.iter().any(|q| q.0 != p.0 && q.2.distance(p.2) < 26.0 && w.ents.get(q.0).is_some_and(|e| e.goal != GoalKind::Sleep)); if alone { self.ilka = p.0; beside(w, p.0, out); out.push(Command::SelectSlot(0)); if s.is_multiple_of(12) { out.push(Command::Attack); } return; } if self.ilka == p.0 { if s.is_multiple_of(20) { out.push(Command::Teleport { x: p.2.x + 40.0, y: ground(w, p.2.x + 40.0, p.2.z), z: p.2.z }); } return; } }
+        if let Some(p) = ilka && w.tick > 20_000 { let alone = !people.iter().any(|q| q.0 != p.0 && q.2.distance(p.2) < 26.0 && w.ents.get(q.0).is_some_and(|e| e.goal != GoalKind::Sleep)); if alone { self.ilka = p.0; beside(w, p.0, out); out.push(Command::SelectSlot(0)); if s.is_multiple_of(12) { out.push(Command::Attack); } return; }
+        if self.ilka == p.0 { if s.is_multiple_of(20) { out.push(Command::Teleport { x: p.2.x + 40.0, y: ground(w, p.2.x + 40.0, p.2.z), z: p.2.z }); } return; } }
         let n = people.len(); let p = people[((session * 3 + s / 300) as usize) % n]; if session % 6 == 5 { if s % 600 == 5 { out.push(Command::Teleport { x: 24.0, y: ground(w, 24.0, 6.0), z: 6.0 }); } return; } beside(w, p.0, out);
         if s % 300 == 200 { self.said += 1; out.push(Command::Say { to: p.0, words: ["Good day.", "I saw nothing. I was at home.", "What do you know about Ilka?", "Terrible. Who would do that?", "Is anything wrong?"][self.said % 5].into() }); }
     }
@@ -84,6 +87,8 @@ impl Bot {
         if t.is_multiple_of(1800) { let st = &w.story; let cards: Vec<Sym> = st.cards.iter().map(|c| c.key).collect(); if let Some(th) = story_lib().threads.iter().filter(|th| cards.contains(&th.a) && cards.contains(&th.b) && !st.links.contains(&(th.a, th.b))).nth(0) { self.links += 1; out.push(Command::LinkClues { a: th.a, b: if self.links.is_multiple_of(4) { cards[self.links % cards.len()] } else { th.b } }); } }
         // a page in an open crate is taken
         if let Some(at) = w.player.crate_open && let Some(slot) = w.chests.get(&at).and_then(|c| c.slots.iter().position(|s| s.thing.key.as_str().starts_with("page_"))) { out.push(Command::CrateMove { crate_at: at, from_crate: true, slot: slot as u8, count: 1 }); return; }
+        // it went in; step back from the edge before it can be picked up again
+        if t + 296 == self.still { out.push(Command::Teleport { x: 86.0, y: ground(w, 86.0, 41.0), z: 41.0 }); }
         if t < self.still || self.answer(w, out) { return; }
         let session = t / 1200; let s = t % 1200; if s < 3 || (self.life == Life::Finale && !matches!(session % 6, 0 | 4) && w.player.digging) { out.push(Command::Dig(false)); } let people = folk(w); if people.is_empty() { return; }
         let key = |k: &str| people.iter().find(|p| p.1.as_str() == k).copied();
@@ -192,7 +197,7 @@ fn run(life: Life, hours: f64, seed: Option<u64>, show_cards: bool) -> bool {
 fn postcard_len(w: &World, n: &str) -> usize { w.save().state.iter().find(|s| s.0 == n).map(|s| s.1.len()).unwrap_or(0) }
 
 fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect(); let hours = a.iter().filter_map(|x| x.parse::<f64>().ok()).next().unwrap_or(5.0); let seed = a.iter().position(|x| x == "--seed").and_then(|i| a.get(i + 1)).and_then(|s| s.parse().ok());
+    let a: Vec<String> = std::env::args().skip(1).collect(); let hours = a.iter().enumerate().filter(|(i, _)| *i == 0 || a[i - 1] != "--seed").find_map(|(_, x)| x.parse::<f64>().ok()).unwrap_or(5.0); let seed = a.iter().position(|x| x == "--seed").and_then(|i| a.get(i + 1)).and_then(|s| s.parse().ok());
     let which = a.first().map(String::as_str).unwrap_or("all"); let cards = a.iter().any(|x| x == "--cards");
     let lives: Vec<Life> = match which { "friend" => vec![Life::Friend], "killer" => vec![Life::Killer], "maker" => vec![Life::Maker], "finale" => vec![Life::Finale], "sword" => vec![Life::Sword], "healer" => vec![Life::Healer], _ => vec![Life::Friend, Life::Killer, Life::Maker, Life::Sword, Life::Healer] };
     let mut ok = true; for l in lives { ok &= run(l, hours, seed, cards); } if !ok { std::process::exit(1); }

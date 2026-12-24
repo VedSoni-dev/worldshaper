@@ -76,4 +76,5 @@
   - vfx/ui (O5): the arrival title stays while blows are exchanged and covers the face of the boss. Once the first blow lands or a telegraph starts, let it go in 0.3 s; the bar takes over.
   - ui (O5): while `HudView` has a boss, hold back guide hints, omens and toasts; three slips of paper cover the left third during the telegraph.
   - entities (O4): Moonmoth's body is a blown-out white disc with four sticks: its glow needs a cap so the wing pattern shows. Noon Tyrant's legs are white on a white floor: a darker shin or an ink edge would separate them.
+  - **Done by O5**: title fade, ink under names and phase titles, notes held back, `fight` distance, `wound`. **Done by the bosses agent** (owns entities now): hurt flash fades with body size, Moonmoth glow capped. New in the bot, for O5 to know: `cmd weather clear|cloudy|rain|storm|snow|fog|ash`.
   - bot (O5): `fight` walks to 1.6 m from the CENTRE, which is inside a giant. Please stop at `half_w + 1.6` and aim at the nearest part of the body. New door for you: `World::wound(species, pct)` leaves the nearest one with that much health; a verb `wound <species> <pct>` shows phases and endings in seconds.

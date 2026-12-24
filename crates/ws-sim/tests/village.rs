@@ -31,7 +31,7 @@ fn the_player_can_kneel_or_bring_something() {
 fn the_player_can_still_kill_and_a_save_keeps_the_wounded() {
     let mut w = world(); let jun = folk(&w, "jun"); at(&mut w, jun, 2.0); maul(&mut w, jun); run(&mut w, 3); // events are never saved, so let them land
     let mut l = World::load(w.save()).expect("loads"); assert_eq!(l.village.down, w.village.down); run(&mut l, 20); run(&mut w, 20); let (a, b) = (l.state_hash_parts(), w.state_hash_parts()); let diff: Vec<&str> = a.iter().zip(&b).filter(|(x, y)| x != y && matches!(x.0.as_str(), "village" | "mind" | "story" | "echo")).map(|(x, _)| x.0.as_str()).collect(); assert!(diff.is_empty(), "not the same after a save: {diff:?}");
-    w.hurt(jun, 500, DamageKind::Pierce, EntityId::PLAYER); run(&mut w, 2); assert!(w.ents.get(jun).is_none_or(|e| !e.alive || e.hp == 0), "somebody lying down is not safe from you"); assert!(w.village.down.is_empty());
+    w.hurt(jun, 500, DamageKind::Pierce, EntityId::PLAYER); run(&mut w, 2); assert!(w.ents.get(jun).is_none_or(|e| !e.alive || e.hp == 0), "somebody lying down is not safe from you"); assert!(w.village.down.is_empty(), "jun {jun:?} {:?}", w.village.down);
 }
 /// Three wolves among the houses for a whole day: the village shouts, stands together, and is all there at the end.
 #[test]

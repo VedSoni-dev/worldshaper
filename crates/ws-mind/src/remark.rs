@@ -63,7 +63,7 @@ impl MindState {
             let m: Vec<usize> = (0..n).filter(|i| house[*i] == *r).collect(); let head = m[0]; heads.push(head);
             let sur = people[head].name.split(' ').next_back().unwrap_or("").to_string();
             for &i in &m { let first = people[i].name.split(' ').next().unwrap_or("").to_string(); people[i].name = format!("{first} {sur}"); }
-            let grown = |p: &AuthoredVillager| p.age.clamp(26, 60); people[head].age = grown(&people[head]);
+            people[head].age = people[head].age.clamp(26, 60);
             for (k, &i) in m.iter().enumerate().skip(1) {
                 let age = people[head].age; let (mi, mh) = (woman[i], woman[head]);
                 match k {

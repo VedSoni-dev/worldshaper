@@ -39,6 +39,8 @@ fn beast(w: &World, k: Sym) -> String { w.reg.species(k).map(|d| d.name.to_lower
 /// What the shout is about: the nearest fight between a beast and one of ours decides.
 fn wild(w: &World, id: EntityId) -> bool { w.ents.get(id).is_some_and(|e| e.kind == EntKind::Creature && e.owner.is_none() && e.brain.state != State::Dead) }
 
+/// Killed while lying there: nobody kneels by a corpse and wakes it.
+pub(crate) fn dead(w: &mut World, who: EntityId) { w.village.down.retain(|d| d.id != who); w.village.free(who); }
 /// Called from `combat::hurt_ent` (the entity is out of the list): what would have killed them put them on the ground.
 pub(crate) fn fall(w: &mut World, e: &mut Entity, by: EntityId) {
     if e.brain.has(bit::DOWN) || e.brain.state == State::Dead { return; }
@@ -126,13 +128,15 @@ fn tend(w: &mut World) {
         let Some(pos) = w.ents.get(d.id).map(|e| e.pos) else { let gone = !w.settled.values().any(|s| s.stored.iter().any(|e| e.id == d.id)); if gone { w.village.down.retain(|x| x.id != d.id); } continue };
         if !w.is_loaded(BlockPos::from_vec(pos)) { raise_up(w, d.id, EntityId::NONE); continue; }
         let mut d = d; let pd = pp.distance(pos); d.told |= pd < 24.0;
-        if pd < 2.6 && !w.player.dead { d.knelt += 20; if d.knelt >= TEND { raise_up(w, d.id, EntityId::PLAYER); continue; } if d.knelt == 40 { w.toast("Stay with them", "Hands on the wound. A little longer.", sym!("heart")); } }
+        if pd < 2.6 && !w.player.dead { d.knelt += 20; if d.knelt >= TEND { raise_up(w, d.id, EntityId::PLAYER); continue; }
+        if d.knelt == 40 { w.toast("Stay with them", "Hands on the wound. A little longer.", sym!("heart")); } }
         // a neighbour comes when the beast is gone, or when it has been long enough that waiting is worse
         let safe = w.village.alarm.is_none(); let mut help = w.ents.get(d.helper).filter(|e| !e.brain.has(bit::DOWN) && e.brain.state != State::Dead).map(|e| (e.id, e.pos));
         if help.is_none() && safe && tick >= d.since + COME { let mut v = able(w, pos, 96.0); v.retain(|x| x.1 >= 0); v.sort_by(|a, b| { let heals = |id| w.mind.about(id).is_some_and(|a| a.job.as_str() == "healer"); heals(b.0).cmp(&heals(a.0)).then(a.2.total_cmp(&b.2)).then(a.0.cmp(&b.0)) }); if let Some(x) = v.first() { d.helper = x.0; help = w.ents.get(x.0).map(|e| (e.id, e.pos)); cry(w, x.0, "coming", &[]); } }
         if let Some((h, hp)) = help {
             w.village.hold(h, tick + 60);
-            if hdist(hp, pos) < 2.8 { d.tended += 20; if d.tended >= TEND { raise_up(w, d.id, h); continue; } if w.ents.get(h).is_some_and(|e| e.goal != GoalKind::Work) { creatures::set_goal(w, h, GoalKind::Work, d.id, BlockPos::from_vec(pos), 400, 100); } }
+            if hdist(hp, pos) < 2.8 { d.tended += 20; if d.tended >= TEND { raise_up(w, d.id, h); continue; }
+            if w.ents.get(h).is_some_and(|e| e.goal != GoalKind::Work) { creatures::set_goal(w, h, GoalKind::Work, d.id, BlockPos::from_vec(pos), 400, 100); } }
             else if w.ents.get(h).is_some_and(|e| e.goal != GoalKind::Seek) { creatures::set_goal(w, h, GoalKind::Seek, d.id, BlockPos::from_vec(pos), 1200, 160); }
             // somebody is on the way but cannot get there
             if tick > d.since + LAST * 2 { raise_up(w, d.id, h); continue; }

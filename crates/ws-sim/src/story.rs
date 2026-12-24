@@ -37,6 +37,7 @@ pub(crate) fn step(w: &mut World, ops: &mut Vec<Op>) {
             let mut p = Vec::new(); creature_echo::pets(r, true, &mut p); v.extend(p.iter().filter(|p| p.owner == me).map(|p| Beast { id: p.id, species: p.species, at: BlockPos::from_vec(p.pos), bond: Bond::Waits })); v
         };
         let view = MindView {
+            lying: &|t| r.ents.list.iter().find(|e| e.alive && e.kind == EntKind::Item && e.stack.thing == t).map(|e| e.block_pos()),
             affinity: &|id| r.mind.relationship(id), grudge: &|id| r.mind.grudge(id, me), about: &|id| r.mind.about(id).map(|a| ws_law::echo::About { name: a.name, job: a.job, age: a.age, secret: a.secret, ties: a.ties }), held,
             pack: &|t| r.inv.count(t).min(u16::MAX as u32) as u16, worth: &|t| ws_create::worth::of_thing(t, &r.reg).total, graves: &graves, beasts: &beasts,
         };
@@ -79,7 +80,7 @@ fn tell(w: &World, e: &mut ws_law::echo::EchoState) {
         match &ev.kind {
             EventKind::Recorded { kind } => { let s = kind.as_str(); let (pool, key) = if let Some(k) = s.strip_prefix("boss_felled:") { ("boss_felled", k) } else if let Some(k) = s.strip_prefix("boss_spared:") { ("boss_spared", k) } else if s == "left_to_die" { ("left_to_die", "") } else { continue }; let name = crate::moves::lib().boss(Sym::new(key)).map(|b| b.name.clone()).unwrap_or_default(); e.remark(w, pool, &name, Ref { at: ev.pos, ..here }); }
             EventKind::Tamed { species, .. } => { let n = w.reg.species(*species).map(|d| d.name.to_lowercase()).unwrap_or_default(); if w.reg.species(*species).is_some_and(|d| d.tags.iter().any(|t| matches!(t.as_str(), "predator" | "giant" | "deep"))) { e.remark(w, "tamed_wild", &n, here); } }
-            EventKind::Gave { to, thing, .. } => if leaf_of(thing.key).is_some() { let k = w.villager_keys.get(&to.0).copied().unwrap_or_default(); e.remark(w, "gave_leaf", "", Ref { id: *to, key: k, ..here }); },
+            EventKind::Gave { to, thing, .. } if leaf_of(thing.key).is_some() => { let k = w.villager_keys.get(&to.0).copied().unwrap_or_default(); e.remark(w, "gave_leaf", "", Ref { id: *to, key: k, ..here }); }
             _ => {}
         }
     }

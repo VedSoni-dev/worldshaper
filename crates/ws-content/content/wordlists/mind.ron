@@ -86,4 +86,7 @@
 (key: "doubter_names", words: ["The Plain Sky", "The Empty Hands", "The Show-Me Table", "The Unconvinced"]),
 (key: "village_a", words: ["Ash", "Brin", "Cold", "Dun", "Elder", "Fen", "Grey", "Hart", "Long", "Marl", "Nether", "Otter", "Reed", "Salt", "Thistle", "Wren"]),
 (key: "village_b", words: ["fold", "ford", "wick", "mere", "stead", "combe", "holt", "garth", "stow", "bridge", "well", "hollow"]),
+// The Classic valley's river (x,z points, west to east) and its bridge (north end, south end): long walks go over the bridge.
+(key: "river_wrenfold", words: ["-200,-96", "-120,-70", "-60,-48", "0,-36", "40,-30", "80,-6", "92,20", "120,36"]),
+(key: "bridges_wrenfold", words: ["0,-46,0,-26"]),
 ]

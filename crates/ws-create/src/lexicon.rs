@@ -6,7 +6,9 @@ use std::sync::OnceLock;
 use ws_types::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Deserialize)]
-pub enum Class { #[default] Noun, Adj, Verb, When, Quant, Part, Kind, Colour, Link, Group, Num, Glue }
+pub enum Class { #[default] Noun, Adj, Verb, When, Quant, Part, Kind, Colour, Link, Group, Num, Glue,
+    /** A word from another language: read as the English in `like`. */ Alias,
+    /** A name from someone else's story: `like` describes an original cousin, and the name is never used. */ Echo }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 pub enum LinkKind { That, With, Of, And, Is, Has, Into, Called, Without, Make, Like }
 /// A body or building part.
@@ -35,6 +37,8 @@ pub struct Lex {
     /// Quant: multiplier x100 (negative = not). Num: the number. Verb/Adj: base power.
     pub x: i16,
     pub sel: Option<Sel>, pub who: Option<Who>, pub tpl: Option<Tpl>, pub form: Option<SpellForm>, pub link: Option<LinkKind>,
+    /// What the small ones are called ("lamb"), for naming tiny creatures.
+    pub young: String,
 }
 impl Lex {
     pub fn word(&self) -> &str { self.w.split('|').next().unwrap_or("").trim() }
@@ -60,7 +64,8 @@ impl Lexicon {
         }
         let mut lx = Lexicon { entries, map, by_base: FxHashMap::default(), errors, max_words };
         for (i, e) in lx.entries.iter().enumerate() {
-            if !e.like.is_empty() && !lx.map.contains_key(e.like.as_str()) { lx.errors.push(format!("lexicon: \"{}\" is like unknown \"{}\"", e.word(), e.like)); }
+            if matches!(e.c, Class::Alias | Class::Echo) { if e.like.is_empty() { lx.errors.push(format!("lexicon: \"{}\" needs a `like`", e.word())); } for w in e.like.split(' ') { if lx.find(w).is_none() && !lx.map.keys().any(|k| k.split(' ').any(|x| x == w)) { lx.errors.push(format!("lexicon: \"{}\" is read as \"{}\", but \"{w}\" is not a known word", e.word(), e.like)); } } }
+            else if !e.like.is_empty() && !lx.map.contains_key(e.like.as_str()) { lx.errors.push(format!("lexicon: \"{}\" is like unknown \"{}\"", e.word(), e.like)); }
             if e.c == Class::Noun && e.base.is_some() { let k = (lx.kind_of(e), e.base); if !lx.by_base.contains_key(&k) || e.word().replace(' ', "_") == e.base.as_str() { lx.by_base.insert(k, i as u32); } }
         }
         lx
@@ -71,7 +76,7 @@ impl Lexicon {
     /// The noun that stands for a shipped thing, if any.
     pub fn for_thing(&self, t: Thing) -> Option<&Lex> { self.by_base.get(&(t.kind, t.key)).map(|i| self.get(*i)).or_else(|| self.exact(&t.key.as_str().replace('_', " ")).filter(|e| e.c == Class::Noun && self.kind_of(e) == t.kind)) }
     /// Follow `like` to the entry that holds the real data.
-    pub fn root<'a>(&'a self, e: &'a Lex) -> &'a Lex { let mut cur = e; for _ in 0..4 { if cur.like.is_empty() { break; } match self.exact(&cur.like) { Some(n) => cur = n, None => break } } cur }
+    pub fn root<'a>(&'a self, e: &'a Lex) -> &'a Lex { let mut cur = e; for _ in 0..4 { if cur.like.is_empty() || matches!(cur.c, Class::Alias | Class::Echo) { break; } match self.exact(&cur.like) { Some(n) => cur = n, None => break } } cur }
     pub fn kind_of(&self, e: &Lex) -> ThingKind { let r = self.root(e); e.k.or(e.m.map(|m| m.kind())).or(r.k).or(r.m.map(|m| m.kind())).unwrap_or(ThingKind::Block) }
 
     /// Look up one word, trying plain endings. Phrases are matched by the caller with `exact`.
@@ -163,4 +168,27 @@ impl Mat {
         }
     }
     pub fn kind(self) -> ThingKind { use Mat::*; match self { Beast | Bird | Fish | Bug | Spirit => ThingKind::Creature, Food | Tool | Weapon | Wear | Trinket => ThingKind::Item, _ => ThingKind::Block } }
+}
+
+/// Pictures and a few words in other scripts, read as plain English before anything else.
+pub const SIGNS: &[(&str, &str)] = &[
+    ("🔥", "fire"), ("🐺", "wolf"), ("🐱", "cat"), ("🐈", "cat"), ("🐶", "dog"), ("🐕", "dog"), ("💧", "water"), ("🌊", "water"), ("❄", "snow"), ("🧊", "ice"), ("⚡", "lightning"), ("🌩", "storm"), ("🌙", "moon"), ("🌕", "moon"), ("☀", "sun"), ("🌞", "sun"), ("⭐", "star"), ("🌟", "star"), ("✨", "sparkles"),
+    ("🌳", "tree"), ("🌲", "pine"), ("🌴", "palm"), ("🌸", "flower"), ("🌺", "flower"), ("🌻", "sunflower"), ("🌹", "rose"), ("🌷", "tulip"), ("🍄", "mushroom"), ("🌵", "cactus"), ("🍀", "lucky grass"), ("🌿", "fern"), ("🍂", "leaf"), ("🐉", "dragon"), ("🐲", "dragon"), ("🗡", "sword"), ("⚔", "sword"), ("🛡", "shield"), ("🏹", "bow"), ("🔨", "hammer"), ("⛏", "pickaxe"), ("🪓", "axe"),
+    ("🏠", "house"), ("🏡", "house"), ("🏰", "castle"), ("🗼", "tower"), ("⛺", "tent"), ("🌉", "bridge"), ("🐑", "sheep"), ("🐔", "chicken"), ("🐓", "rooster"), ("🐷", "pig"), ("🐖", "pig"), ("🐮", "cow"), ("🐄", "cow"), ("🐸", "frog"), ("🐍", "snake"), ("🕷", "spider"), ("🕸", "web"), ("🐝", "bee"), ("🦋", "butterfly"), ("🐛", "caterpillar"), ("🐜", "ant"), ("🐞", "ladybug"),
+    ("🐟", "fish"), ("🐠", "fish"), ("🦈", "shark"), ("🐳", "whale"), ("🐋", "whale"), ("🐬", "dolphin"), ("🐙", "octopus"), ("🦀", "crab"), ("🐢", "turtle"), ("🐌", "snail"), ("🐦", "bird"), ("🦉", "owl"), ("🦅", "eagle"), ("🦆", "duck"), ("🐧", "penguin"), ("🦇", "bat"), ("🦊", "fox"), ("🐻", "bear"), ("🐼", "panda"), ("🐰", "rabbit"), ("🐇", "rabbit"), ("🐭", "mouse"), ("🐹", "hamster"), ("🐿", "squirrel"), ("🦔", "hedgehog"),
+    ("🐴", "horse"), ("🐎", "horse"), ("🦄", "unicorn"), ("🦌", "deer"), ("🐐", "goat"), ("🐘", "elephant"), ("🦁", "lion"), ("🐯", "tiger"), ("🐒", "monkey"), ("🐵", "monkey"), ("🦍", "gorilla"), ("🦖", "dinosaur"), ("🦕", "dinosaur"), ("🐊", "crocodile"), ("🦎", "lizard"), ("🐫", "camel"),
+    ("👻", "ghost"), ("💀", "skeleton"), ("☠", "skeleton"), ("🧟", "zombie"), ("🧛", "vampire"), ("🧙", "wizard"), ("🧚", "fairy"), ("🧜", "mermaid"), ("👹", "ogre"), ("👺", "goblin"), ("😈", "imp"), ("👽", "strange creature"), ("🤖", "robot"), ("👑", "crown"), ("💎", "gem"), ("💍", "ring"), ("🔔", "bell"), ("🔑", "key"), ("🎩", "hat"), ("👒", "hat"), ("👢", "boots"), ("🧪", "potion"), ("📖", "book"), ("📜", "scroll"), ("🪄", "wand"), ("🕯", "candle"), ("🏮", "lantern"), ("💡", "lantern"), ("🔦", "lantern"),
+    ("💣", "bomb"), ("🧨", "firecracker"), ("🎆", "fireworks"), ("🚀", "rocket"), ("🪨", "stone"), ("🪵", "wood"), ("🧱", "brick"), ("🍎", "apple"), ("🍏", "apple"), ("🍒", "cherry"), ("🍓", "strawberry"), ("🍇", "grapes"), ("🍌", "banana"), ("🍞", "bread"), ("🧀", "cheese"), ("🍰", "cake"), ("🎂", "cake"), ("🍪", "cookie"), ("🍩", "donut"), ("🍯", "honey"), ("🥚", "egg"), ("🍖", "meat"), ("🍕", "pizza"), ("🍔", "burger"), ("🥕", "carrot"), ("🌶", "pepper"), ("🎃", "pumpkin"), ("🍭", "lollipop"), ("🍬", "candy"), ("🍫", "chocolate"),
+    ("🪶", "feather"), ("🎵", "music"), ("🎶", "music"), ("🥁", "drum"), ("🎺", "trumpet"), ("🎸", "guitar"), ("🎻", "violin"), ("🌈", "rainbow"), ("☁", "cloud"), ("🌧", "rain"), ("🌨", "snow"), ("🌪", "tornado"), ("🌫", "fog"), ("💨", "wind"), ("🌋", "lava"), ("🏔", "mountain stone"), ("🌑", "darkness"), ("🕳", "void"),
+    ("❤", "happy"), ("💖", "happy"), ("😀", "happy"), ("😃", "happy"), ("😄", "happy"), ("😊", "happy"), ("🙂", "happy"), ("😂", "laughs"), ("🤣", "laughs"), ("😡", "angry"), ("😠", "angry"), ("😢", "sad"), ("😭", "sad"), ("😴", "sleepy"), ("💤", "sleepy"), ("😱", "scared"), ("😨", "scared"), ("🥶", "frozen"), ("🥵", "hot"), ("😎", "brave"), ("🤢", "sick"), ("💩", "dung"), ("💥", "explodes"), ("💫", "sparkles"), ("🎁", "gift"), ("⚓", "heavy iron"), ("🧲", "magnet"), ("🪞", "mirror"), ("🧸", "teddy"), ("🎈", "balloon"), ("🪁", "kite"),
+    ("火", "fire"), ("水", "water"), ("木", "tree"), ("石", "stone"), ("土", "soil"), ("金", "gold"), ("犬", "dog"), ("猫", "cat"), ("狼", "wolf"), ("龍", "dragon"), ("竜", "dragon"), ("龙", "dragon"), ("花", "flower"), ("月", "moon"), ("太陽", "sun"), ("日", "sun"), ("星", "star"), ("山", "stone"), ("氷", "ice"), ("冰", "ice"), ("雪", "snow"), ("雨", "rain"), ("風", "wind"), ("风", "wind"), ("魚", "fish"), ("鱼", "fish"), ("鳥", "bird"), ("鸟", "bird"), ("家", "house"), ("城", "castle"), ("剣", "sword"), ("剑", "sword"), ("光", "light"), ("闇", "darkness"), ("大", "big"), ("小", "small"),
+    ("волк", "wolf"), ("огонь", "fire"), ("вода", "water"), ("дом", "house"), ("кот", "cat"), ("собака", "dog"), ("дракон", "dragon"), ("меч", "sword"), ("камень", "stone"), ("лёд", "ice"), ("лед", "ice"), ("цветок", "flower"), ("большой", "big"), ("маленький", "small"),
+    ("आग", "fire"), ("पानी", "water"), ("घर", "house"), ("कुत्ता", "dog"), ("बिल्ली", "cat"), ("पत्थर", "stone"), ("نار", "fire"), ("ماء", "water"), ("بيت", "house"), ("قط", "cat"), ("كلب", "dog"), ("불", "fire"), ("물", "water"), ("집", "house"), ("고양이", "cat"), ("개", "dog"), ("용", "dragon"),
+];
+/// Swap pictures and other scripts for English words. Returns the new text and whether anything unreadable is left.
+pub fn read_signs(text: &str) -> (String, bool) {
+    let mut t = text.to_string();
+    for (sign, word) in SIGNS { if t.contains(sign) { t = t.replace(sign, &format!(" {word} ")); } }
+    let lost = t.chars().any(|c| !c.is_ascii() && c.is_alphabetic() && fold(c) == c) || t.chars().any(|c| (c as u32) >= 0x1F000);
+    (t, lost)
 }

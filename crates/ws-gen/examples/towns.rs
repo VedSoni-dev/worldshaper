@@ -78,7 +78,6 @@ fn view(w: &mut World, eye: [f32; 3], look: [f32; 3], pw: usize, ph: usize) -> V
     let f = [f[0] / fl, f[1] / fl, f[2] / fl];
     let r = { let l = (f[0] * f[0] + f[2] * f[2]).sqrt().max(1e-4); [-f[2] / l, 0.0, f[0] / l] };
     let up = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-    let up = [-up[0], -up[1], -up[2]];
     let tan = (72.0f32.to_radians() / 2.0).tan();
     let sky = [[168.0, 196.0, 214.0], [226.0, 226.0, 212.0]];
     let mut px = vec![0u8; pw * ph * 3];
@@ -146,7 +145,8 @@ fn main() {
         let door = s.homes.first().map(|h| h.1).unwrap_or(BlockPos::new(c.x + 26, c.y, c.z + 22));
         let eye = [door.x as f32 + 0.5, door.y as f32 + 1.62, door.z as f32 + 0.5];
         save(&out.join(format!("{file}_street.png")), 640, 360, &view(&mut w, eye, [c.x as f32 + 0.5, c.y as f32 + 2.0, c.z as f32 + 0.5], 640, 360));
-        let eye = [c.x as f32 - 17.0, c.y as f32 + 8.5, c.z as f32 + 19.0];
+        let mut eye = [c.x as f32 - 17.0, c.y as f32 + 8.5, c.z as f32 + 19.0];
+        while eye[1] < c.y as f32 + 40.0 && (0..3).any(|k| !w.cell(eye[0] as i32, eye[1] as i32 + k - 1, eye[2] as i32).is_air()) { eye[1] += 1.0; }
         save(&out.join(format!("{file}_roof.png")), 640, 360, &view(&mut w, eye, [c.x as f32 + 4.0, c.y as f32 + 1.0, c.z as f32 - 6.0], 640, 360));
     }
     // Cost: columns through the nearest settlement, and the usual wild patch.

@@ -252,12 +252,12 @@ impl MindState {
         let now = self.now;
         let p = &self.people[v as usize];
         let mut target = EntityId::NONE; let mut speed = 100u8;
-        let (goal, mut at) = match act {
+        let (goal, at) = match act {
             Activity::Sleep => (GoalKind::Sleep, p.home), Activity::Eat | Activity::Hide | Activity::Mourn => (GoalKind::Return, p.home), Activity::Idle => (GoalKind::Idle, p.pos),
             Activity::Work | Activity::Trade => (GoalKind::Work, p.work), Activity::Haul => (GoalKind::Seek, self.meeting_place()), Activity::Gather => (GoalKind::Gather, self.gather_spot(v)),
             Activity::Socialize => {
                 // Nearest friend who is up and about, else the square.
-                let friend = p.rel.iter().filter(|r| r.other < PLAYER && r.affinity >= 20 && self.people[r.other as usize].loaded && self.people[r.other as usize].activity.can_talk()).max_by_key(|r| (r.affinity, std::cmp::Reverse(r.other))).map(|r| r.other);
+                let friend = p.rel.iter().filter(|r| r.other < PLAYER && r.affinity >= 20 && self.people[r.other as usize].loaded && self.people[r.other as usize].activity.can_talk() && dist2(self.people[r.other as usize].pos, p.pos) <= 40 * 40).max_by_key(|r| (r.affinity, std::cmp::Reverse(r.other))).map(|r| r.other);
                 match friend { Some(f) => { target = self.people[f as usize].id; (GoalKind::Talk, self.people[f as usize].pos) } None => (GoalKind::Wander, self.gather_spot(v)) }
             }
             Activity::Worship => (GoalKind::Worship, self.factions.get(p.faith as usize).filter(|f| f.alive).map(|f| f.shrine).unwrap_or(p.home)),
@@ -278,13 +278,25 @@ impl MindState {
             Activity::Confront => (GoalKind::Seek, p.goal_at), Activity::Errand => (p.errand.1, p.errand.0), Activity::Follow => { target = EntityId::PLAYER; speed = 120; (GoalKind::Follow, self.player.pos) }
             Activity::Secret => (GoalKind::Seek, self.secret_spot(v)), Activity::Watch => (GoalKind::Guard, p.work),
         };
+        // A long walk is done in legs the body's pathfinder can manage, over the bridge when the river is in the way.
+        let (mut goal, mut at) = (goal, at);
+        let chase = !target.is_none() && matches!(goal, GoalKind::Talk | GoalKind::Follow | GoalKind::Flee);
+        if !chase && goal != GoalKind::Wander {
+            let here = p.pos;
+            if dist2(here, at) > 44 * 44 {
+                let leg = if p.journey.0 == at && dist2(here, p.goal_at) > 5 * 5 && p.goal == GoalKind::Seek && dist2(p.goal_at, at) > 4 { p.goal_at } else { self.next_leg(here, at) };
+                self.people[v as usize].journey = (at, goal);
+                goal = GoalKind::Seek; at = BlockPos::new(leg.x, if leg == at { at.y } else { leg.y }, leg.z);
+            }
+        }
+        let p = &self.people[v as usize];
         // Places written with y 0 mean "on the ground there".
         if at.y == 0 { at.y = w.surface_y(at.x, at.z).unwrap_or(self.square.y); }
         // A body starts its route afresh whenever a goal arrives, so only send one when something changed:
         // another goal, another person to go to, another place. A goal the body lost (a law's rule took it over for a
         // while, it was knocked about) is sent again once the body is idle, or after ten seconds.
-        let chasing = !target.is_none() && matches!(goal, GoalKind::Talk | GoalKind::Follow | GoalKind::Flee);
-        let changed = goal != p.goal || target != p.goal_target || (!chasing && dist2(at, p.goal_at) > 2) || at.y != p.goal_at.y && !chasing;
+        let chasing = chase;
+        let changed = goal != p.goal || target != p.goal_target || (!chasing && dist2(at, p.goal_at) > 2) || (at.y != p.goal_at.y && !chasing && p.goal_at.y != 0);
         let lost = body_goal != goal && (body_goal == GoalKind::Idle || now >= p.goal_tick + 200) && now >= p.goal_tick + 20;
         if !changed && !lost { return; }
         let id = p.id;
@@ -292,6 +304,31 @@ impl MindState {
         ops.push(Op::Goal { who: id, goal, target, at, ticks: 0, speed_pct: speed });
     }
 
+
+    /// The next stop on a long walk from `from` to `to`: the near end of a bridge, then its far end, when the straight line
+    /// crosses the river; otherwise a point some thirty-six blocks on. y 0 = on the ground there.
+    pub(crate) fn next_leg(&self, from: BlockPos, to: BlockPos) -> BlockPos {
+        let cross = |a: (i32, i32), b: (i32, i32)| -> bool {
+            let o = |p: (i32, i32), q: (i32, i32), r: (i32, i32)| ((q.0 - p.0) as i64 * (r.1 - p.1) as i64 - (q.1 - p.1) as i64 * (r.0 - p.0) as i64).signum();
+            self.river.windows(2).any(|s| o(a, b, s[0]) != o(a, b, s[1]) && o(s[0], s[1], a) != o(s[0], s[1], b))
+        };
+        let (a, b) = ((from.x, from.z), (to.x, to.z));
+        if cross(a, b) {
+            // The bridge whose ends add least to the walk; step onto its near end, then across.
+            let d = |p: (i32, i32), q: (i32, i32)| (((p.0 - q.0) as f32).powi(2) + ((p.1 - q.1) as f32).powi(2)).sqrt();
+            let best = self.bridges.iter().map(|&(e0, e1)| { let (n, f) = if cross(a, e0) { (e1, e0) } else { (e0, e1) }; (d(a, n) + d(n, f) + d(f, b), n, f) }).min_by(|x, y| x.0.total_cmp(&y.0));
+            if let Some((_, near, far)) = best {
+                let stop = if d(a, near) > 3.0 && !cross(a, near) { near } else { far };
+                if d(a, stop) > 3.0 { return self.stride(from, BlockPos::new(stop.0, 0, stop.1)); }
+            }
+        }
+        self.stride(from, to)
+    }
+    fn stride(&self, from: BlockPos, to: BlockPos) -> BlockPos {
+        let (dx, dz) = ((to.x - from.x) as f32, (to.z - from.z) as f32); let l = (dx * dx + dz * dz).sqrt();
+        if l <= 44.0 { return to; }
+        BlockPos::new(from.x + (dx / l * 36.0) as i32, 0, from.z + (dz / l * 36.0) as i32)
+    }
 
     /// Two people within arm's reach, both free to talk: one tells the other the thing most on their mind.
     fn pair_talk(&mut self, v: Vid, w: &dyn WorldRead, ops: &mut Vec<Op>) {

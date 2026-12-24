@@ -34,6 +34,8 @@ pub struct MindState {
     hit_name: String, gift_name: String,
     /// Lines anyone said in the last minute: (hash, tick). Shared lines in here are passed over so the square does not echo.
     recent: ArrayVec<(u32, u32), 24>,
+    /// Water the village has to walk around: the river as a line of points, and the bridges over it as (near end, far end).
+    river: Vec<(i32, i32)>, bridges: Vec<((i32, i32), (i32, i32))>,
     /// Shrines, torches, bars and other marks the village's beliefs leave on the world.
     pub works: works::Works,
     /// Authored relations and beliefs waiting for everyone to exist.
@@ -165,8 +167,14 @@ impl MindState {
         self.started = true;
         if self.seed == 0 { self.seed = w.seed(); }
         if self.village.is_empty() { self.village = "Wrenfold".into(); }
-        // A place with none of the Classic twelve in it has its own name.
         let d0 = data::data();
+        // The Classic valley's river and its bridge, so long walks go over the bridge instead of into the water.
+        if self.people.iter().any(|p| d0.persona(p.key).is_some_and(|i| !d0.personas[i as usize].pool)) {
+            let nums = |s: &String| -> Vec<i32> { s.split(',').filter_map(|x| x.trim().parse().ok()).collect() };
+            self.river = d0.list("river_wrenfold").iter().map(nums).filter(|v| v.len() == 2).map(|v| (v[0], v[1])).take(16).collect();
+            self.bridges = d0.list("bridges_wrenfold").iter().map(nums).filter(|v| v.len() == 4).map(|v| ((v[0], v[1]), (v[2], v[3]))).take(4).collect();
+        }
+        // A place with none of the Classic twelve in it has its own name.
         if !self.people.iter().any(|p| d0.persona(p.key).is_some()) { let (a, b) = (d0.list("village_a"), d0.list("village_b")); if !a.is_empty() && !b.is_empty() { let h = hash2(self.seed, 0x76696c); self.village = format!("{}{}", a[(h % a.len() as u64) as usize], b[((h >> 24) % b.len() as u64) as usize]); } }
         self.finish_setup(Some(w.registry()));
         // The square is where the Elder walks; without one, the middle of the homes.

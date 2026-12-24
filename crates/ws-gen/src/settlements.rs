@@ -135,7 +135,7 @@ pub struct Plan {
     pub site: Site, pub settlement: Settlement, pub built: Vec<Built>,
     spokes: Vec<Spoke>, square_r: i32,
     /// Cells of the little paths from doors to their street.
-    walks: Vec<(i32, i32)>,
+    walks: Vec<(i32, i32, i32)>,
 }
 
 // ---------------------------------------------------------------------------------------------- building a house in a box
@@ -150,7 +150,6 @@ impl B {
     }
     fn set(&mut self, x: i32, y: i32, z: i32, k: &str) { if x >= 0 && y >= 0 && z >= 0 && x < self.sx && y < self.sy && z < self.sz { let i = self.id(k); self.c[(x + z * self.sx + y * self.sx * self.sz) as usize] = i; } }
     fn clear(&mut self, x: i32, y: i32, z: i32) { if x >= 0 && y >= 0 && z >= 0 && x < self.sx && y < self.sy && z < self.sz { self.c[(x + z * self.sx + y * self.sx * self.sz) as usize] = 0; } }
-    fn get(&self, x: i32, y: i32, z: i32) -> u8 { if x >= 0 && y >= 0 && z >= 0 && x < self.sx && y < self.sy && z < self.sz { self.c[(x + z * self.sx + y * self.sx * self.sz) as usize] } else { 0 } }
     #[allow(clippy::too_many_arguments)]
     fn fill(&mut self, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32, k: &str) { for y in y0..=y1 { for z in z0..=z1 { for x in x0..=x1 { self.set(x, y, z, k); } } } }
     #[allow(clippy::too_many_arguments)]
@@ -251,7 +250,7 @@ fn house(st: &Style, kind: Kind, h: u32) -> (B, i32) {
         Library => { for z in [2, 4] { for x in [2, w - 1] { b.set(x, y, z, "bookshelf"); b.set(x, y + 1, z, "bookshelf"); } } b.set(mx, y, 2, "bookshelf"); b.set(mx, y, mz, "table"); b.set(mx, y, mz + 1, "chair"); b.set(mx, y + 1, mz, "candle"); b.work = Some((mx - 1, y, mz)); }
         _ => {}
     }
-    b.door = if f > 0 { (if st.raise == 7 { mx } else { mx }, 1, if st.raise == 7 { mz + 2 } else { d + 2 }) } else { (mx, 1, d + 1) };
+    b.door = if f > 0 { (mx, 1, if st.raise == 7 { mz + 2 } else { d + 2 }) } else { (mx, 1, d + 1) };
     if st.raise == 7 { b.set(mx, f + 1, d, "air"); b.set(mx, f + 2, d, st.wall); b.set(mx, f + 1, mz + 1, "air"); b.set(mx, f + 2, mz + 1, "air"); }   // no outer door up a tree: you arrive by the trunk
     (b, top)
 }
@@ -274,7 +273,7 @@ fn special(st: &Style, kind: Kind, h: u32) -> (B, i32) {
         Field => {
             let mut b = B::new(9, 4, 7);
             b.fill(0, 0, 0, 8, 0, 6, "tilled_soil"); b.ring(0, 0, 0, 8, 0, 6, st.base); b.fill(0, 1, 0, 8, 3, 6, "air");
-            for z in 1..=5 { for x in 1..=7 { if hash2(h, x, z) % 7 != 0 { b.set(x, 1, z, st.crop); } } }
+            for z in 1..=5 { for x in 1..=7 { if !hash2(h, x, z).is_multiple_of(7) { b.set(x, 1, z, st.crop); } } }
             b.set(4, 0, 3, "well"); b.clear(4, 1, 3); b.set(4, 1, 3, "air"); b.set(1, 1, 1, "scarecrow"); b.set(8, 0, 3, "tilled_soil"); b.set(8, 0, 3, st.floor);
             b.door = (9, 1, 3); b.work = Some((8, 1, 3)); (b, 1)
         }
@@ -356,9 +355,9 @@ fn site_new(g: &Generator, cx: i32, cz: i32) -> Option<Site> {
         let st = &STYLES[culture];
         // The ground must be something a street can cross.
         let (mut lo, mut hi, mut wet) = (gr.y, gr.y, 0);
-        for k in 0..8 { let a = k as f32 * 0.785; let c = g.ground(x + (a.cos() * 34.0) as i32, z + (a.sin() * 34.0) as i32); lo = lo.min(c.y); hi = hi.max(c.y); if c.water > c.y { wet += 1; } }
-        if hi - lo > st.steep || wet > if st.wet || culture == 9 { 5 } else { 2 } { continue; }
-        return Some(Site { cell: (cx, cz), center: BlockPos::new(x, gr.y, z), culture: culture as u8, seed: h, abandoned: (h >> 20) % 9 == 0 });
+        for k in 0..16 { let a = k as f32 * 0.785 + 0.2; let rr = if k < 8 { 30.0 } else { 62.0 }; let c = g.ground(x + (a.cos() * rr) as i32, z + (a.sin() * rr) as i32); lo = lo.min(c.y); hi = hi.max(c.y); if c.water > c.y { wet += 1; } }
+        if hi - lo > st.steep + 3 || wet > if st.wet || culture == 9 { 11 } else { 4 } { continue; }
+        return Some(Site { cell: (cx, cz), center: BlockPos::new(x, gr.y, z), culture: culture as u8, seed: h, abandoned: (h >> 20).is_multiple_of(9) });
     }
     None
 }
@@ -375,7 +374,7 @@ fn road_new(g: &Generator, a: &Site, b: &Site) -> Option<Road> {
     (wet <= 6 && worst <= 2).then_some(r)
 }
 
-#[derive(Clone)] struct CellInfo { site: Option<Site>, east: Option<Road>, south: Option<Road> }
+#[derive(Clone)] struct CellInfo { east: Option<Road>, south: Option<Road> }
 thread_local! {
     static SITES: RefCell<Vec<(u64, i32, i32, Option<Site>)>> = const { RefCell::new(Vec::new()) };
     static CELLS: RefCell<Vec<(u64, i32, i32, Arc<CellInfo>)>> = const { RefCell::new(Vec::new()) };
@@ -399,7 +398,7 @@ fn cell(g: &Generator, fp: u64, cx: i32, cz: i32) -> Arc<CellInfo> {
     cached(&CELLS, 48, (fp, cx, cz), || {
         let s = site(g, fp, cx, cz);
         let link = |ox: i32, oz: i32| s.as_ref().and_then(|a| site(g, fp, cx + ox, cz + oz).and_then(|b| road_new(g, a, &b)));
-        Arc::new(CellInfo { site: s, east: link(1, 0), south: link(0, 1) })
+        Arc::new(CellInfo { east: link(1, 0), south: link(0, 1) })
     })
 }
 /// 1 trunk, 2 leaves and what hangs from them, 3 small plants a path tramples.
@@ -433,8 +432,18 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
     let want = 2 + (s.seed >> 5 & 1) as usize;
     let mut k = 0u32;
     while spokes.len() < want && k < 8 {
-        let a = if spokes.is_empty() { (s.seed % 628) as f32 / 100.0 } else { let o = spokes[0].out(); o.1.atan2(o.0) + std::f32::consts::PI * if spokes.len() == 1 { 1.0 } else { 0.5 } + ((s.seed >> (k + 3)) % 60) as f32 / 100.0 - 0.3 };
         k += 1;
+        // Of sixteen directions, the driest and most level one that is not already a street.
+        let mut best = (f32::MAX, 0.0f32);
+        for i in 0..16 {
+            let a = i as f32 * 0.3927 + (s.seed % 39) as f32 / 100.0;
+            let (ax, az) = (a.cos(), a.sin());
+            if spokes.iter().any(|q| { let o = q.out(); o.0 * ax + o.1 * az > 0.5 }) { continue; }
+            let mut cost = (hash2(s.seed, i, k as i32) % 5) as f32;
+            for dist in [22.0f32, 44.0, 66.0] { let gr = g.ground(c.x + (ax * dist) as i32, c.z + (az * dist) as i32); cost += if gr.water > gr.y { 60.0 } else { (gr.y - c.y).abs() as f32 * 3.0 + gr.steep as f32 * 2.0 }; }
+            if cost < best.0 { best = (cost, a); }
+        }
+        let a = best.1;
         let end = (c.x + (a.cos() * (STREET + 4.0)) as i32, c.z + (a.sin() * (STREET + 4.0)) as i32);
         spokes.push(Spoke { road: Road::new((c.x, c.z), end, 0, false), rev: false });
     }
@@ -453,7 +462,7 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
             for bed in &b.beds { homes.push((world(&def, origin, rot, *bed), door)); }
             if let (Some(j), Some(w)) = (kind.job(), b.work) { works.push((Sym::new(j), world(&def, origin, rot, w))); }
         }
-        if let Some(p) = b.bell { if bell.is_none() || kind == Bell { bell = Some(world(&def, origin, rot, p)); } }
+        if let Some(p) = b.bell && (bell.is_none() || kind == Bell) { bell = Some(world(&def, origin, rot, p)); }
         built.push(Built { kind, def, origin, rot, door });
     };
     // The square: well in the middle, the bell beside it (unless the culture has a shrine instead).
@@ -495,8 +504,8 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
                 // The ground under the plot.
                 let (mut lo, mut hi, mut wet) = (i32::MAX, i32::MIN, false);
                 for p in &pts[..5] { let gr = g.ground(p.0, p.1); let y = if gr.water > gr.y { wet = true; gr.water } else { gr.y }; lo = lo.min(y); hi = hi.max(y); }
-                if (wet && !st.wet) || hi - lo > 3 || (hi - c.y).abs() > 9 { continue; }
-                ok = Some((x0, z0, x1, z1, hi)); break;
+                if (wet && !st.wet) || hi - lo > 3 + st.steep / 4 || (hi - c.y).abs() > 10 { continue; }
+                ok = Some((x0, z0, x1, z1, if st.raise > 0 || wet { hi } else { (hi + lo + 1) / 2 })); break;
             }
             let Some((x0, z0, x1, z1, y)) = ok else { continue };
             rects.push((x0, z0, x1, z1));
@@ -507,7 +516,8 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
             let (ss, _) = sp.dist(door.x as f32 + 0.5, door.z as f32 + 0.5);
             let (tx, tz) = sp.pt(ss.clamp(0.0, STREET));
             let steps = ((tx - door.x as f32).abs().max((tz - door.z as f32).abs()) as i32).clamp(1, 12);
-            for t in 0..=steps { let f = t as f32 / steps as f32; walks.push(((door.x as f32 + (tx - door.x as f32 - 0.5) * f).round() as i32, (door.z as f32 + (tz - door.z as f32 - 0.5) * f).round() as i32)); }
+            let (y_door, y_street) = (door.y - 1, g.ground_y(tx as i32, tz as i32));
+            if st.raise == 0 && !matches!(kind, Mine) { for t in 0..=steps { let f = t as f32 / steps as f32; walks.push(((door.x as f32 + (tx - door.x as f32 - 0.5) * f).round() as i32, (door.z as f32 + (tz - door.z as f32 - 0.5) * f).round() as i32, (y_door as f32 + (y_street - y_door) as f32 * f).round() as i32)); } }
             placed += 1;
             break;
         }
@@ -587,6 +597,17 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
         let Some(pl) = plan(g, fp, cx, cz) else { continue };
         let st = &STYLES[s.culture as usize];
         let sf = sm.get_or_insert_with(|| soft(reg)).clone();
+        // A village makes a clearing: no trees on the square or within a few paces of a street. Tree-top folk keep theirs.
+        if st.raise != 7 {
+            let r2 = (pl.square_r + 9) * (pl.square_r + 9);
+            for lz in 0..32usize { for lx in 0..32usize {
+                let (x, z) = (ox + lx as i32, oz + lz as i32);
+                let near = (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) <= r2 || pl.spokes.iter().any(|q| { let (ss, d) = q.dist(x as f32 + 0.5, z as f32 + 0.5); ss > -2.0 && ss < STREET + 10.0 && d.abs() < 15.0 });
+                if !near { continue; }
+                let gy = buf.ground[lx | lz << 5] as i32;
+                for y in gy + 1..=(gy + 40).min(WORLD_HEIGHT - 1) { let cc = buf.get(x, y, z); if !cc.is_air() && sf.get(cc.block().0 as usize).is_some_and(|k| *k == 1 || *k == 2) { buf.set(x, y, z, Cell::AIR); } }
+            } }
+        }
         // Streets.
         let p = Paint { surf: id(st.path), deck: id(if st.wet { st.path } else { "pine_slab" }), rail: id(st.fence), pier: id(st.beam), width: 1.5, marks: false, sign: Cell::AIR, marker: Cell::AIR };
         let surf_is_thin = !matches!(reg.block(p.surf.block()).shape, Shape::Cube);
@@ -607,11 +628,15 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
             for y in c.y + 1..=(gy.max(c.y) + 12) { if !buf.get(x, y, z).is_air() { buf.set(x, y, z, Cell::AIR); } }
         } }
         let walk = if surf_is_thin { id("path") } else { p.surf };
-        for (x, z) in &pl.walks {
+        // Walks from the doors, graded between the floor and the street: cut where the hill is higher, built up where it is lower.
+        for (x, z, ty) in &pl.walks {
             if *x < ox || *x > ox + 31 || *z < oz || *z > oz + 31 { continue; }
             let i = (*x - ox) as usize | ((*z - oz) as usize) << 5;
             let (gy, wy) = (buf.ground[i] as i32, buf.water[i] as i32);
-            if wy > gy { buf.set(*x, wy + 1, *z, p.deck); } else { buf.set(*x, gy, *z, walk); let c = buf.get(*x, gy + 1, *z); if !c.is_air() && sf.get(c.block().0 as usize).is_some_and(|k| *k == 3) { buf.set(*x, gy + 1, *z, Cell::AIR); } }
+            if wy > gy { buf.set(*x, wy + 1, *z, p.deck); continue; }
+            for y in gy + 1..*ty { buf.set(*x, y, *z, base); }
+            buf.set(*x, *ty, *z, walk);
+            for y in *ty + 1..=(*ty + 3).max(gy + 1) { let c = buf.get(*x, y, *z); if !c.is_air() { buf.set(*x, y, *z, Cell::AIR); } }
         }
         // Buildings: a clearing, the building, a step where the door stands above the ground.
         for b in &pl.built {
@@ -619,13 +644,6 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
             if b.origin.x + fx + 4 <= ox || b.origin.x - 4 > ox + 31 || b.origin.z + fz + 4 <= oz || b.origin.z - 4 > oz + 31 { continue; }
             if st.raise != 7 { structures::clear_box(buf, b.origin.x, b.origin.z, fx, fz, b.origin.y - 2, &sf); }
             structures::stamp(reg, &b.def, b.origin, b.rot, buf, true);
-            if st.raise == 0 && !matches!(b.kind, Field | Pan | Mine | Well | Bell) {
-                let d = b.door;
-                if d.x >= ox && d.x <= ox + 31 && d.z >= oz && d.z <= oz + 31 {
-                    let gy = buf.ground[(d.x - ox) as usize | ((d.z - oz) as usize) << 5] as i32;
-                    for y in gy + 1..d.y { buf.set(d.x, y, d.z, base); }
-                }
-            }
         }
         // Lamps where the streets leave the square.
         if !s.abandoned {

@@ -471,7 +471,7 @@ fn soft(reg: &Arc<Registry>) -> Arc<Vec<u8>> {
         let mut c = c.borrow_mut();
         if c.0 != Arc::as_ptr(reg) as usize || c.1 != reg.blocks.len() {
             let (trunk, leaf, plant) = (sym!("trunk"), sym!("leaf"), sym!("plant"));
-            let v = reg.blocks.iter().map(|b| if b.tags.contains(&trunk) { 1 } else if b.tags.contains(&leaf) || (b.shape == Shape::Hanging && b.tags.contains(&plant)) { 2 }
+            let v = reg.blocks.iter().map(|b| if b.tags.contains(&trunk) { 1 } else if b.tags.contains(&leaf) || (b.shape == Shape::Hanging && (b.tags.contains(&plant) || b.tags.contains(&sym!("natural")))) { 2 }
                 else if matches!(b.shape, Shape::Cross | Shape::Tuft | Shape::Crop | Shape::Mushroom | Shape::Carpet) && b.tags.contains(&plant) { 3 } else { 0 }).collect();
             *c = (Arc::as_ptr(reg) as usize, reg.blocks.len(), Arc::new(v));
         }

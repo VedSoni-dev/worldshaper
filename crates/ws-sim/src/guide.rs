@@ -361,13 +361,13 @@ fn notes(w: &mut World, st: &mut GuideState, d: &Data) {
     let def = &d.defs[d.notes[row]];
     // a line that cannot be said now (a word is missing, no way out to build) waits a while instead of blocking the others
     let mut words = Words::quick(w);
-    if def.text.contains("{home") && let Some((to, name, _)) = somewhere(w) { words.set("home", name); words.set("home_at", whereabouts(w.player.yaw, w.player.pos, to.center())); }
+    if def.text.contains("{home") && let Some((to, name, true)) = somewhere(w) { words.set("home", name); words.set("home_at", whereabouts(w.player.yaw, w.player.pos, to.center())); }
     let text = fill(w, &def.text, &words);
     let can = text.is_some() && (!def.when.contains(&When::Pit) || root_stair(w, st, d)) && (def.key.as_str() != "p_pip" || call_helper(w, st, d, false));
     let per = &mut st.per[row].1; per.last = tick; per.hold = 0;
     let Some(text) = text.filter(|_| can) else { return };
     per.shows += 1; st.last_note = tick;
-    push_note(w, d, def, &text);
+    if def.icon.contains('{') || def.short.contains('{') { let mut filled = def.clone(); filled.icon = fill(w, &def.icon, &words).unwrap_or_default(); filled.short = fill(w, &def.short, &words).unwrap_or_default(); push_note(w, d, &filled, &text); } else { push_note(w, d, def, &text); }
 }
 
 // ------------------------------------------------------------------ words
@@ -445,7 +445,7 @@ fn somewhere(w: &World) -> Option<(BlockPos, String, bool)> {
     if let Some(m) = marks.iter().filter(|m| m.key == d.s.village || m.key == d.s.green).min_by_key(|m| m.at.dist2(at)) { return Some((m.at, m.name.clone(), true)); }
     let mut folk: Option<(f32, Vec3)> = None;
     for e in w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::Villager) { let dd = e.pos.distance_squared(p); if folk.is_none_or(|f| dd < f.0) { folk = Some((dd, e.pos)); } }
-    if let Some((_, v)) = folk { return Some((BlockPos::from_vec(v), "people".into(), true)); }
+    if let Some((_, v)) = folk { let vb = BlockPos::from_vec(v); let name = marks.iter().filter(|m| m.at.dist2(vb) < 64 * 64).min_by_key(|m| m.at.dist2(vb)).map(|m| m.name.clone()).unwrap_or_else(|| "A village".into()); return Some((vb, name, true)); }
     marks.iter().filter(|m| m.key.is_some() && w.player.landmarks.binary_search(&m.key).is_err() && m.at.dist2(at) > 30 * 30).min_by_key(|m| m.at.dist2(at)).map(|m| (m.at, m.name.clone(), false))
 }
 

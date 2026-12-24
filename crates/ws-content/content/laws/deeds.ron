@@ -32,10 +32,10 @@
   law: (key: "the_map_gives_up", name: "The Map Gave Up", icon: "map", tags: ["anyone"], strength: 60,
     text: "You stayed put so long that everywhere else moved on. The grass is a different green and the water a different blue, the ground hums underfoot and is worth carrying home, storms run along it, and anything green grows as it pleases.",
     mods: [
-      (sel: (kinds: 1, tag: "natural"), prop: Loud, op: Add, v: 20),
-      (sel: (kinds: 1, tag: "natural"), prop: Value, op: Add, v: 15),
-      (sel: (kinds: 1, tag: "natural"), prop: Conductive, op: Add, v: 15),
-      (sel: (kinds: 1, tag: "natural"), prop: Magic, op: Add, v: 15),
+      (sel: (kinds: 1, tag: "natural"), prop: Loud, op: Add, v: 25),
+      (sel: (kinds: 1, tag: "natural"), prop: Value, op: Add, v: 25),
+      (sel: (kinds: 1, tag: "natural"), prop: Conductive, op: Add, v: 25),
+      (sel: (kinds: 1, tag: "natural"), prop: Magic, op: Add, v: 25),
       (sel: (kinds: 1, tag: "plant"), prop: Growth, op: Add, v: 10),
     ],
     dials: [(dial: GrassTint, v: 0x6FA58F), (dial: WaterTint, v: 0x3F8C9C), (dial: CreatureRate, v: 180), (dial: GrowthRate, v: 150)],
@@ -68,12 +68,14 @@
 ),
 (
   law: (key: "giants_come_down", name: "The Big Ones Came Down to Look", icon: "paw", tags: ["anyone"], strength: 60,
-    text: "With nobody out there to mind them, the giants have started visiting. Something enormous crosses the skyline most mornings, every beast is a little bigger and a lot less shy, and the village counts its children at dusk.",
+    text: "With nobody out there to mind them, the giants have started visiting. Something enormous crosses the skyline most mornings, every beast is bigger and less shy, and the village has shored up its walls and counts its children at dusk.",
     mods: [
       (sel: (kinds: 2), prop: Size, op: Add, v: 6),
       (sel: (kinds: 2), prop: Fearful, op: Sub, v: 15),
       (sel: (kinds: 2, tag: "giant"), prop: Curious, op: Add, v: 30),
       (sel: (kinds: 2, tag: "giant"), prop: Speed, op: Add, v: 10),
+      (sel: (kinds: 1, tag: "built"), prop: Armor, op: Add, v: 12),
+      (sel: (kinds: 1, tag: "built"), prop: Hard, op: Add, v: 6),
     ],
     dials: [(dial: PredatorRate, v: 120)],
     rules: [
@@ -535,7 +537,6 @@
       (sel: (kinds: 2), prop: Senses, op: Add, v: 15),
       (sel: (kinds: 2), prop: Stealth, op: Add, v: 10),
       (sel: (kinds: 1, tag: "natural"), prop: Dread, op: Add, v: 12),
-      (sel: (kinds: 1, tag: "natural"), prop: Loud, op: Sub, v: 8),
     ],
     dials: [(dial: SkyTint, v: 0x6E7480), (dial: GrowthRate, v: 80), (dial: CreatureRate, v: 75), (dial: GossipSpeed, v: 60)],
     rules: [
@@ -938,8 +939,9 @@
     mods: [
       (sel: (kinds: 1, id: "path"), prop: Glow, op: Add, v: 40),
       (sel: (kinds: 1, id: "path"), prop: Charm, op: Add, v: 30),
-      (sel: (kinds: 1, tag: "natural"), prop: Bouncy, op: Add, v: 8),
-      (sel: (kinds: 1, tag: "natural"), prop: Charm, op: Add, v: 8),
+      (sel: (kinds: 1, tag: "natural"), prop: Bouncy, op: Add, v: 12),
+      (sel: (kinds: 1, tag: "natural"), prop: Charm, op: Add, v: 12),
+      (sel: (kinds: 1, tag: "natural"), prop: Value, op: Add, v: 10),
       (sel: (kinds: 2), prop: Speed, op: Add, v: 8),
     ],
     dials: [(dial: FogDensity, v: 70), (dial: MoonSize, v: 130), (dial: XpWonder, v: 150), (dial: GrassTint, v: 0x9DB86A)],
@@ -1095,9 +1097,9 @@
 ),
 (
   law: (key: "everyone_keeps_a_bucket", name: "Everyone Keeps a Bucket by the Bed", icon: "drop", tags: ["arsonist"], strength: 60,
-    text: "Your fires have reorganised the village. There is a water barrel at every corner and a well where there was none, timber is limed against sparks and slower to catch, somebody follows you with a pail, and fuel costs a tenth more.",
+    text: "Your fires have reorganised the village. There is a water barrel at every corner and a well where there was none, walls are limed thick against sparks, somebody follows you with a pail, and fuel costs a tenth more.",
     mods: [
-      (sel: (kinds: 1, tag: "built"), prop: Flammable, op: Sub, v: 10),
+      (sel: (kinds: 1, tag: "built"), prop: Armor, op: Add, v: 8),
       (sel: (kinds: 1, id: "barrel"), prop: Wet, op: Add, v: 30),
       (sel: (kinds: 16, tag: "fuel"), prop: Value, op: Add, v: 15),
     ],
@@ -1120,7 +1122,7 @@
 (
   law: (key: "sun_went_red", name: "The Sun Went Red and Stayed", icon: "sun", tags: ["arsonist"], strength: 60,
     text: "You put so much smoke up that the sky kept it for good. The sun is a red coin, noon looks like dusk, ash falls most evenings and lies grey on every roof, the stars are gone, crops sulk in the dim, and nobody hangs washing out.",
-    mods: [(sel: (kinds: 1, tag: "plant"), prop: Charm, op: Sub, v: 8)],
+    mods: [(sel: (kinds: 1, tag: "natural"), prop: Dread, op: Add, v: 8)],
     dials: [(dial: SkyTint, v: 0xB5523A), (dial: StarDensity, v: 25), (dial: GrowthRate, v: 80), (dial: GrassTint, v: 0x8A8F7A)],
     rules: [
       (host: (kinds: 8), rule: (on: DayPhase(Dusk), do: [Weather(kind: Ash, dur: 3600), Record(kind: "ashfall")], chance: 6000, cooldown: 6000, budget: (cap: 64, regen: 1))),
@@ -1137,7 +1139,7 @@
 (
   law: (key: "things_fall_apart", name: "Built Things Give Up Around You", icon: "hammer", tags: ["arsonist", "brute"], strength: 60,
     text: "You have wrecked enough of what people made that the rest has lost heart. Slam a door and a window cracks, built things come apart easier under any hand and weather half again as fast, and villagers hide the good crockery when you call.",
-    mods: [(sel: (kinds: 1, tag: "built"), prop: Hard, op: Sub, v: 6), (sel: (kinds: 1, tag: "glass"), prop: Brittle, op: Add, v: 20)],
+    mods: [(sel: (kinds: 1, tag: "built"), prop: Brittle, op: Add, v: 8), (sel: (kinds: 1, tag: "glass"), prop: Brittle, op: Add, v: 20)],
     dials: [(dial: DecayRate, v: 150), (dial: VillagerJoy, v: 92)],
     rules: [
       (host: (kinds: 1, id: "door"), rule: (on: Used, do: [Break(at: RandomNear(r: 3, sel: (kinds: 1, tag: "glass")), drop: false), Fx(fx: "crumble", sound: "break_stone")], chance: 1500, cooldown: 100, budget: (cap: 4, regen: 2))),
@@ -1197,11 +1199,7 @@
 (
   law: (key: "endless_afternoon", name: "It Is Always About Four O'Clock", icon: "sun", tags: ["farmer", "hermit"], strength: 60,
     text: "The sun took such a liking to your hours that it stopped hurrying. Days run two thirds longer in honey-coloured light, everything green grows at a gallop, the things of the dark hardly get a turn, and villagers nap in doorways unashamed.",
-    mods: [
-      (sel: (kinds: 1, tag: "plant"), prop: Growth, op: Add, v: 10),
-      (sel: (kinds: 2, need: [(Nocturnal, Ge, 50)]), prop: Fearful, op: Add, v: 20),
-      (sel: (kinds: 1, tag: "plant"), prop: Sunfed, op: Sub, v: 5),
-    ],
+    mods: [(sel: (kinds: 1, tag: "plant"), prop: Growth, op: Add, v: 10), (sel: (kinds: 2, need: [(Nocturnal, Ge, 50)]), prop: Fearful, op: Add, v: 20)],
     dials: [(dial: DayLength, v: 170), (dial: GrowthRate, v: 170), (dial: SkyTint, v: 0xF2C879), (dial: DarkRate, v: 50)],
     rules: [
       (host: (kinds: 4), rule: (on: DayPhase(Noon), do: [Goal(who: Me, goal: Sleep, toward: Me, dur: 600), Feel(at: Here, mood: Joy, delta: 4)], chance: 3000)),

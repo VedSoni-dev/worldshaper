@@ -51,8 +51,9 @@ Within 9 km: 133 settlements, 1116 beds, 545 workplaces. ws-gen tests: 23 pass, 
 
 ## Known gaps
 - Not seen in the running game. The eye-height pictures are a CPU ray cast of the real columns, not the renderer.
-- No road reaches Wrenfold: roads stop short of the valley on purpose, so the authored ground is untouched. A link from the Gap to the nearest settlement is the obvious next step.
-- Roads follow the ground. On cliffs they are a painted line, not a stair, and a bridge over a ravine sits low because the banks slope down to it.
+- Wrenfold is joined twice: north from the end of the village path through The Gap, and east from the Glasswater path along the stream past the Sink; each goes on to the nearest settlement a road can reach (1.7 km and 0.6 km on the default seed). Inside the valley they are straight legs of `path` laid on the ground, decked where they meet water.
+- Roads follow the ground; on cliffs they are a painted line, not a stair. Bridges spring from the shoulder of each bank (the highest ground within 16 blocks, at most 9 above the water) and run level between them on piles.
+- A settlement with fewer than three workplaces after its plots are tried gets stalls or racks on the square, so every living settlement has at least three jobs wherever the square has room.
 - Sign text is not set (signs are placed as blocks; the sim has no sign text entry yet). `roads_near` and `settlements_near` have what a sign should say.
 - Buildings are axis-aligned, so on a diagonal street they stagger. Tree-top houses have no rope bridges between them.
 - Workers are mapped onto the ten existing jobs (fishers are hunters, miners are builders, monks are keepers, magicians are healers).

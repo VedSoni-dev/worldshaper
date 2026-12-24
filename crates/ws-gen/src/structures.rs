@@ -313,7 +313,7 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
         if !s.underground && !def.tags.contains(&sym!("water")) {
             if woody.is_empty() {
                 let (trunk, leaf, plant) = (sym!("trunk"), sym!("leaf"), sym!("plant"));
-                woody = reg.blocks.iter().map(|b| if b.tags.contains(&trunk) { 1 } else if b.tags.contains(&leaf) || (b.shape == Shape::Hanging && b.tags.contains(&plant)) { 2 } else { 0 }).collect();
+                woody = reg.blocks.iter().map(|b| if b.tags.contains(&trunk) { 1 } else if b.tags.contains(&leaf) || (b.shape == Shape::Hanging && (b.tags.contains(&plant) || b.tags.contains(&sym!("natural")))) { 2 } else { 0 }).collect();
             }
             clear_trees(def, &s, buf, &woody);
         }
@@ -465,6 +465,27 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     fn world() -> Generator { Generator::new(&WorldSettings::default(), Arc::new(ws_content::content().registry.clone())) }
+    #[test]
+    fn every_unique_place_is_found_once_and_marked() {
+        let g = world();
+        let want = g.reg.structure_spawns.iter().filter(|s| s.spacing == 0).count();
+        let places = g.story_places();
+        assert!(want >= 50 && places.len() == want, "{} of {want} unique places found", places.len());
+        assert_eq!(places, world().story_places());
+        let mut buf = ColumnBuf::new(ColumnPos::new(0, 0));
+        for (i, (key, at)) in places.iter().enumerate() {
+            assert!(places[i + 1..].iter().all(|o| o.0 != *key), "{key} twice");
+            assert!(at.x.abs().max(at.z.abs()) > valley::HALF + valley::BLEND, "{key} in the valley");
+            assert!(g.reg.structure(*key).is_some());
+            if key.as_str().starts_with("leaf_") {
+                let p = g.story_block(*key, Sym::new("strongbox")).unwrap_or_else(|| panic!("{key} has no strongbox"));
+                g.fill(ColumnPos::new(p.x >> 5, p.z >> 5), &mut buf);
+                assert_eq!(g.reg.block(buf.get(p.x, p.y, p.z).block()).key.as_str(), "strongbox", "{key} at {p:?}");
+                assert_eq!(g.structure_at(p), Some(*key));
+            }
+        }
+        assert_eq!(g.reg.structure(Sym::new("the_struck_page")).map(|d| d.palette.iter().filter(|k| k.as_str() == "tally_tray").count()), Some(1));
+    }
     #[test]
     fn local_of_inverts_rot_point() {
         let g = world();

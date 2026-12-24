@@ -97,7 +97,7 @@ pub(crate) fn hud_refresh(w: &mut World) {
         crate_open, talk, laws: w.laws_view.clone(), history: w.history_arc.clone(), pressures: w.pressures.clone(), settings: w.settings_arc.clone(),
         biome: reg.biome(p.biome).map(|b| b.name.clone()).unwrap_or_default(), pos: BlockPos::from_vec(p.pos), creations,
         hint: if p.hint_until > w.tick { p.hint.clone() } else { String::new() },
-        gifts: crate::gifts::views(w), wonder: crate::gifts::wonder(w), quests: Vec::new(), clues: Vec::new(), boss: None, making: None, ideas: Vec::new(), met: Default::default(),
+        gifts: crate::gifts::views(w), wonder: crate::gifts::wonder(w), quests: Vec::new(), clues: Vec::new(), boss: None, making: None, ideas: crate::guide::ideas(w), met: Default::default(),
         };
     w.hud = Arc::new(hud);
 }

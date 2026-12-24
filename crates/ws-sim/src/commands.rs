@@ -17,7 +17,8 @@ fn one(w: &mut World, c: &Command) {
         ops::refuse_line(w, title, line); return;
     }
     match c {
-        Command::PinQuest(_) | Command::DropQuest(_) | Command::LinkClues { .. } | Command::Tweak { .. } | Command::Untweak { .. } | Command::AskHelp => {} // bridge: story, proving and guide agents (docs/PEAK.md) hook in here
+        Command::AskHelp => crate::guide::ask(w),
+        Command::PinQuest(_) | Command::DropQuest(_) | Command::LinkClues { .. } | Command::Tweak { .. } | Command::Untweak { .. } => {} // bridge: story, proving and guide agents (docs/PEAK.md) hook in here
         Command::Move(m) => {
             let yaw = if m.yaw.is_finite() { m.yaw.rem_euclid(std::f32::consts::TAU) } else { w.player.yaw };
             w.player.input = MoveInput { dir: [fin(m.dir[0], -1.0, 1.0), fin(m.dir[1], -1.0, 1.0)], yaw, pitch: fin(m.pitch, -1.55, 1.55), jump: m.jump, sprint: m.sprint, crouch: m.crouch, rise: fin(m.rise, -1.0, 1.0) };

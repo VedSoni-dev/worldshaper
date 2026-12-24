@@ -61,6 +61,18 @@ tomb brush (paints plaster), miser's key (lifts furniture whole), ice saw (ice a
 
 Sealed on purpose: the barrow behind its shoring, the cellar and the mine camp behind their falls, the library pit, the crypt under the wooden paving stone of `robbed_tomb`.
 
+## One-of-a-kind places (round 4)
+A spawn rule with `spacing: 0` is placed exactly once per world: `chance_pct` is then the distance from the origin in hundreds of blocks, the direction comes from the key,
+and the spot is the nearest ground that will hold it (right biome within 2.4 km of the wished-for point, else any; level; outside the valley; not on a settlement).
+The list is found on first use (11 to 15 ms) and shared by all threads. Random finds keep clear of these places; these places keep clear of settlements. They stand in a 14 block clearing.
+- `part_g.py`: nine Leaf sites, each breaking one rule where you can see it (gravity: a hall hanging in pieces; light: shadows laid toward the lamp; scale: a table for a giant with a cottage under it;
+  time: a tower mid-fall and a tree in two seasons; water: basins that spill uphill; sound: seats facing away from a muffled stage; space: a house with its rooms outside; heat: a fire of ice in a scorched ring;
+  direction: four flights that only climb), the final place `the_struck_page` (a book the size of a barn with one line struck in red), and 25 clue spots.
+- `part_h.py`: 20 boss arenas, one per giant and per story boss, each with the thing the fight turns on built into the ground.
+- API: `Generator::story_places()`, `story_place(key)`, `story_block(key, block)`. Keys and what each is for: docs/INTEGRATION.md (`story:` and `bosses:` lines).
+- Seen from the ground with `towns ... story=leaf_` (or `arena_`, `clue_`, `the_`): `<key>_top.png` and `<key>_walk.png`.
+- On the default seed all 55 are placed. A place whose biome is more than 2.4 km from its wished-for point falls back to any ground that will hold it; `towns story=all` prints each with the biome it landed in.
+
 ## Known gaps
 - Not seen in the running game, only in `finds` pictures and layout renders. Machines (plates, springs, grates, kick plate) are wired from the block rules as written; `docs/build/machines.md` is referenced by machines.ron but is not on disk, so none of them has been run.
 - With liquids as sources, `kings_barrow` leaves a permanent emberflow puddle (reach 2) and the cistern floods its lower rooms for good. Intended, but worth a look in play.

@@ -116,6 +116,19 @@ pub fn archetype(e: &Lex, lx: &Lexicon, reg: &Registry) -> Creation {
         ThingKind::Building => Creation::Building(crate::building::plain(pick(&e.tpl, &r.tpl).unwrap_or(crate::lexicon::Tpl::Hut), word, reg)),
     }
 }
+/// Fill a registry with the lexicon's idea of every shipped thing it lacks. For tests, tools and worlds stripped of content.
+pub fn seed_registry(reg: &mut Registry, lx: &Lexicon) {
+    if reg.blocks.is_empty() { reg.insert_block_at(BlockId::AIR, BlockDef { key: Sym::new("air"), name: "Air".into(), ..Default::default() }); }
+    for e in lx.entries.iter().filter(|e| e.c == crate::lexicon::Class::Noun && e.base.is_some()) {
+        let kind = lx.kind_of(e); let t = Thing { kind, key: e.base };
+        if !matches!(kind, ThingKind::Block | ThingKind::Item | ThingKind::Creature) || reg.exists(t) || lx.for_thing(t).is_none_or(|f| !std::ptr::eq(f, e)) { continue; }
+        let mut c = archetype(e, lx, reg);
+        let name = naming::title(&e.base.as_str().replace('_', " "));
+        match &mut c { Creation::Block(d) => { d.key = e.base; d.name = name; } Creation::Item(d) => { d.key = e.base; d.name = name; } Creation::Species(d) => { d.key = e.base; d.plural = plural(&name); d.name = name; } _ => {} }
+        reg.insert(c, false);
+    }
+    reg.rebuild(&[]);
+}
 /// An empty thing of a kind, for sentences without a known noun.
 pub fn blank(kind: ThingKind, seed: u64) -> Creation {
     let hue = color::rotate(0x9A8FA6, (seed % 360) as f32);

@@ -76,14 +76,15 @@ impl Placement {
 }
 
 /// The letters, planted: every column of a letter is carried down to `ground(x, z)` (the top solid block) so that a
-/// dip in the meadow never leaves a letter hanging. Letters rise left to right, each from its foot upwards.
+/// dip in the meadow never leaves a letter hanging. Letters rise one after another, each from its foot upwards, starting
+/// at the last letter (where the opening shot stands) and running back to the first.
 pub fn word(p: &Placement, block: Cell, foot: Cell, ground: &dyn Fn(i32, i32) -> i32) -> Plan {
     const LETTER_EVERY: f32 = 0.42;
     const ROW_EVERY: f32 = 0.12;
     let mut plan = Plan { centre: p.centre(), ..Default::default() };
     for (li, ch) in WORD.bytes().enumerate() {
         let i0 = li as i32 * (GLYPH_W + GAP);
-        let t0 = li as f32 * LETTER_EVERY;
+        let t0 = (WORD.len() - 1 - li) as f32 * LETTER_EVERY;
         for x in 0..GLYPH_W { for d in 0..DEPTH {
             for y in 0..GLYPH_H {
                 if !lit(ch, x, y) { continue; }
@@ -268,7 +269,7 @@ mod tests {
         }
     }
     #[test]
-    fn the_word_is_planted_and_rises_left_to_right() {
+    fn the_word_is_planted_and_rises_from_its_last_letter() {
         let p = Placement { origin: BlockPos::new(10, 100, -20), along: (1, 0), back: (0, -1) };
         let plan = word(&p, Cell(5), Cell(6), &|x, _| 96 + (x & 1));
         assert!(plan.pieces.len() > 300 && plan.sites.len() == WORD.len());
@@ -276,8 +277,8 @@ mod tests {
         // Feet reach the ground under every baseline column, and nothing is below the ground.
         let lowest = plan.pieces.iter().map(|x| x.at.y).min().unwrap();
         assert!((97..=98).contains(&lowest), "lowest piece at {lowest}");
-        // The first piece belongs to the W, the last to the R.
-        assert!(plan.pieces[0].at.x < 10 + GLYPH_W && plan.pieces.last().unwrap().at.x >= 10 + WORD_LEN - GLYPH_W);
+        // The first piece belongs to the R at the end, the last to the W.
+        assert!(plan.pieces[0].at.x >= 10 + WORD_LEN - GLYPH_W && plan.pieces.last().unwrap().at.x < 10 + GLYPH_W);
         assert!((p.centre() - Vec3::new(10.0 + WORD_LEN as f32 * 0.5, 103.5, -20.0)).length() < 1.0);
         assert!(plan.secs > 3.0 && plan.secs < 7.0, "assembly takes {}", plan.secs);
     }

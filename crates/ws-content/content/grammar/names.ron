@@ -19,7 +19,7 @@
   "epithet.nocturnal": [(1, Any, "dusk"), (1, Any, "gloam"), (1, Any, "night")],
   "epithet.fearful": [(1, Any, "flinch"), (1, Any, "shy"), (1, Any, "skittish")],
   "epithet.burrow": [(1, Any, "under"), (1, Any, "delve"), (1, Any, "burrow")],
-  "epithet.tameable": [(1, Any, "hearth"), (1, Any, "follow"), (1, Any, "doorstep")],
+  "epithet.tameable": [(1, Any, "hearth"), (1, Any, "heel"), (1, Any, "doorstep")],
   "epithet.stealth": [(1, Any, "false"), (1, Any, "seeming"), (1, Any, "still")],
   "epithet.social": [(1, Any, "pack"), (1, Any, "gather"), (1, Any, "chorus")],
   "epithet.curious": [(1, Any, "prying"), (1, Any, "tinker"), (1, Any, "magpie")],

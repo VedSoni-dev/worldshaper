@@ -61,8 +61,7 @@ fn ent(id: u32, kind: Kinds, species: &str, pos: Vec3, reg: &Registry) -> Entity
     EntityInfo { id: EntityId(id), kind, species: s(species), pos, hp_pct: 100, hunger_pct: 50, goal: GoalKind::Idle, target: EntityId::NONE, props: reg.props(Thing::creature(s(species))), flags: 0, owner: EntityId::NONE }
 }
 impl Mock {
-    pub fn new(settings: WorldSettings) -> Mock {
-        let reg = registry();
+    pub fn new(settings: WorldSettings, reg: Registry) -> Mock {
         let mut ents = Vec::new();
         for i in 0..12u32 { ents.push(ent(100 + i, Kinds::VILLAGER, "villager", Vec3::new(4.0 + (i % 4) as f32 * 3.0, 100.0, 4.0 + (i / 4) as f32 * 3.0), &reg)); }
         for i in 0..4u32 { ents.push(ent(200 + i, Kinds::CREATURE, "wolf", WOODS + Vec3::new(6.0 + i as f32 * 2.0, 0.0, 5.0), &reg)); }
@@ -158,14 +157,18 @@ pub struct LawSeen { pub id: LawId, pub tick: u64, pub name: String, pub line: S
 pub struct Run {
     pub law: LawState, pub w: Mock, pub style: Style, pub seed: u64, pub truth: Vec<Truth>, pub timeline: Vec<(u64, String)>, pub seen: Vec<LawSeen>, pub ops: Vec<Op>, pub events: Vec<Event>,
     pub idle: u32, pub idle_units: u32, pub version: u32, pub believers: BTreeMap<Sym, u8>, pub next_ent: u32, pub biome_n: u32, pub special_done: u8, pub max_active: usize, pub max_looming: usize, pub quiet: bool,
-    pub felled: BTreeMap<Sym, u32>, pub whisper_tick: Option<u64>, pub ns: u128, pub max_ns: u128, pub time_it: bool, pub rule_hash: Vec<u64>,
+    pub felled: BTreeMap<Sym, u32>, pub whisper_tick: Option<u64>, pub ns: u128, pub max_ns: u128, pub time_it: bool, pub spell: &'static str,
+    /// Per template: the highest pressure and stage any of its records reached (0 dormant .. 3 ready, 4 enacted).
+    pub reach: BTreeMap<Sym, (u32, u8)>,
 }
 pub fn at_min(tick: u64) -> String { format!("{:3}:{:02}", tick / 1200, tick % 1200 / 20) }
 
 impl Run {
-    pub fn new(style: Style, settings: WorldSettings, seed: u64) -> Run {
-        let law = LawState::with_templates(&settings, templates());
-        Run { law, w: Mock::new(settings), style, seed, truth: vec![], timeline: vec![], seen: vec![], ops: vec![], events: vec![], idle: 0, idle_units: 0, version: 0, believers: BTreeMap::new(), next_ent: 5000, biome_n: 0, special_done: 0, max_active: 0, max_looming: 0, quiet: false, felled: BTreeMap::new(), whisper_tick: None, ns: 0, max_ns: 0, time_it: false, rule_hash: vec![] }
+    /// The small test templates on the mock registry.
+    pub fn new(style: Style, settings: WorldSettings, seed: u64) -> Run { Run::with(style, settings, seed, templates(), registry(), "ember_bolt") }
+    pub fn with(style: Style, settings: WorldSettings, seed: u64, tpls: Vec<LawTemplate>, reg: Registry, spell: &'static str) -> Run {
+        let law = LawState::with_templates(&settings, tpls);
+        Run { law, w: Mock::new(settings, reg), style, seed, truth: vec![], timeline: vec![], seen: vec![], ops: vec![], events: vec![], idle: 0, idle_units: 0, version: 0, believers: BTreeMap::new(), next_ent: 5000, biome_n: 0, special_done: 0, max_active: 0, max_looming: 0, quiet: false, felled: BTreeMap::new(), whisper_tick: None, ns: 0, max_ns: 0, time_it: false, spell, reach: BTreeMap::new() }
     }
     fn place(&self, p: Spot, r: &mut Rng) -> Vec3 {
         match p { Spot::Village => VILLAGE, Spot::Home => HOME, Spot::Woods => WOODS, Spot::Mine => MINE, Spot::Pen => PEN, Spot::Far => FAR, Spot::Roam => Vec3::new(r.range(-1500, 1500) as f32, 100.0, r.range(-1500, 1500) as f32) }
@@ -234,8 +237,8 @@ impl Run {
                 let how = if described { Verb::Describe } else { Verb::Fuse };
                 self.ev(EventKind::Created { thing, how, words: key.replace('_', " ") }); self.did(how, thing, 1);
             }
-            Act::Cast => { self.ev(EventKind::Cast { spell: s("ember_bolt"), clean: true }); self.did(Verb::Cast, Thing::spell(s("ember_bolt")), 1); }
-            Act::Miscast => { self.ev(EventKind::Miscast { spell: s("ember_bolt"), severity: 2 }); self.did(Verb::Miscast, Thing::spell(s("ember_bolt")), 1); }
+            Act::Cast => { let sp = s(self.spell); self.ev(EventKind::Cast { spell: sp, clean: true }); self.did(Verb::Cast, Thing::spell(sp), 1); }
+            Act::Miscast => { let sp = s(self.spell); self.ev(EventKind::Miscast { spell: sp, severity: 2 }); self.did(Verb::Miscast, Thing::spell(sp), 1); }
             Act::Walk => { self.ev(EventKind::Moved { meters: 64 }); self.did(Verb::Walk, Thing::default(), 1); }
             Act::Explore => { self.biome_n += 1; let key = Sym::new(&format!("far_place_{}", self.biome_n)); self.ev(EventKind::BiomeEntered { biome: key }); self.did(Verb::Discover, Thing { kind: ThingKind::Building, key }, 1); }
             Act::Die => { self.ev(EventKind::PlayerDied { kind: DamageKind::Fall }); self.did(Verb::Die, Thing::default(), 1); }
@@ -286,7 +289,7 @@ impl Run {
         if let Some(t0) = t0 { let d = t0.elapsed().as_nanos(); self.ns += d; self.max_ns = self.max_ns.max(d); }
         for op in ops.drain(..) {
             match op {
-                Op::ProposeLaw(l) => { let (name, line) = (l.name.clone(), l.cause.line.clone()); if let Some(id) = self.law.enact(*l, tick) { self.seen.push(LawSeen { id, tick, name: name.clone(), line: line.clone() }); self.note(format!("LAW      {name}  <-  {line}")); } else { self.note(format!("refused  {name}")); } }
+                Op::ProposeLaw(l) => { let (name, line) = (l.name.clone(), l.cause.line.clone()); if let Some(id) = self.law.enact(*l, tick) { if let Some(d) = self.law.cause_detail(id) { self.reach.entry(d.template).or_insert((0, 0)).1 = 4; } self.seen.push(LawSeen { id, tick, name: name.clone(), line: line.clone() }); self.note(format!("LAW      {name}  <-  {line}")); } else { self.note(format!("refused  {name}")); } }
                 Op::SetLaw { law, status, why } => { self.law.set_status(law, status, &why, tick); }
                 Op::Record(e) => { self.law.record(*e); }
                 Op::Toast { title, text, .. } => { if self.law.history.last().is_some_and(|h| h.weight == 10 && h.tick == tick) && self.whisper_tick.is_none() { self.whisper_tick = Some(tick); } if !self.seen.last().is_some_and(|l| l.tick + 1 == tick && l.name == title) { self.note(format!("toast    {title}: {text}")); } }
@@ -304,7 +307,9 @@ impl Run {
         }
         if tick % 200 == 0 {
             self.max_active = self.max_active.max(self.law.laws.iter().filter(|l| l.status == LawStatus::Active && l.expires.is_none()).count());
-            self.max_looming = self.max_looming.max(self.law.forming().iter().filter(|f| matches!(f.stage, Stage::Looming | Stage::Ready)).count());
+            let forming = self.law.forming();
+            self.max_looming = self.max_looming.max(forming.iter().filter(|f| matches!(f.stage, Stage::Looming | Stage::Ready)).count());
+            for f in &forming { let e = self.reach.entry(f.template).or_insert((0, 0)); e.0 = e.0.max(f.pct); e.1 = e.1.max(match f.stage { Stage::Dormant => 0, Stage::Stirring => 1, Stage::Looming => 2, _ => 3 }); }
         }
     }
     fn note(&mut self, line: String) { if !self.quiet { self.timeline.push((self.w.tick, line)); } }

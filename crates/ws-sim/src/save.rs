@@ -86,7 +86,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         if !c.player.prev.is_finite() { c.player.prev = c.player.pos; }
         let pl = &mut c.player;
         pl.hp_max = pl.hp_max.clamp(1000, 300_000); pl.hp = pl.hp.clamp(0, pl.hp_max); pl.food = pl.food.clamp(0, crate::player::FULL); pl.stamina = pl.stamina.clamp(0, crate::player::FULL); pl.breath = pl.breath.clamp(0, 300);
-        pl.selected = pl.selected.min(HOTBAR as u8 - 1); pl.props.sanitize(); pl.timed.truncate(8); pl.cairns.truncate(8); pl.felling.truncate(32); pl.landmarks.truncate(4096); pl.landmarks.sort(); pl.landmarks.dedup();
+        pl.selected = pl.selected.min(HOTBAR as u8 - 1); pl.props.sanitize(); pl.eff.sanitize(); pl.cairns.truncate(8); pl.felling.truncate(32); pl.landmarks.truncate(4096); pl.landmarks.sort(); pl.landmarks.dedup();
         while pl.placed.len() > 4096 { pl.placed.pop_last(); }
         pl.placed.retain(|k, v| k.0.unsigned_abs() < (WORLD_LIMIT >> 4) as u32 && k.1.unsigned_abs() < (WORLD_LIMIT >> 4) as u32 && v.0 > 0 && v.0 < 10_000_000);
         pl.cairns.retain(ok_pos); pl.felling.retain(ok_pos); if !ok_pos(&pl.marks_at) { pl.marks_at = BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1); }

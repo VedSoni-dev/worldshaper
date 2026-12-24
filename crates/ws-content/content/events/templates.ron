@@ -65,7 +65,7 @@
  effects: [StartFeud, SeedBelief(text: "b.fe_schism", distort: SwapActor)], avert: Deed(Say, "", 2, ""), tags: ["faith"]),
 
 (id: "fe_border_wall", kind: Feud, tier: S, tone: Wry, weight: 8, cooldown: 24000, max_per_world: 3,
- needs: [Pressure(Build, 30), Fact(Villagers, 2)], binds: [Slot("place", RegionMaxPressure(Build)), Slot("victim", VillagerNear(0)), Slot("actor", VillagerNear(1))],
+ needs: [Pressure(Build, 30), Fact(BuildNearFolk, 2)], binds: [Slot("place", RegionMaxPressure(Build)), Slot("victim", VillagerNear(0)), Slot("actor", VillagerNear(1))],
  omens: [(Villager, "o.fe_border_wall.1")],
  effects: [StartFeud], avert: Deed(PlaceTagged, "door", 1, "place"), tags: ["build"]),
 

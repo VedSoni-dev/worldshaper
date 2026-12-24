@@ -108,7 +108,7 @@ pub(crate) fn update(w: &mut World, e: &mut Entity, sc: &mut Scratch, pl: &Pl, d
     let moving = dir.x != 0.0 || dir.z != 0.0 || dir.y.abs() > 0.3;
     if moving { e.brain.set(bit::SEATED, false); }
     if dt == 1 { creatures::locomote(w, e, &k, dir, if moving { speed } else { 0.0 }, false); } else { creatures::snap_move(w, e, &k, dir, if moving { speed } else { 0.0 }, dt, false); }
-    let mut anim = Anim::Idle;
+    let mut anim;
     if arrived {
         if e.brain.state != State::Act && e.brain.state != State::Attack && e.goal != GoalKind::Wander { e.brain.state = State::Act; e.brain.t = 0; }
         anim = pose;

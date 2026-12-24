@@ -4,7 +4,7 @@
 //! (`CellPop`), filled from the habitats of the species that fit its biome. Animals are drawn from the table
 //! when the player comes near and folded back into it when they are left behind, so hunting a place empty
 //! is remembered and it refills slowly.
-use crate::{entity::{self, bit, fire, flush_fires, refresh_body, State, CAT_DARK, CAT_GRAZER, CAT_PREDATOR}, path::{Grid, P_FLUID, P_HARM, P_SOLID}, world::{Entity, World}};
+use crate::{entity::{bit, fire, flush_fires, refresh_body, State, CAT_DARK, CAT_GRAZER, CAT_PREDATOR}, path::{Grid, P_FLUID, P_HARM, P_SOLID}, world::{Entity, World}};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use ws_types::*;
@@ -235,4 +235,3 @@ pub fn spawn_group(w: &mut World, species: Sym, at: Vec3, count: u32, r: i32) ->
     n
 }
 fn entity_stand(w: &World, x: i32, y: i32, z: i32) -> i32 { crate::path::settle(w, BlockPos::new(x, y, z), &crate::path::Caps::BEAST).map(|p| p.y).unwrap_or(y) }
-#[allow(unused_imports)] use entity as _;

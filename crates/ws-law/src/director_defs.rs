@@ -26,7 +26,7 @@ plain!(OmenCh { Ambient, Creatures, Villager, Sky, Rumour } default Ambient);
 plain!(Distort { Plain, CountX3, WrongCause, SwapActor, AddOmen } default Plain);
 plain!(
 /// Derived numbers a template may test.
-Fact { DirectorSpecies, GroundItems, RecentLaws, GiftGap, TopTrades, CreationNeglect, Bases, TopPressure, Pending, Villagers, CropShare, Wildness, Robbed, Lost } default Bases);
+Fact { DirectorSpecies, GroundItems, RecentLaws, GiftGap, TopTrades, CreationNeglect, Bases, TopPressure, Pending, Villagers, CropShare, Wildness, Robbed, Lost, BuildNearFolk } default Bases);
 
 impl EvKind {
     pub fn entry(self) -> EntryKind { match self { EvKind::Species => EntryKind::Birth, EvKind::Feud => EntryKind::Feud, EvKind::Disaster => EntryKind::Disaster, EvKind::Miracle => EntryKind::Miracle, EvKind::Legend => EntryKind::Legend } }

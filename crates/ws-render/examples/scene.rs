@@ -125,6 +125,11 @@ fn main() {
     let gy = |x: i32, z: i32| generator.ground_y(x, z) as f32 + 1.0;
     let eye = sp + Vec3::new(0.0, 1.62, 0.0);
     let village = Vec3::new(-10.0, gy(-10, -82) + 3.0, -82.0);
+    // deepest water near the village, for the underwater shot: eye half a metre under the surface
+    let mut wet = eye;
+    let mut depth = 0;
+    for z in -60..0 { for x in -40..40 { let g = generator.ground(x, z); if g.water - g.y > depth { depth = g.water - g.y; wet = Vec3::new(x as f32 + 0.5, g.water as f32 + 0.3, z as f32 + 0.5); } } }
+    println!("underwater shot at {wet:?}, {depth} m of water");
     let shots = [
         Shot { name: "01_sunrise_spawn", time: 0.035, eye, look: eye + Vec3::new(0.05, -0.10, -1.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.35, snow: 0.0, fov: 75.0, target: None, underwater: false },
         Shot { name: "02_morning_valley", time: 0.12, eye: sp + Vec3::new(34.0, 30.0, 52.0), look: sp + Vec3::new(-10.0, -6.0, -70.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 65.0, target: None, underwater: false },
@@ -140,6 +145,7 @@ fn main() {
             target: Some((BlockPos::new(18, generator.ground_y(18, 9), 9), 0.65)), underwater: false },
         Shot { name: "12_moonrise", time: 0.62, eye: village + Vec3::new(-20.0, 6.0, -26.0), look: village + Vec3::new(10.0, 22.0, -6.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.25, snow: 0.0, fov: 75.0, target: None, underwater: false },
         Shot { name: "13_dawn_mist", time: 0.012, eye: sp + Vec3::new(-14.0, 5.0, -30.0), look: sp + Vec3::new(60.0, 2.0, -50.0), weather: WeatherKind::Fog, strength: 0.45, cloud: 0.3, snow: 0.0, fov: 70.0, target: None, underwater: false },
+        Shot { name: "14_underwater", time: 0.25, eye: wet, look: wet + Vec3::new(-6.0, 0.5, -1.2), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 75.0, target: None, underwater: true },
     ];
     let mut snap = Snapshot::default();
     let mut clock = 100.0f32;

@@ -435,7 +435,7 @@ fn a_feud_escalates_until_the_player_mends_it() {
     let mut s = Sim::new(4, DirectorKind::Trickster, Profile::Only(Do::Gift)); s.run(4000); if s.dir.feuds.is_empty() { assert!(s.force("fe_gift_envy")); } s.run(1000);
     assert_eq!(s.dir.feuds.len(), 1, "no feud: {:?}", s.log.fired); let (a, b) = (s.dir.feuds[0].a, s.dir.feuds[0].b); assert!(a == EntityId(101) && b != a && !b.is_none());
     s.bot.profile = Profile::Idle; s.run(2 * 3600 + 2400);
-    assert!(s.dir.feuds[0].stage >= FeudStage::Cold && s.law.history.iter().filter(|e| e.kind == EntryKind::Feud).count() >= 2, "stage {:?}", s.dir.feuds[0].stage);
+    assert!(s.dir.feuds[0].stage >= FeudStage::Open && s.law.history.iter().filter(|e| e.kind == EntryKind::Feud).count() >= 2, "stage {:?}", s.dir.feuds[0].stage);
     // A gift to each side settles it and makes the harvest eligible.
     for to in [a, b] { s.inbox.push(Event { tick: s.w.tick, pos: VILLAGE, actor: EntityId::PLAYER, kind: EventKind::Gave { to, thing: Thing::item(sym!("bread")), count: 1 } }); }
     s.run(200); assert!(s.dir.feuds.is_empty() && s.law.history.iter().any(|e| e.title.contains("peace") || e.title.contains("mended")));

@@ -2,7 +2,8 @@
 // Every one has a tell and a counter that is not "hit it harder": light, held light, noise, stillness, salt, music, water, fire.
 // Conventions as in base.ron: Speed = m/s x 12.5, prey Edible >= 30, kinds bits 1 block, 2 creature, 4 villager, 8 player, 16 item.
 // "Salt" is any held or dropped item with Sacred >= 10 (salt_pinch, grave_salt, the chime). "A note" is the signal `chime` or `bell_rung`.
-// Signals raised here (none chained): night_cry bone_rattle discord hound_bay. Listened to: chime bell_rung crown_call.
+// Signals raised here (none chained): night_cry bone_rattle discord hound_bay.
+// tallow and ember_gland are the items of items/land_drops.ron; the rest of the new drops are in items/deep_drops.ron. Listened to: chime bell_rung crown_call.
 // The Hexed flag on the player is "the dead have noticed you": struck spirits set it, grave_salt lifts it.
 // Things tagged `dark` only spawn at night unless they live in caves; night spirits leave at dawn where daylight reaches.
 [
@@ -222,9 +223,9 @@
     voice: "click",
     rules: [
         // Water is the whole fight: lead it into a pool, or wait for weather.
-        (on: Every(ticks: 40), when: [(c: Adjacent(what: (kinds: 1, id: "water"), dirs: 0))], do: [Damage(who: Me, amount: 14, kind: Drown), Fx(fx: "splash", sound: "fizzle")]),
-        (on: Every(ticks: 60), when: [(c: Weather(Rain))], do: [Damage(who: Me, amount: 10, kind: Drown), Fx(fx: "steam", sound: "fizzle")]),
-        (on: Every(ticks: 60), when: [(c: Weather(Storm))], do: [Damage(who: Me, amount: 10, kind: Drown), Fx(fx: "steam", sound: "fizzle")]),
+        (on: Every(ticks: 40), when: [(c: Adjacent(what: (kinds: 1, id: "water"), dirs: 0))], do: [Damage(who: Me, amount: 14, kind: Drown), Fx(fx: "splash", sound: "splash")]),
+        (on: Every(ticks: 60), when: [(c: Weather(Rain))], do: [Damage(who: Me, amount: 10, kind: Drown), Fx(fx: "steam", sound: "splash")]),
+        (on: Every(ticks: 60), when: [(c: Weather(Storm))], do: [Damage(who: Me, amount: 10, kind: Drown), Fx(fx: "steam", sound: "splash")]),
         (on: Strikes(what: (kinds: 12)), do: [ModProp(who: Other, prop: Speed, op: Sub, v: 15, dur: 80), Fx(fx: "dust", sound: "hit")], cooldown: 40),
     ],
 ),
@@ -267,8 +268,8 @@
         (on: Every(ticks: 20), when: [(c: Light(cmp: Ge, v: 5))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 0, dur: 30), ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 30)]),
         (on: Hurt, when: [(c: Light(cmp: Ge, v: 5))], do: [Fx(fx: "crumble", sound: "break_stone")], cooldown: 20),
         (on: Strikes(what: (kinds: 12)), do: [Push(who: Other, dir: Away, force: 60), Fx(fx: "dust", sound: "hit")], cooldown: 40),
-        // Sunrise finishes the job: a heap of rubble where it stood.
-        (on: DayPhase(Dawn), when: [(c: Light(cmp: Ge, v: 4))], do: [SetBlock(at: Here, to: Id("rubble")), Fx(fx: "crumble", sound: "break_stone"), Consume], budget: (cap: 4, regen: 2)),
+        // Sunrise finishes the job: a lump of rubble where it stood.
+        (on: DayPhase(Dawn), when: [(c: Light(cmp: Ge, v: 4))], do: [Drop(item: "rubble", count: 1), Fx(fx: "crumble", sound: "break_stone"), Consume], budget: (cap: 4, regen: 2)),
     ],
 ),
 (
@@ -354,13 +355,13 @@
     voice: "voice_low",
     rules: [
         // Rain or a wetting snuffs the wick: dark, fast and furious for two minutes.
-        (on: Weather(Rain), do: [ModProp(who: Me, prop: Glow, op: Set, v: 0, dur: 2400), ModProp(who: Me, prop: Aggressive, op: Set, v: 90, dur: 2400), ModProp(who: Me, prop: Speed, op: Add, v: 30, dur: 2400), Fx(fx: "steam", sound: "fizzle")]),
-        (on: FlagSet(Wet), do: [ModProp(who: Me, prop: Glow, op: Set, v: 0, dur: 2400), ModProp(who: Me, prop: Aggressive, op: Set, v: 90, dur: 2400), ModProp(who: Me, prop: Speed, op: Add, v: 30, dur: 2400), Fx(fx: "steam", sound: "fizzle")]),
+        (on: Weather(Rain), do: [ModProp(who: Me, prop: Glow, op: Set, v: 0, dur: 2400), ModProp(who: Me, prop: Aggressive, op: Set, v: 90, dur: 2400), ModProp(who: Me, prop: Speed, op: Add, v: 30, dur: 2400), Fx(fx: "steam", sound: "splash")]),
+        (on: FlagSet(Wet), do: [ModProp(who: Me, prop: Glow, op: Set, v: 0, dur: 2400), ModProp(who: Me, prop: Aggressive, op: Set, v: 90, dur: 2400), ModProp(who: Me, prop: Speed, op: Add, v: 30, dur: 2400), Fx(fx: "steam", sound: "splash")]),
         // A striker relights it, and it forgets the whole thing.
         (on: FlagSet(Burning), do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 2400), ModProp(who: Me, prop: Glow, op: Set, v: 80, dur: 2400), Goal(who: Me, goal: Wander, toward: Me, dur: 200), Fx(fx: "flame", sound: "fire")]),
         // Lit, it keeps company with whoever walks the dark.
         (on: Sees(what: (kinds: 8)), when: [(c: Prop(who: Me, prop: Glow, cmp: Ge, v: 40))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300)], chance: 3000, cooldown: 400),
-        (on: DayPhase(Dawn), when: [(c: Light(cmp: Ge, v: 4))], do: [Drop(item: "tallow", count: 1), Fx(fx: "smoke", sound: "fizzle"), Consume], budget: (cap: 2, regen: 1)),
+        (on: DayPhase(Dawn), when: [(c: Light(cmp: Ge, v: 4))], do: [Drop(item: "tallow", count: 1), Fx(fx: "smoke", sound: "splash"), Consume], budget: (cap: 2, regen: 1)),
     ],
 ),
 (
@@ -425,7 +426,7 @@
     rules: [
         // Whoever strikes or kills one is thrown up to 24 m. Wolves included, which is the useful part.
         (on: Hurt, do: [Fx(fx: "stars", sound: "shiver"), Teleport(who: Other, r: 24)], cooldown: 100),
-        (on: Died(by: ()), do: [Fx(fx: "stars", sound: "shiver"), Teleport(who: Other, r: 24)]),
+        (on: Died(by: (kinds: 0)), do: [Fx(fx: "stars", sound: "shiver"), Teleport(who: Other, r: 24)]),
         // Anything magical in the hand gathers an escort.
         (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, need: [(Magic, Ge, 30)])))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300), Fx(fx: "glow_motes", sound: "flap")], cooldown: 300),
         (on: DayPhase(Dawn), do: [Fx(fx: "glow_motes", sound: "flap"), Consume]),
@@ -548,30 +549,10 @@
     rules: [
         (on: Strikes(what: (kinds: 14)), do: [SetFlag(at: Other, flag: Burning, on: true), Fx(fx: "flame", sound: "fire")], cooldown: 100),
         // Quenched: standing in or beside water, or wetted any other way.
-        (on: Every(ticks: 40), when: [(c: Adjacent(what: (kinds: 1, id: "water"), dirs: 0))], do: [Drop(item: "glasstone", count: 1), Fx(fx: "steam", sound: "fizzle"), Consume], budget: (cap: 4, regen: 2)),
-        (on: FlagSet(Wet), do: [Drop(item: "glasstone", count: 1), Fx(fx: "steam", sound: "fizzle"), Consume], budget: (cap: 4, regen: 2)),
+        (on: Every(ticks: 40), when: [(c: Adjacent(what: (kinds: 1, id: "water"), dirs: 0))], do: [Drop(item: "glasstone", count: 1), Fx(fx: "steam", sound: "splash"), Consume], budget: (cap: 4, regen: 2)),
+        (on: FlagSet(Wet), do: [Drop(item: "glasstone", count: 1), Fx(fx: "steam", sound: "splash"), Consume], budget: (cap: 4, regen: 2)),
         // Lead it out of the caves and things start to burn.
         (on: Every(ticks: 200), do: [SetFlag(at: RandomNear(r: 2, sel: (kinds: 1, need: [(Flammable, Ge, 30)])), flag: Burning, on: true), Fx(fx: "spark", sound: "fire")], chance: 2000, cooldown: 400, budget: (cap: 2, regen: 1)),
-    ],
-),
-(
-    key: "lurefin", name: "Lurefin", plural: "Lurefins",
-    lore: "That lumen at the bottom of the pool is on a stalk. Throw it something to eat and the light goes out, which is as close as it gets to thanks.",
-    tags: ["deep", "fish", "predator"],
-    props: {Alive: 45, Mass: 40, Size: 30, Speed: 40, Swimming: 90, Strength: 70, Sharp: 40, Glow: 55, Wet: 30, Hunger: 25, Edible: 25, Breeds: 3,
-            Aggressive: 60, Senses: 30, Stealth: 60, Charm: 50},
-    hp: 45, damage: 16,
-    look: (base: 0x4F5A5E, accent: 0xF0DC98, pattern: Scales, contrast: 45, top: 0x3C4649),
-    body: (plan: Fish, leg_pct: 0, neck_pct: 0, tail_pct: 90, head_pct: 170, girth_pct: 130, horns: 1, ears: 0, glow_eyes: true),
-    drops: [(item: (kind: Item, key: "raw_fish"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "lumen_dust"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "fang"), min: 1, max: 1, chance_pct: 30)],
-    habitat: (biomes: ["lumen_grotto"], weight: 4, group_min: 1, group_max: 1, y_min: 10, y_max: 90, light_min: 0, light_max: 12, in_water: true, in_caves: true),
-    voice: "splash",
-    rules: [
-        // Fed, it is harmless and dark for a minute.
-        (on: Sees(what: (kinds: 16, need: [(Edible, Ge, 1)])), do: [Goal(who: Me, goal: Take, toward: Other, dur: 100), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 1200), ModProp(who: Me, prop: Glow, op: Set, v: 10, dur: 1200), Fx(fx: "ripple", sound: "eat")], cooldown: 1200),
-        // The lunge drags you in. The light bobs just before.
-        (on: Sees(what: (kinds: 12)), when: [(c: Near(what: (kinds: 12), r: 5, cmp: Ge, n: 1)), (c: Prop(who: Me, prop: Aggressive, cmp: Ge, v: 50))], do: [Push(who: Other, dir: Toward, force: 50), Goal(who: Me, goal: Attack, toward: Other, dur: 60), Fx(fx: "splash", sound: "splash")], cooldown: 240),
-        (on: Every(ticks: 100), do: [Fx(fx: "ripple", sound: "splash")], chance: 3000),
     ],
 ),
 (
@@ -714,7 +695,7 @@
         // Noise ends the visit.
         (on: Hears(min_r: 0), do: [Fx(fx: "leaves", sound: "shiver"), Teleport(who: Me, r: 24)], cooldown: 200),
         // Moss where it has been sitting, never more than a few together.
-        (on: Every(ticks: 800), when: [(c: Near(what: (kinds: 1, need: [(Fertile, Ge, 10)]), r: 1, cmp: Ge, n: 1)), (c: Near(what: (kinds: 1, id: "moss"), r: 3, cmp: Lt, n: 3))], do: [SetBlock(at: Here, to: Id("moss")), Fx(fx: "leaves", sound: "hum")], chance: 3000, budget: (cap: 1, regen: 1)),
+        (on: Every(ticks: 800), when: [(c: Near(what: (kinds: 1, need: [(Fertile, Ge, 10)]), r: 1, cmp: Ge, n: 1)), (c: Near(what: (kinds: 1, id: "moss"), r: 3, cmp: Lt, n: 3)), (not: true, c: Adjacent(what: (kinds: 1, tag: "liquid"), dirs: 0))], do: [SetBlock(at: Here, to: Id("moss")), Fx(fx: "leaves", sound: "hum")], chance: 3000, budget: (cap: 1, regen: 1)),
         (on: Hurt, do: [SetFlag(at: Other, flag: Hexed, on: true), Fx(fx: "tears", sound: "shiver"), Teleport(who: Me, r: 24)], cooldown: 40),
     ],
 ),
@@ -751,8 +732,8 @@
     habitat: (biomes: ["paleleaf_wood", "pinehold", "fen"], weight: 4, group_min: 1, group_max: 3, y_min: 90, y_max: 180, light_min: 4, light_max: 15),
     voice: "hum",
     rules: [
-        // Puts out up to four burning blocks within 5, every two seconds, on a shared budget. A big fire still outruns them.
-        (on: Every(ticks: 40), do: [SetFlag(at: Ring(r: 5, sel: (kinds: 1, need: [(Flammable, Ge, 1)]), max: 4), flag: Burning, on: false), Fx(fx: "steam", sound: "splash")], budget: (cap: 16, regen: 12)),
+        // Puts out up to six burning blocks within 3, every two seconds, on a shared budget. A big fire still outruns them.
+        (on: Every(ticks: 40), do: [SetFlag(at: Ring(r: 3, sel: (kinds: 1, need: [(Flammable, Ge, 1)]), max: 6), flag: Burning, on: false)], budget: (cap: 16, regen: 12)),
         // It trails anyone carrying a striker, disapproving.
         (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, id: "striker")))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300), Fx(fx: "splash", sound: "hum")], cooldown: 300),
         // Whoever strikes it gets soaked.

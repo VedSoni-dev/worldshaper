@@ -404,7 +404,7 @@ impl World {
     }
     pub fn player_info(&self) -> EntityInfo {
         let pl = &self.player;
-        EntityInfo { id: EntityId::PLAYER, kind: Kinds::PLAYER, species: Sym::NONE, pos: pl.pos, hp_pct: (pl.hp / 1000).clamp(0, 100) as u8, hunger_pct: (pl.food / 1000).clamp(0, 100) as u8, goal: GoalKind::Idle, target: pl.target_entity, props: pl.props, flags: pl.flags, owner: EntityId::NONE }
+        EntityInfo { id: EntityId::PLAYER, kind: Kinds::PLAYER, species: Sym::NONE, pos: pl.pos, hp_pct: (pl.hp / 1000).clamp(0, 100) as u8, hunger_pct: (pl.food / 1000).clamp(0, 100) as u8, goal: GoalKind::Idle, target: pl.target_entity, props: pl.eff, flags: pl.flags, owner: EntityId::NONE }
     }
     /// Position of any entity including the player.
     pub fn pos_of(&self, id: EntityId) -> Option<Vec3> { if id == EntityId::PLAYER { Some(self.player.pos) } else { self.ents.get(id).map(|e| e.pos) } }

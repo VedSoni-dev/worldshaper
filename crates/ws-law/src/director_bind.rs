@@ -23,6 +23,8 @@ impl Director {
             Fact::Wildness => super::wildness(w.settings()),
             Fact::Robbed => self.deeds.people.iter().map(|p| p.robbed as u32).max().unwrap_or(0),
             Fact::Lost => self.deeds.lost as u32,
+            // Known villagers within 64 m of where the player builds most.
+            Fact::BuildNearFolk => { let c = Channel::Build.ix(); match self.deeds.row(self.press_at[c]) { Some(r) if r.total[c] > 0 => self.deeds.people.iter().filter(|p| flat2(p.at, r.at[c]) <= 64 * 64).count() as u32, _ => 0 } }
         }
     }
     /// Prophecies are for what the player should brace for: harm and quarrels on their way.

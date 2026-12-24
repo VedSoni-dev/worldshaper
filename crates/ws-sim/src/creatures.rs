@@ -1,6 +1,6 @@
 //! OWNER: creatures agent. Creature behaviour: one property-driven state machine for every species, shipped or
 //! invented at run time. Contract: docs/build/sim-internals.md. How it works and how to tune: docs/build/creatures.md.
-use crate::{combat, entity::{self, bit, *}, path::{self, Caps, Grid, PathFinder, P_FLUID, P_FOOD, P_HARM, P_SOLID}, physics, rules::{Fire, Host}, spawn, villager_body, world::{Entity, World}};
+use crate::{combat, entity::{bit, *}, path::{self, Caps, Grid, PathFinder, P_FLUID, P_FOOD, P_HARM, P_SOLID}, physics, rules::{Fire, Host}, spawn, villager_body, world::{Entity, World}};
 use arrayvec::ArrayVec;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

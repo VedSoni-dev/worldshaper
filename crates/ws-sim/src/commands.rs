@@ -41,7 +41,7 @@ fn one(w: &mut World, c: &Command) {
             }
         }
         Command::Eat { slot } => if !dead { player::eat(w, *slot) },
-        Command::SetFly(on) => { if w.settings.mode == GameMode::Creative || w.player.props.get(Prop::Flying) > 0 { w.player.flying = *on; if *on { w.player.vel.y = w.player.vel.y.max(0.0); } } }
+        Command::SetFly(on) => { if w.settings.mode == GameMode::Creative || w.player.eff.get(Prop::Flying) > 0 { w.player.flying = *on; if *on { w.player.vel.y = w.player.vel.y.max(0.0); } } }
         Command::Craft { recipe, count, material } => if !dead { inventory::craft(w, *recipe, *count, *material); },
         Command::Fuse { a, b, binder } => if !dead { fuse(w, *a, *b, *binder) },
         Command::Describe { words } => if !dead {
@@ -191,7 +191,7 @@ fn set_options(w: &mut World, s: &WorldSettings) {
     let text = if what.is_empty() { "You changed a world option.".to_string() } else { format!("You changed {}.", what.join(", ")) };
     w.settings = s;
     w.settings_ver = w.settings_ver.wrapping_add(1); w.settings_arc = Arc::new(w.settings.clone());
-    if w.settings.mode != GameMode::Creative && w.player.props.get(Prop::Flying) == 0 { w.player.flying = false; }
+    if w.settings.mode != GameMode::Creative && w.player.eff.get(Prop::Flying) == 0 { w.player.flying = false; }
     let at = BlockPos::from_vec(w.player.pos);
     w.law.record(HistoryEntry { id: EntryId(0), tick: w.tick, kind: EntryKind::Setting, title: "World options".into(), text: text.clone(), cause: Cause { kind: CauseKind::Setting, actor: "you".into(), actor_id: EntityId::PLAYER, line: text, at, ..Default::default() }, law: None, believed: None, weight: 10 });
     w.hud_dirty = true;

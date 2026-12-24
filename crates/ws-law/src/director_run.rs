@@ -396,8 +396,8 @@ impl Director {
         let pre = if f.sa.is_some() { "war" } else { "feud" };
         let title = clip(grammar::render(lib, &format!("{pre}.{stage}.t"), w.seed(), f.id, Tone::Any, &s), TITLE); let text = grammar::render(lib, &format!("{pre}.{stage}.x"), w.seed(), f.id, Tone::Any, &s);
         let mut cause = f.cause.clone(); if let Some(e) = f.entry && !cause.from.contains(&e) { cause.from.push(e); }
-        self.record(ops, f.id, false, HistoryEntry { tick, kind: EntryKind::Feud, title, text, cause, weight, ..Default::default() });
-        self.last_entry_tick = tick;
+        // A coldness is felt in the lane, not written in the book; the book keeps the open quarrel and its end.
+        if weight > 20 { self.record(ops, f.id, false, HistoryEntry { tick, kind: EntryKind::Feud, title, text, cause, weight, ..Default::default() }); self.last_entry_tick = tick; }
         grammar::render(lib, &format!("feud.{stage}.say"), w.seed(), f.id, Tone::Any, &s)
     }
     fn feud_step(&mut self, f: &mut Feud, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) -> bool {

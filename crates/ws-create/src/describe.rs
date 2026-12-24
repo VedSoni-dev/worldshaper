@@ -10,7 +10,7 @@ pub struct Tok { pub text: String, pub lex: Option<&'static Lex>, pub hit: Hit, 
 pub struct AdjUse { pub e: &'static Lex, pub mult: f32, pub neg: bool }
 #[derive(Clone, Default)]
 pub struct Np { pub adjs: Vec<AdjUse>, pub colours: Vec<u32>, pub nouns: Vec<&'static Lex>, pub group: Option<&'static Lex>, pub kind: Option<ThingKind>, pub unknown: Vec<String>, pub text: Vec<String> }
-impl Np { pub fn is_empty(&self) -> bool { self.nouns.is_empty() && self.group.is_none() && self.kind.is_none() && self.adjs.is_empty() } fn label(&self) -> String { self.text.join(" ") } }
+impl Np { pub fn is_empty(&self) -> bool { self.nouns.is_empty() && self.group.is_none() && self.kind.is_none() && self.adjs.is_empty() } pub fn label(&self) -> String { self.text.join(" ") } }
 #[derive(Clone)]
 pub struct PartUse { pub e: &'static Lex, pub adjs: Vec<AdjUse>, pub colour: Option<u32>, pub material: Option<&'static Lex>, pub num: Option<i16>, pub neg: bool }
 #[derive(Clone, Default)]
@@ -153,7 +153,7 @@ pub fn parse(words: &[String], lx: &'static Lexicon) -> Parsed {
 }
 
 // ---------- from parse to things ----------
-fn noun_sel(e: &'static Lex, lx: &Lexicon, reg: &Registry) -> (Sel, bool) {
+pub fn noun_sel(e: &'static Lex, lx: &Lexicon, reg: &Registry) -> (Sel, bool) {
     let kind = lx.kind_of(e); let living = kind == ThingKind::Creature;
     if let Some(s) = &e.sel { return (s.clone(), s.kinds.0 & Kinds::LIVING.0 != 0 && s.kinds.0 & Kinds::BLOCK.0 == 0); }
     let r = lx.root(e);

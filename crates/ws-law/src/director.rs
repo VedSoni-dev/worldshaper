@@ -392,7 +392,7 @@ impl Director {
         };
         // What the player threw back comes less often: each chance for a vetoed kind is a roll, and a miss rests the whole kind.
         let kind = lib.templates[top[chosen].1].kind.ix(); let veto = (100 - self.veto[kind] as u32).max(25);
-        if mode == Pick::Regular && veto < 100 && Rng::new(w.seed(), tick, ENTITY, 0x7E70).below(100) >= veto { self.kind_sleep[kind] = tick + VETO_REST; return None; }
+        if mode == Pick::Regular && veto < 100 && Rng::new(w.seed(), tick, ENTITY, 0x7E70).below(10_000) >= veto * veto { self.kind_sleep[kind] = tick + VETO_REST; return None; }
         Some((top[chosen].1, top[chosen].2))
     }
     fn seed(&mut self, w: &dyn WorldRead, i: usize, mut b: Bindings, free: bool) {

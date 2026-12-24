@@ -111,8 +111,22 @@ const fn v(x: f32, y: f32, z: f32) -> Vec3 { Vec3::new(x, y, z) }
 fn fx(at: Vec3, key: &str, color: u32, n: u8) -> Ev { Ev::Fx { at, fx: Sym::new(key), color, n } }
 fn emit(a: Vec3, b: Vec3, key: &str, color: u32, n: u8, rate: f32) -> Emit { Emit { a, b, fx: Sym::new(key), color, n, rate, from: 0.0, to: 1.0e6 } }
 
-/// Where the word stands in the Classic valley: on the meadow below the knoll, reading west to east, facing south.
-pub const CLASSIC_TITLE: (i32, i32) = (14, -22);
+/// Where the word stands in the Classic valley: on the open meadow south-west of the knoll, reading west to east and
+/// facing south, so the low sun rakes across it from the left and the valley lies behind it.
+pub const CLASSIC_TITLE: (i32, i32) = (-72, 14);
+
+/// The opening: low and close at the last letters as they rise, then up and back until the whole word stands in frame.
+fn title_shot(p: &Placement, lift: &dyn Fn(Vec3) -> Vec3) -> Shot {
+    let (tc, f, r) = (p.centre(), p.front(), p.reading());
+    let half = WORD_LEN as f32 * 0.5;
+    let e0 = tc + r * (half + 7.0) + f * 15.0 - Vec3::Y * 1.2;
+    let e1 = tc + r * 5.0 + f * 66.0 + Vec3::Y * 13.0;
+    let mid = tc + r * (half + 2.0) + f * 44.0 + Vec3::Y * 4.0;
+    Shot::new("title", 15.0, Curve::via(lift(e0), lift(mid), lift(e1)), Curve::line(tc + r * 12.0 + Vec3::Y * 0.5, tc + r * 1.0), (50.0, 54.0), Sky::day(0.405, 0.44).cloud(0.36))
+        .frame(0.26).once()
+        .cue(1.2, Ev::Build(0))
+        .cue(8.2, Ev::Ripple { at: tc - Vec3::Y * 3.0, color: GOLD })
+}
 
 /// The Classic valley, staged. Heights assume sea level 96; `dy` moves everything with the world's sea level.
 pub fn classic(g: &Generator) -> Stage {
@@ -122,18 +136,10 @@ pub fn classic(g: &Generator) -> Stage {
     let (tx, tz) = CLASSIC_TITLE;
     let base = (0..WORD_LEN).map(|i| g.ground_y(tx + i, tz)).max().unwrap_or(100) + 1;
     let title = Placement { origin: BlockPos::new(tx, base, tz), along: (1, 0), back: (0, -1) };
-    let tc = title.centre();
     let mut s = Vec::new();
 
-    // 0. The word assembles. Low and close on the W as the first blocks land, craning up and back until the whole word,
-    //    the river and Wrenfold behind it are in frame.
-    s.push(Shot::new("title", 15.0,
-            Curve::via(tc + v(-26.0, 0.5, 26.0), tc + v(-6.0, 5.0, 40.0), tc + v(8.0, 11.0, 50.0)),
-            Curve::line(tc + v(-14.0, 0.0, 0.0), tc + v(0.0, 0.5, 0.0)), (46.0, 40.0), Sky::day(0.405, 0.435).cloud(0.36))
-        .frame(0.24).cast(G_VILLAGE | G_FARM | G_WILD | G_SKY).once()
-        .cue(0.9, Ev::Build(0))
-        .cue(7.2, Ev::Ripple { at: tc - Vec3::Y * 3.0, color: GOLD })
-        .done());
+    // 0. The word assembles.
+    s.push(title_shot(&title, &|p| Vec3::new(p.x, p.y.max(top(p.x.floor() as i32, p.z.floor() as i32) + 2.2), p.z)).cast(G_VILLAGE | G_FARM | G_WILD | G_SKY).done());
 
     // 1. Wrenfold at golden hour: a drone comes up off the river and the village opens out, the word catching the last sun.
     s.push(Shot::new("wrenfold", 14.0,
@@ -263,14 +269,9 @@ pub fn generic(g: &Generator, home: Vec3) -> Stage {
     } }
     let tbase = (0..WORD_LEN).map(|i| g.ground_y(spot.1 + along.0 * i, spot.2 + along.1 * i)).max().unwrap_or(hy as i32).max(sea as i32) + 1;
     let title = Placement { origin: BlockPos::new(spot.1, tbase, spot.2), along, back };
-    let tc = title.centre();
-    let (tf, tr) = (title.front(), title.reading());
 
     // 0. The word assembles.
-    let (e0, e1) = (tc + tf * 26.0 - tr * 26.0 + Vec3::Y * 0.5, tc + tf * 50.0 + tr * 8.0 + Vec3::Y * 11.0);
-    s.push(Shot::new("title", 15.0, Curve::via(lift(e0, 3.0, e0, e0 + tr * 6.0), lift(tc + tf * 40.0 - tr * 6.0 + Vec3::Y * 5.0, 4.0, e0, e1), lift(e1, 5.0, e1 - tr * 8.0, e1)),
-            Curve::line(tc - tr * 14.0, tc + Vec3::Y * 0.5), (46.0, 40.0), Sky::day(0.405, 0.435).cloud(0.36))
-        .frame(0.24).once().cue(0.9, Ev::Build(0)).cue(7.2, Ev::Ripple { at: tc - Vec3::Y * 3.0, color: GOLD }).done());
+    s.push(title_shot(&title, &|p| lift(p, 2.5, p, p)).done());
 
     // 1. Crane: from the grass at home up to the view.
     let (a, b) = (centre - view * 16.0 + side * 5.0, centre - view * 30.0 + side * 12.0 + Vec3::Y * 22.0);

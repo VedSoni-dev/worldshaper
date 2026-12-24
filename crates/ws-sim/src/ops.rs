@@ -439,14 +439,43 @@ pub(crate) fn items_step(w: &mut World) {
     let g = physics::gravity(w);
     let (ppos, pdead) = (w.player.pos + Vec3::new(0.0, 0.9, 0.0), w.player.dead);
     let tick = w.tick; let reg = w.reg.clone();
+    let t_touched = Trigger::Touched { by: Sel::default() }.index();
     for i in 0..w.ents.list.len() {
         let e = &w.ents.list[i];
         if !e.alive || e.kind != EntKind::Item { continue; }
         if e.stack.is_empty() || (!e.persist && tick.saturating_sub(e.born) > 6000) { w.ents.list[i].alive = false; continue; }
         if !w.is_loaded(e.block_pos()) { let e = &mut w.ents.list[i]; e.prev = e.pos; continue; }
+        // things that act while they lie there: traps and lures (Touched), blast gourds (FlagSet Burning)
+        let mut trap = false;
+        if e.stack.thing.kind == ThingKind::Item && let Some(ix) = reg.item_ix.get(&e.stack.thing.key).copied() {
+            let (id, pos, at, age, flags) = (e.id, e.pos, e.block_pos(), tick.saturating_sub(e.born), e.flags);
+            trap = w.rules.wants_ent(Kinds::ITEM, ix, t_touched);
+            if trap && (tick + id.0 as u64).is_multiple_of(4) && age > 40 {
+                let mut who = EntityId::NONE;
+                if !pdead && w.player.pos.distance_squared(pos) < 0.7 { who = EntityId::PLAYER; }
+                else { w.ents.for_near(pos, 0.9, |_, o| if who.is_none() && o.is_being() { who = o.id }); }
+                if !who.is_none() { rules::fire(w, Fire::new(&Trigger::Touched { by: Sel::default() }, Host::Entity(id), at).by(who)); }
+            }
+            if (tick + id.0 as u64).is_multiple_of(20) {
+                let ip = reg.props(Thing::item(reg.items[ix as usize].key));
+                let hot = |c: Cell| !c.is_air() && (c.has(Flag::Burning) || reg.bprops(c.block()).get(Prop::Heat) >= 60);
+                if flags & Flag::Burning as u8 == 0 { if (ip.has(Prop::Flammable) || ip.has(Prop::Explosive)) && (hot(w.get_cell(at)) || hot(w.get_cell(at.down()))) {
+                    w.ents.list[i].flags |= Flag::Burning as u8; w.ents.list[i].cool[1] = 0;
+                    rules::fire(w, Fire::new(&Trigger::FlagSet(Flag::Burning), Host::Entity(id), at));
+                } } else {
+                    // it burns away in three seconds unless a rule did something with it first
+                    let n = { let e = &mut w.ents.list[i]; e.cool[1] += 1; e.cool[1] };
+                    w.fx(pos, sym!("flame"), 0xE8A040, 3);
+                    if n >= 3 { w.ents.list[i].alive = false; continue; }
+                }
+            }
+        }
+        let e = &w.ents.list[i];
+        if !e.alive { continue; }
         let mut b = Body { pos: e.pos, vel: e.vel, half_w: e.half_w, height: e.height, on_ground: e.on_ground, ..Body::default() };
         let d = ppos - e.center(); let dist = d.length();
-        let ready = tick.saturating_sub(e.born) >= 6 && tick as u32 >= e.cool[0];
+        // a trap is only picked up on purpose: crouch for it
+        let ready = tick.saturating_sub(e.born) >= 6 && tick as u32 >= e.cool[0] && (!trap || w.player.crouching);
         let room = !pdead && ready && dist < 2.5 && w.inv.slots[..ARMOR_AT].iter().any(|s| s.is_empty() || (s.thing == e.stack.thing && s.material == e.stack.material && s.count < inventory::stack_max(&reg, s.thing)));
         if room && dist < 0.9 {
             let st = e.stack.clone();

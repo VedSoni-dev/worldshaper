@@ -238,7 +238,7 @@ pub fn generic(g: &Generator, home: Vec3) -> Stage {
     for k in 0..16 {
         let a = k as f32 * std::f32::consts::TAU / 16.0;
         let (dx, dz) = (a.sin(), -a.cos());
-        let score: f32 = (1..=6).map(|i| { let d = i as f32 * 30.0; hy - bare(home.x + dx * d, home.z + dz * d) }).sum::<f32>() + rng::hash2(g.settings.seed, k) as f32 / u64::MAX as f32 * 3.0;
+        let score: f32 = (1..=6).map(|i| { let d = i as f32 * 30.0; hy - bare(home.x + dx * d, home.z + dz * d) }).sum::<f32>() + rng::hash2(g.settings.seed, k as u64) as f32 / u64::MAX as f32 * 3.0;
         if score > best.0 { best = (score, a); }
     }
     let view = v(best.1.sin(), 0.0, -best.1.cos());

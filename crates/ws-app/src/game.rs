@@ -86,7 +86,7 @@ pub struct FrameReport {
 pub struct Game {
     pub opts: GameOpts, pub settings: AppSettings, applied: AppSettings, save_settings_at: Option<f64>,
     pub renderer: Renderer, audio: Audio, ai: Option<Ai>, pub pool: Arc<Pool>, pub ui: UiHost, shelf: Shelf,
-    session: Option<Session>, pub mode: Mode, live_view_failed: bool, pending_create: Option<PendingCreate>, next_ai_id: u32, pending_bring: Vec<Creation>,
+    session: Option<Session>, pub mode: Mode, pub hero: crate::hero::Hero, hero_on: bool, live_view_failed: bool, pending_create: Option<PendingCreate>, next_ai_id: u32, pending_bring: Vec<Creation>,
     pub meshes: MeshDirector, pub lod: LodDirector, pub governor: Governor, decision: Decision,
     bindings: Bindings, held: [bool; ACTIONS], pressed: Vec<Action>, listening: Option<Action>,
     pub look: Look, captured: bool, digging: bool, sprint_on: bool, crouch_on: bool, last_jump_tap: f64, use_repeat_at: f64, scroll_acc: f32, spell_ix: usize,
@@ -119,7 +119,7 @@ impl Game {
         let bindings = Bindings::from_settings(&settings);
         let mut g = Game {
             applied: settings.clone(), settings, save_settings_at: None, renderer, audio, ai, pool, ui: UiHost::new(), shelf: Shelf::new(),
-            session: None, mode: Mode::Home, live_view_failed: false, pending_create: None, next_ai_id: 0x4000_0000, pending_bring: Vec::new(),
+            session: None, mode: Mode::Home, hero: crate::hero::Hero::new(), hero_on: false, live_view_failed: false, pending_create: None, next_ai_id: 0x4000_0000, pending_bring: Vec::new(),
             meshes: MeshDirector::new(), lod: LodDirector::new(), governor, decision: Decision { level: 0, fps_cap: 60, saver: false, stop_render: false },
             bindings, held: [false; ACTIONS], pressed: Vec::with_capacity(16), listening: None,
             look: Look::default(), captured: false, digging: false, sprint_on: false, crouch_on: false, last_jump_tap: -10.0, use_repeat_at: 0.0, scroll_acc: 0.0, spell_ix: 0,
@@ -237,6 +237,7 @@ impl Game {
             let thumb = if save && s.started { self.last_thumb.take() } else { None };
             s.sim.stop(thumb, 5.0);
         }
+        self.hero.leave(&mut self.meshes); self.hero.world_closed(); self.hero_on = false;
         self.renderer.clear_world(); self.meshes.clear(); self.lod.clear();
         self.last_thumb = None; self.thumb_pending = false; self.next_thumb_at = f64::MAX; self.captured = false;
     }
@@ -256,6 +257,7 @@ impl Game {
     fn play(&mut self) {
         if let Some(s) = &self.session && !s.dead {
             if s.id.is_empty() { s.sim.ctl(SimCtl::Persist { name: s.name.clone() }); }
+            self.hero.leave(&mut self.meshes);
             self.mode = Mode::Loading { since: now_s() };
             self.ui.enter_game();
         } else if !self.settings.last_world.is_empty() && self.shelf.world(&self.settings.last_world).is_some() {
@@ -333,17 +335,27 @@ impl Game {
         if self.captured { self.gameplay(now); }
 
         // ---- camera ----
+        let (wpt, hpt) = (self.size_px.0 as f32 / self.scale_factor, self.size_px.1 as f32 / self.scale_factor);
         let alpha;
+        let mut hero_focus = None;
         let cam = {
-            let (snap, reg) = match &self.session { Some(s) => (s.snap.get(), s.registry.as_deref()), None => (&self.idle_snap, None) };
+            let (snap, reg, generator, started, staged) = match &self.session { Some(s) => (s.snap.get(), s.registry.as_ref(), s.generator.as_ref(), s.started && !s.dead, s.id.is_empty()), None => (&self.idle_snap, None, None, false, false) };
             alpha = if snap.paused || snap.publish_ns == 0 { 1.0 } else { ((t_start.saturating_sub(snap.publish_ns)) as f32 / simthread::TICK_NS as f32).clamp(0.0, 1.0) };
-            if self.mode == Mode::Playing { self.look.player(&snap.player, alpha, dt, &self.settings, &self.meshes, reg) }
-            else { self.look.home(&snap.player, dt, &self.settings, &self.meshes, reg) }
+            if self.mode == Mode::Playing { self.look.player(&snap.player, alpha, dt, &self.settings, &self.meshes, reg.map(|r| &**r)) }
+            else if self.mode == Mode::Home && started && snap.publish_ns != 0 && let (Some(registry), Some(generator)) = (reg, generator) {
+                // The menu's backdrop is a directed tour of the paused world (docs/build/hero.md).
+                let out = self.hero.frame(&crate::hero::HeroIn { dt, snap, registry, generator, mouse: self.ui_in.mouse, size: [wpt, hpt], reduce_motion: self.settings.reduce_motion, staged, covered: self.ui.sheet_open() }, &mut self.meshes, &mut self.renderer);
+                hero_focus = Some(out.focus);
+                out.cam
+            } else {
+                if self.mode == Mode::Home { self.hero.waiting(dt); }
+                self.look.home(&snap.player, dt, &self.settings, &self.meshes, reg.map(|r| &**r))
+            }
         };
+        self.hero_on = hero_focus.is_some();
         self.last_cam = cam;
 
         // ---- UI ----
-        let (wpt, hpt) = (self.size_px.0 as f32 / self.scale_factor, self.size_px.1 as f32 / self.scale_factor);
         self.ui_in.size = [wpt, hpt]; self.ui_in.scale = self.scale_factor; self.ui_in.dt = dt;
         let real_mouse = self.ui_in.mouse;
         if self.captured { self.ui_in.mouse = [-1.0e4, -1.0e4]; }
@@ -352,7 +364,8 @@ impl Game {
             let snap = match &self.session { Some(s) => s.snap.get(), None => &self.idle_snap };
             let name = self.session.as_ref().map(|s| s.name.as_str()).unwrap_or("");
             let mode = match self.mode { Mode::Home => UiMode::Home, Mode::Loading { .. } => UiMode::Loading { name, progress }, Mode::Playing => UiMode::Playing };
-            let view = UiView { mode, snap, yaw: self.look.yaw, pitch: self.look.pitch, debug: self.show_debug.then_some(self.debug.as_str()) };
+            let under: &[ws_ui::Draw] = if self.mode == Mode::Home { self.hero.draws() } else { &[] };
+            let view = UiView { mode, snap, yaw: self.look.yaw, pitch: self.look.pitch, debug: self.show_debug.then_some(self.debug.as_str()), under };
             self.ui_out = self.ui.frame(&self.ui_in, &view, &mut self.settings, &mut self.actions);
         }
         self.ui_in.mouse = real_mouse;
@@ -373,7 +386,7 @@ impl Game {
         let t_ns = now_ns();
         self.meshes.drain(&mut self.renderer, t_ns);
         if let Some(s) = &self.session && let (Some(reg), Some(generator)) = (&s.registry, &s.generator) {
-            let focus = if self.mode == Mode::Playing { cam.pos } else { s.snap.get().player.pos };
+            let focus = hero_focus.unwrap_or(if self.mode == Mode::Playing { cam.pos } else { s.snap.get().player.pos });
             self.meshes.schedule(focus, &mut self.renderer, &self.pool, reg, t_ns);
             self.lod.step(focus, &mut self.renderer, &self.pool, generator, self.settings.view_chunks >= 6 && s.started);
         }
@@ -396,6 +409,7 @@ impl Game {
         let mut rendered = false;
         if !self.decision.stop_render {
             let snap = match &self.session { Some(s) => s.snap.get(), None => &self.idle_snap };
+            let (snap, alpha) = if self.hero_on { (self.hero.snapshot(), 1.0) } else { (snap, alpha) };
             let f = FrameInput { snap, alpha, cam, time: self.time as f32, dt, ui: if self.hide_ui { None } else { self.ui.draw() }, atlas: self.ui.atlas(), hide_hand: self.hide_ui || self.ui_out.hud_hidden || self.mode != Mode::Playing || cam.third_person };
             self.last_stats = self.renderer.frame(&f);
             rendered = true;
@@ -520,7 +534,7 @@ impl Game {
             let Ok(m) = s.sim.msgs.try_recv() else { break };
             n += 1;
             match m {
-                MainMsg::Voxel(VoxelEvent::Section { pos, blocks, light, version, urgent }) => self.meshes.on_section(pos, blocks, light, version, urgent, t),
+                MainMsg::Voxel(VoxelEvent::Section { pos, blocks, light, version, urgent }) => { self.hero.on_section(pos, &blocks, &light, version); self.meshes.on_section(pos, blocks, light, version, urgent, t) }
                 MainMsg::Voxel(VoxelEvent::ColumnGone(c)) => self.meshes.on_column_gone(c, &mut self.renderer),
                 MainMsg::Render(e) => {
                     match &e {

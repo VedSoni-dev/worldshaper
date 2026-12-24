@@ -102,7 +102,7 @@ fn pos_of<W: Sim>(w: &W, cx: &Ctx, s: Subject) -> Option<BlockPos> {
 
 fn trig_ok<W: Sim>(ix: &RuleIndex, w: &W, on: &Trigger, trig: &Trig, cx: &Ctx, now: u64) -> bool {
     match (on, trig) {
-        (Trigger::Every { ticks }, _) => { let t = (*ticks).max(l::MIN_EVERY) as u64; (now + cx.key % t) % t == 0 }
+        (Trigger::Every { ticks }, _) => { let t = (*ticks).max(l::MIN_EVERY) as u64; (now + cx.key % t).is_multiple_of(t) }
         (Trigger::Broken { by } | Trigger::Touched { by } | Trigger::Hit { by } | Trigger::Died { by }, _) => sel_subject(ix, w, cx, by, cx.other),
         (Trigger::Strikes { what } | Trigger::Ate { what } | Trigger::Killed { what } | Trigger::Sees { what }, _) => sel_subject(ix, w, cx, what, cx.other),
         (Trigger::FlagSet(a), Trig::FlagSet(b)) | (Trigger::FlagCleared(a), Trig::FlagCleared(b)) => a == b,
@@ -155,7 +155,10 @@ pub(crate) fn one<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, t
 }
 
 fn subject_prop<W: Sim>(ix: &RuleIndex, w: &W, cx: &Ctx, s: Subject, p: Prop) -> Option<u8> {
-    if s == cx.host { if let Some(m) = &cx.me { return Some(m.props.get(p)); } if let Subject::Cell(_) = s && !w.has_scoped() { return Some(ix.bprops(cx.cell.block()).get(p)); } }
+    if s == cx.host {
+        if let Some(m) = &cx.me { return Some(m.props.get(p)); }
+        if let Subject::Cell(_) = s && !w.has_scoped() { return Some(ix.bprops(cx.cell.block()).get(p)); }
+    }
     info_cx(ix, w, cx, s).map(|i| i.props.get(p))
 }
 

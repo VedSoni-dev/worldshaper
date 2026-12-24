@@ -80,7 +80,7 @@ impl Lexicon {
             lx.info.insert(term, TermInfo { name: t.name.clone(), plural, the: t.the, props: t.props, tags: t.tags.iter().copied().take(6).collect(), seen: t.seen, def: Some(i as u16) });
         }
         // Everything in the registry answers to its own name.
-        let mut reg_thing = |lx: &mut Lexicon, kind: TermKind, key: Sym, name: &str, plural: &str, tags: &[Sym], props: Props| {
+        let reg_thing = |lx: &mut Lexicon, kind: TermKind, key: Sym, name: &str, plural: &str, tags: &[Sym], props: Props| {
             if key.is_none() || name.is_empty() { return; }
             let term = Term::new(kind, key); let lname = norm_word(name);
             // A word the authored terms already use keeps its authored meaning ("stone", "wood").

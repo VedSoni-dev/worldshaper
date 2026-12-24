@@ -104,18 +104,36 @@ impl LawState {
             }
         }
         if !cp.by_belief.is_empty() {
-            let held: Vec<(Sym, Sym, u32, u8, u8, bool)> = self.core.ledger.beliefs.values().filter(|b| b.adoption() >= 10).map(|b| (b.pred, b.subject, b.adoption(), b.holders, b.of, b.yours)).collect();
-            for (pred, subject, adoption, holders, of, yours) in held {
-                let subject = deeds::thing_of(reg, subject);
-                for &(ti, fi) in &cp.by_belief {
-                    let tp = &cp.tpl[ti as usize];
-                    let FeedSrc::Belief(p) = &tp.t.feeds[fi as usize].src else { continue };
-                    if *p != pred || tp.t.wild > wild || (tp.parametric && subject.key.is_none()) { continue; }
-                    let bind = if tp.parametric { subject } else { Thing::default() };
-                    let pts = adoption * tp.t.feeds[fi as usize].pts_pct as u32 / 100;
-                    self.feed(cp, ti, bind, Contrib { who: if yours { Who::You } else { Who::Folk }, verb: Verb::Worship, what: bind, sub: SUB_BELIEF, pts, count: holders as u32 }, pos, w, None);
-                    let text = self.core.ledger.beliefs.values().find(|b| b.pred == pred && b.subject == subject.key).map(|b| b.text.clone()).unwrap_or_default();
-                    if let Some(r) = self.record_mut(tp.t.law.key, bind) { r.of = (holders, of); if r.quote.is_empty() { r.quote = text; } }
+            let any = Sym::new("any");
+            let held: Vec<(Sym, Sym, Sym, u32, u8, u8, bool, String)> = self.core.ledger.beliefs.values().filter(|b| b.adoption() >= 10 && b.pred.is_some()).map(|b| (b.pred, b.subject, b.rest, b.adoption(), b.holders, b.of, b.yours, b.text.clone())).collect();
+            for (pred, subject, rest, adoption, holders, of, yours, text) in held {
+                let about = deeds::thing_of(reg, subject);
+                // A claim with a second term ("jun stole from dov") is its own subject, so it gets its own law.
+                let subj = if rest == subject { about } else { Thing { kind: ThingKind::Building, key: rest } };
+                let about_you = subject == cp.sy.you;
+                let custom = holders as u32 * 2 >= of as u32 && holders >= 4.min(of);
+                let known = cp.by_belief.iter().any(|&(ti, fi)| cp.tpl[ti as usize].generic && matches!(&cp.tpl[ti as usize].t.feeds[fi as usize].src, FeedSrc::Belief(p) if *p == pred));
+                let mut matched = false;
+                // Shipped templates first; the village's own custom only when none of them is about this belief.
+                for generic in [false, true] {
+                    if generic && (matched || !custom) { break; }
+                    for &(ti, fi) in &cp.by_belief {
+                        let tp = &cp.tpl[ti as usize];
+                        let f = &tp.t.feeds[fi as usize];
+                        let FeedSrc::Belief(p) = &f.src else { continue };
+                        if tp.generic != generic || !(*p == pred || (generic && !known && *p == any)) || tp.t.wild > wild || (tp.parametric && subj.key.is_none()) { continue; }
+                        if !generic {
+                            // The feed's selector says which subjects it is about. Beliefs about you only feed laws that ask for you.
+                            let sel = &tp.feed_sel[fi as usize];
+                            if about_you && !(sel.id == cp.sy.you || sel.kinds.0 & Kinds::PLAYER.0 != 0) { continue; }
+                            if about.key.is_some() && !self.matches(cp, ti, fi, about, reg) { continue; }
+                        }
+                        matched = true;
+                        let bind = if tp.parametric { subj } else { Thing::default() };
+                        let pts = adoption * f.pts_pct as u32 / 100;
+                        self.feed(cp, ti, bind, Contrib { who: if yours { Who::You } else { Who::Folk }, verb: Verb::Worship, what: bind, sub: SUB_BELIEF, pts, count: holders as u32 }, pos, w, None);
+                        if let Some(r) = self.record_mut(tp.t.law.key, bind) { r.of = (holders, of); if r.quote.is_empty() { r.names = inst::belief_names(reg, about, &text, tp.generic); r.quote = text.clone(); } }
+                    }
                 }
             }
         }
@@ -195,7 +213,13 @@ impl LawState {
             let found = self.record_ix(nkey, bind);
             if let Ok(ri) = found && self.core.records[ri].escalating {
                 let r = &self.core.records[ri];
-                if r.parent == Some(old) && r.stage == Stage::Looming && tick.saturating_sub(r.stage_tick) >= 1200 && r.blocked_dc <= dc && self.propose_record(cp, nkey, bind, 999, How::Escalation, START_STRENGTH, w, ops) { self.core.gov.last_escalation_dc = dc; return; }
+                if r.parent == Some(old) && r.stage == Stage::Looming && tick.saturating_sub(r.stage_tick) >= 1200 && r.blocked_dc <= dc {
+                    // The parent kept counting while the omen showed: take its numbers, keep what only this record knows.
+                    let mut fresh = m.contrib.clone();
+                    for c in r.contrib.iter().filter(|c| c.sub != SUB_NONE) { if !fresh.iter().any(|x| x.sub == c.sub && x.what == c.what) { let _ = fresh.try_push(*c); } }
+                    self.core.records[ri].contrib = fresh;
+                    if self.propose_record(cp, nkey, bind, 999, How::Escalation, START_STRENGTH, w, ops) { self.core.gov.last_escalation_dc = dc; return; }
+                }
                 continue;
             }
             if self.laws[i].strength < 100 { continue; }
@@ -346,6 +370,8 @@ impl LawState {
         if self.laws.len() >= limits::ACTIVE_LAWS && !self.prune_one() { return false; }
         let Some(mut law) = inst::instantiate(&tp.t, bind, &self.core.records[i].names, w.registry(), &cp.sy) else { self.core.records[i].blocked_dc = dc + 30 * DC_MIN; return false };
         if how == How::Escalation && let Some(old) = parent.and_then(|p| self.law(p)) && !law.replaces.contains(&old.key) { law.replaces.push(old.key); }
+        // A custom changes the thing itself when the thing exists in this world, and the village's mood about it otherwise.
+        if tp.generic { if w.registry().exists(bind) && !law.mods.is_empty() { law.dials.clear(); } else { law.mods.clear(); } }
         let cand = Cand { key: law.key, aspect: tp.t.aspect, bind, tier: tp.t.tier, group: tp.t.group, rules: law.rules.len(), replaces: law.replaces.clone() };
         match self.admit(&cand, pct) {
             Err(Hold::Locked(id)) => {
@@ -579,6 +605,7 @@ impl LawState {
             End::Expired => (EntryKind::Death, format!("{name} wore off"), "It was only ever borrowed. The world has gone back to its old opinion.".into(), "time".into(), "Its time ran out.".into(), 30),
             End::Orphaned => (EntryKind::Death, format!("{name} faded"), "The law it grew out of was undone, and it could not stand on its own.".into(), "the world".into(), "Its parent law was undone.".into(), 35),
             End::Undone(by) => (EntryKind::Revert, format!("Undone: {name}"), format!("{by} undid this law. What it already changed stays changed; only the rule is gone. It cannot come back for a while, and next time it will take twice as much."), by.to_string(), format!("{by} chose to undo it."), 50),
+            End::LetGo(by) if by.ends_with('.') => (EntryKind::Death, format!("{name} was let go"), format!("{by} So the law has faded. It can be restored from this page."), "the villagers".to_string(), by.to_string(), 40),
             End::LetGo(by) => (EntryKind::Death, format!("{name} was let go"), format!("{by} let this law fade. It can be restored from this page."), by.to_string(), format!("{by} let it fade."), 40),
         };
         let you = actor.eq_ignore_ascii_case("you");
@@ -597,7 +624,7 @@ impl LawState {
     pub(crate) fn set_status_inner(&mut self, id: LawId, st: LawStatus, by: &str, tick: u64) -> bool {
         let Some(i) = self.laws.iter().position(|l| l.id == id) else { return false };
         let you = by.is_empty() || by.eq_ignore_ascii_case("you") || by.eq_ignore_ascii_case("player");
-        let by = if you { "You".to_string() } else { inst::cap_first(&text::clean(by, limits::NAME_LEN)) };
+        let by = if you { "You".to_string() } else { inst::cap_first(&text::clean(by, if by.trim_end().ends_with('.') { 160 } else { limits::NAME_LEN })) };
         let (cur, dc) = (self.laws[i].status, self.core.dc);
         use LawStatus::*;
         match (cur, st) {

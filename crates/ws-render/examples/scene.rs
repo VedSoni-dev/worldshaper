@@ -9,7 +9,8 @@ use ws_render::{Camera, FrameInput, Renderer};
 use ws_types::*;
 use ws_voxel::{mesh_section, Column, MeshInput, MeshOutput, MeshScratch};
 
-struct Shot { name: &'static str, time: f32, eye: Vec3, look: Vec3, weather: WeatherKind, strength: f32, cloud: f32, snow: f32, fov: f32 }
+#[derive(Clone, Copy)]
+struct Shot { name: &'static str, time: f32, eye: Vec3, look: Vec3, weather: WeatherKind, strength: f32, cloud: f32, snow: f32, fov: f32, target: Option<(BlockPos, f32)>, underwater: bool }
 
 fn save(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) {
     let file = std::io::BufWriter::new(std::fs::File::create(path).expect("create png"));
@@ -107,7 +108,9 @@ fn main() {
     println!("{} columns in {:.0} ms, {} sections meshed in {:.0} ms, {} quads ({:.1} MB)", cols.len(), gen_ms, meshes.len(), mesh_ms, quads, quads as f32 * 12.0 / 1048576.0);
 
     let app = AppSettings::default();
+    let tr = Instant::now();
     let mut r = Renderer::new(None, w, h, &app).expect("renderer");
+    println!("renderer created in {:.0} ms", tr.elapsed().as_secs_f32() * 1000.0);
     r.registry(reg.clone());
     for m in meshes { r.mesh(m); }
     let t2 = Instant::now();
@@ -123,21 +126,27 @@ fn main() {
     let eye = sp + Vec3::new(0.0, 1.62, 0.0);
     let village = Vec3::new(-10.0, gy(-10, -82) + 3.0, -82.0);
     let shots = [
-        Shot { name: "01_sunrise_spawn", time: 0.035, eye, look: eye + Vec3::new(0.05, -0.10, -1.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.35, snow: 0.0, fov: 75.0 },
-        Shot { name: "02_morning_valley", time: 0.12, eye: sp + Vec3::new(34.0, 30.0, 52.0), look: sp + Vec3::new(-10.0, -6.0, -70.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 65.0 },
-        Shot { name: "03_noon_village", time: 0.25, eye: village + Vec3::new(26.0, 9.0, 30.0), look: village, weather: WeatherKind::Clear, strength: 0.0, cloud: 0.25, snow: 0.0, fov: 70.0 },
-        Shot { name: "04_noon_ground", time: 0.22, eye: Vec3::new(8.5, gy(8, -30) + 1.62, -30.5), look: Vec3::new(-10.0, gy(-10, -80) + 2.0, -80.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.4, snow: 0.0, fov: 75.0 },
-        Shot { name: "05_golden_hour", time: 0.44, eye: sp + Vec3::new(-30.0, 14.0, 10.0), look: sp + Vec3::new(-120.0, -2.0, -40.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.45, snow: 0.0, fov: 70.0 },
-        Shot { name: "06_sunset", time: 0.495, eye: sp + Vec3::new(20.0, 6.0, -20.0), look: sp + Vec3::new(-100.0, 4.0, -50.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.5, snow: 0.0, fov: 75.0 },
-        Shot { name: "07_night_moon", time: 0.72, eye: village + Vec3::new(18.0, 4.0, 22.0), look: village + Vec3::new(0.0, 4.0, 0.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.2, snow: 0.0, fov: 75.0 },
-        Shot { name: "08_rain", time: 0.3, eye: village + Vec3::new(22.0, 5.0, 26.0), look: village, weather: WeatherKind::Storm, strength: 0.9, cloud: 0.9, snow: 0.0, fov: 75.0 },
-        Shot { name: "09_snow", time: 0.18, eye: sp + Vec3::new(10.0, 8.0, 14.0), look: sp + Vec3::new(-30.0, -4.0, -60.0), weather: WeatherKind::Snow, strength: 0.8, cloud: 0.8, snow: 0.85, fov: 75.0 },
-        Shot { name: "10_high_far", time: 0.3, eye: sp + Vec3::new(60.0, 110.0, 120.0), look: sp + Vec3::new(-20.0, -10.0, -90.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.4, snow: 0.0, fov: 70.0 },
+        Shot { name: "01_sunrise_spawn", time: 0.035, eye, look: eye + Vec3::new(0.05, -0.10, -1.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.35, snow: 0.0, fov: 75.0, target: None, underwater: false },
+        Shot { name: "02_morning_valley", time: 0.12, eye: sp + Vec3::new(34.0, 30.0, 52.0), look: sp + Vec3::new(-10.0, -6.0, -70.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 65.0, target: None, underwater: false },
+        Shot { name: "03_noon_village", time: 0.25, eye: village + Vec3::new(26.0, 9.0, 30.0), look: village, weather: WeatherKind::Clear, strength: 0.0, cloud: 0.25, snow: 0.0, fov: 70.0, target: None, underwater: false },
+        Shot { name: "04_noon_ground", time: 0.22, eye: Vec3::new(8.5, gy(8, -30) + 1.62, -30.5), look: Vec3::new(-10.0, gy(-10, -80) + 2.0, -80.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.4, snow: 0.0, fov: 75.0, target: None, underwater: false },
+        Shot { name: "05_golden_hour", time: 0.44, eye: sp + Vec3::new(-30.0, 14.0, 10.0), look: sp + Vec3::new(-120.0, -2.0, -40.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.45, snow: 0.0, fov: 70.0, target: None, underwater: false },
+        Shot { name: "06_sunset", time: 0.495, eye: sp + Vec3::new(20.0, 6.0, -20.0), look: sp + Vec3::new(-100.0, 4.0, -50.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.5, snow: 0.0, fov: 75.0, target: None, underwater: false },
+        Shot { name: "07_night_moon", time: 0.72, eye: village + Vec3::new(18.0, 4.0, 22.0), look: village + Vec3::new(0.0, 4.0, 0.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.2, snow: 0.0, fov: 75.0, target: None, underwater: false },
+        Shot { name: "08_rain", time: 0.3, eye: village + Vec3::new(22.0, 5.0, 26.0), look: village, weather: WeatherKind::Storm, strength: 0.9, cloud: 0.9, snow: 0.0, fov: 75.0, target: None, underwater: false },
+        Shot { name: "09_snow", time: 0.18, eye: sp + Vec3::new(10.0, 8.0, 14.0), look: sp + Vec3::new(-30.0, -4.0, -60.0), weather: WeatherKind::Snow, strength: 0.8, cloud: 0.8, snow: 0.85, fov: 75.0, target: None, underwater: false },
+        Shot { name: "10_high_far", time: 0.3, eye: sp + Vec3::new(60.0, 110.0, 120.0), look: sp + Vec3::new(-20.0, -10.0, -90.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.4, snow: 0.0, fov: 70.0, target: None, underwater: false },
+        Shot { name: "11_dig_target", time: 0.2, eye: Vec3::new(20.5, gy(20, 12) + 1.62, 12.5), look: Vec3::new(18.5, gy(18, 9) - 0.5, 9.5), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.3, snow: 0.0, fov: 70.0,
+            target: Some((BlockPos::new(18, generator.ground_y(18, 9), 9), 0.65)), underwater: false },
+        Shot { name: "12_moonrise", time: 0.62, eye: village + Vec3::new(-20.0, 6.0, -26.0), look: village + Vec3::new(10.0, 22.0, -6.0), weather: WeatherKind::Clear, strength: 0.0, cloud: 0.25, snow: 0.0, fov: 75.0, target: None, underwater: false },
+        Shot { name: "13_dawn_mist", time: 0.012, eye: sp + Vec3::new(-14.0, 5.0, -30.0), look: sp + Vec3::new(60.0, 2.0, -50.0), weather: WeatherKind::Fog, strength: 0.45, cloud: 0.3, snow: 0.0, fov: 70.0, target: None, underwater: false },
     ];
     let mut snap = Snapshot::default();
     let mut clock = 100.0f32;
     let run = |r: &mut Renderer, snap: &mut Snapshot, s: &Shot, frames: usize, clock: &mut f32| -> ws_render::FrameStats {
-        snap.sky = SkyState { time: s.time, weather: s.weather, weather_strength: s.strength, cloud: s.cloud, snow: s.snow, wetness: if s.weather == WeatherKind::Storm { 0.9 } else { 0.0 }, moon_phase: 0.42, wind: [0.9, 0.35], ..SkyState::default() };
+        snap.player.target = s.target.map(|t| (t.0, Face::PosY));
+        snap.player.dig = s.target.map(|t| t.1).unwrap_or(0.0);
+        snap.sky = SkyState { time: s.time, underwater: s.underwater, weather: s.weather, weather_strength: s.strength, cloud: s.cloud, snow: s.snow, wetness: if s.weather == WeatherKind::Storm { 0.9 } else { 0.0 }, moon_phase: 0.42, wind: [0.9, 0.35], ..SkyState::default() };
         let cam = cam_at(s.eye, s.look, s.fov);
         let mut st = ws_render::FrameStats::default();
         for _ in 0..frames {

@@ -11,7 +11,7 @@ use ws_ui::{rgba, A11y, Align, Cursor, DrawList, Rect, TextStyle, ToastKind, Ui,
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum UiMode<'a> { Home, Loading { name: &'a str, progress: f32 }, Playing }
-pub struct UiView<'a> { pub mode: UiMode<'a>, pub snap: &'a Snapshot, pub yaw: f32, pub pitch: f32, pub debug: Option<&'a str> }
+pub struct UiView<'a> { pub mode: UiMode<'a>, pub snap: &'a Snapshot, pub yaw: f32, pub pitch: f32, pub debug: Option<&'a str>, /** full-screen colour washes drawn before anything else (Home backdrop covers) */ pub under: &'a [ws_ui::Draw] }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UiFrameOut { pub wants_pointer: bool, pub wants_keys: bool, pub pause: bool, pub text_cursor: bool, pub hud_hidden: bool }
 #[derive(Clone, Debug, Default)]
@@ -37,6 +37,8 @@ impl UiHost {
     }
     pub fn go_home(&mut self) { self.game.close(); }
     pub fn enter_game(&mut self) { self.game.close(); self.home.close_all(); }
+    /// A sheet (New World, My Worlds, Settings...) covers most of the Home backdrop.
+    pub fn sheet_open(&self) -> bool { self.home.screen().is_some() }
     pub fn take_copy(&mut self) -> Option<String> { self.copy.take() }
     pub fn draw(&self) -> Option<&DrawList> { self.drawn.then(|| self.ui.draw_list()) }
     pub fn atlas(&self) -> &[u8] { self.ui.atlas() }
@@ -47,6 +49,7 @@ impl UiHost {
         let mut out = UiFrameOut::default();
         match view.mode {
             UiMode::Home => {
+                for d in view.under { if let ws_ui::Draw::Box { r, radius, fill, fill2, .. } = d { self.ui.gradient(*r, *radius, *fill, *fill2); } }
                 self.data.in_game = false;
                 actions.append(&mut self.home.frame(&mut self.ui, &self.data, settings));
                 out.wants_pointer = true;

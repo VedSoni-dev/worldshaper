@@ -983,7 +983,7 @@ impl Engine {
             let slot = ix.slot_ent(kind, def);
             let m = ix.mask_of(slot);
             let random = roll(seed, now, id.0 as u64, 0xE471) & 63 == 0;
-            let every = m & (1 << T_EVERY) != 0 && ix.rules_of(slot, T_EVERY).iter().any(|ri| if let Trigger::Every { ticks } = ix.rules[*ri as usize].rule.on { let t = ticks.max(l::MIN_EVERY) as u64; (now + id.0 as u64 % t) % t == 0 } else { false });
+            let every = m & (1 << T_EVERY) != 0 && ix.rules_of(slot, T_EVERY).iter().any(|ri| if let Trigger::Every { ticks } = ix.rules[*ri as usize].rule.on { let t = ticks.max(l::MIN_EVERY) as u64; (now + id.0 as u64 % t).is_multiple_of(t) } else { false });
             if !random && !every { continue; }
             let ev = Ev::on(Trig::RandomTick, Subject::Ent(id), BlockPos::default());
             let Some(cx) = self.ctx(ix, w, &ev) else { continue };

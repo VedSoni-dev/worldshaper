@@ -23,6 +23,7 @@ const TABOO_TOLD: u64 = 480_000;
 const DP_CAP: u32 = 20_000;
 /// Quarrels the village can carry at once.
 const MAX_FEUDS: usize = 2;
+const VETO_REST: u64 = 9600;
 
 plain!(DPhase { Calm, Build, Peak, Release } default Calm);
 plain!(Stage { Seeded, Omen, Active, Aftermath } default Seeded);
@@ -100,7 +101,7 @@ pub struct Director {
     pub feuds: ArrayVec<Feud, 6>, pub past: Vec<Past>, pub taboo: ArrayVec<(u64, u64), 48>, pub made: ArrayVec<Made, 24>, pub legends: ArrayVec<(Sym, u32, u64), 6>,
     pub deeds: deeds::Deeds, pub probe: Probe, pub press: [u8; 12], pub press_at: [RegionId; 12],
     pub entry_cursor: Option<u32>, pub awaiting: ArrayVec<Await, 16>, pub last_entry_tick: u64, pub any_story: bool, pub any_turn: bool, pub g1: bool, pub g2: bool, pub prehistory: bool,
-    pub title: String, pub renown: Sym, pub proposed_now: u8, pub last_hp: u8, pub averting: bool, pub harm_last: Option<u64>,
+    pub title: String, pub renown: Sym, pub proposed_now: u8, pub last_hp: u8, pub averting: bool, pub harm_last: Option<u64>, /** After a missed veto roll a whole kind rests until this tick. */ pub kind_sleep: [u64; 5],
     #[serde(skip)] scratch: Vec<EntityInfo>,
 }
 
@@ -346,6 +347,7 @@ impl Director {
                 }
             }
             if t.needs_peak() && self.pending != 0 { continue; }
+            if mode == Pick::Regular && self.kind_sleep[t.kind.ix()] > tick { continue; }
             let veto = (100 - self.veto[t.kind.ix()] as u32).max(25);
             let appetite = (kw * p.tone_pct(t.tone) / 100 * veto / 100).clamp(5, 300);
             let st = &self.stats[i]; let cool = t.cooldown as u64 * 100 / appetite.max(10) as u64; let cap = (t.max_per_world as u32 * appetite.min(200)).div_ceil(100).max(1);
@@ -388,6 +390,9 @@ impl Director {
             Pick::Turn => top.iter().position(|x| !lib.templates[x.1].is_harmful()).unwrap_or(0),
             Pick::Regular => { let max = top[0].0; let sh = (64 - max.leading_zeros()).saturating_sub(24); let mut ws = [0u32; 6]; for (k, x) in top.iter().enumerate() { ws[k] = ((x.0 >> sh) as u32).max(1); } Rng::new(w.seed(), tick, ENTITY, 0x9C).weighted(&ws[..top.len()]).unwrap_or(0) }
         };
+        // What the player threw back comes less often: each chance for a vetoed kind is a roll, and a miss rests the whole kind.
+        let kind = lib.templates[top[chosen].1].kind.ix(); let veto = (100 - self.veto[kind] as u32).max(25);
+        if mode == Pick::Regular && veto < 100 && Rng::new(w.seed(), tick, ENTITY, 0x7E70).below(100) >= veto { self.kind_sleep[kind] = tick + VETO_REST; return None; }
         Some((top[chosen].1, top[chosen].2))
     }
     fn seed(&mut self, w: &dyn WorldRead, i: usize, mut b: Bindings, free: bool) {

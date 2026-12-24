@@ -421,13 +421,12 @@ impl MindState {
         self.ledger.lean = lean;
         // People with no body in the loaded world still talk.
         for v in 0..self.people.len() as Vid {
-            let p = &self.people[v as usize];
-            if p.loaded || !p.activity.can_talk() { continue; }
-            let n = 1 + p.traits[TALKATIVE] as u32 / 50;
+            let (skip, n) = { let p = &self.people[v as usize]; (p.loaded || p.dead || !p.activity.can_talk(), 1 + p.traits[TALKATIVE] as u32 / 50) };
+            if skip { continue; }
             for k in 0..n {
                 let pick = (hash2(hash2(self.seed, self.now as u64), (v as u64) << 8 | k as u64) % self.people.len() as u64) as Vid;
                 let o = &self.people[pick as usize];
-                if pick == v || o.loaded || !o.activity.can_talk() || p.grudge(pick) || o.grudge(v) { continue; }
+                if pick == v || o.loaded || o.dead || !o.activity.can_talk() || self.people[v as usize].grudge(pick) || o.grudge(v) { continue; }
                 let cid = self.pick_gossip(v, pick); if cid == NO_CLAIM { continue; }
                 // Only what people would cross a field to say.
                 if self.people[pick as usize].conf(cid) >= 30 && k > 0 { continue; }

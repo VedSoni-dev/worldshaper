@@ -151,7 +151,7 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
             ui.tooltip("A copy with the same laws and history, free to go its own way");
             if ui.put(next(96.0)).button("Export\u{2026}", ButtonKind::Normal).clicked { ui.emit(UiAction::ExportWorld(x.id.clone())); }
             ui.tooltip("One .world file with thumbnail and history. Never contains your AI key.");
-            if ui.put(next(132.0)).button(crate::os_str!("Move to Trash", "Move to Recycle Bin"), ButtonKind::Quiet).clicked { lib.confirm_delete = true; }
+            if ui.put(next(132.0)).button(crate::os_str!("Move to Trash", "Delete"), ButtonKind::Quiet).clicked { lib.confirm_delete = true; }
         } else {
             let (d, _) = rest.split_right(120.0);
             done = ui.put(d).button("Done", ButtonKind::Normal).clicked;
@@ -168,7 +168,7 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
             ui.space(8.0);
             let r = ui.alloc(ui.avail().w, 40.0);
             let (d, rest) = r.split_right(148.0);
-            yes = ui.put(d).button(crate::os_str!("Move to Trash", "Move to Recycle Bin"), ButtonKind::Danger).clicked;
+            yes = ui.put(d).button(crate::os_str!("Move to Trash", "Delete"), ButtonKind::Danger).clicked;
             let (c, _) = Rect::new(rest.x, rest.y, rest.w - 8.0, rest.h).split_right(96.0);
             no = ui.put(c).button("Cancel", ButtonKind::Normal).clicked;
         });

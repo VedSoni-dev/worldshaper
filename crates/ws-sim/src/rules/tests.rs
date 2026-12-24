@@ -1028,7 +1028,7 @@ fn counters_weather_sweeps_and_every() {
     assert_eq!(w.weather_set, [(WeatherKind::Clear, 600)], "the counter trigger fired once, for one skyglass (cost 50 of a section's 48)");
     assert!(w.said.contains(&sym("the_glass_sings")) && w.events.iter().chain(&[]).count() < 4096);
     // an entity's Every rule: joy for villagers nearby
-    let v = { let id = w.add_ent(Kinds::VILLAGER, "villager", Vec3::new(5.5, 10.0, 5.5)); id };
+    let v = w.add_ent(Kinds::VILLAGER, "villager", Vec3::new(5.5, 10.0, 5.5));
     w.run(40);
     assert!(w.feels.iter().any(|f| f.0 == v && f.1 == Mood::Joy && f.2 == 3) && !w.memories.is_empty());
 }

@@ -56,8 +56,8 @@ pub fn paint(c: u32, natural: bool) -> [f32; 3] {
 fn pattern_scale(p: Pattern) -> f32 {
     match p {
         Pattern::Planks | Pattern::Bricks | Pattern::Tiles | Pattern::Weave | Pattern::Runes | Pattern::Scales | Pattern::Rings | Pattern::Dots => 0.5,
-        Pattern::Flat | Pattern::Grain | Pattern::Strata | Pattern::Moss | Pattern::Ash | Pattern::Swirl | Pattern::Ripples => 0.25,
-        _ => 0.25,
+        // 2.67 m per tile: fine enough to stay crisp underfoot, and out of step with the block grid so no block repeats its neighbour
+        _ => 0.375,
     }
 }
 

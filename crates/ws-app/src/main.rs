@@ -8,6 +8,8 @@ mod colgen;
 mod game;
 mod governor;
 mod headless;
+mod hero;
+mod hero;
 mod host;
 mod icon;
 mod input;

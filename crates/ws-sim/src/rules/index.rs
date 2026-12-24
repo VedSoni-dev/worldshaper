@@ -183,7 +183,11 @@ impl RuleIndex {
             let (mut seen, mut stack) = (vec![b], vec![b]);
             let mut cyc = a == b;
             while let (false, Some(x)) = (cyc, stack.pop()) {
-                for &(p, q, _) in &edges { if p == x { if q == a { cyc = true; break; } if !seen.contains(&q) { seen.push(q); stack.push(q); } } }
+                for &(p, q, _) in &edges {
+                    if p != x { continue; }
+                    if q == a { cyc = true; break; }
+                    if !seen.contains(&q) { seen.push(q); stack.push(q); }
+                }
             }
             if cyc && !rules[i].dead { rules[i].dead = true; rejected.push(format!("{}: signal {} feeds itself, rule dropped", rules[i].owner, a)); }
         }

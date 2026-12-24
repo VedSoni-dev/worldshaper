@@ -65,7 +65,7 @@ impl Engine {
             }
         }
         // a block whose level is its facing cannot count fuel down: it burns out by chance, as long on average
-        let spent = if ix.oriented(c.block()) { mix(h ^ 0xE9D) % fuel_steps(&pr) as u64 == 0 } else { c.level() <= 1 };
+        let spent = if ix.oriented(c.block()) { mix(h ^ 0xE9D).is_multiple_of(fuel_steps(&pr) as u64) } else { c.level() <= 1 };
         if spent {
             let burnt = ix.reg.form(c.block(), Form::Burnt);
             self.write(w, p, if burnt == c.block() { Self::apply_op(ix, c, EditOp::Flag(Flag::Burning, false)) } else { Cell::new(burnt) });

@@ -5,7 +5,7 @@ pub mod belief; pub mod data; mod events; pub mod lex; mod life; pub mod mock; p
 use model::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use ws_types::rng::{hash2, hash_str, mix};
+use ws_types::rng::{hash2, mix};
 use ws_types::*;
 
 /// Ask the AI thread to reword replies (`Op::Ai`). The fallback line is always shown first.

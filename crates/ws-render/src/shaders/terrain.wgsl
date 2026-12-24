@@ -233,8 +233,8 @@ fn shade(v: VOut, facing: bool) -> Shaded {
         let edges = flags & F_EDGES;
         if (u32(m2.z) == 1u) {
             // leaves: gaps between leaf clusters open up close to the eye; far away the canopy is solid
-            let lm = textureSample(patterns, repeat_samp, face_uv(v.wp, ng) * 0.75 + vec2<f32>(u01(h >> 5u), u01(h >> 13u)), 18).r;
-            if (dist < 40.0) { out.cover = step(0.115, lm); }
+            let lm = textureSample(patterns, repeat_samp, face_uv(v.wp, ng) * 1.25, 18).r;
+            if (dist < 40.0) { out.cover = step(0.10, lm); }
         }
         var uax = vec3<f32>(0.0, 0.0, 1.0); var vax = vec3<f32>(0.0, 1.0, 0.0);
         if (abs(ng.y) > 0.5) { uax = vec3<f32>(1.0, 0.0, 0.0); vax = vec3<f32>(0.0, 0.0, 1.0); }

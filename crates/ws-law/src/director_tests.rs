@@ -149,7 +149,7 @@ const ALL: [Do; 18] = [Do::Fell, Do::Build, Do::Hunt, Do::Gift, Do::Mine, Do::Fa
 enum Profile { #[default] Idle, Busy, Life, Only(Do) }
 const SESSION: u64 = 3000;
 #[derive(Default)]
-struct Bot { seed: u64, profile: Profile, deaths: bool, built: u32, believers: u8, preached: u32, revert: Option<EvKind>, reverted: u32, stay: Option<BlockPos>, hurt_until: u64 }
+struct Bot { seed: u64, profile: Profile, deaths: bool, built: u32, believers: u8, preached: u32, revert: Option<EvKind>, reverted: u32, revert_ticks: Vec<u64>, stay: Option<BlockPos>, hurt_until: u64 }
 impl Bot {
     fn doing(&self, tick: u64) -> Do {
         let session = tick / SESSION;
@@ -190,7 +190,7 @@ impl Bot {
             Do::Loud => if t == 50 { ev(EventKind::Exploded { r: 3 }) },
         }
         // A player who throws back every law of one kind, three times.
-        if let Some(k) = self.revert && self.reverted < 3 && let Some(p) = sim.dir.past.iter().find(|p| p.kind == k && p.law.is_some() && !p.reverted) && sim.w.laws.iter().any(|l| Some(l.id) == p.law && l.status == LawStatus::Active) { let id = p.law.unwrap(); self.reverted += 1; sim.revert(id); }
+        if let Some(k) = self.revert && self.reverted < 3 && let Some(p) = sim.dir.past.iter().find(|p| p.kind == k && p.law.is_some() && !p.reverted) && sim.w.laws.iter().any(|l| Some(l.id) == p.law && l.status == LawStatus::Active) { let id = p.law.unwrap(); self.reverted += 1; self.revert_ticks.push(tick); sim.revert(id); }
     }
 }
 
@@ -380,11 +380,12 @@ fn the_director_learns_what_the_player_throws_back() {
     let cut = vetoed.log.fired.iter().filter(|f| f.kind == EvKind::Species).nth(2).map(|f| f.tick).unwrap();
     let share = |s: &Sim| { let next: Vec<_> = s.log.fired.iter().filter(|f| f.tick > cut && f.kind != EvKind::Legend).take(20).collect(); (next.iter().filter(|f| f.kind == EvKind::Species).count(), next.len()) };
     let (a, b) = (share(&plain), share(&vetoed));
-    println!("veto: untouched {}/{}, after three reverts {}/{}", a.0, a.1, b.0, b.1);
+    println!("veto: untouched {}/{}, after three reverts {}/{}; penalties now {:?}", a.0, a.1, b.0, b.1, vetoed.dir.veto);
+    println!("  plain species at {:?}", plain.log.fired.iter().filter(|f| f.kind == EvKind::Species).map(|f| f.tick).collect::<Vec<_>>());
+    println!("  vetoed species at {:?}, reverted at {:?}", vetoed.log.fired.iter().filter(|f| f.kind == EvKind::Species).map(|f| f.tick).collect::<Vec<_>>(), vetoed.bot.revert_ticks);
     assert!(b.0 * a.1 * 2 <= a.0 * b.1.max(1) && a.0 > 0, "species share after three reverts: {}/{} against {}/{} untouched", b.0, b.1, a.0, a.1);
     // A reverted (template, binding) pair stays away for 72000 ticks.
     for (i, f) in vetoed.log.fired.iter().enumerate() { if let Some(p) = vetoed.dir.past.iter().find(|p| p.reverted && p.bind_key == f.key && p.template == f.template) { for g in &vetoed.log.fired[i + 1..] { assert!(!(g.template == f.template && g.key == f.key && g.tick < p.tick + 72_000), "{} came back {} ticks after it was thrown back", g.template, g.tick - p.tick); } } }
-    println!("veto state after 5 h: {:?}, reverted pasts {}", vetoed.dir.veto, vetoed.dir.past.iter().filter(|p| p.reverted).count());
     println!("veto: species were {}/{} of the next 20 non-legend events untouched, {}/{} after three reverts", a.0, a.1, b.0, b.1);
 }
 

@@ -50,7 +50,7 @@ impl MindState {
     }
 
     pub(crate) fn player_says(&mut self, v: Vid, words: &str, w: &dyn WorldRead, ops: &mut Vec<Op>) {
-        let now = self.now; let tick = w.tick(); let reg = w.registry();
+        let now = self.now; let reg = w.registry();
         if self.people[v as usize].dead { return; }
         let said = ws_types::text::clean(words, limits::SAY_LEN);
         if said.is_empty() { return; }
@@ -436,8 +436,8 @@ impl MindState {
         let held = p.beliefs.iter().filter(|b| b.held()).filter_map(|b| self.claims.get(b.claim as usize).map(|r| (*b, r.claim))).filter(|(_, c)| c.subj == t && (opinion || c.subj.kind != TermKind::Person || c.pred.is_charge())).max_by_key(|(b, c)| (b.conf as u32 + if c.pred.is_charge() { 30 } else { 0 }, std::cmp::Reverse(b.claim)));
         if let Some(o) = self.vid_of_key(t.key).filter(|_| t.kind == TermKind::Person) {
             let rel = self.rel_of(v, o);
-            if let Some((b, _)) = held && (salt % 2 == 0 || opinion) { let s = Slots { belief: b.claim, src: b.src, who: t, subj: t, ..Default::default() }; if self.reply(v, "about", if b.src == v || b.src == NOBODY { "belief_own" } else { "belief" }, &s, salt, ops) { return; } }
             let mem = p.mem.iter().filter(|m| m.who == t).max_by_key(|m| m.weight).copied();
+            if let Some((b, _)) = held && (salt % 2 == 0 || opinion) { let s = Slots { belief: b.claim, src: b.src, who: t, subj: t, ..Default::default() }; if self.reply(v, "about", if b.src == v || b.src == NOBODY { "belief_own" } else { "belief" }, &s, salt, ops) { return; } }
             let why = if rel.tie.is_some() && rel.flags & (R_KIN | R_SPOUSE) != 0 { "kin" } else if rel.affinity >= 30 { "like" } else if rel.affinity <= -20 { "dislike" } else { "neutral" };
             let s = Slots { who: t, subj: t, mem, ..Default::default() };
             if !self.reply(v, "about", why, &s, salt, ops) { self.reply(v, "about", "neutral", &s, salt, ops); }

@@ -32,14 +32,17 @@ pub(crate) fn fill(w: &World, out: &mut Snapshot) {
         prev: p.prev, pos: p.pos, eye: p.eye, on_ground: p.on_ground, in_water: p.in_water, flying: p.flying,
         hurt_flash: p.hurt_flash as f32 / 6.0, target: p.target, target_entity: p.target_entity,
         dig: if p.dig_need > 0 && p.dig_at.is_some() { (p.dig_progress as f32 / p.dig_need as f32).min(1.0) } else { 0.0 },
-        swing: p.swing, speed: Vec3::new(p.vel.x, 0.0, p.vel.z).length(), dead: p.dead,
+        swing: p.swing, speed: Vec3::new(p.vel.x, 0.0, p.vel.z).length(), dead: p.dead, glow: (15 * p.eff.get(Prop::Glow) as u32 / 100) as u8,
     };
     out.ents.clear();
     let tick = w.tick;
     for e in &w.ents.list {
         if !e.alive { continue; }
         let since = tick.saturating_sub(e.hurt_at);
+        // what it gives off: its own Glow, or that of the thing lying or flying there
+        let glow = match e.kind { EntKind::Creature | EntKind::Villager => e.props.get(Prop::Glow), _ if e.stack.is_empty() => 0, _ => w.reg.props(e.stack.thing).get(Prop::Glow) };
         out.ents.push(EntView {
+            light: w.light_raw(BlockPos::from_vec(e.pos + Vec3::new(0.0, e.height * 0.5, 0.0))), glow: (15 * glow as u32 / 100) as u8, look_at: e.target,
             id: e.id, def: e.def, kind: e.kind, prev: e.prev, pos: e.pos, yaw_prev: e.yaw_prev, yaw: e.yaw, head_pitch: e.head_pitch, scale: e.scale,
             speed: Vec3::new(e.vel.x, 0.0, e.vel.z).length(), anim: e.anim, mood: e.mood, mood_strength: e.mood_strength, flags: e.flags, tint: e.tint,
             hurt: if e.hurt_at == 0 || since >= 255 { 255 } else { since as u8 }, look: e.look, thing: e.stack.thing,

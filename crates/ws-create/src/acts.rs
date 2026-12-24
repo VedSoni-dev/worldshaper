@@ -7,7 +7,7 @@ use ws_types::*;
 pub enum Act {
     Explode, Ignite, Freeze, Shock, Poison, Heal, Harm, Push, Launch, Pull, Teleport, Sing, Howl, Fertilize, Spread, Spawn, Drop, Eat, Steal,
     Follow, Flee, Hunt, Guard, Melt, Corrode, Soak, Douse, Cheer, Scare, Anger, Sadden, Awe, Sleep, Transform, Break, Rain, Storm, Snow, Fog, Clear,
-    Wither, Trail, Vanish, Worship, Split, Hop, Sparkle, Smoke, Steam, Thump, Chime, Bloom, Ooze, Pack, Haunt, Halo, Thorn, Squeak, Befriend, Die,
+    Wither, Trail, Vanish, Worship, Split, Hop, Sparkle, Smoke, Steam, Thump, Chime, Bloom, Ooze, Pack, Haunt, Halo, Thorn, Squeak, Befriend, Die, Absorb,
     /// Raise or lower one property of someone else for a while ("makes you fast").
     Mod(Prop, i8),
 }
@@ -20,11 +20,11 @@ pub enum When { Touched, Hit, Used, Eaten, Dies, Hurt, Made, Kills, Sees, Near, 
 pub enum Style { /** needs someone to act on */ Directed, /** creatures reacting to what they see */ Seeker, /** happens around it */ Ambient, /** happens once at a moment */ OneShot }
 
 #[derive(Clone, Debug, Default)]
-pub struct Target { pub sel: Sel, /** an existing thing to spawn, drop or turn into */ pub thing: Option<Thing>, pub label: String, pub who: Option<Who>, /** beings (true) or blocks and items (false) */ pub living: bool }
+pub struct Target { pub sel: Sel, /** an existing thing to spawn, drop or turn into */ pub thing: Option<Thing>, pub label: String, pub who: Option<Who>, /** beings (true) or blocks and items (false) */ pub living: bool, /** blocks: creatures cannot see them, only be near them */ pub block: bool }
 
 #[derive(Clone, Debug)]
-pub struct Clause { pub act: Act, pub whens: Vec<(When, Option<Target>)>, pub target: Option<Target>, pub into: Option<Target>, /** 0..=100, 50 = plain */ pub power: u8, /** per 10_000, 0 = the act's own */ pub chance: u16, /** "exploding chicken": fires at the end of its life */ pub participle: bool }
-impl Clause { pub fn of(act: Act, power: u8) -> Self { Clause { act, whens: vec![], target: None, into: None, power, chance: 0, participle: false } } pub fn when(mut self, w: When) -> Self { self.whens.push((w, None)); self } pub fn at(mut self, t: Target) -> Self { self.target = Some(t); self } }
+pub struct Clause { pub act: Act, pub whens: Vec<(When, Option<Target>)>, pub target: Option<Target>, pub into: Option<Target>, /** 0..=100, 50 = plain */ pub power: u8, /** per 10_000, 0 = the act's own */ pub chance: u16, /** "exploding chicken": fires at the end of its life */ pub participle: bool, /** happens around it now and then instead of to a victim */ pub ambient: bool, /** the verb as typed, for the notes */ pub said: String }
+impl Clause { pub fn of(act: Act, power: u8) -> Self { Clause { act, whens: vec![], target: None, into: None, power, chance: 0, participle: false, ambient: false, said: String::new() } } pub fn when(mut self, w: When) -> Self { self.whens.push((w, None)); self } pub fn at(mut self, t: Target) -> Self { self.target = Some(t); self } }
 
 pub struct Host<'a> { pub kind: ThingKind, pub role: ItemRole, pub slot: ArmorSlot, pub form: SpellForm, pub radius: u8, pub reg: &'a Registry }
 
@@ -52,7 +52,7 @@ impl Act {
         }
     }
     /// Can work on the surroundings without a single victim.
-    fn has_area(self) -> bool { use Act::*; matches!(self, Ignite | Freeze | Shock | Thump) || self.style() == Style::Ambient || self.style() == Style::OneShot }
+    fn has_area(self) -> bool { use Act::*; matches!(self, Ignite | Freeze | Shock | Thump | Flee | Worship | Guard) || self.style() == Style::Ambient || self.style() == Style::OneShot }
     fn harmful(self) -> bool { use Act::*; matches!(self, Ignite | Freeze | Shock | Poison | Harm | Push | Launch | Thump | Thorn | Explode | Scare | Anger | Sadden | Wither | Corrode | Haunt) || matches!(self, Mod(p, v) if (v < 0) != matches!(p, Prop::Aggressive | Prop::Fearful | Prop::Hunger | Prop::Mass | Prop::Toxic | Prop::Dread)) }
     /// What the host itself gains.
     fn own_props(self, kind: ThingKind) -> &'static [(Prop, i16)] {
@@ -75,7 +75,7 @@ impl Act {
             Sing => "sings", Howl => "howls", Fertilize => "makes things grow", Spread => "spreads over", Spawn => "brings forth", Drop => "drops", Eat => "eats", Steal => "steals", Follow => "follows", Flee => "runs from", Hunt => "hunts", Guard => "guards",
             Melt => "melts", Corrode => "eats away", Soak => "soaks", Douse => "puts out fires", Cheer => "cheers up", Scare => "frightens", Anger => "angers", Sadden => "saddens", Awe => "fills with awe", Sleep => "puts to sleep", Transform => "turns", Break => "breaks",
             Rain => "calls rain", Storm => "calls a storm", Snow => "calls snow", Fog => "calls fog", Clear => "clears the sky", Wither => "withers", Trail => "leaves a trail of", Vanish => "vanishes", Worship => "worships", Split => "splits in two", Hop => "hops", Sparkle => "sparkles",
-            Smoke => "smoulders", Steam => "steams", Thump => "bounces away", Chime => "rings", Bloom => "blooms", Ooze => "leaves a wet trail", Pack => "calls its kin", Haunt => "haunts", Halo => "blesses", Thorn => "pricks", Squeak => "squeaks", Befriend => "befriends", Die => "dies",
+            Smoke => "smoulders", Steam => "steams", Thump => "bounces away", Chime => "rings", Bloom => "blooms", Ooze => "leaves a wet trail", Pack => "calls its kin", Haunt => "haunts", Halo => "blesses", Thorn => "pricks", Squeak => "squeaks", Befriend => "befriends", Die => "dies", Absorb => "soaks up",
             Mod(p, v) => mod_verb(p, v),
         }
     }
@@ -320,7 +320,8 @@ pub fn compile(c: &Clause, h: &Host) -> Out {
         if *w == When::Always { continue; }
         let ws = wt.as_ref().map(|t| t.sel.clone());
         let ev = w.event(ws.clone(), h.kind);
-        let usable = match &ev { None => false, Some((_, Ctr::None)) => matches!(st, Style::Ambient | Style::OneShot) || (c.act.has_area() && t_living != Some(true)), Some(_) => true };
+        let lasting = matches!(w, When::Night | When::Day | When::Rain | When::Storm | When::Snow | When::Fog | When::Clear | When::Wet | When::Burning | When::Charged);
+        let usable = match &ev { None => false, Some((_, Ctr::None)) => (st == Style::OneShot || (st == Style::Ambient && !lasting) || (st == Style::Directed && c.act.has_area() && t_living != Some(true))) && !(c.ambient && lasting), Some(_) => !c.ambient };
         if trig.is_none() && usable { trig = ev; explicit = true; said.push(w.label(wt.as_ref().map(|t| t.label.as_str()).unwrap_or(""), h.kind)); }
         else if let Some(cd) = w.cond(ws, h.kind) { conds.push(cd); said.push(w.label(wt.as_ref().map(|t| t.label.as_str()).unwrap_or(""), h.kind)); }
     }

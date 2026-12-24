@@ -59,7 +59,8 @@ pub(super) fn pick_grid(ui: &mut Ui, key: &str, v: &mut u8, names: &[&str], cols
         ui.push_id((key, i), |ui| {
             let resp = tile(ui, n, cell, sel, 8.0, |ui, r, sel| {
                 let c = if sel { ui.th.ink1 } else { ui.th.ink2 };
-                ui.text_in(r.inset_xy(8.0, 0.0), n, TextStyle::Callout, c, Align::Center);
+                let st = if ui.on_paper { TextStyle::BookCaption } else { TextStyle::Callout };
+                ui.text_in(r.inset_xy(8.0, 0.0), n, st, c, Align::Center);
             });
             if resp.clicked && !sel { *v = i as u8; changed = true; }
         });
@@ -443,8 +444,9 @@ pub(super) fn player_tab(ui: &mut Ui, tab: usize, p: &mut PlayerProfile) {
                             let r = ui.alloc(ui.avail().w, 64.0);
                             let sel = p.kit as usize == i;
                             let resp = tile(ui, k.name, r, sel, 12.0, |ui, r, _| {
-                                ui.text(r.x + 16.0, r.y + 12.0, k.name, TextStyle::Headline, th.ink1);
-                                ui.text_in(Rect::new(r.x + 16.0, r.y + 36.0, r.w * 0.5, 18.0), k.blurb, TextStyle::Callout, th.ink2, Align::Left);
+                                let (st1, st2) = if ui.on_paper { (TextStyle::BookEm, super::craft::HAND) } else { (TextStyle::Headline, TextStyle::Callout) };
+                                ui.text(r.x + 16.0, r.y + 10.0, k.name, st1, th.ink1);
+                                ui.text_in(Rect::new(r.x + 16.0, r.y + 34.0, r.w * 0.55, 22.0), k.blurb, st2, th.ink2, Align::Left);
                                 // The things themselves, right-aligned: you see what you get.
                                 let n = k.items.len().min(8);
                                 for (j, (key, _)) in k.items.iter().take(n).enumerate() {

@@ -584,7 +584,8 @@ impl MindState {
         // They cannot keep it to themselves.
         if h.delta >= 10 || before >= 70 { self.people[v as usize].eager = cid; self.people[v as usize].talk_cd = self.people[v as usize].talk_cd.min(now + 40); }
         let name = self.first_name(v).to_string();
-        let verdict = if before >= 70 { "already holds this" } else if h.conf >= 70 { "is convinced" } else if h.conf >= 30 { "believes this" } else if h.delta > 0 { "is not sure" } else { "does not believe it" };
+        let against = self.people[v as usize].conf(h.opp) > h.conf;
+        let verdict = if before >= 70 { "already holds this" } else if h.conf >= 70 { "is convinced" } else if against && h.delta <= 0 { "holds the opposite" } else if h.conf >= 30 { "believes this" } else if h.delta > 0 { "is not sure" } else { "does not believe it" };
         self.people[v as usize].convo.readout = format!("{name} {verdict} ({}). {} of {} in {}.", h.conf, st.holders, pop, self.village);
         let p = &mut self.people[v as usize]; p.convo.last_claim = cid; p.convo.last_delta = h.delta.clamp(-127, 127) as i8;
     }

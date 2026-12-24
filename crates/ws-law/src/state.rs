@@ -51,7 +51,7 @@ pub const SUB_CHAIN: u8 = 101;
 pub const NEGLECT: [&str; 8] = ["folk", "crops", "tamed", "home", "night", "far", "creation", "wild"];
 /// Divergence-minutes a subject may be left alone before it counts as neglected, and points per minute after that.
 pub const NEGLECT_GRACE: [u64; 8] = [5, 8, 10, 20, 0, 60, 15, 30];
-pub const NEGLECT_RATE: [u32; 8] = [150, 150, 120, 150, 150, 60, 120, 100];
+pub const NEGLECT_RATE: [u32; 8] = [150, 150, 120, 150, 900, 60, 120, 100];
 /// Omens showing at once: still forming, and in all (forming plus waiting for a slot).
 pub const OMEN_CAP: usize = 6;
 

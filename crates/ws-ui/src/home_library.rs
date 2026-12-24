@@ -63,8 +63,9 @@ pub(super) const INSPECTOR: f32 = 320.0;
 pub(super) fn fact(ui: &mut Ui, label: &str, value: &str) {
     let th = ui.th;
     let r = ui.alloc(ui.avail().w, 22.0);
-    ui.text_in(Rect::new(r.x, r.y, 96.0, r.h), label, TextStyle::Callout, th.ink3, Align::Left);
-    ui.text_in(Rect::new(r.x + 96.0, r.y, r.w - 96.0, r.h), value, TextStyle::Callout, th.ink1, Align::Left);
+    let (a, b) = if ui.on_paper { (TextStyle::BookCaption, super::craft::HAND) } else { (TextStyle::Callout, TextStyle::Callout) };
+    ui.text_in(Rect::new(r.x, r.y, 96.0, r.h), label, a, th.ink3, Align::Left);
+    ui.text_in(Rect::new(r.x + 96.0, r.y, r.w - 96.0, r.h), value, b, th.ink1, Align::Left);
 }
 
 pub(super) fn empty_state(ui: &mut Ui, r: Rect, title: &str, line: &str) {

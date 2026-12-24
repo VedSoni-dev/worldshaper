@@ -21,6 +21,14 @@ pub fn signpost_boards(canvas: Rect) -> [Rect; 7] {
 pub fn signpost_post(canvas: Rect) -> Rect { let y0 = (canvas.h * 0.215).round(); Rect::new(122.0, y0 - 34.0, 22.0, canvas.h - y0 + 40.0) }
 
 pub(super) fn signpost(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings) {
+    // One strong object at a time: the post steps back while a journal, shelf or board is up.
+    let away = ui.presence("signpost_away", h.screen().is_some());
+    if away >= 0.995 { return; }
+    let mut inner = |ui: &mut Ui| signpost_body(h, ui, data, app);
+    if away > 0.005 { ui.with_alpha(1.0 - away, inner) } else { inner(ui) }
+}
+
+fn signpost_body(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings) {
     let c = ui.canvas();
     let last = data.worlds.iter().find(|w| w.id == app.last_world).or_else(|| data.worlds.iter().max_by_key(|w| w.last_played));
     // The post: one squared timber, lit on its left face, running down out of the frame into the ground.
@@ -139,7 +147,7 @@ pub(super) fn new_world(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         let mut page = if nw.editor.advanced { nw.editor.tab + 1 } else { 0 };
         if words_row(ui, "pages", Rect::new(rp.x - 8.0, rp.y, rp.w + 12.0, 28.0), &PAGES, &mut page, TextStyle::BookCaption) { nw.editor.advanced = page > 0; nw.editor.tab = page.saturating_sub(1); ui.sound("page"); }
         rule(ui, rp.x, rp.y + 36.0, rp.w);
-        ui.scroll("journal_new_page", Rect::new(rp.x, rp.y + 44.0, rp.w, rp.bottom() - 52.0 - rp.y - 44.0), |ui| {
+        ui.scroll("journal_new_page", Rect::new(rp.x, rp.y + 44.0, rp.w, rp.bottom() - 60.0 - rp.y - 44.0), |ui| {
             let cx = EditorCtx { biomes, in_game: false, ai_line: data.ai_line() };
             if page == 0 {
                 let (mut reroll, name) = (false, &mut nw.name);
@@ -226,7 +234,7 @@ fn describe_block(nw: &mut NewWorld, ui: &mut Ui, data: &HomeData) {
         x += w + gap;
     }
     if let Some(i) = hit { nw.chips[i].on = !nw.chips[i].on; nw.rebuild_from_chips(); ui.sound("click"); }
-    ui.label(if data.ai_live() && nw.settings.ai_enabled { "Understood so far. Click a note to strike it out. The AI adds to this while the world forms." } else { "Understood so far. Click a note to strike it out." }, TextStyle::BookCaption, th.ink3);
+    ui.paragraph(if data.ai_live() && nw.settings.ai_enabled { "Understood so far. Click a note to strike it out. The AI adds to this while the world forms." } else { "Understood so far. Click a note to strike it out." }, TextStyle::BookCaption, th.ink3);
 }
 
 // ------------------------------------------------------------------ Settings: the same journal, plain and quick
@@ -256,7 +264,7 @@ pub(super) fn settings(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &mut A
         // Right page: the rows of that topic.
         ui.text(rp.x, rp.y, settings::TABS[ed.tab].0, TextStyle::BookTitle, th.ink1);
         rule(ui, rp.x, rp.y + 36.0, rp.w);
-        ui.scroll("journal_settings_page", Rect::new(rp.x, rp.y + 44.0, rp.w, rp.bottom() - 52.0 - rp.y - 44.0), |ui| {
+        ui.scroll("journal_settings_page", Rect::new(rp.x, rp.y + 44.0, rp.w, rp.bottom() - 60.0 - rp.y - 44.0), |ui| {
             go_player = settings::tab_body(ui, ed, data, app);
             ui.space(12.0);
         });

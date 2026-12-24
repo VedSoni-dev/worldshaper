@@ -70,7 +70,7 @@ pub struct CreationCard {
 /// One plain line per provider: what choosing it means.
 pub const fn ai_blurb(p: AiProvider) -> &'static str {
     match p {
-        AiProvider::Auto => crate::os_str!("Uses the best one that is ready: this Mac first, then your API key, else built-in.", "Uses the best one that is ready: this PC first, then your API key, else built-in."),
+        AiProvider::Auto => crate::os_str!("Whichever is ready: this Mac, then your key, else built-in.", "Uses the best one that is ready: this PC first, then your API key, else built-in."),
         AiProvider::Local => crate::os_str!("Free and private. Runs on this Mac, nothing leaves it.", "Free and private. Runs on this PC, nothing leaves it."),
         AiProvider::Claude => "Uses your own signed-in Claude account and its allowance.",
         AiProvider::ChatGpt => "Uses your own signed-in ChatGPT account and its allowance.",

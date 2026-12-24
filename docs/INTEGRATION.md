@@ -17,3 +17,4 @@
 - [ ] sim: fire `Trigger::Used` on creatures (shearing, milking). A tame `pack`-tagged animal within 8 m adds bag slots.
 - [ ] sim: fire `Eaten` on items fed to creatures; honour Size, Levity, Charged, Flammable 0 on the player.
 - [ ] sim: player reverts emit `LawChanged` with actor = PLAYER; villager `EntityInfo.species` = villager key.
+- [ ] sim: feeding raises `Ate` with the player as Other, so `Ate(what: honeycomb)` never matches; the item key should be testable.

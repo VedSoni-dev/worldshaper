@@ -70,6 +70,9 @@ pub fn fill(text: &str, n: &Names, title: bool) -> String {
 /// SPEC ruling 12.
 pub const VILLAGE: &str = "Wrenfold";
 
+/// A template's omen as a clause: capitalised, bound, without a full stop.
+pub fn omen(t: &LawTemplate, n: &Names) -> String { cap_first(fill(&t.omen, n, false).trim().trim_end_matches('.')) }
+
 pub fn text_uses_bind(s: &str) -> bool { ["{s}", "{ss}", "{S}", "{Ss}", "{SS}", "{u}", "{uu}", "{q}", "{Q}", "{claim}"].iter().any(|k| s.contains(k)) }
 
 /// Visits every content key inside a rule.

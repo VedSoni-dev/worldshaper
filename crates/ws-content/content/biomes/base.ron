@@ -56,7 +56,7 @@
  plants: [("reed", 16), ("gourd_ripe", 6), ("tall_grass", 10), ("chert", 8)],
  grass_tint: 0x92A56E, fog_tint: 0xDDE4E0, sky_tint: 0xA8CBDD, music: "music_shore", ambience: "splash"),
 
-(key: "open_sea", name: "Open sea", heat: 50, wet: 100, height: 22, rough: 25, weird: 10, rarity: 10,
+(key: "open_sea", name: "Open sea", heat: 48, wet: 50, height: 36, rough: 0, weird: 0, rarity: 10,
  surface: "sand", under: "gravel", shore: "sand", stone: "stone", tree_density: 0,
  plants: [("kelp", 90)],
  grass_tint: 0x7F9B62, fog_tint: 0xC9DCE0, sky_tint: 0xA4C8DC, music: "music_sea", ambience: "splash"),

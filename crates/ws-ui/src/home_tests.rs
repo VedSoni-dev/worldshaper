@@ -5,9 +5,13 @@ use ws_types::*;
 
 struct Rig { ui: Ui, home: HomeUi, data: HomeData, app: AppSettings, size: [f32; 2], out: Vec<UiAction>, items: usize }
 impl Rig {
+    /// The valley look (the default).
+    fn valley(size: [f32; 2]) -> Rig { let mut r = Rig::new(size); r.home.plain = false; r }
+    /// The Plain accessibility style (v1).
     fn new(size: [f32; 2]) -> Rig {
         let app = AppSettings { last_world: "hollow-vale".into(), ..Default::default() };
-        Rig { ui: Ui::new(), home: HomeUi::with_entropy(7), data: demo_data(), app, size, out: Vec::new(), items: 0 }
+        let mut home = HomeUi::with_entropy(7); home.plain = true;
+        Rig { ui: Ui::new(), home, data: demo_data(), app, size, out: Vec::new(), items: 0 }
     }
     /// One frame. `mouse` in canvas points.
     fn frame(&mut self, mouse: [f32; 2], down: bool, pressed: bool, released: bool, keys: &[UiKey], text: &str) {
@@ -141,14 +145,14 @@ fn a_dropped_file_brings_up_import_and_same_input_draws_the_same() {
     r.idle(2); r.data.import.file = "salt-reach.world".into(); r.idle(2);
     assert_eq!(r.home.screen(), Some(Screen::Import));
     // Determinism: two rigs fed the same input produce the same number of draw items every frame.
-    let run = || { let mut r = Rig::new([1920.0, 1080.0]); let mut v = Vec::new(); r.home.open(Screen::NewWorld); for i in 0..50 { r.frame([300.0 + i as f32 * 9.0, 200.0 + i as f32 * 5.0], i % 7 == 3, i % 7 == 3, i % 7 == 4, &[], ""); v.push(format!("{:?}", r.ui.draw_list().items)); } v };
+    let run = || { let mut r = Rig::valley([1920.0, 1080.0]); let mut v = Vec::new(); r.home.open(Screen::NewWorld); for i in 0..50 { r.frame([300.0 + i as f32 * 9.0, 200.0 + i as f32 * 5.0], i % 7 == 3, i % 7 == 3, i % 7 == 4, &[], ""); v.push(format!("{:?}", r.ui.draw_list().items)); } v };
     assert!(run() == run());
 }
 
 #[test]
 fn home_scrim_has_no_seams_at_any_size() {
     for (size, backing) in [([1280.0, 720.0], 1.0), ([1920.0, 1080.0], 1.0), ([1280.0, 720.0], 2.0), ([1440.0, 900.0], 2.0), ([1100.0, 700.0], 1.0)] {
-        let mut ui = Ui::new(); let mut home = HomeUi::with_entropy(1); let mut app = AppSettings::default(); let data = demo_data();
+        let mut ui = Ui::new(); let mut home = HomeUi::with_entropy(1); home.plain = true; let mut app = AppSettings::default(); let data = demo_data();
         ui.begin_frame(&UiInput { size, scale: backing, dt: 1.0 / 60.0, mouse: [-9.0, -9.0], ..Default::default() }, &A11y::from_settings(&app));
         home.frame(&mut ui, &data, &mut app);
         let out = ui.end_frame(); let k = out.draw.scale;
@@ -164,4 +168,85 @@ fn home_scrim_has_no_seams_at_any_size() {
         }
         assert!(strips[0].2 >= 112 && strips.last().unwrap().2 <= 2);
     }
+}
+
+// ------------------------------------------------------------------ the valley look
+
+fn centre(r: Rect) -> [f32; 2] { r.center() }
+
+#[test]
+fn signpost_boards_open_every_screen_and_escape_returns() {
+    for size in [[1280.0, 720.0], [1920.0, 1080.0]] {
+        let mut r = Rig::valley(size);
+        let s = ui_scale_for(size, 1.0);
+        let canvas = Rect::new(0.0, 0.0, size[0] / s, size[1] / s);
+        let b = paper::signpost_boards(canvas);
+        for x in b { assert!(x.x >= 0.0 && x.bottom() <= canvas.h && x.right() < canvas.w * 0.4, "boards stay in the calm left third: {x:?}"); }
+        for i in 0..b.len() { for j in 0..i { assert!(!b[i].overlaps(b[j])); } }
+        r.idle(2);
+        for (i, sc) in [(1, Screen::NewWorld), (2, Screen::MyWorlds), (3, Screen::Import), (4, Screen::Creations), (5, Screen::Settings)] {
+            r.click(centre(b[i]));
+            assert_eq!(r.home.screen(), Some(sc));
+            r.idle(40);
+            // While something is open the post is gone: a click where a board was does not reach it.
+            r.key(UiKey::Escape); r.idle(50);
+            assert_eq!(r.home.screen(), None, "Esc closes {sc:?}");
+        }
+        r.take(); r.click(centre(b[0]));
+        assert!(matches!(r.take().as_slice(), [UiAction::Play]));
+        r.click(centre(b[6]));
+        assert!(matches!(r.take().as_slice(), [UiAction::QuitApp]));
+        // Keys alone: Play has the focus, Enter plays.
+        let mut r = Rig::valley(size); r.idle(2); r.key(UiKey::Down); r.key(UiKey::Up); r.key(UiKey::Enter); r.idle(1);
+        assert!(r.out.iter().any(|a| matches!(a, UiAction::Play)), "{:?}", r.out);
+    }
+}
+
+#[test]
+fn valley_screens_draw_at_both_sizes_with_hostile_data_inside_the_budget() {
+    for size in [[1280.0, 720.0], [1920.0, 1080.0], [1024.0, 640.0]] {
+        let mut r = Rig::valley(size);
+        let nasty = format!("<b>{}\u{202E}\0\n{}", "W".repeat(300), "\u{e9}".repeat(10_000));
+        r.data.worlds[0].name = nasty.clone(); r.data.worlds[0].history = vec![nasty.clone(); 40]; r.data.worlds[0].truth = nasty.clone();
+        r.data.creations[0].name = nasty.clone(); r.data.creations[0].behaviours = vec![nasty.clone(); 9]; r.data.creations[0].limits = vec![nasty.clone(); 9];
+        r.data.import = ImportView { file: nasty.clone(), steps: vec![(nasty.clone(), StepState::Failed, nasty.clone()), ("Read header".into(), StepState::Ok, String::new())], world: String::new(), warnings: vec![nasty.clone(); 9] };
+        for _ in 0..60 { r.data.worlds.push(WorldCard { id: format!("w{}", r.data.worlds.len()), name: "Filler".into(), ..Default::default() }); }
+        for i in 0..500 { r.data.creations.push(CreationCard { thing: Thing::block(Sym::new(&format!("made_{i}"))), name: format!("Made {i}"), ..Default::default() }); }
+        r.idle(3);
+        assert!(r.items > 40 && r.items < 700, "signpost: {} items", r.items);
+        for s in Screen::ALL {
+            r.home.close_all(); r.open(s);
+            let t = std::time::Instant::now(); r.idle(60); let ms = t.elapsed().as_secs_f64() * 1000.0 / 60.0;
+            assert!(r.items > 20 && r.items < 4000, "{s:?} at {size:?}: {} draw items", r.items);
+            assert!(ms < 1.5 || cfg!(debug_assertions), "{s:?} at {size:?}: {ms:.2} ms per frame");
+            println!("valley {s:?} {}x{}: {} items, {ms:.3} ms", size[0], size[1], r.items);
+        }
+        for t in 0..7 { r.home.close_all(); r.home.open_settings(t); r.idle(3); assert!(r.items < 4000); }
+        for t in 0..6 { r.home.stage(&format!("new_adv:{t}")); r.idle(3); assert!(r.items < 4000); }
+        for t in 0..5 { r.home.stage(&format!("player:{t}")); r.idle(3); assert!(r.items < 4000); }
+    }
+}
+
+#[test]
+fn valley_create_and_delete_flows_send_the_same_actions() {
+    let mut r = Rig::valley([1280.0, 720.0]);
+    r.open(Screen::NewWorld);
+    let o = paper::object_rect(&r.ui);
+    // The red stamp at the foot of the right page.
+    let mut y = o.bottom() - 90.0;
+    while y < o.bottom() - 10.0 && r.out.is_empty() { r.click([o.right() - 130.0, y]); y += 10.0; }
+    let a = r.take();
+    let [UiAction::CreateWorld { name, settings, words }] = a.as_slice() else { panic!("{a:?}") };
+    assert!(!name.is_empty() && words.is_empty()); assert_eq!(**settings, WorldSettings::default());
+    assert_eq!(r.home.screen(), None);
+    // Shelf: the red tag asks first; the note's own red tag confirms.
+    r.home.stage("worlds_delete"); r.idle(50);
+    assert!(r.take().is_empty());
+    let mut y = 300.0;
+    while y < 460.0 && !r.out.iter().any(|a| matches!(a, UiAction::DeleteWorld(_))) { r.click([760.0, y]); y += 8.0; }
+    let a = r.take();
+    assert!(matches!(a.as_slice(), [UiAction::DeleteWorld(id)] if id == "hollow-vale"), "{a:?}");
+    // Esc on the question leaves the shelf standing.
+    r.data.worlds.remove(0); r.idle(40); r.home.stage("worlds_delete"); r.idle(50); r.key(UiKey::Escape); r.idle(40);
+    assert!(r.take().is_empty()); assert_eq!(r.home.screen(), Some(Screen::MyWorlds));
 }

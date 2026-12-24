@@ -19,6 +19,7 @@ fn hostile(p: Pred) -> bool { matches!(p, Pred::IsEnemy | Pred::IsDangerous) }
 fn blessed(p: Pred) -> bool { matches!(p, Pred::IsGod | Pred::IsSacred | Pred::IsLucky) }
 /// Two claims that cannot both be held comfortably.
 pub(crate) fn opposes(a: &Claim, b: &Claim) -> bool {
+    if a.pred == Pred::Stole && b.pred == Pred::Stole && !a.neg && !b.neg && a.subj != b.subj && a.obj.is_some() && a.obj == b.obj { return true; }
     if a.subj != b.subj { return false; }
     if a.pred == b.pred { return a.neg != b.neg && (a.obj == b.obj || a.obj.is_none() || b.obj.is_none()) && (a.pred != Pred::IsForbidden || a.what == b.what); }
     if a.neg || b.neg { return false; }
@@ -245,6 +246,9 @@ impl MindState {
         raw >>= times;
         let raw = ((raw + 500_000_000) / 1_000_000_000) as i32; // /(100*50*100) /1000 /2, rounded
         let (opp, opp_id) = self.opposing(v, &c);
+        // What they saw with their own eyes is not argued away.
+        let seen_otherwise = opp_id != NO_CLAIM && self.people[v as usize].belief(opp_id).is_some_and(|b| b.flags & B_SEEN != 0);
+        let raw = if seen_otherwise { 0 } else { raw };
         let delta = raw - opp as i32 / 2;
         // Why it fell short, most telling reason first.
         if delta < 25 {
@@ -456,6 +460,8 @@ impl MindState {
         if nid == NO_CLAIM || self.people[v as usize].conf(nid) > 0 { return; }
         self.set_conf(v, nid, (40 + (80 - h.f as i32) / 2).clamp(40, 65) as u8, v);
         if let Some(b) = self.people[v as usize].beliefs.iter_mut().find(|b| b.claim == nid) { b.flags |= B_DISSENT; }
+        // They have made up their mind against it.
+        if let Some(b) = self.people[v as usize].beliefs.iter_mut().find(|b| b.claim == cid) { b.conf = b.conf.min(25); }
     }
 
     // ---------- counting heads: rumour, custom, dogma, faded ----------

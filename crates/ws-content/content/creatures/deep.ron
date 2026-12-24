@@ -378,8 +378,9 @@
     voice: "voice_mid",
     rules: [
         // Footsteps send it a long way off. Crouch in, hand out.
-        (on: Hears(min_r: 0), when: [(not: true, c: Is(who: Owner, sel: (kinds: 8)))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 200), ModProp(who: Me, prop: Speed, op: Add, v: 20, dur: 200), Fx(fx: "dust", sound: "voice_mid")], cooldown: 100),
+        (on: Hears(min_r: 0), when: [(not: true, c: Is(who: Owner, sel: (kinds: 8))), (c: Prop(who: Me, prop: Fearful, cmp: Ge, v: 40))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 200), ModProp(who: Me, prop: Speed, op: Add, v: 20, dur: 200), Fx(fx: "dust", sound: "voice_mid")], cooldown: 100),
         (on: Sees(what: (kinds: 8)), when: [(c: Flag(who: Other, flag: Hexed)), (not: true, c: Is(who: Owner, sel: (kinds: 8)))], do: [Fx(fx: "smoke", sound: "voice_mid"), Teleport(who: Me, r: 24)], cooldown: 60),
+        // Each mouthful buys a minute in which footsteps do not matter.
         (on: Ate(what: (kinds: 8)), do: [ModProp(who: Me, prop: Fearful, op: Set, v: 0, dur: 1200), Fx(fx: "stars", sound: "voice_mid")]),
         // Daylight unmakes it, tame or not. A dark stable (light under 8) keeps it through the day.
         (on: DayPhase(Dawn), when: [(c: Light(cmp: Ge, v: 8))], do: [Fx(fx: "smoke", sound: "voice_mid"), Consume]),

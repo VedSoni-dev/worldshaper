@@ -339,6 +339,8 @@ pub struct Engine {
     // per tick
     /// Take Born, Died and Killed from the world's fact list (off when the creature code raises them itself).
     pub lifecycle_from_events: bool,
+    /// The index was recompiled: section masks are refreshed at the start of the next rule phase.
+    stale: bool, rescan: bool,
     pub(crate) starved: bool, pub(crate) fizzles: u8, notes: u8,
     /// A scan ran into the probe budget: the rule being evaluated cannot know and does not fire.
     pub(crate) scan_cut: bool,
@@ -383,10 +385,13 @@ impl Engine {
     // ------------------------------------------------------------ registry and laws
     /// Recompile after any definition or law change. Budgets, cooldowns and queues survive.
     pub fn compile(&mut self, reg: Arc<Registry>, laws: &[Law]) {
-        self.ix = SharedIndex(Arc::new(RuleIndex::compile(reg, laws)));
+        let new = RuleIndex::compile(reg, laws);
+        // cells that host an `Every` rule or are charge sources are found by scanning: only when that set moved
+        let keep = 1 << T_EVERY | BIT_SOURCE;
+        self.rescan |= (0..new.nb.max(self.ix.nb)).any(|b| (new.mask_block(BlockId(b as u16)) ^ self.ix.mask_block(BlockId(b as u16))) & keep != 0);
+        self.ix = SharedIndex(Arc::new(new));
         if self.census.len() < self.ix.nb as usize { self.census.resize(self.ix.nb as usize, 0); }
-        // masks changed: what ticks and what is active must be looked at again
-        for i in 0..self.secs.len() { if self.secs[i].live { self.secs[i].ticking = true; self.secs[i].mask = u32::MAX; let p = self.secs[i].pos; if !self.scan_q.contains(&p) { self.scan_q.push_back(p); } } }
+        self.stale = true;
         self.sanitize();
     }
     /// Clamp loaded state so that a hostile save cannot break invariants.
@@ -801,6 +806,15 @@ impl Engine {
     pub fn step_rules<W: Sim>(&mut self, w: &mut W) {
         let ix = self.ix.clone();
         self.begin_tick(w);
+        if self.stale {
+            // one palette read per active section, once per law or definition change
+            for i in 0..self.secs.len() {
+                if !self.secs[i].live { continue; }
+                self.recheck(w, i);
+                if self.rescan && self.secs[i].mask & (1 << T_EVERY | BIT_SOURCE) != 0 { let p = self.secs[i].pos; if !self.scan_q.contains(&p) { self.scan_q.push_back(p); } }
+            }
+            self.stale = false; self.rescan = false;
+        }
         self.sync(w);
         self.expire_mods(w);
         self.scan_sections(&ix, w);
@@ -1019,7 +1033,6 @@ impl Engine {
             let Some(s) = self.scan_q.pop_front() else { break };
             let Some(&si) = self.sec_ix.get(&s) else { continue };
             self.recheck(w, si as usize);
-            if self.secs[si as usize].mask & (1 << T_EVERY | BIT_SOURCE | BIT_FLUID) == 0 && !self.secs[si as usize].ticking { continue; }
             if !w.section_unpack(s, &mut buf) { continue; }
             let origin = s.origin();
             for (i, &c) in buf.iter().enumerate() {

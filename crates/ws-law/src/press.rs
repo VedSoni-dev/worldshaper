@@ -269,7 +269,7 @@ impl LawState {
         let tick = w.tick();
         let at = self.core.records[i].centroid(Self::player_pos(w));
         let cause = self.cause_of_record(i, at, vec![]);
-        let omen = inst::cap_first(&inst::fill(&tp.t.omen, &self.core.records[i].names, false));
+        let omen = inst::omen(&tp.t, &self.core.records[i].names);
         let text = format!("{} The world has started to take it personally. Keep going and it becomes a law. Ease off and it passes.", cause.line);
         let entry = self.push_entry(tick, EntryKind::Omen, omen.clone(), text, cause, None, 35);
         let r = &mut self.core.records[i];
@@ -283,7 +283,7 @@ impl LawState {
         let at = self.core.records[i].centroid(BlockPos::default());
         let from = self.core.records[i].omen_entry.into_iter().collect();
         let cause = self.cause_of_record(i, at, from);
-        let omen = inst::fill(&tp.t.omen, &self.core.records[i].names, false);
+        let omen = inst::omen(&tp.t, &self.core.records[i].names);
         self.push_entry(tick, EntryKind::Omen, format!("It passed: {}", inst::lower_first(&omen)), "You eased off, and the world let it go. For now.".into(), cause, None, 15);
         let r = &mut self.core.records[i];
         r.stage = Stage::Stirring; r.stage_tick = tick; r.forced = false; r.murmur_due = false;
@@ -320,7 +320,8 @@ impl LawState {
             let pct = self.pct(&self.core.records[i], tp.t.tier, g);
             match stage {
                 Stage::Dormant => if pct >= 30 && !blocked { rising.push((pct, i, false)); },
-                Stage::Stirring => if pct < 20 { self.core.records[i].stage = Stage::Dormant; } else if pct >= 65 && !blocked { rising.push((pct, i, true)); },
+                // An omen says "this is coming": it only shows once the law could actually arrive.
+                Stage::Stirring => if pct < 20 { self.core.records[i].stage = Stage::Dormant; } else if pct >= 65 && !blocked && self.gates_ok(tp, bind, g, w.registry()) { rising.push((pct, i, true)); },
                 Stage::Looming => if pct < 50 && !forced { self.omen_end(i, tp, tick); }
                     else if pct >= 100 && !held && tick.saturating_sub(since) >= 1200 && self.gates_ok(tp, bind, g, w.registry()) { self.core.records[i].stage = Stage::Ready; },
                 Stage::Ready => if pct < 80 && !forced { self.core.records[i].stage = Stage::Looming; },
@@ -571,7 +572,9 @@ impl LawState {
         let mut grew_from = String::new();
         let mut stages: ArrayVec<Sym, 4> = ArrayVec::new();
         for &old in &ap.supersede {
-            let grew = ap.how == How::Escalation && ap.from == Some(old);
+            // A law that gives way to its own next stage has grown up, whichever way the next stage arrived.
+            let old_tpl = self.core.meta.iter().find(|x| x.id == old).map(|x| x.tpl).unwrap_or(Sym::NONE);
+            let grew = (ap.how == How::Escalation && ap.from == Some(old)) || self.grows_into(old_tpl, ap.tpl);
             if grew {
                 grew_from = self.law(old).map(|l| l.name.clone()).unwrap_or_default();
                 if let Some(o) = self.core.meta.iter().find(|x| x.id == old) { for k in o.stages.iter().chain(std::iter::once(&o.tpl)) { if k.is_some() && !stages.contains(k) && *k != ap.tpl { let _ = stages.try_push(*k); } } }
@@ -613,6 +616,18 @@ impl LawState {
         Some(id)
     }
 
+    /// Does template `from` lead to template `to` through `next` links?
+    fn grows_into(&self, from: Sym, to: Sym) -> bool {
+        let cp = &self.rt.cp;
+        let mut cur = from;
+        for _ in 0..4 {
+            let Some(t) = cp.by_key.get(&cur).map(|i| &cp.tpl[*i as usize].t) else { return false };
+            if t.next.is_none() { return false; }
+            if t.next == to { return to.is_some(); }
+            cur = t.next;
+        }
+        false
+    }
     /// A law stops applying. Writes the entry, tells the sim, and starts the clock on laws that grew out of it.
     fn end_law(&mut self, id: LawId, status: LawStatus, why: End, tick: u64) {
         let Some(i) = self.laws.iter().position(|l| l.id == id) else { return };

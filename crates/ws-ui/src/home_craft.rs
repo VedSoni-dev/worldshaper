@@ -158,8 +158,12 @@ pub fn tag(ui: &mut Ui, label: &str, r: Rect, kind: Tag) -> Response {
                     ui.stroke(r.inset(0.5), 3.0, rgba(INK, 0.38), 1.0);
                 }
                 // The string hole of a tag.
-                if kind != Tag::Stamp && r.w > 90.0 { ui.fill(Rect::new(r.x + 8.0, r.y + r.h * 0.5 - 2.5, 5.0, 5.0), 2.5, rgba(INK, 0.3)); }
-                ui.text_in(r.inset_xy(10.0, 0.0), label, if kind == Tag::Stamp { TextStyle::BookTitle } else { TextStyle::BookEm }, rgb(ink), Align::Center);
+                let hole = kind != Tag::Stamp && r.w > 90.0;
+                if hole { ui.fill(Rect::new(r.x + 8.0, r.y + r.h * 0.5 - 2.5, 5.0, 5.0), 2.5, rgba(INK, 0.3)); }
+                // A stamp is set as large as the word allows; a long one drops to the text face rather than being cut.
+                let big = kind == Tag::Stamp && ui.measure(label, TextStyle::BookTitle) <= r.w - 30.0;
+                let tr = if hole { Rect::new(r.x + 18.0, r.y, r.w - 26.0, r.h) } else { r.inset_xy(12.0, 0.0) };
+                ui.text_in(tr, label, if big { TextStyle::BookTitle } else { TextStyle::BookEm }, rgb(ink), Align::Center);
             }
         }
     });

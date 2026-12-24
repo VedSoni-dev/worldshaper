@@ -250,7 +250,6 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         let cloth = board.inset(10.0);
         ui.gradient(cloth, 1.0, rgb(0xDAD0B6), rgb(LINEN));
         ui.stroke(cloth, 1.0, rgba(0x000000, 0.22), 1.0);
-        for i in 0..((cloth.h / 14.0) as u32) { ui.fill(Rect::new(cloth.x + 2.0, cloth.y + 7.0 + i as f32 * 14.0, cloth.w - 4.0, 1.0), 0.0, rgba(0x8A7A58, 0.07 + 0.05 * h01(8, i))); }
         let b = cloth.inset_xy(18.0, 14.0);
         on_paper(ui, |ui| {
             let th = ui.th;

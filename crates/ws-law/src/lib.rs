@@ -162,7 +162,7 @@ impl LawState {
             let pct = self.pct(r, tp.t.tier, g);
             let top = r.contrib.iter().max_by_key(|c| c.pts);
             let done = top.map(|c| { let named = c.what.key.is_some() && c.what == r.bind || c.sub != SUB_NONE && r.bind.key.is_some(); let p = book::phrase(c, &r.names, named, &r.quote, r.of, self.parent_name(r.parent)); if c.sub == SUB_BELIEF { inst::cap_first(&p) } else { format!("{} {p}", if c.who == Who::You { "You have" } else { "The villagers have" }) } }).unwrap_or_default();
-            let omen = inst::cap_first(&inst::fill(&tp.t.omen, &r.names, false));
+            let omen = inst::omen(&tp.t, &r.names);
             let hint = if let Some(l) = r.held { format!("{done}. Blocked by a locked law: {}. Unlock that first, or leave things as they are.", self.law(l).map(|x| x.name.as_str()).unwrap_or("an older law")) }
                 else { match r.stage {
                     Stage::Dormant => format!("{done}. Barely a rumour so far."),
@@ -231,7 +231,7 @@ impl LawState {
             let t = &cp.tpl[ti as usize].t;
             let rules = inst::bind_rules(&t.omen_rules, r.bind, reg, &cp.sy);
             if rules.is_empty() { continue; }
-            out.push(Law { id: LawId(OMEN_ID_BASE | r.serial), key: inst::instance_key(t.law.key, r.bind), name: inst::cap_first(&inst::fill(&t.omen, &r.names, false)), text: String::new(), icon: t.law.icon, tags: vec![Sym::new("omen")], rules, strength: 100, born: r.stage_tick, ..Law::default() });
+            out.push(Law { id: LawId(OMEN_ID_BASE | r.serial), key: inst::instance_key(t.law.key, r.bind), name: text::clean(&inst::omen(t, &r.names), limits::NAME_LEN), text: String::new(), icon: t.law.icon, tags: vec![Sym::new("omen")], rules, strength: 100, born: r.stage_tick, ..Law::default() });
         }
         out
     }
@@ -241,6 +241,16 @@ impl LawState {
         self.laws.iter().zip(&self.core.meta).filter(|(l, _)| matches!(l.status, LawStatus::Active | LawStatus::Locked) && l.scope == LawScope::World).flat_map(|(l, m)| l.mods.iter().map(move |pm| inst::scaled_mod(pm, m.applied.max(1), mag))).collect()
     }
     pub fn law(&self, id: LawId) -> Option<&Law> { self.laws.iter().find(|l| l.id == id) }
+    /// The law a template would make for one bound thing in this world, as authored. None when the template is unknown or nothing in it
+    /// would work here. For the Forming page ("what this would do") and for checking content.
+    pub fn preview(&self, template: Sym, bind: Thing, reg: &Registry) -> Option<Law> {
+        let cp = &self.rt.cp;
+        let tp = &cp.tpl[*cp.by_key.get(&template)? as usize];
+        let names = if tp.t.feeds.iter().any(|f| matches!(f.src, FeedSrc::Belief(_))) { inst::belief_names(reg, bind, "it is so", tp.generic) } else { inst::names(reg, bind) };
+        inst::instantiate(&tp.t, if tp.parametric { bind } else { Thing::default() }, &names, reg, &cp.sy)
+    }
+    /// Keys of every template in play: shipped, added at run time, and the built-in customs.
+    pub fn template_keys(&self) -> Vec<Sym> { self.rt.cp.tpl.iter().map(|t| t.t.law.key).collect() }
     /// The measured cause of a law: who did what, how many times, with what share.
     pub fn cause_detail(&self, id: LawId) -> Option<CauseDetail> {
         let m = self.core.meta.iter().find(|m| m.id == id)?;
@@ -609,8 +619,11 @@ impl LawState {
         if r.blocked_dc > dc { return; }
         if r.contrib.is_empty() { r.first_tick = tick; r.win_tick = tick; r.win_pts = 0; }
         if tick.saturating_sub(r.win_tick) >= 1200 { r.win_tick = tick; r.win_pts = 0; }
-        let add = c.pts.min(cap.saturating_sub(r.win_pts)).min(((theta * 2).max(1) as u32).saturating_sub(r.pts));
-        r.win_pts += add; r.pts += add; r.fed_dc = dc;
+        // A missed night arrives once a day in one piece: it is not rate-limited, and it must not fade before the next night can add to it.
+        let nightly = c.sub == 4;
+        let add = if nightly { c.pts } else { c.pts.min(cap.saturating_sub(r.win_pts)) }.min(((theta * 2).max(1) as u32).saturating_sub(r.pts));
+        if !nightly { r.win_pts += add; }
+        r.pts += add; r.fed_dc = if nightly { dc + self.core.day_ticks.saturating_mul(self.core.speed as u64) * 5 / 4 } else { dc.max(r.fed_dc) };
         if r.parent.is_none() { r.parent = parent; }
         merge_contrib(&mut r.contrib, &mut r.other_pts, Contrib { pts: add, ..c });
         if add > 0 { let wgt = add as i64; r.sx += pos.x as i64 * wgt; r.sy += pos.y as i64 * wgt; r.sz += pos.z as i64 * wgt; r.sw += add as u64; }

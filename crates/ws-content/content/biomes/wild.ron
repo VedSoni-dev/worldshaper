@@ -3,7 +3,7 @@
 // How they were placed and how to move one: docs/build/content-trees.md
 [
 // ───────────────────────── gentle country ─────────────────────────
-(key: "blossom_terraces", name: "Blossom terraces", heat: 68, wet: 78, height: 54, rough: 30, weird: 8, rarity: 45,
+(key: "blossom_terraces", name: "Blossom terraces", heat: 58, wet: 82, height: 53, rough: 30, weird: 8, rarity: 35,
  surface: "meadow_turf", under: "loam", shore: "gravel", stone: "stone", tree_density: 22,
  trees: [("blushbough", 80), ("paleleaf", 10), ("willow", 8)],
  plants: [("tall_grass", 90), ("daisy", 30), ("poppy", 20), ("bluebell", 20), ("fern", 10), ("duskberry_bush_ripe", 4), ("chert", 3)],
@@ -15,19 +15,19 @@
  plants: [("heather_bloom", 150), ("tall_grass", 60), ("bluebell", 10), ("chert", 6), ("bramble", 6), ("moss", 6)],
  grass_tint: 0x8E9272, fog_tint: 0xD5D0D8, sky_tint: 0xA9B6CE, music: "music_steppe_moor", ambience: "wind"),
 
-(key: "mistwood", name: "Mistwood", heat: 28, wet: 76, height: 50, rough: 25, weird: 10, rarity: 20,
+(key: "mistwood", name: "Mistwood", heat: 28, wet: 76, height: 50, rough: 25, weird: 10, rarity: 35,
  surface: "meadow_turf", under: "loam", shore: "gravel", stone: "stone", tree_density: 50,
  trees: [("mossbeard", 45), ("cloudcedar", 30), ("pine", 15), ("willow", 5)],
  plants: [("fern", 110), ("moss", 40), ("mushroom", 30), ("tall_grass", 20), ("duskberry_bush_ripe", 5), ("glowcap", 2)],
  grass_tint: 0x5F8A66, fog_tint: 0xB9C9C4, sky_tint: 0x93AEB8, music: "music_pine_mist", ambience: "chirp"),
 
-(key: "flatcrown_veldt", name: "Flatcrown veldt", heat: 72, wet: 44, height: 52, rough: 30, weird: 5, rarity: 20,
+(key: "flatcrown_veldt", name: "Flatcrown veldt", heat: 76, wet: 44, height: 52, rough: 30, weird: 5, rarity: 65,
  surface: "meadow_turf", under: "loam", shore: "sand", stone: "stone", tree_density: 4,
  trees: [("flatcrown", 70), ("waterbole", 30)],
  plants: [("tall_grass", 240), ("hullgrain_ripe", 8), ("bramble", 6), ("chert", 5), ("poppy", 4), ("gourd_ripe", 2)],
  grass_tint: 0xC2B06A, fog_tint: 0xEADFBE, sky_tint: 0xB7D0DC, music: "music_steppe_veldt", ambience: "chirp"),
 
-(key: "fig_jungle", name: "Fig jungle", heat: 72, wet: 88, height: 56, rough: 25, weird: 12, rarity: 15,
+(key: "fig_jungle", name: "Fig jungle", heat: 72, wet: 88, height: 56, rough: 25, weird: 12, rarity: 35,
  surface: "meadow_turf", under: "loam", shore: "mud", stone: "stone", tree_density: 75,
  trees: [("fanpalm", 45), ("lanternfig", 25), ("mossbeard", 20), ("willow", 10)],
  plants: [("fern", 140), ("tall_grass", 50), ("moss", 20), ("reed", 20), ("mushroom", 16), ("gourd_ripe", 6), ("glowcap", 2)],
@@ -39,19 +39,19 @@
  plants: [("tall_grass", 14), ("reed", 12), ("gourd_ripe", 8), ("chert", 6)],
  grass_tint: 0xA8B878, fog_tint: 0xEAE6D2, sky_tint: 0x9FD2E4, music: "music_shore_palm", ambience: "splash"),
 
-(key: "lichen_barrens", name: "Lichen barrens", heat: 6, wet: 42, height: 50, rough: 35, weird: 8, rarity: 60,
+(key: "lichen_barrens", name: "Lichen barrens", heat: 0, wet: 42, height: 50, rough: 50, weird: 8, rarity: 99,
  surface: "meadow_turf", under: "gravel", shore: "gravel", stone: "stone", tree_density: 5,
  trees: [("hoarfir", 80), ("pine", 20)],
  plants: [("moss", 60), ("tall_grass", 30), ("chert", 14), ("fern", 6), ("bramble", 4)],
  grass_tint: 0x9AA58E, fog_tint: 0xD9DEDF, sky_tint: 0xAFC0D0, music: "music_tundra_barrens", ambience: "wind"),
 
-(key: "sky_meadow", name: "Sky meadow", heat: 45, wet: 55, height: 74, rough: 50, weird: 62, rarity: 15,
+(key: "sky_meadow", name: "Sky meadow", heat: 62, wet: 40, height: 74, rough: 100, weird: 10, rarity: 30,
  surface: "meadow_turf", under: "loam", shore: "gravel", stone: "stone", tree_density: 5,
  trees: [("needlespire", 60), ("silverbeech", 25), ("pine", 15)],
  plants: [("tall_grass", 150), ("bluebell", 40), ("daisy", 40), ("poppy", 20), ("fern", 8), ("chert", 6)],
  grass_tint: 0x8FBF7A, fog_tint: 0xD6E4EA, sky_tint: 0x92BDE6, music: "music_meadow_high", ambience: "wind"),
 
-(key: "chalk_downs", name: "Chalk downs", heat: 56, wet: 30, height: 50, rough: 40, weird: 5, rarity: 35,
+(key: "chalk_downs", name: "Chalk downs", heat: 56, wet: 30, height: 50, rough: 40, weird: 5, rarity: 45,
  surface: "meadow_turf", under: "chalk", shore: "gravel", stone: "chalk", tree_density: 6,
  trees: [("silverbeech", 70), ("needlespire", 20), ("paleleaf", 10)],
  plants: [("tall_grass", 180), ("poppy", 24), ("chert", 20), ("daisy", 18), ("bramble", 5), ("hullgrain_ripe", 4)],
@@ -88,7 +88,7 @@
  plants: [("tall_grass", 20), ("daisy", 14), ("chert", 10), ("mushroom", 8), ("bramble", 4)],
  grass_tint: 0xB9BBA0, fog_tint: 0xE2DED2, sky_tint: 0xC2C6CA, music: "music_salt_bone", ambience: "wind"),
 
-(key: "singing_mesa", name: "Singing mesa", heat: 62, wet: 28, height: 68, rough: 55, weird: 60, rarity: 10,
+(key: "singing_mesa", name: "Singing mesa", heat: 80, wet: 20, height: 64, rough: 40, weird: 15, rarity: 10,
  surface: "humstone", under: "humstone", shore: "sand", stone: "humstone", tree_density: 5,
  trees: [("flutewood", 90), ("flatcrown", 10)],
  plants: [("tall_grass", 12), ("chert", 8), ("bramble", 6)],

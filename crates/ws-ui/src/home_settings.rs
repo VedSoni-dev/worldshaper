@@ -204,15 +204,16 @@ fn ai(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) 
                 ui.stroke(c, 9.0, if sel { th.accent } else { th.ink3 }, 1.5);
                 if sel { ui.fill(c.inset(4.5), 4.5, th.accent); }
                 let (ink, ink_b) = if ok { (th.ink1, th.ink2) } else { (th.ink2, th.ink3) };
-                ui.text(r.x + 48.0, r.y + 10.0, p.label(), TextStyle::Headline, ink);
+                let (st1, st2, st3) = if ui.on_paper { (TextStyle::BookEm, super::craft::HAND, super::craft::HAND) } else { (TextStyle::Headline, TextStyle::Callout, TextStyle::Caption) };
+                ui.text(r.x + 48.0, r.y + 8.0, p.label(), st1, ink);
                 // Status on the right: a word and a dot, never colour alone.
                 let word = if !status.is_empty() { status } else if in_use { "In use" } else if ok { "Ready" } else { "Not available" };
                 let color = if in_use { th.good } else if ok { th.ink2 } else { th.warn };
-                let w = ui.measure(word, TextStyle::Caption).min(r.w * 0.45);
+                let w = ui.measure(word, st3).min(r.w * 0.45);
                 let sr = Rect::new(r.right() - 16.0 - w, r.y + 10.0, w, 22.0);
                 ui.fill(Rect::new(sr.x - 12.0, sr.y + 8.0, 6.0, 6.0), 3.0, color);
-                ui.text_in(sr, word, TextStyle::Caption, color, Align::Left);
-                ui.text_in(Rect::new(r.x + 48.0, r.y + 33.0, r.w - 64.0, 18.0), ai_blurb(p), TextStyle::Callout, ink_b, Align::Left);
+                ui.text_in(sr, word, st3, color, Align::Left);
+                ui.text_in(Rect::new(r.x + 48.0, r.y + 31.0, r.w - 60.0, 22.0), ai_blurb(p), st2, ink_b, Align::Left);
             }).clicked;
         });
         if clicked && !sel { app.ai_provider = p; ui.sound("click"); }

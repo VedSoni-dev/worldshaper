@@ -1,0 +1,11 @@
+#![enable(unwrap_variant_newtypes)]
+// Elites: a creature the night or the deep has made into something worse. Rolled once when it appears (moves.rs `promote`): 6 % by
+// night, 9 % in the deep, 20 % in dungeons, at most three alive, never before the second day. `tough` and `bite` in percent.
+// Always drops twice, always holds its first blow for 1.7 s (fair warning). `needs`: only what has these properties.
+[
+Elite(key: "ashen", title: "Ashen", line: "It has been in a fire and come out the other side of it.", tint: 0x4A4442, glow: 30, size: 6, tough: 170, bite: 115, adds: ["ember_breath"], aura: "ember", color: 0xE07A35, weight: 10),
+Elite(key: "hoarfrost", title: "Hoarfrost", line: "The puddles round it have skins.", tint: 0xBFD6E2, glow: 20, size: 6, tough: 180, bite: 110, adds: ["frost_breath"], aura: "frost", color: 0xA8D4EA, weight: 10),
+Elite(key: "swift", title: "Quick", line: "You will see where it was.", tint: 0x6E7F4A, glow: 0, size: 0, tough: 130, bite: 100, adds: ["rush", "pounce"], aura: "dust", color: 0xC9C08A, needs: [(Speed, 40)], weight: 10),
+Elite(key: "old", title: "Old", line: "Nobody has finished it yet. Several have started.", tint: 0x8A8378, glow: 0, size: 14, tough: 240, bite: 125, adds: ["ground_slam"], aura: "dust", color: 0x9A9184, weight: 8),
+Elite(key: "moonlit", title: "Moonlit", line: "It throws a shadow with nothing to throw it by.", tint: 0x9FA3D8, glow: 60, size: 4, tough: 150, bite: 110, adds: ["wing_gust"], aura: "glow_motes", color: 0xB9BDF2, weight: 8),
+]

@@ -110,7 +110,7 @@ pub struct Director {
     pub feuds: ArrayVec<Feud, 6>, pub past: Vec<Past>, pub taboo: ArrayVec<(u64, u64), 48>, pub made: ArrayVec<Made, 24>, pub legends: ArrayVec<(Sym, u32, u64), 6>,
     pub deeds: deeds::Deeds, pub probe: Probe, pub press: [u8; 12], pub press_at: [RegionId; 12],
     pub entry_cursor: Option<u32>, pub awaiting: ArrayVec<Await, 16>, pub last_entry_tick: u64, pub any_story: bool, pub any_turn: bool, pub g1: bool, pub g2: bool, pub prehistory: bool,
-    pub title: String, pub renown: Sym, pub proposed_now: u8, pub last_hp: u8, pub averting: bool, pub harm_last: Option<u64>, /** After a missed veto roll a whole kind rests until this tick. */ pub kind_sleep: [u64; 5],
+    pub title: String, pub renown: Sym, pub proposed_now: u8, pub last_hp: u8, pub averting: bool, /** a law of the player's own is showing its omen: the first Turn is on its way without help */ pub looms: bool, pub harm_last: Option<u64>, /** After a missed veto roll a whole kind rests until this tick. */ pub kind_sleep: [u64; 5],
     /// Lowest and highest villager id seen (names of the authored villagers, arrivals of strangers), strangers brought, names waiting for their bodies.
     pub retire: ArrayVec<Sym, 4>, pub first_villager: u32, pub last_villager: u32, pub strangers: u8, pub arrivals: ArrayVec<String, 4>,
     #[serde(skip)] scratch: Vec<EntityInfo>,
@@ -221,7 +221,7 @@ impl Director {
             self.tension = (self.tension as i32 + (raw - self.tension as i32) / 4).clamp(0, 100) as u8;
             self.probe = pr; self.deeds.upkeep(pos, tick);
         }
-        self.scan_history(law);
+        self.scan_history(law); self.looms = law.core.records.iter().any(|r| r.stage.shows_omen());
         if self.tension < 20 && tick.saturating_sub(self.last_entry_tick) >= 600 { self.boredom = (self.boredom + 1).min(100); }
         let mut gain = speed_pct(s) as u32 * (100 + 2 * self.boredom as u32) / 100 + (self.deeds.new_mag / 50).min(3) * 100; self.deeds.new_mag = 0;
         if self.phase == DPhase::Release { gain /= 2; }
@@ -266,7 +266,7 @@ impl Director {
     /// Queue an entry for the book and remember to pick up its id.
     pub(crate) fn record(&mut self, ops: &mut Vec<Op>, event: u32, main: bool, mut e: HistoryEntry) {
         // Cleaned here the way the book cleans it, so the entry can be recognised when it comes back with an id.
-        e.title = text::clean(&e.title, limits::NAME_LEN * 2); e.text = text::clean(&e.text, limits::LORE_LEN * 2);
+        e.title = text::clean(&e.title, limits::NAME_LEN * 3); e.text = text::clean(&e.text, limits::LORE_LEN * 2);
         if self.awaiting.is_full() { self.awaiting.remove(0); }
         self.awaiting.push(Await { event, hash: entry_hash(&e.title, &e.text, e.tick), main, tick: e.tick });
         ops.push(Op::Record(Box::new(e)));
@@ -330,7 +330,7 @@ impl Director {
         }
         // G1: the world must have noticed the player by tick 900. G2: a Turn must be on its way by tick 9600.
         if !self.g1 && tick >= 900 { if self.any_story { self.g1 = true; } else if let Some((i, b)) = self.pick(w, Pick::Whisper) { self.g1 = true; self.seed(w, i, b, true); return; } }
-        if !self.g2 && tick >= 9600 { if self.any_turn || self.pending != 0 { self.g2 = true; } else if let Some((i, b)) = self.pick(w, Pick::Turn) { self.g2 = true; self.seed(w, i, b, true); return; } }
+        if !self.g2 && tick >= 9600 { if self.any_turn || self.looms || self.pending != 0 { self.g2 = true; } else if let Some((i, b)) = self.pick(w, Pick::Turn) { self.g2 = true; self.seed(w, i, b, true); return; } }
         if let Some((i, b)) = self.pick(w, Pick::Regular) { self.seed(w, i, b, false); }
     }
     /// Tales are seasoning: at most one event in seven is a legend, unless the storyteller tells nothing else.
@@ -398,6 +398,7 @@ impl Director {
             if t.kind == EvKind::Feud && self.feuds.iter().filter(|f| f.stage != FeudStage::Settled).count() >= MAX_FEUDS { continue; }
             if !self.forbids_ok(w, t) || !self.needs_ok(w, t) { continue; }
             let Some(b) = self.bind(w, t) else { continue };
+            if mode == Pick::Regular && t.kind != EvKind::Legend && self.before_you(&b) && t.effects.iter().any(|e| matches!(e, defs::EffectDef::ProposeLaw { .. })) { continue; }
             if !b.has_cause() || self.is_taboo(b.taboo_key(t), tick) { continue; }
             // No new cause, no repeat: the same binding must have half again as many deeds behind it.
             if st.total > 0 && st.last_key == b.subject(t.id, t.kind != EvKind::Feud) && t.kind != EvKind::Legend && b.count < st.last_count + st.last_count / 2 + 1 { continue; }

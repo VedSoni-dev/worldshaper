@@ -186,6 +186,7 @@ pub mod flag {
     /** one of the 14 giants or a story boss: bosses.rs runs its fight */ pub const BOSS: u16 = 64; /** the Nemesis */ pub const NEMESIS: u16 = 128;
     /** one of its kind died beside it */ pub const GRIEF: u16 = 256; /** warned once already */ pub const WARNED: u16 = 512;
     /** ran into something hard during a rush */ pub const WALL: u16 = 1024; /** aim is locked for this move */ pub const LOCKED: u16 = 2048;
+    /** has let the player know it is there */ pub const NOTICED: u16 = 4096;
 }
 
 /// Fight state of one creature. Exists only while it matters (in a fight, an elite, a boss, the Nemesis).
@@ -436,7 +437,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl, m: &mut Mover, fight:
     }
     // a boss between acts (arriving, breaking, kneeling, at peace) stands and looks at you
     if now < m.hold_until { stand(w, e, k); if let Some(t) = entity::tgt(w, pl, e.target) { face(e, t.pos, 0.2); } e.anim = Anim::Idle; e.brain.cd = e.brain.cd.max(3); return true; }
-    if !(fight || flee) { m.set(flag::ENGAGED, false); return false; }
+    if !(fight || flee) { m.set(flag::ENGAGED, false); if hdist(pl.pos, e.pos) > 18.0 { m.set(flag::NOTICED, false); } return false; }
     let Some(t) = entity::tgt(w, pl, e.target) else { return false };
     if fight && e.target == EntityId::PLAYER && !pl.prey { return false; }
     let d = (hdist(t.pos, e.pos) - e.half_w - t.half_w).max(0.0);
@@ -459,6 +460,18 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl, m: &mut Mover, fight:
         return true;
     }
     if fight && !m.has(flag::ENGAGED) && d < 14.0 { m.set(flag::ENGAGED, true); if engage(w, e, k, m, &t, d) { return true; } }
+    // Fair warning: whatever comes for the player first lets itself be heard and seen, and holds its first blow. A horror and an elite
+    // for a second and a half, anything else for a second. Not when the player began it
+    if fight && e.target == EntityId::PLAYER && d < 14.0 && !m.has(flag::NOTICED | flag::BOSS | flag::NEMESIS) {
+        m.set(flag::NOTICED, true);
+        if e.brain.foe != EntityId::PLAYER {
+            let grim = m.elite.is_some() || w.reg.species(e.species).is_some_and(|s| s.tags.iter().any(|t| t.as_str() == "horror"));
+            let hold = (if grim { 34 } else { 22 }) * pace(w).0 / 100;
+            m.next_at = m.next_at.max(now + hold as u64); e.brain.cd = e.brain.cd.max(hold as u16);
+            if e.brain.state == State::Attack && !e.brain.has(bit::STRUCK) { e.brain.state = State::Chase; e.brain.t = 0; }
+            let v = if k.voice.is_some() { k.voice } else { sym!("growl") }; w.sound(e.pos, v, 1.0, if grim { 0.6 } else { 0.85 }); w.fx(e.pos + Vec3::Y * (e.height + 0.2), sym!("anger"), 0, 3);
+        }
+    }
     if fight {
         match m.habit {
             Habit::Sentinel if hdist(e.pos, e.brain.home.center()) > 22.0 && !m.has(flag::BOSS) => { e.brain.go(State::Return); let h = e.brain.home.center(); e.brain.set_dest(h); e.target = EntityId::NONE; m.set(flag::ENGAGED, false); return false; }
@@ -802,7 +815,7 @@ fn sweep(w: &mut World) {
 /// Night and the deep places make a few creatures into something worse. Looked at once, when they appear.
 fn promote(w: &mut World) {
     let first = w.moves.seen_id; let next = w.ents.next_id; w.moves.seen_id = next;
-    if first == 0 || first >= next || w.settings.mode != GameMode::Survival || w.tick < w.settings.ticks_per_day() / 2 { return; }
+    if first == 0 || first >= next || w.settings.mode != GameMode::Survival || w.time.day < 1 { return; }
     let l = lib(); if l.elites.is_empty() { return; }
     let alive = w.moves.movers.iter().filter(|m| m.elite.is_some()).count();
     if alive >= 3 { return; }

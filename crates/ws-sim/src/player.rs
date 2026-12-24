@@ -317,6 +317,8 @@ fn climb_value(w: &World, pos: Vec3, height: f32) -> u8 {
     v
 }
 
+/// Fair or Gentle: what grows and what lingers in the blood weakens you and leaves the rest to something with teeth.
+fn easy(w: &World) -> bool { matches!(w.settings.difficulty, Difficulty::Gentle | Difficulty::Fair) }
 fn touch_damage(w: &mut World, k: &physics::Contact, moving: bool) {
     if w.settings.mode == GameMode::Creative { return; }
     let fireproof = w.player.eff.get(Prop::Flammable) == 0;
@@ -810,7 +812,10 @@ pub fn hurt(w: &mut World, amount: u16, kind: DamageKind, by: EntityId) -> u16 {
     let amount = crate::moves_player::incoming(w, amount, kind, by); if amount == 0 { return 0; }
     if w.player.invuln > 0 && !matches!(kind, DamageKind::Hunger | DamageKind::Drown | DamageKind::Poison) { return 0; }
     let mut dmg = amount as u32;
-    if !by.is_none() && by != EntityId::PLAYER { dmg = dmg * match w.settings.difficulty { Difficulty::Gentle => 50, Difficulty::Fair => 100, Difficulty::Hard => 150, Difficulty::Brutal => 200 } / 100; }
+    if !by.is_none() && by != EntityId::PLAYER { dmg = dmg * match w.settings.difficulty { Difficulty::Gentle => 50, Difficulty::Fair => 100, Difficulty::Hard => 150, Difficulty::Brutal => 200 } / 100;
+        // the first two days are for learning what things do: they do it more softly (giants excepted)
+        if easy(w) && !w.moves.mover(by).is_some_and(|m| m.has(crate::moves::flag::BOSS)) { dmg = (dmg * match w.time.day { 0 => 65, 1 => 80, _ => 100 } / 100).max(1); }
+    }
     if matches!(kind, DamageKind::Blunt | DamageKind::Pierce | DamageKind::Fire | DamageKind::Cold | DamageKind::Shock | DamageKind::Magic) {
         let g = guard(w);
         dmg = (dmg * 60 / (60 + g)).max(1);
@@ -822,6 +827,8 @@ pub fn hurt(w: &mut World, amount: u16, kind: DamageKind, by: EntityId) -> u16 {
 
 fn hurt_raw(w: &mut World, dmg: u16, kind: DamageKind, by: EntityId) -> u16 {
     if w.player.dead { return 0; }
+    let mut dmg = dmg;
+    if easy(w) && by.is_none() && matches!(kind, DamageKind::Poison | DamageKind::Pierce) || kind == DamageKind::Poison && easy(w) { dmg = dmg.min(((w.player.hp - 5_000) / 1000).max(0) as u16); if dmg == 0 { return 0; } }
     let quiet = matches!(kind, DamageKind::Hunger | DamageKind::Poison);
     {
         let p = &mut w.player;
@@ -841,14 +848,52 @@ fn hurt_raw(w: &mut World, dmg: u16, kind: DamageKind, by: EntityId) -> u16 {
         // a charged wearer bites back
         let ch = w.player.eff.get(Prop::Charged); if ch >= 10 && !matches!(kind, DamageKind::Shock) { w.ops.push(Op::Hurt { who: by, amount: (ch / 10) as u16, kind: DamageKind::Shock, by: EntityId::PLAYER }); }
     }
-    if w.player.hp <= 0 { die(w, kind, by); }
+    if w.player.hp <= 0 { die(w, kind, by, dmg); }
     dmg
 }
 
 pub fn heal(w: &mut World, milli: i32) { let p = &mut w.player; if !p.dead { p.hp = (p.hp + milli).min(p.hp_max); } }
 
-fn die(w: &mut World, kind: DamageKind, by: EntityId) {
+/// What the page says about it: who or what, where, and the one thing that would have helped. Never more than two short sentences.
+fn last_words(w: &World, kind: DamageKind, by: EntityId, dmg: u16) -> (String, String) {
+    let p = &w.player; let at = BlockPos::from_vec(p.eye_pos()); let light = w.light_at(at); let under = !w.sees_sky(at) && w.light_raw(at) >> 4 < 4;
+    let name = |id: EntityId| -> Option<String> {
+        if by == EntityId::PLAYER || id.is_none() { return None; }
+        if let Some(n) = w.mind.name(id) { return Some(n.to_string()); }
+        let e = w.ents.get(id)?; if let Some(b) = crate::moves::lib().boss_of(e.species) { return Some(b.name.clone()); }
+        let n = w.reg.species(e.species)?.name.to_lowercase(); let an = if n.starts_with("the ") { "" } else if n.starts_with(['a', 'e', 'i', 'o', 'u']) { "An " } else { "A " };
+        let mut s = format!("{an}{n}"); if let Some(c) = s.get(0..1) { let c = c.to_uppercase(); s.replace_range(0..1, &c); } Some(s)
+    };
+    let who = name(by); let dark = light < 4;
+    let place = if under { " underground" } else if w.time.is_night() { " in the night" } else { "" };
+    let line = match (kind, &who) {
+        (DamageKind::Fall, None) => format!("You fell {} blocks. Crouch near an edge and you will not step over it.", (dmg as f32 / 8.0 + 3.5).round() as u32),
+        (DamageKind::Drown, _) => "You ran out of air under water. The bubbles by your belt count the breaths left.".into(),
+        (DamageKind::Hunger, _) => "You starved. Berries, bread, anything: eat when the belly line runs short.".into(),
+        (DamageKind::Poison, None) => "The poison finished what something else began. A salve or a full belly outlasts it.".into(),
+        (DamageKind::Fire, None) => "You burned. Water puts it out, and so does getting off whatever is alight.".into(),
+        (DamageKind::Cold, None) => "The cold got into you. A fire close by, or something woollen, keeps it out.".into(),
+        (DamageKind::Shock, None) => "A spark went through you. Wet ground and copper both carry it.".into(),
+        (DamageKind::Magic, None) => "Magic did it, and not on purpose. Stand further from a spell than you think.".into(),
+        (_, None) if by == EntityId::PLAYER => "It was your own doing.".into(),
+        (_, None) => {
+            // what stands there and pricks: name it
+            let f = BlockPos::from_vec(p.pos + Vec3::Y * 0.1); let mut worst = (0u8, Sym::NONE);
+            for dy in -1..=2 { for dz in -1..=1 { for dx in -1..=1 { let b = w.block(f.offset(dx, dy, dz)); let s = w.reg.bprops(b).get(Prop::Sharp); if s > worst.0 { worst = (s, w.reg.block(b).key); } } } }
+            if worst.0 >= 10 { format!("{} did it, a prick at a time. Stand still or go round; it only cuts who pushes through.", w.reg.name(Thing::block(worst.1))) } else { "Something sharp or heavy, and nobody behind it. Look up, and look where you step.".into() }
+        }
+        (_, Some(n)) => format!("{n} killed you{place}. {}", if dark { "It was dark, and you had no light by you." } else if p.stamina < 20_000 { "You were out of breath." } else if guard(w) == 0 { "You wore nothing against it." } else { "Step aside when it draws back; the blow comes after." }),
+    };
+    (who.unwrap_or_else(|| "nobody".into()), line)
+}
+
+fn die(w: &mut World, kind: DamageKind, by: EntityId, dmg: u16) {
     let at = BlockPos::from_vec(w.player.pos);
+    if !w.pocket {
+        let (who, line) = last_words(w, kind, by, dmg);
+        w.law.record(HistoryEntry { tick: w.tick, kind: EntryKind::Death, title: "You died".into(), text: line.clone(), weight: 25, cause: Cause { kind: CauseKind::Deed, actor: who, actor_id: EntityId::PLAYER, at, line, ..Default::default() }, ..Default::default() });
+        w.hud_dirty = true;
+    }
     { let p = &mut w.player; p.hp = 0; p.dead = true; p.vel = Vec3::ZERO; p.digging = false; p.eating = None; p.sleeping = false; p.mounted = EntityId::NONE; p.talk = EntityId::NONE; p.crate_open = None; p.flags = 0; p.poison = 0; p.felling.clear(); p.casting = None; }
     w.time.lapse = 1;
     w.emit(at, by, EventKind::PlayerDied { kind });
@@ -883,6 +928,19 @@ pub fn respawn(w: &mut World) {
     let p = &mut w.player;
     p.pos = pos; p.prev = pos; p.vel = Vec3::ZERO; p.yaw = yaw; p.input.yaw = yaw; p.pitch = 0.0; p.input.pitch = 0.0; p.input.dir = [0.0, 0.0];
     p.dead = false; p.hp = p.hp_max; p.food = 60_000; p.stamina = FULL; p.breath = 300; p.invuln = 60; p.dig_at = None; p.dig_progress = 0;
+    let easy = easy(w);
+    // nobody waits at the bedside: what hunted you has lost you, and what stands too close moves off
+    for e in &mut w.ents.list {
+        if !e.alive || e.kind != EntKind::Creature || e.owner == EntityId::PLAYER || e.pos.distance(pos) > 64.0 || w.moves.mover(e.id).is_some_and(|m| m.has(crate::moves::flag::BOSS)) { continue; }
+        // on Fair the night gives a sleeper room
+        if easy && !e.persist && e.brain.pack == 0 && w.creatures.kinds.get(e.def as usize).is_some_and(|k| k.cat == crate::entity::CAT_DARK) { e.alive = false; continue; }
+        if e.target == EntityId::PLAYER || e.brain.foe == EntityId::PLAYER {
+            e.target = EntityId::NONE; e.brain.foe = EntityId::NONE; e.brain.set(crate::entity::bit::FORCED, false); e.brain.go(crate::entity::State::Idle); e.goal = GoalKind::Idle; e.goal_ticks = 0;
+        }
+        if e.pos.distance(pos) < 20.0 && e.props.get(Prop::Aggressive) >= 40 { e.brain.go(crate::entity::State::Flee); let d = e.pos + (e.pos - pos).with_y(0.0).normalize_or(Vec3::X) * 24.0; e.brain.set_dest(d); }
+        e.brain.cd = e.brain.cd.max(200);
+    }
+    for m in &mut w.moves.movers { m.set(crate::moves::flag::NOTICED, false); }
     let at = BlockPos::from_vec(pos); w.emit(at, EntityId::PLAYER, EventKind::Respawned);
 }
 

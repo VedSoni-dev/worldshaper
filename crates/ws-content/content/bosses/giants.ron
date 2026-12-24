@@ -189,7 +189,7 @@
     music: "wonder",
 ),
 (
-    key: "slagmother", name: "The Slagmother", epithet: "who was poured, not born", hours: Any, returns: 10, arena: 19.0, tough: 435,
+    key: "slagmother", name: "The Slagmother", epithet: "who was poured, not born", hours: Any, returns: 10, arena: 19.0, tough: 420, bite: 80,
     phases: [
         (title: "She comes up out of the ember", gap: 23, moves: ["sl_slam", "sl_spit", "sl_run", "sl_backhand"], arena: [Fx(fx: "flame", color: 0xE08A45, n: 12, r: 14), Sound(sound: "fire", pitch: 0.6)]),
         (title: "The floor remembers being liquid", gap: 20, moves: ["sl_slam", "sl_spit", "sl_run", "sl_backhand", "sl_breath", "sl_dive", "sl_crust"], arena: [Zone(r: 2.4, dmg: 4, hurt: Fire, status: Burn, ticks: 900, n: 5, spread: 13, color: 0xE08A45, fx: "flame"), Shake(0.4)]),
@@ -205,7 +205,7 @@
     music: "boss",
 ),
 (
-    key: "capfather", name: "The Capfather", epithet: "whose garden you are standing in", hours: Any, returns: 10, arena: 18.0, gentle: true, tough: 210,
+    key: "capfather", name: "The Capfather", epithet: "whose garden you are standing in", hours: Any, returns: 10, arena: 18.0, gentle: true, tough: 200, bite: 75,
     phases: [
         (title: "He would like you off the moss", gap: 25, moves: ["cf_slam", "cf_spores", "cf_puff", "cf_mycelium"], arena: [Fx(fx: "poison", color: 0xC9BFA6, n: 12, r: 12), Scatter(block: "puffcap", n: 8, r: 14)]),
         (title: "He pulls up his roots", gap: 21, moves: ["cf_slam", "cf_spores", "cf_puff", "cf_mycelium", "cf_ring", "cf_bounce", "cf_rot"], arena: [Zone(r: 2.6, dmg: 1, hurt: Poison, status: Slow, ticks: 1000, n: 5, spread: 13, color: 0x7FA04A, fx: "poison"), Pillars(block: "bouncecap", n: 5, r: 12, h: 1)]),

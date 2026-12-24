@@ -9,7 +9,7 @@ pub const DC_MIN: u64 = 120_000;
 pub const DC_STEP: u64 = 20_000;
 pub const DC_SEC: u64 = 2_000;
 /// Minute at which slot k (1-based) opens, then +20 each.
-pub const SLOT_MIN: [u64; 24] = [10, 22, 35, 49, 64, 79, 94, 109, 125, 141, 158, 174, 191, 208, 225, 243, 260, 278, 296, 314, 332, 350, 368, 387];
+pub const SLOT_MIN: [u64; 24] = [10, 20, 31, 43, 56, 70, 85, 101, 117, 134, 151, 168, 186, 204, 222, 241, 259, 278, 296, 314, 332, 350, 368, 387];
 pub const THETA: [u32; 3] = [1000, 2500, 6000];
 pub const TIER_WEIGHT: [u16; 3] = [1, 3, 8];
 /// Slot number at which a tier may first be enacted.
@@ -132,10 +132,10 @@ pub struct Gov {
     pub used: u16, pub skipped: u16, pub seen: u16, pub bonus: u16, pub last_enact_dc: u64, pub open_since_dc: u64, pub was_open: bool,
     pub g_fb: u8, pub last_bonus_dc: u64, pub hold: bool, pub first_law_tick: Option<u64>, pub forming_shown: bool, pub last_escalation_dc: u64, pub d_now: u16, pub retry_dc: u64,
     /// Slot laws from the player's own deeds since the last one from outside (Director, magic, a village custom).
-    pub since_outside: u8, pub last_weave_dc: u64,
+    pub since_outside: u8, pub last_weave_dc: u64, /** the last lasting law made by magic */ pub last_bend_dc: u64,
 }
 impl Default for Gov {
-    fn default() -> Self { Gov { used: 0, skipped: 0, seen: 0, bonus: 0, last_enact_dc: 0, open_since_dc: 0, was_open: false, g_fb: 100, last_bonus_dc: 0, hold: false, first_law_tick: None, forming_shown: false, last_escalation_dc: 0, d_now: 0, retry_dc: 0, since_outside: 0, last_weave_dc: 0 } }
+    fn default() -> Self { Gov { used: 0, skipped: 0, seen: 0, bonus: 0, last_enact_dc: 0, open_since_dc: 0, was_open: false, g_fb: 100, last_bonus_dc: 0, hold: false, first_law_tick: None, forming_shown: false, last_escalation_dc: 0, d_now: 0, retry_dc: 0, since_outside: 0, last_weave_dc: 0, last_bend_dc: 0 } }
 }
 
 /// Everything saved besides `laws` and `history`.

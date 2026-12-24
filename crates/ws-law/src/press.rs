@@ -34,7 +34,8 @@ impl LawState {
         let t = THETA[tier as usize] as u64 * 100 / self.core.speed.max(1) as u64 * g as u64 / 100;
         (t << reverts.min(2)).max(1)
     }
-    pub(crate) fn pct(&self, r: &Record, tier: Tier, g: u32) -> u32 { (r.pts as u64 * 100 / self.theta(tier, r.reverts, g)).min(999) as u32 }
+    /// The governor's ease never helps back what the player has undone: that costs its full double price.
+    pub(crate) fn pct(&self, r: &Record, tier: Tier, g: u32) -> u32 { let g = if r.reverts > 0 { 100 } else { g }; (r.pts as u64 * 100 / self.theta(tier, r.reverts, g)).min(999) as u32 }
     /// The Turning: the first sunset on the divergence clock (the real first sunset at Normal speed).
     fn turning_dc(&self) -> u64 { self.core.day_ticks / 2 * 100 }
     fn shift(&self) -> u64 { if self.core.classic { self.turning_dc().saturating_sub(10 * DC_MIN) } else { 0 } }
@@ -255,7 +256,7 @@ impl LawState {
         let dc = self.core.dc;
         let open = self.regular_opened(dc).min(20_000) as u16;
         let g = &mut self.core.gov;
-        while g.seen < open { g.seen += 1; if g.hold && g.first_law_tick.is_some() { g.skipped = g.skipped.saturating_add(1); } }
+        while g.seen < open { g.seen += 1; if g.hold && g.used >= g.seen && g.first_law_tick.is_some() { g.skipped = g.skipped.saturating_add(1); } }
         let avail = (g.seen as i32 + g.bonus as i32) - (g.used as i32 + g.skipped as i32);
         // One open slot and two banked; the rest are forfeit.
         if avail > 3 { g.skipped = g.skipped.saturating_add((avail - 3) as u16); }
@@ -280,7 +281,7 @@ impl LawState {
         let omen = inst::omen(&tp.t, &self.core.records[i].names);
         let text = format!("{} The world has started to take it personally. Keep going and it becomes a law. Ease off and it passes.", cause.line);
         let entry = match self.core.records[i].omen_entry.and_then(|e| self.entry_ix(e)) {
-            Some(ix) => { let h = &mut self.history[ix]; h.title = text::clean(&omen, limits::NAME_LEN * 2); h.text = text::clean(&text, PAGE_LEN); h.cause = cause; h.weight = 35; h.kind = EntryKind::Omen; h.id }
+            Some(ix) => { let h = &mut self.history[ix]; h.title = text::clean(&omen, limits::NAME_LEN * 3); h.text = text::clean(&text, PAGE_LEN); h.cause = cause; h.weight = 35; h.kind = EntryKind::Omen; h.id }
             None => self.push_entry(tick, EntryKind::Omen, omen.clone(), text, cause, None, 35),
         };
         let r = &mut self.core.records[i];
@@ -299,7 +300,7 @@ impl LawState {
         if let Some(ix) = self.core.records[i].omen_entry.and_then(|e| self.entry_ix(e)) {
             let day = self.day(tick);
             let h = &mut self.history[ix];
-            h.title = text::clean(&format!("It passed: {}", inst::lower_first(&omen)), limits::NAME_LEN * 2);
+            h.title = text::clean(&format!("It passed: {}", inst::lower_first(&omen)), limits::NAME_LEN * 3);
             h.text = text::clean(&format!("{} Day {day}: you eased off, and the world let it go. For now.", cause.line), PAGE_LEN); h.cause = cause; h.weight = 15;
         }
         let r = &mut self.core.records[i];
@@ -354,11 +355,12 @@ impl LawState {
         let (mut stirring, mut looming, mut omens) = (count(self, |r| r.stage == Stage::Stirring), count(self, |r| r.stage == Stage::Looming), count(self, |r| r.stage.shows_omen()));
         for (_, i, to_looming) in rising {
             if to_looming {
-                if looming >= LOOMING_CAP || omens >= OMEN_CAP { continue; }
+                // What the player is busy with is never kept waiting behind what merely happens to them.
+                let own = self.weight_of(&self.core.records[i]) >= 100; if looming >= LOOMING_CAP + own as usize * 2 || omens >= OMEN_CAP + own as usize { continue; }
                 let tp = &cp.tpl[cp.by_key[&self.core.records[i].tpl] as usize];
                 looming += 1; omens += 1; stirring = stirring.saturating_sub(1);
                 self.omen_begin(i, tp, w, ops);
-            } else if stirring < STIRRING_CAP {
+            } else if stirring < STIRRING_CAP || (stirring < STIRRING_CAP * 2 && self.weight_of(&self.core.records[i]) >= 100) {
                 stirring += 1;
                 let r = &mut self.core.records[i]; r.stage = Stage::Stirring; r.stage_tick = tick;
                 ops.push(Op::Fx { at: r.centroid(Self::player_pos(w)), fx: sym("glow_motes"), color: 0, sound: sym("hover") });
@@ -434,6 +436,11 @@ impl LawState {
             }
         }
     }
+    /// Would there be room for it, before anything is said about it?
+    fn fits(&self, tp: &Tpl, r: &Record, pct: u32) -> bool {
+        let c = Cand { key: inst::instance_key(tp.t.law.key, r.bind), aspect: tp.t.aspect, bind: r.bind, tier: tp.t.tier, group: tp.t.group, rules: tp.t.law.rules.len(), replaces: tp.t.law.replaces.clone() };
+        self.admit(&c, pct).is_ok()
+    }
     fn propose_queued(&mut self, qi: usize, w: &dyn WorldRead, ops: &mut Vec<Op>) -> bool {
         let Some(q) = self.core.queue.get_mut(qi) else { return false };
         q.tries = q.tries.saturating_add(1);
@@ -484,15 +491,17 @@ impl LawState {
         let (win, el) = (self.catchup_window(since), dc.saturating_sub(since));
         if el * 2 < win { return; }
         // Nothing of the player's own has come near for a good while: then what everybody does will have to do.
-        let any = faint_ok || el * 2 >= win * 3;
-        let mut forced = self.core.records.iter().position(|r| r.forced && !r.escalating && r.stage.shows_omen());
+        let any = faint_ok || el >= win * 3;
+        let mut forced = self.core.records.iter().position(|r| r.forced && !r.escalating && r.stage.shows_omen() && r.blocked_dc <= dc && (any || self.weight_of(r) >= attend::FAINT));
         if forced.is_none() {
             let wild = self.wild();
             let mut best: Option<(u32, usize)> = None;
             for (i, r) in self.core.records.iter().enumerate() {
                 let Some(tp) = cp.by_key.get(&r.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
                 if r.pts == 0 || r.blocked_dc > dc || r.held.is_some() || r.escalating || r.stage == Stage::Proposed || tp.t.wild > wild || !self.tier_open(tp.t.tier) || !self.gates_ok(tp, r.bind, g, w.registry()) { continue; }
-                if !any && self.weight_of(r) < attend::FAINT { continue; }
+                // What the player threw out comes back when it is earned in full, not because a slot is empty.
+                if r.reverts > 0 && self.pct(r, tp.t.tier, 100) < 100 { continue; }
+                if (!any && self.weight_of(r) < attend::FAINT) || !self.fits(tp, r, self.pct(r, tp.t.tier, g).max(125)) { continue; }
                 let rank = self.rank(r, self.pct(r, tp.t.tier, g));
                 if best.is_none_or(|b| rank > b.0) { best = Some((rank, i)); }
             }
@@ -508,7 +517,7 @@ impl LawState {
             if tick.saturating_sub(r.stage_tick) < 1200 { return; }
             let (key, bind) = (r.tpl, r.bind);
             let pct = cp.by_key.get(&key).map(|t| self.pct(r, cp.tpl[*t as usize].t.tier, g)).unwrap_or(0);
-            if !self.propose_record(cp, key, bind, pct.max(125), How::Forced, START_STRENGTH, w, ops) { self.core.records[i].forced = false; }
+            if !self.propose_record(cp, key, bind, pct.max(125), How::Forced, START_STRENGTH, w, ops) && let Some(r) = self.core.records.get_mut(i) { r.forced = false; r.blocked_dc = r.blocked_dc.max(dc + 5 * DC_MIN); }
         }
     }
 
@@ -518,6 +527,14 @@ impl LawState {
         if !c.classic || c.gov.first_law_tick.is_some() || !c.approved.is_empty() { return; }
         let (dc, t) = (c.dc, self.turning_dc());
         if dc < c.gov.retry_dc { return; }
+        // Whoever leads later in the afternoon gets an omen too, so the bell never has to choose something nobody meant.
+        if c.gov.forming_shown && dc < t.saturating_sub(DC_MIN) && dc / DC_STEP != dc.saturating_sub(c.speed as u64) / DC_STEP {
+            let cp = self.rt.cp.clone();
+            if let Some((key, bind, _, _)) = self.turning_order(&cp, w).first().copied() && let Ok(i) = self.record_ix(key, bind) && !self.core.records[i].stage.shows_omen() && self.core.records.iter().filter(|r| r.stage.shows_omen()).count() < OMEN_CAP {
+                self.core.records[i].forced = true; let tp = &cp.tpl[cp.by_key[&key] as usize]; self.omen_begin(i, tp, w, ops);
+            }
+        }
+        let c = &self.core;
         if !c.gov.forming_shown && (dc as u128) * 10 >= (t as u128) * 8 {
             // The book opens its Forming page for whatever leads.
             let cp = self.rt.cp.clone();
@@ -588,7 +605,10 @@ impl LawState {
         q.push(Queued { law, tick, tries: 0 });
     }
     pub(crate) fn enact_inner(&mut self, mut law: Law, tick: u64) -> Option<LawId> {
-        if let Some(i) = self.core.approved.iter().position(|a| a.key == law.key) { let ap = self.core.approved.remove(i); return self.install(law, ap, tick); }
+        if let Some(i) = self.core.approved.iter().position(|a| a.key == law.key) { let ap = self.core.approved.remove(i);
+            // two of them can be on their way when there is room for one
+            if self.laws.len() >= limits::ACTIVE_LAWS && !self.prune_one() { return None; }
+            return self.install(law, ap, tick); }
         // From outside: mind, magic, the Director, or the player's own truths.
         if !crate::clamp_law(&mut law) { return None; }
         if self.laws.len() >= limits::ACTIVE_LAWS && !self.prune_one() { return None; }
@@ -599,6 +619,9 @@ impl LawState {
         let paced = !never_refused && law.expires.is_none();
         // They are never refused, but a spoken law or a rite still counts as the world's change for that slot when one is open.
         let counts = paced || ((spoken || rite) && law.expires.is_none() && self.core.gov.first_law_tick.is_some() && self.slots_open() >= 1);
+        // Lasting magic is always let in, but a slip of the tongue every other minute may not fill the book: what follows closely wears off in a day.
+        if law.expires.is_none() && law.cause.kind == CauseKind::Magic && self.core.gov.last_bend_dc != 0 && self.core.dc.saturating_sub(self.core.gov.last_bend_dc) < 25 * DC_MIN { law.expires = Some(tick + self.core.day_ticks); }
+        else if law.cause.kind == CauseKind::Magic && law.expires.is_none() { self.core.gov.last_bend_dc = self.core.dc.max(1); }
         if paced && !(self.slot_free_now() && self.outside_turn()) { self.enqueue(law, tick); return None; }
         let (tier, group, aspect) = outside_class(&law);
         let bind = law.cause.thing.unwrap_or_default();

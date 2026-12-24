@@ -120,12 +120,15 @@ pub fn kind_from(d: &SpeciesDef, p: &Props) -> Kind {
     for r in &d.rules { match r.on { Trigger::Sees { .. } => bits |= K_SEES, Trigger::Hears { .. } => bits |= K_HEARS, _ => {} } }
     let cat = if tag(sym!("dark")) { CAT_DARK } else if bits & K_HUNTER != 0 { CAT_PREDATOR } else { CAT_GRAZER };
     let leg = d.body.leg_pct as f32 / 100.0;
-    let (w, h) = match d.body.plan {
+    let (w, h): (f32, f32) = match d.body.plan {
         BodyPlan::Stalker => (0.22, 1.5), BodyPlan::Skeletal | BodyPlan::Shade => (0.2, 1.05), BodyPlan::Spider => (0.5, 0.5), BodyPlan::Centipede => (0.3, 0.6), BodyPlan::Worm => (0.3, 0.35), BodyPlan::Tentacled => (0.45, 0.9), BodyPlan::Jelly => (0.4, 0.8), BodyPlan::Mask => (0.3, 0.5), BodyPlan::Swarm => (0.5, 0.8),
         BodyPlan::Treant => (0.35, 1.5), BodyPlan::Golem => (0.45, 1.1), BodyPlan::Dragon => (0.5, 0.8), BodyPlan::Centaur => (0.35, 1.2),
         BodyPlan::Quadruped => (0.30, 0.55 + 0.3 * leg), BodyPlan::Biped => (0.25, 1.0), BodyPlan::Bird => (0.22, 0.5), BodyPlan::Fish => (0.2, 0.3), BodyPlan::Serpent => (0.25, 0.3),
         BodyPlan::Bug => (0.2, 0.3), BodyPlan::Blob => (0.4, 0.7), BodyPlan::Ray => (0.45, 0.15), BodyPlan::Crab => (0.35, 0.35), BodyPlan::Giant => (0.3, 1.0), BodyPlan::Person => (0.17, 1.0), BodyPlan::Wisp => (0.25, 0.8),
     };
+    // a giant is as wide as it looks: nobody fights one from inside its ribs
+    let g = (d.body.girth_pct as f32 / 100.0 - 1.0).clamp(0.0, 1.0);
+    let w = if bits & K_GIANT == 0 { w } else { match d.body.plan { BodyPlan::Quadruped | BodyPlan::Golem | BodyPlan::Crab | BodyPlan::Dragon | BodyPlan::Centaur => w.max(0.40) + 0.2 * g, BodyPlan::Giant => w + 0.2 * g, _ => w } };
     Kind { hp, dmg, bits, cat, w, h, voice: d.voice }
 }
 
@@ -133,7 +136,7 @@ pub fn kind_from(d: &SpeciesDef, p: &Props) -> Kind {
 pub fn refresh_body(e: &mut Entity, k: &Kind) {
     let size = e.props.get(Prop::Size) as f32; let baby = e.brain.has(bit::BABY);
     let s = (if size > 0.0 { 0.25 + 3.75 * size / 100.0 } else { 1.0 }) * if baby { 0.55 } else { 1.0 };
-    e.scale = s; e.half_w = (k.w * s).clamp(0.12, 1.3); e.height = (k.h * s).clamp(0.2, 6.0);
+    e.scale = s; e.half_w = (k.w * s).clamp(0.12, if k.bits & K_GIANT != 0 { 2.3 } else { 1.3 }); e.height = (k.h * s).clamp(0.2, 6.0);
     let hp = if baby { (k.hp / 2).max(1) } else { k.hp };
     if e.hp_max != hp { e.hp = ((e.hp as u32 * hp as u32).div_ceil(e.hp_max.max(1) as u32)).min(hp as u32) as u16; e.hp_max = hp; }
 }

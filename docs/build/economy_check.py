@@ -23,6 +23,7 @@ BASE_STATIONS = ["Bench", "Hearth", "Kiln", "Forge", "Loom", "Resonator"]
 CANON_ITEMS = "stick cord fiber knapped_chert char russet wen bellmetal harrow keening resin feather hide wool_tuft bone fang salt_pinch lumen_dust gloam_dust egg raw_meat cooked_meat raw_fish cooked_fish bread hullgrain knobroot duskberry gourd honeycomb stew hullgrain_seed knobroot_seed gourd_seed pick axe spade sickle hoe blade spear maul bow arrow sling shield helm vest leggings boots bucket water_bucket striker essence focus_stone history_book".split()
 # Handed over by engine code, not by content (say why).
 ENGINE_GIVES = {"essence": "befriending or defeating a creature (ws-create)", "egg": "fenhens lay at dawn (ws-sim)"}
+ENGINE_GIVES.update({k: "a torn page: put in a pack, a crate or the ground by ws-law/src/story_pages.rs" for k in "page_direction page_gravity page_heat page_light page_scale page_sound page_space page_time page_water".split()})
 # Items the engine acts on by key or role with no rule of their own (economy.md "Engine roles").
 ENGINE_USES = set("pack chart map_shard grapnel ray_kite hand_lantern ore_compass bellows_pump saddle waystone_key bellows history_book".split())
 USEFUL_ROLES = {"Tool", "Weapon", "Armor", "Food", "Seed", "Bucket", "Book", "Focus", "Essence", "Ammo", "Bow", "Shield"}

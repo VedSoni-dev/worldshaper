@@ -48,7 +48,7 @@
 (key: "null_powder", inputs: [(Exact((kind: Item, key: "null_grit")), 2), (Exact((kind: Item, key: "salt_pinch")), 1)], output: ((kind: Item, key: "null_powder"), 2), known: true),
 (key: "keepsake_brooch", inputs: [(Exact((kind: Item, key: "amber")), 1), (Exact((kind: Item, key: "agate")), 1), (Exact((kind: Item, key: "wen")), 1)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "keepsake_brooch"), 1), known: true),
 // ---- Traps and lures
-(key: "gossamer_snare", inputs: [(Exact((kind: Item, key: "drift_silk")), 2), (Exact((kind: Item, key: "stick")), 2)], output: ((kind: Item, key: "gossamer_snare"), 1), known: true),
+(key: "gossamer_snare", inputs: [(Exact((kind: Item, key: "drift_silk")), 2), (Exact((kind: Item, key: "stick")), 2)], station: Loom, ticks: 40, output: ((kind: Item, key: "gossamer_snare"), 1), known: true),
 (key: "smudge_pot", inputs: [(Exact((kind: Item, key: "dung_cake")), 2), (Exact((kind: Item, key: "bowl")), 1), (Exact((kind: Block, key: "moss")), 1)], output: ((kind: Item, key: "smudge_pot"), 1), known: true),
 (key: "ember_mine", inputs: [(Exact((kind: Item, key: "ember_gland")), 2), (Exact((kind: Block, key: "clay")), 1), (Exact((kind: Item, key: "fiber")), 1)], output: ((kind: Item, key: "ember_mine"), 2), known: true),
 (key: "agate_marbles", inputs: [(Exact((kind: Item, key: "agate")), 2)], output: ((kind: Item, key: "agate_marbles"), 4), known: true),

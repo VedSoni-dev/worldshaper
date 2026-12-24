@@ -32,7 +32,7 @@
 (key: "dig", when: [AimBlock, Not(Dug), Still(40)], after: 60, pri: 60, done: (Dug, 2), icon: "stone", short: "hold {Dig}",
   text: "{target}. Hold {Dig} and it comes loose."),
 (key: "place", when: [HoldBlock, AimBlock, Not(Placed)], after: 50, pri: 62, done: (Placed, 2), icon: "{held_thing}", short: "{Use} to place",
-  text: "You're holding {held}. {Use} sets it down where you look."),
+  text: "In your hand: {held}. {Use} sets it down where you look."),
 (key: "talk", when: [AimVillager], after: 20, pri: 78, done: (Talked, 2), icon: "person", short: "{Talk} to talk",
   text: "{target} is looking at you. {Talk}, then say anything at all."),
 (key: "creature", when: [AimCreature, Not(Killed)], after: 80, shows: 1, pri: 45, icon: "eye", short: "hit or feed",

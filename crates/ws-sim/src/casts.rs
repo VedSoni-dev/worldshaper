@@ -62,7 +62,7 @@ fn arrive(w: &mut World) {
     else if w.moves.casts.todo.is_empty() { return; }
     let mut places = w.generator.places_near(at.x, at.z, MAKE); settlements(&w.generator, at, &mut places);
     let inside = |p: &BlockPos| p.x.unsigned_abs() < WORLD_LIMIT as u32 - 64 && p.z.unsigned_abs() < WORLD_LIMIT as u32 - 64;
-    places.retain(|p| inside(&p.anchor) && !w.moves.casts.done.contains(&p.anchor));
+    places.retain(|p| inside(&p.anchor) && !spawn::first_day(w, p.anchor.center()) && !w.moves.casts.done.contains(&p.anchor));
     w.moves.casts.todo = places.iter().take(16).map(|p| p.anchor).collect();
     let bodies: usize = w.moves.casts.out.values().map(|c| c.who.iter().filter(|m| m.id != 0 && c.stored.is_empty()).count()).sum();
     if bodies >= MAX_BODIES { return; }

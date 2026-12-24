@@ -109,7 +109,7 @@ impl LawState {
 
     /// Add an entry written by someone else (mind, Director, sim). Text is cleaned, the id is assigned here.
     pub fn record(&mut self, mut e: HistoryEntry) -> EntryId {
-        e.title = text::clean(&e.title, limits::NAME_LEN * 2); e.text = text::clean(&e.text, limits::LORE_LEN * 2); e.weight = e.weight.min(100);
+        e.title = text::clean(&e.title, limits::NAME_LEN * 3); e.text = text::clean(&e.text, limits::LORE_LEN * 2); e.weight = e.weight.min(100);
         e.cause.line = text::clean(&e.cause.line, limits::LORE_LEN); e.cause.actor = text::clean(&e.cause.actor, limits::NAME_LEN); e.cause.counts.truncate(4); e.cause.from.truncate(8);
         if let Some(b) = &mut e.believed { *b = text::clean(b, limits::LORE_LEN); }
         // The Director writes the entry for its own events. If the law it proposed for one is already here without a page, this is the page.
@@ -343,7 +343,7 @@ impl LawState {
         }
     }
     pub(crate) fn push_entry(&mut self, tick: u64, kind: EntryKind, title: String, text: String, cause: Cause, law: Option<LawId>, weight: u8) -> EntryId {
-        self.push(HistoryEntry { id: EntryId(0), tick, kind, title: text::clean(&title, limits::NAME_LEN * 2), text: text::clean(&text, limits::LORE_LEN * 2), cause, law, believed: None, weight })
+        self.push(HistoryEntry { id: EntryId(0), tick, kind, title: text::clean(&title, limits::NAME_LEN * 3), text: text::clean(&text, limits::LORE_LEN * 2), cause, law, believed: None, weight })
     }
     fn push(&mut self, mut e: HistoryEntry) -> EntryId {
         let id = EntryId(self.core.next_entry.max(1)); self.core.next_entry = id.0.saturating_add(1); e.id = id;
@@ -410,7 +410,7 @@ impl LawState {
         }
         c.meta = meta;
         self.history.truncate(limits::HISTORY_ENTRIES);
-        for h in &mut self.history { h.title = text::clean(&h.title, limits::NAME_LEN * 2); h.text = text::clean(&h.text, limits::LORE_LEN * 2); h.weight = h.weight.min(100); h.cause.line = text::clean(&h.cause.line, limits::LORE_LEN); h.cause.actor = text::clean(&h.cause.actor, limits::NAME_LEN); h.cause.counts.truncate(4); h.cause.from.truncate(8); c.next_entry = c.next_entry.max(h.id.0.saturating_add(1)); }
+        for h in &mut self.history { h.title = text::clean(&h.title, limits::NAME_LEN * 3); h.text = text::clean(&h.text, limits::LORE_LEN * 2); h.weight = h.weight.min(100); h.cause.line = text::clean(&h.cause.line, limits::LORE_LEN); h.cause.actor = text::clean(&h.cause.actor, limits::NAME_LEN); h.cause.counts.truncate(4); h.cause.from.truncate(8); c.next_entry = c.next_entry.max(h.id.0.saturating_add(1)); }
         c.records.truncate(RECORD_CAP); c.records.sort_by_key(|r| (r.tpl, r.bind)); c.records.dedup_by(|a, b| (a.tpl, a.bind) == (b.tpl, b.bind));
         for r in &mut c.records { clamp_names(&mut r.names); r.quote = text::clean(&r.quote, limits::SAY_LEN); r.reverts = r.reverts.min(8); r.pts = r.pts.min(1 << 24); r.serial &= 0x0FFF_FFFF; }
         c.queue.truncate(QUEUE_CAP); c.queue.retain_mut(|q| clamp_law(&mut q.law));
@@ -436,6 +436,8 @@ impl LawState {
         harvested.clear(); planted.clear();
         for e in events { match e.kind { EventKind::Harvested { .. } => harvested.push(e.pos), EventKind::Planted { .. } => planted.push(e.pos), _ => {} } }
         for e in events {
+            // a fight is a fight, whether or not anything dies of it
+            if let EventKind::Hurt { species, .. } = &e.kind && e.actor == EntityId::PLAYER && w.registry().species_ix.contains_key(species) { self.core.ledger.attention.note(Verb::Kill, w.tick()); }
             match &e.kind {
                 EventKind::BlockBroken { block } => self.terrain(*block, e.pos, -1), EventKind::BlockPlaced { block } => self.terrain(*block, e.pos, 1),
                 EventKind::BlockChanged { from, to } => { self.terrain(*from, e.pos, -1); self.terrain(*to, e.pos, 1); continue; }
@@ -445,6 +447,8 @@ impl LawState {
             }
             if e.actor.is_none() && !matches!(e.kind, EventKind::PlayerDied { .. }) { continue; }
             let cx = deeds::Ctx { w, sy: &cp.sy, harvested: &harvested, planted: &planted };
+            // what changes hands in a bargain is not a present
+            if let EventKind::Gave { to, .. } = &e.kind && events.iter().any(|x| x.actor == e.actor && matches!(&x.kind, EventKind::Traded { with, .. } if with == to)) { continue; }
             if let Some(d) = deeds::classify(e, &cx, &mut self.core.ledger) { self.credit(&cp, w, &d, e); }
         }
         self.rt.harvested = harvested; self.rt.planted = planted;
@@ -598,7 +602,8 @@ impl LawState {
         let (tick, dc) = (w.tick(), self.core.dc);
         if self.core.sealed.contains(&(key, bind)) { return; }
         let first = self.core.gov.first_law_tick.is_none();
-        let cap = if first { FIRST_MINUTE_CAP } else { MINUTE_CAP };
+        // A raid or a taming is over in a minute and thought about for ten: it may count for more at once than a minute's chopping.
+        let cap = if first { FIRST_MINUTE_CAP } else { MINUTE_CAP } * if c.sub == SUB_NONE && matches!(c.verb, Verb::Steal | Verb::Tame) { 2 } else { 1 };
         // Already a law for this thing: it grows stronger instead.
         if let Some(i) = self.laws.iter().zip(&self.core.meta).position(|(l, m)| (m.tpl == key || m.stages.contains(&key)) && m.bind == bind && matches!(l.status, LawStatus::Active | LawStatus::Locked)) {
             let target = (i as u32 + 1, Sym::NONE, Thing::default());
@@ -652,7 +657,8 @@ impl LawState {
                 if dc.saturating_sub(g.last_bonus_dc) >= 30 * DC_MIN { g.bonus = g.bonus.saturating_add(1); g.last_bonus_dc = dc; }
             } else { g.g_fb = (g.g_fb + 5).min(100); }
             // Only a world well ahead of the curve is held back: early on, one law and a good hunt already overshoot a target of 3.
-            g.hold = d * 4 > target * 5 && d > target + 1000;
+            // Herds that moved and ground that burnt count as distance too, so it never costs a law that is due.
+            g.hold = d * 4 > target * 5 && d > target + 1000 && g.used >= g.seen;
         }
         let m = (dc / DC_MIN) as u32;
         if self.core.dlog.last().is_none_or(|l| l.0 != m) { self.core.dlog.push((m, d as u16)); }

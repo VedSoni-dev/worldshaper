@@ -21,8 +21,8 @@ fn confesses(words: &str) -> bool {
 fn strength(scale: u8) -> u8 { (scale as u32 * 60 / 100).clamp(1, 100) as u8 }
 /// Cut at a word, never leaving a trailing space.
 fn clip(mut s: String, max: usize) -> String { if s.chars().count() > max { let cut = s.char_indices().nth(max).map(|(i, _)| i).unwrap_or(s.len()); s.truncate(cut); if let Some(i) = s.rfind(' ') && i > max / 2 { s.truncate(i); } } while s.ends_with([' ', ',', ':', ';']) { s.pop(); } s }
-/// Titles may run to twice a name's length in the book.
-const TITLE: usize = limits::NAME_LEN * 2;
+/// Titles may run to three times a name's length in the book: an omen is a sentence.
+const TITLE: usize = limits::NAME_LEN * 3;
 
 impl Director {
     // ---------- beat 60: advance every live event ----------
@@ -233,6 +233,8 @@ impl Director {
         match e {
             EffectDef::TempLaw { law, site, ticks, budget } => { self.propose(inst, t, *law, *site, Some(*ticks), *budget, w, ops, tick); }
             EffectDef::ProposeLaw { law, site } => {
+                // The settlers' doing, not the player's: it is felt for a while and leaves no law.
+                if self.before_you(&b) { if w.laws().iter().any(|l| l.expires.is_none() && !matches!(l.cause.kind, CauseKind::Origin | CauseKind::Setting)) { self.propose(inst, t, *law, *site, Some(rails::TEMP_TICKS), 0, w, ops, tick); } return true; }
                 let ok = self.propose(inst, t, *law, *site, None, 0, w, ops, tick);
                 // A lasting law waits its turn in the world's shared queue (ws-law's governor). So that the event is felt
                 // when it happens, a passing copy of the same body runs at once. In the classic valley nothing may look like a law

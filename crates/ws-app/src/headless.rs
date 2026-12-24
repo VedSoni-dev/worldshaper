@@ -28,14 +28,21 @@ pub fn run(args: &Args) -> i32 {
     settings.ai_enabled = false;
     let ticks = (minutes * 60.0 * TPS as f64).round().max(1.0) as u64;
     let dice: u64 = args.num("--dice", 0); let mut reports = Vec::new(); let mut worlds: Vec<Kept> = Vec::new();
-    for p in list {
-        let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| play(p, settings.clone(), ticks, pool.clone(), args.flag("--verbose"), dice))) {
-            Ok((v, k)) => { worlds.push(k); v }
-            Err(e) => json!({ "persona": p.name, "ok": false, "error": crate::simthread::panic_text(&e) }),
-        };
-        eprintln!("headless: {} done: {} laws, first surprise {}, first law {}", p.name, r["laws"].as_array().map(|a| a.len()).unwrap_or(0), r["first_surprise_s"], r["first_law_s"]);
-        reports.push(r);
-    }
+    // Worlds do not touch each other: `--jobs n` plays n of them side by side. The reports come out in the same order either way.
+    let jobs = args.num("--jobs", 1usize).clamp(1, 8); let verbose = args.flag("--verbose"); let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: std::sync::Mutex<Vec<(usize, Value, Option<Kept>)>> = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|sc| for _ in 0..jobs.min(list.len()) {
+        sc.spawn(|| loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed); let Some(p) = list.get(i).copied() else { return };
+            let (r, k) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| play(p, settings.clone(), ticks, pool.clone(), verbose, dice))) {
+                Ok((v, k)) => (v, Some(k)),
+                Err(e) => (json!({ "persona": p.name, "ok": false, "error": crate::simthread::panic_text(&e) }), None),
+            };
+            eprintln!("headless: {} done: {} laws, first surprise {}, first law {}", p.name, r["laws"].as_array().map(|a| a.len()).unwrap_or(0), r["first_surprise_s"], r["first_law_s"]);
+            if let Ok(mut d) = done.lock() { d.push((i, r, k)); }
+        });
+    });
+    let mut done = done.into_inner().unwrap_or_default(); done.sort_by_key(|d| d.0); for (_, r, k) in done { reports.push(r); worlds.extend(k); }
     let ok = reports.iter().all(|r| r["ok"] == json!(true));
     let out = if reports.len() == 1 { reports.pop().unwrap() } else { let m = matrix(&worlds); json!({ "matrix": m, "runs": reports }) };
     let text = serde_json::to_string_pretty(&out).unwrap_or_default();
@@ -116,11 +123,11 @@ fn play(p: &'static Persona, mut settings: WorldSettings, ticks: u64, pool: Arc<
     let hw = platform::hardware();
     let mine = own_verbs(p);
     let about = |l: &Law| match w.world.law.cause_detail(l.id) { Some(d) if !d.lines.is_empty() => d.lines.iter().max_by_key(|c| c.pts).is_some_and(|c| if c.sub == 100 { mine.contains(&Verb::Claim) } else if c.sub <= 7 || c.sub == 101 { mine.contains(&Verb::Neglect) || d.lines.iter().any(|c| c.sub == 255 && c.share_pct >= 25 && mine.contains(&c.verb)) } else { mine.contains(&c.verb) }), _ => l.tags.iter().any(|t| t.as_str().strip_prefix("deed:").is_some_and(|v| mine.iter().any(|m| format!("{m:?}").eq_ignore_ascii_case(v)))) };
-    let laws: Vec<(String, bool)> = { let mut v: Vec<&Law> = w.world.law.laws.iter().filter(|l| l.expires.is_none() && l.born > start_tick).collect(); v.sort_by_key(|l| (l.born, l.id)); v.iter().map(|l| (family(l.key.as_str()), about(l))).collect() };
+    let laws: Vec<(String, bool)> = { let mut v: Vec<&Law> = w.world.law.laws.iter().filter(|l| l.expires.is_none() && l.born > start_tick && !matches!(l.cause.kind, CauseKind::Origin | CauseKind::Setting)).collect(); v.sort_by_key(|l| (l.born, l.id)); v.iter().map(|l| (family(l.key.as_str()), about(l))).collect() };
     let mut deeds: Vec<(String, u32)> = Vec::new(); for (k, _, n) in w.world.law.top_deeds(None, None, 400) { let v = format!("{:?}", k.verb); match deeds.iter_mut().find(|d| d.0 == v) { Some(d) => d.1 += n, None => deeds.push((v, n)) } } deeds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let kept = Kept { name: p.name, sig: sig1.clone(), sig0: sig0.clone(), laws: laws.clone() };
     (json!({
-        "dice": dice, "deeds": deeds.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(), "death_causes": deaths, "lasting": laws,
+        "dice": dice, "deeds": deeds.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(), "death_causes": deaths, "attention_s": w.world.law.attention().iter().map(|(v, n)| (format!("{v:?}"), json!(n))).collect::<serde_json::Map<_, _>>(), "pacing": format!("{:?}", w.world.law.pacing()), "distance_parts": format!("{:?}", ws_law::distance_components(&sig0, &sig1)), "forming_all": w.world.law.forming().iter().filter(|f| f.pct >= 40).map(|f| format!("{} {} {:?}{}", f.template, f.pct, f.stage, if f.blocked { " blocked" } else { "" })).collect::<Vec<_>>(), "lasting": laws,
         "persona": p.name, "about": p.about, "ok": true,
         "seed": settings.seed, "ticks": ticks, "game_minutes": ticks as f64 / 1200.0, "load_s": load_s, "wall_s": wall, "ticks_per_s": ticks as f64 / wall.max(1e-9), "speedup": ticks as f64 / wall.max(1e-9) / TPS as f64,
         "hardware": { "model": hw.model, "chip": hw.chip, "cores": format!("{}P+{}E", hw.p_cores, hw.e_cores), "ram_gb": hw.ram_gb, "os": hw.os, "target_verified": hw.is_target() },

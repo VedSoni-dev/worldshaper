@@ -12,7 +12,7 @@ pub struct Attention { pub at: [u32; VERBS], pub last: [u64; VERBS], pub all: u3
 /// How many seconds one deed keeps somebody occupied. 0 = background: it takes no attention.
 fn holds(v: Verb) -> u64 {
     use Verb::*;
-    match v { Walk | Swim | Discover | Idle | Eat | Die | Sleep | Light | Neglect => 0, Dig | Place | Fell | Break | Harvest => 6, Plant | Talk | Craft | Cast | Miscast | Burn => 12, Hurt | Trade | Give | Feed | Fuse | Describe | Claim => 20, Kill | Tame | Steal | Build | Worship => 40 }
+    match v { Walk | Swim | Discover | Idle | Eat | Die | Sleep | Light | Neglect => 0, Dig | Place | Fell | Break | Harvest => 6, Plant | Talk | Craft | Cast | Miscast | Burn => 12, Claim => 7, Hurt | Trade | Give | Feed | Fuse | Describe => 20, Kill | Tame | Build | Worship => 45, Steal => 90 }
 }
 pub fn background(v: Verb) -> bool { holds(v) == 0 }
 
@@ -32,9 +32,12 @@ impl Attention {
     pub fn decay(&mut self) { for x in self.at.iter_mut().chain([&mut self.all, &mut self.idle]) { *x = (*x as u64 * 9962 / 10_000) as u32; } }
     /// Three quarters of the time goes to nothing in particular: a wanderer, a hermit, somebody asleep.
     pub fn wanders(&self) -> bool { self.all as u64 * 3 <= self.idle as u64 * 4 }
+    /// Weight of the background: faint for the busy, the whole person for a true wanderer, and in between for somebody who mostly
+    /// walks but does have a trade (a thief between houses, a fisher along the shore).
+    fn drift(&self) -> u32 { if !self.wanders() { 20 } else if self.at.iter().copied().max().unwrap_or(0) as u64 * 20 >= self.all as u64 { 100 } else { 240 } }
     /// 60..=300 for something done on purpose, by its share of the busiest; the background is faint unless it is the whole person.
     pub fn weight(&self, v: Verb) -> u32 {
-        if background(v) { return if self.wanders() { 240 } else { 20 }; }
+        if background(v) { return self.drift(); }
         let top = self.at.iter().copied().max().unwrap_or(0); if top < 20 * 256 { return 100; }
         60 + (240 * self.at.get(v as usize).copied().unwrap_or(0) as u64 / top as u64) as u32
     }
@@ -46,12 +49,12 @@ impl LawState {
         match c.sub {
             SUB_NONE => if c.who == Who::You { a.weight(c.verb) } else { FAINT },
             // Beliefs: yours are your words at work. The rest is the village talking to itself.
-            SUB_BELIEF => if c.who == Who::You { a.weight(Verb::Claim).max(a.weight(Verb::Talk)) } else { FAINT + 10 },
+            SUB_BELIEF => if c.who == Who::You { a.weight(Verb::Claim) } else { FAINT + 10 },
             // What grows out of a law is as much yours as that law was.
             SUB_CHAIN => match parent.and_then(|p| self.core.meta.iter().find(|m| m.id == p)) { Some(m) if depth < 4 => self.weigh(&m.cause, m.parent, depth + 1), _ => FAINT },
             // Leaving alone what you made yourself is not the same as never having met the village.
             6 => a.weight(Verb::Fuse).max(a.weight(Verb::Describe)) * 2 / 3,
-            _ => if a.wanders() { 110 } else { 15 },
+            _ => match a.drift() { 240 => 110, 100 => 55, _ => 15 },
         }
     }
     /// How much a cause is about what this player does, 100 = neither here nor there. The best-fed lines count most.
@@ -61,7 +64,12 @@ impl LawState {
     }
     pub(crate) fn weight_of(&self, r: &Record) -> u32 { self.weigh(&r.contrib, r.parent, 0) }
     /// Order among forming laws: how ripe, times how much it is yours, with a grain of chance that comes from when it began.
-    pub(crate) fn rank(&self, r: &Record, pct: u32) -> u32 { pct.min(200) * self.weight_of(r) / 10 * (90 + (rng::hash2(r.tpl.stable_hash(), r.first_tick / 200) % 21) as u32) / 100 }
+    pub(crate) fn rank(&self, r: &Record, pct: u32) -> u32 { pct.min(200) * self.weight_of(r) / 10 * (85 + (rng::hash2(r.tpl.stable_hash(), r.first_tick / 200) % 31) as u32) / 100 * 100 / (100 + 60 * self.answered_by(&r.contrib)) }
+    /// How many laws in force already answer the same deed: somebody who trades, gives and talks should hear about all three.
+    fn answered_by(&self, cause: &[Contrib]) -> u32 {
+        let top = |c: &[Contrib]| c.iter().filter(|c| matches!(c.sub, SUB_NONE | SUB_BELIEF) && c.who == Who::You).max_by_key(|c| c.pts).map(|c| c.verb);
+        let Some(v) = top(cause) else { return 0 }; self.laws.iter().zip(&self.core.meta).filter(|(l, m)| matches!(l.status, LawStatus::Active | LawStatus::Locked) && l.expires.is_none() && top(&m.cause) == Some(v)).count().min(4) as u32
+    }
     /// May another law about nothing in particular come now?
     pub(crate) fn faint_room(&self) -> bool {
         if self.core.ledger.attention.wanders() { return true; }
@@ -72,7 +80,7 @@ impl LawState {
     pub(crate) fn outside_turn(&self) -> bool {
         if self.core.gov.since_outside as u32 + 1 >= ONE_IN { return true; }
         let g = self.ease(); let cp = &self.rt.cp;
-        !self.core.records.iter().any(|r| r.held.is_none() && r.blocked_dc <= self.core.dc && cp.by_key.get(&r.tpl).is_some_and(|t| { let t = &cp.tpl[*t as usize].t; self.tier_open(t.tier) && self.pct(r, t.tier, g) >= 60 }) && self.weight_of(r) >= 100)
+        !self.core.records.iter().any(|r| r.held.is_none() && r.blocked_dc <= self.core.dc && cp.by_key.get(&r.tpl).is_some_and(|t| { let t = &cp.tpl[*t as usize].t; self.tier_open(t.tier) && self.pct(r, t.tier, g) >= 40 }) && self.weight_of(r) >= 100)
     }
     /// Seconds given to each deed done on purpose, most first. For tools and the Director.
     pub fn attention(&self) -> Vec<(Verb, u32)> { let a = &self.core.ledger.attention; let mut v: Vec<(Verb, u32)> = Verb::ALL.iter().filter(|v| (**v as usize) < VERBS).map(|v| (*v, a.at[*v as usize] / 256)).filter(|x| x.1 > 0).collect(); v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0))); v }

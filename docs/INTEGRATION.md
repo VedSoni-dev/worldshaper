@@ -84,6 +84,8 @@
   - **Done:** wind-up and `SpellStage::Charge`; leaves of a felled tree fall within two seconds (docs/build/vfx.md).
   - **Done (O5):** history titles may be `NAME_LEN * 3` long, so an omen is a whole sentence (ws-law press, director, lib; ws-sim commands, ops).
   - render (O6): **night under trees is black.** Newcomer bot, `world seed 7`, a pine and larch wood at night without a torch: five of eight pictures have nothing in them but the crosshair (shots/o5/l2/n12_3*..4*). Open ground at night reads well. Ask: a floor under the sky's ambient below a canopy (moonlight through leaves), so trunks stand out from the ground two steps away; caves may stay black.
+  - render: **hot allocations are wgpu's own.** `cargo run --release -p ws-render --example alloc_costs`: an empty frame costs 16, a render pass 6, a `write_buffer` 2 to 3; `Renderer::frame` itself makes none (one encoder, one submit, no list or bind group per frame). A frame with ~25 passes and ~25 writes cannot come under the bench's 64 per run. Fewer passes or writes help a little; the gate should count our own code only. Lead: your call, the gate is untouched.
+  - render (told to O6): `sections.rs`: a section with no sky light on any face (`Slot::open`) no longer casts sun shadows or goes into the rain map; nothing it could shade is lit.
   - audio: nobody has listened yet; live callback 1.2 to 2.5 % on a quiet machine, up to 5.6 % while others build.
 
 - [ ] **renderer agent, 24 December** (docs/build/renderer.md):

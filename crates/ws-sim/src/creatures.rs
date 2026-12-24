@@ -884,7 +884,7 @@ pub(crate) fn steer(w: &World, e: &mut Entity, k: &Kind, dest: Vec3, flee: bool,
 pub(crate) fn room(w: &World, e: &Entity, k: &Kind, dir: Vec3) -> Vec3 {
     if k.bits & K_GIANT == 0 || w.player.dead { return dir; }
     let d = w.player.pos - e.pos; let flat = Vec3::new(d.x, 0.0, d.z); let far = flat.length();
-    if far > 0.62 * e.scale || far < 1e-3 || d.y > e.height || d.y < -2.0 { return dir; }
+    if far > (0.62 * e.scale).max(e.half_w + 1.4) || far < 1e-3 || d.y > e.height || d.y < -2.0 { return dir; }
     let n = flat / far; let into = dir.x * n.x + dir.z * n.z; if into > 0.0 { dir - n * into } else { dir }
 }
 /// Full physics for the near tier.

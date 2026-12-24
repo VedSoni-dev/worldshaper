@@ -151,9 +151,7 @@ impl Director {
                 }
                 Selector::DeathSite => self.bind_mark(&mut b, sym!("death_site"), reg, false)?,
                 Selector::Mark(tag) => self.bind_mark(&mut b, *tag, reg, false)?,
-                Selector::OldMark(tag) => { // what the settlers did before anybody arrived makes a visit, never a law: every world began with it
-                    if t.effects.iter().any(|e| matches!(e, EffectDef::ProposeLaw { .. })) && !self.deeds.marks.iter().any(|m| m.tag == *tag && m.bias == 0) { return None; }
-                    self.bind_mark(&mut b, *tag, reg, true)? }
+                Selector::OldMark(tag) => self.bind_mark(&mut b, *tag, reg, true)?,
                 Selector::TopChannel => {
                     let ch = self.top_channel(); let c = ch.ix(); let total: u32 = self.deeds.rows.iter().map(|r| r.total[c]).sum(); if total == 0 { return None; }
                     let row = self.deeds.rows.iter().max_by_key(|r| (r.total[c], std::cmp::Reverse(r.region)))?;
@@ -175,6 +173,9 @@ impl Director {
         }
         Some(b)
     }
+    /// Only what the settlers did before anybody arrived stands behind this: every world began with it, so it may bring a visit
+    /// but never a law.
+    pub(super) fn before_you(&self, b: &Bindings) -> bool { b.mark.is_some() && !self.deeds.marks.iter().any(|m| m.tag == b.mark && m.bias == 0) }
     fn bind_mark(&self, b: &mut Bindings, tag: Sym, reg: &Registry, oldest: bool) -> Option<()> {
         let own = self.deeds.marks.iter().any(|m| m.tag == tag && m.bias == 0);
         let m = if oldest { self.deeds.marks.iter().filter(|m| m.tag == tag && (m.bias == 0 || !own)).min_by_key(|m| m.tick as i64 - m.bias as i64) } else { self.deeds.find_mark(tag) }?;

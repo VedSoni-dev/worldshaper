@@ -32,30 +32,30 @@ const TRICKS: &[&str] = &["The hens can talk.", "The bell is a liar.", "Maren ow
 const SPELLS: &[(SpellForm, SpellVerb, Prop, u8)] = &[(SpellForm::Bolt, SpellVerb::Raise, Prop::Heat, 60), (SpellForm::Burst, SpellVerb::Raise, Prop::Growth, 70), (SpellForm::Touch, SpellVerb::Lower, Prop::Mass, 60), (SpellForm::Aura, SpellVerb::Raise, Prop::Glow, 50), (SpellForm::Bolt, SpellVerb::Give, Prop::Levity, 80), (SpellForm::Rain, SpellVerb::Raise, Prop::Wet, 60)];
 
 pub const PERSONAS: &[Persona] = &[
-    Persona { name: "builder", about: "Builds walls and towers from planks and stonework", kit: 2, extras: &[("block", "stonework", 64), ("block", "plank", 64), ("block", "plank", 64), ("item", "bread", 24)], acts: &[(Act::Build, 5), (Act::Tower, 1), (Act::Chop, 2), (Act::Craft, 1), (Act::Wander, 1)], says: KIND, dreams: PLANS, far: 0.0 },
-    Persona { name: "hunter", about: "Hunts grazers and prey relentlessly", kit: 2, extras: &[("item", "blade", 1), ("item", "bow", 1), ("item", "arrow", 32), ("item", "bread", 24)], acts: &[(Act::Hunt, 7), (Act::Wander, 2), (Act::Craft, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "liar", about: "Tells villagers things that are not true", kit: 0, extras: &[("item", "bread", 24)], acts: &[(Act::Talk, 7), (Act::Bell, 1), (Act::Wander, 1)], says: LIES, dreams: DREAMS, far: 0.0 },
+    Persona { name: "builder", about: "Builds walls and towers from planks and stonework", kit: 2, extras: &[("block", "stonework", 64), ("block", "plank", 64), ("block", "plank", 64), ("item", "bread", 60)], acts: &[(Act::Build, 5), (Act::Tower, 1), (Act::Chop, 2), (Act::Craft, 1), (Act::Wander, 1)], says: KIND, dreams: PLANS, far: 0.0 },
+    Persona { name: "hunter", about: "Hunts grazers and prey relentlessly", kit: 2, extras: &[("item", "blade", 1), ("item", "bow", 1), ("item", "arrow", 32), ("item", "bread", 60)], acts: &[(Act::Hunt, 7), (Act::Wander, 2), (Act::Craft, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "liar", about: "Tells villagers things that are not true", kit: 0, extras: &[("item", "bread", 60)], acts: &[(Act::Talk, 7), (Act::Bell, 1), (Act::Wander, 1)], says: LIES, dreams: DREAMS, far: 0.0 },
     Persona { name: "pacifist", about: "Never hurts anything; talks, gives, plants", kit: 2, extras: &[("item", "bread", 64), ("block", "daisy", 32), ("block", "paleleaf_sapling", 8)], acts: &[(Act::Talk, 3), (Act::Gift, 2), (Act::Garden, 2), (Act::Wander, 2)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "arsonist", about: "Sets fire to whatever burns", kit: 2, extras: &[("item", "striker", 1), ("block", "torch", 32), ("item", "bread", 24)], acts: &[(Act::Burn, 6), (Act::Chop, 1), (Act::Wander, 2)], says: TRICKS, dreams: DREAMS, far: 0.0 },
-    Persona { name: "farmer", about: "Tills, sows and harvests", kit: 2, extras: &[("item", "hand_plough", 1), ("item", "hullgrain_seed", 48), ("item", "water_bucket", 1), ("item", "bread", 24)], acts: &[(Act::Farm, 6), (Act::Garden, 1), (Act::Talk, 1), (Act::Craft, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "prophet", about: "Preaches that the moon is a god", kit: 0, extras: &[("item", "bread", 24)], acts: &[(Act::Talk, 6), (Act::Bell, 2), (Act::Wander, 1)], says: SERMONS, dreams: DREAMS, far: 0.0 },
-    Persona { name: "explorer", about: "Walks as far as possible in straight lines", kit: 2, extras: &[("item", "bread", 24)], acts: &[(Act::Explore, 8), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "miner", about: "Digs down and tunnels", kit: 2, extras: &[("block", "torch", 32), ("item", "bread", 24)], acts: &[(Act::Mine, 7), (Act::Craft, 1), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "lumberjack", about: "Fells every tree in reach", kit: 2, extras: &[("item", "bread", 24)], acts: &[(Act::Chop, 8), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "fisher", about: "Stays by the water and catches fish", kit: 2, extras: &[("item", "fish_gig", 1), ("item", "fishing_rod", 1), ("item", "bread", 24)], acts: &[(Act::Fish, 6), (Act::Idle, 1), (Act::Wander, 2)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "tamer", about: "Feeds, tames and rides animals", kit: 2, extras: &[("item", "hullgrain", 64), ("item", "knobroot", 32), ("item", "raw_meat", 16), ("item", "bread", 24)], acts: &[(Act::Tame, 6), (Act::Gift, 1), (Act::Wander, 2)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "thief", about: "Empties crates and lies about it", kit: 1, extras: &[("item", "bread", 24)], acts: &[(Act::Steal, 6), (Act::Talk, 1), (Act::Wander, 2)], says: LIES, dreams: DREAMS, far: 0.0 },
-    Persona { name: "wizard", about: "Learns spells and casts them constantly", kit: 2, extras: &[("item", "focus_stone", 1), ("item", "essence", 16), ("item", "bread", 24)], acts: &[(Act::Cast, 6), (Act::Describe, 1), (Act::Wander, 2)], says: SERMONS, dreams: DREAMS, far: 0.0 },
-    Persona { name: "fuser", about: "Fuses everything with everything and places the results", kit: 2, extras: &[("block", "stone", 16), ("block", "ice", 8), ("block", "lumen", 8), ("item", "feather", 8), ("block", "moss", 8), ("item", "bone", 8), ("item", "bread", 24)], acts: &[(Act::Fuse, 6), (Act::Chop, 1), (Act::Mine, 1), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "dreamer", about: "Describes new things into the world", kit: 0, extras: &[("item", "bread", 24)], acts: &[(Act::Describe, 6), (Act::Talk, 1), (Act::Wander, 2)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "hermit", about: "Lives far from everyone and does little", kit: 2, extras: &[("item", "bread", 24)], acts: &[(Act::Idle, 4), (Act::Chop, 2), (Act::Build, 1), (Act::Craft, 1)], says: KIND, dreams: DREAMS, far: 700.0 },
+    Persona { name: "arsonist", about: "Sets fire to whatever burns", kit: 2, extras: &[("item", "striker", 1), ("block", "torch", 32), ("item", "bread", 60)], acts: &[(Act::Burn, 6), (Act::Chop, 1), (Act::Wander, 2)], says: TRICKS, dreams: DREAMS, far: 0.0 },
+    Persona { name: "farmer", about: "Tills, sows and harvests", kit: 2, extras: &[("item", "hand_plough", 1), ("item", "hullgrain_seed", 99), ("item", "knobroot_seed", 99), ("item", "gourd_seed", 99), ("item", "water_bucket", 1), ("item", "bread", 60)], acts: &[(Act::Farm, 6), (Act::Garden, 1), (Act::Talk, 1), (Act::Craft, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "prophet", about: "Preaches that the moon is a god", kit: 0, extras: &[("item", "bread", 60)], acts: &[(Act::Talk, 6), (Act::Bell, 2), (Act::Wander, 1)], says: SERMONS, dreams: DREAMS, far: 0.0 },
+    Persona { name: "explorer", about: "Walks as far as possible in straight lines", kit: 2, extras: &[("item", "bread", 60)], acts: &[(Act::Explore, 8), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "miner", about: "Digs down and tunnels", kit: 2, extras: &[("block", "torch", 32), ("item", "bread", 60)], acts: &[(Act::Mine, 7), (Act::Craft, 1), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "lumberjack", about: "Fells every tree in reach", kit: 2, extras: &[("item", "bread", 60)], acts: &[(Act::Chop, 8), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "fisher", about: "Stays by the water and catches fish", kit: 2, extras: &[("item", "fish_gig", 1), ("item", "fishing_rod", 1), ("item", "bread", 60)], acts: &[(Act::Fish, 6), (Act::Idle, 1), (Act::Wander, 2)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "tamer", about: "Feeds, tames and rides animals", kit: 2, extras: &[("item", "hullgrain", 64), ("item", "knobroot", 32), ("item", "raw_meat", 16), ("item", "bread", 60)], acts: &[(Act::Tame, 6), (Act::Gift, 1), (Act::Wander, 2)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "thief", about: "Empties crates and lies about it", kit: 1, extras: &[("item", "bread", 60)], acts: &[(Act::Steal, 6), (Act::Talk, 1), (Act::Wander, 2)], says: LIES, dreams: DREAMS, far: 0.0 },
+    Persona { name: "wizard", about: "Learns spells and casts them constantly", kit: 2, extras: &[("item", "focus_stone", 1), ("item", "essence", 16), ("item", "bread", 60)], acts: &[(Act::Cast, 6), (Act::Describe, 1), (Act::Wander, 2)], says: SERMONS, dreams: DREAMS, far: 0.0 },
+    Persona { name: "fuser", about: "Fuses everything with everything and places the results", kit: 2, extras: &[("block", "stone", 16), ("block", "ice", 8), ("block", "lumen", 8), ("item", "feather", 8), ("block", "moss", 8), ("item", "bone", 8), ("item", "bread", 60)], acts: &[(Act::Fuse, 6), (Act::Chop, 1), (Act::Mine, 1), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "dreamer", about: "Describes new things into the world", kit: 0, extras: &[("item", "bread", 60)], acts: &[(Act::Describe, 6), (Act::Talk, 1), (Act::Wander, 2)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "hermit", about: "Lives far from everyone and does little", kit: 2, extras: &[("item", "bread", 60)], acts: &[(Act::Idle, 4), (Act::Chop, 2), (Act::Build, 1), (Act::Craft, 1)], says: KIND, dreams: DREAMS, far: 700.0 },
     Persona { name: "trader", about: "Buys, sells and gives", kit: 0, extras: &[("item", "salt_pinch", 32), ("item", "wool_tuft", 32), ("item", "bread", 48)], acts: &[(Act::Trade, 5), (Act::Gift, 1), (Act::Talk, 2), (Act::Chop, 1)], says: DEALS, dreams: DREAMS, far: 0.0 },
-    Persona { name: "warrior", about: "Fights predators and night creatures", kit: 2, extras: &[("item", "blade", 1), ("item", "shield", 1), ("item", "helm", 1), ("item", "vest", 1), ("item", "bread", 24)], acts: &[(Act::Guard, 7), (Act::Wander, 2)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "gardener", about: "Plants saplings and flowers everywhere", kit: 2, extras: &[("block", "paleleaf_sapling", 48), ("block", "daisy", 48), ("block", "bluebell", 48), ("block", "poppy", 48), ("item", "hand_plough", 1), ("item", "bread", 24)], acts: &[(Act::Garden, 6), (Act::Farm, 2), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "architect", about: "Builds tall and imagines buildings", kit: 2, extras: &[("block", "stonework", 64), ("block", "stonework", 64), ("block", "brick", 64), ("block", "plank", 64), ("item", "bread", 24)], acts: &[(Act::Build, 4), (Act::Tower, 3), (Act::Describe, 1)], says: KIND, dreams: PLANS, far: 0.0 },
-    Persona { name: "trickster", about: "A little of every kind of mischief", kit: 2, extras: &[("item", "striker", 1), ("item", "bread", 24)], acts: &[(Act::Talk, 2), (Act::Fuse, 2), (Act::Describe, 2), (Act::Bell, 1), (Act::Burn, 1), (Act::Steal, 1)], says: TRICKS, dreams: DREAMS, far: 0.0 },
+    Persona { name: "warrior", about: "Fights predators and night creatures", kit: 2, extras: &[("item", "blade", 1), ("item", "shield", 1), ("item", "helm", 1), ("item", "vest", 1), ("item", "bread", 60)], acts: &[(Act::Guard, 7), (Act::Wander, 2)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "gardener", about: "Plants saplings and flowers everywhere", kit: 2, extras: &[("block", "paleleaf_sapling", 48), ("block", "daisy", 48), ("block", "bluebell", 48), ("block", "poppy", 48), ("item", "hand_plough", 1), ("item", "bread", 60)], acts: &[(Act::Garden, 6), (Act::Farm, 2), (Act::Wander, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "architect", about: "Builds tall and imagines buildings", kit: 2, extras: &[("block", "stonework", 64), ("block", "stonework", 64), ("block", "brick", 64), ("block", "plank", 64), ("item", "bread", 60)], acts: &[(Act::Build, 4), (Act::Tower, 3), (Act::Describe, 1)], says: KIND, dreams: PLANS, far: 0.0 },
+    Persona { name: "trickster", about: "A little of every kind of mischief", kit: 2, extras: &[("item", "striker", 1), ("item", "bread", 60)], acts: &[(Act::Talk, 2), (Act::Fuse, 2), (Act::Describe, 2), (Act::Bell, 1), (Act::Burn, 1), (Act::Steal, 1)], says: TRICKS, dreams: DREAMS, far: 0.0 },
     Persona { name: "healer", about: "Feeds villagers and animals, casts gentle magic", kit: 2, extras: &[("item", "bread", 64), ("item", "stew", 1), ("item", "poultice", 16), ("item", "focus_stone", 1)], acts: &[(Act::Gift, 4), (Act::Talk, 2), (Act::Tame, 2), (Act::Cast, 1)], says: KIND, dreams: DREAMS, far: 0.0 },
-    Persona { name: "sleeper", about: "Sleeps and waits; tests what neglect does", kit: 2, extras: &[("item", "bread", 24)], acts: &[(Act::Sleep, 6), (Act::Idle, 4)], says: KIND, dreams: DREAMS, far: 0.0 },
+    Persona { name: "sleeper", about: "Sleeps and waits; tests what neglect does", kit: 2, extras: &[("item", "bread", 60)], acts: &[(Act::Sleep, 6), (Act::Idle, 4)], says: KIND, dreams: DREAMS, far: 0.0 },
 ];
 /// A bit of everything, for soak runs. Not one of the 24.
 pub const MIXED: Persona = Persona { name: "mixed", about: "Walks, digs, builds, fights, talks and fuses in turn", kit: 2, extras: &[("block", "stonework", 64), ("item", "blade", 1), ("item", "striker", 1)],
@@ -70,7 +70,7 @@ pub struct Brain {
     act: Act, act_until: u64, act_started: u64, yaw: f32, pitch: f32, heading: f32,
     last_pos: Vec3, still: u32, jump_for: u32, digging: bool, phase: u32, say_ix: usize, dream_ix: usize, spell_ix: usize, recipe_ix: usize, pair_ix: usize, learned: bool, set_up: bool, has_kit: bool,
     /// The block this person is walking up to, since when, and the ones given up on or done with.
-    goal: Option<BlockPos>, goal_since: u64, done: Vec<BlockPos>, look_again: u64, /** walking away from something until this tick */ away_until: u64, /** mouth full until this tick */ eat_until: u64, dir4: usize,
+    goal: Option<BlockPos>, goal_since: u64, done: Vec<BlockPos>, look_again: u64, /** the way round, cell by cell, last first */ path: Vec<BlockPos>, path_for: Option<BlockPos>, /** walking away from something until this tick */ away_until: u64, /** mouth full until this tick */ eat_until: u64, dir4: usize,
     village: Option<Vec3>, cmds: Vec<Command>,
     pub counts: BTreeMap<&'static str, u32>, pub act_ticks: BTreeMap<&'static str, u64>,
 }
@@ -91,7 +91,7 @@ fn act_name(a: Act) -> &'static str {
 impl Brain {
     pub fn new(persona: &'static Persona, seed: u64) -> Brain {
         Brain { persona, seed: rng::hash2(seed, rng::hash_str(persona.name)), act: Act::Idle, act_until: 0, act_started: 0, yaw: 0.0, pitch: 0.0, heading: 0.0, last_pos: Vec3::ZERO, still: 0, jump_for: 0, digging: false, phase: 0,
-            say_ix: 0, dream_ix: 0, spell_ix: 0, recipe_ix: 0, pair_ix: 0, learned: false, set_up: false, has_kit: false, goal: None, goal_since: 0, done: Vec::new(), look_again: 0, away_until: 0, eat_until: 0, dir4: 0, village: None, cmds: Vec::with_capacity(16), counts: BTreeMap::new(), act_ticks: BTreeMap::new() }
+            say_ix: 0, dream_ix: 0, spell_ix: 0, recipe_ix: 0, pair_ix: 0, learned: false, set_up: false, has_kit: false, goal: None, goal_since: 0, done: Vec::new(), look_again: 0, path: Vec::new(), path_for: None, away_until: 0, eat_until: 0, dir4: 0, village: None, cmds: Vec::with_capacity(16), counts: BTreeMap::new(), act_ticks: BTreeMap::new() }
     }
     pub fn act(&self) -> Act { self.act }
     pub fn doing(&self) -> &'static str { act_name(self.act) }
@@ -105,7 +105,7 @@ impl Brain {
         self.push(Command::MoveStack { from: s, to: 7, count: hud.slots[s as usize].count }); false
     }
     fn hold_where(&mut self, hud: &HudView, f: impl Fn(Thing) -> bool) -> bool { match slot_where(hud, f) { Some(s) => self.hold(hud, s), None => false } }
-    fn give_up(&mut self) { if let Some(g) = self.goal.take() { if self.done.len() >= 48 { self.done.remove(0); } self.done.push(g); } }
+    fn give_up(&mut self) { self.path.clear(); self.path_for = None; if let Some(g) = self.goal.take() { if self.done.len() >= 48 { self.done.remove(0); } self.done.push(g); } }
     /// The nearest block of a kind, looked for now and then; `want` says how much further than its distance it feels.
     /// Remembers what was already dealt with.
     fn seek(&mut self, tick: u64, from: BlockPos, eyes: Eyes, reg: &Registry, r: i32, down: i32, up: i32, want: impl Fn(&BlockDef, BlockPos) -> Option<i64>) -> Option<BlockPos> {
@@ -120,6 +120,44 @@ impl Brain {
         } } }
         self.look_again = tick + if best.is_some() { 10 } else { 60 };
         self.goal = best.map(|b| b.1); self.goal_since = tick; self.goal
+    }
+    /// A way round the walls, through doors and up single steps, to somewhere `at` is in reach.
+    fn find_way(&mut self, feet: BlockPos, at: BlockPos, eyes: Eyes, reg: &Registry) {
+        self.path.clear(); self.path_for = Some(at);
+        let free = |q: BlockPos| { let b = eyes(q); b.is_air() || reg.block(b).role == BlockRole::Door || (reg.bprops(b).get(Prop::Solid) < 50 && !reg.bprops(b).has(Prop::Fluid)) };
+        let stand = |q: BlockPos| free(q) && free(q.up()) && !free(q.down());
+        let mut from: BTreeMap<BlockPos, BlockPos> = BTreeMap::new(); let mut queue = std::collections::VecDeque::from([feet]); from.insert(feet, feet);
+        while let Some(c) = queue.pop_front() {
+            if (c.center() + Vec3::Y - at.center()).length() < 2.6 { let mut q = c; while q != feet { self.path.push(q); q = from[&q]; } return; }
+            if from.len() > 3000 { return; }
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { for dy in [0, 1, -1, -2, -3] {
+                let q = c.offset(dx, dy, dz); if (dy == 1 && !free(c.offset(0, 2, 0))) || (dy < 0 && !(1..=-dy).all(|k| free(c.offset(dx, 1 - k, dz)) && free(c.offset(dx, 1, dz)))) { continue; }
+                if stand(q) { if q.dist2(feet) < 40 * 40 && !from.contains_key(&q) { from.insert(q, c); queue.push_back(q); } break; }
+            } }
+        }
+    }
+    /// Walk to a block, round whatever stands in between. True when it is in reach.
+    #[allow(clippy::too_many_arguments)]
+    fn reach(&mut self, tick: u64, p: &PlayerView, eye: Vec3, g: BlockPos, at: Vec3, reach: f32, eyes: Eyes, reg: &Registry, mv: &mut MoveInput, walking: &mut bool) -> bool {
+        let feet = BlockPos::from_vec(p.pos + Vec3::new(0.0, 0.05, 0.0));
+        if (at - eye).length() <= reach && p.target.is_none_or(|t| t.0 == g || t.0.dist2(g) <= 2) { self.path.clear(); return self.approach(eye, at, reach, mv, walking); }
+        let inside = matches!(self.act, Act::Steal | Act::Bell | Act::Sleep);
+        if self.path_for != Some(g) && g.dist2(feet) < 34 * 34 && (inside || self.still >= 3 || (at - eye).length() <= reach) {
+            self.still = 0; self.find_way(feet, g, eyes, reg);
+            // no way in from here: another one, or the same one later from somewhere else
+            if inside && self.path.is_empty() { self.give_up(); return false; }
+        }
+        while self.path.last().is_some_and(|q| q.x == feet.x && q.z == feet.z && (q.y - feet.y).abs() <= 1) { self.path.pop(); }
+        if let Some(&q) = self.path.last() {
+            if q.dist2(feet) > 9 { self.path_for = None; self.path.clear(); }
+            else {
+                let (yaw, _) = aim(eye, q.center()); self.yaw = yaw; self.pitch = -0.2; mv.dir = [0.0, 0.8]; *walking = true;
+                // a shut door in the way is opened
+                if tick.is_multiple_of(15) && let Some((t, _)) = p.target && self.still >= 1 && reg.block(eyes(t)).role == BlockRole::Door { self.push(Command::Use); }
+                return false;
+            }
+        }
+        self.approach(eye, at, reach, mv, walking)
     }
     /// Look at a cell and walk until it is in reach. True when it is.
     fn approach(&mut self, eye: Vec3, at: Vec3, reach: f32, mv: &mut MoveInput, walking: &mut bool) -> bool {
@@ -139,7 +177,7 @@ impl Brain {
             self.set_up = true;
             self.yaw = generator.spawn().1; self.heading = self.yaw;
             if !self.has_kit { for (kind, key, n) in self.persona.extras { let k = Sym::new(key); let thing = if *kind == "block" { Thing::block(k) } else { Thing::item(k) }; if reg.exists(thing) { self.push(Command::CreativeGive { thing, count: *n }); } } }
-            self.village = generator.landmarks(0, 0, 600).iter().min_by_key(|l| (l.at.x as i64).pow(2) + (l.at.z as i64).pow(2)).map(|l| l.at.center());
+            self.village = generator.landmarks(0, 0, 600).iter().min_by_key(|l| if l.key.as_str() == "village" { 0 } else { 1 + (l.at.x as i64).pow(2) + (l.at.z as i64).pow(2) }).map(|l| l.at.center());
             if self.persona.far > 0.0 {
                 let a = (self.seed % 628) as f32 / 100.0;
                 let (x, z) = ((a.cos() * self.persona.far) as i32, (a.sin() * self.persona.far) as i32);
@@ -229,13 +267,13 @@ impl Brain {
                 match self.seek(tick, feet, eyes, reg, r, down, up, want) {
                     Some(g) => {
                         let at = g.center() + if act == Act::Burn { Vec3::new(0.0, 0.3, 0.0) } else { Vec3::ZERO };
-                        if self.approach(eye, at, 4.0, &mut mv, &mut walking) {
+                        if self.reach(tick, p, eye, g, at, 4.0, eyes, reg, &mut mv, &mut walking) {
                             match act {
                                 Act::Chop => {
                                     if t.is_multiple_of(15) { self.hold_where(hud, |th| th.kind == ThingKind::Item && reg.item(th.key).is_some_and(|d| d.tool == ToolClass::Chop)); }
                                     if !self.digging || t.is_multiple_of(40) { self.push(Command::Dig(true)); self.digging = true; }
                                 }
-                                Act::Burn => if t.is_multiple_of(12) && self.hold_where(hud, |th| th.key.as_str() == "striker") { self.push(Command::Use); self.phase += 1; if self.phase >= 2 { self.phase = 0; self.give_up(); self.heading = wrap_angle(self.yaw + std::f32::consts::PI + rng.frange(-0.8, 0.8)); self.yaw = self.heading; self.away_until = tick + 90; } },
+                                Act::Burn => if t.is_multiple_of(12) && self.hold_where(hud, |th| th.key.as_str() == "striker") { self.push(Command::Use); self.phase += 1; if self.phase >= 3 { self.phase = 0; self.give_up(); self.heading = wrap_angle(self.yaw + std::f32::consts::PI + rng.frange(-0.8, 0.8)); self.yaw = self.heading; self.away_until = tick + 45; } },
                                 Act::Bell => if t.is_multiple_of(60) { self.push(Command::RingBell { at: g }); self.goal_since = tick; },
                                 _ => match &hud.crate_open {
                                     Some((at, items)) if *at == g => if t.is_multiple_of(6) { match items.iter().position(|s| !s.is_empty()) { Some(i) => self.push(Command::CrateMove { crate_at: *at, from_crate: true, slot: i as u8, count: items[i].count }), None => self.give_up() } },
@@ -277,7 +315,7 @@ impl Brain {
                     if e.kind != EntKind::Creature { return false; }
                     let Some(d) = reg.species.get(e.def as usize) else { return false };
                     let has = |t: &str| d.tags.iter().any(|x| x.as_str() == t);
-                    match self.act { Act::Hunt => has("prey") || has("grazer") || has("livestock") || has("bird"), Act::Guard => has("predator") || has("dark") || has("undead"), Act::Fish => has("fish"), _ => reg.eff_species.get(e.def as usize).is_some_and(|p| p.get(Prop::Tameable) > 0) }
+                    match self.act { Act::Hunt => has("prey") || has("grazer") || has("livestock") || has("bird"), Act::Guard => d.props.get(Prop::Aggressive) >= 40 || has("predator") || has("dark") || has("undead"), Act::Fish => has("fish"), _ => reg.eff_species.get(e.def as usize).is_some_and(|p| p.get(Prop::Tameable) > 0) }
                 };
                 if let Some(e) = nearest(snap, p.pos, 64.0, want) {
                     let aim_at = e.pos + Vec3::new(0.0, 0.6 * e.scale.max(0.5), 0.0);
@@ -311,11 +349,12 @@ impl Brain {
                         match self.act {
                             Act::Talk => { let line = self.persona.says[self.say_ix % self.persona.says.len()]; self.say_ix += 1; self.push(Command::Say { to: e.id, words: line.to_string() }); }
                             Act::Trade => {
-                                if self.say_ix.is_multiple_of(3) { let line = self.persona.says[self.say_ix % self.persona.says.len()]; self.push(Command::Say { to: e.id, words: line.to_string() }); }
+                                if self.say_ix.is_multiple_of(9) { let line = self.persona.says[self.say_ix % self.persona.says.len()]; self.push(Command::Say { to: e.id, words: line.to_string() }); }
                                 self.say_ix += 1;
                                 let wares = hud.talk.as_ref().map(|t| t.wares.clone()).unwrap_or_default();
                                 let want = wares.get(self.say_ix % wares.len().max(1)).map(|w| w.0).unwrap_or(Thing::item(Sym::new("bread")));
-                                if let Some(s) = slot_where(hud, |th| th.kind == ThingKind::Item && th.key.as_str() != "history_book") { self.push(Command::Trade { with: e.id, offer: s, count: 1, want }); }
+                                let goods: Vec<u8> = hud.slots.iter().take(HOTBAR + BAG).enumerate().filter(|(_, s)| !s.is_empty() && s.thing.kind == ThingKind::Item && s.thing.key.as_str() != "history_book" && s.thing != want).map(|(i, _)| i as u8).collect();
+                                if let Some(&s) = goods.get(self.say_ix % goods.len().max(1)) { self.push(Command::Trade { with: e.id, offer: s, count: 1, want }); }
                             }
                             _ => { if let Some(s) = slot_where(hud, |th| reg.item(th.key).is_some_and(|d| d.role == ItemRole::Food)).or_else(|| slot_where(hud, |th| th.key.as_str() != "history_book")) { self.push(Command::Give { to: e.id, slot: s, count: 1 }); } }
                         }
@@ -397,7 +436,7 @@ impl Brain {
             }
             Act::Sleep => {
                 self.pitch = -1.2;
-                if let Some(g) = self.seek(tick, feet, eyes, reg, 10, 3, 3, |d, _| (d.role == BlockRole::Bed).then_some(0)) { self.goal_since = tick; if self.approach(eye, g.center(), 3.0, &mut mv, &mut walking) && t % 100 == 40 { self.push(Command::Sleep { at: g }); } }
+                if let Some(g) = self.seek(tick, feet, eyes, reg, 10, 3, 3, |d, _| (d.role == BlockRole::Bed).then_some(0)) { self.goal_since = tick; if self.reach(tick, p, eye, g, g.center(), 3.0, eyes, reg, &mut mv, &mut walking) && t % 100 == 40 { self.push(Command::Sleep { at: g }); } }
                 else if t.is_multiple_of(40) { self.pitch = -0.9; if self.hold_where(hud, |th| th.key.as_str() == "bedroll") { self.push(Command::Place); } }
                 self.act_until = self.act_until.max(self.act_started + 1800);
             }

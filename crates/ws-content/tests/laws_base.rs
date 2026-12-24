@@ -3,7 +3,7 @@
 use ws_content::{content, parse_list};
 use ws_types::*;
 
-const FILES: [(&str, &str); 3] = [("base.ron", include_str!("../content/laws/base.ron")), ("deeds.ron", include_str!("../content/laws/deeds.ron")), ("words.ron", include_str!("../content/laws/words.ron"))];
+const FILES: [(&str, &str); 4] = [("base.ron", include_str!("../content/laws/base.ron")), ("deeds.ron", include_str!("../content/laws/deeds.ron")), ("words.ron", include_str!("../content/laws/words.ron")), ("hours.ron", include_str!("../content/laws/hours.ron"))];
 /// Stand-ins for `bind`: a creature, a block, an item, a tree trunk (whose `bind.leaf` and `bind.sapling` ws-law resolves).
 const SAMPLES: [&str; 4] = ["wolf", "plank", "bread", "paleleaf_log"];
 /// ws-mind's key for the player as the subject of a belief ("is_wise:you").

@@ -165,9 +165,13 @@ fn coverage(set: &Set, rows: &[Row], file: &str) -> (usize, usize, usize) {
     (never_fed.len(), never_omen.len(), never_law.len())
 }
 
+/// The five-hour sweeps use every core; the clock test must not share the machine with them.
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The small test templates on the mock registry: the stable regression run.
 #[test]
 fn twenty_four_styles_five_hours() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let set = Set { tpls: templates(), reg: registry(), spell: "ember_bolt" };
     let rows = sweep(&set, "test templates, mock registry");
     coverage(&set, &rows, concat!(env!("CARGO_MANIFEST_DIR"), "/tests/templates.ron"));
@@ -176,6 +180,7 @@ fn twenty_four_styles_five_hours() {
 /// The shipped laws on the shipped registry: the same 24 players, the same promises.
 #[test]
 fn shipped_laws_five_hours() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let c = ws_content::content();
     assert!(c.laws.len() >= 40, "content/laws did not load: {:?}", c.errors.iter().filter(|e| e.contains("laws")).collect::<Vec<_>>());
     let set = Set { tpls: c.laws.clone(), reg: c.registry.clone(), spell: "warm_hands" };
@@ -187,6 +192,7 @@ fn shipped_laws_five_hours() {
 /// One player, one thread, nothing else running in this process: what a tick of ws-law costs.
 #[test]
 fn step_cost() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let c = ws_content::content();
     for (label, set) in [("test templates", Set { tpls: templates(), reg: registry(), spell: "ember_bolt" }), ("shipped laws", Set { tpls: c.laws.clone(), reg: c.registry.clone(), spell: "warm_hands" })] {
         let style = styles().into_iter().find(|s| s.name == "speedrunner").unwrap();

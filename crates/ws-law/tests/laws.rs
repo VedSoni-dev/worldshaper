@@ -332,3 +332,20 @@ fn the_book_explains_a_law_in_sentences() {
     assert!(run.law.preview(s("prey_grows_wary"), Thing::creature(s("longear")), &run.w.reg).is_some_and(|l| l.name == "The Longears Keep Watch"));
     assert!(run.law.template_keys().len() >= templates().len() + 30, "shipped templates plus the built-in customs");
 }
+
+/// Everybody walks, finds places and leaves the village alone for a while. None of that may outrank what somebody does all day.
+#[test]
+fn background_deeds_cannot_beat_an_active_signature() {
+    use common::Act::*; use common::Spot::*;
+    let shipped = ws_content::content(); let bg = |v: Verb| matches!(v, Verb::Walk | Verb::Swim | Verb::Discover | Verb::Idle | Verb::Eat | Verb::Neglect);
+    for (name, act, rate, own) in [("feller", Fell("paleleaf_log"), 6.0, Verb::Fell), ("digger", Dig("stone"), 25.0, Verb::Dig), ("layer", Place("plank"), 20.0, Verb::Place), ("slayer", Kill("wolf"), 1.5, Verb::Kill), ("giver", Give, 2.0, Verb::Give), ("caster", Cast, 4.0, Verb::Cast)] {
+        // twice as much walking and exploring as anybody needs
+        let mut run = Run::with(style(name, vec![h(act, rate, Far), h(Walk, 8.0, Roam), h(Explore, 0.6, Roam), h(Eat, 1.0, Home)]), WorldSettings::default(), 9, shipped.laws.clone(), shipped.registry.clone(), "ember_bolt"); run.w.pops.insert(s("wolf"), 1_000); run.run_to(72_000);
+        let mut laws: Vec<(u64, Verb)> = run.law.laws.iter().filter_map(|l| run.law.cause_detail(l.id).and_then(|d| d.lines.iter().filter(|c| c.sub == 255).max_by_key(|c| c.pts).or(d.lines.first()).map(|c| (l.born, c.verb)))).collect(); laws.sort_by_key(|l| l.0);
+        println!("{name}: {laws:?} {:?}", run.law.laws.iter().map(|l| (l.key, l.born, l.cause.line.clone())).collect::<Vec<_>>()); assert_eq!(laws.first().map(|l| l.1), Some(own), "{name}: the first law is about something else"); assert!((3..=8).contains(&laws.len()), "{name}: {} laws in an hour", laws.len());
+        assert!(laws.iter().filter(|l| bg(l.1)).count() * 3 <= laws.len(), "{name}: the background took over: {laws:?}");
+    }
+    // and for somebody who only walks, walking is the signature
+    let mut run = Run::with(style("walker", vec![h(Walk, 10.0, Roam), h(Explore, 0.5, Roam)]), WorldSettings::default(), 9, shipped.laws.clone(), shipped.registry.clone(), "ember_bolt"); run.w.pops.insert(s("wolf"), 1_000); run.run_to(72_000);
+    let first = run.law.laws.iter().min_by_key(|l| l.born).expect("a law"); let d = run.law.cause_detail(first.id).unwrap(); assert!(d.lines.iter().any(|c| matches!(c.verb, Verb::Walk | Verb::Discover)), "{:?}", first.cause.line);
+}

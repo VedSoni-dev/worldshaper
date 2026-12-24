@@ -10,7 +10,7 @@ pub fn base_pts(v: Verb) -> u32 {
     use Verb::*;
     match v {
         Dig | Place => 2, Fell | Harvest => 12, Kill => 60, Hurt => 40, Plant => 15, Craft => 25, Fuse => 150, Describe => 250, Cast => 40, Miscast => 60, Talk => 20, Claim => 120,
-        Give => 80, Steal => 150, Trade => 30, Feed => 20, Tame => 100, Burn | Eat | Light => 5, Sleep => 100, Walk | Swim => 10, Discover => 50, Die => 200, Idle => 20, Neglect => 0, Build => 50, Worship => 40, Break => 6,
+        Give => 80, Steal => 150, Trade => 30, Feed => 20, Tame => 100, Eat | Light => 5, Burn => 30, Sleep => 100, Walk | Swim => 10, Discover => 50, Die => 200, Idle => 20, Neglect => 0, Build => 50, Worship => 40, Break => 6,
     }
 }
 

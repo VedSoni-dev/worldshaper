@@ -56,8 +56,9 @@ pub fn components(a: &Signature, b: &Signature) -> [u32; 6] {
         dials += if is_tint(d) { if x == y { 0 } else { 100 } } else { x.abs_diff(y) as u64 };
     }
     let terrain = l1(&a.terrain, &b.terrain, 0i32, |x, y| (x as i64 - y as i64).unsigned_abs());
+    // Terrain is a count of blocks: K was 200 000, so an hour of building or digging read as nothing at all. 1500 blocks is half the scale.
     // K is scaled by each component's divisor so the raw sums stay exact.
-    [sat(laws, 12 * 100, 35) as u32, sat(props, 25 * 100, 20) as u32, sat(eco, 60 * 10, 15) as u32, sat(beliefs, 2 * 100, 10) as u32, sat(dials, 8 * 25, 10) as u32, sat(terrain, 20 * 10_000, 10) as u32]
+    [sat(laws, 12 * 100, 35) as u32, sat(props, 25 * 100, 20) as u32, sat(eco, 60 * 10, 15) as u32, sat(beliefs, 2 * 100, 10) as u32, sat(dials, 8 * 25, 10) as u32, sat(terrain, 1500, 10) as u32]
 }
 /// 0..=10_000. A true metric: zero on identical worlds, symmetric, and never shorter by detour.
 pub fn distance_centi(a: &Signature, b: &Signature) -> u32 { components(a, b).iter().sum::<u32>().min(10_000) }

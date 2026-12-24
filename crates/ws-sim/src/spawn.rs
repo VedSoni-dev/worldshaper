@@ -237,6 +237,8 @@ fn place(w: &World, d: &SpeciesDef, props: &Props, x: i32, z: i32, rng: &mut Rng
     Some(Vec3::new(x as f32 + 0.5, y as f32 + if h.in_water { 0.2 } else { 0.0 }, z as f32 + 0.5))
 }
 
+/// Before the first dusk nothing that means harm moves in within 260 m of where the player woke.
+pub(crate) fn first_day(w: &World, at: Vec3) -> bool { w.time.day == 0 && w.time.permille() < 500 && crate::entity::hdist(at, w.player.spawn) < 260.0 && w.settings.mode == GameMode::Survival }
 /// Called by the lead: tick phase "spawn/despawn" (after ops were applied, before dead entities are swept).
 pub fn step(w: &mut World) {
     if !w.creatures.ready || !w.tick.is_multiple_of(10) { return; }
@@ -275,6 +277,8 @@ pub fn step(w: &mut World) {
         // fair play: nothing dangerous appears close by or where the player is looking
         let hostile = k.cat != CAT_GRAZER || k.bits & crate::entity::K_GIANT != 0 || props.get(Prop::Aggressive) >= 50;
         if hostile {
+            // until the first dusk the country round where you woke is only a country; who goes down a hole has been told by the dark
+            if !d.habitat.in_caves && first_day(w, at) { continue; }
             // the first two days belong to the player; and nothing dangerous materialises among the houses
             if k.bits & crate::entity::K_GIANT != 0 && w.time.day < 2 && !gentle_giant(d, &k) { continue; }
             let mut folk = false; w.ents.for_near(at, 40.0, |_, o| { if o.kind == EntKind::Villager { folk = true; } });

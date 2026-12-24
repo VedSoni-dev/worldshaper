@@ -1,0 +1,84 @@
+# ws-sim internals (shared by the three ws-sim agents)
+
+Lead owns `lib.rs world.rs player.rs inventory.rs physics.rs ops.rs snapshot.rs time.rs save.rs light.rs stream.rs`.
+Rule engine agent owns `rules.rs natives.rs fluids.rs fire.rs growth.rs`. Creatures agent owns `entity.rs creatures.rs path.rs spawn.rs combat.rs villager_body.rs`.
+The lead created one-screen skeletons of your files so the crate compiles. They are yours: replace the bodies, add anything, add `mod` lines to `lib.rs` for new files. **Keep the signatures marked "called by the lead"** (ask in your report if one must change). Everything in `World` is `pub`: read anything, but only write state you own or through the methods below.
+
+## Tick order (`World::tick` in lib.rs)
+```
+stream (activate/unload columns)            lead
+events rotate, tick += 1
+commands                                     lead (player.rs, inventory.rs)
+player physics, survival, dig progress       lead
+ents.rebuild_grid(player.pos)                lead
+creatures::step(w)                           creatures agent: every Creature, Villager, Projectile
+items (dropped stacks: fall, magnet, pickup) lead
+rules::step(w)                               rule agent: last tick's events, timers, active cells, random ticks
+fluids::step(w); fire::step(w); natives::step(w) /*falling*/; growth::step(w)
+light::step(w)                               lead, <= LIGHT_NODES_PER_TICK
+crafting, forming, stamps, chests            lead
+mind.step, magic.step, law.step, director.step   (read w as &dyn WorldRead + w.events, push Ops)
+apply Ops in order                           lead (ops.rs)
+laws changed? -> registry rebuild -> rules::rebuild(w), creatures::rebuild(w)
+spawn::step(w)                               creatures agent
+ents.sweep()                                 lead: dead entities leave, slots compact
+time/weather/season, bases, landmarks, HUD   lead
+```
+
+## Cells
+| Call | Meaning |
+|---|---|
+| `w.get_cell(p) -> Cell` | AIR when not loaded / out of height. Window lookup, no hashing. |
+| `w.block(p)`, `w.bprops(p) -> &Props`, `w.def_at(p)`, `w.solid(p)`, `w.replaceable(p)` | effective props come from `w.reg` |
+| `w.set_cell(p, cell) -> Option<Cell>` | **the only way to write a voxel.** Returns the old cell if something changed. Copy-on-write, marks save + remesh, keeps the height map, queues light, appends `CellChange { pos, old, new }` to `w.changes`. |
+| `w.set_cell_urgent` | same, for the player's hand (remeshed first) |
+| `w.set_block(p, id)` | `set_cell(p, Cell::new(id))` |
+| `w.light_raw(p)` / `w.light_at(p)` | raw byte (sky << 4 or block) / 0..=15 combined for the time of day. This is what `Cond::Light` must use. |
+| `w.height_at(x, z)`, `w.stand_y(x, z)`, `w.sees_sky(p)`, `w.biome_at(x, z)`, `w.is_loaded(p)` | |
+| `w.cols.order` | sorted list of active `ColumnPos`: iterate this, never the slots |
+| `w.column(c) -> Option<&Loaded>` | `.col.sections[y]` (`Arc<Section>`, use `.palette()`/`.count()`), `.col.height`, `.col.biomes`, `.since` |
+
+- `w.changes: Vec<CellChange>` is **drained by the rule engine** at the start of `rules::step` (neighbour triggers, waking fluids/fire, census). It then holds edits made later in the tick (ops, player) until the next `rules::step`. Nobody else clears it.
+- `w.edits_this_tick` counts `set_cell` calls; rule edits should stop at `limits::EDITS_PER_TICK`. Player edits are never refused.
+- Columns are active only within `R_BLOCK` (+ hysteresis to `R_UNLOAD`) of the player; block ticks only within `R_TICK`: use `w.tick_columns()` (sorted) for random ticks / fluids / fire.
+- Only World-scope laws change `Registry::eff_*`. Scoped laws (`Region`, `Sphere`) must be honoured by the rule engine when it runs their rules.
+
+## Entities
+`w.ents.list: Vec<Entity>` in id order. Slots are stable during a tick. Fields: see `world.rs::Entity` (pos = feet centre, `prev` for interpolation, `props` = instance props, `flags` = `Flag` bits, `goal/target/goal_at/goal_ticks/speed_pct`, `cool`, `stack`, `brain: entity::Brain`).
+| Call | Meaning |
+|---|---|
+| `w.ents.spawn(Entity::new(kind, pos)) -> Option<EntityId>` | None at `limits::ENTITIES`. Appended; not in the grid until next tick. |
+| `w.ents.remove(id)` | marks `alive = false`; gone after `sweep`. Never `list.remove`. |
+| `w.ents.get(id)`, `get_mut(id)`, `slot(id)` | FxHashMap lookup (never iterated) |
+| `w.ents.for_near(pos, r, \|slot, e\| ..)` | 16 m counting-sort grid, fixed order, rebuilt once per tick before `creatures::step` |
+| `w.ents.census[def]` | live creatures per species index |
+| `w.near_infos(pos, r, max, &mut out)`, `w.player_info()`, `w.pos_of(id)` | includes the player (`EntityId::PLAYER`), who is **not** in `ents` but in `w.player` |
+| `w.drop_item(at, stack, vel)` | dropped stack entity; the lead moves and collects `EntKind::Item` |
+| `w.hurt(who, amount, kind, by) -> u16` | routes to the player or to `combat::hurt`. Use it for all damage. |
+| `w.heal(who, amount)`, `w.give(who, thing, count)` | player or entity |
+At the start of `creatures::step`, set `e.prev = e.pos; e.yaw_prev = e.yaw` for everything you move (the snapshot interpolates prev -> pos). The lead does it for items and falling blocks.
+
+## Physics helpers (physics.rs)
+- `Body { pos, vel, half_w, height, on_ground, in_fluid, hit_wall, hit_ceiling, fluid_depth, climbing, ground: BlockId, fall: f32 }`
+- `physics::move_body(w, &mut body, step_up)`: swept AABB vs solid cells with auto step-up (`step_up` = 0.0 none, 0.6 creatures, 1.05 vault). Updates all flags.
+- `physics::raycast(w, from, dir, max, stop_fluid) -> Option<Hit { pos, face, t }>`, `physics::ray_entity(w, from, dir, max, skip) -> Option<(EntityId, f32)>`, `physics::box_free(w, pos, half_w, height)`, `physics::gravity(w) -> f32` (m/s^2 after settings and the Gravity dial).
+
+## Facts and effects
+- `w.emit(pos, actor, EventKind)` records a fact (cap `EVENTS_PER_TICK`). `w.last_events()` = everything emitted during the previous tick, each exactly once: the rule engine's input. Mind, magic, law and Director read this tick's `w.events`.
+- `w.fx(at, fx, color, n)`, `w.sound(at, sound, gain, pitch)`, `w.toast(..)`, or push any `RenderEvent` on `w.render`.
+- `w.ops.push(Op::..)` from inside the tick is allowed: ops are applied in order after the thinking crates.
+- `w.rng(entity, salt) -> Rng` = `Rng::new(seed, tick, entity, salt)`. No other randomness, no clock, no HashMap iteration.
+- `w.dial(Dial) -> u32` (100 = unchanged), `w.time` (`day_tick`, `phase`, `sky_light`, `weather`, `season`, `wetness`, `warmth`), `w.settings`, `w.reg`.
+
+## Hooks the lead calls
+`rules::{rebuild, step, fire, run, on_column}`, `natives::{step, ignite, explode}`, `fluids::step`, `fire::step`, `growth::step`,
+`creatures::{step, rebuild, set_goal, use_on}`, `spawn::{step, spawn_creature, on_column}`, `combat::{hurt, kill}`, `villager_body::spawn_villager`.
+The lead raises these triggers through `rules::fire(w, Fire::new(&Trigger::X, host, at).by(other).aim(target, at))`:
+`Placed`, `Broken{by}`, `Hit{by}` (dig hit on a block), `Used` (block, held item, spell), `Eaten`, `Strikes` (player's weapon hits an entity; `combat` should raise `Hit`/`Hurt`/`Died` itself), `Touched{by PLAYER}` (cells the player stands in or on, every 4 ticks). Spell casts call `rules::run(w, &plan.rules, fire, power)`.
+
+## State and saving
+`w.rules: RuleState` and `w.creatures: CreatureState` are yours; the lead serialises them with postcard into save blobs `"rules"` and `"creatures"`, entities (with `Brain`) into `"entities"`, and hashes the same bytes for `state_hash`. So: `Vec`/`BTreeMap` only, no `HashMap`, no NaN. After a load the lead calls `rules::rebuild` and `creatures::rebuild`; rebuild anything derived there.
+Light is derived state (recomputed on load) and is not hashed.
+
+## Determinism rules the lead relies on
+Same commands -> same `state_hash`. Budgets count operations. Unloaded cells read as AIR: check `w.is_loaded(p)` before acting on "air" near the edge.

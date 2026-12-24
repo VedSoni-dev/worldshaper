@@ -127,6 +127,11 @@ impl Default for PlayerProfile { fn default() -> Self { Self { name: "Wanderer".
 choice!(Quality { Auto = "Auto", Low = "Low", Medium = "Medium", High = "High", Ultra = "Ultra" } default Auto);
 choice!(ColorVision { Off = "Off", Protan = "Protanopia", Deutan = "Deuteranopia", Tritan = "Tritanopia" } default Off);
 
+choice!(
+/// Who imagines things for the player. Auto = local model if one is running, else an API key, else built-in imagination.
+/// Claude and ChatGPT run the player's own signed-in agent over ACP and are only used when chosen.
+AiProvider { Auto = "Automatic", Local = "On this Mac (Qwen)", Claude = "Claude", ChatGpt = "ChatGPT", ApiKey = "API key", Off = "Built-in only" } default Auto);
+
 /// Per-Mac preferences.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -136,13 +141,13 @@ pub struct AppSettings {
     pub mouse_sensitivity_pct: u16, pub invert_y: bool, pub toggle_sprint: bool, pub toggle_crouch: bool, pub keys: Vec<(Action, u16)>,
     pub vol_master: u8, pub vol_music: u8, pub vol_world: u8, pub vol_voices: u8, pub vol_ui: u8, pub captions: bool,
     pub ui_scale_pct: u8, pub high_contrast: bool, pub reduce_motion: bool, pub reduce_flashes: bool, pub color_vision: ColorVision, pub large_text: bool,
-    pub profile: PlayerProfile, pub last_world: String, pub ai_model: String,
+    pub profile: PlayerProfile, pub last_world: String, pub ai_provider: AiProvider, /** empty = the provider's default */ pub ai_model: String,
 }
 impl Default for AppSettings {
     fn default() -> Self {
         Self { quality: Quality::Auto, view_chunks: 12, fps_cap: 60, background_fps: 10, battery_mode: false, thermal_auto: true, fullscreen: false, fov: 75, render_scale_pct: 100, brightness_pct: 50, shadows: true, bloom: true, clouds: true, particles_pct: 100, view_bob: true,
             mouse_sensitivity_pct: 100, invert_y: false, toggle_sprint: false, toggle_crouch: false, keys: Vec::new(), vol_master: 80, vol_music: 60, vol_world: 90, vol_voices: 80, vol_ui: 60, captions: false,
-            ui_scale_pct: 100, high_contrast: false, reduce_motion: false, reduce_flashes: false, color_vision: ColorVision::Off, large_text: false, profile: PlayerProfile::default(), last_world: String::new(), ai_model: String::new() }
+            ui_scale_pct: 100, high_contrast: false, reduce_motion: false, reduce_flashes: false, color_vision: ColorVision::Off, large_text: false, profile: PlayerProfile::default(), last_world: String::new(), ai_provider: AiProvider::Auto, ai_model: String::new() }
     }
 }
 

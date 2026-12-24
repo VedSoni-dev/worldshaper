@@ -1,0 +1,591 @@
+//! Everything alive, held, dropped or thrown, drawn as instanced rounded boxes ("parts").
+//! Self-contained: owns its pipelines and buffers; the frame graph only calls `build` and `draw*`.
+//! Notes for the renderer lead: docs/build/render-entities.md.
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Quat, Vec2, Vec3};
+use rustc_hash::FxHashMap;
+use std::ops::Range;
+use ws_types::*;
+use ws_ui::{Draw, Rect};
+
+#[path = "entities/body.rs"] pub mod body;
+#[path = "entities/items.rs"] pub mod items;
+#[path = "entities/person.rs"] pub mod person;
+
+/// Hard cap on parts per frame (renderer.md 5).
+pub const MAX_PARTS: usize = 16_384;
+pub const MAX_BLOBS: usize = 1024;
+
+// ---------- conventions ----------
+/// Yaw 0 looks along -Z (north), positive turns right (towards +X). The one place to change if the sim disagrees.
+#[inline] pub fn yaw_quat(yaw: f32) -> Quat { Quat::from_rotation_y(std::f32::consts::PI - yaw) }
+#[inline] pub fn yaw_forward(yaw: f32) -> Vec3 { Vec3::new(yaw.sin(), 0.0, -yaw.cos()) }
+
+// ---------- instance ----------
+/// 64 bytes. Models are built facing +Z, Y up; `quat` turns them into the camera-relative world.
+#[repr(C)] #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub struct PartInst {
+    /// Centre, relative to the camera.
+    pub pos: [f32; 3],
+    /// Low 16: taper * 4096 (cross-section scale at the + end of the taper axis). High 16: roundness 0..65535.
+    pub tr: u32,
+    pub quat: [f32; 4],
+    pub half: [f32; 3],
+    /// Four signed bytes of decal parameters.
+    pub params: u32,
+    /// r | g << 8 | b << 16, sRGB. Alpha = blob shadow strength for blobs.
+    pub color: u32,
+    /// Accent colour; alpha = pattern contrast.
+    pub color2: u32,
+    pub flags: u32,
+    /// sky | block << 8 | emissive << 16 | fade << 24, each 0..255.
+    pub light: u32,
+}
+pub const F_FUR: u32 = 1 << 10; pub const F_UNLIT: u32 = 1 << 11; pub const F_NO_SHADOW: u32 = 1 << 25; pub const F_GLOSS: u32 = 1 << 26;
+pub const AX_Y: u8 = 0; pub const AX_Z: u8 = 1; pub const AX_X: u8 = 2;
+pub const SH_BOX: u8 = 0; pub const SH_DISC: u8 = 1; pub const SH_EYE: u8 = 2; pub const SH_EYE_IRIS: u8 = 3; pub const SH_ARC: u8 = 4; pub const SH_MOUTH: u8 = 5;
+pub const SH_BLUSH: u8 = 6; pub const SH_HEART: u8 = 7; pub const SH_STAR: u8 = 8; pub const SH_RING: u8 = 9; pub const SH_RUNE: u8 = 10; pub const SH_TRI: u8 = 11; pub const SH_LEAF: u8 = 12;
+
+/// 0xRRGGBB -> shader byte order.
+#[inline] pub fn rgb(c: u32) -> u32 { ((c >> 16) & 255) | (c & 0xFF00) | ((c & 255) << 16) | 0xFF00_0000 }
+/// Blend two 0xRRGGBB colours, t 0..1.
+pub fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let f = |s: u32| { let (x, y) = (((a >> s) & 255) as f32, ((b >> s) & 255) as f32); ((x + (y - x) * t).round().clamp(0.0, 255.0) as u32) << s };
+    f(16) | f(8) | f(0)
+}
+pub fn lighten(c: u32, t: f32) -> u32 { mix(c, 0xFFF6E8, t) }
+pub fn darken(c: u32, t: f32) -> u32 { mix(c, 0x1C1A26, t) }
+pub fn mul(c: u32, tint: u32) -> u32 { if tint & 0xFFFFFF == 0 { return c; } let f = |s: u32| ((((c >> s) & 255) * ((tint >> s) & 255)) / 255) << s; f(16) | f(8) | f(0) }
+#[inline] pub fn hash(mut x: u32) -> u32 { x ^= x >> 16; x = x.wrapping_mul(0x7FEB_352D); x ^= x >> 15; x = x.wrapping_mul(0x846C_A68B); x ^ (x >> 16) }
+#[inline] pub fn hash01(x: u32) -> f32 { (hash(x) >> 8) as f32 / 16_777_216.0 }
+
+// ---------- scene uniform ----------
+/// Lighting and camera for one view. Shared by parts, particles and the forming effect.
+#[repr(C)] #[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct SceneParams {
+    /// Camera-relative (no translation), reverse-Z unless the pipelines were made with `reverse_z = false`.
+    pub view_proj: [[f32; 4]; 4],
+    /// Towards the key light.
+    pub sun_dir: [f32; 4], pub sun_col: [f32; 4], pub sky_col: [f32; 4], pub bounce_col: [f32; 4], pub block_col: [f32; 4],
+    /// rgb, a = density per metre.
+    pub fog_col: [f32; 4],
+    /// xyz, w = time in seconds.
+    pub cam_right: [f32; 4],
+    /// xyz, w = 1 to tonemap in the shader (LDR sRGB targets: icons, previews, examples).
+    pub cam_up: [f32; 4],
+    /// night floor, exposure, viewport height px, unused.
+    pub misc: [f32; 4],
+}
+impl SceneParams {
+    /// Sun, moon and ambient from the sky state (renderer.md 1 and 13).
+    pub fn from_sky(view_proj: Mat4, cam_right: Vec3, cam_up: Vec3, sky: &SkyState, time: f32, viewport_h: f32) -> Self {
+        let a = sky.time * std::f32::consts::TAU;
+        let sun = Vec3::new(a.cos(), a.sin(), 0.28).normalize();
+        let day = (sun.y * 4.0 + 0.25).clamp(0.0, 1.0);
+        let low = 1.0 - (sun.y.abs() * 3.0).clamp(0.0, 1.0);
+        let key = if sun.y > -0.05 { sun } else { -sun };
+        let key = Vec3::new(key.x, key.y.max(0.12), key.z).normalize();
+        let warm = Vec3::new(1.0, 0.93 - 0.25 * low, 0.80 - 0.45 * low) * (2.6 * day * (1.0 - 0.6 * sky.cloud * sky.weather_strength));
+        let moon = Vec3::new(0.30, 0.38, 0.62) * (0.35 * (1.0 - day));
+        let sun_col = warm + moon;
+        let sky_col = Vec3::new(0.55, 0.68, 0.95) * (0.08 + 0.92 * day) * 0.85;
+        let bounce = Vec3::new(0.60, 0.52, 0.42) * (0.05 + 0.95 * day) * 0.45;
+        let fog_rgb = if sky.fog_tint & 0xFFFFFF != 0 { srgb(sky.fog_tint) } else { Vec3::new(0.62, 0.74, 0.90) * (0.04 + 0.96 * day) + Vec3::new(0.5, 0.25, 0.1) * low * day };
+        let dens = match sky.weather { WeatherKind::Rain => 0.006, WeatherKind::Storm => 0.012, WeatherKind::Fog => 0.02, _ => 0.0022 } * sky.fog.max(0.0) * if sky.underwater { 50.0 } else { 1.0 };
+        SceneParams { view_proj: view_proj.to_cols_array_2d(), sun_dir: key.extend(0.0).into(), sun_col: sun_col.extend(1.0).into(), sky_col: sky_col.extend(1.0).into(), bounce_col: bounce.extend(1.0).into(),
+            block_col: [1.0, 0.72, 0.42, 1.0], fog_col: fog_rgb.extend(dens).into(), cam_right: cam_right.extend(time).into(), cam_up: cam_up.extend(0.0).into(), misc: [0.03, 1.0, viewport_h, 0.0] }
+    }
+    /// Neutral three-quarter light for icons and person previews; tonemapped in the shader.
+    pub fn studio(view_proj: Mat4, cam_right: Vec3, cam_up: Vec3, time: f32, viewport_h: f32) -> Self {
+        SceneParams { view_proj: view_proj.to_cols_array_2d(), sun_dir: Vec3::new(-0.45, 0.75, 0.55).normalize().extend(0.0).into(), sun_col: [1.55, 1.42, 1.22, 1.0], sky_col: [0.50, 0.58, 0.78, 1.0],
+            bounce_col: [0.50, 0.44, 0.38, 1.0], block_col: [1.0, 0.72, 0.42, 1.0], fog_col: [0.0; 4], cam_right: cam_right.extend(time).into(), cam_up: cam_up.extend(1.0).into(), misc: [0.0, 1.0, viewport_h, 0.0] }
+    }
+    pub fn tonemapped(mut self) -> Self { self.cam_up[3] = 1.0; self }
+}
+pub fn srgb(c: u32) -> Vec3 { Vec3::new(((c >> 16) & 255) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32).map(|v| (v / 255.0).powf(2.2)) }
+/// Reverse-Z infinite perspective, right-handed, looking down -Z.
+pub fn perspective(fov_y: f32, aspect: f32, near: f32) -> Mat4 { Mat4::perspective_infinite_reverse_rh(fov_y, aspect, near) }
+/// Reverse-Z orthographic.
+pub fn ortho(half_w: f32, half_h: f32, near: f32, far: f32) -> Mat4 { Mat4::orthographic_rh(-half_w, half_w, -half_h, half_h, far, near) }
+
+// ---------- GPU side ----------
+#[repr(C)] #[derive(Clone, Copy, Pod, Zeroable)] struct MeshVert { corner: [i8; 4], normal: [i8; 4] }
+/// Rounded box: 7 normals per octant. Returns (verts, indices, hi range, lo range).
+fn rounded_box() -> (Vec<MeshVert>, Vec<u16>, Range<u32>, Range<u32>) {
+    const K: [[f32; 3]; 7] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [1., 1., 0.], [0., 1., 1.], [1., 0., 1.], [1., 1., 1.]];
+    let mut verts = Vec::with_capacity(56); let mut pos = Vec::with_capacity(56); let mut nrm = Vec::with_capacity(56);
+    for o in 0..8 {
+        let s = Vec3::new(if o & 1 != 0 { 1.0 } else { -1.0 }, if o & 2 != 0 { 1.0 } else { -1.0 }, if o & 4 != 0 { 1.0 } else { -1.0 });
+        for k in K { let n = (Vec3::from(k) * s).normalize(); verts.push(MeshVert { corner: [s.x as i8 * 127, s.y as i8 * 127, s.z as i8 * 127, 0], normal: [(n.x * 127.0).round() as i8, (n.y * 127.0).round() as i8, (n.z * 127.0).round() as i8, 0] }); pos.push(s * 0.5 + n * 0.5); nrm.push(n); }
+    }
+    let v = |o: usize, k: usize| (o * 7 + k) as u16;
+    let mid = |a: usize, b: usize| match (a.min(b), a.max(b)) { (0, 1) => 3, (1, 2) => 4, _ => 5 };
+    let mut tri = |out: &mut Vec<u16>, a: u16, b: u16, c: u16| {
+        let (pa, pb, pc) = (pos[a as usize], pos[b as usize], pos[c as usize]);
+        let g = (pb - pa).cross(pc - pa); let n = nrm[a as usize] + nrm[b as usize] + nrm[c as usize];
+        if g.dot(n) >= 0.0 { out.extend([a, b, c]) } else { out.extend([a, c, b]) }
+    };
+    let mut build = |hi: bool| {
+        let mut ix = Vec::new();
+        for a in 0..3 { let (b, c) = ((a + 1) % 3, (a + 2) % 3); for sa in 0..2usize {
+            let o = |sb: usize, sc: usize| (sa << a) | (sb << b) | (sc << c);
+            let q = [v(o(0, 0), a), v(o(1, 0), a), v(o(1, 1), a), v(o(0, 1), a)];
+            tri(&mut ix, q[0], q[1], q[2]); tri(&mut ix, q[0], q[2], q[3]);
+        } }
+        for o in 0..8usize { for d in 0..3usize { if o & (1 << d) != 0 { continue; } let o2 = o | (1 << d); let (b, c) = ((d + 1) % 3, (d + 2) % 3);
+            if hi { let m = mid(b, c);
+                for (p, q) in [(b, m), (m, c)] { tri(&mut ix, v(o, p), v(o, q), v(o2, q)); tri(&mut ix, v(o, p), v(o2, q), v(o2, p)); }
+            } else { tri(&mut ix, v(o, b), v(o, c), v(o2, c)); tri(&mut ix, v(o, b), v(o2, c), v(o2, b)); }
+        } }
+        for o in 0..8usize {
+            if hi { for (p, q) in [(0, 3), (3, 1), (1, 4), (4, 2), (2, 5), (5, 0)] { tri(&mut ix, v(o, 6), v(o, p), v(o, q)); } } else { tri(&mut ix, v(o, 0), v(o, 1), v(o, 2)); }
+        }
+        ix
+    };
+    let mut ix = build(true); let hi = 0..ix.len() as u32; let lo_ix = build(false); let lo = ix.len() as u32..(ix.len() + lo_ix.len()) as u32; ix.extend(lo_ix);
+    (verts, ix, hi, lo)
+}
+
+/// Pipelines and mesh for one target configuration.
+pub struct PartGpu { pipeline: wgpu::RenderPipeline, shadow: wgpu::RenderPipeline, blob: wgpu::RenderPipeline, layout: wgpu::BindGroupLayout, vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, hi: Range<u32>, lo: Range<u32> }
+/// One camera + lighting set (main view, shadow cascade, first-person hand, icon, preview).
+pub struct PartView { buf: wgpu::Buffer, pub bind: wgpu::BindGroup }
+/// A GPU instance buffer.
+pub struct PartBatch { buf: wgpu::Buffer, cap: u32, pub len: u32 }
+
+pub(crate) fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("scene"), entries: &[wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None }] })
+}
+pub(crate) fn depth_state(format: wgpu::TextureFormat, write: bool, reverse_z: bool) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState { format, depth_write_enabled: Some(write), depth_compare: Some(if reverse_z { wgpu::CompareFunction::GreaterEqual } else { wgpu::CompareFunction::LessEqual }), stencil: Default::default(), bias: Default::default() }
+}
+pub(crate) fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
+}
+const ALPHA_OVER: wgpu::BlendState = wgpu::BlendState { color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add }, alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add } };
+
+impl PartGpu {
+    /// `shadow_depth`: format of the shadow map the lead renders into (depth only pass).
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, shadow_depth: wgpu::TextureFormat, samples: u32, reverse_z: bool) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("part"), source: wgpu::ShaderSource::Wgsl(include_str!("part.wgsl").into()) });
+        let layout = scene_layout(device);
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("part"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        const INST: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Float32x4, 3 => Float32x3, 4 => Uint32, 5 => Uint32x4];
+        const MESH: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![6 => Snorm8x4, 7 => Snorm8x4];
+        let buffers = [wgpu::VertexBufferLayout { array_stride: 64, step_mode: wgpu::VertexStepMode::Instance, attributes: &INST }, wgpu::VertexBufferLayout { array_stride: 8, step_mode: wgpu::VertexStepMode::Vertex, attributes: &MESH }];
+        let make = |label: &str, vs: &str, fs: Option<&str>, fmt: Option<wgpu::TextureFormat>, dfmt: wgpu::TextureFormat, write: bool, blend: wgpu::BlendState, samples: u32, cull: Option<wgpu::Face>, bias: i32| {
+            let targets = [fmt.map(|format| wgpu::ColorTargetState { format, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })];
+            let mut ds = depth_state(dfmt, write, reverse_z); ds.bias = wgpu::DepthBiasState { constant: bias, slope_scale: bias as f32, clamp: 0.0 };
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some(label), layout: Some(&pl),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &buffers },
+                primitive: wgpu::PrimitiveState { cull_mode: cull, ..Default::default() }, depth_stencil: Some(ds), multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+                fragment: fs.map(|f| wgpu::FragmentState { module: &module, entry_point: Some(f), compilation_options: Default::default(), targets: if fmt.is_some() { &targets } else { &[] } }), multiview_mask: None, cache: None })
+        };
+        let pipeline = make("part", "vs", Some("fs"), Some(color), depth, true, ALPHA_OVER, samples, Some(wgpu::Face::Back), 0);
+        let shadow = make("part shadow", "vs_shadow", None, None, shadow_depth, true, ALPHA_OVER, 1, None, if reverse_z { -2 } else { 2 });
+        let blob = make("part blob", "vs", Some("fs_blob"), Some(color), depth, false, wgpu::BlendState::ALPHA_BLENDING, samples, Some(wgpu::Face::Back), 0);
+        let (verts, ix, hi, lo) = rounded_box();
+        let vbuf = buffer(device, "part mesh", (verts.len() * 8) as u64, wgpu::BufferUsages::VERTEX);
+        let ibuf = buffer(device, "part index", (ix.len() * 2) as u64, wgpu::BufferUsages::INDEX);
+        queue.write_buffer(&vbuf, 0, bytemuck::cast_slice(&verts)); queue.write_buffer(&ibuf, 0, bytemuck::cast_slice(&ix));
+        PartGpu { pipeline, shadow, blob, layout, vbuf, ibuf, hi, lo }
+    }
+    pub fn view(&self, device: &wgpu::Device) -> PartView {
+        let buf = buffer(device, "scene", std::mem::size_of::<SceneParams>() as u64, wgpu::BufferUsages::UNIFORM);
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("scene"), layout: &self.layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() }] });
+        PartView { buf, bind }
+    }
+    pub fn batch(&self, device: &wgpu::Device, cap: usize) -> PartBatch { PartBatch { buf: buffer(device, "parts", (cap * 64) as u64, wgpu::BufferUsages::VERTEX), cap: cap as u32, len: 0 } }
+    fn bind<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, view: &'a PartView, batch: &'a PartBatch) {
+        pass.set_bind_group(0, &view.bind, &[]); pass.set_vertex_buffer(0, batch.buf.slice(..)); pass.set_vertex_buffer(1, self.vbuf.slice(..)); pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint16);
+    }
+    /// Opaque pass. `range` = instances of the batch; `hi` = smooth 108-triangle box, else the 44-triangle one.
+    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, view: &'a PartView, batch: &'a PartBatch, range: Range<u32>, hi: bool) {
+        if range.is_empty() { return; }
+        pass.set_pipeline(&self.pipeline); self.bind(pass, view, batch); pass.draw_indexed(if hi { self.hi.clone() } else { self.lo.clone() }, 0, range);
+    }
+    /// Depth-only, into a shadow cascade. `view` holds the light's view-projection.
+    pub fn draw_shadow<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, view: &'a PartView, batch: &'a PartBatch, range: Range<u32>) {
+        if range.is_empty() { return; }
+        pass.set_pipeline(&self.shadow); self.bind(pass, view, batch); pass.draw_indexed(self.lo.clone(), 0, range);
+    }
+    /// Soft contact shadows; draw after opaque geometry in the same colour + depth pass.
+    pub fn draw_blobs<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, view: &'a PartView, batch: &'a PartBatch, range: Range<u32>) {
+        if range.is_empty() { return; }
+        pass.set_pipeline(&self.blob); self.bind(pass, view, batch); pass.draw_indexed(self.lo.clone(), 0, range);
+    }
+}
+impl PartView { pub fn set(&self, queue: &wgpu::Queue, s: &SceneParams) { queue.write_buffer(&self.buf, 0, bytemuck::bytes_of(s)); } }
+impl PartBatch {
+    /// Copies as many parts as fit; never reallocates.
+    pub fn upload(&mut self, queue: &wgpu::Queue, parts: &[PartInst]) { let n = parts.len().min(self.cap as usize); self.len = n as u32; if n > 0 { queue.write_buffer(&self.buf, 0, bytemuck::cast_slice(&parts[..n])); } }
+}
+
+// ---------- model building ----------
+#[derive(Clone, Copy, Debug)] pub struct Xf { pub q: Quat, pub t: Vec3 }
+impl Xf { pub const ID: Xf = Xf { q: Quat::IDENTITY, t: Vec3::ZERO }; #[inline] pub fn mul(self, o: Xf) -> Xf { Xf { q: self.q * o.q, t: self.t + self.q * o.t } } }
+#[inline] pub fn rx(a: f32) -> Quat { Quat::from_rotation_x(a) }
+#[inline] pub fn ry(a: f32) -> Quat { Quat::from_rotation_y(a) }
+#[inline] pub fn rz(a: f32) -> Quat { Quat::from_rotation_z(a) }
+#[inline] pub fn v3(x: f32, y: f32, z: f32) -> Vec3 { Vec3::new(x, y, z) }
+
+/// One box, in the frame of the current transform.
+#[derive(Clone, Copy, Debug)]
+pub struct P { pub c: Vec3, pub h: Vec3, pub q: Quat, pub col: u32, pub col2: u32, pub round: f32, pub taper: f32, pub flags: u32, pub params: [i8; 4], pub emis: u8, pub contrast: u8, pub detail: bool }
+/// Box by centre and full size, colour 0xRRGGBB.
+#[inline] pub fn bx(c: [f32; 3], size: [f32; 3], col: u32) -> P { P { c: c.into(), h: Vec3::from(size) * 0.5, q: Quat::IDENTITY, col, col2: col, round: 0.3, taper: 1.0, flags: 0, params: [0; 4], emis: 0, contrast: 0, detail: false } }
+/// Flat decal facing +Z: centre, half width, half height.
+#[inline] pub fn dc(c: [f32; 3], hw: f32, hh: f32, shape: u8, col: u32) -> P { P { c: c.into(), h: Vec3::new(hw, hh, 0.003), q: Quat::IDENTITY, col, col2: 0xFFFFFF, round: 0.0, taper: 1.0, flags: shape as u32 | F_NO_SHADOW, params: [0; 4], emis: 0, contrast: 0, detail: true } }
+impl P {
+    #[inline] pub fn r(mut self, round: f32) -> P { self.round = round; self }
+    /// Scale of the cross-section at the + end of `axis` (below 1 narrows, above 1 flares).
+    #[inline] pub fn tp(mut self, taper: f32, axis: u8) -> P { self.taper = taper; self.flags = (self.flags & !(3 << 8)) | ((axis as u32) << 8); self }
+    #[inline] pub fn rot(mut self, q: Quat) -> P { self.q = q; self }
+    #[inline] pub fn pat(mut self, p: Pattern, col2: u32, contrast: u8) -> P { self.flags = (self.flags & !(31 << 12)) | ((p as u32 & 31) << 12); self.col2 = col2; self.contrast = contrast; self }
+    #[inline] pub fn c2(mut self, col2: u32) -> P { self.col2 = col2; self }
+    #[inline] pub fn fl(mut self, f: u32) -> P { self.flags |= f; self }
+    #[inline] pub fn em(mut self, e: u8) -> P { self.emis = e; self }
+    #[inline] pub fn det(mut self) -> P { self.detail = true; self }
+    #[inline] pub fn pr(mut self, a: f32, b: f32, c: f32, d: f32) -> P { let f = |v: f32| (v.clamp(-1.0, 1.0) * 127.0) as i8; self.params = [f(a), f(b), f(c), f(d)]; self }
+}
+
+/// Immediate-mode model writer with a small transform stack. Never allocates.
+pub struct Builder<'a> {
+    pub out: &'a mut Vec<PartInst>, pub cap: usize, st: [Xf; 24], top: usize, base: usize,
+    /// Entity frame -> camera-relative world.
+    pub root: Xf,
+    /// Entity-space scale (size, squash and stretch).
+    pub scl: Vec3,
+    /// 0 full, 1 no detail parts, 2 no small parts.
+    pub lod: u8,
+    pub sky: u8, pub block: u8, pub fade: u8, pub flash: u8, pub tint: u32, pub glow: u8,
+    /// Parts beyond this count are hidden; the last one pops in (the "assembled out of pieces" look).
+    pub reveal: f32,
+    /// Extra flags on every part.
+    pub flags: u32,
+}
+impl<'a> Builder<'a> {
+    pub fn new(out: &'a mut Vec<PartInst>, cap: usize, root: Xf, scale: f32) -> Self { let base = out.len(); Builder { out, cap, st: [Xf::ID; 24], top: 0, base, root, scl: Vec3::splat(scale), lod: 0, sky: 255, block: 0, fade: 255, flash: 0, tint: 0, glow: 0, reveal: f32::MAX, flags: 0 } }
+    pub fn count(&self) -> usize { self.out.len() - self.base }
+    /// Run `f` inside a child frame.
+    #[inline] pub fn at(&mut self, t: Vec3, q: Quat, f: impl FnOnce(&mut Self)) { if self.top + 1 >= self.st.len() { return; } self.st[self.top + 1] = self.st[self.top].mul(Xf { q, t }); self.top += 1; f(self); self.top -= 1; }
+    /// Current frame in entity space.
+    pub fn frame(&self) -> Xf { self.st[self.top] }
+    /// Entity-space point -> camera-relative world.
+    pub fn world(&self, p: Vec3) -> Vec3 { let x = self.st[self.top]; self.root.t + self.root.q * ((x.t + x.q * p) * self.scl) }
+    pub fn put(&mut self, p: P) {
+        if (p.detail && self.lod >= 1) || self.out.len() >= self.cap { return; }
+        let uni = self.scl.x == self.scl.y && self.scl.y == self.scl.z;
+        if self.lod >= 2 && p.h.max_element() * self.scl.x < 0.06 { return; }
+        let i = (self.out.len() - self.base) as f32;
+        if i >= self.reveal { return; }
+        let pop = if i + 1.0 > self.reveal { let k = self.reveal - i; 1.0 + 0.35 * (k * 3.2).sin() * (1.0 - k) - (1.0 - k).powi(3) } else { 1.0 };
+        let x = self.st[self.top];
+        let qe = x.q * p.q;
+        let pos = self.root.t + self.root.q * ((x.t + x.q * p.c) * self.scl);
+        let q = (self.root.q * qe).normalize();
+        let s = self.scl;
+        let half = if uni { p.h * s.x } else { Vec3::new(((qe * Vec3::X) * s).length(), ((qe * Vec3::Y) * s).length(), ((qe * Vec3::Z) * s).length()) * p.h } * pop.max(0.0);
+        let emis = p.emis.max(if p.emis > 0 { self.glow } else { 0 });
+        self.out.push(PartInst { pos: pos.into(), tr: ((p.taper.clamp(0.0, 15.9) * 4096.0) as u32) | (((p.round.clamp(0.0, 1.0) * 65535.0) as u32) << 16), quat: q.into(), half: half.into(), params: u32::from_le_bytes(p.params.map(|v| v as u8)),
+            color: rgb(mul(p.col, self.tint)), color2: (rgb(mul(p.col2, self.tint)) & 0xFF_FFFF) | ((p.contrast as u32 * 255 / 100).min(255) << 24), flags: p.flags | self.flags | ((self.flash as u32) << 17),
+            light: self.sky as u32 | (self.block as u32) << 8 | (emis as u32) << 16 | (self.fade as u32) << 24 });
+    }
+}
+
+// ---------- animation ----------
+pub const ANIMS: usize = 13;
+/// Everything a body builder needs to pose itself this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Pose {
+    /// Seconds, offset per entity so a herd never moves in sync.
+    pub t: f32,
+    /// Gait cycle in radians.
+    pub phase: f32,
+    /// 0 standing .. 1 full run.
+    pub stride: f32,
+    /// Smoothed weight of each `Anim`.
+    pub w: [f32; ANIMS],
+    pub mood: Mood, pub mood_k: f32,
+    /// 0 open .. 1 closed.
+    pub blink: f32,
+    pub head_pitch: f32, pub head_yaw: f32, pub seed: u32,
+}
+impl Pose {
+    #[inline] pub fn a(&self, a: Anim) -> f32 { self.w[a as usize] }
+    #[inline] pub fn m(&self, m: Mood) -> f32 { if self.mood == m { self.mood_k } else { 0.0 } }
+    /// Standing still, eyes open: icons and previews.
+    pub fn still(seed: u32, t: f32) -> Pose { let mut w = [0.0; ANIMS]; w[0] = 1.0; Pose { t, phase: 0.0, stride: 0.0, w, mood: Mood::Content, mood_k: 0.0, blink: 0.0, head_pitch: 0.0, head_yaw: 0.0, seed } }
+    pub fn with(mut self, a: Anim) -> Pose { self.w = [0.0; ANIMS]; self.w[a as usize] = 1.0; if matches!(a, Anim::Walk | Anim::Run | Anim::Swim | Anim::Fly) { self.stride = if a == Anim::Walk { 0.55 } else { 1.0 }; } self }
+    pub fn feel(mut self, m: Mood, k: f32) -> Pose { self.mood = m; self.mood_k = k; self }
+    /// Attack pulse 0..1: quick strike, slow recover.
+    pub fn strike(&self) -> f32 { let c = (self.t * 2.6).fract(); (if c < 0.18 { c / 0.18 } else { 1.0 - (c - 0.18) / 0.82 }).powi(2) * self.a(Anim::Attack) }
+    pub fn breath(&self) -> f32 { (self.t * (1.9 - 0.8 * self.a(Anim::Sleep))).sin() }
+}
+/// Expression, derived from pose and mood. Shared by people and creatures so that every face reads the same way.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Face { /** 0 open .. 1 shut */ pub lid: f32, /** + = angry slant, - = sad */ pub tilt: f32, pub smile: f32, /** mouth open 0..1 */ pub open: f32, pub look: Vec2, /** 0 eyes drawn, 1 sleeping arc, 2 happy arc */ pub closed: u8, /** eye scale */ pub wide: f32 }
+pub fn face(p: &Pose) -> Face {
+    let (joy, anger, fear, sorrow, awe, disgust, cur) = (p.m(Mood::Joy), p.m(Mood::Anger), p.m(Mood::Fear), p.m(Mood::Sorrow), p.m(Mood::Awe), p.m(Mood::Disgust), p.m(Mood::Curiosity));
+    let asleep = p.a(Anim::Sleep).max(p.a(Anim::Dead));
+    let talk = p.a(Anim::Talk) * (0.5 + 0.5 * (p.t * 11.0).sin() * (p.t * 3.7).sin().abs());
+    let eat = p.a(Anim::Eat) * (0.5 + 0.5 * (p.t * 9.0).sin());
+    let lid = p.blink.max(0.35 * sorrow).max(0.3 * disgust).max(0.25 * anger);
+    let closed = if asleep > 0.5 { 1 } else if joy > 0.6 || (p.blink > 0.6) { if joy > 0.6 { 2 } else { 1 } } else { 0 };
+    let drift = Vec2::new((p.t * 0.43 + p.seed as f32).sin() * (p.t * 0.17).cos(), (p.t * 0.31).sin() * 0.4) * 0.5;
+    Face { lid, tilt: 0.55 * anger - 0.45 * sorrow - 0.2 * fear, smile: (0.45 + 0.55 * joy - 1.2 * sorrow - 1.0 * anger - 0.9 * disgust - 0.6 * fear).clamp(-1.0, 1.0) * (1.0 - 0.7 * asleep),
+        open: talk.max(eat).max(0.8 * awe).max(0.7 * fear).max(p.strike()).max(0.5 * joy), look: drift * (1.0 - fear) + Vec2::new(p.head_yaw * 0.6, 0.3 * awe + 0.15 * cur), closed, wide: 1.0 + 0.18 * fear + 0.14 * awe + 0.08 * cur }
+}
+
+#[derive(Clone, Copy)]
+struct St { seen: u32, born: f32, phase: f32, w: [f32; ANIMS], blink_at: f32, squash: f32, squash_v: f32, mood_k: f32, vy: f32, turn: f32, hurt: u8, assemble: f32, top: Vec3 }
+
+/// What the frame graph passes in each frame.
+pub struct EntityFrame<'a> {
+    pub snap: &'a Snapshot, /** 0..1 between prev and pos */ pub alpha: f32, /** camera world position */ pub cam: Vec3, pub time: f32, pub dt: f32,
+    pub registry: &'a Registry, pub people: &'a [Appearance],
+    /// World position -> (sky, block) light 0..=15.
+    pub light: &'a dyn Fn(Vec3) -> (u8, u8),
+    /// World-space sphere test against the frustum and cave culling.
+    pub visible: &'a dyn Fn(Vec3, f32) -> bool,
+    pub part_cap: usize,
+}
+/// CPU side: animation state per entity and the part lists of this frame.
+pub struct Entities { pub parts: Vec<PartInst>, pub blobs: Vec<PartInst>, st: FxHashMap<u32, St>, frame: u32, sil: FxHashMap<Sym, items::Sil>, sites: Vec<(Vec3, f32)>, /** entities drawn last frame */ pub drawn: u32, swing_at: f32, swing_last: u8, hand_item: Thing, hand_swap: f32 }
+impl Default for Entities { fn default() -> Self { Self::new() } }
+impl Entities {
+    pub fn new() -> Self { Entities { parts: Vec::with_capacity(MAX_PARTS), blobs: Vec::with_capacity(MAX_BLOBS), st: FxHashMap::default(), frame: 0, sil: FxHashMap::default(), sites: Vec::with_capacity(16), drawn: 0, swing_at: -10.0, swing_last: 0, hand_item: Thing::default(), hand_swap: 1.0 } }
+    /// A creature finished forming here: the next entity that appears nearby is assembled part by part.
+    pub fn assemble_at(&mut self, at: Vec3, time: f32) { if self.sites.len() >= 16 { self.sites.remove(0); } self.sites.push((at, time)); }
+    /// World position just above an entity's head, for speech bubbles and name tags. None when not drawn recently.
+    pub fn anchor(&self, id: EntityId) -> Option<Vec3> { self.st.get(&id.0).filter(|s| self.frame.wrapping_sub(s.seen) <= 2).map(|s| s.top) }
+    pub fn silhouette(&mut self, reg: &Registry, t: Thing) -> items::Sil { if t.kind != ThingKind::Item { return items::Sil::Lump; } *self.sil.entry(t.key).or_insert_with(|| reg.item(t.key).map(items::silhouette).unwrap_or(items::Sil::Lump)) }
+
+    /// Fills `parts` and `blobs` for every visible entity of the snapshot.
+    pub fn build(&mut self, f: &EntityFrame) {
+        self.parts.clear(); self.blobs.clear(); self.frame = self.frame.wrapping_add(1); self.drawn = 0;
+        let cap = f.part_cap.min(MAX_PARTS);
+        for e in &f.snap.ents {
+            let pos = e.prev.lerp(e.pos, f.alpha);
+            let scale = if e.scale > 0.01 { e.scale } else { 1.0 };
+            let rad = 1.6 * scale.max(1.0);
+            let dist = pos.distance(f.cam) / scale.max(1.0);
+            if dist > 256.0 || !(f.visible)(pos + Vec3::Y * rad * 0.5, rad) { continue; }
+            let lod = if dist < 48.0 { 0 } else if dist < 96.0 { 1 } else if dist < 160.0 { 2 } else { 3 };
+            let (sky, blk) = (f.light)(pos + Vec3::Y * 0.6);
+            let seed = hash(e.id.0);
+            let dy = (e.yaw - e.yaw_prev + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            let yaw = e.yaw_prev + dy * f.alpha;
+            let st = self.st.entry(e.id.0).or_insert_with(|| { let mut w = [0.0; ANIMS]; w[e.anim as usize] = 1.0; St { seen: 0, born: f.time, phase: hash01(seed ^ 9) * 6.28, w, blink_at: f.time + 1.0 + hash01(seed) * 4.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos }; });
+            if st.seen == 0 { for s in &self.sites { if f.time - s.1 < 1.5 && s.0.distance_squared(pos) < 16.0 { st.assemble = f.time; } } }
+            st.seen = self.frame;
+            // gait
+            let k = 1.0 - (-f.dt * 9.0).exp();
+            for (i, w) in st.w.iter_mut().enumerate() { *w += ((i == e.anim as usize) as u8 as f32 - *w) * k; }
+            let moving = st.w[Anim::Walk as usize] + st.w[Anim::Run as usize] + st.w[Anim::Swim as usize] + st.w[Anim::Fly as usize];
+            let stride_len = 0.55 + 0.75 * scale;
+            let cadence = if e.speed > 0.05 { e.speed / stride_len } else { 1.1 + 0.9 * st.w[Anim::Run as usize] };
+            st.phase = (st.phase + cadence * f.dt * std::f32::consts::TAU * moving.min(1.0).max(0.0)).rem_euclid(std::f32::consts::TAU * 64.0);
+            let stride = (0.55 * st.w[Anim::Walk as usize] + st.w[Anim::Run as usize] + 0.7 * st.w[Anim::Swim as usize] + 0.8 * st.w[Anim::Fly as usize]).min(1.0);
+            // squash and stretch: kicked by hits and landings, render-only
+            let vy = (e.pos.y - e.prev.y) * TPS as f32;
+            if st.vy < -4.0 && vy > -0.5 { st.squash_v -= 3.0; }
+            st.vy = vy;
+            if e.hurt < st.hurt && e.hurt < 3 { st.squash_v -= 4.0; }
+            st.hurt = e.hurt;
+            st.squash_v += (-180.0 * st.squash - 14.0 * st.squash_v) * f.dt.min(0.033); st.squash = (st.squash + st.squash_v * f.dt.min(0.033)).clamp(-0.35, 0.35);
+            st.mood_k += (e.mood_strength as f32 / 100.0 - st.mood_k).clamp(-1.0, 1.0) * k;
+            st.turn += (dy * TPS as f32 - st.turn) * k;
+            if f.time > st.blink_at + 0.16 { st.blink_at = f.time + 2.0 + hash01(seed ^ (f.time * 10.0) as u32) * 4.0; }
+            let blink = if f.time >= st.blink_at { 1.0 } else { 0.0 };
+            let pose = Pose { t: f.time + hash01(seed ^ 5) * 20.0, phase: st.phase, stride, w: st.w, mood: e.mood, mood_k: st.mood_k.min(1.0), blink, head_pitch: e.head_pitch, head_yaw: (st.turn * 0.25).clamp(-0.9, 0.9), seed };
+            let st = *st;
+            // mood tells at the root (renderer.md 11)
+            let (fear, anger, joy) = (pose.m(Mood::Fear), pose.m(Mood::Anger), pose.m(Mood::Joy));
+            let sq = st.squash;
+            let mut scl = Vec3::new(1.0 - sq * 0.5, 1.0 + sq, 1.0 - sq * 0.5) * scale * (1.0 + 0.08 * anger); scl.y *= 1.0 - 0.13 * fear;
+            let mut p = pos - f.cam;
+            p.x += (pose.t * 75.0).sin() * 0.01 * fear; p.y += (pose.t * 7.0).sin().abs() * 0.09 * joy * scale * (1.0 - pose.a(Anim::Sleep));
+            let n0 = self.parts.len();
+            let mut b = Builder::new(&mut self.parts, cap, Xf { q: yaw_quat(yaw), t: p }, 1.0);
+            b.scl = scl; b.lod = lod; b.sky = sky * 17; b.block = blk * 17; b.tint = e.tint;
+            b.flash = if e.hurt < 6 { 255 - e.hurt * 42 } else { 0 };
+            if st.assemble >= 0.0 { b.reveal = (f.time - st.assemble) / 0.07; } else if f.time - st.born < 0.25 { b.fade = (((f.time - st.born) / 0.25) * 255.0) as u8; }
+            if pose.a(Anim::Dead) > 0.5 { b.fade = b.fade.min(200); }
+            let mut top = 1.0; let mut blob = 0.4;
+            match e.kind {
+                EntKind::Creature => if let Some(d) = f.registry.species.get(e.def as usize) {
+                    let pal = body::Pal::of(d, f.registry.eff_species.get(e.def as usize).unwrap_or(&d.props));
+                    b.glow = pal.glow;
+                    let dims = body::dims(&d.body);
+                    top = dims.y; blob = dims.x.max(dims.z) * 0.6;
+                    if lod >= 3 { b.put(bx([0.0, dims.y * 0.5, 0.0], dims.into(), pal.body).r(0.4)); } else { body::creature(&mut b, &d.body, &pal, &pose); }
+                },
+                EntKind::Villager => {
+                    let look = f.people.get(e.look as usize).copied().unwrap_or_default();
+                    top = person::height(&look); blob = 0.3;
+                    if lod >= 3 { b.put(bx([0.0, top * 0.5, 0.0], [0.4, top, 0.3], look.top).r(0.4)); } else {
+                        let held = if e.thing.key.is_some() { Some((e.thing, self.sil.get(&e.thing.key).copied().unwrap_or_else(|| f.registry.item(e.thing.key).map(items::silhouette).unwrap_or(items::Sil::Lump)))) } else { None };
+                        person::person(&mut b, &look, &pose, held, f.registry);
+                    }
+                },
+                EntKind::Item => {
+                    let sil = if e.thing.kind == ThingKind::Item { f.registry.item(e.thing.key).map(items::silhouette).unwrap_or(items::Sil::Lump) } else { items::Sil::Lump };
+                    let bob = 0.22 + (pose.t * 2.2).sin() * 0.05;
+                    b.at(v3(0.0, bob, 0.0), ry(pose.t * 1.3) * rz(0.25), |b| { b.scl *= 0.34; items::thing(b, f.registry, e.thing, sil, seed); });
+                    b.scl = scl; top = 0.5; blob = 0.16;
+                },
+                EntKind::Projectile => {
+                    let v = e.pos - e.prev; let sil = if e.thing.kind == ThingKind::Item { f.registry.item(e.thing.key).map(items::silhouette).unwrap_or(items::Sil::Arrow) } else { items::Sil::Lump };
+                    let dir = if v.length_squared() > 1e-6 { v.normalize() } else { yaw_forward(yaw) };
+                    b.root.q = Quat::from_rotation_arc(Vec3::Y, dir); b.scl *= 0.4;
+                    if matches!(sil, items::Sil::Arrow | items::Sil::Spear | items::Sil::Blade) { items::thing(&mut b, f.registry, e.thing, sil, seed); } else { b.at(Vec3::ZERO, rx(pose.t * 9.0), |b| items::thing(b, f.registry, e.thing, sil, seed)); }
+                    top = 0.3; blob = 0.0;
+                },
+                EntKind::FallingBlock => { b.root.q = Quat::IDENTITY; b.at(v3(0.0, 0.5, 0.0), Quat::IDENTITY, |b| items::thing(b, f.registry, e.thing, items::Sil::Lump, seed)); top = 1.0; blob = 0.55; },
+                EntKind::Orb => {
+                    let c = if e.tint & 0xFFFFFF != 0 { e.tint } else { 0xF0D27A }; b.tint = 0;
+                    let s = 0.5 + 0.5 * (pose.t * 5.0).sin();
+                    b.at(v3(0.0, 0.2 + s * 0.04, 0.0), ry(pose.t * 2.0) * rx(0.6), |b| { b.put(bx([0.0; 3], [0.13; 3], lighten(c, 0.5)).r(1.0).em(140)); b.put(bx([0.0; 3], [0.2, 0.02, 0.2], c).r(1.0).em(60).det()); });
+                    top = 0.4; blob = 0.1;
+                },
+            }
+            if self.parts.len() > n0 { self.drawn += 1; }
+            if let Some(s) = self.st.get_mut(&e.id.0) { s.top = pos + Vec3::Y * (top * scale + 0.25); }
+            let flying = st.w[Anim::Fly as usize] > 0.5;
+            if blob > 0.0 && !flying && dist < 64.0 && self.blobs.len() < MAX_BLOBS {
+                let r = blob * scale * (1.0 + sq.abs());
+                self.blobs.push(PartInst { pos: (pos - f.cam + Vec3::Y * 0.02).into(), tr: 4096, quat: [0.0, 0.0, 0.0, 1.0], half: [r, 0.01, r], params: 0, color: 0xFF00_0000u32 & (((140.0 * (1.0 - dist / 64.0)) as u32) << 24), color2: 0, flags: 0, light: (sky as u32 * 17) | 0xFF00_0000 });
+            }
+        }
+        if self.frame % 256 == 0 { let fr = self.frame; self.st.retain(|_, s| fr.wrapping_sub(s.seen) < 600); }
+    }
+
+    /// The player in third person. `yaw` is the body yaw; pass the same frame as `build`.
+    pub fn add_player(&mut self, f: &EntityFrame, look: &Appearance, held: Thing, yaw: f32, pitch: f32) {
+        let pv = &f.snap.player; let pos = pv.prev.lerp(pv.pos, f.alpha);
+        let (sky, blk) = (f.light)(pos + Vec3::Y * 0.9);
+        let mut w = [0.0; ANIMS];
+        let a = if pv.dead { Anim::Dead } else if pv.in_water { Anim::Swim } else if pv.flying && pv.speed > 1.0 { Anim::Fly } else if pv.speed > 5.0 { Anim::Run } else if pv.speed > 0.3 { Anim::Walk } else if pv.dig > 0.0 { Anim::Work } else { Anim::Idle };
+        let st = self.st.entry(EntityId::PLAYER.0).or_insert(St { seen: 0, born: f.time - 1.0, phase: 0.0, w, blink_at: f.time + 2.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos });
+        let k = 1.0 - (-f.dt * 9.0).exp();
+        for (i, x) in st.w.iter_mut().enumerate() { *x += ((i == a as usize) as u8 as f32 - *x) * k; }
+        st.phase = (st.phase + pv.speed / 1.5 * f.dt * std::f32::consts::TAU).rem_euclid(std::f32::consts::TAU * 64.0);
+        if f.time > st.blink_at + 0.16 { st.blink_at = f.time + 2.0 + hash01((f.time * 10.0) as u32) * 4.0; }
+        st.seen = self.frame; w = st.w; st.top = pos + Vec3::Y * (person::height(look) + 0.25);
+        let pose = Pose { t: f.time, phase: st.phase, stride: (0.55 * w[Anim::Walk as usize] + w[Anim::Run as usize] + 0.7 * w[Anim::Swim as usize]).min(1.0), w, mood: Mood::Content, mood_k: 0.0, blink: (f.time >= st.blink_at) as u8 as f32, head_pitch: pitch, head_yaw: 0.0, seed: 1 };
+        let sil = self.silhouette(f.registry, held);
+        let mut b = Builder::new(&mut self.parts, f.part_cap.min(MAX_PARTS), Xf { q: yaw_quat(yaw), t: pos - f.cam }, 1.0);
+        b.sky = sky * 17; b.block = blk * 17; b.flash = (pv.hurt_flash.clamp(0.0, 1.0) * 255.0) as u8;
+        person::person(&mut b, look, &pose, if held.key.is_some() { Some((held, sil)) } else { None }, f.registry);
+        if self.blobs.len() < MAX_BLOBS && pv.on_ground { self.blobs.push(PartInst { pos: (pos - f.cam + Vec3::Y * 0.02).into(), tr: 4096, quat: [0.0, 0.0, 0.0, 1.0], half: [0.32, 0.01, 0.32], params: 0, color: 140 << 24, color2: 0, flags: 0, light: (sky as u32 * 17) | 0xFF00_0000 }); }
+    }
+
+    /// First-person arm and held thing, in view space (camera at the origin looking down -Z). Draw with `hand_proj`.
+    pub fn build_hand(&mut self, out: &mut Vec<PartInst>, f: &EntityFrame, look: &Appearance, held: Thing, bob: bool) {
+        out.clear();
+        let pv = &f.snap.player;
+        if pv.dead { return; }
+        if pv.swing != self.swing_last { self.swing_last = pv.swing; self.swing_at = f.time; }
+        if held != self.hand_item { self.hand_item = held; self.hand_swap = 0.0; }
+        self.hand_swap = (self.hand_swap + f.dt * 5.0).min(1.0);
+        let sil = self.silhouette(f.registry, held);
+        let (sky, blk) = (f.light)(pv.pos + Vec3::Y * pv.eye);
+        let sw = ((f.time - self.swing_at) / 0.28).clamp(0.0, 1.0); let swing = (sw * std::f32::consts::PI).sin() * (1.0 - sw * 0.3);
+        let dig = if pv.dig > 0.0 { (f.time * 14.0).sin() * 0.5 + 0.5 } else { 0.0 };
+        let hit = swing.max(dig * 0.7);
+        let walk = if bob && pv.on_ground { (pv.speed / 4.3).min(1.3) } else { 0.0 };
+        let ph = f.time * 8.5;
+        let off = v3(0.36 + ph.cos() * 0.012 * walk, -0.34 - (ph * 2.0).sin().abs() * 0.014 * walk - (1.0 - self.hand_swap).powi(2) * 0.5 + (f.time * 1.3).sin() * 0.004, -0.62);
+        let mut b = Builder::new(out, 256, Xf { q: ry(-0.12) * rx(0.12), t: off }, 1.0);
+        b.sky = sky * 17; b.block = blk * 17; b.flash = (pv.hurt_flash.clamp(0.0, 1.0) * 120.0) as u8; b.flags = F_NO_SHADOW;
+        b.at(v3(-hit * 0.22, -hit * 0.10, -hit * 0.24), rx(-hit * 1.15) * rz(hit * 0.35), |b| person::first_person_arm(b, look, held, sil, f.registry));
+    }
+}
+/// Projection for the first-person hand: same reverse-Z convention, squeezed into the nearest tenth of the depth range so it never clips into the world.
+pub fn hand_proj(aspect: f32) -> Mat4 { let p = perspective(60f32.to_radians(), aspect, 0.05); Mat4::from_cols_array(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.9, 1.0]).transpose() * p }
+
+// ---------- speech bubbles ----------
+/// Text measuring and glyph output, implemented by whoever owns the font atlas (ws-ui through ws-app, or `ui_pass::TinyFont`).
+pub trait BubbleText { /** size in points of `text` wrapped to `max_w` */ fn measure(&mut self, text: &str, max_w: f32) -> [f32; 2]; fn draw(&mut self, text: &str, r: Rect, color: [u8; 4], clip: Rect, out: &mut Vec<Draw>); }
+struct Bubble { who: EntityId, text: String, mood: Mood, age: f32, dur: f32 }
+/// Speech bubbles above heads. Lives in screen space: outputs ordinary `ws_ui::Draw` items for the UI pass.
+#[derive(Default)] pub struct Bubbles { list: Vec<Bubble>, order: Vec<(f32, usize)> }
+impl Bubbles {
+    /// "..." shows animated thinking dots until replaced.
+    pub fn say(&mut self, who: EntityId, text: &str, mood: Mood) {
+        let dur = if text == "..." { 4.0 } else { (2.2 + text.chars().count() as f32 * 0.06).min(8.0) };
+        if let Some(b) = self.list.iter_mut().find(|b| b.who == who) { b.text.clear(); b.text.push_str(text); b.mood = mood; b.dur = dur; b.age = b.age.min(0.12); return; }
+        if self.list.len() >= 24 { self.list.remove(0); }
+        self.list.push(Bubble { who, text: text.to_owned(), mood, age: 0.0, dur });
+    }
+    pub fn clear(&mut self) { self.list.clear(); }
+    pub fn len(&self) -> usize { self.list.len() }
+    pub fn is_empty(&self) -> bool { self.list.is_empty() }
+    /// Advance and emit. `view_proj` is camera-relative; `canvas` is the UI canvas in points.
+    pub fn draw(&mut self, dt: f32, ents: &Entities, cam: Vec3, view_proj: Mat4, canvas: [f32; 2], text: &mut dyn BubbleText, out: &mut Vec<Draw>) {
+        for b in &mut self.list { b.age += dt; }
+        self.list.retain(|b| b.age < b.dur);
+        self.order.clear();
+        for (i, b) in self.list.iter().enumerate() { if let Some(a) = ents.anchor(b.who) { self.order.push((a.distance(cam), i)); } }
+        self.order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let clip = Rect { x: 0.0, y: 0.0, w: canvas[0], h: canvas[1] };
+        for &(dist, i) in &self.order {
+            let b = &self.list[i];
+            let Some(a) = ents.anchor(b.who) else { continue };
+            let c = view_proj * (a - cam).extend(1.0);
+            if c.w <= 0.05 || dist > 40.0 { continue; }
+            let (sx, sy) = ((c.x / c.w * 0.5 + 0.5) * canvas[0], (0.5 - c.y / c.w * 0.5) * canvas[1]);
+            let tin = (b.age / 0.18).min(1.0); let pop = 1.0 - (1.0 - tin).powi(3) + (tin * std::f32::consts::PI).sin() * 0.08;
+            let alpha = pop.min(1.0) * ((b.dur - b.age) / 0.3).clamp(0.0, 1.0) * (1.0 - ((dist - 28.0) / 12.0).clamp(0.0, 1.0));
+            let k = (10.0 / dist.max(4.0)).clamp(0.62, 1.0) * pop;
+            let a8 = |v: f32| (v * alpha).clamp(0.0, 255.0) as u8;
+            let dots = b.text == "...";
+            let ts = if dots { [34.0, 12.0] } else { text.measure(&b.text, 220.0) };
+            let (w, h) = ((ts[0] + 24.0) * k, (ts[1] + 16.0) * k);
+            let x = (sx - w * 0.5).clamp(8.0, (canvas[0] - w - 8.0).max(8.0)); let y = sy - h - 14.0 * k;
+            if y + h < 0.0 || y > canvas[1] || sx < -w || sx > canvas[0] + w { continue; }
+            let r = Rect { x, y, w, h };
+            let accent = match b.mood { Mood::Joy => [240, 180, 92], Mood::Anger => [229, 101, 79], Mood::Fear => [183, 154, 214], Mood::Sorrow => [127, 178, 217], Mood::Awe => [111, 199, 181], Mood::Disgust => [154, 150, 140], Mood::Curiosity => [227, 194, 106], Mood::Content => [244, 241, 234] };
+            out.push(Draw::Shadow { r: Rect { x, y: y + 2.0, w, h }, radius: 12.0 * k, blur: 10.0, color: [0, 0, 0, a8(64.0)], clip });
+            out.push(Draw::Glass { r, radius: 12.0 * k, tint: [20, 22, 26, a8(184.0)], clip });
+            out.push(Draw::Box { r, radius: 12.0 * k, fill: [0; 4], fill2: [0; 4], border: [255, 255, 255, a8(26.0)], border_w: 1.0, clip });
+            // tail: two shrinking dots towards the speaker
+            for (j, s) in [(0.0, 7.0), (1.0, 4.0)] { let d = s * k; let tx = sx + (x + w * 0.5 - sx) * (0.55 - 0.3 * j) - d * 0.5; let ty = y + h + (2.0 + 6.0 * j) * k;
+                out.push(Draw::Box { r: Rect { x: tx, y: ty, w: d, h: d }, radius: d * 0.5, fill: [20, 22, 26, a8(200.0)], fill2: [20, 22, 26, a8(200.0)], border: [255, 255, 255, a8(26.0)], border_w: 1.0, clip }); }
+            out.push(Draw::Box { r: Rect { x: x + 8.0 * k, y: y + h * 0.5 - 2.5 * k, w: 5.0 * k, h: 5.0 * k }, radius: 2.5 * k, fill: [accent[0], accent[1], accent[2], a8(if b.mood == Mood::Content { 0.0 } else { 255.0 })], fill2: [accent[0], accent[1], accent[2], a8(if b.mood == Mood::Content { 0.0 } else { 255.0 })], border: [0; 4], border_w: 0.0, clip });
+            if dots { for j in 0..3 { let up = ((b.age * 6.0 - j as f32 * 0.9).sin().max(0.0)) * 3.0 * k; let d = 5.0 * k;
+                out.push(Draw::Box { r: Rect { x: x + w * 0.5 + (j as f32 - 1.0) * 10.0 * k - d * 0.5, y: y + h * 0.5 - d * 0.5 - up, w: d, h: d }, radius: d * 0.5, fill: [244, 241, 234, a8(200.0)], fill2: [244, 241, 234, a8(200.0)], border: [0; 4], border_w: 0.0, clip }); }
+            } else if pop > 0.6 {
+                let pad = if b.mood == Mood::Content { 12.0 } else { 18.0 };
+                text.draw(&b.text, Rect { x: x + pad * k, y: y + 8.0 * k, w: ts[0], h: ts[1] }, [244, 241, 234, a8(255.0)], clip, out);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn instance_is_64_bytes() { assert_eq!(std::mem::size_of::<PartInst>(), 64); assert_eq!(std::mem::size_of::<SceneParams>(), 64 + 9 * 16); }
+    #[test] fn mesh_is_closed_and_outward() {
+        let (v, ix, hi, lo) = rounded_box(); assert_eq!(v.len(), 56); assert_eq!(hi.len(), 108 * 3); assert_eq!(lo.len(), 44 * 3);
+        // every edge of each range is shared by exactly two triangles, in opposite directions
+        for r in [hi, lo] { let mut e = FxHashMap::default(); let t = &ix[r.start as usize..r.end as usize];
+            for c in t.chunks(3) { for k in 0..3 { *e.entry((c[k], c[(k + 1) % 3])).or_insert(0) += 1; } }
+            for (&(a, b), &n) in &e { assert_eq!(n, 1); assert_eq!(e.get(&(b, a)), Some(&1), "open edge {a}-{b}"); } }
+    }
+    #[test] fn builder_respects_cap_and_reveal() {
+        let mut out = Vec::new(); let mut b = Builder::new(&mut out, 3, Xf::ID, 2.0);
+        for _ in 0..5 { b.put(bx([0.0, 1.0, 0.0], [1.0; 3], 0xFF0000)); }
+        assert_eq!(out.len(), 3); assert_eq!(out[0].pos, [0.0, 2.0, 0.0]); assert_eq!(out[0].half, [1.0; 3]); assert_eq!(out[0].color & 0xFFFFFF, 0x0000FF);
+        let mut out = Vec::new(); let mut b = Builder::new(&mut out, 99, Xf::ID, 1.0); b.reveal = 1.5;
+        for _ in 0..5 { b.put(bx([0.0; 3], [1.0; 3], 0)); }
+        assert_eq!(out.len(), 2);
+    }
+    #[test] fn yaw_convention() { let f = yaw_quat(0.7) * Vec3::Z; assert!((f - yaw_forward(0.7)).length() < 1e-5); }
+    #[test] fn every_mood_has_a_distinct_face() {
+        let base = Pose::still(1, 0.0); let mut seen: Vec<(i32, i32, i32, u8)> = Vec::new();
+        for m in [Mood::Content, Mood::Joy, Mood::Anger, Mood::Fear, Mood::Sorrow, Mood::Awe, Mood::Disgust] { let f = face(&base.feel(m, 1.0)); let k = ((f.smile * 10.0) as i32, (f.tilt * 10.0) as i32, (f.open * 10.0) as i32, f.closed); assert!(!seen.contains(&k), "{m:?} looks like another mood"); seen.push(k); }
+    }
+}

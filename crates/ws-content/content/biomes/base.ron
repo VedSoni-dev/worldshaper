@@ -1,0 +1,73 @@
+// Biomes. heat, wet, height, rough, weird are 0..=100 climate positions (height 50 = sea level, 100 = highest peaks).
+// rarity: 0 = common, 100 = never picked by climate (authored only). tree_density = trees per 100 surface blocks x 10.
+// trees and plants are (key, weight); plant weight = chance per 1000 surface blocks. Below y 48 the generator uses deepstone whatever `stone` says.
+// shore = the block under and beside water; keep it low in Fertile or turf creeps under the shallows.
+[
+(key: "home_valley", name: "Home valley", heat: 55, wet: 55, height: 53, rough: 18, weird: 0, rarity: 100,
+ surface: "meadow_turf", under: "loam", shore: "gravel", stone: "stone", tree_density: 8,
+ trees: [("paleleaf", 72), ("willow", 22), ("elder", 1)],
+ plants: [("tall_grass", 160), ("daisy", 14), ("bluebell", 8), ("poppy", 6), ("fern", 6), ("reed", 20), ("chert", 10), ("knobroot_ripe", 4), ("bramble", 2)],
+ grass_tint: 0x7F9B62, fog_tint: 0xD9DDCF, sky_tint: 0xA9C6D8, music: "music_home", ambience: "bird"),
+
+(key: "paleleaf_wood", name: "Paleleaf wood", heat: 50, wet: 62, height: 57, rough: 30, weird: 10, rarity: 10,
+ surface: "meadow_turf", under: "loam", shore: "gravel", stone: "stone", tree_density: 55,
+ trees: [("paleleaf", 86), ("willow", 6), ("elder", 3)],
+ plants: [("fern", 70), ("tall_grass", 60), ("bluebell", 24), ("mushroom", 12), ("duskberry_bush_ripe", 10), ("moss", 8), ("bramble", 8), ("chert", 4)],
+ grass_tint: 0x86A06C, fog_tint: 0xD3DCC8, sky_tint: 0xA6C4D2, music: "music_wood", ambience: "bird"),
+
+(key: "pinehold", name: "Pinehold", heat: 28, wet: 50, height: 66, rough: 50, weird: 10, rarity: 20,
+ surface: "meadow_turf", under: "loam", shore: "gravel", stone: "stone", tree_density: 60,
+ trees: [("pine", 92), ("paleleaf", 5)],
+ plants: [("fern", 60), ("mushroom", 20), ("moss", 16), ("tall_grass", 20), ("bramble", 10), ("chert", 6), ("duskberry_bush_ripe", 3)],
+ grass_tint: 0x6C8A66, fog_tint: 0xC5D2CE, sky_tint: 0x9DB9CC, music: "music_pine", ambience: "wind"),
+
+(key: "fen", name: "Fen", heat: 50, wet: 92, height: 49, rough: 6, weird: 20, rarity: 25,
+ surface: "peat", under: "mud", shore: "mud", stone: "stone", tree_density: 12,
+ trees: [("willow", 90), ("paleleaf", 6)],
+ plants: [("reed", 140), ("lily", 30), ("moss", 24), ("fern", 20), ("tall_grass", 20), ("mushroom", 8), ("glowcap", 1)],
+ grass_tint: 0x7E9470, fog_tint: 0xBFCDBF, sky_tint: 0xA3BBC2, music: "music_fen", ambience: "chirp"),
+
+(key: "dry_steppe", name: "Dry steppe", heat: 76, wet: 20, height: 58, rough: 16, weird: 10, rarity: 20,
+ surface: "meadow_turf", under: "loam", shore: "sand", stone: "stone", tree_density: 2,
+ trees: [("paleleaf", 80), ("elder", 4)],
+ plants: [("tall_grass", 220), ("hullgrain_ripe", 12), ("poppy", 10), ("daisy", 6), ("bramble", 8), ("chert", 4)],
+ grass_tint: 0xB3AC72, fog_tint: 0xE3DCC2, sky_tint: 0xB5CCD6, music: "music_steppe", ambience: "wind"),
+
+(key: "saltflat", name: "Saltflat", heat: 82, wet: 8, height: 51, rough: 4, weird: 30, rarity: 45,
+ surface: "chalk", under: "sand", shore: "sand", stone: "chalk", tree_density: 0,
+ plants: [("bramble", 3), ("chert", 3)],
+ grass_tint: 0xC2BA8E, fog_tint: 0xEFE8DE, sky_tint: 0xC3D5DC, music: "music_salt", ambience: "wind"),
+
+(key: "highcrag", name: "Highcrag", heat: 35, wet: 30, height: 86, rough: 92, weird: 20, rarity: 30,
+ surface: "stone", under: "stone", shore: "gravel", stone: "stone", tree_density: 3,
+ trees: [("pine", 100)],
+ plants: [("moss", 16), ("fern", 6), ("chert", 8), ("bramble", 4), ("tall_grass", 6)],
+ grass_tint: 0x7F9272, fog_tint: 0xCDD3DA, sky_tint: 0x9FBAD2, music: "music_crag", ambience: "wind"),
+
+(key: "snowfell", name: "Snowfell", heat: 6, wet: 45, height: 72, rough: 55, weird: 20, rarity: 35,
+ surface: "snow", under: "loam", shore: "gravel", stone: "stone", tree_density: 10,
+ trees: [("pine", 100)],
+ plants: [("fern", 3), ("chert", 3)],
+ grass_tint: 0x8FA08E, fog_tint: 0xE6EBF0, sky_tint: 0xB4C7DA, music: "music_snow", ambience: "wind"),
+
+(key: "shore", name: "Shore", heat: 60, wet: 60, height: 50, rough: 8, weird: 0, rarity: 10,
+ surface: "sand", under: "sand", shore: "sand", stone: "stone", tree_density: 1,
+ trees: [("willow", 100)],
+ plants: [("reed", 16), ("gourd_ripe", 6), ("tall_grass", 10), ("chert", 8)],
+ grass_tint: 0x92A56E, fog_tint: 0xDDE4E0, sky_tint: 0xA8CBDD, music: "music_shore", ambience: "splash"),
+
+(key: "open_sea", name: "Open sea", heat: 50, wet: 100, height: 22, rough: 25, weird: 10, rarity: 10,
+ surface: "sand", under: "gravel", shore: "sand", stone: "stone", tree_density: 0,
+ plants: [("kelp", 90)],
+ grass_tint: 0x7F9B62, fog_tint: 0xC9DCE0, sky_tint: 0xA4C8DC, music: "music_sea", ambience: "splash"),
+
+(key: "lumen_grotto", name: "Lumen grotto", heat: 45, wet: 70, height: 30, rough: 40, weird: 65, rarity: 50,
+ surface: "stone", under: "stone", shore: "gravel", stone: "stone", tree_density: 0,
+ plants: [("glowcap", 60), ("moss", 50), ("mushroom", 20), ("fern", 10)],
+ grass_tint: 0x7FA88E, fog_tint: 0x9FD8C4, sky_tint: 0x24303A, music: "music_grotto", ambience: "shiver", cave: true),
+
+(key: "keening_hollows", name: "Keening hollows", heat: 20, wet: 30, height: 8, rough: 60, weird: 95, rarity: 70,
+ surface: "deepstone", under: "deepstone", shore: "glasstone", stone: "deepstone", tree_density: 0,
+ plants: [("glowcap", 6)],
+ grass_tint: 0x6E7A8A, fog_tint: 0x3A3654, sky_tint: 0x15141E, music: "music_hollow", ambience: "hum", cave: true),
+]

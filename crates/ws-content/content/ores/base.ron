@@ -1,0 +1,26 @@
+// Veins. per_column_x100 = veins per 32x32 column, times 100. y_peak = where the density is highest.
+// hosts = blocks a vein may replace. biomes empty = everywhere. Ranges from docs/design/progression.md section 5.
+[
+// the metal ladder
+(block: "char_seam", y_min: 60, y_max: 130, y_peak: 100, vein_min: 8, vein_max: 16, per_column_x100: 300, hosts: ["stone"]),
+(block: "russet_ore", y_min: 64, y_max: 120, y_peak: 90, vein_min: 4, vein_max: 8, per_column_x100: 400, hosts: ["stone"]),
+(block: "wen_ore", y_min: 40, y_max: 90, y_peak: 60, vein_min: 3, vein_max: 6, per_column_x100: 200, hosts: ["stone", "deepstone"]),
+(block: "harrow_ore", y_min: 12, y_max: 48, y_peak: 28, vein_min: 3, vein_max: 6, per_column_x100: 200, hosts: ["deepstone", "stone"]),
+(block: "harrow_ore", y_min: 30, y_max: 70, y_peak: 50, vein_min: 3, vein_max: 6, per_column_x100: 150, hosts: ["deepstone", "stone"], biomes: ["snowfell"]),
+(block: "keening_shard", y_min: 4, y_max: 20, y_peak: 10, vein_min: 1, vein_max: 3, per_column_x100: 50, hosts: ["deepstone"]),
+(block: "keening_shard", y_min: 4, y_max: 20, y_peak: 10, vein_min: 2, vein_max: 3, per_column_x100: 500, hosts: ["deepstone"], biomes: ["keening_hollows"]),
+// light, salt, liquids
+(block: "lumen", y_min: 20, y_max: 70, y_peak: 45, vein_min: 2, vein_max: 5, per_column_x100: 200, hosts: ["stone", "deepstone"]),
+(block: "lumen", y_min: 20, y_max: 70, y_peak: 45, vein_min: 3, vein_max: 5, per_column_x100: 800, hosts: ["stone", "deepstone"], biomes: ["lumen_grotto"]),
+(block: "salt_crystal", y_min: 50, y_max: 96, y_peak: 84, vein_min: 5, vein_max: 10, per_column_x100: 200, hosts: ["stone", "chalk", "sand"], biomes: ["dry_steppe", "saltflat"]),
+(block: "quicksilt", y_min: 8, y_max: 32, y_peak: 16, vein_min: 4, vein_max: 12, per_column_x100: 50, hosts: ["deepstone"]),
+(block: "quicksilt", y_min: 8, y_max: 32, y_peak: 14, vein_min: 6, vein_max: 12, per_column_x100: 150, hosts: ["deepstone"], biomes: ["keening_hollows"]),
+(block: "emberflow", y_min: 4, y_max: 14, y_peak: 6, vein_min: 4, vein_max: 10, per_column_x100: 40, hosts: ["deepstone"]),
+(block: "glasstone", y_min: 4, y_max: 18, y_peak: 8, vein_min: 3, vein_max: 8, per_column_x100: 60, hosts: ["deepstone"]),
+// soft ground
+(block: "clay", y_min: 88, y_max: 100, y_peak: 94, vein_min: 6, vein_max: 12, per_column_x100: 200, hosts: ["loam", "sand", "gravel", "silt", "mud"]),
+(block: "clay", y_min: 86, y_max: 100, y_peak: 94, vein_min: 8, vein_max: 12, per_column_x100: 300, hosts: ["loam", "peat", "mud"], biomes: ["fen"]),
+(block: "peat", y_min: 88, y_max: 100, y_peak: 95, vein_min: 8, vein_max: 16, per_column_x100: 300, hosts: ["loam", "mud"], biomes: ["fen"]),
+(block: "gravel", y_min: 56, y_max: 112, y_peak: 92, vein_min: 6, vein_max: 14, per_column_x100: 200, hosts: ["stone", "loam"]),
+(block: "chalk", y_min: 70, y_max: 140, y_peak: 100, vein_min: 10, vein_max: 16, per_column_x100: 100, hosts: ["stone"], biomes: ["dry_steppe", "shore", "highcrag"]),
+]

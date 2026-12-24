@@ -1,0 +1,202 @@
+// Wrenfold buildings and the finds of the wild. Generated from docs/build/gen_structs.py: edit that, or edit here by hand.
+// Layers bottom up; each layer is rows north to south, each row west to east. Unrotated, doors face south.
+[
+(key: "wren_cottage", name: "Cottage", tags: ["built", "home"], size: (9, 8, 9), sink: 0, palette: ["air", "plank", "stonework", "air", "pine_log", "clearpane", "door", "thatch", "bedroll", "hearth", "crate", "bench", "lantern"], layers: [
+    [".........", ".bbbbbbb.", ".baaaaab.", ".baaaaab.", ".baaaaab.", ".baaaaab.", ".baaaaab.", ".bbbbbbb.", "........."],
+    [".........", ".dbbbbbd.", ".bhciccb.", ".bcccccb.", ".bcccccb.", ".bcccckb.", ".bjccccb.", ".dbbfbbd.", "........."],
+    [".........", ".daaeaad.", ".accccca.", ".accccca.", ".eccccce.", ".accccca.", ".accccca.", ".daafaad.", "........."],
+    ["ggggggggg", ".daaaaad.", ".accccca.", ".accccca.", ".acclcca.", ".accccca.", ".accccca.", ".daaaaad.", "ggggggggg"],
+    [".........", "ggggggggg", ".accccca.", ".accccca.", ".accccca.", ".accccca.", ".accccca.", "ggggggggg", "........."],
+    [".........", ".........", "ggggggggg", ".accccca.", ".accccca.", ".accccca.", "ggggggggg", ".........", "........."],
+    [".........", ".........", ".........", "ggggggggg", ".accccca.", "ggggggggg", ".........", ".........", "........."],
+    [".........", ".........", ".........", ".........", "ggggggggg", ".........", ".........", ".........", "........."]
+]),
+(key: "wren_cottage_stone", name: "Stone cottage", tags: ["built", "home"], size: (9, 8, 9), sink: 0, palette: ["air", "plank", "stonework", "air", "paleleaf_log", "clearpane", "door", "thatch", "bedroll", "hearth", "crate", "bench", "lantern"], layers: [
+    [".........", ".bbbbbbb.", ".baaaaab.", ".baaaaab.", ".baaaaab.", ".baaaaab.", ".baaaaab.", ".bbbbbbb.", "........."],
+    [".........", ".dbbbbbd.", ".bhciccb.", ".bcccccb.", ".bcccccb.", ".bcccckb.", ".bjccccb.", ".dbbfbbd.", "........."],
+    [".........", ".dbbebbd.", ".bcccccb.", ".bcccccb.", ".eccccce.", ".bcccccb.", ".bcccccb.", ".dbbfbbd.", "........."],
+    ["ggggggggg", ".dbbbbbd.", ".bcccccb.", ".bcccccb.", ".bcclccb.", ".bcccccb.", ".bcccccb.", ".dbbbbbd.", "ggggggggg"],
+    [".........", "ggggggggg", ".bcccccb.", ".bcccccb.", ".bcccccb.", ".bcccccb.", ".bcccccb.", "ggggggggg", "........."],
+    [".........", ".........", "ggggggggg", ".bcccccb.", ".bcccccb.", ".bcccccb.", "ggggggggg", ".........", "........."],
+    [".........", ".........", ".........", "ggggggggg", ".bcccccb.", "ggggggggg", ".........", ".........", "........."],
+    [".........", ".........", ".........", ".........", "ggggggggg", ".........", ".........", ".........", "........."]
+]),
+(key: "wren_longhouse", name: "Longhouse", tags: ["built", "home"], size: (11, 8, 9), sink: 0, palette: ["air", "plank", "stonework", "air", "pine_log", "clearpane", "door", "thatch", "bedroll", "hearth", "crate", "bench", "lantern"], layers: [
+    ["...........", ".bbbbbbbbb.", ".baaaaaaab.", ".baaaaaaab.", ".baaaaaaab.", ".baaaaaaab.", ".baaaaaaab.", ".bbbbbbbbb.", "..........."],
+    ["...........", ".dbbbbbbbd.", ".bhccicchb.", ".bcccccccb.", ".bcccccccb.", ".bcccccckb.", ".bjccccccb.", ".dbbbfbbbd.", "..........."],
+    ["...........", ".daeaaaead.", ".accccccca.", ".accccccca.", ".eccccccce.", ".accccccca.", ".accccccca.", ".daeafaead.", "..........."],
+    ["ggggggggggg", ".daaaaaaad.", ".accccccca.", ".accccccca.", ".accclccca.", ".accccccca.", ".accccccca.", ".daaaaaaad.", "ggggggggggg"],
+    ["...........", "ggggggggggg", ".accccccca.", ".accccccca.", ".accccccca.", ".accccccca.", ".accccccca.", "ggggggggggg", "..........."],
+    ["...........", "...........", "ggggggggggg", ".accccccca.", ".accccccca.", ".accccccca.", "ggggggggggg", "...........", "..........."],
+    ["...........", "...........", "...........", "ggggggggggg", ".accccccca.", "ggggggggggg", "...........", "...........", "..........."],
+    ["...........", "...........", "...........", "...........", "ggggggggggg", "...........", "...........", "...........", "..........."]
+]),
+(key: "wren_longhouse_cellar", name: "Longhouse with cellar", tags: ["built", "home"], size: (11, 12, 9), sink: 4, palette: ["air", "plank", "stonework", "air", "paleleaf_log", "clearpane", "door", "thatch", "bedroll", "hearth", "crate", "bench", "lantern", "ladder", "torch"], layers: [
+    ["...........", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", "..........."],
+    ["...........", ".bbbbbbbbb.", ".bjjcccccb.", ".bcccccccb.", ".bcccccccb.", ".bcccccccb.", ".bccccccmb.", ".bbbbbbbbb.", "..........."],
+    ["...........", ".bbbbbbbbb.", ".bjcccccnb.", ".bcccccccb.", ".bcccccccb.", ".bcccccccb.", ".bccccccmb.", ".bbbbbbbbb.", "..........."],
+    ["...........", "...........", "...........", "...........", "...........", "...........", "........m..", "...........", "..........."],
+    ["...........", ".bbbbbbbbb.", ".baaaaaaab.", ".baaaaaaab.", ".baaaaaaab.", ".baaaaaaab.", ".baaaaaamb.", ".bbbbbbbbb.", "..........."],
+    ["...........", ".dbbbbbbbd.", ".bhccicchb.", ".bcccccccb.", ".bcccccccb.", ".bcccccckb.", ".bjccccccb.", ".dbbbfbbbd.", "..........."],
+    ["...........", ".daeaaaead.", ".accccccca.", ".accccccca.", ".eccccccce.", ".accccccca.", ".accccccca.", ".daeafaead.", "..........."],
+    ["ggggggggggg", ".daaaaaaad.", ".accccccca.", ".accccccca.", ".accclccca.", ".accccccca.", ".accccccca.", ".daaaaaaad.", "ggggggggggg"],
+    ["...........", "ggggggggggg", ".accccccca.", ".accccccca.", ".accccccca.", ".accccccca.", ".accccccca.", "ggggggggggg", "..........."],
+    ["...........", "...........", "ggggggggggg", ".accccccca.", ".accccccca.", ".accccccca.", "ggggggggggg", "...........", "..........."],
+    ["...........", "...........", "...........", "ggggggggggg", ".accccccca.", "ggggggggggg", "...........", "...........", "..........."],
+    ["...........", "...........", "...........", "...........", "ggggggggggg", "...........", "...........", "...........", "..........."]
+]),
+(key: "wren_bakery", name: "Bakery", tags: ["built", "work"], size: (11, 12, 9), sink: 4, palette: ["air", "plank", "stonework", "air", "pine_log", "brick", "clearpane", "door", "thatch", "lantern", "ladder", "crate", "torch", "kiln", "bench"], layers: [
+    ["...........", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", "..........."],
+    ["...........", ".bbbbbbbbb.", ".bkkcccccb.", ".bcccccccb.", ".bcccccccb.", ".bcccccccb.", ".bccccccjb.", ".bbbbbbbbb.", "..........."],
+    ["...........", ".bbbbbbbbb.", ".bkccccclb.", ".bcccccccb.", ".bcccccccb.", ".bcccccccb.", ".bccccccjb.", ".bbbbbbbbb.", "..........."],
+    ["...........", "...........", "...........", "...........", "...........", "...........", "........j..", "...........", "..........."],
+    ["...........", ".bbbbbbbbb.", ".baaaaaaab.", ".baaaaaaab.", ".baaaaaaab.", ".baaaaaaab.", ".baaaaaajb.", ".bbbbbbbbb.", "..........."],
+    ["...........", ".dbbbbbbbd.", ".bcccccnmb.", ".bkccccccb.", ".bcccccccb.", ".bcccccccb.", ".bcccccccb.", ".dbbbgbbbd.", "..........."],
+    ["...........", ".defeeefed.", ".eccccccce.", ".eccccccce.", ".fcccccccf.", ".eccccccce.", ".ekcccccce.", ".defegefed.", "..........."],
+    ["hhhhhhhhhhh", ".deeeeeeed.", ".eccccccce.", ".eccccccce.", ".eccciccce.", ".eccccccce.", ".eccccccce.", ".deeeeeeed.", "hhhhhhhhhhh"],
+    ["...........", "hhhhhhhhhhh", ".eccccccee.", ".eccccccce.", ".eccccccce.", ".eccccccce.", ".eccccccce.", "hhhhhhhhhhh", "..........."],
+    ["...........", "...........", "hhhhhhhhehh", ".eccccccce.", ".eccccccce.", ".eccccccce.", "hhhhhhhhhhh", "...........", "..........."],
+    ["...........", "...........", "........e..", "hhhhhhhhhhh", ".eccccccce.", "hhhhhhhhhhh", "...........", "...........", "..........."],
+    ["...........", "...........", "........e..", "...........", "hhhhhhhhhhh", "...........", "...........", "...........", "..........."]
+]),
+(key: "wren_barn", name: "Barn", tags: ["built", "work"], size: (11, 8, 9), sink: 0, palette: ["air", "plank", "air", "pine_log", "clearpane", "door", "thatch", "lantern", "crate", "bench"], layers: [
+    ["...........", ".aaaaaaaaa.", ".aaaaaaaaa.", ".aaaaaaaaa.", ".aaaaaaaaa.", ".aaaaaaaaa.", ".aaaaaaaaa.", ".aaaaaaaaa.", "..........."],
+    ["...........", ".caaaaaaac.", ".ahhbbbbha.", ".ahbbbbbha.", ".abbbbbbba.", ".abbbbbbba.", ".abbbbbbia.", ".caaaeeaac.", "..........."],
+    ["...........", ".cadaaadac.", ".ahbbbbbba.", ".abbbbbbba.", ".dbbbbbbbd.", ".abbbbbbba.", ".abbbbbbba.", ".cadaeedac.", "..........."],
+    ["fffffffffff", ".caaaaaaac.", ".abbbbbbba.", ".abbbbbbba.", ".abbbgbbba.", ".abbbbbbba.", ".abbbbbbba.", ".caaaaaaac.", "fffffffffff"],
+    ["...........", "fffffffffff", ".abbbbbbba.", ".abbbbbbba.", ".abbbbbbba.", ".abbbbbbba.", ".abbbbbbba.", "fffffffffff", "..........."],
+    ["...........", "...........", "fffffffffff", ".abbbbbbba.", ".abbbbbbba.", ".abbbbbbba.", "fffffffffff", "...........", "..........."],
+    ["...........", "...........", "...........", "fffffffffff", ".abbbbbbba.", "fffffffffff", "...........", "...........", "..........."],
+    ["...........", "...........", "...........", "...........", "fffffffffff", "...........", "...........", "...........", "..........."]
+]),
+(key: "wren_forge", name: "Forge", tags: ["built", "work"], size: (11, 8, 9), sink: 0, palette: ["air", "stonework", "air", "brick", "thatch", "forge", "kiln", "bench", "crate", "pine_log", "lantern"], layers: [
+    ["...........", ".aaaaaaaaa.", ".aaaaaaaaa.", ".aaaaaaaaa.", ".aaaaaaaaa.", ".aaaaaaaaa.", ".aaaaaaaaa.", ".aaaaaaaaa.", "..........."],
+    ["...........", ".ccccccccc.", ".abfbebgba.", ".abbbbbbba.", ".cbbbbbbbc.", ".aibbbbbha.", ".aiibbbbha.", ".cbbbbbbbc.", "..........."],
+    ["...........", ".ccccccccc.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".cbbbbbbbc.", ".bbbbbbbbb.", ".bibbbbbbb.", ".cbbbbbbbc.", "..........."],
+    ["ddddddddddd", ".ccccccccc.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".cbbjbbbbc.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".cbbbbbbbc.", "ddddddddddd"],
+    ["...........", "dddddcddddd", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", "ddddddddddd", "..........."],
+    ["...........", ".....c.....", "ddddddddddd", ".bbbbbbbbb.", ".bbbbbbbbb.", ".bbbbbbbbb.", "ddddddddddd", "...........", "..........."],
+    ["...........", ".....c.....", "...........", "ddddddddddd", ".bbbbbbbbb.", "ddddddddddd", "...........", "...........", "..........."],
+    ["...........", ".....c.....", "...........", "...........", "ddddddddddd", "...........", "...........", "...........", "..........."]
+]),
+(key: "wren_bell_tower", name: "Bell tower", tags: ["built", "bell"], size: (5, 17, 5), sink: 0, palette: ["air", "stonework", "air", "clearpane", "plank", "ladder", "pine_log", "fence", "bell", "thatch"], layers: [
+    ["aaaaa", "aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    ["aabaa", "aebba", "abbba", "abbba", "aabaa"],
+    ["aabaa", "aebba", "abbba", "abbba", "aabaa"],
+    ["aaaaa", "aebba", "abbba", "abbba", "aaaaa"],
+    ["aaaaa", "aebba", "abbba", "abbba", "aaaaa"],
+    ["aaaaa", "aebba", "cbbbc", "abbba", "aaaaa"],
+    ["aaaaa", "aebba", "abbba", "abbba", "aaaaa"],
+    ["aaaaa", "aebba", "abbba", "abbba", "aaaaa"],
+    ["aaaaa", "aebba", "cbbbc", "abbba", "aaaaa"],
+    ["aaaaa", "aebba", "abbba", "abbba", "aaaaa"],
+    ["aaaaa", "aebba", "abbba", "abbba", "aaaaa"],
+    ["ddddd", "deddd", "ddddd", "ddddd", "ddddd"],
+    ["fgggf", "gbbbg", "gbbbg", "gbbbg", "fgggf"],
+    ["fbbbf", "bbbbb", "bbbbb", "bbbbb", "fbbbf"],
+    ["fbbbf", "bbbbb", "bbhbb", "bbbbb", "fbbbf"],
+    ["iiiii", "iiiii", "iiiii", "iiiii", "iiiii"],
+    [".....", ".iii.", ".iii.", ".iii.", "....."]
+]),
+(key: "wren_shrine", name: "Shrine", tags: ["built", "shrine"], size: (9, 7, 9), sink: 0, palette: ["air", "stonework", "air", "elder_log", "door", "clearpane", "slab", "shrine", "torch", "ladder"], layers: [
+    ["aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa"],
+    ["caaaaaaac", "ahbbbbbha", "abbbabbba", "abbbbbbba", "abbbbbbba", "abbbbbbba", "abbbbbbba", "abbbbbbia", "caaadaaac"],
+    ["caeaaaeac", "abbbbbbba", "abbbgbbba", "ebbbbbbbe", "abbbbbbba", "ebbbbbbbe", "abbbbbbba", "abbbbbbia", "caeadaeac"],
+    ["caaaaaaac", "abbbbbbba", "abbbbbbba", "abbbbbbba", "abbbbbbba", "abbbbbbba", "abbbbbbba", "abbbbbbia", "caaaaaaac"],
+    ["aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaaaaia", "aaaaaaaaa"],
+    [".........", ".........", "..aaaaa..", "..aaaaa..", "..aaaaa..", "..aaaaa..", "..aaaaa..", ".........", "........."],
+    [".........", ".........", ".........", "...fff...", "...fff...", "...fff...", ".........", ".........", "........."]
+]),
+(key: "wren_stall", name: "Market stall", tags: ["built", "work"], size: (5, 5, 4), sink: 1, palette: ["air", "crate", "fence", "bench", "wool"], layers: [
+    [".....", "..a..", ".....", "....."],
+    [".....", ".....", ".....", "....."],
+    ["b...b", ".....", ".aca.", "b...b"],
+    ["b...b", ".....", ".....", "b...b"],
+    ["ddddd", "ddddd", "ddddd", "ddddd"]
+]),
+(key: "wren_well", name: "Well", tags: ["built"], size: (3, 5, 3), sink: 3, palette: ["air", "stonework", "water"], layers: [
+    ["aaa", "aaa", "aaa"],
+    ["aaa", "aba", "aaa"],
+    ["aaa", "aba", "aaa"],
+    ["aaa", "aba", "aaa"],
+    ["aaa", "a.a", "aaa"]
+]),
+(key: "magician_hut", name: "Magician's hut", tags: ["built", "home", "magic"], size: (9, 13, 9), sink: 0, palette: ["air", "stonework", "plank", "air", "elder_log", "door", "clearpane", "wool", "brick", "stone", "bedroll", "altar", "loom", "bench", "crate", "glowcap", "lantern"], layers: [
+    [".........", ".aaaaaaa.", ".abbbbba.", ".abbbbba.", ".abbbbba.", ".abbbbba.", ".abbbbba.", ".aaaaaaa.", "........."],
+    [".........", ".daaaaad.", ".ajomcch.", ".accccna.", ".accccca.", ".accccca.", ".alcccka.", ".daaeaad.", "........."],
+    [".........", ".dbbbbbd.", ".bccccch.", ".bcccccb.", ".fcccccf.", ".bcccccb.", ".bcccccb.", ".dbbebbd.", "........."],
+    [".........", "..dbbfbbd", "..bcccchb", "..bcccccb", "..bcccccb", "..bcccccb", "..bcccccb", "..dbbbbbd", "........."],
+    [".........", "..dbbbbbd", "..bcccchb", "..bcccccb", "..bcpcccb", "..bcccccb", "..bcccccb", "..dbbbbbd", "........."],
+    [".gggggggg", ".gccccccg", ".gccccchg", ".gccccccg", ".gccccccg", ".gccccccg", ".gccccccg", ".gccccccg", ".gggggggg"],
+    [".........", "..gggggg.", "..gcccch.", "..gccccg.", "..gccccg.", "..gccccg.", "..gccccg.", "..gggggg.", "........."],
+    [".........", ".........", "...ggggh.", "...gccg..", "...gccg..", "...gccg..", "...gggg..", ".........", "........."],
+    [".........", ".........", ".......h.", "....gg...", "....gg...", "....gg...", ".........", ".........", "........."],
+    [".........", ".........", ".......h.", ".........", ".........", ".........", ".........", ".........", "........."],
+    [".........", ".........", ".........", ".........", ".........", ".........", ".........", ".........", "........."],
+    [".........", ".........", ".........", ".........", "....ii...", "....ii...", ".........", ".........", "........."],
+    [".........", ".........", ".........", ".........", "....ii...", "....ii...", ".........", ".........", "........."]
+]),
+(key: "fingerpost", name: "Fingerpost", tags: ["built", "sign"], size: (3, 3, 3), sink: 0, palette: ["air", "fence", "plank", "slab"], layers: [
+    ["...", ".a.", "..."],
+    ["...", ".a.", "..."],
+    [".c.", "cbc", "..."]
+]),
+(key: "stranger_cairn", name: "Stranger's cairn", tags: ["find"], size: (3, 4, 3), sink: 1, palette: ["air", "rubble", "crate"], layers: [
+    ["aaa", "aba", "aaa"],
+    ["aaa", "aaa", "aaa"],
+    [".a.", "aaa", ".a."],
+    ["...", ".a.", "..."]
+]),
+(key: "waystone_mound", name: "Waystone", tags: ["find", "waystone"], size: (5, 4, 5), sink: 0, palette: ["air", "stonework", "waystone", "standing_stone", "torch"], layers: [
+    ["aaaaa", "aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    ["c...c", ".aaa.", ".aaa.", ".aaa.", "c...c"],
+    ["d...d", ".....", "..b..", ".....", "d...d"],
+    [".....", ".....", ".....", ".....", "....."]
+]),
+(key: "sunken_hull", name: "Sunken hull", tags: ["find", "water"], size: (5, 4, 11), sink: 0, palette: ["air", "plank", "pine_log", "crate", "kelp"], layers: [
+    [".aaa.", ".aaa.", "aaaaa", "aa.aa", "aaaaa", "aaaaa", "aaaaa", "aaaaa", "aaaaa", ".aaa.", ".aaa."],
+    [".aaa.", ".a.a.", "ad..a", "a...a", "a..da", "..b.a", "a...a", "a...a", "a.cca", ".a.a.", ".aaa."],
+    [".aaa.", ".a.a.", "a...a", "a...a", "....a", "..b.a", "a...a", "a....", "a...a", ".a.a.", ".aaa."],
+    [".....", ".....", ".....", ".....", ".....", "..b..", ".....", ".....", ".....", ".....", "....."]
+]),
+(key: "old_kiln_works", name: "Old kiln-works", tags: ["find", "ruin"], size: (9, 6, 9), sink: 0, palette: ["air", "brick", "air", "stonework", "kiln", "crate", "bench", "cobweb", "rubble"], layers: [
+    ["aaaaaaaaa", "accccccca", "accccccca", "accccccca", "accccccca", "accccccca", "accccccca", "accccccca", "aaaaaaaaa"],
+    ["aaaaaaaaa", "abdbebdba", "abbbbbbba", "abbbbhbba", "bbbbbbbba", "abbhbbbbb", "abhbbbhba", "afbbbbbea", "aaaabaaaa"],
+    ["aaaaaaaaa", "ababbbaba", "abbbbbbba", "abbbbbbba", "bbbbbbbba", "abbbbbbbb", "abbbbbbba", "abbbbbbea", "aaaabaaaa"],
+    ["aaaaaaaaa", "ababbbaba", "abbbbbbba", "abbbbbbba", "abbbbbbba", "abbbbbbba", "abbbbbbba", "abbbbbbba", "aaaaaaaaa"],
+    ["aaaaaaaaa", "agabbbaba", "abbbbbbba", "abbbbbbba", "abbbgbbba", "abbbbbbba", "abbbbbbba", "abbbbbbba", "aaaaaaaaa"],
+    ["aaaaaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaabaaaaa", "aaaaaaaaa", "aaaaaaaaa", "aaaaabaaa", "aaaaaaaaa", "aaaaaaaaa"]
+]),
+(key: "hermit_tower", name: "Hermit tower", tags: ["find", "home", "magic"], size: (5, 14, 5), sink: 0, palette: ["air", "stonework", "air", "door", "clearpane", "plank", "ladder", "fence", "bedroll", "loom", "crate", "lantern", "slab"], layers: [
+    ["aaaaa", "aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    ["aaaaa", "aibja", "abbba", "abbfa", "aacaa"],
+    ["aaaaa", "abbba", "abbba", "abbfa", "aacaa"],
+    ["aadaa", "abbba", "dbbbd", "abbfa", "aaaaa"],
+    ["aaaaa", "abbba", "abbba", "abbfa", "aaaaa"],
+    ["aaaaa", "aeeea", "aeeea", "aeefa", "aaaaa"],
+    ["aaaaa", "ahbba", "abbba", "ajbfa", "aaaaa"],
+    ["aaaaa", "abbba", "abbba", "abbfa", "aaaaa"],
+    ["aadaa", "abbba", "dbbbd", "abbfa", "aaaaa"],
+    ["aaaaa", "abbba", "abbba", "abbfa", "aaaaa"],
+    ["eeeee", "eeeee", "eeeee", "eeefe", "eeeee"],
+    ["aggga", "g...g", "g.k.g", "g...g", "aggga"],
+    ["a...a", ".....", ".....", ".....", "a...a"],
+    ["lllll", "lllll", "lllll", "lllll", "lllll"]
+]),
+(key: "standing_circle", name: "Standing circle", tags: ["find", "sacred"], size: (13, 4, 13), sink: 0, palette: ["air", "standing_stone", "altar"], layers: [
+    ["......a......", ".............", "..a.......a..", ".............", ".............", ".............", "a.....b.....a", ".............", ".............", ".............", "..a.......a..", ".............", "......a......"],
+    ["......a......", ".............", "..a.......a..", ".............", ".............", ".............", "a...........a", ".............", ".............", ".............", "..a.......a..", ".............", "......a......"],
+    ["......a......", ".............", "..a.......a..", ".............", ".............", ".............", "a...........a", ".............", ".............", ".............", "..a.......a..", ".............", "......a......"],
+    ["......a......", ".............", ".............", ".............", ".............", ".............", ".............", ".............", ".............", ".............", ".............", ".............", "............."]
+]),
+(key: "ruined_cottage", name: "Ruined cottage", tags: ["find", "ruin"], size: (9, 8, 9), sink: 0, palette: ["air", "plank", "stonework", "air", "pine_log", "clearpane", "door", "thatch", "lantern", "rubble", "crate", "cobweb"], layers: [
+    [".........", ".bbbbbbb.", ".baaaaab.", ".baaaaab.", ".baaaaab.", ".baaaaab.", ".baaaaab.", ".bbbbbbb.", "........."],
+    [".........", ".dbbbbbd.", ".bjcccib.", ".bcicccb.", ".bcccicb.", ".bcckccb.", ".biccccb.", ".dbbcbbd.", "........."],
+    [".........", ".dbccbbd.", ".bcccccb.", ".ccccccb.", ".ccccccc.", ".bcccccb.", ".bcccccb.", ".dbccbcd.", "........."],
+    [".g.......", ".cbccbcc.", ".ccccccc.", ".bcccccc.", ".bcccccb.", ".bcccccb.", ".ccccccb.", ".cbbcbcc.", "..g..g..."],
+    [".........", "g.......g", ".bcccccc.", ".ccccccb.", ".ccccccc.", ".ccccccc.", ".ccccccc.", "g..g.....", "........."],
+    [".........", ".........", ".......g.", ".ccccccc.", ".ccccccc.", ".ccccccc.", ".g.......", ".........", "........."],
+    [".........", ".........", ".........", "......g..", ".ccccccc.", ".......g.", ".........", ".........", "........."],
+    [".........", ".........", ".........", ".........", ".....g..g", ".........", ".........", ".........", "........."]
+]),
+]

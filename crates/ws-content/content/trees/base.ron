@@ -1,0 +1,8 @@
+// Trees. h_min..h_max = trunk height in blocks. crown = leaf radius; leaves fall when no trunk is within 5 (elder: 7), so keep crown <= 4 (elder <= 6).
+// fruit = a block hung under the crown on roughly one tree in twelve.
+[
+(key: "paleleaf", name: "Paleleaf", shape: Round, trunk: "paleleaf_log", leaf: "paleleaf_leaves", fruit: "hive", h_min: 6, h_max: 10, crown: 3, sapling: "paleleaf_sapling"),
+(key: "pine", name: "Pine", shape: Cone, trunk: "pine_log", leaf: "pine_leaves", h_min: 9, h_max: 16, crown: 3, sapling: "pine_sapling"),
+(key: "willow", name: "Willow", shape: Weeping, trunk: "willow_log", leaf: "willow_leaves", h_min: 5, h_max: 8, crown: 4, sapling: "willow_sapling"),
+(key: "elder", name: "Elder", shape: Giant, trunk: "elder_log", leaf: "elder_leaves", h_min: 14, h_max: 24, crown: 6, sapling: "elder_sapling"),
+]

@@ -1,0 +1,6 @@
+target/
+.locks/
+dist/
+shots/
+.DS_Store
+*.world

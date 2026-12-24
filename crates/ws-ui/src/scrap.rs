@@ -2,7 +2,7 @@
 //! One function lays a scrap out as `Draw` items; ws-render's entities call it for every bubble in the world and
 //! the interface calls it for the Talk screen, so both look the same. The shape and the ink carry the feeling.
 use crate::draw::*;
-use crate::scribe::{Face, Scribe};
+use crate::scribe::{Scribe, Typeface};
 use crate::valley::{path_curves, rot_about, Pen, CREAM, GOLD, INK, NIGHT_BLUE};
 use ws_types::Mood;
 
@@ -30,7 +30,7 @@ impl Scribe {
     pub(crate) fn scrap_into(&mut self, s: &Scrap, mouth: [f32; 2], canvas: [f32; 2], budget: &mut usize, sink: &mut dyn FnMut(Draw)) -> Rect {
         let clip = Rect::new(0.0, 0.0, canvas[0], canvas[1]); let alpha = s.alpha.clamp(0.0, 1.0); if alpha <= 0.01 || s.text.is_empty() { return Rect::ZERO; }
         let far = ((s.distance - 6.0) / 8.0).clamp(0.0, 1.0); let k = (1.12 - s.distance / 45.0).clamp(0.62, 1.0);
-        let (face, mut size) = match s.kind { ScrapKind::Child => (Face::Hand, 20.0), ScrapKind::Overheard => (Face::Hand, 14.5), _ => (Face::Hand, 17.5) };
+        let (face, mut size) = match s.kind { ScrapKind::Child => (Typeface::Hand, 20.0), ScrapKind::Overheard => (Typeface::Hand, 14.5), _ => (Typeface::Hand, 17.5) };
         if s.mood == Mood::Fear { size *= 0.84; } if s.mood == Mood::Anger { size *= 1.08; } size *= k;
         let lh = size * 1.32; let max_w = (if s.kind == ScrapKind::Overheard { 170.0 } else { 230.0 }) * k;
         // Break into at most five lines.

@@ -1,0 +1,45 @@
+// Giants waking. Each is a shipped giant, one of it, woken by something the player did for a long time. Long omens; most can be put back to sleep.
+[
+(id: "gi_stonehusk_wakes", kind: Disaster, tier: U, tone: Grim, weight: 10, cooldown: 144000, max_per_world: 1, family: "giant", active: 2400,
+ needs: [Pressure(Mine, 85), Tally(Dig, "deep", 40)], forbids: [LiveKind(Disaster)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("species", Species("stonehusk")), Slot("deed", TopDeeds(Mine, "place", 3))],
+ omens: [(Ambient, "o.gi_stonehusk_wakes.1"), (Creatures, "o.gi_stonehusk_wakes.2"), (Villager, "o.gi_stonehusk_wakes.3")],
+ effects: [SpawnGroup(slot: "species", count: 1), TempLaw(law: "giant_tread", site: Sphere("place", 48), ticks: 2400, budget: 200)],
+ avert: Deed(PlaceTagged, "stone", 30, "place"), aftermath: [Mark("giant_woke"), Legend("le_tall_tale")], tags: ["giant", "earth"]),
+
+(id: "gi_pinefather", kind: Miracle, tier: U, tone: Wild, weight: 10, cooldown: 144000, max_per_world: 1, family: "giant", active: 3600,
+ needs: [Pressure(Fell, 90), Fact(Day, 2)], binds: [Slot("place", RegionMaxPressure(Fell)), Slot("species", Species("pinefather")), Slot("deed", TopDeeds(Fell, "place", 3))],
+ omens: [(Ambient, "o.gi_pinefather.1"), (Creatures, "o.gi_pinefather.2"), (Rumour, "o.gi_pinefather.3")],
+ effects: [SpawnGroup(slot: "species", count: 1), Scatter(block: "sapling", count: 20, r: 12), TempLaw(law: "grove_night", site: Sphere("place", 32), ticks: 3600)],
+ aftermath: [Mark("giant_woke"), Legend("le_tall_tale")], tags: ["giant", "fell"]),
+
+(id: "gi_bones_stir", kind: Disaster, tier: U, tone: Grim, weight: 10, cooldown: 144000, max_per_world: 1, family: "giant", active: 2400,
+ needs: [Hist("found_bones", 6000), Pressure(Mine, 30)], forbids: [LiveKind(Disaster)], binds: [Slot("place", Mark("found_bones")), Slot("species", Kind("giant"))],
+ omens: [(Ambient, "o.gi_bones_stir.1"), (Creatures, "o.gi_bones_stir.2"), (Rumour, "o.gi_bones_stir.3")],
+ effects: [SpawnGroup(slot: "species", count: 1), TempLaw(law: "giant_tread", site: Sphere("place", 48), ticks: 2400, budget: 200)],
+ avert: Deed(PlaceTagged, "cairn", 1, "place"), aftermath: [Mark("giant_woke")], tags: ["giant", "bones"]),
+
+(id: "gi_mistmother", kind: Miracle, tier: T, tone: Wild, weight: 9, cooldown: 144000, max_per_world: 1, family: "giant", active: 3600,
+ needs: [Tally(Place, "water", 40), Hist("water_moved", 12000)], binds: [Slot("place", Mark("water_moved")), Slot("species", Species("mistmother")), Slot("deed", Tallied(Place, "water"))],
+ omens: [(Sky, "o.gi_mistmother.1"), (Ambient, "o.gi_mistmother.2")],
+ effects: [Weather(kind: Fog, ticks: 3600), SpawnGroup(slot: "species", count: 1), TempLaw(law: "timely_rain", site: Sphere("place", 64), ticks: 3600)], aftermath: [Mark("giant_woke")], tags: ["giant", "water"]),
+
+(id: "gi_strawking", kind: Disaster, tier: T, tone: Grim, weight: 9, cooldown: 144000, max_per_world: 1, family: "giant", active: 2400,
+ needs: [Pressure(Farm, 80), Tally(Place, "scarecrow", 2)], forbids: [LiveKind(Disaster)], binds: [Slot("place", RegionMaxPressure(Farm)), Slot("species", Species("strawking")), Slot("deed", Tallied(Place, "scarecrow"))],
+ omens: [(Ambient, "o.gi_strawking.1"), (Villager, "o.gi_strawking.2")],
+ effects: [SpawnGroup(slot: "species", count: 1)], avert: Deed(Plant, "", 12, "place"), aftermath: [Mark("giant_woke")], tags: ["giant", "farm"]),
+
+(id: "gi_pilgrim_passes", kind: Miracle, tier: T, tone: Warm, weight: 12, cooldown: 144000, max_per_world: 1, family: "giant", active: 2400,
+ needs: [Hist("footprints", 24000)], binds: [Slot("event", PastEvent("footprints")), Slot("species", Species("pilgrim"))],
+ omens: [(Ambient, "o.gi_pilgrim_passes.1"), (Creatures, "o.gi_pilgrim_passes.2")],
+ effects: [SpawnGroup(slot: "species", count: 1), Stamp(structure: "pilgrim_mark"), ProposeLaw(law: "pilgrim_road", site: Sphere("place", 48)), Clear("footprints")], aftermath: [Mark("giant_woke"), Legend("le_tall_tale")], tags: ["giant", "payoff"]),
+
+(id: "gi_moonmoth", kind: Miracle, tier: T, tone: Wild, weight: 9, cooldown: 144000, max_per_world: 1, family: "giant", cause: Belief, active: 2400,
+ needs: [Belief(6), Tally(Place, "light", 12)], binds: [Slot("belief", BeliefMaxFollowers), Slot("species", Species("moonmoth"))],
+ omens: [(Sky, "o.gi_moonmoth.1"), (Villager, "o.gi_moonmoth.2")],
+ effects: [SpawnGroup(slot: "species", count: 1), Mood(mood: Awe, strength: 60), TempLaw(law: "lantern_night", ticks: 3600)], aftermath: [Mark("giant_woke")], tags: ["giant", "faith"]),
+
+(id: "gi_thunderhoof", kind: Disaster, tier: T, tone: Wild, weight: 9, cooldown: 144000, max_per_world: 1, family: "giant", active: 1200,
+ needs: [Tally(Kill, "grazer", 20)], forbids: [LiveKind(Disaster)], binds: [Slot("other", SpeciesMaxTally("grazer")), Slot("species", Species("thunderhoof")), Slot("deed", Tallied(Kill, "grazer"))],
+ omens: [(Ambient, "o.gi_thunderhoof.1"), (Creatures, "o.gi_thunderhoof.2")],
+ effects: [SpawnGroup(slot: "species", count: 1), TempLaw(law: "stampede", site: Sphere("place", 48), ticks: 600, budget: 100)], avert: Deed(Quiet, "kill", 1800, ""), aftermath: [Mark("giant_woke")], tags: ["giant", "herd"]),
+]

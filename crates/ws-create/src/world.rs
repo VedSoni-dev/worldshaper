@@ -5,7 +5,7 @@ use ws_types::*;
 type Set = fn(&mut WorldSettings);
 /// Phrases (any of them) and what they turn. Longer phrases are listed first where they overlap.
 const TABLE: &[(&[&str], Set)] = &[
-    (&["floating island", "floating isles", "sky island", "skylands", "islands in the sky", "floating"], |s| s.terrain = TerrainStyle::Floating),
+    (&["floating islands", "floating island", "floating isles", "sky islands", "sky island", "skylands", "islands in the sky", "floating"], |s| s.terrain = TerrainStyle::Floating),
     (&["archipelago", "islands", "island", "isles"], |s| s.terrain = TerrainStyle::Archipelago),
     (&["mountains", "mountain", "mountainous", "jagged", "peaks", "alpine", "crags", "cliffs"], |s| s.terrain = TerrainStyle::Jagged),
     (&["rolling", "hills", "hilly", "downs", "gentle hills"], |s| s.terrain = TerrainStyle::Rolling),
@@ -85,9 +85,11 @@ pub fn world_from_words(words: &str) -> (WorldSettings, String) {
     let text = text::clean(words, limits::DESCRIBE_LEN).to_lowercase();
     if !text.chars().any(|c| c.is_alphanumeric()) { return (s, String::new()); }
     let mut used = vec![false; text.len()]; let mut geo = false;
-    for (i, (phrases, set)) in TABLE.iter().enumerate() {
-        for ph in *phrases { if let Some(a) = find(&text, ph) && !used[a..a + ph.len()].iter().any(|u| *u) { set(&mut s); for u in &mut used[a..a + ph.len()] { *u = true; } geo |= i < GEO; break; } }
-    }
+    // Longest phrases first, so "tiny island" is a size before "island" is a shape.
+    let mut all: Vec<(usize, &str)> = TABLE.iter().enumerate().flat_map(|(i, (phrases, _))| phrases.iter().map(move |p| (i, *p))).collect();
+    all.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(&b.0)));
+    let mut done = vec![false; TABLE.len()];
+    for (i, ph) in all { if !done[i] && let Some(a) = find(&text, ph) && !used[a..a + ph.len()].iter().any(|u| *u) { (TABLE[i].1)(&mut s); for u in &mut used[a..a + ph.len()] { *u = true; } geo |= i < GEO; done[i] = true; } }
     if geo { s.classic_valley = false; s.seed = rng::hash_str(&text); }
     // Whatever was not an option may be a truth.
     let mut frags: Vec<(String, bool)> = Vec::new(); let mut cur = String::new(); let mut touched = false;

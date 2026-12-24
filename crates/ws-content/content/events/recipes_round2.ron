@@ -1,0 +1,9 @@
+// Species recipes of the second round: parents come from the wider bestiary through `Kind(tag)` bindings.
+[
+(key: "ash_grazer", parent: Bound, fallback: "woolback", channel: Roam, deltas: [(Heat, 25), (Hunger, -15)], tint: 0x6E6A66, law: "kind_ash_grazer"),
+(key: "lamp_fisher", parent: Bound, fallback: "driftfish", channel: Preach, deltas: [(Glow, 30), (Curious, 15)], tint: 0xF0C674, law: "kind_lamp_fisher"),
+(key: "ward_bird", parent: Bound, fallback: "fenhen", channel: Kind, deltas: [(Senses, 25), (Loud, 25)], tint: 0xC9A24A, law: "kind_ward_bird", founders: Base),
+(key: "spell_eater", parent: Bound, fallback: "wickfly", channel: Magic, deltas: [(Magic, 35), (Hunger, 20), (Glow, 15)], tint: 0x9A7FD1, law: "kind_spell_eater"),
+(key: "eaves_kin", parent: Bound, fallback: "dawnwren", channel: Build, deltas: [(Social, 15)], tint: 0x8A6B4A, law: "kind_eaves_kin", founders: Base),
+(key: "cairn_hound", parent: Bound, fallback: "wolf", channel: Kind, deltas: [(Dread, 20), (Aggressive, -25)], tint: 0x7A7A84, law: "kind_cairn_hound"),
+]

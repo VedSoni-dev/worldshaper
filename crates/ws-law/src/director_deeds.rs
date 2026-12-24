@@ -46,7 +46,7 @@ fn has(tags: &[Sym], t: Sym) -> bool { tags.contains(&t) }
 /// Tags worth counting per verb, so templates can ask "ten birds killed" or "a machine built" without knowing keys.
 const WATCH: &[&str] = &["ore", "crystal", "flower", "fungus", "ice", "deep", "machine", "banner", "market", "glass", "garden", "light", "magic", "metal", "furniture", "sign",
     "predator", "prey", "giant", "spirit", "dark", "undead", "bird", "fish", "insect", "livestock", "pet", "mount", "grazer", "scavenger",
-    "curse", "heal", "repel", "long", "wide", "trap", "instrument", "weapon", "treasure", "trinket", "food", "tool", "scarecrow", "roof", "crop", "trunk", "soil", "stone", "fuel", "seed"];
+    "curse", "heal", "repel", "long", "wide", "trap", "instrument", "weapon", "treasure", "trinket", "food", "tool", "scarecrow", "roof", "crop", "trunk", "soil", "stone", "fuel", "seed", "meat", "cloth"];
 /// Kinds of places worth remembering once found.
 const PLACES: &[&str] = &["tomb", "bones", "wreck", "sacred", "ruin", "camp", "tower", "magic", "maze", "mill", "bridge", "garden", "dungeon", "home"];
 

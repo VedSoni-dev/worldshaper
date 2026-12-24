@@ -305,7 +305,8 @@ impl Run {
                 Op::ProposeLaw(l) => { let (name, line) = (l.name.clone(), l.cause.line.clone()); if let Some(id) = self.law.enact(*l, tick) { if let Some(d) = self.law.cause_detail(id) { self.reach.entry(d.template).or_insert((0, 0)).1 = 4; } self.seen.push(LawSeen { id, tick, name: name.clone(), line: line.clone() }); self.note(format!("LAW      {name}  <-  {line}")); } else { self.note(format!("refused  {name}")); } }
                 Op::SetLaw { law, status, why } => { self.law.set_status(law, status, &why, tick); }
                 Op::Record(e) => { self.law.record(*e); }
-                Op::Toast { title, text, .. } => { if self.law.history.last().is_some_and(|h| h.weight == 10 && h.tick == tick) && self.whisper_tick.is_none() { self.whisper_tick = Some(tick); } if !self.seen.last().is_some_and(|l| l.tick + 1 == tick && l.name == title) { self.note(format!("toast    {title}: {text}")); } }
+                Op::Toast { title, text, .. } => { if self.law.history.last().is_some_and(|h| h.weight == 10 && h.tick == tick) && self.whisper_tick.is_none() { self.whisper_tick = Some(tick); }
+                    if !self.seen.last().is_some_and(|l| l.tick + 1 == tick && l.name == title) { self.note(format!("toast    {title}: {text}")); } }
                 Op::Speech { text, .. } => self.note(format!("villager \"{text}\"")),
                 _ => {}
             }

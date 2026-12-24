@@ -202,7 +202,14 @@ impl Draft {
         if matches!(l.pattern, Pattern::Flat | Pattern::Grain) && !matches!(ml.pattern, Pattern::Flat | Pattern::Grain) { l.pattern = ml.pattern; }
         set_look(&mut self.c, l);
         let role = match &self.c { Creation::Item(d) => d.role, _ => ItemRole::Material };
-        for r in rules(m) { if let Some(r) = convert_rule(r, mk, dk, role, reg) && !self.inherited.contains(&r) { self.inherited.push(r); } }
+        // Behaviour crosses over between things of one kind, and out of spells; otherwise the properties carry the idea.
+        if mk == dk || mk == ThingKind::Spell { for r in rules(m) { if let Some(r) = convert_rule(r, mk, dk, role, reg) && !self.inherited.contains(&r) { self.inherited.push(r); } } }
+        // A made thing lends a little of what it is for.
+        if let (Creation::Item(i), true) = (m, matches!(dk, ThingKind::Creature | ThingKind::Block)) {
+            let being = dk == ThingKind::Creature;
+            let (adds, what): (&[(Prop, i16)], &str) = match i.role { ItemRole::Weapon | ItemRole::Ammo => (if being { &[(P::Sharp, 25), (P::Aggressive, 15)] } else { &[(P::Sharp, 30)] }, "an edge"), ItemRole::Bow => (if being { &[(P::Senses, 30), (P::Sharp, 15)] } else { &[(P::Bouncy, 30)] }, "a keen aim"), ItemRole::Tool => (if being { &[(P::Strength, 20), (P::Burrow, 25)] } else { &[(P::Sharp, 15), (P::Hard, 10)] }, "a worker's strength"), ItemRole::Armor | ItemRole::Shield => (&[(P::Armor, 30)], "a tough skin"), ItemRole::Food => (if being { &[(P::Edible, 20), (P::Tameable, 20), (P::Charm, 10)] } else { &[(P::Edible, 30)] }, "a good taste"), ItemRole::Focus | ItemRole::Book => (if being { &[(P::Magic, 30), (P::Smart, 20)] } else { &[(P::Magic, 30)] }, "a touch of magic"), ItemRole::Bucket => (&[(P::Wet, 20)], "a damp patch"), ItemRole::Curio | ItemRole::Essence => (if being { &[(P::Curious, 20), (P::Charm, 15)] } else { &[(P::Charm, 20)] }, "some charm"), _ => (&[], "") };
+            for (k, v) in adds { self.add(*k, *v); } if !what.is_empty() { self.notes.push(format!("{} lends it {what}.", i.name)); }
+        }
         let mt: Vec<Sym> = match m { Creation::Block(d) => d.tags.clone(), Creation::Item(d) => d.tags.clone(), Creation::Species(d) => d.tags.clone(), _ => vec![] };
         let tags = tags_mut(&mut self.c); for t in mt.into_iter().filter(|t| !matches!(t.as_str(), "natural" | "built" | "station" | "tool" | "weapon" | "stable")).take(2) { if !tags.contains(&t) && tags.len() < 8 { tags.push(t); } }
         match (&mut self.c, m) {
@@ -248,7 +255,7 @@ pub fn payload(p: &Props, via: Via) -> Vec<(Act, u8)> {
         (P::Speed, 60, Act::Mod(P::Speed, 40), false, true, true, true), (P::Stealth, 50, Act::Mod(P::Stealth, 60), false, true, true, true), (P::Armor, 50, Act::Mod(P::Armor, 40), false, true, false, false), (P::Sharp, 50, Act::Harm, false, true, false, false),
         (P::Bouncy, 50, Act::Launch, true, true, false, false), (P::Decay, 40, Act::Wither, false, true, false, false), (P::Size, 60, Act::Mod(P::Size, 40), false, true, false, true), (P::Strength, 50, Act::Mod(P::Strength, 40), false, true, true, true),
         (P::Jump, 50, Act::Mod(P::Jump, 50), false, false, true, true), (P::Swimming, 60, Act::Mod(P::Swimming, 70), false, false, true, true)];
-    let mut v: Vec<(u8, usize, Act)> = T.iter().enumerate().filter(|(_, r)| p.get(r.0) >= r.1 && match via { Via::Weapon => r.3, Via::Spell => r.4, Via::Wear => r.5, Via::Food => r.6 }).map(|(i, r)| (p.get(r.0), i, r.2)).collect();
+    let mut v: Vec<(u8, usize, Act)> = T.iter().enumerate().filter(|(_, r)| p.get(r.0) >= if via == Via::Spell { r.1 * 3 / 4 } else { r.1 } && match via { Via::Weapon => r.3, Via::Spell => r.4, Via::Wear => r.5, Via::Food => r.6 }).map(|(i, r)| (p.get(r.0), i, r.2)).collect();
     v.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let mut out: Vec<(Act, u8)> = Vec::new(); for (val, _, a) in v { if !out.iter().any(|o| o.0 == a) { out.push((a, val)); } }
     out
@@ -274,7 +281,7 @@ fn weakness_for(p: &Props, base: &Props, kind: ThingKind) -> Prop {
         (P::Armor, P::Heat), (P::Levity, P::Wet), (P::Flying, P::Wet), (P::Growth, P::Cold), (P::Spread, P::Cold), (P::Sacred, P::Dread), (P::Glow, P::Wet), (P::Corrosive, P::Wet), (P::Stealth, P::Loud), (P::Sticky, P::Heat), (P::Bouncy, P::Sharp)];
     // What it gained matters most; failing that, what it is most of.
     let mut best = (0i32, P::Cold);
-    for (k, w) in T { let v = p.get(*k) as i32; let gain = v - base.get(*k) as i32; let score = if gain >= 15 { 100 + gain } else if v >= 40 { v } else { 0 }; if score > best.0 && legal(kind, *k) && p.get(*w) < 20 { best = (score, *w); } }
+    for (k, w) in T { let v = p.get(*k) as i32; let gain = v - base.get(*k) as i32; let score = if gain >= 25 && v >= 30 { 100 + gain } else if v >= 40 { v } else { 0 }; if score > best.0 && legal(kind, *k) && p.get(*w) < 20 { best = (score, *w); } }
     if p.get(P::Cold) >= 20 && best.1 == P::Cold { P::Heat } else { best.1 }
 }
 fn weakness_rules(kind: ThingKind, w: Prop, reg: &Registry) -> Vec<Rule> {
@@ -392,10 +399,11 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
             cands.push((score, i));
         }
         cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        for (score, i) in cands.into_iter().take(2) { let r = &table[i]; fire(&mut d, r, score, reg, &mut adjs, &mut tints); reacted += 1; extra_inst += r.inst as u32; }
+        let loose_kind = matches!(&d.c, Creation::Item(i) if matches!(i.role, ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow | ItemRole::Food | ItemRole::Armor | ItemRole::Shield));
+        for (score, i) in cands.into_iter().filter(|(_, i)| !(loose_kind && table[*i].act.is_some() && !table[*i].wake)).take(2) { let r = &table[i]; fire(&mut d, r, score, reg, &mut adjs, &mut tints); reacted += 1; extra_inst += r.inst as u32; }
     }
     // Weapons, spells, food and things worn let loose what they are made of, unless the words already said what they do.
-    let via = match &d.c { Creation::Spell(_) => Some((Via::Spell, 2)), Creation::Item(i) => match i.role { ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow => Some((Via::Weapon, 2)), ItemRole::Food => Some((Via::Food, 1)), ItemRole::Armor | ItemRole::Shield => Some((Via::Wear, 1)), _ => None }, _ => None };
+    let via = match &d.c { Creation::Spell(_) => Some((Via::Spell, 1)), Creation::Item(i) => match i.role { ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow => Some((Via::Weapon, 1)), ItemRole::Food => Some((Via::Food, 1)), ItemRole::Armor | ItemRole::Shield => Some((Via::Wear, 1)), _ => None }, _ => None };
     if let Some((via, n)) = via && d.explicit.is_empty() && d.react {
         let mut loose = Props::EMPTY;
         for &k in Prop::ALL { let v = d.raw.get(k); if v > 0 && k != P::Magic && (via == Via::Spell || v as i32 - d.base_props.get(k) as i32 >= 15) && !d.negated.contains(&k) { loose.set(k, v); } }
@@ -405,7 +413,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     if let (Some(voice), true) = (d.wake, kind == ThingKind::Block || kind == ThingKind::Item) { let on = if kind == ThingKind::Block { Trigger::Hit { by: Sel::default() } } else { Trigger::Used }; let mut r = Rule::new(on, &[], &[Effect::Fx { fx: Sym::new("dust"), sound: voice }]); if validate::rule(&mut r, kind, reg).is_ok() { d.inherited.insert(0, r); } }
 
     // 2. carry what the kind cannot hold over to its nearest meaning, then drop the rest.
-    const XLATE: &[(ThingKind, Prop, Prop, u32)] = &[(ThingKind::Creature, P::Fluid, P::Swimming, 50), (ThingKind::Creature, P::Slick, P::Speed, 20), (ThingKind::Creature, P::Climbable, P::Jump, 40), (ThingKind::Creature, P::Spread, P::Breeds, 30), (ThingKind::Creature, P::Hard, P::Armor, 30),
+    const XLATE: &[(ThingKind, Prop, Prop, u32)] = &[(ThingKind::Creature, P::Fluid, P::Swimming, 50), (ThingKind::Creature, P::Slick, P::Speed, 20), (ThingKind::Creature, P::Climbable, P::Jump, 40), (ThingKind::Creature, P::Spread, P::Breeds, 30), (ThingKind::Creature, P::Hard, P::Armor, 50),
         (ThingKind::Block, P::Flying, P::Levity, 40), (ThingKind::Block, P::Size, P::Mass, 30), (ThingKind::Block, P::Jump, P::Bouncy, 40), (ThingKind::Block, P::Swimming, P::Buoyant, 40), (ThingKind::Block, P::Aggressive, P::Sharp, 25), (ThingKind::Block, P::Social, P::Charm, 20),
         (ThingKind::Item, P::Flying, P::Levity, 40), (ThingKind::Item, P::Size, P::Mass, 30), (ThingKind::Item, P::Jump, P::Bouncy, 40), (ThingKind::Item, P::Swimming, P::Buoyant, 40), (ThingKind::Item, P::Slick, P::Sharp, 10)];
     for (k, from, to, pct) in XLATE { if *k == kind && d.raw.get(*from) > d.base_props.get(*from) && !d.negated.contains(to) { let v = (d.raw.get(*from) as u32 * pct / 100) as u8; if v > d.raw.get(*to) { d.raw.set(*to, v); } } }
@@ -507,7 +515,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     // 9. name.
     d.mods.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     let adj = adjs.first().cloned().unwrap_or_default();
-    d.mods.retain(|m| !m.2.is_empty()); let hb = d.head.back.clone(); if let Some(i) = d.mods.iter().position(|m| m.2.front != hb && m.2.back != hb) { let m = d.mods.remove(i); d.mods.insert(0, m); }
+    let (hf, hb) = (d.head.front.clone(), d.head.back.clone()); d.mods.retain(|m| !m.2.is_empty() && m.2.front != hb && m.2.back != hb && m.2.front != hf);
     let name = match (&d.name, d.head.is_empty(), d.mods.first()) {
         (Some(n), _, _) => n.clone(),
         (None, false, Some(m)) => naming::coin(&m.2, &d.head, &adj, &d.plain),

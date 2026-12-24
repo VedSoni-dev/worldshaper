@@ -7,12 +7,12 @@ import lib
 repo = sys.argv[1]; cmd = sys.argv[2] if len(sys.argv) > 2 else 'check'
 lib.load_blocks(repo + '/crates/ws-content/content/blocks/base.ron')
 PARTS = {}
-for name in ('part_a', 'part_b', 'part_c', 'part_d', 'part_e'):
+for name in ('part_a', 'part_b', 'part_c', 'part_d', 'part_e', 'part_f'):
     try: m = importlib.import_module(name)
     except ModuleNotFoundError as e:
         if e.name != name: raise
         continue
-    PARTS[name] = [(fn(), sp, getattr(m, 'FILE', 'world')) for fn, sp in m.WORLD]
+    PARTS[name] = [(fn(), sp, sp.get('file') or getattr(m, 'FILE', 'world')) for fn, sp in m.WORLD]
     for s_, _, _ in PARTS[name]:
         if s_.key in ('kings_barrow', 'twins_barrow', 'honey_barrow', 'turf_dugout', 'floating_shrine'):      # no bare earth on the steps of a mound
             for y in range(s_.sink + 1, s_.sy):

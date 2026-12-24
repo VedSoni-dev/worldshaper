@@ -1,0 +1,4 @@
+[
+(key: "pilgrim_mark", name: "Pilgrim's mark", tags: ["director"], size: (3, 3, 3), palette: ["", "standing_stone", "moss"],
+ layers: [["a.a", "...", ".a."], ["a.a", "...", ".a."], ["b.b", "...", ".b."]]),
+]

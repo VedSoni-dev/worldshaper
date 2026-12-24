@@ -160,7 +160,7 @@ def check(s):
                 if hangs(b) and not (solid(x, y+1, z) or hangs(s.get(x, y+1, z)) or s.get(x, y+1, z) in ('fence', 'chain') or BLOCKS.get(s.get(x, y+1, z), {}).get('shape') in ('Fence', 'Post')): out.append(at + " hangs from nothing")
                 if b == 'ladder' and not any(s.get(x+dx, y, z+dz) in CUBE for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))): out.append(at + " has no wall")
                 if b == 'torch' and not (below in SOLID or any(s.get(x+dx, y, z+dz) in CUBE for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)))) and not (below is None and y <= s.sink): out.append(at + " floats")
-                if stands(b) and not (wet and BLOCKS[b]['shape'] in ('Cross', 'Tuft', 'Lump', 'Post')):
+                if stands(b) and b != 'cobweb' and not (wet and BLOCKS[b]['shape'] in ('Cross', 'Tuft', 'Lump', 'Post')):
                     if not (below in SOLID or (BLOCKS.get(below, {}).get('shape') in ('Fence', 'Door', 'Post', 'Slab', 'Stairs', 'Pane') ) or (below == 'water' and b in ('reed', 'kelp', 'lampkelp', 'sea_fan', 'bubblewort', 'breadrush')) or (below == b and BLOCKS[b]['shape'] in ('Cross', 'Post')) or (below is None and (y <= s.sink + 1 or under))):
                         if not (BLOCKS[b]['shape'] in ('Fence', 'Post') and (s.get(x, y+1, z) in SOLID or any(s.get(x+dx, y, z+dz) in SOLID for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))))): out.append(at + " stands on nothing (%s)" % below)
                 if b.endswith('_leaves') and b != 'paleleaf_leaves_x' and not any(abs(x-a)+abs(y-c)+abs(z-d) <= 5 for a, c, d in logs): out.append(at + " too far from a trunk")

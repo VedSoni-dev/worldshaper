@@ -58,6 +58,9 @@
 (w: "tilled soil|farmland|ploughed earth|plowed earth|garden soil", base: "tilled_soil", like: "dirt", s: "till", p: {Fertile: 70}),
 (w: "path|paths|trail block|road|roads|pavement|street|track", base: "path", like: "gravel", s: "path", set: [(Loose, 0)]),
 // ---- items ----
+(w: "bellmetal|bellmetal ingot|bell metal", k: Item, base: "bellmetal", like: "ingot", s: "bell"),
+(w: "russet ingot|russet bar", k: Item, base: "russet", like: "ingot", s: "russet", col: 0xB8704A, p: {Hard: 58, Sharp: 45, Mass: 25, Armor: 24}),
+(w: "wen ingot|wen bar", k: Item, base: "wen", like: "ingot", s: "wen", col: 0xC4C8CC, p: {Hard: 40, Sharp: 20, Mass: 30, Armor: 10}),
 (w: "knapped chert|sharp flint|flint shard", k: Item, base: "knapped_chert", like: "ingot", s: "chert", p: {Hard: 50, Sharp: 30, Mass: 12, Armor: 0, Conductive: 0}),
 (w: "harrow ingot|harrow bar", k: Item, base: "harrow", like: "ingot", s: "harrow", col: 0x3E4048, p: {Hard: 88, Sharp: 80, Mass: 90, Armor: 60}),
 (w: "keening|tuned keening|singing crystal", k: Item, base: "keening", like: "ingot", s: "keen", col: 0xB8D0E0, p: {Hard: 98, Sharp: 100, Mass: 60, Armor: 50, Loud: 40, Brittle: 30}),

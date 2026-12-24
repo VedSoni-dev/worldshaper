@@ -22,6 +22,7 @@ pub enum Job {
     Column { src: Arc<ColumnSource>, reg: Arc<Registry>, pos: ColumnPos, tx: Sender<(ColumnPos, Option<Column>)> },
     Mesh { input: MeshInput, reg: Arc<Registry>, id: u64, tx: Sender<(u64, Box<MeshOutput>)> },
     Lod { generator: Arc<Generator>, pos: ColumnPos, tx: Sender<LodTile> },
+    #[cfg(test)]
     Call(Box<dyn FnOnce(&mut Scratch) + Send + 'static>),
 }
 impl Job {
@@ -41,6 +42,7 @@ impl Job {
             }
             Job::Lod { generator, pos, tx } => { if let Ok(t) = catch_unwind(AssertUnwindSafe(|| generator.lod_tile(pos))) { let _ = tx.send(t); } }
             // A job that panics must not take the worker with it.
+            #[cfg(test)]
             Job::Call(f) => { let _ = catch_unwind(AssertUnwindSafe(|| f(scratch))); }
         }
     }
@@ -101,6 +103,7 @@ impl Pool {
         true
     }
     /// Any other work, as a closure.
+    #[cfg(test)]
     pub fn call(&self, pri: usize, f: impl FnOnce(&mut Scratch) + Send + 'static) -> bool { self.submit(pri, Job::Call(Box::new(f))) }
     pub fn queued(&self, pri: usize) -> usize { self.sh.lens[pri.min(PRIORITIES - 1)].load(Relaxed) }
     pub fn queued_total(&self) -> usize { (0..PRIORITIES).map(|p| self.queued(p)).sum() }

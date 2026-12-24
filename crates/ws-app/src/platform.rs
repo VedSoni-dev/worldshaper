@@ -18,7 +18,7 @@ pub fn unix_secs() -> u64 { std::time::SystemTime::now().duration_since(std::tim
 
 // ---------- threads ----------
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Qos { Interactive = 0x21, Initiated = 0x19, Utility = 0x11, Background = 0x09 }
+pub enum Qos { Interactive = 0x21, Initiated = 0x19, Utility = 0x11 }
 unsafe extern "C" { fn pthread_set_qos_class_self_np(qos: u32, rel: i32) -> i32; }
 /// Sets the scheduling class of the calling thread. Wrong classes put the sim on efficiency cores.
 pub fn set_qos(q: Qos) { unsafe { pthread_set_qos_class_self_np(q as u32, 0); } }

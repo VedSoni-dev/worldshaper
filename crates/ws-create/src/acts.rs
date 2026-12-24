@@ -54,6 +54,8 @@ impl Act {
     /// Can work on the surroundings without a single victim.
     fn has_area(self) -> bool { use Act::*; matches!(self, Ignite | Freeze | Shock | Thump | Flee | Worship | Guard) || self.style() == Style::Ambient || self.style() == Style::OneShot }
     fn harmful(self) -> bool { use Act::*; matches!(self, Ignite | Freeze | Shock | Poison | Harm | Push | Launch | Thump | Thorn | Explode | Scare | Anger | Sadden | Wither | Corrode | Haunt) || matches!(self, Mod(p, v) if (v < 0) != matches!(p, Prop::Aggressive | Prop::Fearful | Prop::Hunger | Prop::Mass | Prop::Toxic | Prop::Dread)) }
+    /// Good for whoever receives it, so a tool or charm gives it to its owner rather than its victim.
+    fn benign(self) -> bool { matches!(self, Act::Heal) || (matches!(self, Act::Mod(..)) && !self.harmful()) }
     /// What the host itself gains.
     fn own_props(self, kind: ThingKind) -> &'static [(Prop, i16)] {
         use {Act::*, Prop as P};
@@ -83,10 +85,10 @@ impl Act {
 fn mod_verb(p: Prop, v: i8) -> &'static str {
     use Prop as P;
     match (p, v > 0) {
-        (P::Speed, true) => "speeds up", (P::Speed, false) => "slows", (P::Size, true) => "enlarges", (P::Size, false) => "shrinks", (P::Levity, true) => "lifts", (P::Levity, false) => "weighs down", (P::Flying, true) => "gives flight to",
-        (P::Strength, true) => "strengthens", (P::Strength, false) => "weakens", (P::Armor, true) => "shields", (P::Armor, false) => "softens", (P::Stealth, true) => "hides", (P::Glow, true) => "lights up", (P::Glow, false) => "dims",
-        (P::Aggressive, false) => "calms", (P::Aggressive, true) => "enrages", (P::Fearful, false) => "emboldens", (P::Fearful, true) => "unnerves", (P::Jump, true) => "puts a spring in", (P::Bouncy, true) => "makes bouncy", (P::Swimming, true) => "gives gills to",
-        (P::Senses, true) => "sharpens the senses of", (P::Senses, false) => "blinds", (P::Smart, true) => "sharpens the wits of", (P::Smart, false) => "befuddles", (P::Hunger, true) => "makes hungry", (P::Hunger, false) => "fills up", (P::Mass, true) => "weighs down", (P::Mass, false) => "lightens",
+        (P::Speed, true) => "quickens", (P::Speed, false) => "slows", (P::Size, true) => "enlarges", (P::Size, false) => "shrinks", (P::Levity, true) => "lifts", (P::Levity, false) => "burdens", (P::Flying, true) => "gives flight to",
+        (P::Strength, true) => "strengthens", (P::Strength, false) => "weakens", (P::Armor, true) => "shields", (P::Armor, false) => "softens", (P::Stealth, true) => "hides", (P::Glow, true) => "brightens", (P::Glow, false) => "dims",
+        (P::Aggressive, false) => "calms", (P::Aggressive, true) => "enrages", (P::Fearful, false) => "emboldens", (P::Fearful, true) => "unnerves", (P::Jump, true) => "gives a spring to", (P::Bouncy, true) => "puts a bounce in", (P::Swimming, true) => "gives gills to",
+        (P::Senses, true) => "sharpens the senses of", (P::Senses, false) => "blinds", (P::Smart, true) => "sharpens the wits of", (P::Smart, false) => "befuddles", (P::Hunger, true) => "starves", (P::Hunger, false) => "feeds", (P::Mass, true) => "burdens", (P::Mass, false) => "lightens",
         (_, true) => "changes", (_, false) => "drains",
     }
 }
@@ -150,7 +152,7 @@ fn default_trigger(c: &Clause, h: &Host, tsel: &Option<Sel>, t_living: Option<bo
     let t_block = c.target.as_ref().is_some_and(|t| t.block);
     let s = |d: Sel| tsel.clone().filter(|_| t_living != Some(false)).unwrap_or(d);
     let area_spell = matches!(h.form, SpellForm::Burst | SpellForm::Aura | SpellForm::Rain | SpellForm::Wall);
-    let own = c.target.as_ref().is_some_and(|t| t.who == Some(Who::Owner)) || (c.target.is_none() && !c.act.harmful());
+    let own = c.target.as_ref().is_some_and(|t| t.who == Some(Who::Owner)) || (c.target.is_none() && c.act.benign());
     let item_use = || match h.role {
         ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow => if own && st == Style::Directed { (Trigger::Every { ticks: 40 }, Ctr::Owner) } else { (Trigger::Strikes { what: s(Sel::default()) }, Ctr::Other) },
         ItemRole::Food => (Trigger::Eaten, Ctr::Other),
@@ -188,6 +190,7 @@ fn default_trigger(c: &Clause, h: &Host, tsel: &Option<Sel>, t_living: Option<bo
             (K::Creature, Drop | Spawn) => (Trigger::Every { ticks: 2400 }, Ctr::None), (K::Creature, Rain | Storm | Snow | Fog | Clear) => (Trigger::Every { ticks: 6000 }, Ctr::None),
             (K::Creature, _) => (Trigger::Every { ticks: 200 }, Ctr::None),
             (K::Item, Chime | Squeak) => (Trigger::Strikes { what: Sel::default() }, Ctr::Other),
+            (K::Item, Cheer | Scare | Anger | Sadden | Awe) if matches!(h.role, ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow) => (Trigger::Strikes { what: Sel::default() }, Ctr::Other),
             (K::Item, _) => match h.role { ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow => (Trigger::Strikes { what: Sel::default() }, Ctr::None), ItemRole::Food => (Trigger::Eaten, Ctr::None), ItemRole::Armor | ItemRole::Shield => (Trigger::Every { ticks: 200 }, Ctr::None), _ => (Trigger::Used, Ctr::None) },
             _ => return None,
         },
@@ -305,9 +308,13 @@ fn tuning(act: Act, on: &Trigger) -> (u16, u16, u8, u8) {
 fn trigger_say(t: &Trigger, kind: ThingKind) -> &'static str {
     match t {
         Trigger::Touched { .. } => "on touch", Trigger::Strikes { .. } => "with every strike", Trigger::Hit { .. } => "when struck", Trigger::Used => "when used", Trigger::Eaten => "when eaten", Trigger::Died { .. } => "when it dies", Trigger::Broken { .. } => "when broken",
-        Trigger::Hurt => "when hurt", Trigger::Sees { .. } => "on sight", Trigger::RandomTick => "now and then", Trigger::Every { ticks } if *ticks >= 1200 => "now and then", Trigger::Every { .. } if kind == ThingKind::Item => "while you carry it",
+        Trigger::Hurt => "when hurt", Trigger::Sees { .. } => "on sight", Trigger::RandomTick => "now and then", Trigger::Every { ticks } if *ticks >= 1200 => "now and then", Trigger::Every { .. } if kind == ThingKind::Item => "while you have it",
         Trigger::DayPhase(Phase::Dawn) => "at dawn", Trigger::DayPhase(Phase::Night) => "at nightfall", Trigger::Weather(WeatherKind::Rain) => "when rain starts", _ => "",
     }
+}
+/// Who is on the receiving end, in words that already say when.
+fn victim_say(t: &Trigger) -> Option<&'static str> {
+    Some(match t { Trigger::Touched { .. } => "whoever touches it", Trigger::Strikes { .. } => "whatever it strikes", Trigger::Hit { .. } => "whoever strikes it", Trigger::Eaten => "whoever eats it", Trigger::Sees { .. } => "whatever it sees", Trigger::Hurt => "whoever hurt it", Trigger::Broken { .. } => "whoever breaks it", _ => return None })
 }
 
 /// Turn one clause into rules for this host. Everything returned has already passed `validate::rule`.
@@ -349,7 +356,7 @@ pub fn compile(c: &Clause, h: &Host) -> Out {
             Mode::Area => near = Some(sel),
             Mode::Direct(w) => {
                 let slot = match &mut trigger { Trigger::Touched { by: s } | Trigger::Hit { by: s } | Trigger::Strikes { what: s } | Trigger::Sees { what: s } | Trigger::Broken { by: s } => Some(s), _ => None };
-                match slot { Some(s) if explicit || *s == Sel::default() || *s == living() => { if *s != sel { if *s == Sel::default() || *s == living() { *s = sel; } else { conds.push(Cond::Is { who: w, sel }); } } } Some(_) => {} None if w != Who::Me && w != Who::Owner => conds.push(Cond::Is { who: w, sel }), None => {} }
+                match slot { Some(s) if explicit || *s == Sel::default() || *s == living() => { if *s != sel { if *s == Sel::default() || *s == living() { *s = sel; } else { conds.push(Cond::Is { who: w, sel }); } } } Some(_) => {} None if w != Who::Me && w != Who::Owner && c.target.as_ref().and_then(|t| t.who) != Some(Who::Owner) => conds.push(Cond::Is { who: w, sel }), None => {} }
             }
         } }
     }
@@ -363,8 +370,7 @@ pub fn compile(c: &Clause, h: &Host) -> Out {
     // An effect renewed on a timer lasts just past the next renewal.
     if let Trigger::Every { ticks } = rule.on { for e in &mut rule.effects { if let Effect::ModProp { dur, .. } = e { *dur = ticks + 20; } } if matches!(c.act, Act::Mod(..)) { rule.chance = 10_000; rule.cooldown = 0; } }
     if let Err(e) = validate::rule(&mut rule, h.kind, h.reg) { out.fail = e.0; return out; }
-    let when_say = if said.is_empty() { trigger_say(&rule.on, h.kind).to_string() } else { said.join(" ") };
-    out.say = say(c, &tlabel, &when_say, mode);
+    out.say = say(c, &tlabel, &said.join(" "), mode, &rule.on, h.kind);
     out.props.extend_from_slice(c.act.own_props(h.kind));
     // Companion rules that make the behaviour whole.
     match (c.act, h.kind) {
@@ -386,26 +392,31 @@ fn plain(verb: &str) -> String {
     std::iter::once(base).chain(w.map(String::from)).collect::<Vec<_>>().join(" ")
 }
 
-fn say(c: &Clause, tlabel: &str, when: &str, mode: Mode) -> String {
+fn say(c: &Clause, tlabel: &str, when: &str, mode: Mode, on: &Trigger, kind: ThingKind) -> String {
     use Act::*;
     let t = tlabel;
     let who = |d: &str| if t.is_empty() { d.to_string() } else { t.to_string() };
-    let victim = match mode { Mode::Direct(Who::Owner) => "you", Mode::Direct(Who::Me) => "itself", Mode::Direct(Who::Target) => "what you aim at", Mode::Direct(_) => "whoever it meets", Mode::Area => "what is near" };
+    // With no named target and a default trigger, "whoever touches it" says both who and when.
+    let implied = if t.is_empty() && when.is_empty() && matches!(mode, Mode::Direct(Who::Other)) { victim_say(on) } else { None };
+    let victim = implied.unwrap_or(match mode { Mode::Direct(Who::Owner) => "you", Mode::Direct(Who::Me) => "itself", Mode::Direct(Who::Target) => "what you aim at", Mode::Direct(_) => "whoever it meets", Mode::Area => "what is near" });
     let typed = |d: &str| if c.said.is_empty() { d.to_string() } else { c.said.clone() };
+    let mut quiet = implied.is_some();
     let body = match c.act {
-        Sing | Howl | Hop | Sparkle | Chime | Squeak => typed(c.act.verb()),
-        Explode | Vanish | Split | Smoke | Steam | Bloom | Ooze | Pack | Haunt | Douse | Rain | Storm | Snow | Fog | Clear | Die | Thump => c.act.verb().to_string(),
+        Sing | Howl | Hop | Sparkle | Chime | Squeak => { quiet = false; typed(c.act.verb()) }
+        Explode | Vanish | Split | Smoke | Steam | Bloom | Ooze | Pack | Haunt | Douse | Rain | Storm | Snow | Fog | Clear | Die | Thump => { quiet = false; c.act.verb().to_string() }
         Teleport => if t.is_empty() && matches!(mode, Mode::Direct(Who::Me) | Mode::Area) { "blinks away".into() } else { format!("teleports {}", who(victim)) },
         Launch => format!("throws {} into the air", who(victim)),
-        Transform => { let to = c.into.as_ref().map(|x| x.label.as_str()).unwrap_or("something else"); if t.is_empty() { format!("turns into {to}") } else { format!("turns {t} into {to}") } }
+        Sleep => format!("puts {} to sleep", who(victim)),
+        Transform => { quiet = false; let to = c.into.as_ref().map(|x| x.label.as_str()).unwrap_or("something else"); if t.is_empty() { format!("turns into {to}") } else { format!("turns {t} into {to}") } }
         Fertilize => if t.is_empty() { "makes plants grow".into() } else { format!("makes {t} grow") },
         Spread => if t.is_empty() { "spreads".into() } else { format!("spreads over {t}") },
         Absorb => format!("soaks up {}", who("water")),
         Flee if matches!(mode, Mode::Area) => format!("panics near {}", who("it")),
-        Guard if c.target.as_ref().is_some_and(|x| x.block) => format!("guards {t}, attacking creatures that come close"),
-        Eat | Break | Melt | Corrode | Wither | Soak | Steal | Spawn | Drop | Trail | Worship | Follow | Flee | Hunt | Guard => format!("{} {}", c.act.verb(), who(match c.act { Eat => "plants", Break => "soft blocks", Melt => "what can melt", Corrode => "soft blocks", Wither => "plants", Soak => "what is near", Steal => "valuables", Follow | Guard | Worship => "you", Flee => "danger", Hunt => "prey", _ => "things" })),
+        Guard if c.target.as_ref().is_some_and(|x| x.block) => { quiet = true; format!("guards {t}, attacking creatures that come close") }
+        Eat | Break | Melt | Corrode | Wither | Soak | Steal | Spawn | Drop | Trail | Worship | Follow | Flee | Hunt | Guard => { quiet = false; format!("{} {}", c.act.verb(), who(match c.act { Eat => "plants", Break => "soft blocks", Melt => "what can melt", Corrode => "soft blocks", Wither => "plants", Soak => "what is near", Steal => "valuables", Follow | Guard | Worship => "you", Flee => "danger", Hunt => "prey", _ => "things" })) }
         Cheer | Scare | Anger | Sadden | Awe | Halo => format!("{} {}", c.act.verb(), who(if matches!(mode, Mode::Area) { "those nearby" } else { victim })),
         _ => format!("{} {}", c.act.verb(), who(victim)),
     };
+    let when = if !when.is_empty() { when } else if quiet { "" } else { trigger_say(on, kind) };
     if when.is_empty() { body } else { format!("{body} {when}") }
 }

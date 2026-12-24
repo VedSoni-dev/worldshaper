@@ -19,8 +19,8 @@
 (key: "lure_lamp", inputs: [(Exact((kind: Item, key: "angler_lure")), 1), (Exact((kind: Block, key: "clearpane")), 2), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 20, output: ((kind: Block, key: "lure_lamp"), 1), known: false),
 (key: "fin_wraps", inputs: [(Exact((kind: Item, key: "hide")), 2), (Exact((kind: Item, key: "swim_bladder")), 2), (Exact((kind: Item, key: "cord")), 2)], station: Bench, ticks: 20, output: ((kind: Item, key: "fin_wraps"), 1), known: false),
 (key: "pearl_focus", inputs: [(Exact((kind: Item, key: "pearl")), 3), (Exact((kind: Item, key: "wen")), 1), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 40, output: ((kind: Item, key: "pearl_focus"), 1), known: false),
-(key: "rain_rattle", inputs: [(Exact((kind: Item, key: "gourd")), 1), (Exact((kind: Item, key: "storm_pinion")), 2), (Exact((kind: Item, key: "shell_grit")), 2), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 40, output: ((kind: Item, key: "rain_rattle"), 1), known: false),
-(key: "storm_harness", inputs: [(Exact((kind: Item, key: "storm_pinion")), 6), (Exact((kind: Item, key: "spark_gland")), 1), (Exact((kind: Item, key: "cloudwax")), 1), (Exact((kind: Item, key: "hide")), 3), (Exact((kind: Item, key: "cord")), 4)], station: Bench, ticks: 40, output: ((kind: Item, key: "storm_harness"), 1), known: false),
+(key: "rain_rattle", inputs: [(Exact((kind: Item, key: "gourd")), 1), (Exact((kind: Item, key: "storm_pinion")), 2), (Exact((kind: Item, key: "shell_grit")), 2), (Exact((kind: Item, key: "cord")), 1)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "rain_rattle"), 1), known: false),
+(key: "storm_harness", inputs: [(Exact((kind: Item, key: "storm_pinion")), 6), (Exact((kind: Item, key: "spark_gland")), 1), (Exact((kind: Item, key: "cloudwax")), 1), (Exact((kind: Item, key: "hide")), 3)], station: Bench, ticks: 40, output: ((kind: Item, key: "storm_harness"), 1), known: false),
 // ---- Loom
 (key: "down_mantle", inputs: [(Exact((kind: Item, key: "cloth")), 3), (Exact((kind: Item, key: "down_tuft")), 8), (Exact((kind: Item, key: "cord")), 2)], station: Loom, ticks: 60, output: ((kind: Item, key: "down_mantle"), 1), known: false),
 // ---- Hearth
@@ -29,4 +29,5 @@
 // ---- Kiln
 (key: "tabby", inputs: [(Exact((kind: Item, key: "shell_grit")), 2), (Exact((kind: Block, key: "sand")), 2)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Block, key: "tabby"), 4), known: false),
 (key: "bellmetal_from_nodules", inputs: [(Exact((kind: Item, key: "vent_nodule")), 2)], station: Kiln, ticks: 160, fuel: 1, output: ((kind: Item, key: "bellmetal"), 1), known: false),
+(key: "vent_nodule_from_wyrm_scale", inputs: [(Exact((kind: Item, key: "wyrm_scale")), 1)], station: Forge, ticks: 300, fuel: 2, output: ((kind: Item, key: "vent_nodule"), 4), known: true),
 ]

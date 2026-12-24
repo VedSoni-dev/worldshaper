@@ -80,7 +80,7 @@ pub struct FrameReport {
     pub frame_ms: f32, pub stats: FrameStats,
     /// Seconds until the next frame should start; 0 = as soon as the display allows.
     pub interval: f32,
-    pub rendered: bool, pub capture_mouse: bool, pub text_cursor: bool, pub fullscreen: bool, pub quit: bool, pub level: u8,
+    pub capture_mouse: bool, pub text_cursor: bool, pub fullscreen: bool,
 }
 
 pub struct Game {
@@ -93,7 +93,7 @@ pub struct Game {
     hide_ui: bool, show_debug: bool, want_screenshot: bool, pub screenshot_dir: Option<PathBuf>,
     ui_in: UiInput, ui_out: UiFrameOut, actions: Vec<UiAction>, mods: (bool, bool, bool),
     size_px: (u32, u32), scale_factor: f32, pub attention: Attention, pub display_hz: u32,
-    idle_snap: Snapshot, time: f64, last_frame_ns: u64, pub frames: u64, pub frame_ms: Ring, pub hot_allocs: u64, pub last_stats: FrameStats, last_cam: Camera,
+    idle_snap: Snapshot, time: f64, last_frame_ns: u64, pub frames: u64, pub frame_ms: Ring, pub hot_allocs: u64, pub last_stats: FrameStats,
     thumbs_have: Vec<String>, next_thumb_at: f64, thumb_pending: bool, last_thumb: Option<Thumb>, was_paused: bool,
     opens: VecDeque<PathBuf>, import_file: Option<PathBuf>, pub export_override: Option<PathBuf>,
     /// Bots: movement decided elsewhere replaces the held keys.
@@ -127,7 +127,6 @@ impl Game {
             ui_in: UiInput { keys: Vec::with_capacity(32), text: String::with_capacity(64), ..Default::default() }, ui_out: UiFrameOut::default(), actions: Vec::with_capacity(16), mods: (false, false, false),
             size_px: (w.max(1), h.max(1)), scale_factor: scale_factor.max(0.5), attention: Attention::Focused, display_hz: 60,
             idle_snap: Snapshot::default(), time: 0.0, last_frame_ns: now_ns(), frames: 0, frame_ms: Ring::new(4096), hot_allocs: 0, last_stats: FrameStats::default(),
-            last_cam: Camera { pos: Vec3::new(0.0, 100.0, 0.0), yaw: 0.0, pitch: 0.0, fov_deg: 75.0, third_person: false },
             thumbs_have: Vec::new(), next_thumb_at: f64::MAX, thumb_pending: false, last_thumb: None, was_paused: true,
             opens: VecDeque::new(), import_file: None, export_override: None,
             auto_move: None, quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
@@ -143,17 +142,13 @@ impl Game {
         self.scale_factor = scale_factor.max(0.5);
         if (w, h) != self.size_px { self.size_px = (w, h); self.renderer.resize(w, h); }
     }
-    pub fn size(&self) -> (u32, u32) { self.size_px }
     pub fn quit_requested(&self) -> bool { self.quit }
     pub fn request_quit(&mut self) { self.quit = true; }
-    pub fn playing(&self) -> bool { self.mode == Mode::Playing }
     pub fn world_id(&self) -> Option<&str> { self.session.as_ref().map(|s| s.id.as_str()) }
     pub fn snapshot(&self) -> &Snapshot { self.session.as_ref().map(|s| s.snap.get()).unwrap_or(&self.idle_snap) }
     pub fn sim_shared(&self) -> Option<&Arc<simthread::SimShared>> { self.session.as_ref().map(|s| &s.sim.shared) }
     pub fn registry(&self) -> Option<&Arc<Registry>> { self.session.as_ref().and_then(|s| s.registry.as_ref()) }
     pub fn generator(&self) -> Option<&Arc<Generator>> { self.session.as_ref().and_then(|s| s.generator.as_ref()) }
-    pub fn camera(&self) -> Camera { self.last_cam }
-    pub fn captured(&self) -> bool { self.captured }
     /// A file handed to the app (Finder, drag and drop, command line).
     pub fn open_file(&mut self, p: PathBuf) { if self.opens.len() < 8 { self.opens.push_back(p); } }
     /// Send a command to the running world (bots).
@@ -354,7 +349,6 @@ impl Game {
             }
         };
         self.hero_on = hero_focus.is_some();
-        self.last_cam = cam;
 
         // ---- UI ----
         self.ui_in.size = [wpt, hpt]; self.ui_in.scale = self.scale_factor; self.ui_in.dt = dt;
@@ -438,7 +432,7 @@ impl Game {
         if d.saver != self.decision.saver || self.frames == 1 { if d.saver { self.pool.set_active(1, 2); } else { self.pool.set_active(usize::MAX, usize::MAX); } }
         self.decision = d;
         FrameReport { frame_ms, stats: self.last_stats, interval: if d.fps_cap == 0 || d.fps_cap >= self.display_hz.max(30) && self.attention == Attention::Focused && d.fps_cap == self.settings.fps_cap as u32 && d.fps_cap >= self.display_hz { 0.0 } else { 1.0 / d.fps_cap as f32 },
-            rendered, capture_mouse: self.captured, text_cursor: self.ui_out.text_cursor, fullscreen: self.settings.fullscreen, quit: self.quit, level: d.level }
+            capture_mouse: self.captured, text_cursor: self.ui_out.text_cursor, fullscreen: self.settings.fullscreen }
     }
 
     fn first_frame_done(&mut self) {

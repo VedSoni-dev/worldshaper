@@ -1,0 +1,70 @@
+// Mysteries: a small strange thing now (it leaves a mark), and its answer a day or more later (a template that needs that mark to have aged).
+// The first half never explains itself. The second half always does, and binds back to the first so the book links them.
+[
+// --- the sealed jar ---
+(id: "my_sealed_jar", kind: Miracle, tier: S, tone: Wry, weight: 9, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Pressure(Mine, 40)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("deed", TopDeeds(Mine, "place", 3))],
+ omens: [(Ambient, "o.my_sealed_jar.1")],
+ effects: [Gift(item: "bowl", count: 1), Cue(fx: "dust", sound: "pickup")], aftermath: [Mark("jar")], tags: ["mystery", "jar"]),
+(id: "my_jar_opens", kind: Miracle, tier: T, tone: Wild, weight: 12, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Hist("jar", 30000)], binds: [Slot("event", PastEvent("jar"))],
+ omens: [(Ambient, "o.my_jar_opens.1")],
+ effects: [Gift(item: "essence", count: 2), Gift(item: "lumen_dust", count: 8), Scatter(block: "glowcap", count: 6, r: 5), Clear("jar")], aftermath: [Legend("le_tall_tale")], tags: ["mystery", "payoff"]),
+
+// --- lights on the hill ---
+(id: "my_night_lights", kind: Miracle, tier: S, tone: Wild, weight: 9, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Tally(Place, "light", 10), Fact(Day, 1)], binds: [Slot("deed", Tallied(Place, "light"))],
+ omens: [(Sky, "o.my_night_lights.1")],
+ effects: [Cue(fx: "glow_motes", sound: "hum")], aftermath: [Mark("hill_lights")], tags: ["mystery", "hill_lights"]),
+(id: "my_lights_answer", kind: Miracle, tier: T, tone: Warm, weight: 12, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Hist("hill_lights", 36000)], binds: [Slot("event", PastEvent("hill_lights"))],
+ omens: [(Sky, "o.my_lights_answer.1"), (Rumour, "o.my_lights_answer.2")],
+ effects: [Stranger(role: "hermit", job: "keeper"), Gift(item: "hand_lantern", count: 1), Clear("hill_lights")], aftermath: [Mark("stranger")], tags: ["mystery", "payoff", "stranger"]),
+
+// --- the footprints (answered by a giant: giants.ron, gi_pilgrim_passes) ---
+(id: "my_footprints", kind: Miracle, tier: S, tone: Wild, weight: 9, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Pressure(Build, 40), Fact(Bases, 1), Fact(Day, 1)], binds: [Slot("place", Base)],
+ omens: [(Ambient, "o.my_footprints.1")],
+ effects: [Cue(fx: "dust", sound: "thunder")], aftermath: [Mark("footprints")], tags: ["mystery", "footprints"]),
+
+// --- the knocking ---
+(id: "my_knocking", kind: Disaster, tier: S, tone: Grim, weight: 9, cooldown: 96000, max_per_world: 1, family: "mystery", harmful: false,
+ needs: [Pressure(Mine, 55)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("deed", TopDeeds(Mine, "place", 3))],
+ omens: [(Ambient, "o.my_knocking.1")],
+ effects: [Cue(fx: "dust", sound: "dig_stone")], aftermath: [Mark("knocking")], tags: ["mystery", "knocking"]),
+(id: "my_knock_answered", kind: Disaster, tier: T, tone: Grim, weight: 12, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Hist("knocking", 24000)], forbids: [LiveKind(Disaster)], binds: [Slot("event", PastEvent("knocking")), Slot("species", Kind("undead"))],
+ omens: [(Ambient, "o.my_knock_answered.1"), (Villager, "o.my_knock_answered.2")],
+ effects: [SpawnGroup(slot: "species", count: 3), Gift(item: "bellmetal", count: 4), Gift(item: "keening_chime", count: 1), Clear("knocking")],
+ avert: Deed(PlaceTagged, "stone", 16, "place"), aftermath: [Legend("le_ghost_story")], tags: ["mystery", "payoff", "death"]),
+
+// --- the missing tools ---
+(id: "my_missing_tools", kind: Feud, tier: S, tone: Wry, weight: 9, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Tally(Craft, "tool", 5), Fact(Villagers, 3)], binds: [Slot("deed", Tallied(Craft, "tool")), Slot("victim", VillagerNear(0)), Slot("actor", VillagerNear(1))],
+ omens: [(Villager, "o.my_missing_tools.1")],
+ effects: [Mood(mood: Anger, strength: 25)], aftermath: [Mark("tools_gone")], tags: ["mystery", "tools_gone"]),
+(id: "my_magpie_hoard", kind: Miracle, tier: S, tone: Wry, weight: 12, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Hist("tools_gone", 24000)], binds: [Slot("event", PastEvent("tools_gone")), Slot("species", Kind("scavenger"))],
+ omens: [(Creatures, "o.my_magpie_hoard.1")],
+ effects: [Gift(item: "bellmetal", count: 3), Gift(item: "cord", count: 4), Mood(mood: Joy, strength: 40), Clear("tools_gone")], aftermath: [Legend("le_tall_tale")], tags: ["mystery", "payoff"]),
+
+// --- the humming stone ---
+(id: "my_stone_hums", kind: Miracle, tier: S, tone: Wild, weight: 9, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Tally(Dig, "crystal", 8)], binds: [Slot("place", RegionMaxPressure(Mine)), Slot("deed", Tallied(Dig, "crystal"))],
+ omens: [(Ambient, "o.my_stone_hums.1")],
+ effects: [Cue(fx: "glow_motes", sound: "hum")], aftermath: [Mark("humming")], tags: ["mystery", "humming"]),
+(id: "my_hum_chorus", kind: Miracle, tier: T, tone: Wild, weight: 12, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Hist("humming", 30000)], binds: [Slot("event", PastEvent("humming"))],
+ omens: [(Ambient, "o.my_hum_chorus.1"), (Sky, "o.my_hum_chorus.2")],
+ effects: [TempLaw(law: "crystal_chorus", site: Sphere("place", 64), ticks: 6000), Scatter(block: "keening_shard", count: 4, r: 6), Clear("humming")], tags: ["mystery", "payoff", "magic"]),
+
+// --- the letter ---
+(id: "my_letter", kind: Miracle, tier: S, tone: Wry, weight: 9, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Tally(Trade, "", 3), Fact(Villagers, 3), Fact(Day, 1)], binds: [Slot("deed", Tallied(Trade, "")), Slot("victim", VillagerNear(0))],
+ omens: [(Villager, "o.my_letter.1")],
+ effects: [Gift(item: "map_shard", count: 1)], aftermath: [Mark("letter")], tags: ["mystery", "letter"]),
+(id: "my_letter_owner", kind: Feud, tier: T, tone: Wry, weight: 12, cooldown: 96000, max_per_world: 1, family: "mystery",
+ needs: [Hist("letter", 36000), Fact(Villagers, 3)], binds: [Slot("event", PastEvent("letter")), Slot("victim", VillagerNear(0))],
+ omens: [(Rumour, "o.my_letter_owner.1"), (Villager, "o.my_letter_owner.2")],
+ effects: [Stranger(role: "heir"), Clear("letter")], aftermath: [Mark("stranger"), Mark("heir")], tags: ["mystery", "payoff", "stranger"]),
+]

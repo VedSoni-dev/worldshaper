@@ -45,12 +45,12 @@ Scene: 169 columns = 1,352 section meshes, 1.32 M quads (15.2 MB), 968 distant t
 | Renderer start (device, 19 pipelines, patterns) | 59 ms |
 | GPU, first pass begin to last pass end, uncapped loop | 2.2 to 3.3 ms |
 | GPU, same frames paced at about 85 fps | 4.8 to 5.5 ms (the GPU clocks down when it is mostly idle; pass times overlap, so they do not add up) |
-| CPU `frame()`, paced | median 0.44 to 0.80 ms, p99 1.2 to 3.0 ms |
+| CPU `frame()`, paced (8 to 16 ms between frames) | median 0.44 to 0.96 ms, p99 1.2 to 3.0 ms |
 | of which our code | cull 0.08 to 0.13, shadow lists 0.03 to 0.05, hooks 0.01 to 0.03, encode 0.02 ms; the rest is `queue.submit` |
 | CPU `frame()`, uncapped loop | median 1.8 to 2.1 ms: `submit` blocks while the GPU is busy |
 | Draw calls | 500 to 850; about 1,300 on a frame that redraws the far cascade |
-| GPU memory reported | 120 MB (arena 24, shadows 16, distant tiles 8, targets at 1080p about 50, materials and textures 3) |
-Tests: `scripts/cargo-lock.sh test --release -p ws-render` (35 pass): arena, frustum vs brute force, sky continuity, OKLab, patterns tile; on the GPU: WGSL decode against `Quad::pack`, cave culling, identical bytes for identical frames, distant tiles hand over without a hole, thumbnail, quality steps, resize.
+| GPU memory reported | 83 MB for the world passes (arena 24, shadows 16, distant tiles 8, targets at 1080p about 32, materials and textures 3); 120 MB with the entity, particle and UI passes |
+Tests: `scripts/cargo-lock.sh test --release -p ws-render` (all pass; 5 of them run on the GPU through `Renderer::new_without_hooks`): arena, frustum vs brute force, sky continuity, OKLab, patterns tile; on the GPU: WGSL decode against `Quad::pack`, cave culling, identical bytes for identical frames, distant tiles hand over without a hole, thumbnail, quality steps, resize.
 
 ## Contract notes for callers
 - `Renderer::mesh`: send **every** mesh output, also empty ones and buried sections. Their `connectivity` is what culls caves; a section the renderer never heard of is treated as open air.

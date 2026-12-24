@@ -82,7 +82,7 @@
 (w: "cave|caves|cavern stone|grotto|tunnel wall|cave wall", m: Stone, base: "deepstone", s: "cave", col: 0x5A5A62, when: Dark),
 (w: "the dark|darkness|the night|night|nighttime|dusk|twilight", m: Gas, s: "night", col: 0x1A1E32, acc: 0x4A5A8A, when: Dark, p: {Stealth: 60, Dread: 40, Cold: 20, Magic: 20, Opaque: 80}),
 (w: "the rain|rainfall|raindrops|drizzle|monsoon|downpour", m: Liquid, s: "rain", col: 0x7A9AB4, when: Rain, p: {Wet: 90, Cold: 10, Growth: 10}),
-(w: "time|chaos|dream|dreams|nightmare|nightmares|luck|fate|memory|memories|thought|thoughts|silence|music|song|echo|echoes|hope|joy stuff|sorrow stuff|fear itself|life|death stuff|soul|souls|spirit stuff|mana|aether|ether|essence", m: Gas, s: "dream", col: 0xA08AC8, acc: 0xE0D0F0, p: {Magic: 80, Glow: 30, Levity: 60, Charm: 30}, set: [(Opaque, 20)]),
+(w: "time|chaos|dream|dreams|nightmare|nightmares|fate|memory|memories|thought|thoughts|silence|music|song|echo|echoes|hope|joy stuff|sorrow stuff|fear itself|life|death stuff|soul|souls|spirit stuff|mana|aether|ether|essence", m: Gas, s: "dream", col: 0xA08AC8, acc: 0xE0D0F0, p: {Magic: 80, Glow: 30, Levity: 60, Charm: 30}, set: [(Opaque, 20)]),
 // ---- food as blocks ----
 (w: "cheese|cheddar|butter|tofu", m: Flesh, s: "cheese", col: 0xE8C860, pat: Pores, p: {Edible: 70, Charm: 30, Decay: 15}),
 (w: "cake|cakes|sponge cake|gingerbread|pastry|dough|bread block|biscuit block|pie crust|marshmallow|meringue", m: Flesh, s: "cake", col: 0xE8D0A8, acc: 0xF0E8E0, p: {Edible: 80, Charm: 50, Bouncy: 20, Hard: 4}),

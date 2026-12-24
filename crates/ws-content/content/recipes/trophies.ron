@@ -56,7 +56,7 @@
 (key: "static_mat", inputs: [(Exact((kind: Item, key: "static_fleece")), 2), (Exact((kind: Item, key: "hide")), 1)], output: ((kind: Item, key: "static_mat"), 2), known: true),
 // ---- Building pieces: trophies into blocks that already exist
 (key: "candle_from_tallow", inputs: [(Exact((kind: Item, key: "tallow")), 1), (Exact((kind: Item, key: "cord")), 1)], output: ((kind: Block, key: "candle"), 4), known: true),
-(key: "brazier_from_cinder_petal", inputs: [(Exact((kind: Item, key: "cinder_petal")), 2), (Exact((kind: Item, key: "russet")), 2)], station: Bench, ticks: 20, output: ((kind: Block, key: "brazier"), 1), known: true),
+(key: "brazier_from_cinder_petal", inputs: [(Exact((kind: Item, key: "cinder_petal")), 2), (Exact((kind: Item, key: "russet")), 2)], station: Forge, ticks: 200, fuel: 2, output: ((kind: Block, key: "brazier"), 1), known: true),
 (key: "paper_lantern_from_bog_candle", inputs: [(Exact((kind: Item, key: "bog_candle")), 1), (Exact((kind: Item, key: "cloth")), 1), (Exact((kind: Item, key: "stick")), 1)], output: ((kind: Block, key: "paper_lantern"), 2), known: true),
 (key: "lantern_from_moon_scale", inputs: [(Exact((kind: Item, key: "moon_scale")), 1), (Exact((kind: Block, key: "clearpane")), 2), (Exact((kind: Item, key: "russet")), 1)], station: Bench, ticks: 20, output: ((kind: Block, key: "lantern"), 2), known: true),
 (key: "lantern_from_spiral_horn", inputs: [(Exact((kind: Item, key: "spiral_horn")), 1), (Exact((kind: Item, key: "tallow")), 1), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 20, output: ((kind: Block, key: "lantern"), 1), known: true),
@@ -65,7 +65,7 @@
 (key: "bed_from_sleeper_down", inputs: [(Exact((kind: Item, key: "sleeper_down")), 2), (Exact((kind: Block, key: "plank")), 3)], station: Bench, ticks: 20, output: ((kind: Block, key: "bed"), 1), known: true),
 (key: "wind_chime_from_slivers", inputs: [(Exact((kind: Item, key: "singing_sliver")), 3), (Exact((kind: Item, key: "cord")), 1), (Exact((kind: Item, key: "stick")), 1)], output: ((kind: Block, key: "wind_chime"), 1), known: true),
 (key: "tapestry_from_lyre_plume", inputs: [(Exact((kind: Item, key: "lyre_plume")), 2), (Exact((kind: Item, key: "cloth")), 2)], station: Loom, ticks: 60, output: ((kind: Block, key: "tapestry"), 1), known: true),
-(key: "chandelier_from_antler", inputs: [(Exact((kind: Item, key: "antler")), 2), (Exact((kind: Block, key: "candle")), 4), (Exact((kind: Item, key: "cord")), 1)], station: Bench, ticks: 20, output: ((kind: Block, key: "chandelier"), 1), known: true),
+(key: "chandelier_from_antler", inputs: [(Exact((kind: Item, key: "antler")), 2), (Exact((kind: Block, key: "candle")), 4), (Exact((kind: Item, key: "cord")), 1)], station: Forge, ticks: 200, fuel: 2, output: ((kind: Block, key: "chandelier"), 1), known: true),
 (key: "forge_from_slag_plate", inputs: [(Exact((kind: Item, key: "slag_plate")), 2), (Exact((kind: Block, key: "brick")), 8), (Exact((kind: Item, key: "bellows")), 1)], station: Bench, ticks: 40, output: ((kind: Block, key: "forge"), 1), known: true),
 (key: "cloth_from_drift_silk", inputs: [(Exact((kind: Item, key: "drift_silk")), 2)], station: Loom, ticks: 60, output: ((kind: Item, key: "cloth"), 2), known: true),
 ]

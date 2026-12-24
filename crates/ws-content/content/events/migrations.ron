@@ -8,7 +8,7 @@
 (id: "mg_birds_leave", kind: Disaster, tier: S, tone: Grim, weight: 9, cooldown: 72000, max_per_world: 2, family: "migration", harmful: false, active: 3600,
  needs: [Tally(Kill, "bird", 8)], binds: [Slot("species", SpeciesMaxTally("bird")), Slot("deed", Tallied(Kill, "bird"))],
  omens: [(Ambient, "o.mg_birds_leave.1")],
- effects: [TempLaw(law: "silent_sky", ticks: 3600)], avert: Deed(Feed, "", 3, ""), aftermath: [Mark("birds_gone")], tags: ["migration", "birds"]),
+ effects: [TempLaw(law: "silent_sky", ticks: 3600)], avert: Deed(Feed, "", 3, ""), aftermath: [Mark("birds_gone")], tags: ["migration", "birds_gone"]),
 
 (id: "mg_fish_run", kind: Miracle, tier: S, tone: Warm, weight: 8, cooldown: 60000, max_per_world: 2, family: "migration",
  needs: [Hist("water_moved", 2400), Tally(Place, "water", 12)], binds: [Slot("place", Mark("water_moved")), Slot("species", Kind("fish")), Slot("deed", Tallied(Place, "water"))],

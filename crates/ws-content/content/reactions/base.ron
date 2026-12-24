@@ -7,7 +7,6 @@
 (id: "crack", clash: (Heat, Cold), min: 30, adds: [(Brittle, 30)], adj: "Cracked", pat: Cracks, note: "Heat and cold fought inside it and cracked it: it is brittle now."),
 (id: "smolder", clash: (Wet, Flammable), min: 30, act: Smoke, adj: "Smouldering", tint: 0x6A6660, note: "Too wet to burn, too dry to stay calm: it smoulders."),
 (id: "hover", clash: (Mass, Flying), floor: 55, min: 20, adds: [(Levity, 35)], adj: "Hovering", note: "Too heavy to fly, too light to fall: it hovers just off the ground."),
-(id: "twilight", clash: (Glow, Dread), min: 40, adds: [(Stealth, 20), (Magic, 10)], adj: "Twilight", tint: 0x5A4A7A, note: "Light and dread cancel into an uneasy twilight."),
 (id: "unease", clash: (Sacred, Dread), min: 30, adds: [(Magic, 20)], adj: "Uneasy", inst: 8, note: "The holy and the dreadful will not settle: it hums with stray magic."),
 
 // ---- emergent reactions ----

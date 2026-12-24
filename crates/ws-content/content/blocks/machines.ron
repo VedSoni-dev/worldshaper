@@ -445,7 +445,7 @@
   (on: Every(ticks: 200), when: [(c: Adjacent(what: (kinds: 1, tag: "taut"), dirs: 8))], do: [SetBlock(at: Here, to: Form(Grown))], budget: (cap: 32, regen: 30)),
  ]),
 // Not tagged `built`: this one really is hot. It thaws snow and ice, dries mud, and will find the thatch if you let it.
-(key: "ember_pan_lit", name: "Ember pan, lit", lore: "Lid off and glowing. It thaws ice, dries mud, turns a heat vane and, given a quarter of an hour beside a plank, redecorates.",
+(key: "ember_pan_lit", name: "Ember pan, lit", lore: "Lid off and glowing. It thaws ice, dries mud, turns a heat vane, burns whatever is dropped on it and, left an hour beside a plank, redecorates.",
  tags: ["stone", "light", "machine", "taut"],
  props: {Solid: 100, Hard: 30, Mass: 50, Armor: 20, Heat: 60, Glow: 60, Value: 12},
  tool: Mine, sound: "fire", look: (base: 0xA86C58, accent: 0xE08A4A, pattern: Bricks, contrast: 60),

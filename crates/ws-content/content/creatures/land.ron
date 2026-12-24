@@ -15,7 +15,7 @@
     look: (base: 0xC8A97E, accent: 0xEFE4CC, pattern: Fur, contrast: 30, top: 0xB08F68),
     body: (plan: Biped, leg_pct: 200, neck_pct: 60, tail_pct: 220, head_pct: 80, girth_pct: 80, ears: 3),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "bounder_haunch"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 50)],
-    habitat: (biomes: ["dry_steppe", "saltflat"], weight: 16, group_min: 3, group_max: 6, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
+    habitat: (biomes: ["dry_steppe", "saltflat", "flatcrown_veldt", "glass_dunes"], weight: 16, group_min: 3, group_max: 6, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
     voice: "squeak",
     rules: [
         (on: Hurt, do: [Emit(signal: "bounder_scatter", r: 8), Push(who: Me, dir: Up, force: 80), Goal(who: Me, goal: Flee, toward: Other, dur: 160), Fx(fx: "dust", sound: "squeak")], cooldown: 60),
@@ -34,7 +34,7 @@
     look: (base: 0xC9B07E, accent: 0x7A5F42, pattern: Tiles, contrast: 45, top: 0xB89C6C),
     body: (plan: Quadruped, leg_pct: 220, neck_pct: 250, tail_pct: 60, head_pct: 60, girth_pct: 90, horns: 2, ears: 2),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 4, max: 4, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 2, max: 2, chance_pct: 100)],
-    habitat: (biomes: ["paleleaf_wood"], weight: 4, group_min: 2, group_max: 3, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
+    habitat: (biomes: ["paleleaf_wood", "flatcrown_veldt"], weight: 4, group_min: 2, group_max: 3, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
     voice: "voice_low",
     rules: [
         // The lookout: its snort sends every branchdeer in earshot running.
@@ -54,7 +54,7 @@
     look: (base: 0xF0EFEA, accent: 0xC9CED4, pattern: Fur, contrast: 15),
     body: (plan: Bird, leg_pct: 30, neck_pct: 10, tail_pct: 30, head_pct: 70, girth_pct: 220, ears: 2),
     drops: [(item: (kind: Item, key: "feather"), min: 1, max: 3, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 70)],
-    habitat: (biomes: ["snowfell"], weight: 18, group_min: 3, group_max: 7, y_min: 96, y_max: 210, light_min: 6, light_max: 15),
+    habitat: (biomes: ["snowfell", "lichen_barrens", "rime_spires"], weight: 18, group_min: 3, group_max: 7, y_min: 96, y_max: 210, light_min: 6, light_max: 15),
     voice: "chirp",
     rules: [
         // Sitting in snow it is as good as gone.
@@ -75,7 +75,7 @@
     look: (base: 0x7F776E, accent: 0xD8CDB5, pattern: Fur, contrast: 40, top: 0x9C948A),
     body: (plan: Quadruped, leg_pct: 80, neck_pct: 60, tail_pct: 20, head_pct: 140, girth_pct: 130, horns: 4, ears: 1, mane: true),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "spiral_horn"), min: 1, max: 1, chance_pct: 35)],
-    habitat: (biomes: ["highcrag", "snowfell"], weight: 8, group_min: 1, group_max: 3, y_min: 120, y_max: 230, light_min: 8, light_max: 15),
+    habitat: (biomes: ["highcrag", "snowfell", "sky_meadow"], weight: 8, group_min: 1, group_max: 3, y_min: 120, y_max: 230, light_min: 8, light_max: 15),
     voice: "bell",
     rules: [
         // No bite, no chase: one butt. On a cliff that is enough.
@@ -96,7 +96,7 @@
     look: (base: 0xD9B8A2, accent: 0xF0E3D0, pattern: Dots, contrast: 35, top: 0xC39C8C),
     body: (plan: Quadruped, leg_pct: 120, neck_pct: 110, tail_pct: 90, head_pct: 90, girth_pct: 80, ears: 3),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 60)],
-    habitat: (biomes: ["home_valley", "paleleaf_wood"], weight: 8, group_min: 1, group_max: 3, y_min: 92, y_max: 160, light_min: 8, light_max: 15),
+    habitat: (biomes: ["home_valley", "paleleaf_wood", "blossom_terraces", "whorl_wood"], weight: 8, group_min: 1, group_max: 3, y_min: 92, y_max: 160, light_min: 8, light_max: 15),
     voice: "voice_high",
     rules: [
         // One flower in, one pot of dye out. A fenced flower bed and a bloomhind is a dye works.
@@ -115,7 +115,7 @@
     look: (base: 0x6E5A47, accent: 0xB88A55, pattern: Fur, contrast: 30, top: 0x5C4A3A),
     body: (plan: Quadruped, leg_pct: 40, neck_pct: 20, tail_pct: 170, head_pct: 110, girth_pct: 160, ears: 1),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "resin"), min: 1, max: 1, chance_pct: 40)],
-    habitat: (biomes: ["pinehold", "fen"], weight: 8, group_min: 2, group_max: 4, y_min: 88, y_max: 150, light_min: 6, light_max: 15),
+    habitat: (biomes: ["pinehold", "fen", "amber_grove"], weight: 8, group_min: 2, group_max: 4, y_min: 88, y_max: 150, light_min: 6, light_max: 15),
     voice: "squeak",
     rules: [
         (on: Every(ticks: 1200), when: [(c: Near(what: (kinds: 1, tag: "trunk"), r: 2, cmp: Ge, n: 1))], do: [Drop(item: "resin", count: 1), Fx(fx: "leaves", sound: "dig_wood")], chance: 1500, budget: (cap: 1, regen: 1)),
@@ -135,7 +135,7 @@
     look: (base: 0xBFA36F, accent: 0x8A7148, pattern: Grain, contrast: 30, top: 0xA88C5C),
     body: (plan: Quadruped, leg_pct: 85, neck_pct: 60, tail_pct: 150, head_pct: 115, girth_pct: 110, ears: 2, mane: true),
     drops: [(item: (kind: Item, key: "hide"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "claw"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "fang"), min: 1, max: 1, chance_pct: 50)],
-    habitat: (biomes: ["dry_steppe"], weight: 4, group_min: 1, group_max: 2, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    habitat: (biomes: ["dry_steppe", "flatcrown_veldt", "chalk_downs"], weight: 4, group_min: 1, group_max: 2, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
     voice: "growl",
     rules: [
         // In tall grass it cannot be seen until it moves.
@@ -158,7 +158,7 @@
     look: (base: 0x5A4636, accent: 0xC9A66B, pattern: Fur, contrast: 30, top: 0x4B3A2D),
     body: (plan: Quadruped, leg_pct: 70, neck_pct: 40, tail_pct: 10, head_pct: 130, girth_pct: 190, ears: 2, mane: true),
     drops: [(item: (kind: Item, key: "hide"), min: 3, max: 3, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 4, max: 4, chance_pct: 100), (item: (kind: Item, key: "claw"), min: 1, max: 2, chance_pct: 80), (item: (kind: Item, key: "tallow"), min: 2, max: 3, chance_pct: 100)],
-    habitat: (biomes: ["pinehold", "paleleaf_wood", "snowfell"], weight: 3, group_min: 1, group_max: 1, y_min: 92, y_max: 190, light_min: 0, light_max: 15),
+    habitat: (biomes: ["pinehold", "paleleaf_wood", "snowfell", "amber_grove"], weight: 3, group_min: 1, group_max: 1, y_min: 92, y_max: 190, light_min: 0, light_max: 15),
     voice: "growl",
     rules: [
         // Meat in your hand within 8 m is the one thing it takes personally.
@@ -180,7 +180,7 @@
     look: (base: 0x7C8058, accent: 0x3E4030, pattern: Scales, contrast: 50),
     body: (plan: Serpent, leg_pct: 0, neck_pct: 100, tail_pct: 180, head_pct: 80, girth_pct: 50, ears: 0),
     drops: [(item: (kind: Item, key: "venom_sac"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 30)],
-    habitat: (biomes: ["fen", "dry_steppe"], weight: 6, group_min: 1, group_max: 1, y_min: 90, y_max: 150, light_min: 6, light_max: 15),
+    habitat: (biomes: ["fen", "dry_steppe", "heather_moor", "fig_jungle", "black_mire"], weight: 6, group_min: 1, group_max: 1, y_min: 90, y_max: 150, light_min: 6, light_max: 15),
     voice: "shiver",
     rules: [
         // The warning: it shows itself and hisses when it hears you coming.
@@ -202,7 +202,7 @@
     look: (base: 0x8A6444, accent: 0xEDE3CF, pattern: Fur, contrast: 40),
     body: (plan: Quadruped, leg_pct: 40, neck_pct: 150, tail_pct: 130, head_pct: 70, girth_pct: 45, ears: 2),
     drops: [(item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 40), (item: (kind: Item, key: "fang"), min: 1, max: 1, chance_pct: 30), (item: (kind: Item, key: "musk_pod"), min: 1, max: 1, chance_pct: 40)],
-    habitat: (biomes: ["home_valley", "paleleaf_wood", "pinehold"], weight: 4, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 0, light_max: 9),
+    habitat: (biomes: ["home_valley", "paleleaf_wood", "pinehold", "blossom_terraces", "chalk_downs", "amber_grove", "whorl_wood"], weight: 4, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 0, light_max: 9),
     voice: "squeak",
     rules: [
         // The dance: small prey that sees it stands still for two and a half seconds.
@@ -224,7 +224,7 @@
     look: (base: 0x8D8468, accent: 0x4E4A3A, pattern: Scales, contrast: 45, top: 0xA39A7A),
     body: (plan: Quadruped, leg_pct: 40, neck_pct: 80, tail_pct: 220, head_pct: 120, girth_pct: 100, ears: 0, spikes: true),
     drops: [(item: (kind: Item, key: "hide"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "fang"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "venom_sac"), min: 1, max: 1, chance_pct: 30)],
-    habitat: (biomes: ["highcrag", "dry_steppe", "saltflat"], weight: 3, group_min: 1, group_max: 1, y_min: 92, y_max: 200, light_min: 8, light_max: 15),
+    habitat: (biomes: ["highcrag", "dry_steppe", "saltflat", "glass_dunes", "singing_mesa", "ember_steppe"], weight: 3, group_min: 1, group_max: 1, y_min: 92, y_max: 200, light_min: 8, light_max: 15),
     voice: "shiver",
     rules: [
         // Slow venom: the bitten walk at three quarters speed for half a minute.
@@ -246,7 +246,7 @@
     look: (base: 0xE6E8EA, accent: 0x8E9BA8, pattern: Fur, contrast: 25, top: 0xF4F5F6),
     body: (plan: Giant, leg_pct: 90, neck_pct: 20, tail_pct: 0, head_pct: 80, girth_pct: 150, horns: 2, ears: 0, mane: true, glow_eyes: true),
     drops: [(item: (kind: Item, key: "rime_pelt"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 3, max: 3, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "claw"), min: 1, max: 1, chance_pct: 70)],
-    habitat: (biomes: ["snowfell"], weight: 2, group_min: 1, group_max: 1, y_min: 100, y_max: 220, light_min: 0, light_max: 15),
+    habitat: (biomes: ["snowfell", "rime_spires"], weight: 2, group_min: 1, group_max: 1, y_min: 100, y_max: 220, light_min: 0, light_max: 15),
     voice: "howl",
     rules: [
         // Snowfall turns it for five minutes: bold, hungry and very hard to see.
@@ -268,7 +268,7 @@
     look: (base: 0x5B5650, accent: 0xB9A99A, pattern: Fur, contrast: 25),
     body: (plan: Quadruped, leg_pct: 50, neck_pct: 30, tail_pct: 200, head_pct: 120, girth_pct: 90, ears: 3, glow_eyes: true),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 30), (item: (kind: Item, key: "bone"), min: 1, max: 1, chance_pct: 15)],
-    habitat: (biomes: ["fen", "paleleaf_wood", "pinehold"], weight: 8, group_min: 5, group_max: 8, y_min: 90, y_max: 150, light_min: 0, light_max: 6),
+    habitat: (biomes: ["fen", "paleleaf_wood", "pinehold", "mistwood", "black_mire", "bone_orchard"], weight: 8, group_min: 5, group_max: 8, y_min: 90, y_max: 150, light_min: 0, light_max: 6),
     voice: "squeak",
     rules: [
         // The swarm turns on anything once five of them are together in the dark.
@@ -289,7 +289,7 @@
     look: (base: 0xCDBB95, accent: 0x6B5B43, pattern: Grain, contrast: 35),
     body: (plan: Bug, leg_pct: 60, neck_pct: 0, tail_pct: 30, head_pct: 220, girth_pct: 170, horns: 2, ears: 0, spikes: true, eyes: 4),
     drops: [(item: (kind: Item, key: "jaw_plate"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 1, max: 1, chance_pct: 100)],
-    habitat: (biomes: ["dry_steppe", "saltflat", "shore"], weight: 4, group_min: 1, group_max: 1, y_min: 90, y_max: 160, light_min: 6, light_max: 15),
+    habitat: (biomes: ["dry_steppe", "saltflat", "shore", "palm_strand", "glass_dunes", "stranded_reef"], weight: 4, group_min: 1, group_max: 1, y_min: 90, y_max: 160, light_min: 6, light_max: 15),
     voice: "click",
     rules: [
         // The funnel: whatever comes within three paces slides toward the jaws and cannot run.
@@ -331,7 +331,7 @@
     look: (base: 0xC2A77C, accent: 0xEADFC6, pattern: Fur, contrast: 25),
     body: (plan: Biped, leg_pct: 40, neck_pct: 60, tail_pct: 40, head_pct: 110, girth_pct: 120, ears: 1),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 70), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 25)],
-    habitat: (biomes: ["dry_steppe", "highcrag"], weight: 14, group_min: 4, group_max: 8, y_min: 92, y_max: 190, light_min: 8, light_max: 15),
+    habitat: (biomes: ["dry_steppe", "highcrag", "flatcrown_veldt", "sky_meadow", "singing_mesa", "ember_steppe"], weight: 14, group_min: 4, group_max: 8, y_min: 92, y_max: 230, light_min: 8, light_max: 15),
     voice: "voice_high",
     rules: [
         // A hunter in sight: one whistle and the town is underground. You hear it too.
@@ -351,7 +351,7 @@
     look: (base: 0x8B7B6A, accent: 0xD9C9A8, pattern: Speckle, contrast: 35),
     body: (plan: Quadruped, leg_pct: 50, neck_pct: 30, tail_pct: 160, head_pct: 100, girth_pct: 120, ears: 4),
     drops: [(item: (kind: Item, key: "bone"), min: 1, max: 1, chance_pct: 40), (item: (kind: Item, key: "map_shard"), min: 1, max: 1, chance_pct: 20), (item: (kind: Item, key: "lumen_dust"), min: 1, max: 1, chance_pct: 15), (item: (kind: Item, key: "harrow_nugget"), min: 1, max: 1, chance_pct: 10)],
-    habitat: (biomes: ["home_valley", "paleleaf_wood", "pinehold", "highcrag"], weight: 6, group_min: 1, group_max: 2, y_min: 92, y_max: 200, light_min: 0, light_max: 12),
+    habitat: (biomes: ["home_valley", "paleleaf_wood", "pinehold", "highcrag", "inverted_forest"], weight: 6, group_min: 1, group_max: 2, y_min: 92, y_max: 200, light_min: 0, light_max: 12),
     voice: "squeak",
     rules: [
         // Anything worth 10 or more left on the ground is carried off, and a pebble is left in trade.
@@ -391,7 +391,7 @@
     look: (base: 0x7A6650, accent: 0x4E4235, pattern: Fur, contrast: 20, top: 0x8E7A62),
     body: (plan: Quadruped, leg_pct: 45, neck_pct: 30, tail_pct: 5, head_pct: 140, girth_pct: 180, ears: 1),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "tallow"), min: 1, max: 2, chance_pct: 100)],
-    habitat: (biomes: ["fen", "home_valley"], weight: 7, group_min: 3, group_max: 6, y_min: 88, y_max: 110, light_min: 6, light_max: 15),
+    habitat: (biomes: ["fen", "home_valley", "black_mire", "lantern_marsh"], weight: 7, group_min: 3, group_max: 6, y_min: 88, y_max: 110, light_min: 6, light_max: 15),
     voice: "voice_low",
     rules: [
         // Its Wet 40 is the point: it waters thirsty soil within four cells and puts out what burns beside it.
@@ -411,7 +411,7 @@
     look: (base: 0xA8A093, accent: 0x3F3A36, pattern: Speckle, contrast: 45),
     body: (plan: Quadruped, leg_pct: 90, neck_pct: 80, tail_pct: 30, head_pct: 100, girth_pct: 100, horns: 2, ears: 4, mane: true),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 1, max: 1, chance_pct: 40)],
-    habitat: (biomes: ["paleleaf_wood", "highcrag", "home_valley"], weight: 8, group_min: 2, group_max: 4, y_min: 92, y_max: 210, light_min: 8, light_max: 15),
+    habitat: (biomes: ["paleleaf_wood", "highcrag", "home_valley", "heather_moor", "bone_orchard"], weight: 8, group_min: 2, group_max: 4, y_min: 92, y_max: 210, light_min: 8, light_max: 15),
     voice: "voice_mid",
     rules: [
         // Clears bramble: one bush every half minute or so while any is in reach.
@@ -433,7 +433,7 @@
     look: (base: 0xD9D2C0, accent: 0x8A7F92, pattern: Fur, contrast: 30, top: 0xE9E4D8),
     body: (plan: Quadruped, leg_pct: 130, neck_pct: 190, tail_pct: 30, head_pct: 70, girth_pct: 120, ears: 3, mane: true),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "wool_tuft"), min: 1, max: 3, chance_pct: 100), (item: (kind: Item, key: "static_fleece"), min: 1, max: 1, chance_pct: 30)],
-    habitat: (biomes: ["highcrag", "dry_steppe"], weight: 10, group_min: 3, group_max: 6, y_min: 92, y_max: 220, light_min: 8, light_max: 15),
+    habitat: (biomes: ["highcrag", "dry_steppe", "sky_meadow", "singing_mesa"], weight: 10, group_min: 3, group_max: 6, y_min: 92, y_max: 220, light_min: 8, light_max: 15),
     voice: "voice_mid",
     rules: [
         // A storm charges the fleece for two minutes: it glows, and it stings whoever touches it.
@@ -477,7 +477,7 @@
     look: (base: 0xCFD8B0, accent: 0x6F8A5A, pattern: Dots, contrast: 40),
     body: (plan: Serpent, leg_pct: 20, neck_pct: 30, tail_pct: 80, head_pct: 90, girth_pct: 160, horns: 2, ears: 0),
     drops: [(item: (kind: Item, key: "fiber"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "drift_silk"), min: 1, max: 1, chance_pct: 25)],
-    habitat: (biomes: ["paleleaf_wood", "home_valley"], weight: 6, group_min: 2, group_max: 4, y_min: 92, y_max: 160, light_min: 8, light_max: 15),
+    habitat: (biomes: ["paleleaf_wood", "home_valley", "blossom_terraces"], weight: 6, group_min: 2, group_max: 4, y_min: 92, y_max: 160, light_min: 8, light_max: 15),
     voice: "squeak",
     rules: [
         // Spins two fibers every couple of minutes while leaves are within four blocks.
@@ -519,7 +519,7 @@
     look: (base: 0x2E3338, accent: 0x55707A, pattern: Flat, contrast: 30),
     body: (plan: Bug, leg_pct: 90, neck_pct: 0, tail_pct: 0, head_pct: 70, girth_pct: 170, horns: 1, ears: 0, shell: true),
     drops: [(item: (kind: Item, key: "dung_cake"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "chitin_plate"), min: 1, max: 1, chance_pct: 20)],
-    habitat: (biomes: ["dry_steppe", "home_valley"], weight: 8, group_min: 1, group_max: 2, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    habitat: (biomes: ["dry_steppe", "home_valley", "flatcrown_veldt", "ember_steppe"], weight: 8, group_min: 1, group_max: 2, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
     voice: "click",
     rules: [
         // With two or more grazers within six blocks it rolls up a cake now and then and leaves it lying.
@@ -539,7 +539,7 @@
     look: (base: 0xF1EEE6, accent: 0xBFC9CC, pattern: Flat, contrast: 20),
     body: (plan: Wisp, leg_pct: 0, neck_pct: 0, tail_pct: 240, head_pct: 50, girth_pct: 50, ears: 0, eyes: 0),
     drops: [(item: (kind: Item, key: "drift_silk"), min: 1, max: 1, chance_pct: 70)],
-    habitat: (biomes: ["home_valley", "paleleaf_wood", "fen"], weight: 8, group_min: 3, group_max: 7, y_min: 96, y_max: 170, light_min: 9, light_max: 15),
+    habitat: (biomes: ["home_valley", "paleleaf_wood", "fen", "blossom_terraces", "inverted_forest"], weight: 8, group_min: 3, group_max: 7, y_min: 96, y_max: 170, light_min: 9, light_max: 15),
     voice: "wind",
     rules: [
         // Come within three paces and it falls upward out of reach.
@@ -560,7 +560,7 @@
     look: (base: 0x9DAF73, accent: 0xD8D0A0, pattern: Grain, contrast: 25),
     body: (plan: Bug, leg_pct: 150, neck_pct: 200, tail_pct: 120, head_pct: 60, girth_pct: 40, horns: 2, ears: 0),
     drops: [(item: (kind: Item, key: "chitin_plate"), min: 1, max: 1, chance_pct: 15)],
-    habitat: (biomes: ["home_valley", "paleleaf_wood", "dry_steppe"], weight: 5, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 9, light_max: 15),
+    habitat: (biomes: ["home_valley", "paleleaf_wood", "dry_steppe", "chalk_downs"], weight: 5, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 9, light_max: 15),
     voice: "click",
     rules: [
         // Small insects without venom, one strike every fifteen seconds.
@@ -580,7 +580,7 @@
     look: (base: 0x8C7A52, accent: 0x5A4B32, pattern: Speckle, contrast: 35),
     body: (plan: Bug, leg_pct: 60, neck_pct: 80, tail_pct: 0, head_pct: 120, girth_pct: 110, horns: 1, ears: 0, shell: true),
     drops: [(item: (kind: Item, key: "hullgrain"), min: 1, max: 1, chance_pct: 20)],
-    habitat: (biomes: ["home_valley", "dry_steppe"], weight: 5, group_min: 3, group_max: 6, y_min: 92, y_max: 160, light_min: 9, light_max: 15),
+    habitat: (biomes: ["home_valley", "dry_steppe", "chalk_downs"], weight: 5, group_min: 3, group_max: 6, y_min: 92, y_max: 160, light_min: 9, light_max: 15),
     voice: "click",
     rules: [
         // Sets a nearby crop back two stages. It never kills the plant, and a scarecrow's Dread keeps it three blocks off.
@@ -598,7 +598,7 @@
     look: (base: 0xA56B50, accent: 0x2E2A28, pattern: Dots, contrast: 55),
     body: (plan: Bug, leg_pct: 70, neck_pct: 0, tail_pct: 60, head_pct: 60, girth_pct: 130, ears: 0, shell: true),
     drops: [(item: (kind: Item, key: "ember_gland"), min: 1, max: 1, chance_pct: 40)],
-    habitat: (biomes: ["dry_steppe", "saltflat", "highcrag"], weight: 6, group_min: 1, group_max: 3, y_min: 92, y_max: 200, light_min: 8, light_max: 15),
+    habitat: (biomes: ["dry_steppe", "saltflat", "highcrag", "glass_dunes", "singing_mesa", "ember_steppe", "stranded_reef"], weight: 6, group_min: 1, group_max: 3, y_min: 92, y_max: 200, light_min: 8, light_max: 15),
     voice: "click",
     rules: [
         // Explosive 15 is native: set alight or charged, it goes off with a one-block pop.
@@ -618,7 +618,7 @@
     look: (base: 0x3B3640, accent: 0xB9A27A, pattern: Dots, contrast: 40),
     body: (plan: Bug, leg_pct: 220, neck_pct: 0, tail_pct: 130, head_pct: 70, girth_pct: 150, ears: 0, eyes: 8),
     drops: [(item: (kind: Item, key: "drift_silk"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "venom_sac"), min: 1, max: 1, chance_pct: 50), (item: (kind: Block, key: "cobweb"), min: 1, max: 2, chance_pct: 100)],
-    habitat: (biomes: ["paleleaf_wood", "pinehold"], weight: 3, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 0, light_max: 9),
+    habitat: (biomes: ["paleleaf_wood", "pinehold", "mistwood", "fig_jungle", "inverted_forest"], weight: 3, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 0, light_max: 9),
     voice: "click",
     rules: [
         // Spins a web beside a trunk while it has fewer than three within eight blocks...
@@ -641,7 +641,7 @@
     look: (base: 0xA99472, accent: 0x4A3F35, pattern: Dots, contrast: 45, top: 0x8F7B5E),
     body: (plan: Quadruped, leg_pct: 120, neck_pct: 110, tail_pct: 70, head_pct: 125, girth_pct: 100, ears: 4, mane: true),
     drops: [(item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "fang"), min: 1, max: 1, chance_pct: 40), (item: (kind: Item, key: "musk_pod"), min: 1, max: 1, chance_pct: 25)],
-    habitat: (biomes: ["dry_steppe", "saltflat"], weight: 5, group_min: 3, group_max: 5, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    habitat: (biomes: ["dry_steppe", "saltflat", "flatcrown_veldt", "ember_steppe"], weight: 5, group_min: 3, group_max: 5, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
     voice: "voice_high",
     rules: [
         // Three together and a victim under 40% health: that is the whole plan. It works on you.
@@ -663,7 +663,7 @@
     look: (base: 0xC8BFAE, accent: 0x6E7F86, pattern: Speckle, contrast: 35, top: 0xA79E90),
     body: (plan: Biped, leg_pct: 200, neck_pct: 150, tail_pct: 40, head_pct: 50, girth_pct: 70, ears: 0),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "feather"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "shell"), min: 1, max: 1, chance_pct: 20)],
-    habitat: (biomes: ["shore", "saltflat"], weight: 8, group_min: 1, group_max: 3, y_min: 90, y_max: 110, light_min: 8, light_max: 15),
+    habitat: (biomes: ["shore", "saltflat", "palm_strand", "stranded_reef"], weight: 8, group_min: 1, group_max: 3, y_min: 90, y_max: 120, light_min: 8, light_max: 15),
     voice: "bird",
     rules: [
         // Dawn on sand: now and then it turns up a shell, and once in a long while a piece of somebody's map.
@@ -684,7 +684,7 @@
     look: (base: 0x4A4A4F, accent: 0xD8D2C4, pattern: Flat, contrast: 35, top: 0x3A3A40),
     body: (plan: Bird, leg_pct: 220, neck_pct: 160, tail_pct: 50, head_pct: 110, girth_pct: 90, ears: 0, wings: true, mane: true),
     drops: [(item: (kind: Item, key: "feather"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "gut_acid"), min: 1, max: 1, chance_pct: 40)],
-    habitat: (biomes: ["fen", "dry_steppe", "paleleaf_wood"], weight: 3, group_min: 1, group_max: 2, y_min: 92, y_max: 180, light_min: 8, light_max: 15),
+    habitat: (biomes: ["fen", "dry_steppe", "paleleaf_wood", "flatcrown_veldt", "black_mire", "bone_orchard"], weight: 3, group_min: 1, group_max: 2, y_min: 92, y_max: 180, light_min: 8, light_max: 15),
     voice: "voice_low",
     rules: [
         (on: Sees(what: (kinds: 16, tag: "meat")), do: [Goal(who: Me, goal: Take, toward: Other, dur: 300)], cooldown: 300),
@@ -706,7 +706,7 @@
     look: (base: 0x6F5B4B, accent: 0xD4C6A8, pattern: Fur, contrast: 35, top: 0x5A483B),
     body: (plan: Quadruped, leg_pct: 120, neck_pct: 70, tail_pct: 110, head_pct: 110, girth_pct: 130, horns: 2, ears: 2, mane: true),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 3, max: 4, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "antler"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "tallow"), min: 1, max: 1, chance_pct: 100)],
-    habitat: (biomes: ["dry_steppe"], weight: 10, group_min: 4, group_max: 8, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
+    habitat: (biomes: ["dry_steppe", "flatcrown_veldt"], weight: 10, group_min: 4, group_max: 8, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
     voice: "voice_low",
     rules: [
         // Thunder starts the stampede: a minute of blind running.
@@ -728,7 +728,7 @@
     look: (base: 0xB9B2A6, accent: 0x4F4A48, pattern: Fur, contrast: 35, top: 0xD3CEC4),
     body: (plan: Quadruped, leg_pct: 190, neck_pct: 100, tail_pct: 30, head_pct: 80, girth_pct: 100, horns: 4, ears: 2, mane: true),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 3, max: 3, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "antler"), min: 1, max: 1, chance_pct: 70)],
-    habitat: (biomes: ["highcrag", "snowfell"], weight: 4, group_min: 1, group_max: 3, y_min: 120, y_max: 230, light_min: 8, light_max: 15),
+    habitat: (biomes: ["highcrag", "snowfell", "sky_meadow"], weight: 4, group_min: 1, group_max: 3, y_min: 120, y_max: 230, light_min: 8, light_max: 15),
     voice: "voice_mid",
     rules: [
         // Show it salt and it comes down off the rock, a little tamer every time.
@@ -749,7 +749,7 @@
     look: (base: 0x5E6F6A, accent: 0xC9D4C8, pattern: Ripples, contrast: 30, top: 0x48585A),
     body: (plan: Bug, leg_pct: 250, neck_pct: 20, tail_pct: 90, head_pct: 60, girth_pct: 55, horns: 2, ears: 0),
     drops: [(item: (kind: Item, key: "chitin_plate"), min: 1, max: 2, chance_pct: 100)],
-    habitat: (biomes: ["fen", "shore", "home_valley"], weight: 3, group_min: 1, group_max: 3, y_min: 88, y_max: 100, light_min: 8, light_max: 15),
+    habitat: (biomes: ["fen", "shore", "home_valley", "lantern_marsh"], weight: 3, group_min: 1, group_max: 3, y_min: 88, y_max: 100, light_min: 8, light_max: 15),
     voice: "click",
     rules: [
         // Away from water it loses more than half its speed.
@@ -770,7 +770,7 @@
     look: (base: 0x4A4E63, accent: 0xB9C3D6, pattern: Fur, contrast: 30, top: 0x3A3D50),
     body: (plan: Quadruped, leg_pct: 170, neck_pct: 120, tail_pct: 200, head_pct: 90, girth_pct: 75, ears: 4, mane: true, glow_eyes: true),
     drops: [(item: (kind: Item, key: "hide"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "lumen_dust"), min: 1, max: 1, chance_pct: 40)],
-    habitat: (biomes: ["paleleaf_wood", "pinehold"], weight: 3, group_min: 1, group_max: 2, y_min: 92, y_max: 180, light_min: 0, light_max: 6),
+    habitat: (biomes: ["paleleaf_wood", "pinehold", "amber_grove", "inverted_forest"], weight: 3, group_min: 1, group_max: 2, y_min: 92, y_max: 180, light_min: 0, light_max: 6),
     voice: "voice_high",
     rules: [
         (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, id: "duskberry")))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300), ModProp(who: Me, prop: Fearful, op: Set, v: 0, dur: 300), Fx(fx: "hearts", sound: "voice_high")], cooldown: 200),
@@ -792,7 +792,7 @@
     look: (base: 0xE8E4DA, accent: 0x9AA3AB, pattern: Fur, contrast: 20, top: 0xF2F0EA),
     body: (plan: Quadruped, leg_pct: 90, neck_pct: 70, tail_pct: 190, head_pct: 100, girth_pct: 70, ears: 4),
     drops: [(item: (kind: Item, key: "rime_pelt"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "fang"), min: 1, max: 1, chance_pct: 20)],
-    habitat: (biomes: ["snowfell", "pinehold"], weight: 5, group_min: 1, group_max: 2, y_min: 92, y_max: 210, light_min: 0, light_max: 15),
+    habitat: (biomes: ["snowfell", "pinehold", "lichen_barrens", "rime_spires"], weight: 5, group_min: 1, group_max: 2, y_min: 92, y_max: 210, light_min: 0, light_max: 15),
     voice: "squeak",
     rules: [
         // The snow dive: straight up, then down on whatever small thing is under the drift.
@@ -814,7 +814,7 @@
     look: (base: 0xB58E7A, accent: 0x6B4F45, pattern: Dots, contrast: 30),
     body: (plan: Quadruped, leg_pct: 50, neck_pct: 30, tail_pct: 120, head_pct: 170, girth_pct: 130, ears: 3),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "truffle"), min: 1, max: 1, chance_pct: 10)],
-    habitat: (biomes: ["paleleaf_wood", "pinehold", "home_valley"], weight: 6, group_min: 1, group_max: 3, y_min: 92, y_max: 170, light_min: 6, light_max: 15),
+    habitat: (biomes: ["paleleaf_wood", "pinehold", "home_valley", "amber_grove", "whorl_wood"], weight: 6, group_min: 1, group_max: 3, y_min: 92, y_max: 170, light_min: 6, light_max: 15),
     voice: "squeak",
     rules: [
         // A tame one walked among trees digs up a truffle now and then.
@@ -835,7 +835,7 @@
     look: (base: 0x9A9690, accent: 0xECE6DA, pattern: Fur, contrast: 30, top: 0x6F6B68),
     body: (plan: Quadruped, leg_pct: 60, neck_pct: 20, tail_pct: 210, head_pct: 130, girth_pct: 150, ears: 3),
     drops: [(item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 15)],
-    habitat: (biomes: ["paleleaf_wood", "pinehold"], weight: 7, group_min: 1, group_max: 3, y_min: 96, y_max: 180, light_min: 0, light_max: 12),
+    habitat: (biomes: ["paleleaf_wood", "pinehold", "mistwood", "fig_jungle", "inverted_forest"], weight: 7, group_min: 1, group_max: 3, y_min: 96, y_max: 180, light_min: 0, light_max: 12),
     voice: "chirp",
     rules: [
         (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, id: "honeycomb")))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300), ModProp(who: Me, prop: Fearful, op: Set, v: 0, dur: 300), Fx(fx: "hearts", sound: "chirp")], cooldown: 200),
@@ -854,7 +854,7 @@
     look: (base: 0x6F5A4A, accent: 0xC9B9A0, pattern: Veins, contrast: 40, top: 0x57473B),
     body: (plan: Bird, leg_pct: 110, neck_pct: 90, tail_pct: 250, head_pct: 80, girth_pct: 90, horns: 2, ears: 0, wings: true),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "feather"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "lyre_plume"), min: 1, max: 1, chance_pct: 35)],
-    habitat: (biomes: ["paleleaf_wood", "fen", "home_valley"], weight: 5, group_min: 1, group_max: 2, y_min: 92, y_max: 160, light_min: 8, light_max: 15),
+    habitat: (biomes: ["paleleaf_wood", "fen", "home_valley", "blossom_terraces", "fig_jungle"], weight: 5, group_min: 1, group_max: 2, y_min: 92, y_max: 160, light_min: 8, light_max: 15),
     voice: "bird",
     rules: [
         // Footsteps set off the wolf impression. For ten seconds it carries a wolf's Dread, and crop thieves keep away.
@@ -876,7 +876,7 @@
     look: (base: 0x4A4441, accent: 0xBE7F5C, pattern: Cracks, contrast: 55),
     body: (plan: Quadruped, leg_pct: 30, neck_pct: 60, tail_pct: 230, head_pct: 90, girth_pct: 70, ears: 0, spikes: true),
     drops: [(item: (kind: Item, key: "skink_tail"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "ember_gland"), min: 1, max: 1, chance_pct: 25)],
-    habitat: (biomes: ["highcrag", "saltflat", "dry_steppe"], weight: 10, group_min: 1, group_max: 3, y_min: 92, y_max: 220, light_min: 9, light_max: 15),
+    habitat: (biomes: ["highcrag", "saltflat", "dry_steppe", "glass_dunes", "singing_mesa", "ember_steppe"], weight: 10, group_min: 1, group_max: 3, y_min: 92, y_max: 220, light_min: 9, light_max: 15),
     voice: "click",
     rules: [
         // The tail comes off, the skink leaves, and for five seconds it is too hot to hold. One tail per five minutes.
@@ -900,7 +900,7 @@
     look: (base: 0x8E8172, accent: 0x5B5148, pattern: Fur, contrast: 25, top: 0x7A6E61),
     body: (plan: Quadruped, leg_pct: 60, neck_pct: 50, tail_pct: 60, head_pct: 130, girth_pct: 170, ears: 4),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 3, max: 3, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "tallow"), min: 1, max: 1, chance_pct: 100)],
-    habitat: (biomes: ["home_valley", "paleleaf_wood", "dry_steppe"], weight: 5, group_min: 1, group_max: 3, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
+    habitat: (biomes: ["home_valley", "paleleaf_wood", "dry_steppe", "chalk_downs"], weight: 5, group_min: 1, group_max: 3, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
     voice: "voice_low",
     rules: [
         // A tame one wears the lamp: it glows from dusk to dawn.
@@ -921,7 +921,7 @@
     look: (base: 0xC7A983, accent: 0x8A6E52, pattern: Fur, contrast: 25, top: 0xB39570),
     body: (plan: Quadruped, leg_pct: 170, neck_pct: 200, tail_pct: 50, head_pct: 70, girth_pct: 150, ears: 1, mane: true),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 4, max: 4, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 3, max: 3, chance_pct: 100), (item: (kind: Item, key: "tallow"), min: 2, max: 3, chance_pct: 100)],
-    habitat: (biomes: ["dry_steppe", "saltflat"], weight: 5, group_min: 2, group_max: 4, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
+    habitat: (biomes: ["dry_steppe", "saltflat", "glass_dunes"], weight: 5, group_min: 2, group_max: 4, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
     voice: "voice_low",
     rules: [
         // A hunter within four paces gets both back feet.
@@ -943,7 +943,7 @@
     look: (base: 0x7A5E4C, accent: 0xE6DDCC, pattern: Fur, contrast: 35, top: 0xEDEBE6),
     body: (plan: Quadruped, leg_pct: 110, neck_pct: 20, tail_pct: 30, head_pct: 170, girth_pct: 170, horns: 4, ears: 4, mane: true),
     drops: [(item: (kind: Item, key: "raw_meat"), min: 5, max: 5, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 3, max: 3, chance_pct: 100), (item: (kind: Item, key: "tusk"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "wool_tuft"), min: 2, max: 4, chance_pct: 100)],
-    habitat: (biomes: ["snowfell", "pinehold"], weight: 4, group_min: 2, group_max: 4, y_min: 96, y_max: 200, light_min: 6, light_max: 15),
+    habitat: (biomes: ["snowfell", "pinehold", "lichen_barrens"], weight: 4, group_min: 2, group_max: 4, y_min: 96, y_max: 200, light_min: 6, light_max: 15),
     voice: "voice_low",
     rules: [
         // Ploughing snow turns up a knobroot now and then: the one dependable meal on the snowfell.

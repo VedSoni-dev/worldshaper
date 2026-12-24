@@ -5,7 +5,7 @@ use Prop as P;
 
 fn rank(k: ThingKind) -> u8 { match k { ThingKind::Creature => 5, ThingKind::Building => 4, ThingKind::Item => 3, ThingKind::Block => 2, ThingKind::Spell => 1 } }
 fn why(d: ThingKind, m: ThingKind) -> &'static str {
-    if d == m { return "the stronger of two equals leads"; }
+    if d == m { return if d == ThingKind::Block { "the firmer, then the stronger, of two blocks leads" } else { "the stronger of two equals leads" }; }
     match d { ThingKind::Creature => "living things keep their shape", ThingKind::Building => "a building stays a building", ThingKind::Item => "a made thing keeps its use", ThingKind::Block => "a spell soaks into matter", ThingKind::Spell => "" }
 }
 fn thing_hash(t: Thing) -> u64 { rng::hash2(t.key.stable_hash(), t.kind as u64 + 1) }
@@ -16,13 +16,16 @@ pub fn fuse(a: Thing, b: Thing, binder: Option<Thing>, reg: &Registry) -> Result
     let get = |t: Thing| make::resolve(t, reg, lx).ok_or_else(|| format!("There is no {} called \"{}\" in this world.", t.kind.label().to_lowercase(), t.key));
     let (ca, cb) = (get(a)?, get(b)?);
     let (pa, pb) = (make::power(&make::props(&ca)), make::power(&make::props(&cb)));
-    let a_leads = (rank(a.kind), pa, std::cmp::Reverse(a.key)) >= (rank(b.kind), pb, std::cmp::Reverse(b.key));
+    // Between two blocks the one you can stand on leads, then a plant, then a liquid: lava makes a hot mushroom, not mushroomy lava.
+    let body = |c: &Creation| match c { Creation::Block(d) => if d.props.get(P::Solid) >= 50 { 2 } else if d.props.get(P::Fluid) == 0 { 1 } else { 0 }, _ => 0 };
+    let a_leads = (rank(a.kind), body(&ca), pa, std::cmp::Reverse(a.key)) >= (rank(b.kind), body(&cb), pb, std::cmp::Reverse(b.key));
     let (dt, mt, dc, mc) = if a_leads { (a, b, ca, cb) } else { (b, a, cb, ca) };
     let seed = rng::hash2(thing_hash(a).min(thing_hash(b)), thing_hash(a).max(thing_hash(b)));
     let mut parents = vec![a, b]; parents.sort(); if let Some(x) = binder { parents.push(x); }
     let (dn, mn) = (dc.name().to_string(), mc.name().to_string());
     if let Creation::Building(base) = &dc { return fuse_building(base, &mc, mt, parents, reg); }
 
+    let mut lead = None;
     let mut d = Draft::start(dc, naming::stem_of(dt, &dn, lx), seed);
     d.parents = parents; d.revert = Some(dt);
     d.depth = 1 + make::depth(a, reg, 6).max(make::depth(b, reg, 6));
@@ -30,18 +33,20 @@ pub fn fuse(a: Thing, b: Thing, binder: Option<Thing>, reg: &Registry) -> Result
         d.absorb(&mc, reg); d.raw = { let mut p = d.raw; for &k in Prop::ALL { let v = d.base_props.get(k) as u32; p.set(k, (v + v / 4).min(100) as u8); } p };
         let adj = TWIN.iter().filter(|(k, _)| make::legal(d.kind(), *k)).max_by_key(|(k, _)| (d.base_props.get(*k), std::cmp::Reverse(*k as u8))).filter(|(k, _)| d.base_props.get(*k) > 0).map(|x| x.1).unwrap_or("Twice");
         d.name = Some(format!("{adj} {dn}")); d.inherited.dedup();
-        d.notes.push(format!("Two of the same: everything {} is, pressed together and a quarter stronger.", dn.to_lowercase()));
+        lead = Some(format!("Two of the same: everything {} is, pressed together and a quarter stronger.", dn.to_lowercase()));
     } else {
         d.absorb(&mc, reg);
         d.mods.push((0, 100, naming::stem_of(mt, &mn, lx)));
-        d.notes.push(format!("{dn} leads ({}); {} changes it.", why(dt.kind, mt.kind), mn.to_lowercase()));
+        lead = Some(format!("{dn} leads ({}); {} changes it.", why(dt.kind, mt.kind), mn.to_lowercase()));
     }
     if let Some(bt) = binder {
         let bp = reg.props(bt); let stable = reg.tags(bt).contains(&Sym::new("stable"));
         d.binder = if stable { 60 } else { ((bp.get(P::Hard) as u32 + bp.get(P::Mass) as u32) / 5 + bp.get(P::Sacred) as u32 / 3).min(40) as u8 };
         d.notes.push(if d.binder >= 20 { format!("Bound with {}: steadier by {}.", reg.name(bt).to_lowercase(), d.binder / 2) } else { format!("{} is not steady enough to bind much.", reg.name(bt)) });
     }
-    make::finish(d, reg)
+    let mut m = make::finish(d, reg)?;
+    if let Some(l) = lead && m.creation.thing().key.as_str() != "dross" { m.notes.insert(0, l); }
+    Ok(m)
 }
 
 /// A building keeps its shape and takes its walls from the other thing.

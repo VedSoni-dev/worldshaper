@@ -80,8 +80,8 @@ let pen = Pen::ink(1.4).seed(3);                                               /
 ui.stroke_path(&pen, &[[x, y], ..]);  stroke_loop  stroke_poly(.., closed)  stroke_line(a, b)  stroke_circle  stroke_ellipse  stroke_rect  hatch(&pen, poly, spacing, angle)
 ui.blot(r, color, soft, seed);  ui.light(..);  ui.seal(c, radius, color, seed, press);  ui.vignette(color, inner, outer);
 ui.with_transform(m, |ui| ..);  ui.with_rot(angle, pivot, |ui| ..);              // hit testing follows
-ui.write(x, y, text, Face::Fell, size, color) -> width;  write_in  write_wrap    // the valley's faces at any size
-ui.hand(x, y, text, Face::Hand, size, color, mess, seed) -> width;              // handwriting: letters off the line
+ui.write(x, y, text, Typeface::Fell, size, color) -> width;  write_in  write_wrap    // the valley's faces at any size
+ui.hand(x, y, text, Typeface::Hand, size, color, mess, seed) -> width;              // handwriting: letters off the line
 ui.sketch(r, &Sketch::of_thing(thing, &reg), &pen);  Sketch::of_words(text, &reg)  // procedural ink drawing: creature, block, tree, moon...
 ui.style() -> UiStyle::{Valley, Plain};  ui.set_style(..)
 ```

@@ -820,8 +820,9 @@ impl Engine {
         self.scan_sections(&ix, w);
         self.events.extend(self.incoming.drain(..));
         let mut n = 0;
-        // stop a little short of the evaluation cap so that no trigger is cut off half way through its rules
-        while n < l::EVENTS_PER_TICK && !self.starved && self.stats.evals + 64 <= l::RULE_EVALS_PER_TICK {
+        // triggers may use three quarters of the evaluation cap (the rest is for timers, random ticks and
+        // entity ticks), and stop a little short so that no trigger is cut off half way through its rules
+        while n < l::EVENTS_PER_TICK && !self.starved && self.stats.evals + 64 <= l::RULE_EVALS_PER_TICK / 4 * 3 {
             let Some(ev) = self.events.pop_front() else { break };
             n += 1;
             self.deliver(&ix, w, &ev);
@@ -959,14 +960,13 @@ impl Engine {
         if n == 0 { return; }
         let (now, seed) = (self.env.now, self.env.seed);
         let start = self.rt_cursor % n;
-        let mut ticking = 0;
+        let (mut ticking, mut cut) = (0, None);
         let (mut idx, mut cells) = ([0u16; l::RANDOM_TICKS_PER_SECTION as usize], [Cell::AIR; l::RANDOM_TICKS_PER_SECTION as usize]);
         for k in 0..n {
             let si = self.order[(start + k) % n] as usize;
             let sec = &self.secs[si];
             if !sec.live || !sec.ticking { continue; }
             ticking += 1;
-            if self.starved { self.stats.skipped_picks += l::RANDOM_TICKS_PER_SECTION as u64; continue; }
             let (spos, key) = (sec.pos, sec.key);
             if (now + si as u64) & 2047 == 0 { self.recheck(w, si); }
             let h = hash2(hash2(seed, now), key);
@@ -982,11 +982,16 @@ impl Engine {
                 let (x, y, z) = local_from_index(idx[i] as usize);
                 let pos = origin.offset(x as i32, y as i32, z as i32);
                 self.inv += 1;
+                // natives never starve; rules do once the evaluation cap of the tick is reached
                 if m & BIT_NATIVE != 0 || c.flags() != 0 { self.native_tick(ix, w, pos, c); }
-                if m & (1 << T_RANDOM) != 0 { eval::fire(self, ix, w, &eval::Ctx::cell(pos, c), &Trig::RandomTick); if self.starved { self.rt_cursor = start + k; break; } }
+                if m & (1 << T_RANDOM) == 0 { continue; }
+                if self.starved { self.stats.skipped_picks += 1; continue; }
+                eval::fire(self, ix, w, &eval::Ctx::cell(pos, c), &Trig::RandomTick);
+                if self.starved { cut = Some(start + k); }
             }
         }
-        if !self.starved { self.rt_cursor = 0; }
+        // the next tick starts with the section whose rules were cut short
+        if let Some(c) = cut { self.rt_cursor = c; } else if !self.starved { self.rt_cursor = 0; }
         self.stats.ticking = ticking;
     }
     fn entity_ticks<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W) {

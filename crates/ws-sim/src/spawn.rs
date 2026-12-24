@@ -13,7 +13,9 @@ use ws_types::*;
 pub const CELL_CAPS: [u32; 3] = [12, 3, 8];
 /// Loaded animals of one species allowed per 32 m section, and per cell when they breed.
 pub const PER_SECTION: u32 = 6;
-pub const BRED_PER_CELL: u32 = 12;
+pub const BRED_PER_CELL: u32 = 8;
+/// Births stop here, below the hard cap of 48, so one kind never fills the whole view.
+pub const BRED_PER_SPECIES: u32 = 30;
 pub const SPAWN_MIN: f32 = 24.0;
 pub const SPAWN_MAX: f32 = 96.0;
 pub const DESPAWN: f32 = 128.0;
@@ -50,6 +52,7 @@ pub(crate) fn make(w: &mut World, def: u16, at: Vec3, baby: bool, bred: bool) ->
         });
     }
     // births stop when the land is full: the same caps that limit spawning limit breeding
+    if bred && w.ents.census.get(def as usize).copied().unwrap_or(0) >= BRED_PER_SPECIES { return None; }
     if in_sec >= PER_SECTION || (bred && (in_cell >= BRED_PER_CELL || cat_in_cell >= cat_cap(w, k.cat).max(2))) { return None; }
     let reg = w.reg.clone(); let d = reg.species.get(def as usize)?;
     let mut rng = w.rng(w.ents.next_id as u64, 0x6d6b);
@@ -109,6 +112,8 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
     let mut rng = Rng::new(w.seed, first as u64, rng::hash_pos(0x706f, cell.0, first as i32, cell.1), 0x706f70);
     let mut pop = w.creatures.pops.remove(&cell).unwrap_or_default();
     for cat in [CAT_GRAZER, CAT_PREDATOR, CAT_DARK] {
+        // hunters hold territories: two cells in three have none
+        if cat == CAT_PREDATOR && !rng::hash_pos(w.seed ^ 0x7072, cell.0, 0, cell.1).is_multiple_of(3) { continue; }
         let cap = cat_cap(w, cat);
         let mut total: u32 = pop.rows.iter().filter(|r| reg.species_ix.get(&r.species).and_then(|d| w.creatures.kinds.get(*d as usize)).is_some_and(|k| k.cat == cat)).map(|r| r.cap as u32).sum();
         let mut weights: arrayvec::ArrayVec<(u16, u32), 64> = arrayvec::ArrayVec::new();
@@ -130,7 +135,8 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
             for &(i, wt) in &weights { if r < wt { def = i; break; } r -= wt; }
             let d = &reg.species[def as usize];
             let giant = w.creatures.kinds.get(def as usize).is_some_and(|k| k.bits & crate::entity::K_GIANT != 0);
-            if giant && pop.rows.iter().any(|r| r.species == d.key) { continue; }
+            // one group of a kind per cell keeps the land mixed
+            if pop.rows.iter().any(|r| r.species == d.key) { continue; }
             let lo = d.habitat.group_min.max(1) as i32; let n = if giant { 1 } else { (rng.range(lo, (d.habitat.group_max as i32).max(lo)) as u32).min(cap - total).min(PER_SECTION) as u8 };
             match pop.rows.iter_mut().find(|r| r.species == d.key) { Some(r) => { r.n = r.n.saturating_add(n); r.cap = r.cap.saturating_add(n); } None => if pop.rows.len() < 12 { pop.rows.push(PopRow { species: d.key, n, cap: n }); } else { break; } }
             total += n as u32;

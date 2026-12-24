@@ -20,7 +20,7 @@ pub fn head(w: &str) -> String {
     while i < b.len() && vowel(b[i]) { i += 1; }
     if i < b.len() { i += 1; }
     if i < 3 { while i < b.len() && !vowel(b[i]) { i += 1; } while i < b.len() && vowel(b[i]) { i += 1; } if i < b.len() && i + 1 < b.len() { i += 1; } }
-    if i < 3 || b.len() <= 4 { return w.to_string(); }
+    if i < 3 || b.len() <= 4 || b.len() - i <= 1 { return w.to_string(); }
     w[..i].to_string()
 }
 /// One consonant, the last vowel cluster (a final e does not count) and the rest: lantern -> tern.
@@ -33,12 +33,14 @@ pub fn tail(w: &str) -> String {
     let mut start = i; while start > 0 && !vowel(b[start - 1]) { start -= 1; }
     if start == 0 { return w.to_string(); } // one syllable: keep it whole
     let from = if i >= 2 && matches!(&w[i - 2..i], "th" | "sh" | "ch" | "ph" | "wh" | "st" | "gr" | "br" | "tr" | "dr" | "cr" | "fl" | "gl" | "bl") { i - 2 } else { i - 1 };
+    // Too short to carry the word ("umbrella" -> "la"): take one more syllable ("rella").
+    if n - from < 3 { let mut j = from; while j > 0 && !vowel(b[j - 1]) { j -= 1; } while j > 0 && vowel(b[j - 1]) { j -= 1; } if j > 0 { return w[j - 1..].to_string(); } return w.to_string(); }
     w[from..].to_string()
 }
 fn join(a: &str, b: &str) -> String {
     if a.is_empty() { return b.to_string(); } if b.is_empty() { return a.to_string(); }
     let (la, fb) = (a.as_bytes()[a.len() - 1], b.as_bytes()[0]);
-    if la == fb { format!("{a}{}", &b[1..]) } else { format!("{a}{b}") }
+    if la == fb && a.len() > 3 && b.len() > 3 { format!("{a}{}", &b[1..]) } else { format!("{a}{b}") }
 }
 const BLOCKED: &[&str] = &["fuck", "shit", "cunt", "nigg", "fag", "rape", "nazi", "bitch", "whore", "slut", "dick", "cock", "piss", "tits", "anus", "arse", "penis", "vagin", "porn", "kike", "spic", "chink", "retard", "twat", "wank", "cum", "jizz", "hitler", "pedo", "semen"];
 pub fn clean_word(s: &str) -> bool { !BLOCKED.iter().any(|b| s.contains(b)) }

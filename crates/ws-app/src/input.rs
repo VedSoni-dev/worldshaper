@@ -11,9 +11,9 @@ pub mod vk {
     pub const A: u16 = 0; pub const S: u16 = 1; pub const D: u16 = 2; pub const F: u16 = 3; pub const H: u16 = 4; pub const G: u16 = 5; pub const Z: u16 = 6; pub const X: u16 = 7;
     pub const C: u16 = 8; pub const V: u16 = 9; pub const Q: u16 = 12; pub const W: u16 = 13; pub const E: u16 = 14; pub const R: u16 = 15; pub const T: u16 = 17; pub const M: u16 = 46;
     pub const RETURN: u16 = 36; pub const TAB: u16 = 48; pub const SPACE: u16 = 49; pub const BACKSPACE: u16 = 51; pub const ESCAPE: u16 = 53;
-    pub const RCMD: u16 = 54; pub const CMD: u16 = 55; pub const SHIFT: u16 = 56; pub const OPTION: u16 = 58; pub const CONTROL: u16 = 59; pub const RSHIFT: u16 = 60; pub const RCONTROL: u16 = 62;
-    pub const F1: u16 = 122; pub const F2: u16 = 120; pub const F3: u16 = 99; pub const F4: u16 = 118; pub const F5: u16 = 96; pub const F11: u16 = 103;
-    pub const HOME: u16 = 115; pub const END: u16 = 119; pub const DELETE: u16 = 117; pub const PAGE_UP: u16 = 116; pub const PAGE_DOWN: u16 = 121;
+    pub const SHIFT: u16 = 56; pub const CONTROL: u16 = 59;
+    pub const F1: u16 = 122; pub const F2: u16 = 120; pub const F3: u16 = 99; pub const F11: u16 = 103;
+    pub const HOME: u16 = 115; pub const END: u16 = 119; pub const DELETE: u16 = 117;
     pub const LEFT: u16 = 123; pub const RIGHT: u16 = 124; pub const DOWN: u16 = 125; pub const UP: u16 = 126; pub const KP_ENTER: u16 = 76;
 }
 
@@ -88,8 +88,6 @@ pub fn ui_key(code: u16, cmd: bool) -> Option<UiKey> {
         _ => return None,
     })
 }
-/// Hotbar slot for a digit key.
-pub fn digit(code: u16) -> Option<u8> { match ui_key(code, false) { Some(UiKey::Digit(n)) if n >= 1 => Some(n - 1), _ => None } }
 
 #[cfg(test)]
 mod tests {

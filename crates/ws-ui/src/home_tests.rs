@@ -6,12 +6,12 @@ use ws_types::*;
 struct Rig { ui: Ui, home: HomeUi, data: HomeData, app: AppSettings, size: [f32; 2], out: Vec<UiAction>, items: usize }
 impl Rig {
     /// The valley look (the default).
-    fn valley(size: [f32; 2]) -> Rig { let mut r = Rig::new(size); r.home.plain = false; r }
+    fn valley(size: [f32; 2]) -> Rig { let mut r = Rig::new(size); r.ui.set_style(UiStyle::Valley); r }
     /// The Plain accessibility style (v1).
     fn new(size: [f32; 2]) -> Rig {
         let app = AppSettings { last_world: "hollow-vale".into(), ..Default::default() };
-        let mut home = HomeUi::with_entropy(7); home.plain = true;
-        Rig { ui: Ui::new(), home, data: demo_data(), app, size, out: Vec::new(), items: 0 }
+        let home = HomeUi::with_entropy(7); let mut ui = Ui::new(); ui.set_style(UiStyle::Plain);
+        Rig { ui, home, data: demo_data(), app, size, out: Vec::new(), items: 0 }
     }
     /// One frame. `mouse` in canvas points.
     fn frame(&mut self, mouse: [f32; 2], down: bool, pressed: bool, released: bool, keys: &[UiKey], text: &str) {
@@ -152,7 +152,7 @@ fn a_dropped_file_brings_up_import_and_same_input_draws_the_same() {
 #[test]
 fn home_scrim_has_no_seams_at_any_size() {
     for (size, backing) in [([1280.0, 720.0], 1.0), ([1920.0, 1080.0], 1.0), ([1280.0, 720.0], 2.0), ([1440.0, 900.0], 2.0), ([1100.0, 700.0], 1.0)] {
-        let mut ui = Ui::new(); let mut home = HomeUi::with_entropy(1); home.plain = true; let mut app = AppSettings::default(); let data = demo_data();
+        let mut ui = Ui::new(); ui.set_style(UiStyle::Plain); let mut home = HomeUi::with_entropy(1); let mut app = AppSettings::default(); let data = demo_data();
         ui.begin_frame(&UiInput { size, scale: backing, dt: 1.0 / 60.0, mouse: [-9.0, -9.0], ..Default::default() }, &A11y::from_settings(&app));
         home.frame(&mut ui, &data, &mut app);
         let out = ui.end_frame(); let k = out.draw.scale;

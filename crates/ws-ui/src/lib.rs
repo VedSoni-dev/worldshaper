@@ -4,4 +4,4 @@ pub mod controls; #[doc(hidden)] pub mod demo; pub mod draw; pub mod game; mod g
 #[cfg(all(target_os = "macos", not(feature = "portable-text")))] pub mod text;
 #[cfg(any(not(target_os = "macos"), feature = "portable-text"))] #[path = "text_portable.rs"] pub mod text;
 #[cfg(all(test, target_os = "macos", not(feature = "portable-text")))] #[path = "text_portable.rs"] mod text_portable;
-pub use draw::*; pub use icons::Icon; pub use text::{Fonts, Metrics, TextStyle}; pub use widgets::*; pub use controls::key_label; pub use scribe::{Face, Scribe}; pub use sketch::Sketch; pub use scrap::{Scrap, ScrapKind}; pub use valley::{Pen, UiStyle}; pub use game::{GameUi, Overlay};
+pub use draw::*; pub use icons::Icon; pub use text::{Fonts, Metrics, TextStyle}; pub use widgets::*; pub use controls::key_label; pub use scribe::{Scribe, Typeface}; pub use sketch::Sketch; pub use scrap::{Scrap, ScrapKind}; pub use valley::{Pen, UiStyle}; pub use game::{GameUi, Overlay};

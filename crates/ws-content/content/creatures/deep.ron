@@ -18,7 +18,7 @@
     look: (base: 0x5B5F5A, accent: 0xC9C2AE, pattern: Cracks, contrast: 40, top: 0x44483F),
     body: (plan: Biped, leg_pct: 110, neck_pct: 60, tail_pct: 0, head_pct: 90, girth_pct: 90, ears: 0, glow_eyes: true),
     drops: [(item: (kind: Item, key: "bone"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "grave_salt"), min: 1, max: 1, chance_pct: 35)],
-    habitat: (biomes: ["dry_steppe", "paleleaf_wood", "pinehold"], weight: 5, group_min: 1, group_max: 2, y_min: 88, y_max: 200, light_min: 0, light_max: 4),
+    habitat: (biomes: ["dry_steppe", "paleleaf_wood", "pinehold", "heather_moor", "bone_orchard"], weight: 5, group_min: 1, group_max: 2, y_min: 88, y_max: 200, light_min: 0, light_max: 4),
     voice: "voice_low",
     rules: [
         // Comes for anyone it sees, unless salt is in their hand or on the ground between.
@@ -43,7 +43,7 @@
     look: (base: 0xD9D2C0, accent: 0x8E8A7C, pattern: Cracks, contrast: 35, top: 0xE8E2D2),
     body: (plan: Quadruped, leg_pct: 90, neck_pct: 70, tail_pct: 20, head_pct: 100, girth_pct: 70, horns: 2, ears: 0, eyes: 0),
     drops: [(item: (kind: Item, key: "bone"), min: 1, max: 1, chance_pct: 50)],
-    habitat: (biomes: ["home_valley", "dry_steppe", "paleleaf_wood"], weight: 5, group_min: 3, group_max: 6, y_min: 88, y_max: 180, light_min: 0, light_max: 5),
+    habitat: (biomes: ["home_valley", "dry_steppe", "paleleaf_wood", "chalk_downs", "bone_orchard"], weight: 5, group_min: 3, group_max: 6, y_min: 88, y_max: 180, light_min: 0, light_max: 5),
     voice: "click",
     rules: [
         // Unharmed at sunrise, each falls into a tidy heap. The dawn pays at most a few bones a minute, world-wide.
@@ -88,7 +88,7 @@
     look: (base: 0x4A4650, accent: 0xB9B2A2, pattern: Fur, contrast: 30, top: 0x37343C),
     body: (plan: Bird, leg_pct: 80, neck_pct: 50, tail_pct: 90, head_pct: 110, girth_pct: 110, ears: 2, wings: true, glow_eyes: true),
     drops: [(item: (kind: Item, key: "feather"), min: 2, max: 4, chance_pct: 100), (item: (kind: Item, key: "claw"), min: 1, max: 1, chance_pct: 35)],
-    habitat: (biomes: ["dry_steppe", "highcrag", "saltflat"], weight: 3, group_min: 1, group_max: 1, y_min: 96, y_max: 220, light_min: 0, light_max: 5),
+    habitat: (biomes: ["dry_steppe", "highcrag", "saltflat", "ember_steppe"], weight: 3, group_min: 1, group_max: 1, y_min: 96, y_max: 220, light_min: 0, light_max: 5),
     voice: "flap",
     rules: [
         // The stoop follows footfalls. No footfalls, no stoop.
@@ -110,7 +110,7 @@
     look: (base: 0xC9D4DA, accent: 0x7E93A3, pattern: Frost, contrast: 40, top: 0xE4EBEE),
     body: (plan: Wisp, leg_pct: 0, neck_pct: 140, tail_pct: 180, head_pct: 100, girth_pct: 60, ears: 0, glow_eyes: true),
     drops: [(item: (kind: Item, key: "gloam_dust"), min: 1, max: 1, chance_pct: 40)],
-    habitat: (biomes: ["snowfell", "pinehold"], weight: 5, group_min: 1, group_max: 3, y_min: 96, y_max: 220, light_min: 0, light_max: 5),
+    habitat: (biomes: ["snowfell", "pinehold", "lichen_barrens", "rime_spires"], weight: 5, group_min: 1, group_max: 3, y_min: 96, y_max: 220, light_min: 0, light_max: 5),
     voice: "shiver",
     rules: [
         (on: Strikes(what: (kinds: 12)), do: [ModProp(who: Other, prop: Speed, op: Sub, v: 25, dur: 100), Fx(fx: "frost", sound: "shiver")], cooldown: 40),
@@ -131,7 +131,7 @@
     look: (base: 0xCFE3C0, accent: 0x7FA58E, pattern: Flat, contrast: 20),
     body: (plan: Wisp, leg_pct: 0, neck_pct: 0, tail_pct: 80, head_pct: 70, girth_pct: 60, ears: 0, eyes: 0),
     drops: [],
-    habitat: (biomes: ["fen"], weight: 6, group_min: 1, group_max: 2, y_min: 88, y_max: 120, light_min: 0, light_max: 6),
+    habitat: (biomes: ["fen", "black_mire", "lantern_marsh"], weight: 6, group_min: 1, group_max: 2, y_min: 88, y_max: 120, light_min: 0, light_max: 6),
     voice: "hum",
     rules: [
         // Walk up to it and it is somewhere else, usually over deeper water.
@@ -151,7 +151,7 @@
     look: (base: 0x5F7373, accent: 0xB9C2B4, pattern: Ripples, contrast: 35, top: 0x4B5C5E),
     body: (plan: Biped, leg_pct: 100, neck_pct: 70, tail_pct: 0, head_pct: 100, girth_pct: 110, ears: 0, shell: true),
     drops: [(item: (kind: Item, key: "salt_pinch"), min: 1, max: 2, chance_pct: 60), (item: (kind: Item, key: "shell"), min: 1, max: 1, chance_pct: 40), (item: (kind: Item, key: "wen"), min: 1, max: 1, chance_pct: 15)],
-    habitat: (biomes: ["shore"], weight: 5, group_min: 1, group_max: 3, y_min: 86, y_max: 110, light_min: 0, light_max: 5),
+    habitat: (biomes: ["shore", "palm_strand", "stranded_reef"], weight: 5, group_min: 1, group_max: 3, y_min: 86, y_max: 120, light_min: 0, light_max: 5),
     voice: "splash",
     rules: [
         // The toll: any dropped thing worth 10 or more.
@@ -219,7 +219,7 @@
     look: (base: 0xE4DDD0, accent: 0xC4A9A0, pattern: Facets, contrast: 35, top: 0xF0EBE2),
     body: (plan: Biped, leg_pct: 100, neck_pct: 40, tail_pct: 0, head_pct: 80, girth_pct: 100, ears: 0, spikes: true, eyes: 0),
     drops: [(item: (kind: Item, key: "salt_pinch"), min: 2, max: 4, chance_pct: 100), (item: (kind: Block, key: "salt_crystal"), min: 1, max: 1, chance_pct: 30), (item: (kind: Item, key: "grave_salt"), min: 1, max: 1, chance_pct: 15)],
-    habitat: (biomes: ["saltflat"], weight: 5, group_min: 1, group_max: 2, y_min: 88, y_max: 140, light_min: 0, light_max: 15),
+    habitat: (biomes: ["saltflat", "glass_dunes"], weight: 5, group_min: 1, group_max: 2, y_min: 88, y_max: 140, light_min: 0, light_max: 15),
     voice: "click",
     rules: [
         // Water is the whole fight: lead it into a pool, or wait for weather.
@@ -239,7 +239,7 @@
     look: (base: 0xDCE6F0, accent: 0x8FA3C4, pattern: Veins, contrast: 50),
     body: (plan: Wisp, leg_pct: 0, neck_pct: 0, tail_pct: 150, head_pct: 60, girth_pct: 50, ears: 0, eyes: 0),
     drops: [(item: (kind: Item, key: "lumen_dust"), min: 1, max: 1, chance_pct: 50)],
-    habitat: (biomes: ["highcrag", "dry_steppe", "saltflat"], weight: 3, group_min: 1, group_max: 3, y_min: 100, y_max: 230, light_min: 0, light_max: 15),
+    habitat: (biomes: ["highcrag", "dry_steppe", "saltflat", "singing_mesa"], weight: 3, group_min: 1, group_max: 3, y_min: 100, y_max: 230, light_min: 0, light_max: 15),
     voice: "hum",
     rules: [
         // It goes for metal in the hand: picks, blades, a bucket.
@@ -305,7 +305,7 @@
     look: (base: 0x3F4654, accent: 0xA9B4C2, pattern: Rings, contrast: 35, top: 0x303644),
     body: (plan: Biped, leg_pct: 60, neck_pct: 90, tail_pct: 60, head_pct: 100, girth_pct: 100, horns: 2, ears: 0, glow_eyes: true),
     drops: [(item: (kind: Item, key: "gloam_dust"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 1, max: 2, chance_pct: 60), (item: (kind: Item, key: "essence"), min: 1, max: 1, chance_pct: 25)],
-    habitat: (biomes: ["highcrag", "pinehold", "snowfell"], weight: 2, group_min: 1, group_max: 1, y_min: 96, y_max: 220, light_min: 0, light_max: 4),
+    habitat: (biomes: ["highcrag", "pinehold", "snowfell", "rime_spires"], weight: 2, group_min: 1, group_max: 1, y_min: 96, y_max: 220, light_min: 0, light_max: 4),
     voice: "bell",
     rules: [
         // While it is not solid, every wound closes.
@@ -328,7 +328,7 @@
     look: (base: 0xAEB7B6, accent: 0x7C8A8C, pattern: Swirl, contrast: 20, top: 0xC4CCCA),
     body: (plan: Biped, leg_pct: 220, neck_pct: 40, tail_pct: 0, head_pct: 50, girth_pct: 50, ears: 0, eyes: 1),
     drops: [(item: (kind: Item, key: "gloam_dust"), min: 1, max: 2, chance_pct: 70)],
-    habitat: (biomes: ["fen", "pinehold", "paleleaf_wood"], weight: 3, group_min: 1, group_max: 1, y_min: 88, y_max: 124, light_min: 0, light_max: 5),
+    habitat: (biomes: ["fen", "pinehold", "paleleaf_wood", "mistwood"], weight: 3, group_min: 1, group_max: 1, y_min: 88, y_max: 124, light_min: 0, light_max: 5),
     voice: "wind",
     rules: [
         (on: Sees(what: (kinds: 12)), when: [(c: Weather(Fog))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 200), Fx(fx: "smoke", sound: "wind")], cooldown: 100),
@@ -397,7 +397,7 @@
     look: (base: 0x4E4458, accent: 0xC9C2AE, pattern: Runes, contrast: 40, top: 0x3B3344),
     body: (plan: Biped, leg_pct: 100, neck_pct: 120, tail_pct: 0, head_pct: 110, girth_pct: 70, horns: 2, ears: 0, glow_eyes: true),
     drops: [(item: (kind: Item, key: "bone"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "grave_salt"), min: 1, max: 2, chance_pct: 60), (item: (kind: Item, key: "essence"), min: 1, max: 1, chance_pct: 20)],
-    habitat: (biomes: ["dry_steppe", "paleleaf_wood", "pinehold"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 200, light_min: 0, light_max: 4),
+    habitat: (biomes: ["dry_steppe", "paleleaf_wood", "pinehold", "bone_orchard"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 200, light_min: 0, light_max: 4),
     voice: "voice_low",
     rules: [
         // One wight a verse, never more than two standing, never while silenced.
@@ -422,7 +422,7 @@
     look: (base: 0xD8D2E4, accent: 0x6F6A9A, pattern: Runes, contrast: 45),
     body: (plan: Bug, leg_pct: 40, neck_pct: 0, tail_pct: 60, head_pct: 70, girth_pct: 80, horns: 2, ears: 0, wings: true),
     drops: [(item: (kind: Item, key: "lumen_dust"), min: 1, max: 1, chance_pct: 50)],
-    habitat: (biomes: ["paleleaf_wood", "pinehold", "highcrag"], weight: 3, group_min: 2, group_max: 4, y_min: 92, y_max: 200, light_min: 0, light_max: 6),
+    habitat: (biomes: ["paleleaf_wood", "pinehold", "highcrag", "amber_grove", "whorl_wood"], weight: 3, group_min: 2, group_max: 4, y_min: 92, y_max: 200, light_min: 0, light_max: 6),
     voice: "flap",
     rules: [
         // Whoever strikes or kills one is thrown up to 24 m. Wolves included, which is the useful part.
@@ -730,7 +730,7 @@
     look: (base: 0x8FB0B8, accent: 0xD5E2E0, pattern: Ripples, contrast: 30),
     body: (plan: Wisp, leg_pct: 0, neck_pct: 0, tail_pct: 110, head_pct: 80, girth_pct: 80, ears: 0, eyes: 2),
     drops: [],
-    habitat: (biomes: ["paleleaf_wood", "pinehold", "fen"], weight: 4, group_min: 1, group_max: 3, y_min: 90, y_max: 180, light_min: 4, light_max: 15),
+    habitat: (biomes: ["paleleaf_wood", "pinehold", "fen", "inverted_forest"], weight: 4, group_min: 1, group_max: 3, y_min: 90, y_max: 180, light_min: 4, light_max: 15),
     voice: "hum",
     rules: [
         // Puts out up to six burning blocks within 3, every two seconds, on a shared budget. A big fire still outruns them.

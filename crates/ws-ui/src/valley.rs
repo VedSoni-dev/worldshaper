@@ -3,7 +3,7 @@
 //! The look of each primitive is defined in `soft.rs` and docs/build/ui-materials.md.
 use crate::draw::*;
 use crate::icons::{self, Icon};
-use crate::scribe::Face;
+use crate::scribe::Typeface;
 use crate::text::TextStyle;
 use crate::widgets::*;
 
@@ -14,12 +14,12 @@ use crate::widgets::*;
 pub const INK: u32 = 0x2B2520; pub const RED_INK: u32 = 0x9A2A1F; pub const WAX: u32 = 0x8A2B22; pub const CREAM: u32 = 0xF3ECDB; pub const GOLD: u32 = 0xC9A24A; pub const NIGHT_BLUE: u32 = 0x27365E; pub const GRAPHITE: u32 = 0x4A4744;
 
 /// Face, size and line height of a text style in the valley.
-pub(crate) fn vstyle(st: TextStyle) -> (Face, f32, f32) {
+pub(crate) fn vstyle(st: TextStyle) -> (Typeface, f32, f32) {
     match st {
-        TextStyle::Display => (Face::Fell, 46.0, 50.0), TextStyle::Title1 => (Face::Fell, 31.0, 36.0), TextStyle::Title2 => (Face::Fell, 25.0, 30.0), TextStyle::Headline => (Face::Fell, 20.0, 24.0),
-        TextStyle::Body => (Face::Text, 17.0, 21.0), TextStyle::BodyEm => (Face::TextBold, 17.0, 21.0), TextStyle::Callout => (Face::Text, 15.5, 19.0), TextStyle::CalloutEm => (Face::TextBold, 15.5, 19.0),
-        TextStyle::Caption => (Face::TextItalic, 14.0, 16.0), TextStyle::Book => (Face::Text, 18.0, 24.0), TextStyle::BookEm => (Face::Fell, 20.0, 24.0), TextStyle::BookItalic => (Face::TextItalic, 16.5, 21.0),
-        TextStyle::BookTitle => (Face::Fell, 28.0, 32.0), TextStyle::BookCaption => (Face::TextItalic, 14.5, 18.0), TextStyle::Num => (Face::Text, 15.5, 19.0), TextStyle::NumSmall => (Face::TextBold, 13.5, 15.0),
+        TextStyle::Display => (Typeface::Fell, 46.0, 50.0), TextStyle::Title1 => (Typeface::Fell, 31.0, 36.0), TextStyle::Title2 => (Typeface::Fell, 25.0, 30.0), TextStyle::Headline => (Typeface::Fell, 20.0, 24.0),
+        TextStyle::Body => (Typeface::Text, 17.0, 21.0), TextStyle::BodyEm => (Typeface::TextBold, 17.0, 21.0), TextStyle::Callout => (Typeface::Text, 15.5, 19.0), TextStyle::CalloutEm => (Typeface::TextBold, 15.5, 19.0),
+        TextStyle::Caption => (Typeface::TextItalic, 14.0, 16.0), TextStyle::Book => (Typeface::Text, 18.0, 24.0), TextStyle::BookEm => (Typeface::Fell, 20.0, 24.0), TextStyle::BookItalic => (Typeface::TextItalic, 16.5, 21.0),
+        TextStyle::BookTitle => (Typeface::Fell, 28.0, 32.0), TextStyle::BookCaption => (Typeface::TextItalic, 14.5, 18.0), TextStyle::Num => (Typeface::Text, 15.5, 19.0), TextStyle::NumSmall => (Typeface::TextBold, 13.5, 15.0),
     }
 }
 
@@ -193,22 +193,22 @@ impl Ui {
     }
 
     // ---------- type ----------
-    pub fn face_measure(&mut self, s: &str, face: Face, size: f32) -> f32 { self.scribe.measure(s, face, size * self.a11y.text_scale) }
+    pub fn face_measure(&mut self, s: &str, face: Typeface, size: f32) -> f32 { self.scribe.measure(s, face, size * self.a11y.text_scale) }
     fn flush_face(&mut self, color: Color) { let quads = std::mem::take(&mut self.scribe.quads); let (clip, c) = (self.xclip(), self.ca(color)); for q in &quads { self.push(Draw::Glyph { r: q.r, uv: q.uv, color: c, clip }); } self.scribe.quads = quads; self.scribe.quads.clear(); }
     /// One line in a face of the valley, baseline at `y + size`. Returns its width.
-    pub fn write(&mut self, x: f32, y: f32, s: &str, face: Face, size: f32, color: Color) -> f32 { self.write_max(x, y, s, face, size, color, f32::MAX) }
-    pub fn write_max(&mut self, x: f32, y: f32, s: &str, face: Face, size: f32, color: Color, max_w: f32) -> f32 {
+    pub fn write(&mut self, x: f32, y: f32, s: &str, face: Typeface, size: f32, color: Color) -> f32 { self.write_max(x, y, s, face, size, color, f32::MAX) }
+    pub fn write_max(&mut self, x: f32, y: f32, s: &str, face: Typeface, size: f32, color: Color, max_w: f32) -> f32 {
         if s.is_empty() || self.alpha <= 0.003 { return 0.0; } let size = size * self.a11y.text_scale; self.scribe.quads.clear();
         let w = self.scribe.emit(s, face, size, x, y + size, max_w);
         if self.text_shadow { let quads = std::mem::take(&mut self.scribe.quads); let clip = self.xclip(); let sc = [20, 14, 8, (color[3] as f32 * 0.55 * self.alpha) as u8]; let o = 0.9; for q in &quads { self.push(Draw::Glyph { r: q.r.offset(o * 0.6, o), uv: q.uv, color: sc, clip }); } self.scribe.quads = quads; }
         self.flush_face(color); w
     }
-    pub fn write_in(&mut self, r: Rect, s: &str, face: Face, size: f32, color: Color, align: Align) {
+    pub fn write_in(&mut self, r: Rect, s: &str, face: Typeface, size: f32, color: Color, align: Align) {
         let w = self.face_measure(s, face, size).min(r.w); let x = match align { Align::Left => r.x, Align::Center => r.x + ((r.w - w) * 0.5).round(), Align::Right => r.right() - w };
         let m = self.scribe.metrics(face, size * self.a11y.text_scale); let y = r.y + (r.h - (m.ascent + m.descent)) * 0.5 + m.ascent - size * self.a11y.text_scale; self.write_max(x, y, s, face, size, color, r.w);
     }
     /// Break into lines no wider than `w`; byte ranges land in `self.lines`.
-    pub(crate) fn face_lines(&mut self, s: &str, face: Face, size: f32, w: f32) {
+    pub(crate) fn face_lines(&mut self, s: &str, face: Typeface, size: f32, w: f32) {
         self.lines.clear(); let size = size * self.a11y.text_scale; let space = self.scribe.measure(" ", face, size); let b = s.as_bytes(); let (mut start, mut end, mut pen, mut i) = (0usize, 0usize, 0.0f32, 0usize);
         while i <= b.len() {
             let mut j = i; while j < b.len() && b[j] != b' ' && b[j] != b'\n' { j += 1; }
@@ -220,20 +220,20 @@ impl Ui {
         if start < b.len() || self.lines.is_empty() { self.lines.push((start as u32, end.max(start).min(b.len()) as u32)); }
     }
     /// Wrapped text in a face. `progress` 0..1 = how much has been written so far (words appear in order). Returns the height.
-    pub fn write_wrap(&mut self, r: Rect, s: &str, face: Face, size: f32, line: f32, color: Color, max_lines: u32, progress: f32) -> f32 {
+    pub fn write_wrap(&mut self, r: Rect, s: &str, face: Typeface, size: f32, line: f32, color: Color, max_lines: u32, progress: f32) -> f32 {
         if s.is_empty() { return 0.0; } self.face_lines(s, face, size, r.w); let lines = std::mem::take(&mut self.lines); let n = lines.len().min(max_lines.max(1) as usize);
         let shown = (s.len() as f32 * progress.clamp(0.0, 1.0)) as usize;
         for (i, (a, b)) in lines.iter().take(n).enumerate() { let (a, mut b) = (*a as usize, *b as usize); if a >= shown && progress < 1.0 { break; } if progress < 1.0 && b > shown { b = shown; while b > a && !s.is_char_boundary(b) { b -= 1; } } self.write_max(r.x, r.y + i as f32 * line, &s[a..b], face, size, color, r.w + 1.0); }
         self.lines = lines; n as f32 * line
     }
-    pub fn face_wrap_height(&mut self, s: &str, face: Face, size: f32, line: f32, w: f32) -> f32 { if s.is_empty() { return 0.0; } self.face_lines(s, face, size, w); self.lines.len() as f32 * line }
+    pub fn face_wrap_height(&mut self, s: &str, face: Typeface, size: f32, line: f32, w: f32) -> f32 { if s.is_empty() { return 0.0; } self.face_lines(s, face, size, w); self.lines.len() as f32 * line }
     /// A line in someone's hand: the letters sit a little off the line and lean a little, never the same twice. `mess` 0 = neat.
-    pub fn hand(&mut self, x: f32, y: f32, s: &str, face: Face, size: f32, color: Color, mess: f32, seed: u32) -> f32 {
+    pub fn hand(&mut self, x: f32, y: f32, s: &str, face: Typeface, size: f32, color: Color, mess: f32, seed: u32) -> f32 {
         if s.is_empty() || self.alpha <= 0.003 { return 0.0; } let size = size * self.a11y.text_scale; self.scribe.quads.clear(); let w = self.scribe.emit(s, face, size, x, y + size, f32::MAX);
         let quads = std::mem::take(&mut self.scribe.quads); let (clip, c) = (self.xclip(), self.ca(color));
         for (i, q) in quads.iter().enumerate() { let dy = (h01(i as u32, 1, seed) - 0.5) * 0.09 * size * mess; let rot = (h01(i as u32, 2, seed) - 0.5) * 0.12 * mess; self.push(Draw::Mark { r: q.r.offset(0.0, dy), rot, uv: q.uv, color: c, clip }); }
         self.scribe.quads = quads; self.scribe.quads.clear(); w
     }
     /// Text cut into stone or wood: the letters dark, with a lit lower edge.
-    pub fn carve(&mut self, x: f32, y: f32, s: &str, face: Face, size: f32, dark: Color, lit: Color) -> f32 { self.write(x + 0.6, y + 0.9, s, face, size, lit); self.write(x, y, s, face, size, dark) }
+    pub fn carve(&mut self, x: f32, y: f32, s: &str, face: Typeface, size: f32, dark: Color, lit: Color) -> f32 { self.write(x + 0.6, y + 0.9, s, face, size, lit); self.write(x, y, s, face, size, dark) }
 }

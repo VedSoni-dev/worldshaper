@@ -17,9 +17,6 @@ impl Ring {
         self.scratch.extend_from_slice(&self.buf[..self.len]);
         percentile_in_place(&mut self.scratch, q)
     }
-    pub fn mean(&self) -> f32 { if self.len == 0 { 0.0 } else { self.buf[..self.len].iter().sum::<f32>() / self.len as f32 } }
-    pub fn max(&self) -> f32 { self.buf[..self.len].iter().copied().fold(0.0, f32::max) }
-    pub fn samples(&self) -> &[f32] { &self.buf[..self.len] }
 }
 
 pub fn percentile_in_place(v: &mut [f32], q: f32) -> f32 {
@@ -51,11 +48,6 @@ impl SharedRing {
     pub fn push(&self, v: f32) { let h = self.head.fetch_add(1, Relaxed); self.buf[h % self.buf.len()].store(v.to_bits(), Relaxed); }
     /// Total samples ever pushed.
     pub fn count(&self) -> usize { self.head.load(Relaxed) }
-    /// Copies the newest samples into `out` (cleared first).
-    pub fn read(&self, out: &mut Vec<f32>) {
-        out.clear();
-        for a in &self.buf { let b = a.load(Relaxed); if b != u32::MAX { out.push(f32::from_bits(b)); } }
-    }
     /// Samples pushed after `since` (a previous `count`), oldest first, at most the ring size.
     pub fn read_since(&self, since: usize, out: &mut Vec<f32>) {
         out.clear();
@@ -74,7 +66,8 @@ mod tests {
         for i in 1..=100 { r.push(i as f32); }
         assert_eq!(r.percentile(0.5), 51.0);
         assert_eq!(r.percentile(0.99), 99.0);
-        assert_eq!(r.max(), 100.0);
+        assert_eq!(r.percentile(1.0), 100.0);
+        assert!(!r.is_empty() && r.len() == 100);
         let s = summarize(&[1.0, 2.0, 3.0, 4.0, 100.0]);
         assert_eq!(s.median, 3.0); assert_eq!(s.mad, 1.0); assert_eq!(s.max, 100.0);
     }

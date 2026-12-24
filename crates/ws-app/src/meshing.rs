@@ -316,8 +316,6 @@ impl LodDirector {
         LodDirector { sent: FxHashSet::default(), flying: 0, tx, rx, center: None, ring: Vec::with_capacity(1200), at: 0, radius: limits::R_LOD, tiles: 0 }
     }
     pub fn clear(&mut self) { self.sent.clear(); self.center = None; self.ring.clear(); self.at = 0; }
-    pub fn in_flight(&self) -> usize { self.flying }
-    pub fn done(&self) -> bool { self.center.is_some() && self.at >= self.ring.len() && self.flying == 0 }
     pub fn step(&mut self, cam: Vec3, r: &mut Renderer, pool: &Pool, generator: &Arc<Generator>, enabled: bool) {
         let mut n = 0;
         while n < 16 { let Ok(t) = self.rx.try_recv() else { break }; self.flying = self.flying.saturating_sub(1); r.lod(t); self.tiles += 1; n += 1; }

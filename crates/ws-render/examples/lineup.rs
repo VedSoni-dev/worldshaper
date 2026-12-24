@@ -229,7 +229,7 @@ fn main() {
         let mut list: Vec<Draw> = Vec::new();
         list.push(Draw::Image { r: Rect::new(0.0, 0.0, cw, ch), id: 1, radius: 0.0, clip: every });
         text.fonts.begin(scale, 1.0);
-        bubbles.draw(if frame == 0 { 0.5 } else { 0.0 }, &ents, vcam.eye, vp, [cw, ch], &mut text, &mut list);
+        bubbles.draw(if frame == 0 { 2.2 } else { 0.0 }, &ents, vcam.eye, vp, [cw, ch], &mut text, &mut list);
         // hotbar
         let (sx, sy) = (cw * 0.5 - 9.0 * 26.0, ch - 68.0);
         list.push(Draw::Shadow { r: Rect::new(sx - 8.0, sy - 6.0, 9.0 * 52.0 + 12.0, 64.0), radius: 14.0, blur: 12.0, color: [0, 0, 0, 64], clip: every });

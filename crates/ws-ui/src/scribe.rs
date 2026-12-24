@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 /// Which hand set the words.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(u8)]
-pub enum Face {
+pub enum Typeface {
     /** IM Fell English: titles, laws */ Fell = 0, FellItalic = 1, /** small capitals: stamped labels */ FellSc = 2,
     /** Crimson Text: everything that is read */ Text = 3, TextItalic = 4, TextBold = 5,
     /** Kalam: what people say and write */ Hand = 6, /** Reenie Beanie: the chronicler's margin */ Note = 7,
@@ -57,12 +57,12 @@ impl Scribe {
     /// Mark the whole atlas for upload (after the renderer switched to it).
     pub fn mark_all_dirty(&mut self) { self.dirty = Some((0, ATLAS as u32)); }
     pub fn px(&self) -> f32 { self.px }
-    pub fn metrics(&self, face: Face, size: f32) -> FaceMetrics {
+    pub fn metrics(&self, face: Typeface, size: f32) -> FaceMetrics {
         let f = &faces()[face as usize]; let m = f.horizontal_line_metrics(size).unwrap_or(fontdue::LineMetrics { ascent: size * 0.8, descent: -size * 0.2, line_gap: 0.0, new_line_size: size });
         FaceMetrics { ascent: m.ascent, descent: -m.descent, x_height: f.metrics('x', size).height as f32 }
     }
 
-    fn shape(&mut self, s: &str, face: Face, size: f32) -> u64 {
+    fn shape(&mut self, s: &str, face: Typeface, size: f32) -> u64 {
         let mut h = FxHasher::default(); h.write(s.as_bytes()); h.write_u8(face as u8); h.write_u32((size * 16.0) as u32); let key = h.finish();
         if let Some(e) = self.shaped.get_mut(&key) { e.used = self.frame; return key; }
         let f = &faces()[face as usize]; let mut out = Shaped { glyphs: Vec::new(), width: 0.0, used: self.frame };
@@ -76,9 +76,9 @@ impl Scribe {
         out.width = x; self.shaped.insert(key, out); key
     }
     /// Width of one line in points.
-    pub fn measure(&mut self, s: &str, face: Face, size: f32) -> f32 { let k = self.shape(s, face, size); self.shaped[&k].width }
+    pub fn measure(&mut self, s: &str, face: Typeface, size: f32) -> f32 { let k = self.shape(s, face, size); self.shaped[&k].width }
     /// Set one line with its baseline at `base` (canvas pt). Longer than `max_w`: cut with an ellipsis. Returns the width used.
-    pub fn emit(&mut self, s: &str, face: Face, size: f32, x: f32, base: f32, max_w: f32) -> f32 {
+    pub fn emit(&mut self, s: &str, face: Typeface, size: f32, x: f32, base: f32, max_w: f32) -> f32 {
         let key = self.shape(s, face, size); let w = self.shaped[&key].width; let base_px = (base * self.px).round();
         if w <= max_w + 0.01 { self.place(key, usize::MAX, face, size, x, base_px); return w; }
         let ek = self.shape("\u{2026}", face, size); let ew = self.shaped[&ek].width; let limit = max_w - ew;
@@ -87,7 +87,7 @@ impl Scribe {
         { let g = &self.shaped[&key].glyphs; for i in 0..g.len() { let e = if i + 1 < g.len() { g[i + 1].1 } else { w }; if e > limit { break; } keep = i + 1; end = e; } }
         self.place(key, keep, face, size, x, base_px); self.place(ek, usize::MAX, face, size, x + end, base_px); end + ew
     }
-    fn place(&mut self, key: u64, count: usize, face: Face, size: f32, x: f32, base_px: f32) {
+    fn place(&mut self, key: u64, count: usize, face: Typeface, size: f32, x: f32, base_px: f32) {
         let glyphs = match self.shaped.get_mut(&key) { Some(s) => std::mem::take(&mut s.glyphs), None => return }; let px = self.px;
         for (gi, gx) in glyphs.iter().take(count) {
             let ix = ((x + gx) * px).round(); let slot = self.slot(face, *gi, size);
@@ -96,7 +96,7 @@ impl Scribe {
         }
         if let Some(s) = self.shaped.get_mut(&key) { s.glyphs = glyphs; }
     }
-    fn slot(&mut self, face: Face, gi: u16, size: f32) -> Slot {
+    fn slot(&mut self, face: Typeface, gi: u16, size: f32) -> Slot {
         let spx = size * self.px; let key = (face as u64) << 48 | (gi as u64) << 24 | ((spx * 8.0) as u64 & 0xFF_FFFF);
         if let Some(s) = self.slots.get(&key) { return *s; }
         let (m, bmp) = faces()[face as usize].rasterize_indexed(gi, spx);
@@ -121,7 +121,7 @@ mod tests {
     #[test]
     fn every_face_sets_text_and_cuts_with_an_ellipsis() {
         let mut s = Scribe::new(); s.begin(2.0);
-        for f in [Face::Fell, Face::FellItalic, Face::FellSc, Face::Text, Face::TextItalic, Face::TextBold, Face::Hand, Face::Note] {
+        for f in [Typeface::Fell, Typeface::FellItalic, Typeface::FellSc, Typeface::Text, Typeface::TextItalic, Typeface::TextBold, Typeface::Hand, Typeface::Note] {
             let w = s.measure("The wolves hunt at night", f, 16.0); assert!(w > 60.0 && w < 260.0, "{f:?}: {w}");
             s.quads.clear(); let used = s.emit("The wolves hunt at night", f, 16.0, 0.0, 20.0, w * 0.5); assert!(used <= w * 0.5 + 0.01 && !s.quads.is_empty(), "{f:?}");
             assert!(s.metrics(f, 16.0).ascent > 6.0);

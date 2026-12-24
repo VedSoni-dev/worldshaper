@@ -102,7 +102,7 @@ pub fn run(args: &Args) -> i32 {
                 "frame_ms_p99": frame_p99, "frame_ms_p50": frame_p50, "tick_ms_p99": tick_p99, "tick_ms_p50": tick_p50,
                 "tick": snap.tick, "entities": snap.ents.len(), "laws": snap.hud.laws.len(), "history": snap.hud.history.len(),
                 "columns": sh.as_ref().map(|s| s.cols_loaded.load(Relaxed)), "columns_in_flight": sh.as_ref().map(|s| s.cols_in_flight.load(Relaxed)), "sections": g.meshes.sections(), "meshes": g.meshes.meshed, "mesh_pending": g.meshes.pending(), "mesh_in_flight": g.meshes.in_flight(),
-                "job_q": [g.pool.queued(0), g.pool.queued(1), g.pool.queued(2), g.pool.queued(3)], "workers_busy": g.pool.busy(), "event_backlog": sh.as_ref().map(|s| s.backlog.load(Relaxed)),
+                "job_q": [g.pool.queued(0), g.pool.queued(1), g.pool.queued(2), g.pool.queued(3)], "workers_busy": g.pool.busy(), "jobs_done": g.pool.jobs_done(), "allocations": alloc::total_allocs(), "event_backlog": sh.as_ref().map(|s| s.backlog.load(Relaxed)),
                 "sim_stall_ms": sh.as_ref().map(|s| s.stall_ns.load(Relaxed) / 1_000_000), "longest_stall_ms": sh.as_ref().map(|s| s.longest_stall_ns.load(Relaxed) / 1_000_000), "sim_slips": sh.as_ref().map(|s| s.slips.load(Relaxed)),
                 "last_save_tick": sh.as_ref().map(|s| s.last_save_tick.load(Relaxed)), "hot_allocs_frame": g.hot_allocs, "hot_allocs_tick": sh.as_ref().map(|s| s.hot_allocs.load(Relaxed)),
                 "draws": rep.stats.draws, "quads": rep.stats.quads, "thermal": platform::thermal_state().label(),

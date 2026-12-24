@@ -273,7 +273,7 @@ impl Director {
                 inst.believed = Some(line);
             }
             EffectDef::Stamp { structure } => {
-                if let Some(sd) = lib.structure(*structure) && let Some(site) = self.find_site(w, if inst.site != BlockPos::default() { inst.site } else { b.at }, 6, &[0, 8, 16, 28], inst.id) && allow(&Intent::Stamp { at: site, size: sd.size }, &self.inst_ctx(w, inst, t)).ok() {
+                if let Some(sd) = lib.structure(*structure) && let Some(site) = self.find_site(w, if inst.site != BlockPos::default() { inst.site } else { b.at }, 6, &[0, 8, 16, 30, 44], inst.id) && allow(&Intent::Stamp { at: site, size: sd.size }, &self.inst_ctx(w, inst, t)).ok() {
                     let mut known = reg.structure_ix.contains_key(&sd.key);
                     if !known { let mut c = Creation::Building(sd.clone()); if validate::creation(&mut c, reg).is_ok() { ops.push(Op::Register(Box::new(c))); known = true; } }
                     if known { ops.push(Op::Stamp { structure: sd.key, at: site, turn: (inst.id % 4) as u8, rate: 8 }); inst.site = site; if inst.name.is_empty() { inst.name = sd.name.to_lowercase(); } }

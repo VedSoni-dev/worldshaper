@@ -101,7 +101,7 @@ for f, r in folder("items"):
 for f, r in folder("creatures"):
     k = first(r'key: "(\w+)"', r); d, b, s = rule_makes(r)
     CREATURES[k] = dict(file=f, tags=tags(r), drops=drop_list(top(r)), rule_drops=d, rule_blocks=b, rule_spawns=s,
-                        weight=int(first(r"habitat: \([^)]*?weight: (\d+)", r, "0")), biomes=re.findall(r'"(\w+)"', first(r"habitat: \([^)]*?biomes: \[(.*?)\]", r, "")))
+                        hp=int(first(r"\bhp: (\d+)", top(r), "0")), weight=int(first(r"habitat: \([^)]*?weight: (\d+)", r, "0")), biomes=re.findall(r'"(\w+)"', first(r"habitat: \([^)]*?biomes: \[(.*?)\]", r, "")))
 for f, r in folder("recipes"):
     ins = [(("b:" if k == "Block" else "") + key, int(n)) for k, key, n in re.findall(r'Exact\(\(kind: (\w+), key: "(\w+)"\)\), (\d+)\)', r)]
     ins += [("#" + t, int(n)) for t, n in re.findall(r'Tag\("(\w+)"\), (\d+)\)', r)]
@@ -112,6 +112,7 @@ BIOMES = {first(r'key: "(\w+)"', r): r for _, r in folder("biomes")}
 TREES = {first(r'key: "(\w+)"', r): r for _, r in folder("trees")}
 ORES = [(first(r'block: "(\w+)"', r), int(first(r"y_max: (\d+)", r, "255")), re.findall(r'"(\w+)"', first(r"biomes: \[(.*?)\]", r, ""))) for _, r in folder("ores")]
 STRUCTS = {first(r'key: "(\w+)"', r): (f, re.findall(r'"(\w+)"', first(r"palette: \[(.*?)\]", r, ""))) for f, r in folder("structures")}
+STRUCT_TAGS = {first(r'key: "(\w+)"', r): set(tags(r)) for f, r in folder("structures")}
 SPAWNED = {first(r'structure: "(\w+)"', r) for _, r in folder("structure_spawns")}
 LAW_TEXT = "".join(r for _, r in folder("laws"))
 
@@ -155,9 +156,9 @@ SURFACE = {k for k in BIOMES if k not in CAVES} | {"lumen_grotto"}      # every 
 def lives(c, biomes): return not c["biomes"] or bool(set(c["biomes"]) & biomes)
 # name, stations, bite ceiling, biomes, deepest ore (lowest y_max worth reaching), creatures, structures
 TIERS = [
-    dict(name="10 min", stations={"Hand", "Bench", "Hearth"}, bite=50, biomes={"home_valley"}, ore_y=90, creature=lambda k, c: not (set(c["tags"]) & FOES) and lives(c, {"home_valley"}), structure=lambda k, f: f.endswith("valley.ron")),
-    dict(name="1 h", stations={"Hand", "Bench", "Hearth", "Kiln", "Loom"}, bite=58, biomes=NEAR, ore_y=60, creature=lambda k, c: not (set(c["tags"]) & {"deep", "giant"}) and lives(c, NEAR), structure=lambda k, f: k not in UNDERGROUND),
-    dict(name="5 h", stations={"Hand", "Bench", "Hearth", "Kiln", "Loom", "Forge"}, bite=88, biomes=SURFACE, ore_y=30, creature=lambda k, c: not c["file"].endswith("giants.ron") and lives(c, SURFACE), structure=lambda k, f: True),
+    dict(name="10 min", stations={"Hand", "Bench", "Hearth"}, bite=50, biomes={"home_valley"}, ore_y=90, creature=lambda k, c: not (set(c["tags"]) & FOES) and c["hp"] <= 60 and lives(c, {"home_valley"}), structure=lambda k, f: f.endswith("valley.ron")),
+    dict(name="1 h", stations={"Hand", "Bench", "Hearth", "Kiln", "Loom"}, bite=58, biomes=NEAR, ore_y=91, creature=lambda k, c: not (set(c["tags"]) & {"deep", "giant"}) and c["hp"] <= 90 and lives(c, NEAR), structure=lambda k, f: k not in UNDERGROUND and not (STRUCT_TAGS[k] & {"dungeon", "underground", "vault"})),
+    dict(name="5 h", stations={"Hand", "Bench", "Hearth", "Kiln", "Loom", "Forge"}, bite=88, biomes=SURFACE, ore_y=30, creature=lambda k, c: not c["file"].endswith("giants.ron") and c["hp"] <= 300 and lives(c, SURFACE), structure=lambda k, f: "vault" not in STRUCT_TAGS[k]),
     dict(name="20 h", stations=None, bite=100, biomes=set(BIOMES), ore_y=0, creature=lambda k, c: True, structure=lambda k, f: True),
 ]
 CUT_TAGS = {"plant", "leaf", "vine", "fungus"}  # a Cut-class tool (sickle) takes these blocks whole
@@ -343,7 +344,7 @@ total = len(MADE[-1]) or 1
 for n, t in enumerate(TIERS):
     new = MADE[n] - (MADE[n - 1] if n else set())
     share = 100 * len(new) // total
-    lo, hi = [(8, 35), (20, 45), (20, 45), (5, 25)][n]
+    lo, hi = [(10, 35), (25, 45), (15, 35), (5, 20)][n]
     if not lo <= share <= hi: pacing.append(f"{t['name']}: {share}% of everything arrives here (wanted {lo}-{hi}%)")
     for kd in ("tools", "weapons", "worn", "food", "building"):
         if not any(kind_of(k) == kd for k in new): pacing.append(f"{t['name']}: nothing new to make in '{kd}'")

@@ -28,15 +28,16 @@ fn find_biome(w: &World, key: &str) -> Option<(i32, i32)> {
     None
 }
 
-struct Report { name: String, days: Vec<BTreeMap<Sym, (u32, u32)>>, extinct: Vec<Sym>, peak: u32, worst_species: (Sym, u32), mean_tick_ms: f64 }
+struct Report { worst_tick_ms: f64, name: String, days: Vec<BTreeMap<Sym, (u32, u32)>>, extinct: Vec<Sym>, peak: u32, worst_species: (Sym, u32), mean_tick_ms: f64 }
 
 /// Ten days with the player ambling round a 60 m square, so cells load, unload and reload.
-fn run_site(name: &str, at: Option<(i32, i32)>, days: u64, mode: GameMode) -> Report {
-    let s = WorldSettings { mode, ai_enabled: false, ..Default::default() };
+fn run_site(name: &str, at: Option<(i32, i32)>, days: u64, mode: GameMode) -> Report { run_site_at(name, at, days, mode, 100) }
+fn run_site_at(name: &str, at: Option<(i32, i32)>, days: u64, mode: GameMode, creature_pct: u16) -> Report {
+    let s = WorldSettings { mode, ai_enabled: false, creature_pct, ..Default::default() };
     let mut w = World::new(s, &PlayerProfile::default());
     settle(&mut w); step(&mut w, &[]);
     let home = match at { Some((x, z)) => { let y = w.generator.surface(x, z).y; let p = Vec3::new(x as f32 + 0.5, y as f32 + 2.0, z as f32 + 0.5); step(&mut w, &[Command::Teleport { x: p.x, y: p.y, z: p.z }]); p } None => w.player.pos };
-    let per_day = w.settings.ticks_per_day(); let mut out = Report { name: name.into(), days: Vec::new(), extinct: Vec::new(), peak: 0, worst_species: (Sym::NONE, 0), mean_tick_ms: 0.0 };
+    let per_day = w.settings.ticks_per_day(); let mut out = Report { worst_tick_ms: 0.0, name: name.into(), days: Vec::new(), extinct: Vec::new(), peak: 0, worst_species: (Sym::NONE, 0), mean_tick_ms: 0.0 };
     let t0 = std::time::Instant::now(); let mut seen: BTreeMap<Sym, u32> = BTreeMap::new();
     for t in 0..days * per_day {
         // a slow round: four corners, a few minutes each
@@ -44,7 +45,7 @@ fn run_site(name: &str, at: Option<(i32, i32)>, days: u64, mode: GameMode) -> Re
             let k = (t / 3000) % 4; let (dx, dz) = [(0, 0), (60, 0), (60, 60), (0, 60)][k as usize];
             let (x, z) = (home.x as i32 + dx, home.z as i32 + dz); let y = w.generator.surface(x, z).y.max(w.settings.sea_level as i32);
             step(&mut w, &[Command::Teleport { x: x as f32 + 0.5, y: y as f32 + 2.0, z: z as f32 + 0.5 }]);
-        } else { step(&mut w, &[]); }
+        } else { settle(&mut w); let a = std::time::Instant::now(); w.advance(&[]); out.worst_tick_ms = out.worst_tick_ms.max(a.elapsed().as_secs_f64() * 1000.0); }
         if t % 400 == 0 {
             let c = census(&w); let total: u32 = c.values().map(|v| v.0).sum(); out.peak = out.peak.max(total);
             for (k, v) in &c { if v.0 > out.worst_species.1 { out.worst_species = (*k, v.0); } let e = seen.entry(*k).or_default(); *e = (*e).max(v.0 + v.1); }
@@ -54,7 +55,7 @@ fn run_site(name: &str, at: Option<(i32, i32)>, days: u64, mode: GameMode) -> Re
     out.mean_tick_ms = t0.elapsed().as_secs_f64() * 1000.0 / (days * per_day) as f64;
     let last = out.days.last().cloned().unwrap_or_default();
     for (k, peak) in &seen { if *peak >= 3 && last.get(k).is_none_or(|v| v.0 + v.1 == 0) { out.extinct.push(*k); } }
-    println!("\n== {name}: {days} days, whole tick mean {:.3} ms, peak loaded {}, largest species {} x{}, births {} hunts {} spawned {} folded {}", out.mean_tick_ms, out.peak, out.worst_species.0, out.worst_species.1, w.creatures.births, w.creatures.kills_by_creatures, w.creatures.spawned, w.creatures.folded);
+    println!("\n== {name}: {days} days, whole tick mean {:.3} ms (worst {:.2}), peak loaded {}, largest species {} x{}, births {} hunts {} spawned {} folded {}", out.mean_tick_ms, out.worst_tick_ms, out.peak, out.worst_species.0, out.worst_species.1, w.creatures.births, w.creatures.kills_by_creatures, w.creatures.spawned, w.creatures.folded);
     let mut keys: Vec<Sym> = seen.keys().copied().collect(); keys.sort();
     for k in keys { let row: Vec<String> = out.days.iter().map(|d| d.get(&k).map(|v| format!("{}+{}", v.0, v.1)).unwrap_or_else(|| "0".into())).collect(); println!("  {:<16} {}", k.as_str(), row.join("  ")); }
     if !out.extinct.is_empty() { println!("  GONE: {:?}", out.extinct); }
@@ -101,4 +102,12 @@ fn check(r: &Report) {
     println!("first night log: {log:#?}\nfirst hit on the player: {first_hit:?}, hp {} -> {}", hp0 / 1000, w.player.hp / 1000);
     // standing still in the lit village, the first day and dusk must be safe
     assert!(first_hit.as_ref().is_none_or(|h| h.0 > per_day / 2), "attacked in daylight on day one: {first_hit:?}");
+}
+
+/// Density turned up until about 600 creatures are loaded on real terrain: the whole tick (not only the
+/// creature phase) must stay far inside the budget.
+#[test] #[ignore] fn six_hundred_on_real_terrain() {
+    let r = run_site_at("home valley at 300 % density", None, 2, GameMode::Peaceful, 300);
+    assert!(r.peak >= 450, "only {} creatures loaded", r.peak);
+    assert!(r.mean_tick_ms < 2.5, "whole tick mean {:.3} ms", r.mean_tick_ms);
 }

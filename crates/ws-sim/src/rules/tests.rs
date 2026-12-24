@@ -1059,15 +1059,15 @@ fn caps_hold_and_state_survives_a_save() {
     e.compile(w.reg.clone(), &[]);
     e.section_unloading(&w, SectionPos::new(0, 0, 0)); e.section_loaded(&w, SectionPos::new(0, 0, 0), 0);
     w.engine = e;
-    // 12 000 triggers in one tick, three rules each: 8192 are kept, at most 8000 rules are evaluated per
-    // tick and never part of a trigger's rules, the rest wait their turn
+    // 12 000 triggers in one tick, three rules each: 8192 are kept, triggers get three quarters of the 8000
+    // evaluations of a tick and never part of a trigger's rules, the rest wait their turn
     for i in 0..12_000 { fire_ev!(w, Ev::cell(Trig::Hit, bp(i % 32, 10, (i / 32) % 32))); }
     w.step();
     let s = w.engine.stats;
-    assert!(s.evals <= l::RULE_EVALS_PER_TICK && s.evals > l::RULE_EVALS_PER_TICK - 70 && s.evals == 3 * s.events, "{s:?}");
+    assert!(s.evals <= l::RULE_EVALS_PER_TICK / 4 * 3 && s.evals > l::RULE_EVALS_PER_TICK / 4 * 3 - 70 && s.evals == 3 * s.events, "{s:?}");
     assert_eq!(s.dropped_events, 12_000 - 2 * l::EVENTS_PER_TICK as u64);
     assert_eq!(counter(&w, "c_hits"), s.events as i32);
-    w.run(3);
+    w.run(4);
     assert_eq!(counter(&w, "c_hits"), 2 * l::EVENTS_PER_TICK as i32, "queued triggers are not lost");
     // neighbour changes are the first to be dropped when the queue is full
     for i in 0..5000 { fire_ev!(w, Ev::cell(Trig::Hit, bp(i % 32, 10, (i / 32) % 32))); }

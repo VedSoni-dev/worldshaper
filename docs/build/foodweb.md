@@ -59,21 +59,80 @@ Formulas from properties.md, at 20 TPS and a 20 minute day:
 6. **Dark things do not breed.** Gloamers and wickflies are removed at dawn where daylight reaches and live 32 / 22 minutes otherwise; they exist only through spawning.
 
 ## Per biome
-| Biome | Residents |
-|---|---|
-| Home valley | woolback, fenhen, longear, hum-bee, driftfish, dawnwren, wickfly (night), stiltwader |
-| Paleleaf wood | branchdeer, tusker, wolf, longear, hum-bee, dawnwren, duskowl, needlehog, wickfly, mossback (rare), paleking (rare) |
-| Pinehold | wolf, branchdeer, needlehog, duskowl, dawnwren |
-| Fen | fenhen, tusker, bogmaw, driftfish, stiltwader, wickfly, mossback (rare) |
-| Dry steppe | woolback, longear, hum-bee, dustrunner, talonkite, skyray |
-| Saltflat | shorepincher, dustrunner, talonkite, tidegull, skyray |
-| Highcrag | cragbuck, cragcat, talonkite |
-| Snowfell | frostox, cragbuck, branchdeer, wolf, paleking (rare) |
-| Shore | shorepincher, driftfish, tidegull, stiltwader, spinefin |
-| Open sea | driftfish, spinefin, tidegull, skyray, deepsinger (rare) |
-| Lumen grotto | lanternmoth, lumensnail, flitterbat |
-| Keening hollows | burrowjaw, stonehusk, lanternmoth, flitterbat |
-| Any dark place | gloamer (light <= 3), flitterbat (caves) |
+Generated from the `habitat` fields of `creatures/*.ron` (170 species). "Night" = tagged `dark` or spawning only at light 7 or less.
+
+### Base biomes
+| Biome | Grazers, prey, insects | Hunters | Night and rare |
+|---|---|---|---|
+| Home valley | woolback, fenhen, longear, driftfish, hum_bee, dawnwren, bloomhind, loamturner, swapvole, rainworm, mirefoot, briarcropper, wardgoose, loomgrub, dungroller, skeinfloater, stalkblade, huskweevil, fenskimmer, rootnose, mockerhen, plodder, glassminnow, rainleaper, bankhopper, ferryback, fisherjay, longskein, duskwheel | stiltwader, slipfang, reedlurk, raftpaw | wickfly, boneherd, weeper, tallowman, duskmare, silkwing; rare: strawking, moonmoth, cloudhull |
+| Paleleaf wood | longear, branchdeer, tusker, hum_bee, dawnwren, needlehog, dousewisp, bloomhind, loamturner, swapvole, rainworm, briarcropper, loomgrub, skeinfloater, stalkblade, mournstork, rootnose, pocketglider, mockerhen, plodder, glassminnow, fisherjay, duskwheel, leafglider | wolf, slipfang, snarewidow, reedlurk | duskowl, wickfly, barrowwight, boneherd, weeper, fogstrider, tallowman, dirgecaller, glyphmoth, gnawling, silkwing, duskloper; rare: mossback, paleking, barrowlord, strawking, moonmoth, pinefather, boughreacher, honeypaw |
+| Pinehold | branchdeer, dawnwren, needlehog, dousewisp, sapgnawer, swapvole, rootnose, pocketglider, glassminnow, rainleaper, leafglider | wolf, slipfang, snarewidow, driftfox | duskowl, barrowwight, rimeghast, weeper, knellghast, fogstrider, tallowman, dirgecaller, glyphmoth, gnawling, duskloper; rare: moonmoth, pinefather, honeypaw, drifthauler |
+| Fen | fenhen, tusker, driftfish, dousewisp, sapgnawer, loamturner, rainworm, mirefoot, wardgoose, skeinfloater, mournstork, fenskimmer, mockerhen, glassminnow, rainleaper, bankhopper, ferryback, fisherjay, longskein, duskwheel | bogmaw, stiltwader, marshadder, reedlurk, raftpaw | wickfly, bogcandle, weeper, fogstrider, gnawling, drownlight; rare: mossback, mistmother, cloudhull |
+| Dry steppe | woolback, longear, hum_bee, dustrunner, stormwick, tuftbounder, whistlepup, sparkfleece, dungroller, stalkblade, huskweevil, popbeetle, mournstork, galehorn, cinderskink, plodder, dunehauler, longskein, duskwheel, sunmote | talonkite, grassprowl, marshadder, screemonitor, pitmaw, heckler | barrowwight, boneherd, fellwing, duskmare, dirgecaller; rare: skyray, barrowlord, strawking, thunderhoof, noontyrant, unmoored, cloudhull |
+| Saltflat | shorepincher, dustrunner, tidegull, drywight, stormwick, tuftbounder, popbeetle, wrackpicker, cinderskink, dunehauler, surfrunner, sunmote | talonkite, screemonitor, pitmaw, heckler | fellwing, duskmare; rare: skyray, noontyrant, unmoored, cloudhull |
+| Highcrag | cragbuck, stormwick, bellram, whistlepup, swapvole, briarcropper, sparkfleece, popbeetle, scarpstrider, cinderskink, squallwing, sunmote | cragcat, talonkite, screemonitor, cragsail | fellwing, knellghast, glyphmoth; rare: unmoored, hollowhorn, snowsleeper, stormcoil |
+| Snowfell | branchdeer, cragbuck, frostox, snowpuff, bellram, scarpstrider, rockloller, longskein | wolf, driftfox | rimeghast, knellghast; rare: paleking, snowsleeper, honeypaw, rimewalker, drifthauler, stormcoil |
+| Shore | driftfish, shorepincher, tidegull, wardgoose, wrackpicker, fenskimmer, rainleaper, bankhopper, ferryback, reefwright, coralbeak, anemone_darter, bloatfish, inkwhirl, sandskate, spongeback, driftbell, kelpox, rockloller, surfrunner, fisherjay, longskein, squallwing | stiltwader, spinefin, pitmaw, raftpaw, tanglehand, cragsail | tidewalker, bone_shoal, drownlight |
+| Open sea | driftfish, tidegull, reefwright, coralbeak, anemone_darter, bloatfish, inkwhirl, sandskate, spongeback, driftbell, skipfin, kelpox, rockloller, farwing, squallwing, sunmote | spinefin, tanglehand | lurelight, widemaw, bone_shoal, drownlight; rare: skyray, deepsinger, trenchback, ventwyrm, cloudhull, stormcoil |
+| Lumen grotto | lanternmoth, lumensnail, nullmite, mossgrim | - | -; rare: capfather |
+| Keening hollows | lanternmoth, choirling, shardling, nullmite | - | burrowjaw; rare: stonehusk, shardmother |
+
+### Wild biomes (5 to 9 species each)
+| Biome | Grazers, prey, insects | Hunters | Night and rare |
+|---|---|---|---|
+| Blossom terraces | longear, hum_bee, dawnwren, bloomhind, loomgrub, skeinfloater, mockerhen | stiltwader, slipfang | - |
+| Heather moor | woolback, longear, hum_bee, briarcropper, longskein | wolf, talonkite, marshadder | barrowwight |
+| Mistwood | branchdeer, needlehog, pocketglider | wolf, snarewidow | duskowl, fogstrider, gnawling; rare: mossback |
+| Flatcrown veldt | tuftbounder, whistlepup, dungroller, mournstork, galehorn | grassprowl, heckler | -; rare: thunderhoof, boughreacher |
+| Fig jungle | tusker, pocketglider, mockerhen, leafglider, figsnatcher | marshadder, snarewidow | duskowl, wickfly |
+| Palm strand | driftfish, shorepincher, tidegull, wrackpicker, rockloller, surfrunner | pitmaw, raftpaw | tidewalker |
+| Lichen barrens | frostox, snowpuff, longskein | wolf, driftfox | rimeghast; rare: drifthauler |
+| Sky meadow | hum_bee, cragbuck, bellram, whistlepup, sparkfleece, scarpstrider | cragcat, talonkite, cragsail | - |
+| Chalk downs | woolback, longear, stalkblade, huskweevil, plodder, duskwheel | grassprowl, slipfang | boneherd |
+| Black mire | tusker, mirefoot, mournstork, glassminnow | bogmaw, marshadder | wickfly, bogcandle, gnawling |
+| Amber grove | branchdeer, dawnwren, needlehog, sapgnawer, rootnose | slipfang | glyphmoth, duskloper; rare: honeypaw |
+| Glass dunes | drywight, tuftbounder, popbeetle, cinderskink, dunehauler, sunmote, shardstrider | screemonitor, pitmaw | - |
+| Inverted forest | dousewisp, swapvole, skeinfloater, pocketglider, leafglider, skyhanger | snarewidow | duskowl, duskloper |
+| Bone orchard | longear, briarcropper, mournstork, boneshell | wolf | barrowwight, boneherd, dirgecaller, gnawling |
+| Singing mesa | dustrunner, stormwick, whistlepup, sparkfleece, popbeetle, cinderskink | talonkite, screemonitor, ringstalker | - |
+| Ember steppe | dustrunner, whistlepup, dungroller, popbeetle, cinderskink, emberhart | screemonitor, heckler | fellwing |
+| Lantern marsh | fenhen, mirefoot, fenskimmer, glassminnow, lanterntoad | bogmaw, stiltwader | wickfly, bogcandle |
+| Rime spires | branchdeer, frostox, snowpuff | driftfox | rimeghast, knellghast, hoarmoth; rare: rimewalker |
+| Whorl wood | branchdeer, hum_bee, bloomhind, rootnose, blinkhare | slipfang | duskowl, glyphmoth; rare: paleking |
+| Stranded reef | shorepincher, tidegull, popbeetle, wrackpicker, surfrunner, airshoal | stiltwader, pitmaw | tidewalker |
+
+Anywhere (`biomes: []`), limited by light, depth or caves: gloamer, flitterbat, telltale, waylost, dimwalker, hushling, wickhound, gloomstalker, clatterbones, slagling, droplurk, stonegrub, orewhisker, mirelick, delver, harrowback, pilgrim, slagmother.
+
+### How the wild webs work
+Each wild biome has a fast-breeding prey base, a larger grazer, at least one hunter that can take them (a native hunter takes prey up to twice its own Size), and something for the night.
+| Biome | Prey base -> hunter | Signature animal (`creatures/wild.ron`) |
+|---|---|---|
+| Blossom terraces | longear, dawnwren, mockerhen -> slipfang; stiltwader fishes the pools | bloomhind (dye from the flower fields) |
+| Heather moor | longear, woolback, briarcropper -> wolf; talonkite and marshadder take the small | - |
+| Mistwood | branchdeer, needlehog, pocketglider -> wolf, duskowl, snarewidow | fogstrider at night |
+| Flatcrown veldt | whistlepup, tuftbounder, galehorn -> grassprowl; heckler and mournstork clean up | boughreacher browses the flatcrowns |
+| Fig jungle | figsnatcher, leafglider, mockerhen -> snarewidow, marshadder, duskowl | **figsnatcher** |
+| Palm strand | surfrunner, shorepincher, driftfish -> pitmaw, raftpaw | - |
+| Lichen barrens | snowpuff, longskein, frostox -> driftfox, wolf | - |
+| Sky meadow | whistlepup, cragbuck, sparkfleece -> cragcat, talonkite, cragsail | bellram guards the ledges |
+| Chalk downs | longear, woolback, duskwheel -> grassprowl, slipfang; weevils -> stalkblade | - |
+| Black mire | glassminnow, mirefoot, tusker -> bogmaw, marshadder; gnawlings after dark | - |
+| Amber grove | needlehog, rootnose, branchdeer -> slipfang, honeypaw | sapgnawer (resin from the goldlarch) |
+| Glass dunes | tuftbounder, cinderskink, shardstrider -> screemonitor, pitmaw | **shardstrider** |
+| Inverted forest | leafglider, pocketglider, swapvole, skyhanger -> snarewidow, duskowl | **skyhanger** |
+| Bone orchard | longear, boneshell, briarcropper -> wolf; mournstork and gnawlings scavenge | **boneshell** |
+| Singing mesa | whistlepup, dustrunner, sparkfleece -> ringstalker, screemonitor, talonkite | **ringstalker** |
+| Ember steppe | whistlepup, dustrunner, emberhart -> heckler, screemonitor; fellwing at night | **emberhart** |
+| Lantern marsh | wickfly -> lanterntoad -> stiltwader; glassminnow, fenhen, mirefoot -> bogmaw | **lanterntoad** |
+| Rime spires | snowpuff, branchdeer, frostox -> driftfox, rimewalker | **hoarmoth** |
+| Whorl wood | blinkhare, rootnose, bloomhind, branchdeer -> slipfang, duskowl | **blinkhare** |
+| Stranded reef | airshoal -> tidegull, stiltwader (their `fish` rules); shorepincher, surfrunner -> pitmaw | **airshoal** |
+
+- The ten new species breed like their role: prey 18 to 40, ringstalker 4. Hoarmoth has no Breeds and lives by spawning.
+- New local signals: `lamp_out`, `air_scatter`, `fig_alarm`. None chain.
+- Habitat `y_max` was raised for hum_bee and whistlepup (230), dustrunner (200), and shorepincher, wrackpicker, surfrunner, tidewalker, stiltwader (120) so they fit the higher or inland biomes they were given.
+- No species is without a home: every one lists a biome or has `biomes: []`, which means anywhere its light, depth and cave limits allow.
+- Not placed in wild biomes on purpose: sea fish (water deeper than about 7 blocks is `open_sea` on every coast), cave species (they use `in_caves` under any biome), and the giants except thunderhoof (veldt).
 
 ## Tuning
 - More or fewer of a species: `habitat.weight` (1 = once-a-world rare, 30 = everywhere).

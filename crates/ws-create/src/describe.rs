@@ -113,7 +113,9 @@ pub fn parse(words: &[String], lx: &'static Lexicon) -> Parsed {
                 after_and = false;
             }
             Class::Part => {
-                if matches!(fill, Fill::Target | Fill::Into | Fill::WhenObj) { if let Some(c) = cur.as_mut() && let Some(n) = np!(c) { n.text.push(surface); } }
+                let place = if !clause_mode && fill == Fill::Head && p.head.nouns.is_empty() && e.d.is_empty() { match e.part { Some(PartKind::Garden) => lx.exact("park"), Some(PartKind::Turret) => lx.exact("tower"), Some(PartKind::Wall) => lx.exact("wall"), _ => None } } else { None };
+                if let Some(n) = place { p.head.noun(n, &surface); }
+                else if matches!(fill, Fill::Target | Fill::Into | Fill::WhenObj) { if let Some(c) = cur.as_mut() && let Some(n) = np!(c) { n.text.push(surface); } }
                 // "made of turtle shell": the part of a creature, not the creature.
                 else if fill == Fill::Material && p.materials.last().is_some_and(|m| lx.kind_of(m.0) == ThingKind::Creature) && pend_adjs.is_empty() { p.dead.push(p.materials.len() - 1); if e.d.iter().any(|(k, v)| *v > 0 && matches!(k, P::Armor | P::Sharp)) { p.of_adjs.push(AdjUse { e, mult: 0.6, neg: false }); } }
                 else { p.parts.push(PartUse { e, adjs: std::mem::take(&mut pend_adjs), colour: pend_col.take(), material: pend_mat.take().map(|m| m.0), num: num.take(), neg: neg ^ t.hit.negated }); neg = false; mult = 1.0; }
@@ -138,7 +140,7 @@ pub fn parse(words: &[String], lx: &'static Lexicon) -> Parsed {
             },
             Class::Verb => {
                 let part = t.hit.participle; let n = neg ^ t.hit.negated;
-                let pre = !clause_mode && fill == Fill::Head && matches!(next(i), Some(Class::Noun | Class::Kind)) && (part || p.head.nouns.is_empty());
+                let pre = !clause_mode && fill == Fill::Head && matches!(next(i), Some(Class::Noun | Class::Kind)) && ((part && p.head.group.is_none()) || (p.head.nouns.is_empty() && p.head.group.is_none() && p.kind.is_none()));
                 // "knocks enemies into the air": the second phrase finishes the first verb.
                 let finishes = e.act == Some(Act::Launch) && surface.contains(' ') && cur.as_ref().is_some_and(|c| c.verb.is_some_and(|v| v.act == Some(Act::Push)));
                 if finishes { let c = cur.as_mut().unwrap(); c.verb = Some(e); fill = Fill::None; }
@@ -371,6 +373,7 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         for u in &pu.adjs { if (u.e.x == 0 || !u.e.d.is_empty()) && part != PartKind::Eyes { let before = d.mods.len(); let mut u2 = u.clone(); u2.neg = false; apply_adj(d, &u2, 0.4); d.mods.truncate(before); } }
         if let Some(c) = pu.colour { if d.colours.is_empty() { d.colours.push(make::look(&d.c).base); } d.colours.push(c); }
         let (a, b) = e.stem(); d.mods.push((1, 60, Stem::new(a, b)));
+        if kind == ThingKind::Creature { d.notes.push(format!("It has {}{}.", match pu.num { Some(n) if n != 1 => format!("{n} "), _ => String::new() }, e.word())); }
     }
 
     // Describing words.
@@ -406,7 +409,7 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
             for u in &c.adjs {
                 if timed && matches!(kind, ThingKind::Creature | ThingKind::Item) && !u.neg && let Some((prop, dv)) = u.e.d.iter().copied().max_by_key(|x| x.1.abs()) {
                     let mut ok = false;
-                    for (w, t) in &whens { if let Some(r) = self_mod(*w, t.as_ref().map(|t| t.sel.clone()), prop, (dv as f32 * u.mult) as i16, kind, reg) { d.explicit.push(r); ok = true; conditional.push(format!("becomes {} {}", u.e.word(), w.label(t.as_ref().map(|t| t.label.as_str()).unwrap_or(""), kind))); } }
+                    for (w, t) in &whens { if let Some(r) = self_mod(*w, t.as_ref().map(|t| t.sel.clone()), prop, (dv as f32 * u.mult) as i16, kind, reg) { d.explicit.push(r); ok = true; conditional.push(format!("is {} only {}", u.e.word(), w.label(t.as_ref().map(|t| t.label.as_str()).unwrap_or(""), kind))); } }
                     if ok { let (a, b) = u.e.stem(); d.mods.push((2, 40, Stem::new(a, b))); continue; }
                 }
                 if timed && kind == ThingKind::Block && !u.neg { d.notes.push(format!("A block cannot change with the hour, so it is always {}.", u.e.word())); }
@@ -435,7 +438,7 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         if c.neg {
             for (k, dv) in &v.d { if *dv > 0 { d.zero(*k); } }
             let stem = v.act.map(|act| negate(d, act, reg)).unwrap_or("ever");
-            d.does.push(format!("does not {}", v.word())); d.mods.push((3, 40, Stem::one(stem))); continue;
+            d.does.push(if c.said.is_empty() || c.said.ends_with("ing") { format!("does not {}", v.word()) } else if c.said.ends_with('s') { format!("never {}", c.said) } else { format!("does not {}", c.said) }); d.mods.push((3, 40, Stem::one(stem))); continue;
         }
         for (k, dv) in &v.d { d.add(*k, (*dv as f32 * if c.mult > 0.0 { c.mult } else { 1.0 }) as i16); }
         let Some(mut act) = v.act else { d.mods.push((3, 50, Stem::new(a, b))); if v.d.iter().all(|x| !make::legal(kind, x.0)) && !v.d.is_empty() { d.notes.push(format!("{} cannot {}.", capital(&acts::article(&kname)), v.word())); } continue };
@@ -444,7 +447,9 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         // "fears the dark", "worships the moon": some nouns are times and weathers, not things.
         if matches!(act.style(), Style::Seeker) || matches!(act, Act::Sing | Act::Howl) { if let Some(w) = tnoun.and_then(|n| n.when) { if kind == ThingKind::Block && matches!(act, Act::Follow | Act::Worship) && matches!(w, When::Day | When::Lit) { d.add(P::Sunfed, 40); d.does.push("turns to the light and needs it".into()); d.mods.push((3, 50, Stem::one("sun"))); continue; } whens.push((if act == Act::Worship && w == When::Night { When::Moonrise } else if act == Act::Worship && w == When::Day { When::Dawn } else { w }, None)); target = None; } }
         // What only a creature can do becomes its nearest meaning for other things.
-        if kind != ThingKind::Creature { act = match act { Act::Flee => Act::Scare, Act::Follow => Act::Pull, Act::Worship => Act::Awe, Act::Guard => Act::Mod(P::Armor, 45), a => a }; }
+        if kind != ThingKind::Creature { let was = act; act = match act { Act::Flee => Act::Scare, Act::Follow => Act::Pull, Act::Worship => Act::Awe, Act::Guard => Act::Mod(P::Armor, 45), a => a }; if act != was { stem = Stem::one(match act { Act::Scare => "dread", Act::Pull => "lode", Act::Awe => "awe", _ => "aegis" }); } }
+        // "lights up caves", "freezes water": acting on blocks happens around it, now and then.
+        if target.as_ref().is_some_and(|t| t.block) { if let Act::Mod(prop, dv) = act { d.add(prop, dv as i16); d.mods.push((3, 50, stem)); continue; } if act.style() == Style::Directed && kind != ThingKind::Spell { ambient = true; } }
         match act {
             Act::Fertilize if things[ci].is_some() => act = Act::Drop,
             Act::Fertilize if target.is_none() && kind != ThingKind::Spell && kind != ThingKind::Item => { d.mods.push((3, 50, stem)); continue; }
@@ -462,7 +467,7 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
                 else if cl.act == Act::Trail && cl.target.is_none() { cl.act = Act::Ooze; }
                 else if cl.act == Act::Spawn && cl.target.is_none() && kind == ThingKind::Creature { cl.act = Act::Split; }
             }
-            Act::Transform => { if let Some(t) = things[ci] { let l = if c.into.is_empty() { c.target.label() } else { c.into.label() }; cl.into = Some(Target { thing: Some(t), label: article(&if l.is_empty() { reg.name(t).to_lowercase() } else { l }), ..Default::default() }); stem = Stem::one(&naming::letters(reg.name(t))); } }
+            Act::Transform => { if let Some(t) = things[ci] { let l = if c.into.is_empty() { c.target.label() } else { c.into.label() }; let l = if l.is_empty() { reg.name(t).to_lowercase() } else { l }; cl.into = Some(Target { thing: Some(t), label: if t.kind == ThingKind::Block { l } else { article(&l) }, ..Default::default() }); stem = Stem::one(&naming::letters(reg.name(t))); } }
             Act::Rain | Act::Storm | Act::Snow | Act::Fog | Act::Clear => { if let Some(n) = tnoun { rain_of(d, n, lx, reg); cl.target = None; if kind == ThingKind::Spell { continue; } } }
             _ => {}
         }
@@ -529,7 +534,7 @@ fn building_from(p: &Parsed, head: Option<&'static Lex>, mods: &[(&'static Lex, 
     let mut notes: Vec<String> = Vec::new(); let mut label: Option<String> = None; let mut mat_word: Option<String> = None;
     let block_of = |e: &'static Lex, notes: &mut Vec<String>| -> Option<Sym> {
         let k = lx.kind_of(e); let c = make::archetype(e, lx, reg);
-        if k == ThingKind::Block && reg.block_ix.contains_key(&c.thing().key) && reg.bprops(reg.block_id(c.thing().key)).get(P::Solid) >= 50 { return Some(c.thing().key); }
+        if k == ThingKind::Block && reg.block_ix.contains_key(&c.thing().key) && reg.bprops(reg.block_id(c.thing().key)).get(P::Solid) >= 50 { let key = c.thing().key; return Some(if reg.tags(Thing::block(key)).contains(&Sym::new("trunk")) && reg.block_ix.contains_key(&Sym::new("plank")) && e.word() == "wood" { Sym::new("plank") } else { key }); }
         if let Creation::Item(i) = &c && reg.block_ix.contains_key(&i.places) { return Some(i.places); }
         let near = building::nearest_block(&make::props(&c), make::look(&c), reg)?;
         notes.push(format!("{} cannot be built with here; {} is the closest that can.", naming::title(e.word()), reg.name(Thing::block(near)).to_lowercase())); Some(near)

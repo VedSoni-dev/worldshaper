@@ -10,6 +10,8 @@ fn quiet_world() -> World {
     let s = WorldSettings { villager_count: 0, ai_enabled: false, weather: WeatherMode::Off, ..Default::default() };
     let mut w = World::new(s, &PlayerProfile::default());
     for _ in 0..80 { settle(&mut w); w.advance(&[]); }
+    let noon = w.time.day_len() / 4;
+    crate::time::set_clock(&mut w, noon);
     w
 }
 /// One tick of the phases this agent owns, with the rule phase timed.
@@ -41,6 +43,7 @@ fn real_world_rule_phase_at_full_load() {
         }
         w.ents.rebuild_grid(w.player.pos);
         creatures = crate::spawn::creature_total(&w);
+        for e in &mut w.ents.list { e.hp = 60_000; e.hp_max = 60_000; } // they are here to be prodded, not to die
         let blocks = ["meadow_turf", "tall_grass", "paleleaf_log", "paleleaf_leaves"].map(Sym::new);
         let laws = load_laws(&blocks, &species[..species.len().min(12)]);
         w.rules.0.compile(w.reg.clone(), &laws);
@@ -60,7 +63,6 @@ fn real_world_rule_phase_at_full_load() {
             let s = *w.rules.stats();
             assert!(s.evals <= l::RULE_EVALS_PER_TICK, "{} evaluations in one tick", s.evals);
             evals_max = evals_max.max(s.evals); fired += s.fired as u64; ticking = s.ticking;
-            if run == 0 && (t < 3 || t == 500) { println!("DEBUG t{t}: {s:?} alive {}", w.ents.list.iter().filter(|e| e.alive).count()); }
         }
         let h = w.state_hash();
         if run == 0 { hash = h; } else { assert_eq!(hash, h, "the load run is deterministic"); }

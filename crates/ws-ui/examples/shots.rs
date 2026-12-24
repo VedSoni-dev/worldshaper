@@ -142,28 +142,28 @@ fn materials(ui: &mut Ui, reg: &Registry) {
     for (i, (st, name)) in stuffs.iter().enumerate() {
         let r = Rect::new(30.0 + (i % 4) as f32 * 150.0, 24.0 + (i / 4) as f32 * 118.0, 130.0, 92.0);
         ui.stuff(r, *st).lift(4.0).thick(if i % 2 == 0 { 0.0 } else { 5.0 }).seed(i as u32 + 3).tint(if *st == Stuff::Cloth { rgb(0x8E2F2A) } else { [255; 4] }).curl(if *st == Stuff::Paper { 0.8 } else { 0.0 }).radius(if *st == Stuff::Brass { 8.0 } else { 2.0 }).draw();
-        let c = if matches!(st, Stuff::Leather | Stuff::Stone | Stuff::Cloth) { rgb(0xF3ECDB) } else { ink }; ui.write(r.x + 12.0, r.y + 8.0, name, Face::Fell, 20.0, c);
+        let c = if matches!(st, Stuff::Leather | Stuff::Stone | Stuff::Cloth) { rgb(0xF3ECDB) } else { ink }; ui.write(r.x + 12.0, r.y + 8.0, name, Typeface::Fell, 20.0, c);
     }
     let edges = [(Edge::Straight, "Straight"), (Edge::Deckle, "Deckle"), (Edge::Torn, "Torn"), (Edge::Jagged, "Jagged"), (Edge::Stitched, "Stitched"), (Edge::Chipped, "Chipped"), (Edge::Notched, "Notched"), (Edge::Dotted, "Dotted")];
     for (i, (e, name)) in edges.iter().enumerate() {
         let r = Rect::new(650.0 + (i % 4) as f32 * 152.0, 24.0 + (i / 4) as f32 * 118.0, if *e == Edge::Notched { 30.0 } else { 130.0 }, 92.0);
         let st = match e { Edge::Stitched => Stuff::Leather, Edge::Chipped => Stuff::Stone, Edge::Notched => Stuff::Cloth, _ => Stuff::Paper };
         ui.stuff(r, st).edge(*e).lift(3.0).seed(i as u32 * 5 + 1).tint(if st == Stuff::Cloth { rgb(0x8E2F2A) } else { [255; 4] }).rot(if *e == Edge::Torn { -0.04 } else { 0.0 }).draw();
-        ui.write(r.x + if *e == Edge::Notched { 40.0 } else { 12.0 }, r.y + 30.0, name, Face::TextItalic, 15.0, if matches!(st, Stuff::Leather | Stuff::Stone) { rgb(0xF3ECDB) } else if *e == Edge::Notched { rgb(0xF3ECDB) } else { ink });
+        ui.write(r.x + if *e == Edge::Notched { 40.0 } else { 12.0 }, r.y + 30.0, name, Typeface::TextItalic, 15.0, if matches!(st, Stuff::Leather | Stuff::Stone) { rgb(0xF3ECDB) } else if *e == Edge::Notched { rgb(0xF3ECDB) } else { ink });
     }
     // A page with type, ink and drawings.
     let page = Rect::new(30.0, 270.0, 600.0, 420.0); ui.stuff(page, Stuff::Paper).edge(Edge::Deckle).lift(5.0).thick(6.0).curl(0.6).seed(11).draw();
-    ui.write(page.x + 26.0, page.y + 16.0, "Wolves hunt at night", Face::Fell, 30.0, ink);
-    ui.write(page.x + 26.0, page.y + 56.0, "What you hunted by day now hunts you after dark.", Face::Text, 17.0, ink);
-    ui.write(page.x + 26.0, page.y + 80.0, "Because you killed nine wolves in the paleleaf wood.", Face::TextItalic, 16.0, rgba(0x2B2520, 0.75));
-    ui.write(page.x + 26.0, page.y + 104.0, "Laws 17 active", Face::FellSc, 14.0, ink); ui.write(page.x + 170.0, page.y + 102.0, "0123456789 Bold face", Face::TextBold, 16.0, ink);
-    ui.hand(page.x + 330.0, page.y + 150.0, "34 trees. I counted.", Face::Note, 24.0, rgba(0x3A2E5C, 0.9), 1.0, 3);
-    ui.hand(page.x + 330.0, page.y + 182.0, "Then I will bake tonight.", Face::Hand, 17.5, ink, 1.0, 8);
+    ui.write(page.x + 26.0, page.y + 16.0, "Wolves hunt at night", Typeface::Fell, 30.0, ink);
+    ui.write(page.x + 26.0, page.y + 56.0, "What you hunted by day now hunts you after dark.", Typeface::Text, 17.0, ink);
+    ui.write(page.x + 26.0, page.y + 80.0, "Because you killed nine wolves in the paleleaf wood.", Typeface::TextItalic, 16.0, rgba(0x2B2520, 0.75));
+    ui.write(page.x + 26.0, page.y + 104.0, "Laws 17 active", Typeface::FellSc, 14.0, ink); ui.write(page.x + 170.0, page.y + 102.0, "0123456789 Bold face", Typeface::TextBold, 16.0, ink);
+    ui.hand(page.x + 330.0, page.y + 150.0, "34 trees. I counted.", Typeface::Note, 24.0, rgba(0x3A2E5C, 0.9), 1.0, 3);
+    ui.hand(page.x + 330.0, page.y + 182.0, "Then I will bake tonight.", Typeface::Hand, 17.5, ink, 1.0, 8);
     let kinds = [(InkKind::Ink, "ink"), (InkKind::Pencil, "pencil"), (InkKind::Wet, "wet"), (InkKind::Crayon, "crayon"), (InkKind::Thread, "thread"), (InkKind::Stitch, "stitch"), (InkKind::Gold, "gold"), (InkKind::Carve, "carve")];
     for (i, (k, name)) in kinds.iter().enumerate() {
         let y = page.y + 146.0 + i as f32 * 26.0; let col = match k { InkKind::Thread | InkKind::Stitch => rgb(0x9A2A1F), InkKind::Gold => rgb(0xC9A24A), InkKind::Crayon => rgb(0x3A5C9A), _ => ink };
         let pen = Pen::new(*k, if matches!(k, InkKind::Thread | InkKind::Stitch | InkKind::Crayon) { 3.0 } else { 1.6 }, col).seed(i as u32 + 1);
-        ui.stroke_path(&pen, &[[page.x + 30.0, y], [page.x + 80.0, y - 8.0], [page.x + 130.0, y + 6.0], [page.x + 180.0, y - 4.0], [page.x + 230.0, y]]); ui.write(page.x + 244.0, y - 12.0, name, Face::TextItalic, 14.0, rgba(0x2B2520, 0.7));
+        ui.stroke_path(&pen, &[[page.x + 30.0, y], [page.x + 80.0, y - 8.0], [page.x + 130.0, y + 6.0], [page.x + 180.0, y - 4.0], [page.x + 230.0, y]]); ui.write(page.x + 244.0, y - 12.0, name, Typeface::TextItalic, 14.0, rgba(0x2B2520, 0.7));
     }
     let wolf = Thing::creature(Sym::new("wolf")); let subjects = [Sketch::of_thing(wolf, reg), Sketch::Tree(TreeShape::Round), Sketch::Moon, Sketch::Block(Shape::Cube), Sketch::of_thing(Thing::creature(Sym::new("fenhen")), reg), Sketch::Flame, Sketch::House, Sketch::of_thing(Thing::item(Sym::new("pick")), reg), Sketch::Tree(TreeShape::Cone), Sketch::Bread];
     for (i, sk) in subjects.iter().enumerate() { let r = Rect::new(page.x + 26.0 + (i % 5) as f32 * 112.0, page.y + 366.0 - 150.0 + (i / 5) as f32 * 0.0 + if i >= 5 { 100.0 } else { 0.0 } - if i < 5 { -0.0 } else { 0.0 } + 0.0, 96.0, 96.0).offset(0.0, if i < 5 { 148.0 - 150.0 + 150.0 - 148.0 } else { 0.0 }); let _ = r; }
@@ -175,8 +175,8 @@ fn materials(ui: &mut Ui, reg: &Registry) {
     // A belt and a board.
     let belt = Rect::new(660.0, 400.0, 580.0, 54.0); ui.stuff(belt, Stuff::Leather).edge(Edge::Stitched).radius(6.0).lift(4.0).thick(3.0).seed(21).draw();
     ui.stuff(Rect::new(1196.0, 408.0, 30.0, 38.0), Stuff::Brass).radius(6.0).lift(2.0).thick(1.5).draw();
-    let board = Rect::new(660.0, 490.0, 300.0, 60.0); ui.with_rot(-0.03, board.center(), |ui| { ui.stuff(board, Stuff::Wood).radius(3.0).lift(6.0).thick(5.0).seed(8).draw(); ui.carve(board.x + 24.0, board.y + 10.0, "World History", Face::Fell, 28.0, rgb(0x3A2A1C), rgba(0xF6E7C8, 0.55)); });
-    let slate = Rect::new(990.0, 480.0, 250.0, 90.0); ui.stuff(slate, Stuff::Stone).edge(Edge::Chipped).radius(4.0).lift(5.0).thick(6.0).seed(5).draw(); ui.carve(slate.x + 20.0, slate.y + 26.0, "Warm Hands", Face::Fell, 26.0, rgb(0x2A2E33), rgba(0xDDE3E8, 0.5));
+    let board = Rect::new(660.0, 490.0, 300.0, 60.0); ui.with_rot(-0.03, board.center(), |ui| { ui.stuff(board, Stuff::Wood).radius(3.0).lift(6.0).thick(5.0).seed(8).draw(); ui.carve(board.x + 24.0, board.y + 10.0, "World History", Typeface::Fell, 28.0, rgb(0x3A2A1C), rgba(0xF6E7C8, 0.55)); });
+    let slate = Rect::new(990.0, 480.0, 250.0, 90.0); ui.stuff(slate, Stuff::Stone).edge(Edge::Chipped).radius(4.0).lift(5.0).thick(6.0).seed(5).draw(); ui.carve(slate.x + 20.0, slate.y + 26.0, "Warm Hands", Typeface::Fell, 26.0, rgb(0x2A2E33), rgba(0xDDE3E8, 0.5));
     let roll = Rect::new(660.0, 590.0, 580.0, 100.0); ui.stuff(roll, Stuff::Canvas).edge(Edge::Stitched).radius(4.0).lift(5.0).thick(4.0).seed(13).draw();
     for i in 0..6 { let pr = Rect::new(roll.x + 20.0 + i as f32 * 92.0, roll.y + 22.0, 80.0, 62.0); ui.stuff(pr, Stuff::Canvas).edge(Edge::Stitched).sides(SIDE_LEFT | SIDE_RIGHT | SIDE_BOTTOM).tint(rgb(0xE9E0CC)).seed(40 + i).lift(1.0).draw(); }
 }

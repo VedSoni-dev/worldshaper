@@ -128,8 +128,6 @@ pub struct NewWorld {
 pub struct PlayerEd { pub(super) tab: usize, pub(super) rolls: u64 }
 
 pub struct HomeUi {
-    /// The v1 look (glass sheets, system type): the "Plain style" of Accessibility. Default off = things from the valley.
-    pub plain: bool,
     /// Open sheets, top last. Empty = the Home menu itself.
     pub(super) stack: Vec<Screen>,
     /// Sheets that are still on screen (open or animating out).
@@ -159,7 +157,7 @@ impl HomeUi {
     pub fn with_entropy(entropy: u64) -> Self {
         let biomes = ws_content::content().registry.biomes.iter().map(|b| if b.name.is_empty() { b.key.as_str().replace('_', " ") } else { b.name.clone() }).collect();
         let mut s = HomeUi {
-            plain: false, stack: Vec::with_capacity(4), alive: [false; 6], entropy,
+            stack: Vec::with_capacity(4), alive: [false; 6], entropy,
             nw: NewWorld { start: Start::Classic, name: String::new(), settings: WorldSettings::default(), editor: OptionEditor::default(), deal: 0, pick: None, own_truth: String::new(), words: String::new(), read_words: String::new(), chips: Vec::new(), names: 0 },
             player: PlayerEd { tab: 0, rolls: 0 }, lib: Library::default(), set: SettingsEd::default(), biomes, summary: String::new(), summary_for: None, last_app: None, last_import: String::new(), buf: String::new(),
         };
@@ -221,7 +219,8 @@ impl HomeUi {
             self.last_import.clone_from(&data.import.file);
             if !data.import.file.is_empty() && self.screen() != Some(Screen::Import) { self.open(Screen::Import); }
         }
-        let plain = self.plain;
+        // `UiStyle::Plain` (Accessibility) keeps the v1 sheets; the valley style is the default.
+        let plain = ui.style() == UiStyle::Plain;
         if !data.in_game { if plain { self.home(ui, data, app); } else { super::paper::signpost(self, ui, data, app); } }
         for s in Screen::ALL {
             let open = self.screen() == Some(s);

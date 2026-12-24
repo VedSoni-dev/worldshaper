@@ -189,7 +189,7 @@
 // ---------------- legends (Whispers, free) ----------------
 (id: "le_epithet", kind: Legend, tier: W, tone: Wry, weight: 8, cooldown: 36000, max_per_world: 4,
  needs: [Fact(TopPressure, 50)], binds: [Slot("deed", TopChannel)],
- effects: [GiveTitle], tags: ["title"]),
+ effects: [GiveTitle], aftermath: [Mark("titled")], tags: ["title"]),
 
 (id: "le_tall_tale", kind: Legend, tier: W, tone: Wry, weight: 10, cooldown: 2400,
  needs: [Hist("big", 0)], binds: [Slot("event", PastEvent("big")), Slot("actor", VillagerNear(0))],

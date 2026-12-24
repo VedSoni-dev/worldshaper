@@ -187,7 +187,7 @@ fn run_once(name: &str, cfg: &Cfg, index: usize) -> Result<Run, String> {
     r.stall_ms = (sh.stall_ns.load(Relaxed) - stall0) as f32 / 1e6; r.slips = sh.slips.load(Relaxed) - slips0;
     r.cols_per_s = (sh.cols_provided.load(Relaxed) - cols0) as f32 / took as f32;
     r.remesh_n = off.game.meshes.latency_ms.len();
-    if r.remesh_n > 0 { r.remesh_p95 = Some(off.game.meshes.latency_ms.percentile(0.95)); }
+    if !off.game.meshes.latency_ms.is_empty() { r.remesh_p95 = Some(off.game.meshes.latency_ms.percentile(0.95)); }
     r.hash = None;
     off.game.shutdown();
     r.thermal.1 = platform::thermal_state();

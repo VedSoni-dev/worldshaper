@@ -1,0 +1,222 @@
+// Signature animals of the strange biomes: one each, found nowhere else. Per-biome food webs: docs/build/foodweb.md.
+// Conventions as in base.ron and land.ron. Drops use items that already exist.
+[
+(
+    key: "shardstrider", name: "Shardstrider", plural: "Shardstriders",
+    lore: "It grazes glassgrass and wears the result. At noon the herd is a glare with legs, and nothing with eyes hunts it then.",
+    tags: ["grazer", "prey"],
+    props: {Alive: 30, Mass: 20, Size: 20, Speed: 80, Jump: 40, Armor: 20, Sharp: 20, Glow: 15, Edible: 40, Hunger: 25, Breeds: 20, Growth: 55, Aging: 20,
+            Fearful: 65, Social: 60, Curious: 30, Smart: 15, Senses: 70, Stealth: 30, Charm: 35, Loud: 30},
+    hp: 30, damage: 0,
+    look: (base: 0xCFE0DC, accent: 0x9FB9C4, pattern: Facets, contrast: 45, top: 0xE6EEEA),
+    body: (plan: Quadruped, leg_pct: 160, neck_pct: 90, tail_pct: 40, head_pct: 70, girth_pct: 70, horns: 2, ears: 2, spikes: true),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "prism_sliver"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["glass_dunes"], weight: 16, group_min: 3, group_max: 6, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
+    voice: "shiver",
+    rules: [
+        // Noon glare: two minutes of being too bright to look at.
+        (on: DayPhase(Noon), do: [ModProp(who: Me, prop: Glow, op: Set, v: 50, dur: 2400), ModProp(who: Me, prop: Stealth, op: Set, v: 85, dur: 2400), Fx(fx: "stars", sound: "shiver")]),
+        // Hurt, it flashes: whatever struck it sees poorly for ten seconds.
+        (on: Hurt, do: [ModProp(who: Other, prop: Senses, op: Sub, v: 40, dur: 200), Goal(who: Me, goal: Flee, toward: Other, dur: 160), Fx(fx: "stars", sound: "shiver")], cooldown: 100),
+        // Its coat cuts the hand that hits it.
+        (on: Hit(by: (kinds: 14)), do: [Damage(who: Other, amount: 2, kind: Pierce)], cooldown: 20),
+        // Grazing glassgrass, it sheds a sliver now and then.
+        (on: Every(ticks: 1200), when: [(c: Near(what: (kinds: 1, id: "glassgrass"), r: 2, cmp: Ge, n: 1))], do: [Drop(item: "prism_sliver", count: 1), Fx(fx: "stars", sound: "shiver")], chance: 1000, budget: (cap: 1, regen: 1)),
+    ],
+),
+(
+    key: "skyhanger", name: "Skyhanger", plural: "Skyhangers",
+    lore: "A bag of fur that weighs almost nothing and holds on to the roots overhead. Take hold of one and for a moment neither do you.",
+    tags: ["grazer", "prey"],
+    props: {Alive: 18, Mass: 3, Size: 12, Speed: 30, Jump: 100, Flying: 30, Levity: 45, Bouncy: 60, Edible: 40, Hunger: 20, Breeds: 18, Growth: 60, Aging: 25,
+            Fearful: 50, Social: 50, Curious: 60, Tameable: 30, Smart: 20, Senses: 50, Flammable: 30, Charm: 40},
+    hp: 16, damage: 0,
+    look: (base: 0xB7C9B4, accent: 0x7C6F5A, pattern: Veins, contrast: 30, top: 0xCBD8C6),
+    body: (plan: Blob, leg_pct: 40, neck_pct: 0, tail_pct: 200, head_pct: 60, girth_pct: 180, ears: 2),
+    drops: [(item: (kind: Item, key: "skytuber"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 50)],
+    habitat: (biomes: ["inverted_forest"], weight: 14, group_min: 2, group_max: 5, y_min: 96, y_max: 180, light_min: 6, light_max: 15),
+    voice: "squeak",
+    rules: [
+        // Hurt, it lets go of the ground entirely for five seconds.
+        (on: Hurt, do: [ModProp(who: Me, prop: Levity, op: Set, v: 80, dur: 100), Push(who: Me, dir: Up, force: 60), Fx(fx: "leaves", sound: "squeak")], cooldown: 200),
+        // Touch one and you weigh less for ten seconds. Once every half minute per animal.
+        (on: Touched(by: (kinds: 8)), do: [ModProp(who: Other, prop: Levity, op: Set, v: 30, dur: 200), Fx(fx: "glow_motes", sound: "squeak")], cooldown: 600),
+        // Under a root crown it drops a half-eaten skytuber now and then.
+        (on: Every(ticks: 1200), when: [(c: Near(what: (kinds: 1, id: "rootcrown_leaves"), r: 4, cmp: Ge, n: 4))], do: [Drop(item: "skytuber", count: 1), Fx(fx: "leaves", sound: "eat")], chance: 800, budget: (cap: 1, regen: 1)),
+        // Rain makes it heavy enough to walk like anything else.
+        (on: Weather(Rain), do: [ModProp(who: Me, prop: Levity, op: Set, v: 0, dur: 1200), ModProp(who: Me, prop: Flying, op: Set, v: 0, dur: 1200)]),
+    ],
+),
+(
+    key: "boneshell", name: "Boneshell", plural: "Boneshells",
+    lore: "It lives in a skull and is particular about which. The orchard is full of them, all looking at you through somebody else's eyes.",
+    tags: ["prey", "scavenger"],
+    props: {Alive: 20, Mass: 25, Size: 10, Speed: 25, Armor: 60, Strength: 20, Sharp: 10, Edible: 30, Hunger: 15, Breeds: 14, Growth: 55, Aging: 15,
+            Fearful: 30, Curious: 70, Smart: 30, Senses: 40, Stealth: 40, Dread: 10},
+    hp: 20, damage: 3,
+    look: (base: 0xE4DECB, accent: 0x8A6F62, pattern: Cracks, contrast: 40),
+    body: (plan: Crab, leg_pct: 70, neck_pct: 0, tail_pct: 0, head_pct: 170, girth_pct: 110, ears: 0, shell: true, glow_eyes: true),
+    drops: [(item: (kind: Item, key: "bone"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "marrow"), min: 1, max: 1, chance_pct: 40)],
+    habitat: (biomes: ["bone_orchard"], weight: 16, group_min: 2, group_max: 5, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    voice: "click",
+    rules: [
+        // A bone left on the ground is a possible house and is carried off for inspection.
+        (on: Sees(what: (kinds: 16, id: "bone")), do: [Goal(who: Me, goal: Take, toward: Other, dur: 300), Fx(fx: "dust", sound: "click")], cooldown: 300),
+        // Hurt, it pulls in. What is left is a skull on the ground, and timid things give skulls room.
+        (on: Hurt, do: [ModProp(who: Me, prop: Armor, op: Set, v: 95, dur: 200), ModProp(who: Me, prop: Speed, op: Set, v: 0, dur: 200), ModProp(who: Me, prop: Dread, op: Set, v: 40, dur: 200)], cooldown: 200),
+        // Gnawing bonewood leaves a bone behind now and then.
+        (on: Every(ticks: 1200), when: [(c: Near(what: (kinds: 1, id: "ribtree_log"), r: 3, cmp: Ge, n: 1))], do: [Drop(item: "bone", count: 1), Fx(fx: "dust", sound: "click")], chance: 1500, budget: (cap: 1, regen: 1)),
+        (on: DayPhase(Midnight), do: [Fx(fx: "dust", sound: "click")], chance: 5000),
+    ],
+),
+(
+    key: "ringstalker", name: "Ringstalker", plural: "Ringstalkers",
+    lore: "No eyes, six ears, and a mesa that rings under every boot. Walk softly. Or knock on a flutewood and watch it lose the thread.",
+    tags: ["predator"],
+    props: {Alive: 60, Mass: 40, Size: 28, Speed: 90, Jump: 60, Armor: 5, Strength: 75, Sharp: 30, Edible: 10, Hunger: 40, Breeds: 4, Growth: 35, Aging: 15,
+            Aggressive: 65, Fearful: 10, Smart: 35, Senses: 12, Stealth: 50, Dread: 35},
+    hp: 65, damage: 15,
+    look: (base: 0xA8765C, accent: 0x5E4638, pattern: Strata, contrast: 40, top: 0x94664F),
+    body: (plan: Quadruped, leg_pct: 130, neck_pct: 60, tail_pct: 120, head_pct: 90, girth_pct: 75, ears: 6, eyes: 0),
+    drops: [(item: (kind: Item, key: "hide"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "fang"), min: 1, max: 1, chance_pct: 70), (item: (kind: Item, key: "claw"), min: 1, max: 1, chance_pct: 40)],
+    habitat: (biomes: ["singing_mesa"], weight: 4, group_min: 1, group_max: 2, y_min: 92, y_max: 200, light_min: 0, light_max: 15),
+    voice: "growl",
+    rules: [
+        // It hunts sound. Each noise renews the chase for four seconds; crouch and it has nothing to follow.
+        (on: Hears(min_r: 4), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 80), ModProp(who: Me, prop: Speed, op: Add, v: 10, dur: 80), Fx(fx: "ripple", sound: "growl")], cooldown: 40),
+        // A noise heard from fifteen blocks or more is too much: ten seconds deaf and harmless.
+        (on: Hears(min_r: 15), do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 200), Goal(who: Me, goal: Wander, toward: Me, dur: 200), Fx(fx: "stars", sound: "squeak")], cooldown: 300),
+        // Thunder does the same for a minute.
+        (on: Weather(Storm), do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 1200), Goal(who: Me, goal: Idle, toward: Me, dur: 1200)]),
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 30))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 300)], cooldown: 300),
+    ],
+),
+(
+    key: "emberhart", name: "Emberhart", plural: "Emberharts",
+    lore: "Charcoal hide, antlers that glow like banked coals after dusk. It cannot burn, and it has views on being hit.",
+    tags: ["grazer", "prey", "livestock"],
+    props: {Alive: 40, Mass: 40, Size: 34, Speed: 85, Jump: 55, Armor: 10, Strength: 35, Glow: 15, Edible: 50, Hunger: 30, Breeds: 18, Growth: 50, Aging: 15,
+            Fearful: 55, Social: 65, Curious: 25, Tameable: 30, Smart: 20, Senses: 75, Charm: 30},
+    hp: 45, damage: 6,
+    look: (base: 0x3E3835, accent: 0xC98860, pattern: Cracks, contrast: 50, top: 0x2E2A28),
+    body: (plan: Quadruped, leg_pct: 130, neck_pct: 120, tail_pct: 30, head_pct: 85, girth_pct: 90, horns: 6, ears: 2, mane: true),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "cinder_petal"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "antler"), min: 1, max: 1, chance_pct: 50)],
+    habitat: (biomes: ["ember_steppe"], weight: 16, group_min: 3, group_max: 6, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    voice: "voice_mid",
+    rules: [
+        // From dusk the antlers light: a herd at night is a line of coals walking.
+        (on: DayPhase(Dusk), do: [ModProp(who: Me, prop: Glow, op: Set, v: 50, dur: 12000), Fx(fx: "spark", sound: "voice_mid")]),
+        // One hit in four, the sparks it throws set the attacker alight.
+        (on: Hurt, do: [SetFlag(at: Other, flag: Burning, on: true), Fx(fx: "spark", sound: "fire")], chance: 2500, cooldown: 200, budget: (cap: 2, regen: 1)),
+        (on: Hurt, do: [Goal(who: Me, goal: Flee, toward: Other, dur: 200), Fx(fx: "smoke", sound: "voice_mid")], cooldown: 60),
+        // Fed by hand it coughs up a lump of char, twice a day at most.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "char", count: 1), Fx(fx: "smoke", sound: "voice_mid")], cooldown: 12000, budget: (cap: 1, regen: 1)),
+    ],
+),
+(
+    key: "lanterntoad", name: "Lanterntoad", plural: "Lanterntoads",
+    lore: "A green lamp that eats flies. Startle one and every toad on the pond goes dark at once, which is how the marsh says it has noticed you.",
+    tags: ["prey", "pet"],
+    props: {Alive: 12, Mass: 6, Size: 6, Speed: 30, Jump: 70, Swimming: 70, Buoyant: 40, Glow: 45, Strength: 15, Toxic: 20, Edible: 30, Hunger: 20, Breeds: 30, Growth: 70, Aging: 30,
+            Fearful: 50, Social: 70, Curious: 40, Tameable: 30, Smart: 10, Senses: 45, Wet: 10, Charm: 40, Loud: 30},
+    hp: 10, damage: 3,
+    look: (base: 0x6F8F7A, accent: 0xE6DFA6, pattern: Dots, contrast: 45, top: 0x5C7A68),
+    body: (plan: Blob, leg_pct: 120, neck_pct: 0, tail_pct: 0, head_pct: 150, girth_pct: 150, ears: 0),
+    drops: [(item: (kind: Item, key: "lumen_dust"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 50)],
+    habitat: (biomes: ["lantern_marsh"], weight: 18, group_min: 3, group_max: 6, y_min: 88, y_max: 110, light_min: 0, light_max: 15),
+    voice: "voice_low",
+    rules: [
+        // The tongue: small insects within sight, one every ten seconds.
+        (on: Sees(what: (kinds: 2, tag: "insect", need: [(Size, Le, 3)])), do: [Push(who: Me, dir: Toward, force: 40), Goal(who: Me, goal: Attack, toward: Other, dur: 60), Fx(fx: "splash", sound: "voice_low")], cooldown: 200),
+        // Dusk chorus: twice as bright for two minutes.
+        (on: DayPhase(Dusk), do: [ModProp(who: Me, prop: Glow, op: Set, v: 80, dur: 2400), Fx(fx: "glow_motes", sound: "voice_low")]),
+        // Lights out, all together.
+        (on: Hurt, do: [Emit(signal: "lamp_out", r: 10), ModProp(who: Me, prop: Glow, op: Set, v: 0, dur: 300), Push(who: Me, dir: Down, force: 40), Goal(who: Me, goal: Flee, toward: Other, dur: 160)], cooldown: 100),
+        (on: Signal("lamp_out"), do: [ModProp(who: Me, prop: Glow, op: Set, v: 0, dur: 300), ModProp(who: Me, prop: Stealth, op: Set, v: 80, dur: 300)]),
+    ],
+),
+(
+    key: "hoarmoth", name: "Hoarmoth", plural: "Hoarmoths",
+    lore: "A hand of frost with wings. It loves a flame and cannot help what it does to one. By morning it is rime on a spire again.",
+    tags: ["insect"],
+    props: {Alive: 6, Mass: 1, Size: 8, Speed: 40, Flying: 40, Levity: 20, Glow: 10, Cold: 30, Edible: 10, Aging: 60,
+            Fearful: 20, Social: 40, Curious: 90, Senses: 60, Nocturnal: 80, Charm: 45},
+    hp: 6, damage: 0,
+    look: (base: 0xE9EEF2, accent: 0xA9BCD0, pattern: Frost, contrast: 40),
+    body: (plan: Bug, leg_pct: 30, neck_pct: 0, tail_pct: 60, head_pct: 50, girth_pct: 70, horns: 2, ears: 0, wings: true),
+    drops: [(item: (kind: Item, key: "hoar_dust"), min: 1, max: 1, chance_pct: 70), (item: (kind: Item, key: "iris_scale"), min: 1, max: 1, chance_pct: 20)],
+    habitat: (biomes: ["rime_spires"], weight: 12, group_min: 2, group_max: 5, y_min: 96, y_max: 200, light_min: 0, light_max: 7),
+    voice: "flap",
+    rules: [
+        // Its Cold 30 is native: fire beside it goes out and whatever it touches slows.
+        // It follows anyone carrying a light.
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, need: [(Glow, Ge, 40)])))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 400), Fx(fx: "frost", sound: "flap")], cooldown: 200),
+        // Brush against one: a fifth slower for five seconds.
+        (on: Touched(by: (kinds: 14)), do: [ModProp(who: Other, prop: Speed, op: Sub, v: 20, dur: 100), Fx(fx: "frost", sound: "shiver")], cooldown: 60),
+        (on: DayPhase(Dawn), do: [Goal(who: Me, goal: Sleep, toward: Me, dur: 6000), ModProp(who: Me, prop: Stealth, op: Set, v: 90, dur: 6000)]),
+    ],
+),
+(
+    key: "blinkhare", name: "Blinkhare", plural: "Blinkhares",
+    lore: "It is over there. No: there. Feed one from your hand and you find out where it goes, because you go too.",
+    tags: ["grazer", "prey"],
+    props: {Alive: 12, Mass: 4, Size: 5, Speed: 90, Jump: 70, Edible: 35, Hunger: 30, Breeds: 30, Growth: 80, Aging: 40,
+            Fearful: 80, Social: 30, Curious: 55, Tameable: 30, Smart: 20, Senses: 75, Magic: 30, Charm: 30},
+    hp: 8, damage: 0,
+    look: (base: 0xA9A6C4, accent: 0xE8E4F0, pattern: Swirl, contrast: 35),
+    body: (plan: Quadruped, leg_pct: 140, neck_pct: 50, tail_pct: 25, head_pct: 105, girth_pct: 85, ears: 4, glow_eyes: true),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 30), (item: (kind: Item, key: "essence"), min: 1, max: 1, chance_pct: 5)],
+    habitat: (biomes: ["whorl_wood"], weight: 18, group_min: 1, group_max: 4, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    voice: "squeak",
+    rules: [
+        (on: Sees(what: (kinds: 2, tag: "predator")), do: [Teleport(who: Me, r: 8), Fx(fx: "glow_motes", sound: "shiver")], cooldown: 100),
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 4, cmp: Ge, n: 1)), (not: true, c: Holding(who: Other, what: (kinds: 16, tag: "food")))], do: [Teleport(who: Me, r: 6), Fx(fx: "glow_motes", sound: "shiver")], cooldown: 80),
+        (on: Hurt, do: [Teleport(who: Me, r: 12), Fx(fx: "glow_motes", sound: "squeak")], cooldown: 60),
+        // Hand-fed, it blinks and takes the feeder with it.
+        (on: Ate(what: (kinds: 8)), do: [Teleport(who: Other, r: 6), Teleport(who: Me, r: 6), Fx(fx: "stars", sound: "shiver")], cooldown: 200),
+    ],
+),
+(
+    key: "airshoal", name: "Airshoal", plural: "Airshoals",
+    lore: "The sea left the reef. Nobody told the fish. They school between the dead coral a man's height up and the gulls cannot believe their luck.",
+    tags: ["fish", "prey"],
+    props: {Alive: 6, Mass: 1, Size: 3, Speed: 56, Flying: 30, Levity: 30, Edible: 35, Hunger: 15, Breeds: 40, Growth: 85, Aging: 50,
+            Fearful: 80, Social: 95, Curious: 40, Senses: 40},
+    hp: 5, damage: 0,
+    look: (base: 0xD9A9A0, accent: 0x8FB3B5, pattern: Scales, contrast: 40, top: 0xC49088),
+    body: (plan: Fish, leg_pct: 0, neck_pct: 0, tail_pct: 130, head_pct: 80, girth_pct: 70, ears: 0),
+    drops: [(item: (kind: Item, key: "raw_fish"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "swim_bladder"), min: 1, max: 1, chance_pct: 15)],
+    habitat: (biomes: ["stranded_reef"], weight: 20, group_min: 5, group_max: 8, y_min: 94, y_max: 170, light_min: 6, light_max: 15),
+    voice: "wind",
+    rules: [
+        (on: Hurt, do: [Emit(signal: "air_scatter", r: 6), Goal(who: Me, goal: Flee, toward: Other, dur: 80)], cooldown: 40),
+        (on: Signal("air_scatter"), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 80), ModProp(who: Me, prop: Speed, op: Add, v: 25, dur: 80)]),
+        // Rain is the nearest thing to home: the whole school climbs into it for two minutes.
+        (on: Weather(Rain), do: [ModProp(who: Me, prop: Flying, op: Set, v: 60, dur: 2400), Goal(who: Me, goal: Wander, toward: Me, dur: 1200), Fx(fx: "splash", sound: "splash")]),
+        // A crumb on the sand still draws a circle of them.
+        (on: Sees(what: (kinds: 16, need: [(Edible, Ge, 1)])), do: [Goal(who: Me, goal: Follow, toward: Other, dur: 200)], cooldown: 100),
+    ],
+),
+(
+    key: "figsnatcher", name: "Figsnatcher", plural: "Figsnatchers",
+    lore: "Long arms, longer tail, no concept of property. When it has been at the glowfigs you can watch it not being sorry from fifty paces.",
+    tags: ["prey"],
+    props: {Alive: 16, Mass: 6, Size: 9, Speed: 70, Jump: 100, Bouncy: 40, Strength: 15, Edible: 35, Hunger: 30, Breeds: 20, Growth: 60, Aging: 20,
+            Fearful: 55, Social: 80, Curious: 95, Tameable: 35, Smart: 60, Senses: 80, Flammable: 20, Loud: 45},
+    hp: 14, damage: 2,
+    look: (base: 0x7A6A52, accent: 0xD9C58A, pattern: Fur, contrast: 35, top: 0x66573F),
+    body: (plan: Biped, leg_pct: 80, neck_pct: 40, tail_pct: 220, head_pct: 120, girth_pct: 80, ears: 2),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 40), (item: (kind: Item, key: "glowfig"), min: 1, max: 1, chance_pct: 30)],
+    habitat: (biomes: ["fig_jungle"], weight: 16, group_min: 3, group_max: 6, y_min: 92, y_max: 180, light_min: 6, light_max: 15),
+    voice: "voice_high",
+    rules: [
+        // Food on the ground belongs to whoever is fastest.
+        (on: Sees(what: (kinds: 16, tag: "food")), do: [Goal(who: Me, goal: Take, toward: Other, dur: 200), Fx(fx: "leaves", sound: "voice_high")], cooldown: 200),
+        // The troop's alarm sends everyone into the canopy. It is also your warning.
+        (on: Sees(what: (kinds: 2, tag: "predator")), do: [Emit(signal: "fig_alarm", r: 14), Fx(fx: "leaves", sound: "voice_high")], cooldown: 200),
+        (on: Signal("fig_alarm"), do: [Push(who: Me, dir: Up, force: 80), Goal(who: Me, goal: Flee, toward: Other, dur: 160)]),
+        // Near ripe glowfigs it eats one, glows for a minute and drops another.
+        (on: Every(ticks: 1200), when: [(c: Near(what: (kinds: 1, id: "glowfig_ripe"), r: 4, cmp: Ge, n: 1))], do: [Drop(item: "glowfig", count: 1), ModProp(who: Me, prop: Glow, op: Set, v: 40, dur: 1200), Fx(fx: "glow_motes", sound: "eat")], chance: 1500, budget: (cap: 1, regen: 1)),
+    ],
+),
+]

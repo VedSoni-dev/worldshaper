@@ -82,7 +82,7 @@ fn raw_dims(d: &BodyDef) -> Vec3 {
 }
 
 pub fn creature(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
-    let harm = !pal.cute; let wrong = grim(d, pal); let calm = Pal { cute: pal.cute && !wrong && !d.glow_eyes && d.eyes > 0, contrast: if wrong && !matches!(d.plan, BodyPlan::Quadruped | BodyPlan::Golem | BodyPlan::Giant) { pal.contrast * 2 / 5 } else { pal.contrast }, ..*pal }; let pal = &calm;
+    let harm = !pal.cute; let wrong = grim(d, pal); let calm = Pal { cute: pal.cute && !wrong && !d.glow_eyes && d.eyes > 0, contrast: if wrong && !matches!(d.plan, BodyPlan::Quadruped | BodyPlan::Golem | BodyPlan::Giant) { pal.contrast * 2 / 5 } else { pal.contrast }, pat: if wrong && matches!(pal.pat, Pattern::Swirl | Pattern::Rings | Pattern::Dots) { Pattern::Grain } else { pal.pat }, ..*pal }; let pal = &calm;
     let (k, size) = measured(d, wrong); b.grim = wrong;
     // twitch: time runs in jerks, so every motion of the body stutters, and now and then the whole thing snaps a little
     let mut p = *p;

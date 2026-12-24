@@ -6,6 +6,12 @@ use std::{collections::BTreeMap, sync::Arc};
 use ws_sim::World;
 use ws_types::*;
 
+type Store = BTreeMap<(i32, i32, i32), (SectionPos, Arc<ws_voxel::Section>)>;
+/// Like the app: what was saved is laid over what is generated.
+fn settle_from(w: &mut World, store: &Store) {
+    let mut want = Vec::new(); let mut n = 0;
+    while !w.ready() { w.wanted(&mut want); for c in want.drain(..) { let mut col = w.generator.column(c); let mut any = false; for sy in 0..COLUMN_SECTIONS { if let Some((_, s)) = store.get(&(c.x, sy, c.z)) { col.sections[sy as usize] = s.clone(); any = true; } } if any { col.recompute_height(); let reg = w.registry().clone(); col.light_alone(&reg); } w.provide(col); } n += 1; assert!(n < 10_000, "the world never became ready"); }
+}
 fn settle(w: &mut World) { let mut n = 0; while !w.ready() { w.pump_sync(); n += 1; assert!(n < 10_000, "the world never became ready"); } }
 struct Dice(Rng);
 impl Dice {
@@ -63,21 +69,22 @@ fn env(k: &str, or: u64) -> u64 { std::env::var(k).ok().and_then(|v| v.parse().o
 fn torture(seed: u64, ticks: u64, every: u64) -> Result<String, String> {
     let s = WorldSettings { seed: if seed % 3 == 0 { CLASSIC_SEED } else { 7000 + seed }, powers: if seed % 2 == 0 { Powers::Given } else { Powers::Earned }, mode: [GameMode::Survival, GameMode::Creative, GameMode::Peaceful][seed as usize % 3], day_minutes: 6, ..Default::default() };
     let (mut a, mut b) = (World::new(s.clone(), &PlayerProfile::default()), World::new(s, &PlayerProfile::default()));
-    let mut store: BTreeMap<(i32, i32, i32), (SectionPos, Arc<ws_voxel::Section>)> = BTreeMap::new();
-    let mut d = Dice(Rng::new(seed, 0xC4A0, 0x5, 1)); let mut mv = (MoveInput::default(), 0u32); let mut out = Vec::new(); let (mut deaths, mut saves, mut was) = (0, 0, false); let mut modes = [0u64; 3];
+    let mut store: Store = BTreeMap::new();
+    let mut d = Dice(Rng::new(seed, 0xC4A0, 0x5, 1)); let mut mv = (MoveInput::default(), 0u32); let mut out = Vec::new(); let (mut deaths, mut saves, mut was) = (0, 0, false); let mut modes = [0u64; 3]; let (mut due, mut last) = (every, 0u64);
     for t in 1..=ticks {
-        settle(&mut a); settle(&mut b); orders(&mut d, &a, &mut mv, &mut out);
+        settle(&mut a); settle_from(&mut b, &store); orders(&mut d, &a, &mut mv, &mut out);
         a.advance(&out); b.advance(&out);
         if a.player.dead && !was { deaths += 1; } was = a.player.dead; modes[a.settings().mode as usize % 3] += 1;
         let p = a.player.pos; if !p.is_finite() || !a.player.vel.is_finite() { return Err(format!("seed {seed} tick {t}: the player is nowhere: {p:?} after {out:?}")); }
         if let Some(e) = a.ents.list.iter().find(|e| !e.pos.is_finite() || !e.vel.is_finite()) { return Err(format!("seed {seed} tick {t}: {} is nowhere", e.species)); }
         // soon after a load is when a forgotten field shows
-        if t % every == 0 || (t > every && matches!(t % every, 1 | 2 | 5 | 20 | 60 | 200 | 600)) {
+        let save = t >= due && b.light_settled() && a.light_settled(); if t > due + 2000 { return Err(format!("seed {seed} tick {t}: the light never settles")); }
+        if save || t % every == 0 || (last > 0 && matches!(t - last, 1 | 2 | 5 | 20 | 60 | 200 | 600)) {
             let (pa, pb) = (a.state_hash_parts(), b.state_hash_parts());
             if pa != pb { let diff: Vec<&str> = pa.iter().zip(&pb).filter(|(x, y)| x != y).map(|(x, _)| x.0.as_str()).collect(); return Err(format!("seed {seed} tick {t} (world tick {} / {}): differs in {diff:?}; {}", a.tick, b.tick, explain(&a, &b))); }
-            if t % every != 0 { continue; }
+            if !save { continue; } due = t + every; last = t;
             let parts = b.save(); for (p, s) in b.take_dirty() { store.insert((p.x, p.y, p.z), (p, s)); }
-            let mut c = World::load(parts).map_err(|e| format!("seed {seed} tick {t}: load failed: {e}"))?; c.restore_sections(store.values().cloned().collect::<Vec<_>>()); 
+            let mut c = World::load(parts).map_err(|e| format!("seed {seed} tick {t}: load failed: {e}"))?;  
             let (pa, pc) = (b.state_hash_parts(), c.state_hash_parts()); let diff: Vec<&str> = pa.iter().zip(&pc).filter(|(x, y)| x != y && !matches!(x.0.as_str(), "voxels" | "columns" | "sim" | "rules")).map(|(x, _)| x.0.as_str()).collect(); if !diff.is_empty() { return Err(format!("seed {seed} tick {t}: loading changed {diff:?}; {}", explain(&b, &c))); }
             b = c; saves += 1;
         }
@@ -88,8 +95,11 @@ fn torture(seed: u64, ticks: u64, every: u64) -> Result<String, String> {
 fn explain(a: &World, b: &World) -> String {
     if a.player.pos != b.player.pos { return format!("player at {:?} / {:?}", a.player.pos, b.player.pos); }
     if let Some(l) = law_diff(a, b) { return l; }
-    for (x, y) in a.ents.list.iter().zip(&b.ents.list) { if format!("{x:?}") != format!("{y:?}") { return format!("entity\n  {x:?}\n  {y:?}"); } }
-    let (g, h) = (format!("{:?}", a.guide), format!("{:?}", b.guide)); if g != h { let i = g.bytes().zip(h.bytes()).position(|(x, y)| x != y).unwrap_or(0); let c = |s: &str| s.chars().skip(i.saturating_sub(60)).take(140).collect::<String>(); return format!("guide\n  {}\n  {}", c(&g), c(&h)); }
+    let d: Vec<_> = a.core_parts().iter().zip(&b.core_parts()).filter(|(x, y)| x != y).map(|(x, _)| x.0).collect(); let cells = a.cell_diff(b, 6); let n = |c: Cell| a.registry().block(c.block()).key;
+    if d.contains(&"player") { let v = |w: &World| format!("{:?}", w.player); let (g, h) = (v(a), v(b)); let i = g.bytes().zip(h.bytes()).position(|(x, y)| x != y).unwrap_or(0); let c = |s: &str| s.chars().skip(i.saturating_sub(80)).take(200).collect::<String>(); println!("player\n  {}\n  {}", c(&g), c(&h)); }
+    if !d.is_empty() || !cells.is_empty() { return format!("sim {d:?}; light {:?}; cells {:?}", (a.light_state(b), ["stone", "meadow_turf", "loam", "deepstone"].map(|k| { let i = |w: &World| { let r = w.registry(); r.bprops(r.block_id(Sym::new(k))).get(Prop::Opaque) }; (i(a), i(b)) }), a.law.laws.iter().map(|l| (l.name.clone(), l.status, l.mods.clone())).collect::<Vec<_>>()), cells.iter().map(|(p, x, y)| (*p, n(*x), x.level(), x.flags(), n(*y), y.level(), y.flags())).collect::<Vec<_>>()); }
+    let bytes = |e: &ws_sim::Entity| postcard::to_allocvec(e).unwrap_or_default();
+    for (x, y) in a.ents.list.iter().zip(&b.ents.list) { if bytes(x) != bytes(y) { return format!("entity\n  {x:?}\n  {y:?}"); } }
     if a.ents.list.len() != b.ents.list.len() { return format!("{} / {} entities", a.ents.list.len(), b.ents.list.len()); }
     String::new()
 }
@@ -98,6 +108,7 @@ fn law_diff(a: &World, b: &World) -> Option<String> {
     if a.law.laws.len() != b.law.laws.len() { return Some(format!("{} / {} laws", a.law.laws.len(), b.law.laws.len())); }
     for (i, (x, y)) in a.law.history.iter().zip(&b.law.history).enumerate() { if x != y { return Some(format!("history {i}\n  {x:?}\n  {y:?}")); } }
     if a.law.history.len() != b.law.history.len() { return Some(format!("{} / {} entries; last {:?} / {:?}", a.law.history.len(), b.law.history.len(), a.law.history.last(), b.law.history.last())); }
+    let d: Vec<_> = a.law.parts().iter().zip(&b.law.parts()).filter(|(x, y)| x != y).map(|(x, _)| x.0).collect(); if !d.is_empty() { return Some(format!("law core {d:?}")); }
     None
 }
 trait Laws { fn hud_laws(&self) -> usize; }

@@ -435,7 +435,7 @@ fn carried(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, size: Vec3) {
             let worn = |b: &mut Builder| match what {
                 "crown" => for i in 0..7u32 { let a = i as f32 / 7.0 * TAU; b.put(bx([a.sin() * 0.14, 0.05, a.cos() * 0.14], [0.1, 0.17, 0.03], 0xD9A441).r(0.3).tp(0.3, AX_Y).rot(ry(a)).fl(F_GLOSS)); },
                 "nest" => { b.put(bx([0.0, 0.03, 0.0], [0.42, 0.12, 0.42], 0x8A6A48).r(1.0).pat(Pattern::Weave, 0x5A4632, 60)); for i in 0..3u32 { let a = i as f32 * 2.1; b.put(bx([a.sin() * 0.08, 0.11, a.cos() * 0.08], [0.11, 0.15, 0.11], [0xE6DCC6, 0xB9CFD2, 0xE0C8B0][i as usize]).r(1.0)); } }
-                _ => for i in 0..6u32 { let a = i as f32 / 6.0 * TAU; b.at(Vec3::ZERO, ry(a) * rx(0.55), |b| { b.put(bx([0.0, 0.2, 0.0], [0.045, 0.46, 0.045], pal.bone).r(0.5).tp(0.5, AX_Y)); b.put(bx([0.0, 0.42, 0.0], [0.2, 0.15, 0.2], if i % 2 == 0 { pal.accent } else { lighten(pal.accent, 0.12) }).r(0.95).fl(F_FUR).em(pal.glow)); }); },
+                _ => for i in 0..6u32 { let a = i as f32 / 6.0 * TAU; b.at(Vec3::ZERO, ry(a) * rx(0.55), |b| { b.put(bx([0.0, 0.2, 0.0], [0.045, 0.46, 0.045], pal.bone).r(0.5).tp(0.5, AX_Y)); if b.grim { b.put(bx([0.0, 0.45, 0.0], [0.03, 0.06, 0.03], 0xE6DEC8).r(0.5)); b.put(bx([0.0, 0.5, 0.0], [0.028, 0.06 + 0.012 * (p.t * 9.0 + i as f32 * 2.0).sin(), 0.028], 0xFFC46A).r(1.0).tp(0.4, AX_Y).em(190)); } else { b.put(bx([0.0, 0.42, 0.0], [0.2, 0.15, 0.2], if i % 2 == 0 { pal.accent } else { lighten(pal.accent, 0.12) }).r(0.95).fl(F_FUR).em(pal.glow)); } }); },
             };
             match b.face { Some(fa) if b.grim && matches!(d.plan, BodyPlan::Stalker | BodyPlan::Skeletal | BodyPlan::Shade | BodyPlan::Centaur | BodyPlan::Biped | BodyPlan::Wisp) => on_face(b, fa, |b, [y, z, gap, _]| b.at_s(v3(0.0, y + gap * 2.2, z - gap * 2.3), Quat::IDENTITY, gap * if what == "antler_tree" { 22.0 } else { 14.0 }, worn)),
                 Some(fa) if !matches!(d.plan, BodyPlan::Treant | BodyPlan::Tentacled | BodyPlan::Jelly | BodyPlan::Worm) => on_face(b, fa, |b, [y, z, gap, _]| b.at_s(v3(0.0, y + gap * if matches!(d.plan, BodyPlan::Quadruped | BodyPlan::Dragon | BodyPlan::Bird) { 1.0 } else { 1.7 }, z - gap * if d.plan == BodyPlan::Mask { 0.3 } else { 1.7 }), Quat::IDENTITY, gap * 6.5, worn)),
@@ -483,6 +483,20 @@ mod tests {
                 let mut p = Pose::still(3, 1.7 + kind as f32).with(a); p.mv = Tell { kind, wind: 0.7, act: 0.3, dark: 1.0 };
                 let mut out = Vec::new(); let mut b = Builder::new(&mut out, 1024, Xf::ID, 1.0); creature(&mut b, &d, &pal, &p);
                 assert!(out.len() > 8 && out.len() < 400, "{plan:?} {carry} {a:?}: {} parts", out.len()); assert!(out.iter().all(|q| q.pos.iter().chain(&q.half).all(|v| v.is_finite() && v.abs() < 20.0)), "{plan:?} {a:?}"); } } } }
+    }
+    /// The frightening bodies: every plan that has one, in every pose, with every mouth and number of eyes. None may be drawn with
+    /// a blush, and each stays inside a budget a crowd of them can afford.
+    #[test] fn the_frightening_ones_build_and_never_blush() {
+        let harm = Pal::from_look(&Look::default(), &Props::of(&[(Prop::Dread, 60), (Prop::Aggressive, 80)]));
+        for plan in NEW.into_iter().chain([BodyPlan::Biped, BodyPlan::Wisp, BodyPlan::Blob, BodyPlan::Quadruped]) { for i in 0..24u8 { let d = BodyDef { plan, mouth: i % 6, eyes: i % 9, glow_eyes: i % 2 == 0, arm_pct: i * 9, veil: (i % 11) * 10, twitch: (i % 5) * 25, bones: i % 7 == 0, leg_pct: 60 + i * 6, ..Default::default() };
+            for a in [Anim::Idle, Anim::Walk, Anim::Run, Anim::Attack, Anim::Sleep, Anim::Dead] { let mut p = Pose::still(i as u32, 0.7 + i as f32 * 3.1).with(a); p.mv = Tell { kind: i % 17, wind: (i % 3) as f32 * 0.5, act: 0.0, dark: 1.0 };
+                let mut out = Vec::new(); let mut b = Builder::new(&mut out, 1024, Xf::ID, 1.0); b.shine = 1.0; creature(&mut b, &d, &harm, &p); assert!(out.len() > 6 && out.len() <= 220, "{plan:?} {i}: {} parts", out.len());
+                assert!(out.iter().all(|q| q.pos.iter().chain(&q.half).all(|v| v.is_finite() && v.abs() < 20.0)), "{plan:?} {a:?}"); assert!(out.iter().all(|q| q.flags & 255 != SH_BLUSH as u32), "{plan:?} blushes"); } } }
+    }
+    #[test] fn animal_frames_stand_on_the_ground_in_every_pose() {
+        for (i, word) in ["cat", "big_cat", "lion", "tiger", "dog", "fox", "horse", "zebra", "bear", "panda"].into_iter().enumerate() { let d = BodyDef { carry: Sym::new(word), mane: i % 2 == 0, ears: (i % 4) as u8, ..Default::default() }; assert!(beasts::frame_of(&d).is_some(), "{word}"); let pal = Pal::from_look(&Look::default(), &Props::EMPTY);
+            for a in [Anim::Idle, Anim::Walk, Anim::Run, Anim::Sit, Anim::Sleep, Anim::Eat, Anim::Attack, Anim::Dead] { for m in [Mood::Content, Mood::Joy, Mood::Anger, Mood::Fear] { for k in 0..5 { let mut p = Pose::still(3, 1.3 + k as f32).with(a).feel(m, 1.0); p.phase = k as f32 * 1.3; let mut out = Vec::new(); let mut b = Builder::new(&mut out, 512, Xf::ID, 1.0); creature(&mut b, &d, &pal, &p); assert!((20..=96).contains(&out.len()), "{word} {a:?}: {} parts", out.len());
+                let low = out.iter().filter(|q| q.flags & 255 == 0).map(|q| q.pos[1]).fold(f32::MAX, f32::min); assert!((-0.16..0.32).contains(&low), "{word} {a:?} {m:?}: lowest part at {low:.2}"); } } } }
     }
     #[test] fn moves_have_indices() { assert_eq!(move_index("charge"), 1); assert_eq!(move_index("enrage"), 16); assert_eq!(move_index("nope"), 0); }
 }

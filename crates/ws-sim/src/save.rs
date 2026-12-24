@@ -115,7 +115,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         if pl.dig_at.is_some_and(|b| !ok_pos(&b)) { pl.dig_at = None; pl.dig_progress = 0; }
         if pl.target.is_some_and(|t| !ok_pos(&t.0)) { pl.target = None; }
         if pl.crate_open.is_some_and(|b| !ok_pos(&b)) { pl.crate_open = None; }
-        pl.hint = ws_types::text::clean(&pl.hint, limits::LORE_LEN);
+        pl.hint = ws_types::text::clean(&pl.hint, 1024); // as long as the longest a rule or a spell may show
         if !pl.scale.is_finite() || !(0.3..=2.5).contains(&pl.scale) { pl.scale = 1.0; }
         if !pl.eye.is_finite() || !pl.step_acc.is_finite() || !pl.air_peak.is_finite() { pl.eye = crate::player::EYE; pl.step_acc = 0.0; pl.air_peak = pl.pos.y; }
         let i = pl.input; if ![i.dir[0], i.dir[1], i.yaw, i.pitch, i.rise].iter().all(|v| v.is_finite()) { pl.input = MoveInput::default(); }
@@ -165,4 +165,31 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     w.render.push(RenderEvent::Registry(w.reg.clone()));
     w.people_dirty = true; w.hud_dirty = true;
     Ok(w)
+}
+
+impl World {
+    /// The "sim" blob in named pieces with a hash each: which one differs between two worlds that should be equal (torture tests).
+    pub fn core_parts(&self) -> Vec<(&'static str, u64)> {
+        fn h<T: Serialize>(v: &T) -> u64 { enc(v).iter().fold(7, |h, x| rng::hash2(h, *x as u64)) }
+        let c = core_of(self);
+        vec![("player", h(&c.player)), ("inv", h(&c.inv)), ("time", h(&c.time)), ("next_entity", h(&c.next_entity)), ("forming", h(&(&c.forming, c.forming_serial))), ("stamps", h(&c.stamps)), ("chests", h(&c.chests)), ("people", h(&c.people)), ("active", h(&c.active)), ("bases", h(&c.bases)),
+            ("events", h(&c.events)), ("events_prev", h(&c.events_prev)), ("marks", h(&(c.carry, c.carry_prev, c.think_mark))), ("changes", h(&c.changes)), ("retired", h(&c.retired)), ("skip", h(&c.skip)), ("packs", h(&c.packs)), ("signs", h(&c.signs)), ("villager_keys", h(&c.villager_keys)), ("looted", h(&c.looted)), ("settled", h(&(&c.settled, &c.settled_at)))]
+    }
+    /// Loaded cells that differ from another world's, at most `n`.
+    pub fn cell_diff(&self, o: &World, n: usize) -> Vec<(BlockPos, Cell, Cell)> {
+        let mut out = Vec::new();
+        for c in &self.cols.order { let g = c.origin(); if !o.is_loaded(g) { continue; } for y in 0..WORLD_HEIGHT { for z in 0..32 { for x in 0..32 { let p = g.offset(x, y, z); let (a, b) = (self.get_cell(p), o.get_cell(p)); if a != b { out.push((p, a, b)); if out.len() >= n { return out; } } } } } }
+        out
+    }
+}
+impl World {
+    /// No light work is waiting. Light is derived and not saved: a world saved while a new law or a long jump is still being lit is lit
+    /// at once when it is loaded, a few seconds earlier than the one that ran on. Only a comparison bit for bit has to care.
+    pub fn light_settled(&self) -> bool { self.lightq.backlog() == 0 }
+    /// Light work still queued: (columns waiting to join, cells whose light differs from `o`'s, an example).
+    pub fn light_state(&self, o: &World) -> (usize, usize, Option<(BlockPos, u8, u8)>) {
+        let (mut n, mut first) = (0, None);
+        for c in &self.cols.order { let g = c.origin(); if !o.is_loaded(g) { continue; } for y in 0..WORLD_HEIGHT { for z in 0..32 { for x in 0..32 { let p = g.offset(x, y, z); let (a, b) = (self.light_raw(p), o.light_raw(p)); if a != b { n += 1; if first.is_none() { first = Some((p, a, b)); } } } } } }
+        (self.lightq.joining.len(), n, first)
+    }
 }

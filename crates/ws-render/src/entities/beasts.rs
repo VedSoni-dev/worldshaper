@@ -3,7 +3,6 @@
 //! A species asks for a frame with `BodyDef::carry`: cat big_cat lion tiger dog fox horse zebra bear panda (and the older words
 //! whiskers mane_ruff tiger_stripes fox_brush horse_crest eye_patches mean the same frames). The `*_pct` proportions still bend it.
 use super::body::*;
-use super::monsters::down;
 use super::*;
 use std::f32::consts::{PI, TAU};
 
@@ -20,21 +19,21 @@ fn build(k: Frame) -> Build { match k {
     Frame::Big => Build { lf: 0.4, lh: 0.42, lw: 0.105, chest: [0.29, 0.34], loin: [0.25, 0.27], len: 0.86, neck: [0.17, 0.23, 0.6], hs: 0.29, muz: [0.62, 0.42, 0.42, -0.2] },
     Frame::Dog => Build { lf: 0.4, lh: 0.42, lw: 0.075, chest: [0.23, 0.3], loin: [0.18, 0.2], len: 0.66, neck: [0.21, 0.15, 0.95], hs: 0.25, muz: [0.48, 0.38, 0.58, -0.17] },
     Frame::Fox => Build { lf: 0.37, lh: 0.39, lw: 0.058, chest: [0.19, 0.22], loin: [0.16, 0.18], len: 0.62, neck: [0.15, 0.13, 0.8], hs: 0.24, muz: [0.36, 0.26, 0.6, -0.2] },
-    Frame::Horse => Build { lf: 0.64, lh: 0.67, lw: 0.075, chest: [0.27, 0.35], loin: [0.27, 0.31], len: 0.86, neck: [0.46, 0.17, 1.0], hs: 0.22, muz: [0.62, 0.62, 1.05, -0.1] },
+    Frame::Horse => Build { lf: 0.56, lh: 0.58, lw: 0.082, chest: [0.33, 0.42], loin: [0.33, 0.38], len: 0.98, neck: [0.3, 0.2, 0.9], hs: 0.23, muz: [0.62, 0.62, 1.05, -0.1] },
     Frame::Bear => Build { lf: 0.34, lh: 0.35, lw: 0.14, chest: [0.42, 0.43], loin: [0.43, 0.42], len: 0.74, neck: [0.13, 0.28, 0.35], hs: 0.34, muz: [0.48, 0.38, 0.42, -0.2] },
 } }
 #[inline] fn soft(v: u8) -> f32 { (v as f32 / 100.0).max(0.05).sqrt() }
 #[inline] fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 /// Front leg: shoulder, elbow, paw. `fold` 0 = straight .. 1 = tucked under the chest.
-fn foreleg(b: &mut Builder, k: Frame, at: Vec3, l: f32, w: f32, swing: f32, fold: f32, col: u32, foot: u32) {
-    b.at(at, rx(swing + 0.9 * fold), |b| { b.put(bx([0.0, -l * 0.25, 0.0], [w * 1.12, l * 0.56, w * 1.25], col).r(0.7).tp(1.15, AX_Y));
+fn foreleg(b: &mut Builder, k: Frame, at: Vec3, l: f32, w: f32, swing: f32, fold: f32, coat: u32, col: u32, foot: u32) {
+    b.at(at, rx(swing + 0.9 * fold), |b| { b.put(bx([0.0, -l * 0.25, 0.0], [w * 1.12, l * 0.56, w * 1.25], coat).r(0.7).tp(1.15, AX_Y));
         b.at(v3(0.0, -l * 0.5, 0.0), rx(-2.2 * fold), |b| { b.put(bx([0.0, -l * 0.23, 0.0], [w * 0.86, l * 0.5, w * 0.86], col).r(0.6)); b.at(v3(0.0, -l * 0.48, 0.0), rx((1.3 * fold - swing * 0.6).clamp(-0.7, 1.4)), |b| paw(b, k, w, foot)); }); });
 }
 /// Hind leg with a hock: thigh forward, shank back, the long foot down.
-fn hindleg(b: &mut Builder, k: Frame, at: Vec3, l: f32, w: f32, swing: f32, fold: f32, col: u32, foot: u32) {
+fn hindleg(b: &mut Builder, k: Frame, at: Vec3, l: f32, w: f32, swing: f32, fold: f32, coat: u32, col: u32, foot: u32) {
     let plant = k == Frame::Bear; let (a, c) = if plant { (0.18, 0.3) } else { (0.36, 0.86) };
-    b.at(at, rx(swing - a - 1.15 * fold), |b| { b.put(bx([0.0, -l * 0.19, -w * 0.1], [w * 1.35, l * 0.5, w * 2.1], col).r(0.85).tp(1.5, AX_Y));
+    b.at(at, rx(swing - a - 1.15 * fold), |b| { b.put(bx([0.0, -l * 0.19, -w * 0.1], [w * 1.35, l * 0.5, w * if plant { 1.5 } else { 2.1 }], coat).r(0.85).tp(1.5, AX_Y));
         b.at(v3(0.0, -l * 0.42, 0.0), rx(c + 1.9 * fold), |b| { b.put(bx([0.0, -l * 0.19, 0.0], [w * 0.92, l * 0.42, w * 0.98], col).r(0.6).tp(1.2, AX_Y));
             b.at(v3(0.0, -l * 0.37, 0.0), rx(a - c - 0.75 * fold - swing * 0.5), |b| { let m = if plant { 0.16 } else { 0.24 }; b.put(bx([0.0, -l * m * 0.5, 0.0], [w * 0.74, l * m * 1.2, w * 0.74], col).r(0.6)); b.at(v3(0.0, -l * m, 0.0), Quat::IDENTITY, |b| paw(b, k, w, foot)); }); }); });
 }
@@ -52,6 +51,8 @@ fn tail(b: &mut Builder, len: f32, w: f32, up: f32, curl: f32, side: f32, tip: f
     if len > 0.02 { seg(b, 0, len / 6.0, w, up, curl, side, tip, col, end, bush); }
 }
 
+/// A stripe round a rounded trunk: one piece for the flanks, one for the back, so no corner stands out.
+fn band(b: &mut Builder, z: f32, w: f32, h: f32, t: f32, col: u32) { b.put(bx([0.0, h * 0.02, z], [w * 1.014, h * 0.58, t], col).r(0.2)); b.put(bx([0.0, h * 0.1, z], [w * 0.62, h * 0.83, t], col).r(0.2)); b.put(bx([0.0, h * 0.06, z], [w * 0.86, h * 0.78, t], col).r(0.2)); }
 pub fn draw(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, k: Frame) {
     let word = d.carry.as_str(); let mut q = build(k); let (lg, gi, nk, hd) = (soft(d.leg_pct), soft(d.girth_pct), soft(d.neck_pct), soft(d.head_pct));
     q.lf *= lg; q.lh *= lg; q.lw *= gi.powf(0.6); for v in [&mut q.chest, &mut q.loin] { v[0] *= gi; v[1] *= gi; } q.neck[0] *= nk; q.neck[1] *= gi; q.hs *= hd;
@@ -64,19 +65,19 @@ pub fn draw(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, k: Frame) {
     let arch = if k == Frame::Cat { fear * (1.0 - lie) } else { 0.0 };
     let up = if bear { sit } else { 0.0 }; // a bear sits like a person
     let fh = q.lf * (1.0 - 0.78 * lie - 0.42 * crouch - 0.55 * bow - 0.3 * wor - 0.2 * sit * (!bear) as u32 as f32 * 0.0 - 0.75 * dead); let hh = q.lh * (1.0 - 0.8 * lie - 0.3 * crouch - 0.86 * sit - 0.75 * dead);
-    let bound = run * (p.phase).sin(); let bob = p.breath() * 0.004 + (p.phase * 2.0).sin() * 0.012 * p.stride + run * (p.phase + 0.6).cos().max(0.0) * 0.06; let half = q.len * 0.5; let pitch = -((fh - hh) / q.len).atan() - 0.12 * bound - 0.95 * up - 0.1 * strike; let y = (fh + hh) * 0.5 + bob + 0.1 * arch + 0.16 * up;
+    let bound = run * (p.phase).sin(); let bob = p.breath() * 0.004 + (p.phase * 2.0).sin() * 0.012 * p.stride + run * (p.phase + 0.6).cos().max(0.0) * 0.06; let half = q.len * 0.5 * (1.0 - 0.34 * sit * (1.0 - up)); let pitch = -((fh - hh) / q.len).atan() - 0.12 * bound - 0.95 * up - 0.1 * strike; let y = (fh + hh) * 0.5 + bob + 0.1 * arch + 0.16 * up;
     let roll = if bear { 0.07 * p.phase.sin() * p.stride } else { 0.0 } + wind * (p.t * 21.0).sin() * 0.03 * cat as u32 as f32; let wag = if k == Frame::Dog { joy * (p.t * 13.0).sin() * 0.14 } else { 0.0 };
-    let coat = |c: [f32; 3], s: [f32; 3], col: u32| pal.skin(bx(c, s, col)); let sock = match k { Frame::Fox => darken(pal.body, 0.62), Frame::Horse => pal.dark, _ if word == "panda" || word == "eye_patches" => 0x26242A, _ => pal.body }; let foot = match k { Frame::Horse => darken(pal.dark, 0.3), Frame::Cat => lighten(pal.body, 0.25), _ => darken(sock, 0.18) };
+    let coat = |c: [f32; 3], s: [f32; 3], col: u32| pal.skin(bx(c, s, col)); let pale = (pal.body >> 16 & 255) + (pal.body >> 8 & 255) + (pal.body & 255) > 540; let panda = word == "panda" || word == "eye_patches"; let sock = match k { Frame::Fox => if pale { darken(pal.body, 0.12) } else { darken(pal.body, 0.68) }, Frame::Horse => pal.dark, _ if panda => 0x26242A, _ => pal.body }; let first = b.out.len(); let limb = if panda { 0x26242A } else { pal.body }; let foot = match k { Frame::Horse => darken(pal.dark, 0.3), Frame::Cat => lighten(pal.body, 0.25), _ => darken(sock, 0.18) };
     let stripes = matches!(word, "tiger" | "tiger_stripes" | "zebra"); let patches = matches!(word, "panda" | "eye_patches"); let ch = q.chest[1]; let lo = q.loin[1];
     b.at(v3(0.0, y + ch * 0.35, strike * 0.16 * still), rz(roll + dead * 1.5) * rx(pitch), |b| {
         // two halves that bend at the middle: curled asleep, arched in fright, flexing at a gallop
         let flex = 0.35 * arch + 0.16 * run * (p.phase).cos(); let turn = 0.62 * curl;
         b.at(Vec3::ZERO, ry(-turn - wag) * rx(-flex), |b| { // hindquarters
             b.put(coat([0.0, -(ch - lo) * 0.12, -half * 0.5], [q.loin[0] * if bear { 1.0 } else { 0.9 }, lo * (1.0 + 0.02 * p.breath()), half * 1.15], pal.body).r(0.85)); b.put(coat([0.0, lo * 0.02, -half * 0.86], [q.loin[0] * 1.04, lo * 1.02, half * 0.62], pal.body).r(0.95)); if pal.top != pal.body { b.put(coat([0.0, lo * 0.2, -half * 0.6], [q.loin[0] * 0.86, lo * 0.74, half * 1.1], pal.top).r(0.9)); }
-            if stripes { let n = if horse { 5 } else { 4 }; for i in 0..n { let z = -half * (0.12 + 0.9 * i as f32 / n as f32); b.put(bx([0.0, lo * 0.08, z], [q.loin[0] * if i as f32 > n as f32 * 0.5 { 1.05 } else { 0.95 }, lo * 0.98, 0.022 + 0.01 * (i % 2) as f32], pal.accent).r(0.85)); } }
+            if stripes { let n = if horse { 5 } else { 4 }; for i in 0..n { let z = -half * (0.12 + 0.9 * i as f32 / n as f32); band(b, z, q.loin[0] * if i as f32 > n as f32 * 0.45 { 1.04 } else { 0.9 }, lo * 1.02, 0.024 + 0.012 * (i % 2) as f32, pal.accent); } }
             for s in [-1.0f32, 1.0] { let off = if s > 0.0 { PI } else { 0.0 }; let ph = p.phase + if run > 0.5 { 0.25 * s } else { off }; let cocked = if s > 0.0 { rest } else { 0.0 };
                 let sw = ph.sin() * lerp(0.42, 0.75, run) * p.stride - pitch * (1.0 - up) + 0.5 * lie - 0.35 * sit * (1.0 - up) - 0.5 * up - 0.9 * dead * 0.3; let fold = ph.cos().max(0.0) * 0.32 * p.stride + 0.55 * lie + 0.62 * sit * (1.0 - up) + 0.25 * crouch + 0.13 * cocked;
-                hindleg(b, k, v3(s * (q.loin[0] * 0.5 - q.lw * 0.5 + 0.03 * sit), -lo * 0.2, -half * 0.84), q.lh, q.lw, sw, fold, sock, foot); }
+                hindleg(b, k, v3(s * (q.loin[0] * 0.5 - q.lw * 0.5 + 0.03 * sit), -lo * 0.2, -half * 0.84), q.lh * 1.04 + ch * 0.35 - lo * 0.2, q.lw, sw, fold, limb, sock, foot); }
             // ---- what the tail says
             let l = soft(d.tail_pct); let at = v3(0.0, lo * 0.3, -half * 1.08); b.at(at, Quat::IDENTITY, |b| match k {
                 Frame::Cat | Frame::Big => { let up_ = -0.55 + 1.95 * joy + 1.7 * arch - 0.35 * anger - 0.8 * fear * (1.0 - arch) + 0.45 * p.stride - 0.35 * sit - 0.2 * lie; let curl_ = 0.13 + 0.02 * joy - 0.1 * anger - 0.08 * arch - 0.12 * run + 0.08 * (p.t * 0.7).sin() * still; let lash = anger * (p.t * 5.0).sin() * 0.3 + (p.t * 1.1).sin() * 0.07 * still * (1.0 - sit); let wrap = (sit * 0.42 + lie * 0.5) * (1.0 - joy); let flick = 0.5 * ((p.t * 0.6 + hash01(p.seed) * 6.0).sin().max(0.86) - 0.86) * 7.0 * (p.t * 9.0).sin() + 0.35 * joy;
@@ -90,10 +91,10 @@ pub fn draw(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, k: Frame) {
         b.at(Vec3::ZERO, ry(turn + wag) * rx(flex), |b| { // forequarters
             b.put(coat([0.0, 0.0, half * 0.5], [q.chest[0], ch * (1.0 + 0.025 * p.breath()), half * 1.12], pal.body).r(0.85)); b.put(bx([0.0, -ch * 0.2, half * 0.5], [q.chest[0] * 0.84, ch * 0.66, half * 1.06], pal.belly).r(0.8).det()); if pal.top != pal.body { b.put(coat([0.0, ch * 0.2, half * 0.45], [q.chest[0] * 0.88, ch * 0.68, half * 1.05], pal.top).r(0.9)); }
             if bear { b.put(coat([0.0, ch * 0.32, half * 0.5], [q.chest[0] * 0.8, ch * 0.6, half * 0.9], if patches { 0x26242A } else { lighten(pal.top, 0.08) }).r(1.0).fl(F_FUR)); if patches { b.put(bx([0.0, 0.0, half * 0.72], [q.chest[0] * 1.03, ch * 1.03, half * 0.56], 0x26242A).r(0.85).fl(F_FUR)); } }
-            if stripes { let n = if horse { 5 } else { 4 }; for i in 0..n { let z = half * (0.1 + 0.88 * i as f32 / n as f32); b.put(bx([0.0, ch * 0.08, z], [q.chest[0] * 1.02, ch * 0.98, 0.022 + 0.01 * (i % 2) as f32], pal.accent).r(0.85)); } }
+            if stripes { let n = if horse { 5 } else { 4 }; for i in 0..n { let z = half * (0.1 + 0.88 * i as f32 / n as f32); band(b, z, q.chest[0], ch, 0.024 + 0.012 * (i % 2) as f32, pal.accent); } }
             for s in [-1.0f32, 1.0] { let off = if s > 0.0 { PI } else { 0.0 } + if run > 0.5 { 0.0 } else { PI * 0.5 }; let ph = p.phase + if run > 0.5 { PI * 0.85 + 0.3 * s } else { off }; let reach = strike * if s > 0.0 { 1.3 } else { 0.7 } + 0.5 * bow;
                 let sw = ph.sin() * lerp(0.4, 0.8, run) * p.stride - pitch * (1.0 - up) - 0.7 * lie * (1.0 - curl) - reach - 0.35 * up - 0.5 * dead; let fold = ph.cos().max(0.0) * 0.3 * p.stride + 0.72 * curl + 0.12 * crouch + 0.2 * lie * (1.0 - curl);
-                foreleg(b, k, v3(s * (q.chest[0] * 0.5 - q.lw * 0.5), -ch * 0.24, half * 0.82), q.lf + ch * 0.12, q.lw, sw, fold, sock, foot); }
+                foreleg(b, k, v3(s * (q.chest[0] * 0.5 - q.lw * 0.5), -ch * 0.24, half * 0.82), q.lf + ch * 0.12, q.lw, sw, fold, limb, sock, foot); }
             // ---- neck and head
             let level = q.neck[2] * (1.0 - 0.35 * run); let graze = eat * if horse { 1.95 } else { 1.35 }; let low = 0.75 * lie * (1.0 - 0.3 * curl) + 0.55 * rest + 0.45 * sorrow + 0.35 * fear + 0.25 * crouch + 0.4 * wor; let na = level - graze - low + 0.2 * joy + 0.25 * p.m(Mood::Awe) + 0.55 * sit * (1.0 - up) * 0.3; let nl = q.neck[0];
             b.at(v3(0.0, ch * if horse { 0.22 } else { 0.2 }, half * 0.98), ry(0.75 * curl + 0.35 * p.head_yaw) * rx(-na), |b| {
@@ -105,7 +106,9 @@ pub fn draw(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, k: Frame) {
             });
         });
     });
-    let _ = down(p);
+    // whatever the pose, nothing sinks into the ground
+    let low = b.out[first..].iter().map(|q| q.pos[1] - q.half[0].min(q.half[1]).min(q.half[2]) - b.root.t.y).fold(0.0f32, f32::min);
+    if low < 0.0 { for q in &mut b.out[first..] { q.pos[1] -= low; } }
 }
 /// A horse's tail hangs, and now and then deals with a fly.
 fn held_swish(p: &Pose) -> f32 { let c = p.t * 0.45 + hash01(p.seed) * 5.0; let u = c.fract(); if hash01(c as u32 ^ p.seed) > 0.45 && u < 0.45 { (u / 0.45 * TAU * 1.5).sin() * 0.55 * (1.0 - u / 0.45) } else { (p.t * 0.8).sin() * 0.05 } }
@@ -116,7 +119,7 @@ fn head(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, k: Frame, q: &Build, 
     b.at(v3(0.0, hs * 0.16, hs * 0.22), Quat::IDENTITY, |b| {
         // the ruff goes behind everything
         if lion { for ring in 0..2 { let r = ring as f32; for i in 0..12u32 { let a = i as f32 / 12.0 * TAU + r * 0.26; let s = hs * (0.44 - 0.03 * r); b.put(bx([a.sin() * hs * (0.6 + 0.1 * r), a.cos() * hs * (0.56 + 0.1 * r) - hs * 0.06, -hs * (0.12 + 0.3 * r)], [s, s * 1.1, hs * 0.44], if (i + ring).is_multiple_of(2) { pal.accent } else { lighten(pal.accent, 0.13) }).r(0.95).rot(rz(-a)).fl(F_FUR)); } } b.put(bx([0.0, -hs * 0.62, -hs * 0.2], [hs * 0.9, hs * 0.9, hs * 0.6], darken(pal.accent, 0.12)).r(0.95).fl(F_FUR)); }
-        b.put(coat([0.0, 0.0, 0.0], [hs * w, hs * h, hs * l], pal.body).r(if k == Frame::Horse { 0.7 } else { 0.9 }));
+        b.put(coat([0.0, 0.0, 0.0], [hs * w, hs * h, hs * l], pal.body).r(if k == Frame::Horse { 0.7 } else { 0.76 }));
         if matches!(k, Frame::Cat | Frame::Fox | Frame::Big) { for s in [-1.0f32, 1.0] { b.put(bx([s * hs * 0.36, -hs * 0.2, hs * 0.16], [hs * 0.42, hs * 0.42, hs * 0.46], if k == Frame::Fox { pal.accent } else { lighten(pal.body, 0.12) }).r(1.0).fl(F_FUR)); } }
         // muzzle, nose, jaw
         let mz = hs * (l * 0.5 + ml * 0.42); let pale = if k == Frame::Horse { darken(pal.body, 0.25) } else if k == Frame::Fox { pal.accent } else { pal.belly }; b.put(bx([0.0, hs * my, mz], [hs * mw, hs * mh, hs * ml], pale).r(0.8).tp(match k { Frame::Fox => 0.55, Frame::Dog => 0.8, Frame::Horse => 0.78, _ => 0.86 }, AX_Z));
@@ -132,16 +135,16 @@ fn head(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, k: Frame, q: &Build, 
         let (ey, gap, r) = match k { Frame::Cat => (0.1, 0.29, 0.145), Frame::Horse => (0.2, 0.3, 0.13), Frame::Bear => (0.12, 0.27, 0.095), Frame::Fox => (0.1, 0.29, 0.115), Frame::Big => (0.13, 0.29, 0.105), Frame::Dog => (0.13, 0.27, 0.12) }; let z = hs * l * 0.5 + 0.004;
         if patches { for s in [-1.0f32, 1.0] { b.put(dc([s * hs * gap * 1.1, hs * (ey - 0.03), z - 0.002], hs * 0.18, hs * 0.22, SH_DISC, 0x35323A)); } }
         eyes(b, d, pal, f, hs * ey, z, hs * gap, hs * r); if k != Frame::Horse { blush(b, pal, pal.body, hs * (ey - 0.26), z - 0.001, hs * 0.37, hs * 0.075); }
-        if matches!(word, "tiger" | "tiger_stripes") { for s in [-1.0f32, 1.0] { for i in 0..2 { b.put(dc([s * hs * (0.13 + 0.04 * i as f32), hs * (0.3 + 0.1 * i as f32), z - 0.001], hs * 0.11, hs * 0.022, SH_DISC, pal.accent)); } b.put(bx([s * hs * 0.52, -hs * 0.02, hs * 0.05], [hs * 0.05, hs * 0.07, hs * 0.5], pal.accent).r(0.6)); } }
+        if matches!(word, "tiger" | "tiger_stripes") { for i in 0..3 { let t = i as f32; b.put(bx([0.0, hs * 0.03, hs * (0.12 - 0.2 * t)], [hs * (w * 0.74), hs * (h + 0.012), hs * 0.06], pal.accent).r(0.2)); b.put(bx([0.0, 0.0, hs * (0.12 - 0.2 * t)], [hs * (w + 0.012), hs * h * 0.6, hs * 0.05], pal.accent).r(0.2)); } }
         if k == Frame::Cat || k == Frame::Big { for s in [-1.0f32, 1.0] { for i in 0..3 { let j = i as f32 - 1.0; b.at(v3(s * hs * mw * 0.42, hs * (my - 0.02 + 0.055 * j), mz + hs * ml * 0.15), ry(-s * 0.45) * rz(s * (0.1 - j * 0.2 - 0.25 * fear)), |b| b.put(bx([s * hs * 0.22, 0.0, 0.0], [hs * 0.46, hs * 0.016, hs * 0.016], 0xF4EFE4).r(0.4).det())); } } }
         // ---- ears speak too: flat when angry or afraid, forward when interested, one of them always about to move
         if d.ears == 0 && !patches { return; }
         let flat = (0.9 * anger + 1.0 * fear + 0.4 * p.a(Anim::Sleep)).min(1.0); let flick = ((p.t * 0.7 + p.seed as f32 * 0.1).sin().max(0.93) - 0.93) * 11.0; let drop = k == Frame::Dog && d.ears >= 3; let c = if patches { 0x26242A } else { pal.body }; let inner = mix(pal.belly, 0xE8A49A, 0.45);
-        for s in [-1.0f32, 1.0] { let one = if s > 0.0 { flick } else { 0.0 }; let (x, yy, zz) = match k { Frame::Cat | Frame::Fox => (0.33, 0.4, 0.0), Frame::Horse => (0.2, 0.44, -0.22), Frame::Bear | Frame::Big => (0.4, 0.38, -0.12), Frame::Dog => (0.32, 0.38, -0.1) };
-            b.at(v3(s * hs * x, hs * yy, hs * zz), rz(-s * (0.12 + if drop { 1.75 - 0.5 * curious + 0.25 * p.stride * p.phase.sin().abs() } else { 0.95 * flat } + 0.4 * one)) * rx(-0.55 * flat + 0.2 * curious) * ry(-s * 0.25 * curious), |b| match k {
+        for s in [-1.0f32, 1.0] { let one = if s > 0.0 { flick } else { 0.0 }; let (x, yy, zz) = match k { Frame::Cat | Frame::Fox => (0.33, 0.4, 0.0), Frame::Horse => (0.2, 0.44, -0.22), Frame::Bear | Frame::Big => (0.4, 0.38, -0.12), Frame::Dog => (if drop { 0.4 } else { 0.32 }, 0.36, -0.08) };
+            b.at(v3(s * hs * x, hs * yy, hs * zz), rz(-s * (0.12 + if drop { 2.62 - 0.5 * curious + 0.25 * p.stride * p.phase.sin().abs() } else { 0.95 * flat } + 0.4 * one)) * rx(-0.55 * flat + 0.2 * curious) * ry(-s * 0.25 * curious), |b| match k {
                 Frame::Cat | Frame::Fox => { let e = hs * if k == Frame::Fox { 0.54 } else { 0.44 }; b.put(bx([0.0, e * 0.42, 0.0], [hs * 0.4, e, hs * 0.13], c).r(0.45).tp(0.22, AX_Y)); b.put(bx([0.0, e * 0.36, hs * 0.05], [hs * 0.25, e * 0.7, hs * 0.07], if k == Frame::Fox { 0x3A2A26 } else { inner }).r(0.45).tp(0.22, AX_Y).det()); }
                 Frame::Horse => { b.put(bx([0.0, hs * 0.26, 0.0], [hs * 0.2, hs * 0.56, hs * 0.14], c).r(0.6).tp(0.35, AX_Y)); b.put(bx([0.0, hs * 0.24, hs * 0.05], [hs * 0.1, hs * 0.4, hs * 0.07], inner).r(0.6).tp(0.35, AX_Y).det()); }
-                Frame::Bear | Frame::Big => { let e = hs * if k == Frame::Bear { 0.36 } else { 0.3 }; b.put(bx([0.0, e * 0.3, 0.0], [e, e, hs * 0.16], c).r(1.0)); b.put(bx([0.0, e * 0.26, hs * 0.05], [e * 0.6, e * 0.6, hs * 0.1], if patches { 0x3E3B44 } else { inner }).r(1.0).det()); }
+                Frame::Bear | Frame::Big => { let e = hs * if k == Frame::Bear { 0.36 } else { 0.3 }; b.put(bx([0.0, e * 0.3, 0.0], [e, e, e * 0.62], c).r(1.0)); b.put(bx([0.0, e * 0.28, e * 0.16], [e * 0.62, e * 0.62, e * 0.42], if patches { 0x3E3B44 } else { inner }).r(1.0).det()); }
                 Frame::Dog if drop => b.put(bx([0.0, hs * 0.28, 0.0], [hs * 0.36, hs * 0.66, hs * 0.1], pal.top).r(0.8).tp(0.85, AX_Y)),
                 Frame::Dog => { b.put(bx([0.0, hs * 0.22, 0.0], [hs * 0.32, hs * 0.5, hs * 0.12], c).r(0.5).tp(0.25, AX_Y)); b.put(bx([0.0, hs * 0.19, hs * 0.05], [hs * 0.18, hs * 0.34, hs * 0.07], inner).r(0.5).tp(0.25, AX_Y).det()); }
             }); }

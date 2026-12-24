@@ -32,7 +32,9 @@ fn prop(w: &World, id: EntityId, p: Prop) -> u8 { w.ents.get(id).map(|e| e.props
 #[test] fn every_one_lives_a_minute_beside_the_player() {
     let mut w = quiet();
     for k in mine() { let water = { let d = w.reg.species(k).expect("d"); d.habitat.in_water }; if water { continue; }
-        let id = spawn(&mut w, k.as_str(), 5.0); for i in 0..12 { step(&mut w, 20); if let Some(e) = w.ents.get(id) { assert!(e.pos.is_finite() && e.scale > 0.0, "{k}"); } if i == 4 && w.ents.get(id).is_some() { pet(&mut w, id); } if i == 7 && w.ents.get(id).is_some() { fed(&mut w, id); } }
+        let id = spawn(&mut w, k.as_str(), 5.0); for i in 0..12 { step(&mut w, 20); if let Some(e) = w.ents.get(id) { assert!(e.pos.is_finite() && e.scale > 0.0, "{k}"); }
+            if i == 4 && w.ents.get(id).is_some() { pet(&mut w, id); }
+            if i == 7 && w.ents.get(id).is_some() { fed(&mut w, id); } }
         clear(&mut w); }
 }
 

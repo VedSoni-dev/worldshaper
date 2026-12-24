@@ -18,7 +18,7 @@ pub fn held(p: &Pose, salt: u32, rate: f32) -> f32 {
 fn shiver(p: &Pose, salt: u32) -> f32 { let c = (p.t * 0.8) as u32; if hash01(c ^ p.seed ^ salt) > 0.8 { (p.t * 71.0).sin() * 0.02 } else { 0.0 } }
 fn rate(d: &BodyDef) -> f32 { 0.22 + d.twitch as f32 * 0.018 }
 /// One number per species, so that its deformities are always the same ones.
-fn kind(d: &BodyDef) -> u32 { hash(d.leg_pct as u32 | (d.arm_pct as u32) << 8 | (d.head_pct as u32) << 16 | (d.girth_pct as u32) << 24 ^ (d.eyes as u32) << 3 ^ (d.veil as u32) << 11 ^ d.plan as u32) }
+fn kind(d: &BodyDef) -> u32 { hash(u32::from_le_bytes([d.leg_pct, d.arm_pct, d.head_pct, d.girth_pct]) ^ ((d.eyes as u32) << 3) ^ ((d.veil as u32) << 11) ^ d.plan as u32) }
 
 /// Eyes that are wrong: pinpricks at the bottom of holes, one bigger than the other, too far apart, or only one of the two at home.
 pub fn eyes(b: &mut Builder, d: &BodyDef, pal: &Pal, y: f32, z: f32, gap: f32, r: f32) {
@@ -26,7 +26,8 @@ pub fn eyes(b: &mut Builder, d: &BodyDef, pal: &Pal, y: f32, z: f32, gap: f32, r
     let shine = if d.glow_eyes { 1.0 } else { b.shine }; let light = if d.glow_eyes { mix(pal.glow_col, 0xFFF3D0, 0.5) } else { 0xE6E0CC }; let em = if d.glow_eyes { 210 } else { (18.0 + 120.0 * shine) as u8 };
     if b.lod >= 1 { if d.eyes == 0 || shine < 0.3 { return; } for (i, s) in [-1.0f32, 1.0].into_iter().enumerate() { if d.eyes == 1 && i == 1 { break; } let x = if d.eyes == 1 { 0.0 } else { s * gap * 1.2 }; b.put(bx([x, y + s * r * 0.25, z + 0.01], [r * 0.55, r * 0.55, 0.02], light).r(1.0).em(em).fl(F_NO_SHADOW)); } return; }
     let hole = |b: &mut Builder, x: f32, y: f32, w: f32, h: f32, dark: u32| b.put(dc([x, y, z], w, h, SH_DISC, dark));
-    let pin = |b: &mut Builder, x: f32, y: f32, s: f32| b.put(dc([x, y, z + 0.0016], s, s, SH_DISC, light).em(em));
+    // a pinprick never gets smaller than the eye can catch: far off, two points are all there is
+    let least = b.root.t.length() * 0.0013 / (b.scl.x * b.frame().s).max(0.05); let pin = |b: &mut Builder, x: f32, y: f32, s: f32| { let s = s.max(least.min(r * 0.8)); b.put(dc([x, y, z + 0.0016], s, s, SH_DISC, light).em(em)); };
     if d.eyes == 0 { for s in [-1.0f32, 1.0] { hole(b, s * gap, y - r * 0.1 * s, r * 1.1, r * 1.5, darken(pal.body, 0.42)); } return; } // skin where eyes should be
     if d.eyes == 1 { hole(b, 0.0, y, r * 1.9, r * 2.2, VOID); pin(b, r * 0.2, y - r * 0.2, r * 0.3); return; }
     let beast = matches!(d.plan, BodyPlan::Dragon | BodyPlan::Quadruped | BodyPlan::Bird | BodyPlan::Blob | BodyPlan::Golem | BodyPlan::Giant); let r = if beast { r * 0.6 } else { r }; let style = if beast { 0 } else { k % 4 }; let gx = gap * [1.15, 1.0, 1.55, 1.1][style as usize];
@@ -36,7 +37,7 @@ pub fn eyes(b: &mut Builder, d: &BodyDef, pal: &Pal, y: f32, z: f32, gap: f32, r
         3 => { hole(b, -gx, y, r * 1.35, r * 1.9, VOID); hole(b, gx, y + r * 0.2, r * 1.2, r * 1.5, VOID); pin(b, gx, y + r * 0.05, r * 0.24); }
         _ => for s in [-1.0f32, 1.0] { hole(b, s * gx, y - s * r * 0.15, r * 1.3, r * 1.65, VOID); pin(b, s * gx - s * r * 0.2, y - r * 0.3, r * 0.2); },
     }
-    for i in 2..d.eyes.min(8) as u32 { let (hx, hy) = (hash01(k ^ i * 7) * 2.0 - 1.0, hash01(k ^ i * 13)); let s = r * (0.28 + 0.4 * hash01(k ^ i * 29)); let (x, yy) = (hx * gap * 1.9, y + r * (1.5 + 2.0 * hy)); hole(b, x, yy, s * 1.4, s * 1.6, VOID); pin(b, x, yy, s * 0.42); }
+    for i in 2..d.eyes.min(8) as u32 { let (hx, hy) = (hash01(k ^ (i * 7)) * 2.0 - 1.0, hash01(k ^ (i * 13))); let s = r * (0.28 + 0.4 * hash01(k ^ (i * 29))); let (x, yy) = (hx * gap * 1.9, y + r * (1.5 + 2.0 * hy)); hole(b, x, yy, s * 1.4, s * 1.6, VOID); pin(b, x, yy, s * 0.42); }
 }
 
 /// Mouths by `BodyDef::mouth`: 0 none, 1 a small round hole, 2 a crooked slit that goes on too long, 3 a grin that reaches round
@@ -86,13 +87,13 @@ fn head(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, hs: f32) {
     b.put(pal.skin(bx([0.0, hs * 0.78, hs * 0.25], [hs * 0.66, hs * 0.16, hs * 0.32], pal.top).r(0.8).rot(rz(lop * 1.5)))); // brow that shades the eyes
     for s in [-1.0f32, 1.0] { b.put(dc([s * hs * 0.17, hs * 0.26, hs * 0.392], hs * 0.07, hs * 0.17, SH_DISC, darken(pal.body, 0.38))); }
     if !split { eyes(b, d, pal, hs * 0.56, hs * 0.424, hs * 0.18, hs * 0.1); } else { eyes(b, d, pal, hs * 0.6, hs * 0.424, hs * 0.25, hs * 0.075); }
-    if d.mouth != 5 { mouth(b, d.mouth, &f, [0.0, hs * if split { 0.1 } else { 0.1 }, hs * if d.mouth == 3 { 0.41 } else { 0.4 }], hs * 0.13); }
+    if d.mouth != 5 { mouth(b, d.mouth, &f, [0.0, hs * 0.1, hs * if d.mouth == 3 { 0.41 } else { 0.4 }], hs * 0.13); }
     horns(b, d, pal, hs, hs * 0.95);
 }
 /// Neck that comes forward and down out of the shoulders, with the head hung from it and turned up to look.
 fn hung_head(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, len: f32, hs: f32, lean: f32) {
     let rt = rate(d); let tilt = held(p, 11, rt) * 0.75 + shiver(p, 5); let yaw = p.head_yaw + held(p, 23, rt * 0.7) * 0.2; let drop = 0.95;
-    fn seg(b: &mut Builder, i: u32, n: u32, len: f32, w: f32, bend: f32, pal: &Pal, end: &mut dyn FnMut(&mut Builder)) { b.at(if i == 0 { Vec3::ZERO } else { v3(0.0, len, 0.0) }, rx(bend), |b| if i < n { b.put(pal.skin(bx([0.0, len * 0.5, 0.0], [w, len * 1.25, w], if i % 2 == 0 { pal.body } else { pal.top }).r(0.7))); seg(b, i + 1, n, len, w * 0.94, bend, pal, end); } else { end(b); }); }
+    fn seg(b: &mut Builder, i: u32, n: u32, len: f32, w: f32, bend: f32, pal: &Pal, end: &mut dyn FnMut(&mut Builder)) { b.at(if i == 0 { Vec3::ZERO } else { v3(0.0, len, 0.0) }, rx(bend), |b| if i < n { b.put(pal.skin(bx([0.0, len * 0.5, 0.0], [w, len * 1.25, w], if i.is_multiple_of(2) { pal.body } else { pal.top }).r(0.7))); seg(b, i + 1, n, len, w * 0.94, bend, pal, end); } else { end(b); }); }
     seg(b, 0, 3, len / 3.0, hs * 0.27, drop / 4.0, pal, &mut |b| b.at(v3(0.0, -hs * 0.12, 0.0), rx(-drop - lean - p.head_pitch) * ry(yaw) * rz(tilt), |b| head(b, d, pal, p, hs)));
 }
 
@@ -103,7 +104,7 @@ pub fn stalker(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     let bend = 0.2 + 0.1 * p.stride + 0.12 * dn; let sway = held(p, 3, rate(d) * 0.6) * 0.05;
     b.at(v3(0.0, hip, 0.0), rx(0.1) * rz(sway), |b| {
         b.put(pal.skin(bx([0.0, 0.02, 0.0], [0.19 * g, 0.12, 0.12 * g], pal.body).r(0.6)));
-        fn back(b: &mut Builder, i: u32, bend: f32, g: f32, pal: &Pal, end: &mut dyn FnMut(&mut Builder)) { b.at(if i == 0 { Vec3::ZERO } else { v3(0.0, 0.17, 0.0) }, rx(bend * (0.5 + 0.35 * i as f32)), |b| if i < 4 { let w = [0.12, 0.15, 0.22, 0.27][i as usize] * g; b.put(pal.skin(bx([0.0, 0.09, 0.0], [w, 0.2, w * 0.66], if i % 2 == 0 { pal.body } else { pal.top }).r(0.7))); b.put(bx([0.0, 0.09, -w * 0.36], [0.03, 0.07, 0.05], darken(pal.top, 0.2)).r(0.4)); // the spine shows
+        fn back(b: &mut Builder, i: u32, bend: f32, g: f32, pal: &Pal, end: &mut dyn FnMut(&mut Builder)) { b.at(if i == 0 { Vec3::ZERO } else { v3(0.0, 0.17, 0.0) }, rx(bend * (0.5 + 0.35 * i as f32)), |b| if i < 4 { let w = [0.12, 0.15, 0.22, 0.27][i as usize] * g; b.put(pal.skin(bx([0.0, 0.09, 0.0], [w, 0.2, w * 0.66], if i.is_multiple_of(2) { pal.body } else { pal.top }).r(0.7))); b.put(bx([0.0, 0.09, -w * 0.36], [0.03, 0.07, 0.05], darken(pal.top, 0.2)).r(0.4)); // the spine shows
             if i > 1 { for s in [-1.0f32, 1.0] { b.put(bx([s * w * 0.27, 0.06 + 0.01 * s, w * 0.33], [w * 0.4, 0.016, 0.014], darken(pal.body, 0.35)).r(0.5).rot(rz(-s * 0.35)).det()); } } back(b, i + 1, bend, g, pal, end); } else { end(b); }); }
         back(b, 0, bend, g, pal, &mut |b| {
             let lean = 0.1 + bend * 4.6; // everything hung from here is turned back upright
@@ -208,7 +209,7 @@ pub fn spider(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     let (lg, tl, hd, g) = (pc(d.leg_pct), pc(d.tail_pct), pc(d.head_pct), pc(d.girth_pct)); let dn = down(p); let dead = p.a(Anim::Dead); let st = p.strike().max(p.mv.wind); let rt = rate(d); let y = (0.36 * lg.sqrt()) * (1.0 - 0.7 * dn); let rear = 0.35 * p.mv.wind;
     b.at(v3(0.0, y + 0.02 * held(p, 6, rt), st * 0.1), rx(-rear) * rz(dead * PI * 0.98 + shiver(p, 8)), |b| {
         b.put(pal.skin(bx([0.0, 0.0, 0.03], [0.17 * g, 0.14 * g, 0.26], pal.body).r(0.8))); for i in 0..3 { b.put(bx([0.0, 0.085 * g, 0.1 - 0.08 * i as f32], [0.025, 0.05, 0.05], darken(pal.top, 0.25)).r(0.4)); }
-        b.at(v3(0.0, 0.03, -0.1), rx(0.5 - 0.3 * held(p, 14, rt * 0.5)), |b| { b.put(pal.skin(bx([0.0, 0.02, -0.24 * tl], [0.27 * g, 0.27 * g, 0.46 * tl], pal.top).r(0.95).tp(1.25, AX_Z))); for i in 0..4 { b.put(bx([0.0, 0.03 + 0.12 * g, (-0.1 - 0.09 * i as f32) * tl], [0.13 * g - 0.02 * i as f32, 0.014, 0.022], pal.accent).r(0.5).det()); }
+        b.at(v3(0.0, 0.03, -0.1), rx(0.5 - 0.3 * held(p, 14, rt * 0.5)), |b| { b.put(pal.skin(bx([0.0, 0.02, -0.24 * tl], [0.27 * g, 0.27 * g, 0.46 * tl], pal.top).r(0.95).tp(1.25, AX_Z))); for i in 0..4 { b.put(bx([0.0, 0.03 + 0.12 * g, (-0.1 - 0.09 * i as f32) * tl], [(0.13 * g - 0.02 * i as f32).max(0.004), 0.014, 0.022], pal.accent).r(0.5).det()); }
             if d.mouth == 5 { b.at(v3(0.0, -0.1 * g, -0.16 * tl), rx(PI * 0.5 + 0.25), |b| maw(b, 0.12 * g, p)); } });
         if d.mouth == 5 { b.at(v3(0.0, -0.05 * g, 0.17), rx(0.5), |b| maw(b, 0.06 * g, p)); }
         // the head hangs from a thin neck and rolls right over to look at you
@@ -239,7 +240,7 @@ pub fn treant(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
 /// Many small ones agreeing to be a person. They have the outline; they have not understood the rest.
 pub fn swarm(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     let g = pc(d.girth_pct); let dead = p.a(Anim::Dead); let st = p.strike().max(p.mv.wind); let n = 52u32; let burst = (held(p, 5, 0.3).max(0.55) - 0.55) * 0.5 + 0.25 * p.stride;
-    for i in 0..n { let (h1, h2, h3) = (hash01(p.seed ^ i * 7 + 1), hash01(p.seed ^ i * 13 + 5), hash01(p.seed ^ i * 31 + 9)); let s = if i % 2 == 0 { -1.0f32 } else { 1.0 };
+    for i in 0..n { let (h1, h2, h3) = (hash01(p.seed ^ (i * 7 + 1)), hash01(p.seed ^ (i * 13 + 5)), hash01(p.seed ^ (i * 31 + 9))); let s = if i % 2 == 0 { -1.0f32 } else { 1.0 };
         // head, trunk, arms, legs: where this one stands in the crowd
         let (c, r) = match i { 0..=10 => (v3(0.0, 0.9, 0.0), 0.07), 11..=28 => (v3(0.0, 0.42 + 0.34 * h1, 0.0), 0.09), 29..=39 => { let k = h1; (v3(s * (0.15 + 0.05 * k), 0.72 - 0.42 * k * (1.0 - st), 0.4 * k * st), 0.03) } _ => { let k = h1; let sw = (p.phase + if s > 0.0 { PI } else { 0.0 }).sin() * 0.2 * p.stride; (v3(s * 0.07, 0.38 - 0.36 * k, sw * k), 0.03) } };
         let a = h2 * TAU + p.t * (0.5 + 2.2 * h3); let o = v3(a.sin(), (a * 0.7 + h1 * 9.0).sin(), a.cos()) * (r + burst * (0.3 + h3)) * g; let at = (c + o) * v3(1.0, 1.0 - 0.93 * dead, 1.0);
@@ -251,9 +252,9 @@ pub fn swarm(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
 pub fn jelly(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     let (tl, hd, g) = (pc(d.tail_pct), pc(d.head_pct), pc(d.girth_pct)); let beat = (p.t * 0.9).sin(); let sq = 1.0 + 0.06 * beat; let w = 0.56 * g * hd.powf(0.4); let dn = down(p); let lit = (pal.glow / 8).min(24);
     b.at(v3(0.0, 0.52 * (1.0 - 0.7 * dn) + 0.02 * beat, 0.0), rx(0.2 * p.stride) * rz(0.08), |b| {
-        b.put(pal.skin(bx([0.0, 0.06, 0.0], [w * 0.98 * sq, 0.3 / sq, w * 0.98 * sq], darken(pal.body, 0.25)).r(1.0).em(lit / 2))); b.put(pal.skin(bx([0.03, 0.2, -0.02], [w * 0.7 * sq, 0.26, w * 0.72 * sq], darken(pal.top, 0.2)).r(1.0).em(lit / 2)));
+        b.put(pal.skin(bx([0.0, 0.06, 0.0], [w * 0.98 * sq, 0.3 / sq, w * 0.98 * sq], darken(pal.body, 0.55)).r(1.0).em(lit / 4))); b.put(pal.skin(bx([0.03, 0.2, -0.02], [w * 0.7 * sq, 0.26, w * 0.72 * sq], darken(pal.top, 0.5)).r(1.0).em(lit / 4)));
         for i in 0..8u32 { let a = i as f32 * 0.785 + 0.3; let up = i % 2; let h = hash01(i * 7 + 2); let r = w * (0.47 - 0.05 * up as f32) * sq; let s = w * (0.14 + 0.04 * h); let sing = 0.55 + 0.45 * (p.t * 0.9 + (i % 4) as f32 * 0.8).sin();
-            b.at(v3(a.sin() * r, 0.03 + 0.12 * up as f32, a.cos() * r), ry(a) * rx(-0.18 * up as f32) * rz((h - 0.5) * 0.9), |b| { let skin = mix(pal.body, 0xCFCBBE, 0.3); b.put(bx([0.0, s * 0.12, -s * 0.2], [s * 1.5, s * 1.7, s * 1.1], skin).r(1.0).em(lit / 2)); b.put(bx([0.0, -s * 0.55, -s * 0.2], [s * 1.0, s * 1.2, s * 1.0], skin).r(1.0).em(lit / 2)); let z = s * 0.345; for q in [-1.0f32, 1.0] { b.put(dc([q * s * 0.3, s * 0.32, z], s * 0.24, s * 0.09, SH_DISC, darken(pal.top, 0.7))); } b.put(dc([0.0, -s * 0.34, z], s * (0.18 + 0.05 * sing), s * (0.2 + 0.32 * sing), SH_DISC, VOID)); }); }
+            b.at(v3(a.sin() * r, 0.03 + 0.12 * up as f32, a.cos() * r), ry(a) * rx(-0.18 * up as f32) * rz((h - 0.5) * 0.9), |b| { let skin = mix(darken(pal.body, 0.35), 0xB9B8AC, 0.35); b.put(bx([0.0, s * 0.12, -s * 0.2], [s * 1.5, s * 1.7, s * 1.1], skin).r(1.0).em(lit / 2)); b.put(bx([0.0, -s * 0.55, -s * 0.2], [s * 1.0, s * 1.2, s * 1.0], skin).r(1.0).em(lit / 2)); let z = s * 0.345; for q in [-1.0f32, 1.0] { b.put(dc([q * s * 0.3, s * 0.32, z], s * 0.24, s * 0.09, SH_DISC, darken(pal.top, 0.7))); } b.put(dc([0.0, -s * 0.34, z], s * (0.18 + 0.05 * sing), s * (0.2 + 0.32 * sing), SH_DISC, VOID)); }); }
         b.face = Some((b.frame(), [0.05, w * 0.5, w * 0.16, w * 0.08])); if d.eyes > 0 { eyes(b, d, pal, 0.08, w * 0.5, w * 0.16, w * 0.07); }
         for i in 0..11u32 { let a = i as f32 / 11.0 * TAU + 0.2; let r = w * (0.16 + 0.2 * hash01(i)) * sq; let l = 0.13 * tl * (0.7 + 0.7 * hash01(i * 5 + 1)); b.at(v3(a.sin() * r, -0.06, a.cos() * r), Quat::IDENTITY, |b| chain(b, 0, 4, l, 0.035, 0.012, &|_| bx([0.0; 3], [0.1; 3], darken(pal.accent, 0.25)).r(0.7).em(lit / 3), &|k| rx((p.t * 0.8 - k as f32 * 0.6 + i as f32).sin() * 0.1 + 0.2 * p.stride) * rz((p.t * 0.6 - k as f32 * 0.5 + i as f32 * 2.0).cos() * 0.08))); }
     });

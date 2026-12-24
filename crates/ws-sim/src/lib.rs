@@ -158,7 +158,7 @@ impl World {
         prof.mark(self, "mind");
         { let mut m = std::mem::take(&mut self.magic); m.step(&*self, &self.events, &mut ops); self.magic = m; }
         prof.mark(self, "magic");
-        if self.settings.rules.laws_enabled { let mut l = std::mem::take(&mut self.law); l.step(&*self, &self.events, &mut ops); self.law = l; }
+        if self.settings.rules.laws_enabled { let mut l = std::mem::take(&mut self.law); l.step(&*self, &self.events, &mut ops); self.law = l; } else { self.law.note_settings(&self.settings); }
         prof.mark(self, "law");
         { let mut d = std::mem::take(&mut self.director); d.step(&*self, &self.law, &self.events, &mut ops); self.director = d; }
         story::step(self, &mut ops);

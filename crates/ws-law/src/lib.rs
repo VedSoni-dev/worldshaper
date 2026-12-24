@@ -308,10 +308,20 @@ impl LawState {
     /// Stable hash of everything saved.
     pub fn state_hash(&self) -> u64 { let b = self.save(); let mut h = 0xcbf2_9ce4_8422_2325u64; for x in b { h = (h ^ x as u64).wrapping_mul(0x100_0000_01b3); } rng::mix(h) }
 
+    /// The saved state in named pieces with a hash each: which one differs between two worlds that should be equal (torture tests).
+    pub fn parts(&self) -> Vec<(&'static str, u64)> {
+        fn h<T: Serialize>(v: &T) -> u64 { postcard::to_allocvec(v).unwrap_or_default().iter().fold(7, |h, x| rng::hash2(h, *x as u64)) }
+        let c = &self.core; let l = &c.ledger;
+        vec![("laws", h(&self.laws)), ("history", h(&self.history)), ("counters", h(&(c.dc, c.next_law, c.next_entry, c.next_serial, c.version))), ("settings", h(&(c.speed, c.wild_pct, c.day_ticks, c.classic))), ("meta", h(&c.meta)), ("records", h(&c.records)), ("queue", h(&c.queue)), ("approved", h(&c.approved)), ("notices", h(&c.notices)),
+            ("gov", h(&c.gov)), ("whisper", h(&c.whisper)), ("sig0", h(&(&c.sig0, c.sig0_done))), ("dlog", h(&c.dlog)), ("custom", h(&c.custom)), ("sealed", h(&c.sealed)), ("terrain", h(&c.terrain)),
+            ("ledger.cells", h(&l.cells)), ("ledger.regional", h(&l.regional)), ("ledger.named", h(&l.named)), ("ledger.beliefs", h(&l.beliefs)), ("ledger.baseline", h(&l.baseline)), ("ledger.visits", h(&l.visits)), ("ledger.fell_credit", h(&l.fell_credit)), ("ledger", h(l))]
+    }
+
     // ---------- internals ----------
     pub(crate) fn mag(&self) -> u32 { (self.core.wild_pct as u32).clamp(60, 200) }
     pub(crate) fn wild(&self) -> u8 { wild_of(self.core.wild_pct) }
-    fn note_settings(&mut self, s: &WorldSettings) {
+    /// Every tick, laws on or off: what a loaded world reads from its settings must be what the running one already knew.
+    pub fn note_settings(&mut self, s: &WorldSettings) {
         let c = &mut self.core;
         c.speed = if s.rules.laws_enabled { s.change_speed_pct.min(500) } else { 0 };
         if c.wild_pct != s.change_wildness_pct { c.wild_pct = s.change_wildness_pct; c.version = c.version.wrapping_add(1); }

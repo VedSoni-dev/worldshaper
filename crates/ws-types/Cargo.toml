@@ -1,0 +1,15 @@
+[package]
+name = "ws-types"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam.workspace = true
+bytemuck.workspace = true
+serde.workspace = true
+rustc-hash.workspace = true
+arrayvec.workspace = true
+
+[lints]
+workspace = true

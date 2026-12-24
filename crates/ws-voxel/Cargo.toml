@@ -1,0 +1,17 @@
+[package]
+name = "ws-voxel"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ws-types.workspace = true
+ws-content.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+rustc-hash.workspace = true
+arrayvec.workspace = true
+parking_lot.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,22 @@
+[package]
+name = "ws-sim"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ws-types.workspace = true
+ws-content.workspace = true
+ws-voxel.workspace = true
+ws-gen.workspace = true
+ws-mind.workspace = true
+ws-law.workspace = true
+ws-create.workspace = true
+glam.workspace = true
+rustc-hash.workspace = true
+arrayvec.workspace = true
+serde.workspace = true
+crossbeam-channel.workspace = true
+
+[lints]
+workspace = true

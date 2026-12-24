@@ -1,0 +1,45 @@
+[package]
+name = "ws-app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "worldshaper"
+path = "src/main.rs"
+
+[dependencies]
+ws-types.workspace = true
+ws-content.workspace = true
+ws-gen.workspace = true
+ws-voxel.workspace = true
+ws-sim.workspace = true
+ws-mind.workspace = true
+ws-law.workspace = true
+ws-create.workspace = true
+ws-ai.workspace = true
+ws-save.workspace = true
+ws-render.workspace = true
+ws-ui.workspace = true
+ws-audio.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+rustc-hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+png.workspace = true
+pollster.workspace = true
+libc.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-app-kit.workspace = true
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+
+[lints]
+workspace = true

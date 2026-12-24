@@ -1,0 +1,311 @@
+//! The menus as things from the valley (docs/ART_UI.md): the signpost on Home, the traveller's journal for
+//! New World and Settings, and the Player sheet beside the live person. Behaviour and data are the v1 ones.
+use super::{craft::*, main::{pick_grid, player_tab, tile, HomeUi, NewWorld, Screen, Start}, model::*, options::*, settings};
+use crate::*;
+use ws_types::*;
+
+/// Where the journal (and every other big object) sits: the v1 sheet rect, so sizes match the design table.
+pub(super) fn object_rect(ui: &Ui) -> Rect { sheet_rects(ui.canvas(), false).outer }
+
+// ------------------------------------------------------------------ Home: the signpost
+
+/// One board of the signpost in canvas points. Pure, so the hero scene can keep the ground behind it calm
+/// and tests can click it. Index 0 = Play, 1..=5 the sheets, 6 = Quit.
+pub fn signpost_boards(canvas: Rect) -> [Rect; 7] {
+    let y0 = (canvas.h * 0.215).round();
+    // Hand-built: no two boards the same length or sticking out the same way.
+    let b = |x: f32, y: f32, w: f32, h: f32| Rect::new(x, y0 + y, w, h);
+    [b(60.0, 0.0, 388.0, 82.0), b(96.0, 104.0, 258.0, 46.0), b(70.0, 160.0, 246.0, 46.0), b(102.0, 216.0, 286.0, 46.0), b(78.0, 272.0, 232.0, 46.0), b(104.0, 328.0, 214.0, 46.0), b(92.0, 400.0, 118.0, 34.0)]
+}
+/// The post the boards hang on.
+pub fn signpost_post(canvas: Rect) -> Rect { let y0 = (canvas.h * 0.215).round(); Rect::new(122.0, y0 - 34.0, 22.0, canvas.h - y0 + 40.0) }
+
+pub(super) fn signpost(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings) {
+    let c = ui.canvas();
+    let last = data.worlds.iter().find(|w| w.id == app.last_world).or_else(|| data.worlds.iter().max_by_key(|w| w.last_played));
+    // The post: one squared timber, lit on its left face, running down out of the frame into the ground.
+    let post = signpost_post(c);
+    ui.shadow(post.offset(5.0, 4.0), 2.0, 8.0, rgba(0x000000, 0.3));
+    ui.fill(post, 2.0, rgb(WOOD_DARK));
+    ui.fill(Rect::new(post.x, post.y, post.w * 0.42, post.h), 2.0, rgb(0x9A7650));
+    ui.fill(Rect::new(post.x - 3.0, post.y - 5.0, post.w + 6.0, 8.0), 2.0, rgb(0x8A6846));
+    for i in 0..7 { let y = post.y + 30.0 + i as f32 * (post.h / 7.0) + h01(9, i) * 30.0; ui.fill(Rect::new(post.x + 3.0 + h01(5, i) * 10.0, y, 1.0, 40.0 + h01(7, i) * 60.0), 0.5, rgba(0x2E2014, 0.25)); }
+
+    let boards = signpost_boards(c);
+    let labels = ["Play", "New World", "My Worlds", "Import World", "Creations", "Settings", "Quit"];
+    let mut clicked = None;
+    for (i, (r, label)) in boards.iter().zip(labels).enumerate() {
+        ui.push_id(("board", i), |ui| {
+            let id = ui.id("b");
+            if i == 0 { ui.focus_default(id); }
+            let resp = ui.interact_r(id, *r, 3.0);
+            let hot = resp.hovered || (resp.focused && ui.input_kind() != InputKind::Mouse);
+            // The board you point at swings out on its pegs: a loose spring, one small overshoot.
+            let t = ui.spring("swing", if hot { 1.0 } else { 0.0 }, 0.34, 0.45);
+            let press = ui.spring("press", if resp.held { 1.0 } else { 0.0 }, 0.12, 0.8);
+            let r = r.offset(7.0 * t, -1.5 * t + 1.5 * press);
+            let seed = 31 + i as u32 * 17;
+            let wood = match i { 0 => Wood::Painted, 6 => Wood::Old, _ if i % 2 == 0 => Wood::Fresh, _ => Wood::Dark };
+            plank(ui, r, wood, seed);
+            let peg_x = signpost_post(c).x + 11.0 + 7.0 * t * 0.3;
+            peg(ui, peg_x, r.y + r.h * 0.28, 6.0); peg(ui, peg_x, r.y + r.h * 0.72, 6.0);
+            if i == 0 {
+                // Freshly painted: a band of red oxide at the end, dark green lettering, the world's name in a hand.
+                ui.fill(Rect::new(r.right() - 16.0, r.y + 1.0, 10.0, r.h - 2.5), 0.0, rgba(RED_INK, 0.85));
+                let tr = Rect::new(r.x + 96.0, r.y, r.w - 124.0, r.h);
+                match last {
+                    Some(w) => {
+                        ui.text_in(Rect::new(tr.x, r.y + 11.0, tr.w, 34.0), "Play", TextStyle::BookTitle, rgb(PAINT_INK), Align::Left);
+                        h.buf.clear(); use std::fmt::Write;
+                        let _ = write!(h.buf, "{} \u{00B7} day {} \u{00B7} {} {}", safe(&w.name, 22), w.day.max(1), w.laws, if w.laws == 1 { "law" } else { "laws" });
+                        ui.text_in(Rect::new(tr.x, r.y + 46.0, tr.w, 24.0), &h.buf, HAND, rgba(PAINT_INK, 0.82), Align::Left);
+                    }
+                    None => {
+                        ui.text_in(Rect::new(tr.x, r.y + 11.0, tr.w, 34.0), "Play", TextStyle::BookTitle, rgb(PAINT_INK), Align::Left);
+                        ui.text_in(Rect::new(tr.x, r.y + 46.0, tr.w, 24.0), "the valley, as everyone first finds it", HAND, rgba(PAINT_INK, 0.82), Align::Left);
+                    }
+                }
+            } else {
+                let cut = if wood == Wood::Dark { rgba(0x1C120A, 0.92) } else { rgba(0x3A2A1A, if hot { 1.0 } else { 0.86 }) };
+                let x = signpost_post(c).right() + 16.0;
+                carved(ui, Rect::new(x.max(r.x + 14.0), r.y, r.right() - x - 12.0, r.h), label, if i == 6 { TextStyle::BookEm } else { TextStyle::BookTitle }, cut, Align::Left);
+            }
+            if resp.hovered { ui.set_cursor(Cursor::Pointer); }
+            if resp.clicked { clicked = Some(i); ui.sound("click"); }
+        });
+    }
+    match clicked {
+        Some(0) => match last { Some(w) if w.id != app.last_world => ui.emit(UiAction::OpenWorld(w.id.clone())), _ => ui.emit(UiAction::Play) },
+        Some(6) => ui.emit(UiAction::QuitApp),
+        Some(i) => { h.open([Screen::NewWorld, Screen::MyWorlds, Screen::Import, Screen::Creations, Screen::Settings][i - 1]); ui.sound("open"); }
+        None => {}
+    }
+    // What is imagining, written small in a corner of the picture. A word, never a light alone.
+    h.buf.clear();
+    h.buf.push_str(data.ai_line());
+    if !data.version.is_empty() { h.buf.push_str("  \u{00B7}  "); h.buf.push_str(&data.version); }
+    let w = ui.measure(&h.buf, HAND);
+    let buf = &h.buf;
+    ui.with_text_shadow(|ui| ui.text_in(Rect::new(c.w - 28.0 - w, c.h - 46.0, w, 24.0), buf, HAND, rgba(0xF6F1E4, 0.9), Align::Left));
+}
+
+// ------------------------------------------------------------------ New World: the traveller's journal
+
+const PAGES: [&str; 6] = ["Basics", "World", "Nature", "People", "Change", "Rules"];
+
+pub(super) fn new_world(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings, open: bool) -> SheetResponse {
+    let (mut go_player, mut create, mut cancel) = (false, false, false);
+    let entropy = h.entropy;
+    let (nw, biomes, summary_text, summary_for) = (&mut h.nw, &h.biomes, &mut h.summary, &mut h.summary_for);
+    if summary_for.as_ref() != Some(&nw.settings) {
+        summary(&nw.settings, biomes, summary_text);
+        match summary_for { Some(s) => s.clone_from(&nw.settings), None => *summary_for = Some(nw.settings.clone()) }
+    }
+    let r = object_rect(ui);
+    let resp = ui.overlay("journal_new", r, Material::Paper, open, 0.32, |ui, r| {
+        let (lp, rp) = journal(ui, r);
+        ribbon(ui, r.x + r.w * 0.5 + 60.0, r.y - 2.0, 34.0, RED_INK);
+        let th = ui.th;
+        // Left page: how it begins, and what it all adds up to in the chronicler's words.
+        ui.text(lp.x, lp.y, "A new world", TextStyle::BookTitle, th.ink1);
+        ui.text(lp.x, lp.y + 36.0, "How does it begin?", HAND, th.ink2);
+        const STARTS: [(Start, &str, &str); 3] = [
+            (Start::Classic, "Classic", "The same valley everyone starts in."),
+            (Start::Truth, "A strange truth", "The valley, with one thing true only here."),
+            (Start::Describe, "In your own words", "Say the world you want."),
+        ];
+        for (i, (st, title, blurb)) in STARTS.iter().enumerate() {
+            let tr = Rect::new(lp.x - 6.0, lp.y + 70.0 + i as f32 * 62.0, lp.w + 6.0, 54.0);
+            let chosen = nw.start == *st && (*st != Start::Classic || nw.settings.classic_valley);
+            let resp = tile(ui, title, tr, chosen, 12.0, |ui, r, _| {
+                ui.text(r.x + 16.0, r.y + 5.0, title, TextStyle::BookEm, th.ink1);
+                ui.text_in(Rect::new(r.x + 16.0, r.y + 27.0, r.w - 28.0, 22.0), blurb, HAND, th.ink2, Align::Left);
+            });
+            if resp.clicked && !chosen { nw.set_start(*st); ui.sound("click"); }
+        }
+        let sy = lp.y + 70.0 + 3.0 * 62.0 + 10.0;
+        rule(ui, lp.x, sy, lp.w);
+        let foot_y = lp.bottom() - 40.0;
+        let lh = ui.line_h(TextStyle::Book);
+        let lines = ((foot_y - sy - 22.0) / lh).floor().max(1.0) as u32;
+        ui.text_wrap(Rect::new(lp.x, sy + 12.0, lp.w, foot_y - sy - 22.0), summary_text, TextStyle::Book, th.ink1, lines);
+        let who = if app.profile.name.is_empty() { "you" } else { &app.profile.name };
+        let mut label = String::with_capacity(40);
+        label.push_str("Traveller: "); label.push_str(&safe(who, 16));
+        go_player = tag(ui, &label, Rect::new(lp.x, foot_y, 210.0, 36.0), Tag::Plain).clicked;
+        ui.tooltip("Body, face, clothing and what you start with");
+
+        // Right page: a page per topic.
+        let mut page = if nw.editor.advanced { nw.editor.tab + 1 } else { 0 };
+        if words_row(ui, "pages", Rect::new(rp.x - 8.0, rp.y, rp.w + 12.0, 28.0), &PAGES, &mut page, TextStyle::BookCaption) { nw.editor.advanced = page > 0; nw.editor.tab = page.saturating_sub(1); ui.sound("page"); }
+        rule(ui, rp.x, rp.y + 36.0, rp.w);
+        ui.scroll("journal_new_page", Rect::new(rp.x, rp.y + 44.0, rp.w, rp.bottom() - 52.0 - rp.y - 44.0), |ui| {
+            let cx = EditorCtx { biomes, in_game: false, ai_line: data.ai_line() };
+            if page == 0 {
+                let (mut reroll, name) = (false, &mut nw.name);
+                ui.setting_row("Name", |ui, r| {
+                    let (dice, field) = r.split_right(36.0);
+                    ui.put(Rect::new(field.x, field.y, field.w - 8.0, field.h)).text_field("world_name", name, "Name this world", 32, false);
+                    reroll = ui.put(dice).icon_button(Icon::Dice, "Suggest another name").clicked;
+                });
+                if reroll { nw.names += 1; nw.name = world_name(entropy ^ nw.names); }
+                match nw.start { Start::Classic => {} Start::Truth => truth_block(nw, ui), Start::Describe => describe_block(nw, ui, data) }
+                // Presets: bundles of notes someone tied up earlier.
+                ui.section("Bundles of notes");
+                let now = preset_of(&nw.settings);
+                let mut pick = now.map_or(255u8, |i| i as u8);
+                let mut names: [&str; 8] = [""; 8];
+                for (i, p) in PRESETS.iter().enumerate().take(8) { names[i] = p.name; }
+                if pick_grid(ui, "preset", &mut pick, &names[..PRESETS.len().min(8)], 4) { apply_preset(&mut nw.settings, pick as usize); }
+                ui.label(now.and_then(|i| PRESETS.get(i)).map_or("Your own mix.", |p| p.blurb), HAND, th.ink2);
+                ui.space(6.0);
+                option_rows(ui, &mut nw.editor, &mut nw.settings, &cx, false, 0);
+            } else {
+                option_rows(ui, &mut nw.editor, &mut nw.settings, &cx, true, page - 1);
+            }
+            ui.space(12.0);
+        });
+        let fy = rp.bottom() - 40.0;
+        create = tag(ui, "Create World", Rect::new(rp.right() - 176.0, fy - 4.0, 176.0, 44.0), Tag::Stamp).clicked;
+        cancel = tag(ui, "Cancel", Rect::new(rp.right() - 176.0 - 100.0, fy, 88.0, 36.0), Tag::Quiet).clicked;
+    });
+    if create { let a = h.nw.create(entropy); ui.emit(a); ui.sound("open"); h.close_all(); }
+    if go_player { h.open(Screen::Player); }
+    SheetResponse { visible: resp.visible, close: resp.close || cancel }
+}
+
+fn truth_block(nw: &mut NewWorld, ui: &mut Ui) {
+    let th = ui.th;
+    ui.section("One strange truth");
+    let deal = deal_truths(nw.deal);
+    let mut changed = false;
+    for (i, t) in deal.iter().enumerate() {
+        let r = ui.alloc(0.0, 34.0);
+        let sel = nw.pick == Some(i) && nw.own_truth.is_empty();
+        let text = TRUTHS[*t];
+        if tile(ui, text, r, sel, 10.0, |ui, r, sel| { ui.text_in(r.inset_xy(14.0, 0.0), text, HAND, if sel { th.ink1 } else { th.ink2 }, Align::Left); }).clicked { nw.pick = Some(i); nw.own_truth.clear(); changed = true; }
+    }
+    let r = ui.alloc(0.0, 36.0);
+    let (sh, field) = r.split_right(92.0);
+    if ui.put(Rect::new(field.x, field.y, field.w - 10.0, field.h)).text_field("own_truth", &mut nw.own_truth, "Or write your own", 120, false).changed { changed = true; }
+    if tag(ui, "Shuffle", sh.inset_xy(0.0, 2.0), Tag::Plain).clicked { nw.deal = nw.deal.wrapping_add(1); nw.pick = None; changed = true; }
+    ui.label("It becomes the first entry in this world's History. You can strike it out there.", TextStyle::BookCaption, th.ink3);
+    if changed { nw.sync_truth(); }
+}
+
+fn describe_block(nw: &mut NewWorld, ui: &mut Ui, data: &HomeData) {
+    let th = ui.th;
+    ui.section("In your words");
+    ui.text_area("describe_world", &mut nw.words, "a drowned world where villagers worship lighthouses", 400, 3);
+    if nw.words != nw.read_words { nw.reread(); }
+    if nw.chips.is_empty() {
+        ui.label(if nw.words.trim().is_empty() { "Land, weather, people, magic, danger. Add \u{201C}where \u{2026}\u{201D} for a truth." } else { "Nothing to change yet. Try islands, frozen, peaceful, storms, magic." }, HAND, th.ink2);
+        return;
+    }
+    // What was understood, as notes in the margin: strike one out to leave it out.
+    let a = ui.avail();
+    let (lh, gap) = (26.0f32, 4.0f32);
+    let width = |ui: &mut Ui, i: usize| (ui.measure(&nw.chips[i].text, HAND) + 18.0).min(a.w);
+    let (mut x, mut rows) = (0.0f32, 1);
+    for i in 0..nw.chips.len() { let w = width(ui, i); if x > 0.0 && x + w > a.w { x = 0.0; rows += 1; } x += w + gap; }
+    let r = ui.alloc(0.0, rows as f32 * lh);
+    let (mut x, mut y, mut hit) = (0.0f32, 0.0f32, None);
+    for i in 0..nw.chips.len() {
+        let w = width(ui, i);
+        if x > 0.0 && x + w > a.w { x = 0.0; y += lh; }
+        let cr = Rect::new(r.x + x, r.y + y, w, lh);
+        ui.push_id(("note", i), |ui| {
+            let id = ui.id("n");
+            let resp = ui.interact_r(id, cr, 4.0);
+            let c = &nw.chips[i];
+            ui.text_in(cr.inset_xy(6.0, 0.0), &c.text, HAND, if c.on { th.ink1 } else { th.ink3 }, Align::Left);
+            if !c.on { ui.fill(Rect::new(cr.x + 4.0, cr.y + lh * 0.5, cr.w - 12.0, 1.2), 0.0, rgba(RED_INK, 0.8)); }
+            else if resp.hovered { rule(ui, cr.x + 6.0, cr.bottom() - 4.0, cr.w - 16.0); }
+            if resp.clicked { hit = Some(i); }
+        });
+        x += w + gap;
+    }
+    if let Some(i) = hit { nw.chips[i].on = !nw.chips[i].on; nw.rebuild_from_chips(); ui.sound("click"); }
+    ui.label(if data.ai_live() && nw.settings.ai_enabled { "Understood so far. Click a note to strike it out. The AI adds to this while the world forms." } else { "Understood so far. Click a note to strike it out." }, TextStyle::BookCaption, th.ink3);
+}
+
+// ------------------------------------------------------------------ Settings: the same journal, plain and quick
+
+pub(super) fn settings(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &mut AppSettings, open: bool) -> SheetResponse {
+    let ed = &mut h.set;
+    ed.tab = ed.tab.min(settings::TABS.len() - 1);
+    let (mut done, mut go_player) = (false, false);
+    let r = object_rect(ui);
+    let resp = ui.overlay("journal_settings", r, Material::Paper, open, 0.32, |ui, r| {
+        let (lp, rp) = journal(ui, r);
+        ribbon(ui, r.x + r.w * 0.5 + 60.0, r.y - 2.0, 34.0, 0x3E5C52);
+        let th = ui.th;
+        // Left page: the contents.
+        ui.text(lp.x, lp.y, "Settings", TextStyle::BookTitle, th.ink1);
+        ui.text(lp.x, lp.y + 36.0, "Changes take hold as you make them.", HAND, th.ink2);
+        ui.push_id("contents", |ui| {
+            for (i, (label, _)) in settings::TABS.iter().enumerate() {
+                let w = (ui.measure(label, TextStyle::BookEm) + 30.0).ceil();
+                if word(ui, label, Rect::new(lp.x - 10.0, lp.y + 78.0 + i as f32 * 38.0, w, 30.0), label, ed.tab == i, TextStyle::BookEm).clicked && ed.tab != i { ed.tab = i; ui.sound("page"); }
+            }
+        });
+        if ed.tab < 6 {
+            if tag(ui, "Put this page back", Rect::new(lp.x - 8.0, lp.bottom() - 40.0, 176.0, 36.0), Tag::Quiet).clicked { settings::reset_tab(app, ed.tab); ui.sound("click"); }
+            ui.tooltip("Everything on this page returns to how it came");
+        }
+        // Right page: the rows of that topic.
+        ui.text(rp.x, rp.y, settings::TABS[ed.tab].0, TextStyle::BookTitle, th.ink1);
+        rule(ui, rp.x, rp.y + 36.0, rp.w);
+        ui.scroll("journal_settings_page", Rect::new(rp.x, rp.y + 44.0, rp.w, rp.bottom() - 52.0 - rp.y - 44.0), |ui| {
+            go_player = settings::tab_body(ui, ed, data, app);
+            ui.space(12.0);
+        });
+        done = tag(ui, "Done", Rect::new(rp.right() - 120.0, rp.bottom() - 40.0, 120.0, 36.0), Tag::Plain).clicked;
+    });
+    if go_player { h.open(Screen::Player); }
+    SheetResponse { visible: resp.visible, close: resp.close || done }
+}
+
+// ------------------------------------------------------------------ Player: you, and a sheet of notes about you
+
+pub(super) fn player(h: &mut HomeUi, ui: &mut Ui, app: &mut AppSettings, open: bool) -> SheetResponse {
+    let mut done = false;
+    let (ed, entropy) = (&mut h.player, h.entropy);
+    let p = &mut app.profile;
+    let r = object_rect(ui);
+    let resp = ui.overlay("player_sheet", r, Material::None, open, 0.42, |ui, r| {
+        // Left: the traveller, standing free in the scene on a board. Drag to turn.
+        let stage = Rect::new(r.x, r.y, 380.0, r.h);
+        let id = ui.id("turn");
+        let resp = ui.interact_r(id, stage, 12.0);
+        let mut yaw = ui.value(id, 0.5);
+        let last_x = ui.value(Id(id.0 ^ 7), ui.mouse()[0]);
+        if resp.held { yaw += (ui.mouse()[0] - last_x) * 0.012; }
+        else if resp.focused && ui.input_kind() != InputKind::Mouse { if ui.key(UiKey::Left) { yaw -= 0.3; } if ui.key(UiKey::Right) { yaw += 0.3; } }
+        let mx = ui.mouse()[0];
+        ui.set_value(Id(id.0 ^ 7), mx); ui.set_value(id, yaw);
+        if resp.hovered { ui.set_cursor(Cursor::Grab); }
+        plank(ui, Rect::new(stage.x + 60.0, stage.bottom() - 62.0, stage.w - 120.0, 16.0), Wood::Fresh, 77);
+        ui.person(Rect::new(stage.x, stage.y + 10.0, stage.w, stage.h - 62.0), &p.look, yaw);
+        let name = safe(&p.name, 24);
+        ui.with_text_shadow(|ui| ui.text_in(Rect::new(stage.x, stage.bottom() - 36.0, stage.w, 26.0), if name.is_empty() { "drag to turn" } else { &name }, HAND, rgba(0xF6F1E4, 0.95), Align::Center));
+
+        // Right: one sheet of paper, pinned at the top.
+        let sheet = Rect::new(r.x + 404.0, r.y, r.w - 404.0, r.h);
+        paper(ui, sheet, 404);
+        pin(ui, sheet.x + sheet.w * 0.5, sheet.y + 12.0);
+        on_paper(ui, |ui| {
+            let th = ui.th;
+            let b = sheet.inset_xy(34.0, 30.0);
+            ui.text(b.x, b.y, "The traveller", TextStyle::BookTitle, th.ink1);
+            words_row(ui, "player_tabs", Rect::new(b.x - 8.0, b.y + 42.0, b.w + 8.0, 28.0), &["Body", "Face", "Clothing", "Colours", "Start"], &mut ed.tab, TextStyle::BookEm);
+            rule(ui, b.x, b.y + 78.0, b.w);
+            ui.scroll("player_page", Rect::new(b.x, b.y + 86.0, b.w, b.h - 86.0 - 50.0), |ui| { player_tab(ui, ed.tab, p); ui.space(12.0); });
+            let fy = b.bottom() - 38.0;
+            if tag(ui, "Roll the dice", Rect::new(b.x, fy, 140.0, 36.0), Tag::Plain).clicked { ed.rolls += 1; p.look = random_look(entropy ^ ed.rolls.wrapping_mul(0x9E37)); }
+            if tag(ui, "Start over", Rect::new(b.x + 150.0, fy, 110.0, 36.0), Tag::Quiet).clicked { p.look = Appearance::default(); }
+            done = tag(ui, "Done", Rect::new(b.right() - 120.0, fy, 120.0, 36.0), Tag::Plain).clicked;
+        });
+    });
+    SheetResponse { visible: resp.visible, close: resp.close || done }
+}

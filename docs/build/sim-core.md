@@ -47,6 +47,16 @@ Runtime definitions live in `World::creations` (with their block ids) and are sa
 ## Save
 Blobs in `SimParts::state`: `sim` (player, inventory, time, chests, jobs, events in flight, active columns), `entities`, `rules`, `creatures`, `mind`, `law`, `magic`, `director`. Everything is clamped on load; a broken blob falls back to a fresh state for that part only (test `hostile_save_data_never_panics`).
 
+## Gear
+`Player::eff` = personal props + passive props of worn and held items (list in `player.rs::GEAR`); it drives walk speed (`Speed / 54`), jump height (`Jump / 31`), swim speed and breathing (`Swimming / 40`, 60 = no drowning), floating (`Buoyant`, 50 holds you up), fall damage and knockback (`Mass`), gravity (`Levity`), sliding (`Slick`), hand digging (`Burrow` as bite), flight in Survival (`Flying`), shocking attackers (`Charged / 10`). Guard = sum of `tool_stats(piece).guard` of the four worn pieces + half a held shield + personal Armor.
+Worn and selected items run their `Every` rules; dropped items react to being stepped on and to fire; bows shoot any Ammo item (see `sim-internals.md`).
+
+## Measured (Apple M6, release, `examples/headless.rs 10`, Classic valley, scripted player, 12 000 ticks)
+- tick median 0.05 ms, p95 0.15 to 0.21 ms, p99 0.23 to 0.36 ms (whole crate: rule engine, creatures, minds as they are today). Two runs give the same state hash.
+- worst tick 13 to 15 ms: the first one, which activates 169 columns and settles their light. Flying at 25 m/s in Creative, the tick after a column border costs 0.6 to 1.6 ms.
+- 518 columns generated in 1.0 s outside the tick (1.9 ms each, single thread).
+- `scripts/cargo-lock.sh test --release -p ws-sim --test sim`: 15 tests, about 20 s.
+
 ## Known gaps
 - Collision treats every solid cell as a full cube, except lower slabs (half) and open doors (none). Stairs are walked by stepping, upper slabs are full cubes.
 - Scoped law PropMods never reach block physics (see `sim-internals.md`).
@@ -54,3 +64,6 @@ Blobs in `SimParts::state`: `sim` (player, inventory, time, chests, jobs, events
 - Sleeping speeds up the clock and stations, not random ticks (the rule engine can read `time.lapse`).
 - A mount is steered by Seek goals 8 m ahead of the look direction; there is no saddle item check.
 - Trading gives one of the wanted thing per command at the villager's price (`MindState::price`) x TradePrice dial.
+- `PlayerView` has no light value, so a glowing hat cannot light the scene from the snapshot alone; the renderer can read `Glow` of the held and worn stacks from `HudView::slots`.
+- Law rules of kind `Every` attached to items by a law (not by the item's own definition) do not run for worn items.
+- The first tick of a new or loaded world takes 13 to 15 ms (over the 8 ms budget, once).

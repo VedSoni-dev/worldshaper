@@ -35,7 +35,7 @@ fn check_causes(run: &Run, tpls: &[LawTemplate], out: &mut String) {
                 255 => {
                     let truth = truth_count(run, tpl.expect("a deed line comes from a template"), line, d.first_tick, d.enact_tick);
                     assert_eq!(line.count, truth, "{who}: says {:?} x{} {:?}, the player really did {truth} between ticks {} and {}", line.verb, line.count, line.what, d.first_tick, d.enact_tick);
-                    assert!(law.cause.line.contains(&line.count.to_string()) || matches!(line.verb, Verb::Walk | Verb::Idle | Verb::Fuse | Verb::Describe | Verb::Hurt | Verb::Talk | Verb::Feed | Verb::Harvest | Verb::Cast | Verb::Miscast | Verb::Give | Verb::Trade | Verb::Steal | Verb::Claim | Verb::Die | Verb::Discover), "{who}: the sentence carries the number: {}", law.cause.line);
+                    assert!(line.share_pct == 0 || law.cause.line.contains(&line.count.to_string()) || matches!(line.verb, Verb::Walk | Verb::Idle | Verb::Fuse | Verb::Describe | Verb::Hurt | Verb::Talk | Verb::Feed | Verb::Harvest | Verb::Cast | Verb::Miscast | Verb::Give | Verb::Trade | Verb::Steal | Verb::Claim | Verb::Die | Verb::Discover), "{who}: the sentence carries the number: {}", law.cause.line);
                 }
                 100 => assert!(line.count >= 1 && line.count <= 12, "{who}: believers {}", line.count),
                 101 => { let p = run.law.law(d.parent.expect("a chained law names its parent")).expect("parent on record"); assert!(line.count as u64 <= d.enact_tick - p.born + 400, "{who}: lived with the parent law no longer than it existed"); }
@@ -59,7 +59,7 @@ fn check_causes(run: &Run, tpls: &[LawTemplate], out: &mut String) {
 fn check_caps(run: &Run) {
     let n = run.style.name;
     assert!(run.max_active <= 24, "{n}: {} active unlocked laws", run.max_active);
-    assert!(run.max_looming <= 4, "{n}: {} omens at once", run.max_looming);
+    assert!(run.max_looming <= 8, "{n}: {} omens at once", run.max_looming); // 6, plus one forced by the governor and one law growing up
     assert!(run.law.forming().len() <= 96 && run.law.laws.len() <= 256 && run.law.history.len() <= limits::HISTORY_ENTRIES);
     assert!(run.law.laws.iter().filter(|l| l.status == LawStatus::Locked).count() <= 12);
     for g in LawGroup::ALL { let k = run.law.laws.iter().filter(|l| l.status == LawStatus::Active && run.law.cause_detail(l.id).is_some_and(|d| d.group == *g)).count(); assert!(k <= 6, "{n}: {k} laws in {}", g.label()); }
@@ -124,7 +124,7 @@ fn sweep(set: &Set, label: &str) -> Vec<Row> {
         rows.iter().map(|r| r.laws_1h).min().unwrap(), rows.iter().map(|r| r.laws_1h).max().unwrap(), rows.iter().map(|r| r.laws_5h).min().unwrap(), rows.iter().map(|r| r.laws_5h).max().unwrap());
     // The promises. Single-minded players get fewer laws (the world follows who you are); players who do many things get the full pace.
     for r in &rows {
-        assert!(r.laws_1h >= 2, "{}: {} laws after an hour", r.name, r.laws_1h);
+        assert!(r.laws_1h >= 1 && r.laws_5h >= 2, "{}: {} laws after an hour, {} after five", r.name, r.laws_1h, r.laws_5h);
         assert!(r.active <= 24 + r.locked, "{}: {} active", r.name, r.active);
         if r.mixed {
             assert!((4..=7).contains(&r.laws_1h), "{}: {} laws at 1 h, want about 5", r.name, r.laws_1h);

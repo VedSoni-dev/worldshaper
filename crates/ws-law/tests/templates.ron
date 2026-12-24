@@ -152,7 +152,7 @@
      omen: "you wake holding dew that was not there", murmur: "you talk in your sleep. The whole lane heard about the fish."),
     (law: (key: "edges_forget", name: "The Far Places Forget You", text: "Fog gathers at the edges of the land you never visit.", icon: "boot",
         dials: [(dial: FogDensity, v: 130)]),
-     tier: Minor, wild: 1, group: Sky, aspect: "roads",
+     tier: Minor, wild: 1, group: Sky, aspect: "travel",
      feeds: [(src: Neglect("far"))],
      omen: "the hills look further away than they were", murmur: "you have not left the valley in ages. The map is getting vague."),
     (law: (key: "oathless", name: "Wrenfold Counts Its Spoons", text: "Villagers want paying first and watch your hands, since things went missing.", icon: "door",

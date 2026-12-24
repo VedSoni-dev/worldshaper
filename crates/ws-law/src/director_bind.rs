@@ -122,7 +122,7 @@ impl Director {
                 Selector::PastEvent(tag) => {
                     // Old stories are only worth retelling until the player has made newer ones.
                     let real = self.past.iter().any(|p| !p.tags.contains(&sym!("prehistory")) && p.entry.is_some());
-                    let p = self.past.iter().rev().find(|p| p.entry.is_some() && !p.reverted && (tag.is_none() || p.tags.contains(tag)) && (if p.tags.contains(&sym!("prehistory")) { !real } else { p.foreign || p.kind != EvKind::Legend }) && { let mut x = b; x.past = p.id; self.inherit(&mut x, &p.bind); !self.is_taboo(x.key(t.id), tick) })?;
+                    let p = self.past.iter().rev().find(|p| p.entry.is_some() && !p.reverted && (tag.is_none() || p.tags.contains(tag)) && (if p.tags.contains(&sym!("prehistory")) { !real } else { p.foreign || p.kind != EvKind::Legend }) && { let mut x = b; x.past = p.id; self.inherit(&mut x, &p.bind); !self.is_taboo(x.taboo_key(t), tick) })?;
                     b.past = p.id; b.from = p.entry; let pb = p.bind; self.inherit(&mut b, &pb); if b.count == 0 { b.count = p.count; b.when = p.tick; }
                 }
                 Selector::PendingEvent => {
@@ -144,7 +144,7 @@ impl Director {
                 }
                 Selector::RecentLaw => {
                     let l = w.laws().iter().filter(|l| l.status == LawStatus::Active && l.expires.is_none() && tick.saturating_sub(l.born) <= 24_000 && !l.tags.contains(&sym!("storm")) && super::compose::invert_law(l).is_some()).max_by_key(|l| (l.born, l.id))?;
-                    b.law = Some(l.id); b.law_key = l.key; if b.from.is_none() { b.from = Some(l.entry); }
+                    b.law = Some(l.id); b.law_key = l.key; if b.from.is_none() && l.entry.0 != 0 { b.from = Some(l.entry); }
                     if !b.has_place { b.at = if l.cause.at != BlockPos::default() { l.cause.at } else { self.probe.pos }; b.place = RegionId::of(b.at); b.has_place = true; }
                     count(&mut b, self.deeds.recent_laws(tick, 6000).max(1), l.born);
                 }

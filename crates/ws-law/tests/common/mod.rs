@@ -114,11 +114,11 @@ pub const fn hw(act: Act, per_min: f32, at: Spot, from: u32, to: u32) -> Habit {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Special { None, RevertFirstAt(u32), LockEverything, RevertThenSeal(u32) }
 #[derive(Clone, Debug)]
-pub struct Style { pub name: &'static str, pub habits: Vec<Habit>, pub sleeps: bool, pub indoors_at_night: bool, pub special: Special, /** many different deeds: the full pacing targets apply */ pub mixed: bool }
+pub struct Style { pub name: &'static str, pub habits: Vec<Habit>, pub sleeps: bool, pub indoors_at_night: bool, /** puts the controller down between deeds */ pub idles: bool, pub special: Special, /** many different deeds: the full pacing targets apply */ pub mixed: bool }
 
 pub fn styles() -> Vec<Style> {
     use Act::*; use Spot::*;
-    let st = |name, habits: Vec<Habit>| Style { name, habits, sleeps: false, indoors_at_night: false, special: Special::None, mixed: false };
+    let st = |name, habits: Vec<Habit>| Style { name, habits, sleeps: false, indoors_at_night: false, idles: false, special: Special::None, mixed: false };
     let mixed = vec![h(Fell("paleleaf_log"), 2.0, Woods), h(Dig("stone"), 6.0, Mine), h(Place("plank"), 6.0, Home), h(Kill("longear"), 0.25, Woods), h(Kill("wolf"), 0.15, Woods), h(Talk, 0.4, Village), h(Give, 0.15, Village), h(Craft("stick"), 0.8, Home),
         h(Walk, 3.0, Roam), h(PlantCrop, 1.0, Home), h(Harvest, 1.0, Home), h(Feed("woolback"), 0.3, Pen), h(Burn("paleleaf_log"), 0.5, Woods), h(Explore, 0.03, Roam), h(Cast, 0.3, Home), hw(Create("glass_wolf", false), 0.05, Home, 40, 60), h(Die, 0.01, Woods), h(Claim("moon:is_god", "the moon is a god"), 0.1, Village)];
     vec![
@@ -131,13 +131,13 @@ pub fn styles() -> Vec<Style> {
         st("preacher", vec![h(Claim("moon:is_god", "the moon is a god"), 1.0, Village), h(Talk, 2.0, Village)]),
         st("merchant", vec![h(Give, 1.0, Village), h(Trade, 2.0, Village), h(Talk, 1.0, Village), h(Craft("cord"), 2.0, Village)]),
         st("brute", vec![hw(HitVillager, 2.0, Village, 0, 30), hw(HitVillager, 0.2, Village, 30, 300), h(Steal, 0.3, Village)]),
-        st("statue", vec![]),
+        Style { idles: true, ..st("statue", vec![]) },
         st("wanderer", vec![h(Walk, 12.0, Roam), h(Explore, 0.15, Roam)]),
         st("arsonist", vec![h(Burn("paleleaf_log"), 30.0, Woods), h(Burn("plank"), 2.0, Village)]),
-        st("inventor", vec![hw(Create("glass_wolf", false), 0.5, Home, 2, 8), hw(Create("humming_brick", true), 0.3, Home, 20, 30), h(Craft("cord"), 1.0, Home), hw(Place("plank"), 4.0, Home, 0, 60)]),
+        Style { idles: true, ..st("inventor", vec![hw(Create("glass_wolf", false), 0.5, Home, 2, 8), hw(Create("humming_brick", true), 0.3, Home, 20, 30), h(Craft("cord"), 1.0, Home), hw(Place("plank"), 4.0, Home, 0, 60)]) },
         st("mage", vec![h(Cast, 4.0, Home), h(Miscast, 0.3, Home)]),
         st("shepherd", vec![h(Feed("woolback"), 3.0, Pen), h(Tame("woolback"), 0.2, Pen), h(Feed("fenhen"), 1.0, Village)]),
-        Style { sleeps: true, indoors_at_night: true, ..st("homebody", vec![h(Place("plank"), 5.0, Home), h(Craft("stick"), 1.0, Home), h(PlantCrop, 1.0, Home)]) },
+        Style { sleeps: true, indoors_at_night: true, idles: true, ..st("homebody", vec![h(Place("plank"), 5.0, Home), h(Craft("stick"), 1.0, Home), h(PlantCrop, 1.0, Home)]) },
         st("night owl", vec![h(Kill("longear"), 0.6, Woods), h(Walk, 4.0, Woods), h(Kill("wolf"), 0.3, Woods)]),
         Style { indoors_at_night: true, ..st("hermit", vec![h(Dig("loam"), 6.0, Far), h(Fell("pine_log"), 1.5, Far), h(Place("plank"), 2.0, Far)]) },
         st("gardener", vec![h(PlantTree("paleleaf_sapling"), 4.0, Home), h(Fell("paleleaf_log"), 0.5, Woods), h(PlantCrop, 2.0, Home)]),
@@ -279,7 +279,7 @@ impl Run {
             acted |= !matches!(hb.act, Act::FolkFell(_));
         }
         if self.style.sleeps && tick % day == day / 2 + 200 { self.w.player = HOME; if self.truth.iter().all(|t| t.verb != Verb::Sleep) { self.ev(EventKind::BlockPlaced { block: s("bedroll") }); self.did(Verb::Place, Thing::block(s("bedroll")), 1); } self.ev(EventKind::Slept); self.did(Verb::Sleep, Thing::default(), 1); acted = true; }
-        if acted { self.idle = 0; self.idle_units = 0; } else { self.idle += 1; if self.idle >= 600 && self.idle % 100 == 0 { let t = self.idle; self.ev(EventKind::IdleFor { ticks: t }); if t / 600 > self.idle_units { let n = t / 600 - self.idle_units; self.idle_units = t / 600; self.did(Verb::Idle, Thing::default(), n); } } }
+        if acted || !self.style.idles { self.idle = 0; self.idle_units = 0; } else { self.idle += 1; if self.idle >= 600 && self.idle % 100 == 0 { let t = self.idle; self.ev(EventKind::IdleFor { ticks: t }); if t / 600 > self.idle_units { let n = t / 600 - self.idle_units; self.idle_units = t / 600; self.did(Verb::Idle, Thing::default(), n); } } }
         // The crude stand-in for what laws do to a world: bound species drift, and living laws change the ground.
         if tick % 1200 == 0 { self.drift(); }
 

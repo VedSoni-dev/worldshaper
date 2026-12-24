@@ -1,5 +1,5 @@
 //! OWNER: creatures agent. Damage to creatures and villagers, deaths, drops, projectiles.
-use crate::{entity::{bit, fire, flush_fires, hdist, with_entity, yaw_of, State, K_HUNTER}, physics, world::{Entity, World}};
+use crate::{entity::{bit, fire, flush_fires, hdist, with_entity, yaw_of, State, K_HUNTER}, path::{Grid, P_SOLID}, physics, world::{Entity, World}};
 use glam::Vec3;
 use ws_types::*;
 
@@ -145,7 +145,8 @@ pub(crate) fn update_projectile(w: &mut World, e: &mut Entity) {
     let step = e.vel * TICK_DT; let len = step.length();
     if len < 1e-4 || !step.is_finite() { e.alive = false; return; }
     let d = step / len;
-    let wall = physics::raycast(w, e.pos, d, len, false).map(|h| h.t);
+    // plants and other passable cells do not stop it
+    let wall = { let n = (len / 0.25).ceil().max(1.0) as i32; (1..=n).map(|i| len * i as f32 / n as f32).find(|t| w.flags(BlockPos::from_vec(e.pos + d * *t)) & P_SOLID != 0) };
     let reach = wall.unwrap_or(len);
     let mut hit = physics::ray_entity(w, e.pos, d, reach, e.owner);
     if e.owner != EntityId::PLAYER && !w.player.dead {

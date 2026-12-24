@@ -11,9 +11,12 @@ pub const OUTFIT_NAMES: [&str; 8] = ["Tunic", "Apron", "Robe", "Vest", "Dress", 
 pub const HAT_NAMES: [&str; 9] = ["None", "Straw", "Hood", "Cap", "Peak", "Circlet", "Blossoms", "Band", "Fur"];
 pub const CLOAK_NAMES: [&str; 4] = ["None", "Cape", "Cloak", "Scarf"];
 
-fn hk(a: &Appearance) -> f32 { (a.height_pct as f32 / 100.0).clamp(0.7, 1.3) }
+/// Model scale: a 100 % person stands 1.75 m, close to the sim's 1.8 m player box.
+fn hk(a: &Appearance) -> f32 { (a.height_pct as f32 / 100.0).clamp(0.7, 1.3) * 1.108 }
 /// Standing height in metres, hair and hat excluded.
 pub fn height(a: &Appearance) -> f32 { 1.58 * hk(a) }
+/// Head width in the same units, for the big-head-on-small-people rule.
+fn head_k(a: &Appearance) -> f32 { hk(a) / 1.108 }
 
 const LEG: f32 = 0.60; const TORSO: f32 = 0.50; const HEAD: f32 = 0.42;
 
@@ -108,7 +111,7 @@ pub fn person(b: &mut Builder, a: &Appearance, p: &Pose, held: Option<(Thing, it
         }
         // ---- head ----
         let hp = -p.head_pitch + 0.42 * sorrow - 0.4 * awe + 0.25 * eat + 0.3 * wor - lean * 0.6 * (1.0 - lying) * (1.0 - swim) + (p.t * 0.7).sin() * 0.02 + talk * (p.t * 4.0).sin() * 0.05 - swim * 1.0;
-        let hsz = HEAD / k.powf(0.55);
+        let hsz = HEAD / head_k(a).powf(0.55);
         b.put(bx([0.0, TORSO + 0.01, 0.0], [0.13 * bk.sqrt(), 0.08, 0.12], skin_d).r(0.5));
         b.at(v3(0.0, TORSO + 0.035, 0.0), rx(hp) * ry(p.head_yaw + talk * (p.t * 1.7).sin() * 0.15) * rz(0.22 * p.m(Mood::Curiosity) + lying * 0.1), |b| b.at_s(v3(0.0, hsz * 0.48, 0.01), Quat::IDENTITY, hsz, |b| head(b, a, p, &f, fk, hair, beard, hat)));
     });

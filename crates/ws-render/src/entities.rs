@@ -75,6 +75,10 @@ pub struct SceneParams {
     pub cam_up: [f32; 4],
     /// night floor, exposure, viewport height px, unused.
     pub misc: [f32; 4],
+    /// Render space -> clip of the two sun shadow cascades (only read by pipelines made with shadow maps).
+    pub shadow_vp: [[[f32; 4]; 4]; 2],
+    /// cascade 0 radius, cascade 1 radius, 1 / shadow texels, 1 = shadows on.
+    pub shadow: [f32; 4],
 }
 impl SceneParams {
     /// Sun, moon and ambient from the sky state (renderer.md 1 and 13).
@@ -93,12 +97,12 @@ impl SceneParams {
         let fog_rgb = if sky.fog_tint & 0xFFFFFF != 0 { srgb(sky.fog_tint) } else { Vec3::new(0.62, 0.74, 0.90) * (0.04 + 0.96 * day) + Vec3::new(0.5, 0.25, 0.1) * low * day };
         let dens = match sky.weather { WeatherKind::Rain => 0.006, WeatherKind::Storm => 0.012, WeatherKind::Fog => 0.02, _ => 0.0022 } * sky.fog.max(0.0) * if sky.underwater { 50.0 } else { 1.0 };
         SceneParams { view_proj: view_proj.to_cols_array_2d(), sun_dir: key.extend(0.0).into(), sun_col: sun_col.extend(1.0).into(), sky_col: sky_col.extend(1.0).into(), bounce_col: bounce.extend(1.0).into(),
-            block_col: [1.0, 0.72, 0.42, 1.0], fog_col: fog_rgb.extend(dens).into(), cam_right: cam_right.extend(time).into(), cam_up: cam_up.extend(0.0).into(), misc: [0.03, 1.0, viewport_h, 0.0] }
+            block_col: [1.0, 0.72, 0.42, 1.0], fog_col: fog_rgb.extend(dens).into(), cam_right: cam_right.extend(time).into(), cam_up: cam_up.extend(0.0).into(), misc: [0.03, 1.0, viewport_h, 0.0], shadow_vp: [[[0.0; 4]; 4]; 2], shadow: [0.0; 4] }
     }
     /// Neutral three-quarter light for icons and person previews; tonemapped in the shader.
     pub fn studio(view_proj: Mat4, cam_right: Vec3, cam_up: Vec3, time: f32, viewport_h: f32) -> Self {
         SceneParams { view_proj: view_proj.to_cols_array_2d(), sun_dir: Vec3::new(-0.45, 0.75, 0.55).normalize().extend(0.0).into(), sun_col: [0.70, 0.66, 0.58, 1.0], sky_col: [0.40, 0.45, 0.56, 1.0],
-            bounce_col: [0.46, 0.42, 0.38, 1.0], block_col: [1.0, 0.72, 0.42, 1.0], fog_col: [0.0; 4], cam_right: cam_right.extend(time).into(), cam_up: cam_up.extend(1.0).into(), misc: [0.0, 1.0, viewport_h, 0.0] }
+            bounce_col: [0.46, 0.42, 0.38, 1.0], block_col: [1.0, 0.72, 0.42, 1.0], fog_col: [0.0; 4], cam_right: cam_right.extend(time).into(), cam_up: cam_up.extend(1.0).into(), misc: [0.0, 1.0, viewport_h, 0.0], shadow_vp: [[[0.0; 4]; 4]; 2], shadow: [0.0; 4] }
     }
     pub fn tonemapped(mut self) -> Self { self.cam_up[3] = 1.0; self }
 }
@@ -149,7 +153,8 @@ fn rounded_box() -> (Vec<MeshVert>, Vec<u16>, Range<u32>, Range<u32>) {
 }
 
 /// Pipelines and mesh for one target configuration.
-pub struct PartGpu { pipeline: wgpu::RenderPipeline, shadow: wgpu::RenderPipeline, blob: wgpu::RenderPipeline, layout: wgpu::BindGroupLayout, vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, hi: Range<u32>, lo: Range<u32> }
+pub struct PartGpu { pipeline: wgpu::RenderPipeline, shadow: wgpu::RenderPipeline, blob: wgpu::RenderPipeline, layout: wgpu::BindGroupLayout, vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, hi: Range<u32>, lo: Range<u32>, maps: Option<wgpu::BindGroup> }
+const NO_SHADOW_WGSL: &str = "fn sun_shadow(rel: vec3<f32>, n: vec3<f32>) -> f32 { return 1.0; }\n";
 /// One camera + lighting set (main view, shadow cascade, first-person hand, icon, preview).
 pub struct PartView { buf: wgpu::Buffer, pub bind: wgpu::BindGroup }
 /// A GPU instance buffer.
@@ -168,29 +173,41 @@ const ALPHA_OVER: wgpu::BlendState = wgpu::BlendState { color: wgpu::BlendCompon
 
 impl PartGpu {
     /// `shadow_depth`: format of the shadow cascades (depth only, ordinary 0..1 depth, `LessEqual`).
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, shadow_depth: wgpu::TextureFormat, samples: u32, reverse_z: bool) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("part"), source: wgpu::ShaderSource::Wgsl(include_str!("part.wgsl").into()) });
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, shadow_depth: wgpu::TextureFormat, samples: u32, reverse_z: bool) -> Self { Self::with_shadows(device, queue, color, depth, shadow_depth, samples, reverse_z, None) }
+    /// `maps` = the renderer's sun shadow cascades (depth 2D array, 2 layers) and its comparison sampler: parts then receive shadows.
+    /// Fill `SceneParams::shadow_vp` and `shadow` on every view drawn with `draw`.
+    pub fn with_shadows(device: &wgpu::Device, queue: &wgpu::Queue, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, shadow_depth: wgpu::TextureFormat, samples: u32, reverse_z: bool, maps: Option<(&wgpu::TextureView, &wgpu::Sampler)>) -> Self {
+        let shader = |tail: &str| device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("part"), source: wgpu::ShaderSource::Wgsl(format!("{}{}", include_str!("part.wgsl"), tail).into()) });
+        let plain = shader(NO_SHADOW_WGSL);
         let layout = scene_layout(device);
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("part"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let pl_plain = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("part"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let lit = maps.map(|(view, sampler)| {
+            let l1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("part shadow maps"), entries: &[
+                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }, count: None },
+                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison), count: None }] });
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("part shadow maps"), layout: &l1, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) }] });
+            (shader(include_str!("part_shadow.wgsl")), device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("part lit"), bind_group_layouts: &[Some(&layout), Some(&l1)], immediate_size: 0 }), bind)
+        });
         const INST: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Float32x4, 3 => Float32x3, 4 => Uint32, 5 => Uint32x4];
         const MESH: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![6 => Snorm8x4, 7 => Snorm8x4];
         let buffers = [Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: wgpu::VertexStepMode::Instance, attributes: &INST }), Some(wgpu::VertexBufferLayout { array_stride: 8, step_mode: wgpu::VertexStepMode::Vertex, attributes: &MESH })];
-        let make = |label: &str, vs: &str, fs: Option<&str>, fmt: Option<wgpu::TextureFormat>, dfmt: wgpu::TextureFormat, write: bool, blend: wgpu::BlendState, samples: u32, cull: Option<wgpu::Face>, bias: i32, rev: bool| {
+        let make = |module: &wgpu::ShaderModule, pl: &wgpu::PipelineLayout, label: &str, vs: &str, fs: Option<&str>, fmt: Option<wgpu::TextureFormat>, dfmt: wgpu::TextureFormat, write: bool, blend: wgpu::BlendState, samples: u32, cull: Option<wgpu::Face>, bias: i32, rev: bool| {
             let targets = [fmt.map(|format| wgpu::ColorTargetState { format, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })];
             let mut ds = depth_state(dfmt, write, rev); ds.bias = wgpu::DepthBiasState { constant: bias, slope_scale: bias as f32, clamp: 0.0 };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some(label), layout: Some(&pl),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &buffers },
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some(label), layout: Some(pl),
+                vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &buffers },
                 primitive: wgpu::PrimitiveState { cull_mode: cull, ..Default::default() }, depth_stencil: Some(ds), multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
-                fragment: fs.map(|f| wgpu::FragmentState { module: &module, entry_point: Some(f), compilation_options: Default::default(), targets: if fmt.is_some() { &targets } else { &[] } }), multiview_mask: None, cache: None })
+                fragment: fs.map(|f| wgpu::FragmentState { module, entry_point: Some(f), compilation_options: Default::default(), targets: if fmt.is_some() { &targets } else { &[] } }), multiview_mask: None, cache: None })
         };
-        let pipeline = make("part", "vs", Some("fs"), Some(color), depth, true, ALPHA_OVER, samples, Some(wgpu::Face::Back), 0, reverse_z);
-        let shadow = make("part shadow", "vs_shadow", None, None, shadow_depth, true, ALPHA_OVER, 1, None, 2, false);
-        let blob = make("part blob", "vs", Some("fs_blob"), Some(color), depth, false, wgpu::BlendState::ALPHA_BLENDING, samples, Some(wgpu::Face::Back), 0, reverse_z);
+        let (m_main, pl_main) = match &lit { Some((m, pl, _)) => (m, pl), None => (&plain, &pl_plain) };
+        let pipeline = make(m_main, pl_main, "part", "vs", Some("fs"), Some(color), depth, true, ALPHA_OVER, samples, Some(wgpu::Face::Back), 0, reverse_z);
+        let shadow = make(&plain, &pl_plain, "part shadow", "vs_shadow", None, None, shadow_depth, true, ALPHA_OVER, 1, None, 2, false);
+        let blob = make(&plain, &pl_plain, "part blob", "vs", Some("fs_blob"), Some(color), depth, false, wgpu::BlendState::ALPHA_BLENDING, samples, Some(wgpu::Face::Back), 0, reverse_z);
         let (verts, ix, hi, lo) = rounded_box();
         let vbuf = buffer(device, "part mesh", (verts.len() * 8) as u64, wgpu::BufferUsages::VERTEX);
         let ibuf = buffer(device, "part index", (ix.len() * 2) as u64, wgpu::BufferUsages::INDEX);
         queue.write_buffer(&vbuf, 0, bytemuck::cast_slice(&verts)); queue.write_buffer(&ibuf, 0, bytemuck::cast_slice(&ix));
-        PartGpu { pipeline, shadow, blob, layout, vbuf, ibuf, hi, lo }
+        PartGpu { pipeline, shadow, blob, layout, vbuf, ibuf, hi, lo, maps: lit.map(|l| l.2) }
     }
     pub fn view(&self, device: &wgpu::Device) -> PartView {
         let buf = buffer(device, "scene", std::mem::size_of::<SceneParams>() as u64, wgpu::BufferUsages::UNIFORM);
@@ -204,7 +221,8 @@ impl PartGpu {
     /// Opaque pass. `range` = instances of the batch; `hi` = smooth 108-triangle box, else the 44-triangle one.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, view: &PartView, batch: &PartBatch, range: Range<u32>, hi: bool) {
         if range.is_empty() { return; }
-        pass.set_pipeline(&self.pipeline); self.bind(pass, view, batch); pass.draw_indexed(if hi { self.hi.clone() } else { self.lo.clone() }, 0, range);
+        pass.set_pipeline(&self.pipeline); self.bind(pass, view, batch); if let Some(m) = &self.maps { pass.set_bind_group(1, m, &[]); }
+        pass.draw_indexed(if hi { self.hi.clone() } else { self.lo.clone() }, 0, range);
     }
     /// Depth-only, into a shadow cascade. `view` holds the light's view-projection.
     pub fn draw_shadow(&self, pass: &mut wgpu::RenderPass<'_>, view: &PartView, batch: &PartBatch, range: Range<u32>) {
@@ -348,7 +366,7 @@ pub fn face(p: &Pose) -> Face {
 }
 
 #[derive(Clone, Copy)]
-struct St { seen: u32, born: f32, phase: f32, w: [f32; ANIMS], blink_at: f32, squash: f32, squash_v: f32, mood_k: f32, vy: f32, turn: f32, hurt: u8, assemble: f32, top: Vec3 }
+struct St { seen: u32, born: f32, phase: f32, w: [f32; ANIMS], blink_at: f32, squash: f32, squash_v: f32, mood_k: f32, vy: f32, turn: f32, hurt: u8, assemble: f32, top: Vec3, sky: f32, blk: f32 }
 
 /// What the frame graph passes in each frame.
 pub struct EntityFrame<'a> {
@@ -392,11 +410,13 @@ impl Entities {
             let seed = hash(e.id.0);
             let dy = (e.yaw - e.yaw_prev + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
             let yaw = e.yaw_prev + dy * f.alpha;
-            let st = self.st.entry(e.id.0).or_insert_with(|| { let mut w = [0.0; ANIMS]; w[e.anim as usize] = 1.0; St { seen: 0, born: f.time, phase: hash01(seed ^ 9) * std::f32::consts::TAU, w, blink_at: f.time + 1.0 + hash01(seed) * 4.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos } });
+            let st = self.st.entry(e.id.0).or_insert_with(|| { let mut w = [0.0; ANIMS]; w[e.anim as usize] = 1.0; St { seen: 0, born: f.time, phase: hash01(seed ^ 9) * std::f32::consts::TAU, w, blink_at: f.time + 1.0 + hash01(seed) * 4.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos, sky: sky as f32 * 17.0, blk: blk as f32 * 17.0 } });
             if st.seen == 0 { for s in &self.sites { if f.time - s.1 < 1.5 && s.0.distance_squared(pos) < 16.0 { st.assemble = f.time; } } }
             st.seen = self.frame;
             // gait
             let k = 1.0 - (-f.dt * 9.0).exp();
+            // light follows the voxel under the feet without popping when a block boundary is crossed
+            st.sky += (sky as f32 * 17.0 - st.sky) * k; st.blk += (blk as f32 * 17.0 - st.blk) * k;
             for (i, w) in st.w.iter_mut().enumerate() { *w += ((i == e.anim as usize) as u8 as f32 - *w) * k; }
             let moving = st.w[Anim::Walk as usize] + st.w[Anim::Run as usize] + st.w[Anim::Swim as usize] + st.w[Anim::Fly as usize];
             let stride_len = 0.55 + 0.75 * scale;
@@ -424,7 +444,7 @@ impl Entities {
             p.x += (pose.t * 75.0).sin() * 0.01 * fear; p.y += (pose.t * 7.0).sin().abs() * 0.09 * joy * scale * (1.0 - pose.a(Anim::Sleep));
             let n0 = self.parts.len();
             let mut b = Builder::new(&mut self.parts, cap, Xf::new(yaw_quat(yaw), p), 1.0);
-            b.scl = scl; b.lod = lod; b.sky = sky * 17; b.block = blk * 17; b.tint = e.tint;
+            b.scl = scl; b.lod = lod; b.sky = st.sky as u8; b.block = st.blk as u8; b.tint = e.tint;
             b.flash = if e.hurt < 6 { 255 - e.hurt * 42 } else { 0 };
             if st.assemble >= 0.0 { b.reveal = (f.time - st.assemble) / 0.07; } else if f.time - st.born < 0.25 { b.fade = (((f.time - st.born) / 0.25) * 255.0) as u8; }
             if pose.a(Anim::Dead) > 0.5 { b.fade = b.fade.min(200); }
@@ -472,7 +492,7 @@ impl Entities {
             let flying = st.w[Anim::Fly as usize] > 0.5;
             if blob > 0.0 && !flying && dist < 64.0 && self.blobs.len() < MAX_BLOBS {
                 let r = blob * scale * (1.0 + sq.abs());
-                self.blobs.push(PartInst { pos: (pos - f.cam + Vec3::Y * 0.02).into(), tr: 4096, quat: [0.0, 0.0, 0.0, 1.0], half: [r, 0.01, r], params: 0, color: 0xFF00_0000u32 & (((140.0 * (1.0 - dist / 64.0)) as u32) << 24), color2: 0, flags: 0, light: (sky as u32 * 17) | 0xFF00_0000 });
+                self.blobs.push(PartInst { pos: (pos - f.cam + Vec3::Y * 0.02).into(), tr: 4096, quat: [0.0, 0.0, 0.0, 1.0], half: [r, 0.01, r], params: 0, color: 0xFF00_0000u32 & (((140.0 * (1.0 - dist / 64.0)) as u32) << 24), color2: 0, flags: 0, light: (st.sky as u32) | 0xFF00_0000 });
             }
         }
         if self.frame.is_multiple_of(256) { let fr = self.frame; self.st.retain(|_, s| fr.wrapping_sub(s.seen) < 600); }
@@ -484,7 +504,7 @@ impl Entities {
         let (sky, blk) = (f.light)(pos + Vec3::Y * 0.9);
         let mut w = [0.0; ANIMS];
         let a = if pv.dead { Anim::Dead } else if pv.in_water { Anim::Swim } else if pv.flying && pv.speed > 1.0 { Anim::Fly } else if pv.speed > 5.0 { Anim::Run } else if pv.speed > 0.3 { Anim::Walk } else if pv.dig > 0.0 { Anim::Work } else { Anim::Idle };
-        let st = self.st.entry(EntityId::PLAYER.0).or_insert(St { seen: 0, born: f.time - 1.0, phase: 0.0, w, blink_at: f.time + 2.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos });
+        let st = self.st.entry(EntityId::PLAYER.0).or_insert(St { seen: 0, born: f.time - 1.0, phase: 0.0, w, blink_at: f.time + 2.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos, sky: sky as f32 * 17.0, blk: blk as f32 * 17.0 });
         let k = 1.0 - (-f.dt * 9.0).exp();
         for (i, x) in st.w.iter_mut().enumerate() { *x += ((i == a as usize) as u8 as f32 - *x) * k; }
         st.phase = (st.phase + pv.speed / 1.5 * f.dt * std::f32::consts::TAU).rem_euclid(std::f32::consts::TAU * 64.0);
@@ -521,6 +541,31 @@ impl Entities {
 }
 /// Projection for the first-person hand: same reverse-Z convention, squeezed into the nearest tenth of the depth range so it never clips into the world.
 pub fn hand_proj(aspect: f32) -> Mat4 { let p = perspective(60f32.to_radians(), aspect, 0.05); Mat4::from_cols_array(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.9, 1.0]).transpose() * p }
+
+/// Voxel light around the camera for everything that is not terrain: one byte per block, sky light in the high nibble, block light in the low.
+/// Whoever holds the light data (the renderer, from the columns it is given) refills it when the camera moves a few blocks or light changes.
+pub struct LightGrid { origin: glam::IVec3, size: glam::IVec3, data: Vec<u8>, /** bumped by every fill */ pub version: u32 }
+impl LightGrid {
+    pub const fn new() -> Self { LightGrid { origin: glam::IVec3::ZERO, size: glam::IVec3::ZERO, data: Vec::new(), version: 0 } }
+    /// Replace the contents: `f(x, y, z)` in world blocks returns `sky << 4 | block`. Reuses the allocation when the size is unchanged.
+    pub fn fill(&mut self, origin: glam::IVec3, size: glam::IVec3, mut f: impl FnMut(i32, i32, i32) -> u8) {
+        let size = size.clamp(glam::IVec3::ZERO, glam::IVec3::splat(128)); let n = (size.x * size.y * size.z) as usize;
+        self.data.clear(); self.data.reserve(n);
+        for y in 0..size.y { for z in 0..size.z { for x in 0..size.x { self.data.push(f(origin.x + x, origin.y + y, origin.z + z)); } } }
+        self.origin = origin; self.size = size; self.version = self.version.wrapping_add(1);
+    }
+    /// Same, from bytes already in x-fastest, then z, then y order.
+    pub fn set_raw(&mut self, origin: glam::IVec3, size: glam::IVec3, bytes: &[u8]) { if bytes.len() == (size.x.max(0) * size.y.max(0) * size.z.max(0)) as usize && size.max_element() <= 128 { self.data.clear(); self.data.extend_from_slice(bytes); self.origin = origin; self.size = size; self.version = self.version.wrapping_add(1); } }
+    pub fn clear(&mut self) { self.size = glam::IVec3::ZERO; self.data.clear(); self.version = self.version.wrapping_add(1); }
+    pub fn is_empty(&self) -> bool { self.data.is_empty() }
+    #[inline] fn cell(&self, p: glam::IVec3) -> Option<u8> { let q = p - self.origin; if q.cmplt(glam::IVec3::ZERO).any() || q.cmpge(self.size).any() { None } else { self.data.get((q.x + q.z * self.size.x + q.y * self.size.x * self.size.z) as usize).copied() } }
+    /// (sky, block) 0..=15 at a world position; None outside the grid. Takes the brighter of the cell and the one above, so feet sunk in a slab or snow are not black.
+    pub fn sample(&self, p: Vec3) -> Option<(u8, u8)> { let c = p.floor().as_ivec3(); let a = self.cell(c)?; let b = self.cell(c + glam::IVec3::Y).unwrap_or(a); Some(((a >> 4).max(b >> 4), (a & 15).max(b & 15))) }
+}
+impl Default for LightGrid { fn default() -> Self { Self::new() } }
+static LIGHT_GRID: parking_lot::Mutex<LightGrid> = parking_lot::Mutex::new(LightGrid::new());
+/// The process-wide grid read by the entity pass each frame.
+pub fn light_grid() -> &'static parking_lot::Mutex<LightGrid> { &LIGHT_GRID }
 
 static PLAYER_LOOK: parking_lot::Mutex<Option<Appearance>> = parking_lot::Mutex::new(None);
 /// The player's own look (`AppSettings::profile.look`), used for the third-person body and the first-person arm.
@@ -589,7 +634,7 @@ impl Bubbles {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn instance_is_64_bytes() { assert_eq!(std::mem::size_of::<PartInst>(), 64); assert_eq!(std::mem::size_of::<SceneParams>(), 64 + 9 * 16); }
+    #[test] fn instance_is_64_bytes() { assert_eq!(std::mem::size_of::<PartInst>(), 64); assert_eq!(std::mem::size_of::<SceneParams>(), 64 + 9 * 16 + 128 + 16); }
     #[test] fn mesh_is_closed_and_outward() {
         let (v, ix, hi, lo) = rounded_box(); assert_eq!(v.len(), 56); assert_eq!(hi.len(), 108 * 3); assert_eq!(lo.len(), 44 * 3);
         // every edge of each range is shared by exactly two triangles, in opposite directions

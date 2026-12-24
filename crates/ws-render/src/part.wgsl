@@ -11,6 +11,8 @@ struct Scene {
     cam_right: vec4<f32>,
     cam_up: vec4<f32>,
     misc: vec4<f32>,
+    shadow_vp: array<mat4x4<f32>, 2>,
+    shadow: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> scene: Scene;
 
@@ -240,7 +242,8 @@ fn tonemap(c: vec3<f32>) -> vec3<f32> {
     let ndl = dot(n, l);
     let fur = f32((flags >> 10u) & 1u);
     // gouache: one soft terminator, cool fill, warm key
-    let lit = smoothstep(-0.3 - fur * 0.25, 0.5, ndl);
+    let sh = mix(1.0, sun_shadow(i.wpos, n), 0.9);
+    let lit = smoothstep(-0.3 - fur * 0.25, 0.5, ndl) * sh;
     let sky = pow(i.light.x, 1.5);
     let blk = pow(i.light.y, 2.0) * 1.6;
     let amb = mix(scene.bounce_col.rgb, scene.sky_col.rgb, n.y * 0.5 + 0.5) * sky + vec3<f32>(scene.misc.x) * vec3<f32>(0.8, 0.9, 1.3);
@@ -249,7 +252,7 @@ fn tonemap(c: vec3<f32>) -> vec3<f32> {
     col += albedo * scene.sky_col.rgb * sky * fres * (0.35 + fur * 0.5);
     if ((flags & (1u << 26u)) != 0u) {
         let hv = normalize(l + v);
-        col += scene.sun_col.rgb * sky * pow(max(dot(n, hv), 0.0), 48.0) * 0.6 * step(0.0, ndl);
+        col += scene.sun_col.rgb * sky * pow(max(dot(n, hv), 0.0), 48.0) * 0.6 * step(0.0, ndl) * sh;
     }
     if ((flags & (1u << 11u)) != 0u) { col = albedo; }
     col += albedo * i.light.z * 8.0;

@@ -366,6 +366,29 @@ fn t08_gloop_splits_three_times() {
     assert_eq!(generations, [15, 30, 45], "exactly three generations");
 }
 
+/// 256 laws with 8 rules each: every kind of trigger, condition and effect that runs without a player.
+pub(crate) fn load_laws(blocks: &[Sym], names: &[Sym]) -> Vec<Law> {
+    use Prop::*;
+    let mut laws = Vec::new();
+    for i in 0..256u32 {
+        let c = CounterKey { scope: if i % 3 == 0 { Scope::Region } else { Scope::World }, id: sym(&format!("c_law{}", i % 32)) };
+        let block_host = match i % 4 { 0 => Sel::kind(Kinds::BLOCK).needs(Flammable, Cmp::Ge, 10 + (i % 50) as u8), 1 => Sel::kind(Kinds::BLOCK).needs(Alive, Cmp::Ge, 20), 2 => Sel::key(blocks[(i / 4) as usize % blocks.len()]), _ => Sel::kind(Kinds::BLOCK).needs(Solid, Cmp::Ge, 50).needs(Fertile, Cmp::Ge, 20) };
+        let beast = match i % 3 { 0 => Sel::kind(Kinds::CREATURE).needs(Speed, Cmp::Ge, 30 + (i % 40) as u8), 1 => Sel::key(names[i as usize % names.len()]), _ => Sel::kind(Kinds::LIVING).needs(Aggressive, Cmp::Ge, (i % 60) as u8) };
+        let near = Cond::Near { what: Sel::key(names[(i as usize + 1) % names.len()]), r: 6, cmp: Cmp::Ge, n: 1 };
+        let rules = vec![
+            LawRule { host: block_host.clone(), rule: Rule::new(Trigger::RandomTick, &[Cond::Light { cmp: Cmp::Ge, v: 4 }, Cond::Counter { key: c, cmp: Cmp::Lt, v: 1000 }], &[Effect::SetLevel { at: Where::Here, delta: 1 }, Effect::Count { key: c, delta: 1 }]).chance_pct(20.0).cooldown(20) },
+            LawRule { host: block_host.clone(), rule: Rule::new(Trigger::NeighborChanged, &[Cond::Adjacent { what: Sel::kind(Kinds::BLOCK).needs(Wet, Cmp::Ge, 50), dirs: 0 }], &[Effect::SetFlag { at: Where::Here, flag: Flag::Wet, on: true }]) },
+            LawRule { host: block_host.clone(), rule: Rule::new(Trigger::Touched { by: Sel::kind(Kinds::LIVING) }, &[Cond::Phase(Phase::Day)], &[Effect::Damage { who: Who::Other, amount: 1, kind: DamageKind::Pierce }, Effect::Fx { fx: sym("leaves"), sound: Sym::NONE }]).chance_pct(30.0).cooldown(10) },
+            LawRule { host: block_host, rule: Rule::new(Trigger::DayPhase(Phase::Dusk), &[Cond::Height { cmp: Cmp::Ge, y: 60 }], &[Effect::SetFlag { at: Where::Here, flag: Flag::Hexed, on: i % 2 == 0 }]).chance_pct(10.0) },
+            LawRule { host: beast.clone(), rule: Rule::new(Trigger::Every { ticks: 20 + (i % 7) as u16 * 20 }, &[near.clone(), Cond::Health { who: Who::Me, cmp: Cmp::Ge, pct: 30 }], &[Effect::Goal { who: Who::Me, goal: GoalKind::Follow, toward: Who::Target, dur: 100 }, Effect::ModProp { who: Who::Me, prop: Speed, op: Math::Add, v: 5, dur: 40 }]) },
+            LawRule { host: beast.clone(), rule: Rule::new(Trigger::RandomTick, &[Cond::Prop { who: Who::Me, prop: Hunger, cmp: Cmp::Ge, v: 20 }], &[Effect::Emit { signal: sym(&format!("call{}", i % 16)), r: 8 }, Effect::SetBlock { at: Where::Below, to: BlockRef::Form(Form::Withered) }]).chance_pct(50.0) },
+            LawRule { host: beast.clone(), rule: Rule::new(Trigger::Signal(sym(&format!("call{}", (i + 3) % 16))), &[Cond::Is { who: Who::Other, sel: Sel::kind(Kinds::CREATURE) }], &[Effect::Push { who: Who::Me, dir: PushDir::Toward, force: 10 }, Effect::Count { key: c, delta: 1 }]) },
+            LawRule { host: beast, rule: Rule::new(Trigger::Hurt, &[Cond::Flag { who: Who::Me, flag: Flag::Burning }], &[Effect::Heal { who: Who::Me, amount: 1 }]) },
+        ];
+        laws.push(law(i + 1, &format!("law{i}"), rules, vec![]));
+    }
+    laws
+}
 fn load_world() -> TestWorld {
     use Prop::*;
     let blocks = vec![stone(),
@@ -396,25 +419,7 @@ fn load_world() -> TestWorld {
     for i in 0..600 { let (x, z) = (rng.below(280) as f32 + 4.0, rng.below(280) as f32 + 4.0); let id = w.add_ent(Kinds::CREATURE, names[i % 12], Vec3::new(x, 65.0, z)); let e = w.e_mut(id).unwrap(); e.hp = 60_000; e.hp_max = 60_000; }
     w.add_ent(Kinds::PLAYER, "", Vec3::new(144.5, 65.0, 144.5));
     w.load_all();
-    // 256 laws with 8 rules each: every trigger, condition and effect kind that can run without a player
-    let mut laws = Vec::new();
-    for i in 0..256u32 {
-        let c = CounterKey { scope: if i % 3 == 0 { Scope::Region } else { Scope::World }, id: sym(&format!("c_law{}", i % 32)) };
-        let block_host = match i % 4 { 0 => Sel::kind(Kinds::BLOCK).needs(Flammable, Cmp::Ge, 10 + (i % 50) as u8), 1 => Sel::kind(Kinds::BLOCK).needs(Alive, Cmp::Ge, 20), 2 => Sel::key(sym(["turf", "moss", "reed", "log"][(i / 4 % 4) as usize])), _ => Sel::kind(Kinds::BLOCK).needs(Solid, Cmp::Ge, 50).needs(Fertile, Cmp::Ge, 20) };
-        let beast = match i % 3 { 0 => Sel::kind(Kinds::CREATURE).needs(Speed, Cmp::Ge, 30 + (i % 40) as u8), 1 => Sel::key(sym(names[(i % 12) as usize])), _ => Sel::kind(Kinds::LIVING).needs(Aggressive, Cmp::Ge, (i % 60) as u8) };
-        let near = Cond::Near { what: Sel::key(sym(names[((i + 1) % 12) as usize])), r: 6, cmp: Cmp::Ge, n: 1 };
-        let rules = vec![
-            LawRule { host: block_host.clone(), rule: Rule::new(Trigger::RandomTick, &[Cond::Light { cmp: Cmp::Ge, v: 4 }, Cond::Counter { key: c, cmp: Cmp::Lt, v: 1000 }], &[Effect::SetLevel { at: Where::Here, delta: 1 }, Effect::Count { key: c, delta: 1 }]).chance_pct(20.0).cooldown(20) },
-            LawRule { host: block_host.clone(), rule: Rule::new(Trigger::NeighborChanged, &[Cond::Adjacent { what: Sel::kind(Kinds::BLOCK).needs(Wet, Cmp::Ge, 50), dirs: 0 }], &[Effect::SetFlag { at: Where::Here, flag: Flag::Wet, on: true }]) },
-            LawRule { host: block_host.clone(), rule: Rule::new(Trigger::Touched { by: Sel::kind(Kinds::LIVING) }, &[Cond::Phase(Phase::Day)], &[Effect::Damage { who: Who::Other, amount: 1, kind: DamageKind::Pierce }, Effect::Fx { fx: sym("leaves"), sound: Sym::NONE }]).chance_pct(30.0).cooldown(10) },
-            LawRule { host: block_host, rule: Rule::new(Trigger::DayPhase(Phase::Dusk), &[Cond::Height { cmp: Cmp::Ge, y: 60 }], &[Effect::SetFlag { at: Where::Here, flag: Flag::Hexed, on: i % 2 == 0 }]).chance_pct(10.0) },
-            LawRule { host: beast.clone(), rule: Rule::new(Trigger::Every { ticks: 20 + (i % 7) as u16 * 20 }, &[near.clone(), Cond::Health { who: Who::Me, cmp: Cmp::Ge, pct: 30 }], &[Effect::Goal { who: Who::Me, goal: GoalKind::Follow, toward: Who::Target, dur: 100 }, Effect::ModProp { who: Who::Me, prop: Speed, op: Math::Add, v: 5, dur: 40 }]) },
-            LawRule { host: beast.clone(), rule: Rule::new(Trigger::RandomTick, &[Cond::Prop { who: Who::Me, prop: Hunger, cmp: Cmp::Ge, v: 20 }], &[Effect::Emit { signal: sym(&format!("call{}", i % 16)), r: 8 }, Effect::SetBlock { at: Where::Below, to: BlockRef::Form(Form::Withered) }]).chance_pct(50.0) },
-            LawRule { host: beast.clone(), rule: Rule::new(Trigger::Signal(sym(&format!("call{}", (i + 3) % 16))), &[Cond::Is { who: Who::Other, sel: Sel::kind(Kinds::CREATURE) }], &[Effect::Push { who: Who::Me, dir: PushDir::Toward, force: 10 }, Effect::Count { key: c, delta: 1 }]) },
-            LawRule { host: beast, rule: Rule::new(Trigger::Hurt, &[Cond::Flag { who: Who::Me, flag: Flag::Burning }], &[Effect::Heal { who: Who::Me, amount: 1 }]) },
-        ];
-        laws.push(law(i + 1, &format!("law{i}"), rules, vec![]));
-    }
+    let laws = load_laws(&["turf", "moss", "reed", "log"].map(sym), &names.map(sym));
     w.rebuild(None, laws);
     w
 }

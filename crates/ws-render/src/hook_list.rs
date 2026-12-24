@@ -12,7 +12,7 @@ use std::sync::Arc;
 use ws_types::{Appearance, Registry, RenderEvent};
 use ws_ui::Draw;
 
-pub(crate) fn install(gpu: &Gpu, _shared: &Shared) -> Vec<Box<dyn Pass>> { vec![Box::new(Extras::new(gpu))] }
+pub(crate) fn install(gpu: &Gpu, shared: &Shared) -> Vec<Box<dyn Pass>> { vec![Box::new(Extras::new(gpu, shared))] }
 
 struct Extras {
     reg: Arc<Registry>, people: Arc<Vec<Appearance>>,
@@ -22,9 +22,9 @@ struct Extras {
     shadows: bool, hi: bool, draws: u32,
 }
 impl Extras {
-    fn new(gpu: &Gpu) -> Self {
+    fn new(gpu: &Gpu, shared: &Shared) -> Self {
         let (d, q) = (&gpu.device, &gpu.queue);
-        let parts = PartGpu::new(d, q, gpu.hdr_format, DEPTH_FORMAT, SHADOW_FORMAT, 1, true);
+        let parts = PartGpu::with_shadows(d, q, gpu.hdr_format, DEPTH_FORMAT, SHADOW_FORMAT, 1, true, Some((&shared.shadow_view, &shared.shadow_sampler)));
         Extras { reg: Arc::new(Registry::default()), people: Arc::new(Vec::new()), ents: Entities::new(), view: parts.view(d), shadow_view: parts.view(d), hand_view: parts.view(d), batch: parts.batch(d, MAX_PARTS), blob_batch: parts.batch(d, MAX_BLOBS), hand_batch: parts.batch(d, 256), hand: Vec::with_capacity(256), parts,
             particles: Particles::new(), particle_gpu: ParticleGpu::new(d, gpu.hdr_format, Some(DEPTH_FORMAT), 1, true), forming: Forming::new(), forming_gpu: FormingGpu::new(d, gpu.hdr_format, Some(DEPTH_FORMAT), 1, true),
             ui: UiPass::new(d, q, gpu.out_format), bubbles: Bubbles::default(), text: FontText::new(), bubble_draws: Vec::with_capacity(256), shadows: false, hi: true, draws: 0 }
@@ -35,7 +35,7 @@ fn scene_from(g: &GlobalsData, view_proj: Mat4, time: f32, h: f32) -> SceneParam
     let k = g.key_dir[3]; let fc = g.fog_color; let hz = g.sky_horizon;
     SceneParams { view_proj: view_proj.to_cols_array_2d(), sun_dir: [g.key_dir[0], g.key_dir[1], g.key_dir[2], 0.0], sun_col: [g.key_color[0] * k, g.key_color[1] * k, g.key_color[2] * k, 1.0], sky_col: g.ambient_sky, bounce_col: g.ambient_ground,
         block_col: [g.block_light[0] * g.block_light[3], g.block_light[1] * g.block_light[3], g.block_light[2] * g.block_light[3], 1.0], fog_col: [hz[0] * fc[0], hz[1] * fc[1], hz[2] * fc[2], fc[3]],
-        cam_right: [g.cam_right[0], g.cam_right[1], g.cam_right[2], time], cam_up: [g.cam_up[0], g.cam_up[1], g.cam_up[2], 0.0], misc: [g.ambient_ground[3], 1.0, h, 0.0] }
+        cam_right: [g.cam_right[0], g.cam_right[1], g.cam_right[2], time], cam_up: [g.cam_up[0], g.cam_up[1], g.cam_up[2], 0.0], misc: [g.ambient_ground[3], 1.0, h, 0.0], shadow_vp: g.shadow_vp, shadow: g.shadow }
 }
 impl Pass for Extras {
     fn name(&self) -> &'static str { "extras" }
@@ -68,7 +68,8 @@ impl Pass for Extras {
         self.particle_gpu.upload(q, &self.particles.inst); self.forming_gpu.upload(q, &self.forming.ghosts);
         // entities. Until the snapshot carries voxel light, sky light comes from how deep in a cave the camera is.
         let sky = (15.0 * (1.0 - 0.9 * ctx.sky.in_cave.clamp(0.0, 1.0))) as u8; let detail = ctx.quality.detail_distance;
-        let light = move |_: Vec3| (sky, 0u8);
+        let grid = entities::light_grid().lock();
+        let light = |p: Vec3| grid.sample(p).unwrap_or((sky, 0u8));
         let visible = |p: Vec3, r: f32| ctx.sphere_visible(p, r) && ctx.section_visible(p);
         let ef = EntityFrame { snap: f.snap, alpha: f.alpha, cam, time: ctx.time, dt: ctx.dt, registry: &self.reg, people: &self.people, light: &light, visible: &visible, part_cap: if ctx.quality.step >= 4 { 6000 } else { MAX_PARTS }, detail };
         self.ents.build(&ef);
@@ -80,7 +81,7 @@ impl Pass for Extras {
         // the hand is modelled in view space, so its light directions are rotated into view space too
         let vr = Mat4::from_mat3(glam::Mat3::from_mat4(ctx.view)); let sd = vr.transform_vector3(Vec3::new(scene.sun_dir[0], scene.sun_dir[1], scene.sun_dir[2]));
         let aspect = ctx.render_size.0 as f32 / ctx.render_size.1.max(1) as f32;
-        self.hand_view.set(q, &SceneParams { view_proj: entities::hand_proj(aspect).to_cols_array_2d(), sun_dir: [sd.x, sd.y, sd.z, 0.0], fog_col: [0.0; 4], cam_right: [1.0, 0.0, 0.0, ctx.time], cam_up: [0.0, 1.0, 0.0, 0.0], ..scene });
+        self.hand_view.set(q, &SceneParams { view_proj: entities::hand_proj(aspect).to_cols_array_2d(), sun_dir: [sd.x, sd.y, sd.z, 0.0], fog_col: [0.0; 4], cam_right: [1.0, 0.0, 0.0, ctx.time], cam_up: [0.0, 1.0, 0.0, 0.0], shadow: [0.0; 4], ..scene });
         // interface: speech bubbles go under the HUD
         self.ui.begin(ctx.time);
         let scale = f.ui.map(|l| l.scale).filter(|s| *s > 0.0).unwrap_or((ctx.out_size.1 as f32 / 720.0).clamp(1.0, 3.0));

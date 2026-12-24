@@ -210,7 +210,7 @@ impl MindState {
                 } else if p.request.is_some_and(|r| !r.asked) { if self.bark(v, "request", &Slots::default(), tick, ops) && let Some(r) = &mut self.people[v as usize].request { r.asked = true; } }
                 else if self.player.outcast && roll < 2 { self.bark(v, "outcast", &Slots::default(), tick, ops); }
             }
-            else if roll == 99 && matches!(act, Activity::Work | Activity::Trade) { self.bark(v, "work", &Slots::default(), tick, ops); }
+            else if roll == 99 && matches!(act, Activity::Work | Activity::Trade) && dist2(p.pos, self.player.pos) <= 20 * 20 && self.now % 3 == 0 { self.bark(v, "work", &Slots::default(), tick, ops); }
             else if roll == 98 && act == Activity::Worship { let why = if self.factions.get(p.faith as usize).is_some_and(|f| f.rite == Rite::Vigil) { "vigil" } else { "worship" }; self.bark(v, why, &Slots::default(), tick, ops); }
             else if roll == 97 && night_out && p.need(SAFETY) < 50 { self.bark(v, "night", &Slots::default(), tick, ops); }
             else if roll == 96 && lean { self.bark(v, "lean", &Slots::default(), tick, ops); }
@@ -294,10 +294,17 @@ impl MindState {
         let (told, h) = self.tell(v, o, cid, HearCtx { sermon: false, far: false, visible }, w.registry());
         self.recount(told);
         // Let the player overhear their own words travelling.
-        if !rec.old && self.people[v as usize].near_player && (rec.origin == PLAYER || self.claims.get(rec.parent as usize).is_some_and(|r| r.origin == PLAYER)) {
-            let s = Slots { claim: told, to: o, ..Default::default() };
+        let first_telling = self.people[v as usize].belief(told).is_some_and(|b| b.told <= 1);
+        let quiet = self.stats.get(told as usize).is_some_and(|s| self.now >= s.barked.saturating_add(500) || s.barked == 0);
+        if !rec.old && first_telling && quiet && self.people[v as usize].near_player && (rec.origin == PLAYER || self.claims.get(rec.parent as usize).is_some_and(|r| r.origin == PLAYER)) {
+            let src = self.people[v as usize].belief(told).map(|b| b.src).unwrap_or(NOBODY);
+            let s = Slots { claim: told, to: o, src, ..Default::default() };
             let tick = w.tick();
-            if self.bark(v, if told != cid { "hop_wrong" } else { "hop" }, &s, tick, ops) && h.delta < 10 { self.people[o as usize].bark_cd = 0; let s = Slots { claim: told, to: v, ..Default::default() }; self.speak(o, "react", "doubt", &s, tick, 3, false, ops); }
+            let why = if told != cid { "hop_wrong" } else if src == PLAYER { "hop" } else { "hop2" };
+            if self.bark(v, why, &s, tick, ops) {
+                self.stats[told as usize].barked = self.now.max(1);
+                if h.delta < 10 { self.people[o as usize].bark_cd = 0; let s = Slots { claim: told, to: v, ..Default::default() }; self.speak(o, "react", "doubt", &s, tick, 3, false, ops); }
+            }
         }
     }
 
@@ -358,7 +365,7 @@ impl MindState {
         self.affect(watcher, thief, -35, -30, 0);
         if victim == Some(watcher) { self.people[thief as usize].secret_state |= S_VICTIM_KNOWS | S_NOTICED; self.people[watcher as usize].watch = NOBODY; }
         self.people[watcher as usize].bark_cd = 0; self.people[thief as usize].bark_cd = 0;
-        let s = Slots { who: t, to: thief, ..Default::default() };
+        let s = Slots { who: t, to: NOBODY, ..Default::default() };
         self.exclaim(watcher, "bark", "caught", &s, tick, ops);
         self.exclaim(thief, "bark", "caught_out", &Slots { to: watcher, ..Default::default() }, tick, ops);
         self.flush_evidence(out, tick, ops);

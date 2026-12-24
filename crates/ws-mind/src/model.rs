@@ -185,7 +185,7 @@ pub enum Rite { #[default] None, Vigil, Tending, Feeding, Procession, Tribute }
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize)]
 pub enum Stage { #[default] None, Rumor, Custom, Dogma }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub struct ClaimStat { pub holders: u8, pub strong: u8, pub convinced: u8, pub stage: Stage, pub since_day: u32, pub dogma_days: u8, pub fade_days: u8, pub told_stage: Stage, pub told_holders: u8 }
+pub struct ClaimStat { pub holders: u8, pub strong: u8, pub convinced: u8, pub stage: Stage, pub dogma_days: u8, pub fade_days: u8, pub told_stage: Stage, pub told_holders: u8, /** tick a villager last said it aloud in passing */ pub barked: u32 }
 
 /// Something that really happened or is really going on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]

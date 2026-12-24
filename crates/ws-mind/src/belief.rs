@@ -227,6 +227,11 @@ impl MindState {
     pub(crate) fn hear(&mut self, v: Vid, speaker: Vid, cid: u16, ctx: HearCtx, reg: &Registry) -> Heard {
         let Some(rec) = self.claims.get(cid as usize).copied() else { return Heard::default(); };
         let c = rec.claim; let now = self.now; let day = self.hticks.max(1) * 24;
+        // Nobody is talked into believing a charge against themselves. They remember who said it.
+        if c.subj == self.vid_term(v) && c.pred.is_charge() && !c.neg {
+            if speaker != NOBODY { let r = self.rel_mut(v, speaker); r.trust = r.trust.saturating_sub(8); self.affect(v, speaker, -8, 0, 0); }
+            return Heard { why: Why::Friend, ..Default::default() };
+        }
         let t = self.trust_in(v, speaker);
         let (p, mut why, mem) = self.plausibility(v, &c, reg);
         let f = self.fit(v, &c);
@@ -324,13 +329,13 @@ impl MindState {
     /// The claim `v` most wants to tell `to`.
     pub(crate) fn pick_gossip(&self, v: Vid, to: Vid) -> u16 {
         let p = &self.people[v as usize];
-        if p.eager != NO_CLAIM && p.conf(p.eager) >= 20 && self.people[to as usize].conf(p.eager) < 70 { return p.eager; }
-        let to_term = self.vid_term(to);
+        let to_term = self.vid_term(to); let me = self.vid_term(v);
+        if p.eager != NO_CLAIM && p.conf(p.eager) >= 20 && self.people[to as usize].conf(p.eager) < 70 && self.claims.get(p.eager as usize).is_some_and(|r| r.claim.subj != to_term && r.claim.subj != me) { return p.eager; }
         let mut best = (0u32, NO_CLAIM);
         for b in p.beliefs.iter().filter(|b| b.held()) {
             let Some(rec) = self.claims.get(b.claim as usize) else { continue; };
             // People hear what is said about them last.
-            if rec.claim.subj == to_term { continue; }
+            if rec.claim.subj == to_term || (rec.claim.subj == me && rec.claim.pred.is_charge()) { continue; }
             let novelty = if self.people[to as usize].conf(b.claim) < 30 { 4 } else { 1 };
             let fresh = if rec.old { 1 } else { 2 };
             let score = b.conf as u32 * self.salience(&rec.claim) * novelty * fresh * (50 + p.traits[TALKATIVE] as u32) / 100;
@@ -397,16 +402,18 @@ impl MindState {
             let rec = self.claims[cid as usize];
             let respected = data().jobs[data().job(self.people[champ as usize].job) as usize].respected;
             let visible = self.visible(rec.claim.subj);
-            let mut swayed: ArrayVec<(Vid, i32), 8> = ArrayVec::new();
+            let mut swayed: ArrayVec<(Vid, i32), 8> = ArrayVec::new(); let mut heard: ArrayVec<(Vid, Heard), 64> = ArrayVec::new();
             for &l in present {
                 if l == champ || self.vid_term(l) == rec.claim.subj { continue; }
                 let before = self.people[l as usize].conf(cid);
                 if before >= 100 { continue; }
                 let h = self.hear(l, champ, cid, HearCtx { sermon: respected, far: false, visible }, reg);
                 if !rec.old { let _ = swayed.try_push((l, h.delta)); }
-                self.maybe_dissent(l, cid, &h);
+                let _ = heard.try_push((l, h));
             }
             self.recount(cid);
+            // Once the square has nodded along, the ones it went against dig in.
+            for (l, h) in heard.drain(..) { self.maybe_dissent(l, cid, &h); }
             // Let the player see and hear it: the sermon, one convert, one doubter.
             if !rec.old && spoken < 2 && self.people[champ as usize].loaded {
                 spoken += 1;
@@ -421,7 +428,10 @@ impl MindState {
         for &v in present {
             let Some(i) = self.people[v as usize].mem.iter().position(|m| m.who == Term::YOU && !m.shared && m.src == NOBODY && m.weight >= 25 && m.kind != MemKind::Told) else { continue; };
             let m = self.people[v as usize].mem[i]; self.people[v as usize].mem[i].shared = true;
-            for &l in present { if l != v { self.remember(l, Memory { weight: m.weight / 2, src: v, shared: true, valence: m.valence / 2, ..m }); } }
+            // "Me" in the teller's memory is the teller in everyone else's.
+            let what = if m.what.is_none() && matches!(m.kind, MemKind::Harmed | MemKind::Robbed | MemKind::Insulted | MemKind::Threatened) { self.vid_term(v) } else { m.what };
+            let n = if m.kind == MemKind::Gifted && m.n == 0 { v as u16 + 1 } else { m.n };
+            for &l in present { if l != v && self.vid_term(l) != what { self.remember(l, Memory { weight: m.weight / 2, src: v, shared: true, valence: m.valence / 2, what, n, mine: false, ..m }); } }
         }
     }
     /// Somebody who goes against their own grain while the square nods along digs in instead.
@@ -477,7 +487,9 @@ impl MindState {
                     ops.push(Op::Record(Box::new(HistoryEntry { tick: w.tick(), kind: EntryKind::Rumor, title: format!("Word travels: {}", cap(&text)), text: format!("{} of {} in {} now hold that {}.", st.holders, n, self.village, text), cause: self.cause_for(cid, &chain, w), weight: 20, ..Default::default() })));
                 }
             }
-            if stage >= Stage::Custom && st.told_stage < Stage::Custom { self.stats[cid as usize].told_stage = Stage::Custom; self.propose(cid, 60, w, ops); }
+            // The same story in a changed telling is one custom, not two.
+            let family_told = self.claims.iter().zip(&self.stats).enumerate().any(|(i, (c, s))| i as u16 != cid && s.told_stage >= Stage::Custom && (c.parent == cid || rec.parent == i as u16));
+            if stage >= Stage::Custom && st.told_stage < Stage::Custom { self.stats[cid as usize].told_stage = Stage::Custom; if family_told { self.emit_spread(cid, w, ops); } else { self.propose(cid, 60, w, ops); } }
             if stage == Stage::Dogma && st.told_stage < Stage::Dogma { self.stats[cid as usize].told_stage = Stage::Dogma; self.propose(cid, 100, w, ops); }
             if st.told_stage >= Stage::Custom && st.fade_days >= 2 { self.stats[cid as usize].told_stage = Stage::Rumor; }
         }

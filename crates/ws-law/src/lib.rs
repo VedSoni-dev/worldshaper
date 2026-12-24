@@ -90,11 +90,11 @@ pub struct Pacing { pub dc_min: u32, pub slots_open: i32, pub slots_used: u16, p
 pub struct Forming { pub template: Sym, pub bound: Thing, pub pts: u32, pub pct: u32, pub stage: Stage, pub blocked: bool }
 
 impl LawState {
-    pub fn new(s: &WorldSettings) -> Self { let mut l = Self::default(); l.core.next_law = 1; l.core.next_entry = 1; l.note_settings(s); l }
+    pub fn new(s: &WorldSettings) -> Self { let mut l = Self::default(); l.core.next_law = 1; l.core.next_entry = 1; l.note_settings(s); l.ensure(); l }
     /// Like `new`, with these templates instead of the shipped `content/laws`. Tests and tools.
     pub fn with_templates(s: &WorldSettings, templates: Vec<LawTemplate>) -> Self { let mut l = Self::new(s); l.attach_templates(templates); l }
     /// Replace the template set (after `load`, templates are the shipped ones again until this is called).
-    pub fn attach_templates(&mut self, templates: Vec<LawTemplate>) { self.rt = Rt { source: Some(Arc::new(templates)), ..Rt::default() }; }
+    pub fn attach_templates(&mut self, templates: Vec<LawTemplate>) { self.rt = Rt { source: Some(Arc::new(templates)), ..Rt::default() }; self.ensure(); }
 
     /// Once per tick, after the sim produced its events. Reads the world, requests changes through ops.
     pub fn step(&mut self, w: &dyn WorldRead, events: &[Event], ops: &mut Vec<Op>) {
@@ -310,7 +310,7 @@ impl LawState {
     /// Untrusted bytes. Everything is clamped to the caps; nothing in a file is ever run.
     pub fn load(bytes: &[u8], s: &WorldSettings) -> Result<LawState, String> {
         let mut l: LawState = postcard::from_bytes(bytes).map_err(|e| format!("law state: {e}"))?;
-        l.sanitize(); l.note_settings(s);
+        l.sanitize(); l.note_settings(s); l.ensure();
         Ok(l)
     }
     /// Stable hash of everything saved.
@@ -579,7 +579,7 @@ impl LawState {
         let first = self.core.gov.first_law_tick.is_none();
         let cap = if first { FIRST_MINUTE_CAP } else { MINUTE_CAP };
         // Already a law for this thing: it grows stronger instead.
-        if let Some(i) = self.laws.iter().zip(&self.core.meta).position(|(l, m)| m.tpl == key && m.bind == bind && matches!(l.status, LawStatus::Active | LawStatus::Locked)) { self.strengthen(i, tp.t.tier, c, cap, tick); return; }
+        if let Some(i) = self.laws.iter().zip(&self.core.meta).position(|(l, m)| (m.tpl == key || m.stages.contains(&key)) && m.bind == bind && matches!(l.status, LawStatus::Active | LawStatus::Locked)) { let tier = self.core.meta[i].tier; self.strengthen(i, tier, c, cap, tick); return; }
         let i = match self.record_ix(key, bind) {
             Ok(i) => i,
             Err(at) => {
@@ -620,7 +620,8 @@ impl LawState {
                 g.g_fb = ((g.g_fb as u32 * 85 / 100) as u8).max(40);
                 if dc.saturating_sub(g.last_bonus_dc) >= 30 * DC_MIN { g.bonus = g.bonus.saturating_add(1); g.last_bonus_dc = dc; }
             } else { g.g_fb = (g.g_fb + 5).min(100); }
-            g.hold = d * 4 > target * 5;
+            // Only a world well ahead of the curve is held back: early on, one law and a good hunt already overshoot a target of 3.
+            g.hold = d * 4 > target * 5 && d > target + 1000;
         }
         let m = (dc / DC_MIN) as u32;
         if self.core.dlog.last().is_none_or(|l| l.0 != m) { self.core.dlog.push((m, d as u16)); }

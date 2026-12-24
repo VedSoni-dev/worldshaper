@@ -49,6 +49,11 @@ pub const SUB_NONE: u8 = 255;
 pub const SUB_BELIEF: u8 = 100;
 pub const SUB_CHAIN: u8 = 101;
 pub const NEGLECT: [&str; 8] = ["folk", "crops", "tamed", "home", "night", "far", "creation", "wild"];
+/// Divergence-minutes a subject may be left alone before it counts as neglected, and points per minute after that.
+pub const NEGLECT_GRACE: [u64; 8] = [5, 8, 10, 20, 0, 60, 15, 30];
+pub const NEGLECT_RATE: [u32; 8] = [150, 150, 120, 150, 150, 60, 120, 100];
+/// Omens showing at once: still forming, and in all (forming plus waiting for a slot).
+pub const OMEN_CAP: usize = 6;
 
 /// One line of a cause: who did what to what, how often, and how much it weighed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -87,6 +92,8 @@ pub struct LawMeta {
     /// Keeps counting after enactment (used when the law grows into its `next`).
     pub contrib: ArrayVec<Contrib, 4>,
     pub first_tick: u64, pub enact_tick: u64, pub fade_tick: Option<u64>, pub slot: bool, pub omen_entry: Option<EntryId>, pub quote: String, pub of: (u8, u8),
+    /// Templates this law grew out of. Deeds that fed those now feed this law instead of starting the old stage again.
+    pub stages: ArrayVec<Sym, 4>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]

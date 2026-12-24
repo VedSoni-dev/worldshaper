@@ -14,7 +14,7 @@ impl MindState {
         let mut rng = Rng::new(self.seed, tick, p.id.0 as u64, 0xcb ^ salt);
         if rng.below(100) < 30 && text.chars().count() < 150 && !matches!(act, "confess" | "scold" | "threatened" | "deny" | "farewell") {
             let now = self.now; let day = self.hticks * 24;
-            let recent = p.mem.iter().filter(|m| m.who == Term::YOU && m.text == 0 && now.saturating_sub(m.tick) < day && m.weight >= 40 && s.mem.is_none_or(|x| x != **m) && m.kind != MemKind::Told).max_by_key(|m| m.weight).copied();
+            let recent = p.mem.iter().filter(|m| m.who == Term::YOU && m.text == 0 && m.src == NOBODY && now.saturating_sub(m.tick) < day && m.weight >= 40 && s.mem.is_none_or(|x| x != **m) && m.kind != MemKind::Told).max_by_key(|m| m.weight).copied();
             let outside_night = !(5.5..19.5).contains(&self.hour) && p.activity != Activity::Sleep;
             let feud = self.factions.iter().find(|f| f.alive && f.kind == FactionKind::Feud && (f.sides.0 == p.clan || f.sides.1 == p.clan)).map(|f| self.factions[if f.sides.0 == p.clan { f.sides.1 } else { f.sides.0 } as usize].name.clone());
             let extra = [("clan", feud.clone().unwrap_or_default())];
@@ -443,14 +443,21 @@ impl MindState {
             if !self.reply(v, "about", why, &s, salt, ops) { self.reply(v, "about", "neutral", &s, salt, ops); }
             return;
         }
+        let props = self.cache.lex.props(t, reg);
+        let has_lore = self.cache.lex.info(t).and_then(|i| i.def).is_some_and(|d| !data().terms[d as usize].lore.is_empty());
+        let nature = if props.get(Prop::Aggressive) >= 50 || props.get(Prop::Dread) >= 40 { "danger" } else if props.get(Prop::Value) >= 40 { "value" } else if props.get(Prop::Edible) >= 15 { "food" } else if props.get(Prop::Glow) >= 40 { "glow" } else { "plain" };
+        // Someone with their own way of putting it uses it.
+        let key = self.people[v as usize].key;
+        let own = |why: &str| data().persona(key).is_some_and(|pi| data().personas[pi as usize].lines.iter().any(|l| l.a.as_str() == "about" && l.w.as_str() == why));
+        let (own_nature, own_lore) = (own(nature), own("lore"));
+        let s = Slots { subj: t, ..Default::default() };
+        if own_nature && salt % 4 != 3 && self.reply(v, "about", nature, &s, salt, ops) { return; }
+        if has_lore && own_lore && salt % 4 != 3 && self.reply(v, "about", "lore", &s, salt, ops) { return; }
         if let Some((b, _)) = held {
             let s = Slots { belief: b.claim, src: b.src, subj: t, ..Default::default() };
             if self.reply(v, "about", if b.src == v || b.src == NOBODY || b.src == PLAYER && b.conf < 30 { "belief_own" } else { "belief" }, &s, salt, ops) { return; }
         }
-        let s = Slots { subj: t, ..Default::default() };
-        let has_lore = self.cache.lex.info(t).and_then(|i| i.def).is_some_and(|d| !data().terms[d as usize].lore.is_empty());
-        let props = self.cache.lex.props(t, reg);
-        let why = if has_lore && salt % 3 != 2 { "lore" } else if props.get(Prop::Aggressive) >= 50 || props.get(Prop::Dread) >= 40 { "danger" } else if props.get(Prop::Value) >= 40 { "value" } else if props.get(Prop::Edible) >= 15 { "food" } else if props.get(Prop::Glow) >= 40 { "glow" } else if has_lore { "lore" } else if t.kind == TermKind::Coined { "unknown" } else { "plain" };
+        let why = if has_lore && salt % 3 != 2 { "lore" } else if nature != "plain" { nature } else if has_lore { "lore" } else if t.kind == TermKind::Coined { "unknown" } else { "plain" };
         if !self.reply(v, "about", why, &s, salt, ops) { self.reply(v, "about", "plain", &s, salt, ops); }
     }
 
@@ -465,9 +472,11 @@ impl MindState {
                 w.near(pos.center(), 64.0, 32, &mut near);
                 let hit = near.iter().find(|e| e.kind == Kinds::CREATURE && e.species == t.key).map(|e| BlockPos::from_vec(e.pos));
                 self.cache.near = near;
-                match hit {
-                    Some(at) => { let extra = slots_for(at); let s = Slots { subj: t, extra: &extra, ..Default::default() }; self.reply(v, "where", "saw", &s, salt, ops); }
-                    None => { let s = Slots { subj: t, ..Default::default() }; self.reply(v, "where", "unknown", &s, salt, ops); }
+                match (hit, self.place_of(t)) {
+                    (Some(at), _) => { let extra = slots_for(at); let s = Slots { subj: t, extra: &extra, ..Default::default() }; self.reply(v, "where", "saw", &s, salt, ops); }
+                    // None in sight, but everyone knows where they come from.
+                    (None, Some(at)) => { let extra = slots_for(at); let s = Slots { subj: t, extra: &extra, ..Default::default() }; self.reply(v, "where", "haunt", &s, salt, ops); }
+                    (None, None) => { let s = Slots { subj: t, ..Default::default() }; self.reply(v, "where", "unknown", &s, salt, ops); }
                 }
             }
             TermKind::Person => {
@@ -555,7 +564,8 @@ impl MindState {
             else if confession { ("believe", "confession") }
             else if h.delta >= 25 {
                 ("believe", match h.why { Why::Victim => "victim", Why::True => "true", Why::Sky => "sky", Why::Devout => "devout", Why::Heard => "heard", Why::Sacred => "sacred", _ if child => "child", _ if c.pred.is_charge() && who.is_some() => "accuse", _ => "" })
-            } else if h.delta >= 10 { ("consider", if c.pred.is_charge() && who.is_some() { "accuse" } else if c.pred.is_faith() { "faith" } else { "" }) }
+            } else if h.delta >= 10 && (h.f as i32) < 80 && !c.pred.is_charge() { ("doubt", "skeptic") }
+            else if h.delta >= 10 { ("consider", if c.pred.is_charge() && who.is_some() { "accuse" } else if c.pred.is_faith() { "faith" } else { "" }) }
             else {
                 match h.why {
                     Why::Grudge => { s.mem = self.top_bad_mem(v); ("reject", "grudge") }

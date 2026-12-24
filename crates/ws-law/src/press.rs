@@ -10,8 +10,8 @@ pub(crate) enum Hold { Locked(LawId), Wait }
 #[derive(Clone, Copy)]
 enum End<'a> { Superseded(&'a str), Grew(&'a str), Crowded, Expired, Orphaned, Undone(&'a str), LetGo(&'a str) }
 
-const GRACE_MIN: [u64; 8] = [5, 8, 10, 20, 0, 60, 15, 30];
-const RATE: [u32; 8] = [150, 150, 120, 150, 150, 60, 120, 100];
+const GRACE_MIN: [u64; 8] = NEGLECT_GRACE;
+const RATE: [u32; 8] = NEGLECT_RATE;
 const LANTERN: u32 = 0xF0B45C;
 fn sym(s: &str) -> Sym { Sym::new(s) }
 fn is_on(s: LawStatus) -> bool { matches!(s, LawStatus::Active | LawStatus::Locked) }
@@ -301,8 +301,8 @@ impl LawState {
 
     fn stages(&mut self, cp: &Compiled, w: &dyn WorldRead, g: u32, ops: &mut Vec<Op>) {
         let (tick, dc) = (w.tick(), self.core.dc);
-        let mut stirring = self.core.records.iter().filter(|r| r.stage == Stage::Stirring).count();
-        let mut looming = self.core.records.iter().filter(|r| r.stage.shows_omen()).count();
+        // Rising records are promoted strongest first, so the cap never keeps the loudest omen waiting behind a quiet one.
+        let mut rising: Vec<(u32, usize, bool)> = Vec::new();
         for i in 0..self.core.records.len() {
             let Some(tp) = cp.by_key.get(&self.core.records[i].tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
             let held_gone = self.core.records[i].held.is_some_and(|h| self.law(h).is_none_or(|l| l.status != LawStatus::Locked));
@@ -314,16 +314,27 @@ impl LawState {
             let (stage, forced, since, held, bind, blocked) = (r.stage, r.forced, r.stage_tick, r.held.is_some() || r.escalating, r.bind, r.blocked_dc > dc);
             let pct = self.pct(&self.core.records[i], tp.t.tier, g);
             match stage {
-                Stage::Dormant => if pct >= 30 && !blocked && stirring < STIRRING_CAP {
-                    stirring += 1;
-                    let r = &mut self.core.records[i]; r.stage = Stage::Stirring; r.stage_tick = tick;
-                    ops.push(Op::Fx { at: r.centroid(Self::player_pos(w)), fx: sym("glow_motes"), color: 0, sound: sym("hover") });
-                },
-                Stage::Stirring => if pct < 20 { stirring -= 1; self.core.records[i].stage = Stage::Dormant; } else if pct >= 65 && looming < LOOMING_CAP { stirring -= 1; looming += 1; self.omen_begin(i, tp, w, ops); },
-                Stage::Looming => if pct < 50 && !forced { looming -= 1; stirring += 1; self.omen_end(i, tp, tick); }
+                Stage::Dormant => if pct >= 30 && !blocked { rising.push((pct, i, false)); },
+                Stage::Stirring => if pct < 20 { self.core.records[i].stage = Stage::Dormant; } else if pct >= 65 && !blocked { rising.push((pct, i, true)); },
+                Stage::Looming => if pct < 50 && !forced { self.omen_end(i, tp, tick); }
                     else if pct >= 100 && !held && tick.saturating_sub(since) >= 1200 && self.gates_ok(tp, bind, g, w.registry()) { self.core.records[i].stage = Stage::Ready; },
                 Stage::Ready => if pct < 80 && !forced { self.core.records[i].stage = Stage::Looming; },
                 Stage::Proposed => {}
+            }
+        }
+        rising.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let count = |s: &Self, f: fn(&Record) -> bool| s.core.records.iter().filter(|r| f(r)).count();
+        let (mut stirring, mut looming, mut omens) = (count(self, |r| r.stage == Stage::Stirring), count(self, |r| r.stage == Stage::Looming), count(self, |r| r.stage.shows_omen()));
+        for (_, i, to_looming) in rising {
+            if to_looming {
+                if looming >= LOOMING_CAP || omens >= OMEN_CAP { continue; }
+                let tp = &cp.tpl[cp.by_key[&self.core.records[i].tpl] as usize];
+                looming += 1; omens += 1; stirring = stirring.saturating_sub(1);
+                self.omen_begin(i, tp, w, ops);
+            } else if stirring < STIRRING_CAP {
+                stirring += 1;
+                let r = &mut self.core.records[i]; r.stage = Stage::Stirring; r.stage_tick = tick;
+                ops.push(Op::Fx { at: r.centroid(Self::player_pos(w)), fx: sym("glow_motes"), color: 0, sound: sym("hover") });
             }
         }
         self.core.records.retain(|r| cp.by_key.contains_key(&r.tpl) && !(r.pts == 0 && r.stage == Stage::Dormant && r.reverts == 0 && r.blocked_dc <= dc));
@@ -553,14 +564,20 @@ impl LawState {
         let id = LawId(self.core.next_law.max(1)); self.core.next_law = id.0.saturating_add(1);
         let new_name = law.name.clone();
         let mut grew_from = String::new();
+        let mut stages: ArrayVec<Sym, 4> = ArrayVec::new();
         for &old in &ap.supersede {
             let grew = ap.how == How::Escalation && ap.from == Some(old);
-            if grew { grew_from = self.law(old).map(|l| l.name.clone()).unwrap_or_default(); }
+            if grew {
+                grew_from = self.law(old).map(|l| l.name.clone()).unwrap_or_default();
+                if let Some(o) = self.core.meta.iter().find(|x| x.id == old) { for k in o.stages.iter().chain(std::iter::once(&o.tpl)) { if k.is_some() && !stages.contains(k) && *k != ap.tpl { let _ = stages.try_push(*k); } } }
+            }
             self.end_law(old, LawStatus::Reverted, if grew { End::Grew(&new_name) } else { End::Superseded(&new_name) }, tick);
+            // Pushed aside, not grown: it may win its ground back, but later and at twice the price, so two habits do not swap laws all day.
+            if !grew { self.rebuff(old); }
         }
         if let Some(old) = ap.retire { self.end_law(old, LawStatus::Expired, End::Crowded, tick); }
         if law.strength == 0 { law.strength = START_STRENGTH; }
-        let mut m = LawMeta { id, tpl: ap.tpl, bind: ap.bind, tier: ap.tier, group: ap.group, aspect: ap.aspect, applied: law.strength, ebb_dc: dc, enact_tick: tick, first_tick: tick, slot: ap.slot, ..LawMeta::default() };
+        let mut m = LawMeta { id, tpl: ap.tpl, bind: ap.bind, tier: ap.tier, group: ap.group, aspect: ap.aspect, applied: law.strength, ebb_dc: dc, enact_tick: tick, first_tick: tick, slot: ap.slot, stages, ..LawMeta::default() };
         let freeze = |m: &mut LawMeta, mut contrib: ArrayVec<Contrib, 4>| { contrib.sort_by(|a, b| b.pts.cmp(&a.pts)); m.shares = book::shares(&contrib); m.cause = contrib.clone(); m.contrib = contrib; };
         if ap.tpl.is_some() && let Ok(ri) = self.record_ix(ap.tpl, ap.bind) {
             let r = self.core.records.remove(ri);
@@ -643,23 +660,26 @@ impl LawState {
             (Active | Locked, Reverted) => {
                 if cur == Locked && !you { return false; }
                 self.end_law(id, Reverted, End::Undone(&by), tick);
-                // Its pressure starts again from nothing, later, and twice as hard to earn.
-                let Some(m) = self.core.meta.get_mut(i) else { return true };
-                m.reverts = m.reverts.saturating_add(1).min(8);
-                let (tpl, bind, names, reverts) = (m.tpl, m.bind, m.names.clone(), m.reverts);
-                if tpl.is_some() {
-                    match self.record_ix(tpl, bind) {
-                        Ok(ri) => { let r = &mut self.core.records[ri]; r.pts = 0; r.contrib.clear(); r.blocked_dc = dc + 30 * DC_MIN; r.reverts = reverts; r.stage = Stage::Dormant; r.forced = false; }
-                        Err(at) if self.core.records.len() < RECORD_CAP => { let serial = self.core.next_serial & 0x0FFF_FFFF; self.core.next_serial = serial + 1; self.core.records.insert(at, Record { tpl, bind, names, serial, blocked_dc: dc + 30 * DC_MIN, reverts, ..Record::default() }); }
-                        Err(_) => {}
-                    }
-                }
+                self.rebuff(id);
             }
             (Active, Expired) => self.end_law(id, Expired, End::LetGo(&by), tick),
             (Reverted | Expired, Active) => return self.restore(i, &by, you, tick),
             _ => return false,
         }
         true
+    }
+    /// A law that was undone or pushed aside: its pressure starts again from nothing, 30 divergence-minutes later, and twice as hard to earn (at most four times).
+    fn rebuff(&mut self, id: LawId) {
+        let dc = self.core.dc;
+        let Some(m) = self.core.meta.iter_mut().find(|m| m.id == id) else { return };
+        m.reverts = m.reverts.saturating_add(1).min(8);
+        let (tpl, bind, names, reverts) = (m.tpl, m.bind, m.names.clone(), m.reverts);
+        if tpl.is_none() { return; }
+        match self.record_ix(tpl, bind) {
+            Ok(ri) => { let r = &mut self.core.records[ri]; r.pts = 0; r.contrib.clear(); r.blocked_dc = dc + 30 * DC_MIN; r.reverts = reverts; r.stage = Stage::Dormant; r.forced = false; r.escalating = false; }
+            Err(at) if self.core.records.len() < RECORD_CAP => { let serial = self.core.next_serial & 0x0FFF_FFFF; self.core.next_serial = serial + 1; self.core.records.insert(at, Record { tpl, bind, names, serial, blocked_dc: dc + 30 * DC_MIN, reverts, ..Record::default() }); }
+            Err(_) => {}
+        }
     }
     fn status_entry(&mut self, i: usize, tick: u64, by: &str, you: bool, word: &str, what: &str, weight: u8) {
         let l = &self.laws[i];

@@ -310,6 +310,9 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
         chase(e, t, d > 8.0 && p.has(Prop::Stealth)); return;
     }
     if fighting { return; }
+    // a hungry hunter with nothing in sight leaves its range to look for prey
+    if hunter && hungry && owner.is_none() && matches!(st0, State::Idle | State::Sleep) && e.brain.t > 40 && p.has(Prop::Speed)
+        && let Some(d) = pick_wander(w, e, k, &mut rng, 28.0) { e.brain.home = BlockPos::from_vec(e.pos); e.brain.go(State::Wander); e.brain.set_dest(d); return; }
     // 6. food lying about
     if let Some((_, t)) = s.food { if st0 != State::Take || e.target != t { e.brain.go(State::Take); e.target = t; } return; }
     if st0 == State::Take { return; }
@@ -455,7 +458,8 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, sc: &mut Scratch, pl: &Pl, dt: u
                     }
                     _ => {
                         anim = Anim::Attack;
-                        if e.brain.t + 2 >= WINDUP && e.brain.t <= WINDUP { go = Some((t.pos, 1.0, reach * 0.5)); }
+                        // it keeps closing in while it winds up, so running prey is still caught; side-stepping works
+                        if e.brain.t <= WINDUP { go = Some((t.pos, 1.0, reach * 0.5)); }
                         if e.brain.t >= WINDUP && !e.brain.has(bit::STRUCK) { e.brain.set(bit::STRUCK, true); strike(w, e, k, pl, &t, reach); }
                         if e.brain.t >= WINDUP + RECOVER { e.brain.state = State::Chase; e.brain.t = 0; e.brain.cd = 6; }
                     }
@@ -803,14 +807,17 @@ pub(crate) mod tests {
         assert_eq!(spawn::spawn_group(&mut w, sym!("wolf"), Vec3::new(40.5, 64.0, -40.5), 4, 4), 4);
         let days = 4; let per_day = w.settings.ticks_per_day();
         let (mut min_prey, mut max_prey, mut min_wolf) = (usize::MAX, 0, usize::MAX);
+        let wb = sym!("woolback"); let mut causes: std::collections::BTreeMap<String, u32> = Default::default();
         for t in 0..days * per_day {
             tick(&mut w);
+            for ev in &w.events { match &ev.kind { EventKind::Hurt { species, kind, .. } if *species == wb => *causes.entry(format!("hurt {kind:?}")).or_default() += 1, EventKind::Killed { species, .. } if *species == wb => *causes.entry(format!("killed by {}", if ev.actor.is_none() { "none" } else { "someone" })).or_default() += 1, EventKind::Born { species, .. } if *species == wb => *causes.entry("born".into()).or_default() += 1, _ => {} } }
             if t % 200 == 0 {
                 let prey = count(&w, "woolback") + count(&w, "longear"); let wolves = count(&w, "wolf");
                 min_prey = min_prey.min(prey); max_prey = max_prey.max(prey); min_wolf = min_wolf.min(wolves);
                 assert!(count(&w, "woolback") <= limits::PER_SPECIES && count(&w, "longear") <= limits::PER_SPECIES);
             }
         }
+        println!("woolback log: {causes:?}");
         let cs = &w.creatures;
         println!("food web after {days} days: woolback {} longear {} wolf {} | kills by creatures {} births {} | prey min {min_prey} max {max_prey}", count(&w, "woolback"), count(&w, "longear"), count(&w, "wolf"), cs.kills_by_creatures, cs.births);
         assert!(cs.kills_by_creatures >= 2, "wolves must hunt: {} kills", cs.kills_by_creatures);
@@ -1001,7 +1008,7 @@ pub(crate) mod tests {
         let reg = w.reg.clone(); let mut rng = Rng::from_seed(42); let mut n = 0;
         'fill: for round in 0..40 { for d in reg.species.iter() {
             if d.habitat.in_water || d.key == sym!("villager") { continue; }
-            let a = rng.f32() * std::f32::consts::TAU; let dist = rng.frange(4.0, 185.0);
+            let a = rng.f32() * std::f32::consts::TAU; let dist = rng.frange(4.0, 120.0);
             n += spawn::spawn_group(&mut w, d.key, Vec3::new(a.cos() * dist, 64.0, a.sin() * dist), 3, 4);
             if n >= 600 { break 'fill; }
             let _ = round;

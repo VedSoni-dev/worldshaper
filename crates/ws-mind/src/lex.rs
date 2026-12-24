@@ -74,7 +74,10 @@ impl Lexicon {
         // Things with words of their own.
         for (i, t) in d.terms.iter().enumerate() {
             let term = match t.kind { TermKind::Player => Term::YOU, TermKind::Village => Term::VILLAGE, k => Term::new(k, t.key) };
-            for w in &t.words { lx.add(w, Role::Term(term)); }
+            // "the moon" is found as "moon" (articles are skipped while reading), so a longer name such as
+            // "the founder's oak" is never cut short by "the founder".
+            let keep_the = t.key.as_str().starts_with("the_");
+            for w in &t.words { lx.add(if keep_the { w } else { w.strip_prefix("the ").unwrap_or(w) }, Role::Term(term)); }
             lx.keys.insert(t.key, term);
             let plural = if t.plural.is_empty() { plural_of(&t.name) } else { t.plural.clone() };
             lx.info.insert(term, TermInfo { name: t.name.clone(), plural, the: t.the, props: t.props, tags: t.tags.iter().copied().take(6).collect(), seen: t.seen, def: Some(i as u16) });
@@ -282,6 +285,15 @@ impl<'a> Sentence<'a> {
         }
         if let Some(j) = t.roles.iter().find_map(|r| if let Role::Job(j) = r { Some(*j) } else { None }) && t.noun().is_none() && let Some(k) = self.lx.person_with_job(j) {
             let who = Term::person(k); self.mention = who; return Some((Np { term: who, owner }, i + 1));
+        }
+        // "the sky whale": a known word leading into unknown ones before the verb is a new name, not the known thing.
+        if coin && t.noun().is_some() && self.toks.get(i + 1).is_some_and(|n| n.unknown()) {
+            let mut j = i + 1; while j < self.toks.len() && j < i + 3 && self.toks[j].unknown() { j += 1; }
+            if self.toks.get(j).is_none_or(|n| n.cop() || n.is(|r| matches!(r, Role::Cause))) {
+                let name = self.raw[t.at as usize..(self.toks[j - 1].at + self.toks[j - 1].len) as usize].join(" ");
+                let key = Sym::slug(&name);
+                if key.is_some() && name.split(' ').all(|w| w.len() >= 3) { let term = Term::new(TermKind::Coined, key); self.coined = Some((key, name)); self.mention = term; return Some((Np { term, owner }, j)); }
+            }
         }
         if let Some(term) = t.noun() {
             // "Dov's logs": the first noun is the owner.
@@ -508,7 +520,11 @@ pub fn parse(lx: &Lexicon, text: &str, ctx: &Ctx) -> Parsed {
     }
     // "is the moon a god?" asks; it does not tell.
     if sen.toks.first().is_some_and(|t| t.cop() || (t.is(|r| *r == Role::Aux) && question)) && !sen.toks.first().is_some_and(|t| t.is(|r| matches!(r, Role::Forbid | Role::Urge))) {
-        if let Some((np, _)) = sen.np(1, false) { out.mention = np.term; done!(Intent::AskBelief(np.term)); }
+        let me = Term::person(ctx.listener);
+        // "do you eat mushrooms?" is about mushrooms; "is the moon a god?" about the moon.
+        let about = sen.toks.iter().skip(1).filter_map(|t| t.roles.iter().find_map(|r| match r { Role::Term(t) if t.kind != TermKind::Act => Some(*t), _ => None })).find(|t| *t != me);
+        if let Some(t) = about { out.mention = t; done!(Intent::AskBelief(t)); }
+        if let Some((np, _)) = sen.np(1, false) && sen.toks.first().is_some_and(|t| t.cop()) { out.mention = np.term; done!(Intent::AskBelief(np.term)); }
     }
     if let Some(c) = sen.imperative() { out.mention = sen.mention; out.coined = sen.coined.take(); done!(Intent::Claim(c)); }
     sen.coined = None; sen.quant = false;

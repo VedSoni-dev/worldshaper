@@ -1,0 +1,442 @@
+// Giant beasts and bosses. Each is an event: one per region at most (weight 1, alone), seen or heard from far off,
+// with a weakness to find, phases, a mark it leaves on the world, and a reward. Notes: docs/build/deep-creatures.md.
+// Phases use the creature's own `Value` property as a meter (creatures have no native use for it): 0 = first phase,
+// 20 = second (under two thirds health), 40 = third (under one third). Each step is a permanent +20, so it fires once.
+// Phase changes prefer permanent ModProp (at most 25 a step) so a wounded giant never calms down.
+// Every kill is counted (`c_<key>_slain`, World) and recorded, as hooks for laws.
+// Budgets: a rule's cap is at least the cost of its effects (Weather 50, Spawn 8 each, Explode r^3).
+[
+// ---------------------------------------------------------------- night
+(
+    key: "barrowlord", name: "Barrowlord", plural: "Barrowlords",
+    lore: "The first of the buried, risen with its household and a fog to keep them in. You have until sunrise and, if you were wise, a bag of salt.",
+    tags: ["giant", "dark", "undead"],
+    props: {Alive: 100, Mass: 100, Size: 85, Speed: 32, Armor: 50, Strength: 100, Cold: 30, Glow: 20,
+            Aggressive: 85, Smart: 50, Senses: 90, Nocturnal: 100, Magic: 40, Dread: 80, Loud: 70},
+    hp: 500, damage: 30,
+    look: (base: 0x4B4F55, accent: 0xC9B36A, pattern: Runes, contrast: 45, top: 0x3A3D43),
+    body: (plan: Giant, leg_pct: 110, neck_pct: 60, tail_pct: 0, head_pct: 90, girth_pct: 110, horns: 6, ears: 0, glow_eyes: true),
+    drops: [(item: (kind: Item, key: "barrow_crown"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "grave_salt"), min: 3, max: 5, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 2, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["dry_steppe", "paleleaf_wood"], weight: 1, group_min: 1, group_max: 1, y_min: 90, y_max: 180, light_min: 0, light_max: 4),
+    voice: "bell",
+    rules: [
+        // It never walks alone.
+        (on: Born, do: [Spawn(what: Species("barrowwight"), count: 2, r: 5, inherit: false), Fx(fx: "smoke", sound: "bell")], cooldown: 200, budget: (cap: 16, regen: 2)),
+        // Salt on the ground within 4 m strips its armour. Fight it inside a ring of pinches.
+        (on: Every(ticks: 40), when: [(c: Near(what: (kinds: 16, need: [(Sacred, Ge, 10)]), r: 4, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 60), Fx(fx: "fizzle", sound: "shiver")]),
+        // Second phase: the fog comes down and it quickens.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 20, dur: 0), Fx(fx: "smoke", sound: "bell"), Weather(kind: Fog, dur: 8000)], cooldown: 6000, budget: (cap: 50, regen: 4)),
+        // Third phase: the herd answers and its hide hardens.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Armor, op: Add, v: 25, dur: 0), Fx(fx: "anger", sound: "bell"), Spawn(what: Species("boneherd"), count: 3, r: 6, inherit: false)], cooldown: 200, budget: (cap: 24, regen: 2)),
+        // In the last third it knits itself whole anywhere it is not standing on salt.
+        (on: Every(ticks: 40), when: [(c: Prop(who: Me, prop: Value, cmp: Ge, v: 40)), (not: true, c: Near(what: (kinds: 16, need: [(Sacred, Ge, 10)]), r: 4, cmp: Ge, n: 1))], do: [Heal(who: Me, amount: 12)]),
+        (on: Strikes(what: (kinds: 14)), do: [Push(who: Other, dir: Away, force: 90), ModProp(who: Other, prop: Speed, op: Sub, v: 20, dur: 80), Fx(fx: "frost", sound: "hit")], cooldown: 40),
+        // One night only.
+        (on: DayPhase(Dawn), when: [(c: Light(cmp: Ge, v: 4))], do: [Fx(fx: "smoke", sound: "bell"), Consume]),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_barrowlord_slain"), delta: 1), Record(kind: "barrowlord_slain"), Feel(at: Ring(r: 8, sel: (kinds: 4), max: 8), mood: Joy, delta: 15), Fx(fx: "stars", sound: "bell")]),
+    ],
+),
+(
+    key: "mistmother", name: "Mistmother", plural: "Mistmothers",
+    lore: "When the whole fen goes white at dusk, that is her arriving. Nothing touches her in the dark. Lamps make her mind what she is doing.",
+    tags: ["giant", "dark", "spirit"],
+    props: {Alive: 100, Mass: 10, Size: 100, Speed: 35, Levity: 30, Armor: 90, Strength: 70, Cold: 20, Glow: 10, Wet: 40,
+            Aggressive: 60, Senses: 100, Nocturnal: 100, Stealth: 100, Magic: 70, Dread: 60, Loud: 30},
+    hp: 420, damage: 20,
+    look: (base: 0xC2CBCB, accent: 0x8E9E9F, pattern: Swirl, contrast: 20, top: 0xDCE2E0),
+    body: (plan: Wisp, leg_pct: 0, neck_pct: 160, tail_pct: 220, head_pct: 80, girth_pct: 90, ears: 0, glow_eyes: true),
+    drops: [(item: (kind: Item, key: "mist_veil"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 3, max: 3, chance_pct: 100), (item: (kind: Item, key: "gloam_dust"), min: 4, max: 6, chance_pct: 100)],
+    habitat: (biomes: ["fen"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 120, light_min: 0, light_max: 5),
+    voice: "wind",
+    rules: [
+        // The fog is hers and comes with her.
+        (on: Born, do: [Fx(fx: "smoke", sound: "wind"), Weather(kind: Fog, dur: 10000)], cooldown: 6000, budget: (cap: 50, regen: 4)),
+        // Light 9 or more where she stands: seen, and solid enough to cut.
+        (on: Every(ticks: 20), when: [(c: Light(cmp: Ge, v: 9))], do: [ModProp(who: Me, prop: Stealth, op: Set, v: 0, dur: 30), ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 30)]),
+        (on: Sees(what: (kinds: 12)), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 160)], cooldown: 100),
+        // Her touch puts you somewhere else in the fen. Usually wetter.
+        (on: Strikes(what: (kinds: 12)), do: [Damage(who: Other, amount: 4, kind: Cold), Fx(fx: "smoke", sound: "wind"), Teleport(who: Other, r: 12)], cooldown: 80),
+        // Second phase: striders walk out of her, and the torches near her go over.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Fx(fx: "smoke", sound: "wind"), Spawn(what: Species("fogstrider"), count: 2, r: 6, inherit: false), Break(at: Ring(r: 6, sel: (kinds: 1, id: "torch"), max: 6), drop: true)], cooldown: 200, budget: (cap: 32, regen: 2)),
+        // Third phase: false lights, and she is quicker.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 25, dur: 0), Fx(fx: "glow_motes", sound: "wind"), Spawn(what: Species("bogcandle"), count: 3, r: 6, inherit: false)], cooldown: 200, budget: (cap: 24, regen: 2)),
+        (on: DayPhase(Dawn), do: [Fx(fx: "smoke", sound: "wind"), Consume]),
+        // Killed, the fen has its first clear night in a long while.
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_mistmother_slain"), delta: 1), Record(kind: "mistmother_slain"), Fx(fx: "stars", sound: "wind"), Weather(kind: Clear, dur: 4000)], cooldown: 6000, budget: (cap: 50, regen: 4)),
+    ],
+),
+(
+    key: "strawking", name: "Straw King", plural: "Straw Kings",
+    lore: "Every scarecrow ever left to rot, come back for the harvest it was promised. It will not pass one of its own still standing guard.",
+    tags: ["giant", "dark", "undead"],
+    props: {Alive: 100, Mass: 40, Size: 85, Speed: 40, Armor: 30, Strength: 80, Sharp: 30, Flammable: 100, Fuel: 60, Glow: 15,
+            Aggressive: 40, Smart: 40, Senses: 80, Nocturnal: 100, Dread: 60, Loud: 40},
+    hp: 420, damage: 24,
+    look: (base: 0xC9B27A, accent: 0x6E5538, pattern: Weave, contrast: 45, top: 0xA8925E),
+    body: (plan: Giant, leg_pct: 160, neck_pct: 40, tail_pct: 0, head_pct: 110, girth_pct: 70, horns: 0, ears: 0, glow_eyes: true),
+    drops: [(item: (kind: Item, key: "straw_heart"), min: 1, max: 1, chance_pct: 100), (item: (kind: Block, key: "thatch"), min: 6, max: 8, chance_pct: 100), (item: (kind: Item, key: "hullgrain"), min: 6, max: 8, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 2, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["home_valley", "dry_steppe", "paleleaf_wood"], weight: 1, group_min: 1, group_max: 1, y_min: 90, y_max: 170, light_min: 0, light_max: 5),
+    voice: "voice_low",
+    rules: [
+        // It reaps any field with no scarecrow in it, a crop every few seconds, and mends as it eats.
+        (on: Every(ticks: 100), when: [(c: Near(what: (kinds: 1, tag: "crop"), r: 4, cmp: Ge, n: 1)), (not: true, c: Near(what: (kinds: 1, id: "scarecrow"), r: 8, cmp: Ge, n: 1))],
+         do: [Break(at: RandomNear(r: 4, sel: (kinds: 1, tag: "crop")), drop: false), Heal(who: Me, amount: 6), Fx(fx: "leaves", sound: "eat")], budget: (cap: 6, regen: 3)),
+        // Within 6 m of a scarecrow it stops and bows, and its guard is down.
+        (on: Every(ticks: 40), when: [(c: Near(what: (kinds: 1, id: "scarecrow"), r: 6, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Idle, toward: Me, dur: 60), ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 60)]),
+        // Straw burns in earnest. So does everything it runs through afterwards.
+        (on: Every(ticks: 20), when: [(c: Flag(who: Me, flag: Burning))], do: [Damage(who: Me, amount: 6, kind: Fire)]),
+        (on: FlagSet(Burning), do: [ModProp(who: Me, prop: Speed, op: Add, v: 40, dur: 400), ModProp(who: Me, prop: Aggressive, op: Set, v: 95, dur: 400), Fx(fx: "flame", sound: "voice_low")]),
+        // Second phase: its birds, who tell every wight in earshot.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 15, dur: 0), Fx(fx: "leaves", sound: "bird"), Spawn(what: Species("telltale"), count: 3, r: 6, inherit: false)], cooldown: 200, budget: (cap: 24, regen: 2)),
+        // Third phase: it takes the whole field at once.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Heal(who: Me, amount: 40), Fx(fx: "anger", sound: "voice_low"), Break(at: Ring(r: 6, sel: (kinds: 1, tag: "crop"), max: 8), drop: false)], cooldown: 200, budget: (cap: 16, regen: 2)),
+        // By day it is a heap of thatch.
+        (on: DayPhase(Dawn), when: [(c: Light(cmp: Ge, v: 4))], do: [Drop(item: "thatch", count: 4), Fx(fx: "leaves", sound: "step_grass"), Consume], budget: (cap: 4, regen: 2)),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_strawking_slain"), delta: 1), Record(kind: "strawking_slain"), Feel(at: Ring(r: 8, sel: (kinds: 4), max: 8), mood: Joy, delta: 10), Fx(fx: "confetti", sound: "voice_low")]),
+    ],
+),
+(
+    key: "moonmoth", name: "Moonmoth", plural: "Moonmoths",
+    lore: "Once or twice a year the moon sends something down to look at the lamps. It lands by the brightest one, leaves a scale, and asks nothing. People have asked more of it, and regretted it.",
+    tags: ["giant", "dark", "spirit", "insect"],
+    props: {Alive: 100, Mass: 5, Size: 80, Speed: 40, Flying: 70, Levity: 40, Glow: 80, Flammable: 90, Fuel: 20,
+            Fearful: 30, Curious: 40, Smart: 40, Senses: 100, Nocturnal: 100, Magic: 80, Sacred: 50, Charm: 80},
+    hp: 200, damage: 0,
+    look: (base: 0xDCE6D8, accent: 0x9FB7C9, pattern: Veins, contrast: 35, top: 0xEFF3E6),
+    body: (plan: Bug, leg_pct: 40, neck_pct: 0, tail_pct: 160, head_pct: 60, girth_pct: 70, horns: 2, ears: 0, wings: true, eyes: 2),
+    drops: [(item: (kind: Item, key: "moon_scale"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "lumen_dust"), min: 6, max: 8, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 2, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["paleleaf_wood", "pinehold", "home_valley"], weight: 1, group_min: 1, group_max: 1, y_min: 96, y_max: 220, light_min: 0, light_max: 6),
+    voice: "flap",
+    rules: [
+        // Light 12 or more (a lantern, or a good ring of torches) brings it down to rest.
+        (on: Every(ticks: 100), when: [(c: Light(cmp: Ge, v: 12))], do: [ModProp(who: Me, prop: Flying, op: Set, v: 0, dur: 200), Goal(who: Me, goal: Idle, toward: Me, dur: 200), Fx(fx: "glow_motes", sound: "flap")]),
+        // While it rests it sheds a scale a minute.
+        (on: Every(ticks: 1200), when: [(c: Prop(who: Me, prop: Flying, cmp: Lt, v: 15))], do: [Drop(item: "moon_scale", count: 1), Fx(fx: "stars", sound: "shiver")], budget: (cap: 1, regen: 1)),
+        // A trail of dust under its flight, for anyone who wants to follow.
+        (on: Every(ticks: 600), do: [Drop(item: "lumen_dust", count: 1), Fx(fx: "glow_motes", sound: "flap")], chance: 5000, budget: (cap: 2, regen: 1)),
+        (on: Every(ticks: 300), do: [Feel(at: Ring(r: 8, sel: (kinds: 12), max: 8), mood: Awe, delta: 6)], chance: 5000),
+        // Raise a hand to it and you are marked.
+        (on: Hurt, do: [SetFlag(at: Other, flag: Hexed, on: true), Push(who: Me, dir: Up, force: 80), Fx(fx: "stars", sound: "shiver")], cooldown: 40),
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 50)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Fx(fx: "stars", sound: "flap"), Spawn(what: Species("glyphmoth"), count: 4, r: 6, inherit: false)], cooldown: 200, budget: (cap: 32, regen: 2)),
+        // Kill it and the moon keeps her face covered for half a day.
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_moonmoth_slain"), delta: 1), Record(kind: "moonmoth_slain"), Fx(fx: "tears", sound: "shiver"), Weather(kind: Cloudy, dur: 12000)], cooldown: 6000, budget: (cap: 50, regen: 4)),
+        (on: DayPhase(Dawn), do: [Fx(fx: "glow_motes", sound: "flap"), Consume]),
+    ],
+),
+// ---------------------------------------------------------------- open country, by day
+(
+    key: "thunderhoof", name: "Thunderhoof", plural: "Thunderhoofs",
+    lore: "You see the dust an hour before you see the bull. It has poor eyes, a short temper and four reasons to keep off soft ground.",
+    tags: ["giant", "grazer"],
+    props: {Alive: 100, Mass: 100, Size: 85, Speed: 95, Jump: 30, Armor: 40, Strength: 100, Sharp: 30, Flammable: 10, Hunger: 20, Edible: 20,
+            Smart: 20, Senses: 34, Dread: 50, Loud: 100},
+    hp: 500, damage: 32,
+    look: (base: 0x8C6F52, accent: 0xD9C7A3, pattern: Fur, contrast: 35, top: 0x6E563F),
+    body: (plan: Quadruped, leg_pct: 90, neck_pct: 50, tail_pct: 60, head_pct: 140, girth_pct: 170, horns: 4, ears: 2, mane: true),
+    drops: [(item: (kind: Item, key: "thunderhoof_horn"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 8, max: 8, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 3, max: 4, chance_pct: 100)],
+    habitat: (biomes: ["dry_steppe"], weight: 1, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 8, light_max: 15),
+    voice: "voice_low",
+    rules: [
+        // Anyone it can make out (about 8 m) gets the charge.
+        (on: Sees(what: (kinds: 12)), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 80), Fx(fx: "dust", sound: "voice_low")], cooldown: 160),
+        (on: Hurt, do: [Goal(who: Me, goal: Attack, toward: Other, dur: 200), Fx(fx: "anger", sound: "voice_low")], cooldown: 100),
+        // Mud, or anything else sticky underfoot, bogs it: nearly stopped, and no guard at all.
+        (on: Every(ticks: 40), when: [(c: Near(what: (kinds: 1, need: [(Sticky, Ge, 30)]), r: 1, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 8, dur: 80), ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 80), Fx(fx: "splash", sound: "step_water")]),
+        // Its road: turf beaten to bare loam (which greens over again) and anything planted flattened.
+        (on: Every(ticks: 60), do: [SetBlock(at: RandomNear(r: 1, sel: (kinds: 1, id: "meadow_turf")), to: Id("loam")), Break(at: RandomNear(r: 1, sel: (kinds: 1, tag: "plant")), drop: false)], chance: 5000, budget: (cap: 6, regen: 4)),
+        (on: Strikes(what: (kinds: 14)), do: [Push(who: Other, dir: Away, force: 100), Fx(fx: "dust", sound: "hit")], cooldown: 40),
+        // Second phase: every herd in earshot stampedes, and the dust goes up for five minutes.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Fx(fx: "dust", sound: "thunder"), Emit(signal: "herd_panic", r: 16), Weather(kind: Ash, dur: 6000)], cooldown: 6000, budget: (cap: 52, regen: 4)),
+        // Third phase: second wind.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Armor, op: Add, v: 25, dur: 0), Heal(who: Me, amount: 40), Fx(fx: "anger", sound: "voice_low")]),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_thunderhoof_slain"), delta: 1), Record(kind: "thunderhoof_slain"), Fx(fx: "dust", sound: "thunder")]),
+    ],
+),
+(
+    key: "noontyrant", name: "Noon Tyrant", plural: "Noon Tyrants",
+    lore: "The worst hour of the day, walking. Under the open sun nothing marks it. It has never had to learn what a roof is.",
+    tags: ["giant", "spirit"],
+    props: {Alive: 100, Mass: 30, Size: 90, Speed: 55, Levity: 25, Armor: 100, Strength: 80, Heat: 60, Glow: 100,
+            Aggressive: 85, Senses: 100, Magic: 60, Dread: 70, Loud: 40},
+    hp: 400, damage: 24,
+    look: (base: 0xF2E3B0, accent: 0xE0A85A, pattern: Ripples, contrast: 30, top: 0xFBF3D6),
+    body: (plan: Biped, leg_pct: 170, neck_pct: 90, tail_pct: 0, head_pct: 70, girth_pct: 60, horns: 8, ears: 0, eyes: 1),
+    drops: [(item: (kind: Item, key: "tyrant_eye"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "lumen_dust"), min: 6, max: 8, chance_pct: 100), (item: (kind: Block, key: "salt_crystal"), min: 3, max: 4, chance_pct: 100)],
+    habitat: (biomes: ["saltflat", "dry_steppe"], weight: 1, group_min: 1, group_max: 1, y_min: 90, y_max: 160, light_min: 12, light_max: 15),
+    voice: "hum",
+    rules: [
+        // Shade (light under 12: a roof, a cave mouth, deep woods) takes its armour and a good deal of its pace.
+        (on: Every(ticks: 20), when: [(c: Light(cmp: Lt, v: 12))], do: [ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 30), ModProp(who: Me, prop: Speed, op: Sub, v: 25, dur: 30)]),
+        // In full sun it heals faster than most can hurt it.
+        (on: Every(ticks: 40), when: [(c: Light(cmp: Ge, v: 12)), (c: Health(who: Me, cmp: Lt, pct: 100))], do: [Heal(who: Me, amount: 10)]),
+        (on: Strikes(what: (kinds: 14)), do: [SetFlag(at: Other, flag: Burning, on: true), Fx(fx: "flame", sound: "fire")], cooldown: 80),
+        // It drinks the pools near anyone it is hunting, so water will not save you from what follows.
+        (on: Every(ticks: 200), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [SetBlock(at: RandomNear(r: 4, sel: (kinds: 1, id: "water")), to: Air), Fx(fx: "steam", sound: "hum")], budget: (cap: 2, regen: 2)),
+        // Second phase: it burns the clouds off for the rest of the day.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Fx(fx: "flame", sound: "hum"), Weather(kind: Clear, dur: 8000)], cooldown: 6000, budget: (cap: 50, regen: 4)),
+        // Third phase: the flat itself stands up.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 20, dur: 0), Fx(fx: "dust", sound: "hum"), Spawn(what: Species("drywight"), count: 3, r: 6, inherit: false)], cooldown: 200, budget: (cap: 24, regen: 2)),
+        // Gone with the light.
+        (on: DayPhase(Dusk), do: [Fx(fx: "glow_motes", sound: "hum"), Consume]),
+        // Its death brings the first rain the flat has had in years.
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_noontyrant_slain"), delta: 1), Record(kind: "noontyrant_slain"), Fx(fx: "splash", sound: "rain"), Weather(kind: Rain, dur: 6000)], cooldown: 6000, budget: (cap: 50, regen: 4)),
+    ],
+),
+(
+    key: "unmoored", name: "Unmoored", plural: "Unmoored",
+    lore: "A hill that forgot which way down was and took the neighbourhood's sheep along for company. It is magic all through, which is its whole problem.",
+    tags: ["giant", "spirit"],
+    props: {Alive: 100, Mass: 100, Size: 100, Speed: 30, Flying: 60, Levity: 45, Armor: 70, Strength: 90, Glow: 30,
+            Curious: 30, Smart: 40, Senses: 80, Magic: 90, Sacred: 20, Dread: 50, Loud: 40},
+    hp: 500, damage: 26,
+    look: (base: 0x8A8794, accent: 0xB9B0D6, pattern: Runes, contrast: 45, top: 0x7E9A5B),
+    body: (plan: Giant, leg_pct: 0, neck_pct: 0, tail_pct: 0, head_pct: 60, girth_pct: 200, horns: 0, ears: 0, shell: true, glow_eyes: true),
+    drops: [(item: (kind: Item, key: "loft_stone"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 3, max: 3, chance_pct: 100), (item: (kind: Item, key: "lumen_dust"), min: 6, max: 8, chance_pct: 100)],
+    habitat: (biomes: ["highcrag", "dry_steppe", "saltflat"], weight: 1, group_min: 1, group_max: 1, y_min: 100, y_max: 230, light_min: 0, light_max: 15),
+    voice: "hum",
+    rules: [
+        // Animals near it come adrift for eight seconds, one every five. It rains mutton under an Unmoored.
+        (on: Sees(what: (kinds: 2)), do: [ModProp(who: Other, prop: Levity, op: Set, v: 60, dur: 160), Fx(fx: "stars", sound: "hum")], cooldown: 100),
+        // Its blow does the same to you. Fight it under a roof, or under trees.
+        (on: Strikes(what: (kinds: 12)), do: [ModProp(who: Other, prop: Levity, op: Set, v: 70, dur: 100), Fx(fx: "stars", sound: "hit")], cooldown: 60),
+        // Nulled (Magic under 20, as null grit does) it comes down like the rock it is.
+        (on: Every(ticks: 20), when: [(c: Prop(who: Me, prop: Magic, cmp: Lt, v: 20))], do: [ModProp(who: Me, prop: Flying, op: Set, v: 0, dur: 30), ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 30)]),
+        // It has no quarrel with anyone who is not waving magic at it.
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, need: [(Magic, Ge, 30)]))), (c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 200), Fx(fx: "anger", sound: "hum")], cooldown: 100),
+        // Second phase: faster, and the first throw is free.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 25, dur: 0), Push(who: Other, dir: Up, force: 100), Fx(fx: "stars", sound: "thunder")]),
+        // Third phase: the sky comes loose as well.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Fx(fx: "shock", sound: "thunder"), Weather(kind: Storm, dur: 6000)], cooldown: 6000, budget: (cap: 50, regen: 4)),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_unmoored_slain"), delta: 1), Record(kind: "unmoored_slain"), Fx(fx: "crumble", sound: "explode")]),
+    ],
+),
+(
+    key: "pilgrim", name: "Pilgrim", plural: "Pilgrims",
+    lore: "A stone the size of a barn, walking somewhere at the pace of a thought. Walk with it and the road goes easier. It has been hit with swords before and did not notice.",
+    tags: ["giant", "spirit"],
+    props: {Alive: 100, Mass: 100, Size: 100, Speed: 10, Armor: 90, Strength: 100, Glow: 10, Conductive: 10,
+            Smart: 70, Senses: 60, Magic: 50, Sacred: 60, Charm: 40, Loud: 70},
+    hp: 600, damage: 40,
+    look: (base: 0x8A857D, accent: 0x6F8A55, pattern: Strata, contrast: 40, top: 0x7E9A5B),
+    body: (plan: Giant, leg_pct: 70, neck_pct: 0, tail_pct: 0, head_pct: 50, girth_pct: 170, horns: 0, ears: 0, shell: true, glow_eyes: true),
+    drops: [(item: (kind: Item, key: "milestone_chip"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "husk_core"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "harrow_nugget"), min: 4, max: 8, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 2, max: 2, chance_pct: 100)],
+    habitat: (biomes: [], weight: 1, group_min: 1, group_max: 1, y_min: 90, y_max: 200, light_min: 0, light_max: 15),
+    voice: "voice_low",
+    rules: [
+        // Each footfall is felt in every house it passes.
+        (on: Every(ticks: 300), do: [Feel(at: Ring(r: 8, sel: (kinds: 4), max: 8), mood: Awe, delta: 8), Fx(fx: "dust", sound: "step_stone")], chance: 6000),
+        // Keep it company with no weapon out and you walk faster for a minute.
+        (on: Sees(what: (kinds: 8)), when: [(not: true, c: Holding(who: Other, what: (kinds: 16, tag: "weapon"))), (c: Near(what: (kinds: 8), r: 4, cmp: Ge, n: 1)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Other, prop: Speed, op: Add, v: 15, dur: 1200), Fx(fx: "stars", sound: "hum")], cooldown: 1200),
+        // Blades skate off it. A pick is the right tool for stone.
+        (on: Hurt, when: [(c: Holding(who: Other, what: (kinds: 16, id: "pick")))], do: [Damage(who: Me, amount: 14, kind: Blunt), Fx(fx: "crumble", sound: "dig_stone")], cooldown: 10),
+        // Second phase: it stamps, once, and the ground answers.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Fx(fx: "crumble", sound: "explode"), Explode(r: 4, power: 30)], cooldown: 100, budget: (cap: 64, regen: 4)),
+        // Third phase: it stops being patient, for the better part of an hour.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 25, dur: 0), ModProp(who: Me, prop: Aggressive, op: Set, v: 95, dur: 60000), Fx(fx: "anger", sound: "voice_low")]),
+        (on: Strikes(what: (kinds: 14)), do: [Push(who: Other, dir: Away, force: 100), Fx(fx: "dust", sound: "hit")], cooldown: 60),
+        // Where it falls it leaves a standing stone.
+        (on: Died(by: (kinds: 0)), do: [Drop(item: "standing_stone", count: 1), Count(key: (scope: World, id: "c_pilgrim_slain"), delta: 1), Record(kind: "pilgrim_slain"), Feel(at: Ring(r: 8, sel: (kinds: 4), max: 8), mood: Sorrow, delta: 15)]),
+    ],
+),
+// ---------------------------------------------------------------- woods and heights
+(
+    key: "pinefather", name: "Pinefather", plural: "Pinefathers",
+    lore: "The oldest tree in the hold, and the only one that can do something about axes. It plants as it walks. In a clearing it is only a very large log.",
+    tags: ["giant", "spirit"],
+    props: {Alive: 100, Mass: 100, Size: 100, Speed: 18, Armor: 60, Strength: 100, Flammable: 60, Fuel: 60, Healing: 10,
+            Smart: 60, Senses: 70, Sacred: 30, Charm: 30, Dread: 30, Loud: 50},
+    hp: 600, damage: 34,
+    look: (base: 0x5E4B3A, accent: 0x4F6B52, pattern: Bark, contrast: 45, top: 0x55705A),
+    body: (plan: Giant, leg_pct: 120, neck_pct: 30, tail_pct: 0, head_pct: 70, girth_pct: 120, horns: 8, ears: 0, mane: true, glow_eyes: true),
+    drops: [(item: (kind: Item, key: "heartwood"), min: 4, max: 6, chance_pct: 100), (item: (kind: Block, key: "elder_sapling"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "resin"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 2, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["pinehold", "paleleaf_wood"], weight: 1, group_min: 1, group_max: 1, y_min: 92, y_max: 190, light_min: 0, light_max: 15),
+    voice: "voice_low",
+    rules: [
+        // An axe in the hand is all the quarrel it needs.
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, id: "axe")))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 300), Fx(fx: "leaves", sound: "voice_low")], cooldown: 100),
+        // Three trunks within 4 blocks feed it. Draw it into the open, or make the open.
+        (on: Every(ticks: 100), when: [(c: Health(who: Me, cmp: Lt, pct: 100)), (c: Near(what: (kinds: 1, tag: "trunk"), r: 4, cmp: Ge, n: 3))], do: [Heal(who: Me, amount: 8), Fx(fx: "leaves", sound: "step_wood")]),
+        // A pine sapling in its footprints, never two close together.
+        (on: Every(ticks: 600), when: [(c: Near(what: (kinds: 1, need: [(Fertile, Ge, 20)]), r: 1, cmp: Ge, n: 1)), (c: Near(what: (kinds: 1, tag: "sapling"), r: 5, cmp: Lt, n: 2)), (not: true, c: Adjacent(what: (kinds: 1, tag: "liquid"), dirs: 0))],
+         do: [SetBlock(at: Here, to: Id("pine_sapling")), Fx(fx: "petals", sound: "step_grass")], chance: 3000, budget: (cap: 1, regen: 1)),
+        // Fire strips its bark for twenty seconds. It also runs, burning, through its own wood.
+        (on: FlagSet(Burning), do: [ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 400), ModProp(who: Me, prop: Speed, op: Add, v: 40, dur: 400), ModProp(who: Me, prop: Aggressive, op: Set, v: 95, dur: 400), Fx(fx: "flame", sound: "voice_low")]),
+        // Second phase: the wood answers.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Fx(fx: "leaves", sound: "howl"), Spawn(what: Species("wolf"), count: 3, r: 6, inherit: false)], cooldown: 200, budget: (cap: 24, regen: 2)),
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Armor, op: Add, v: 25, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 20, dur: 0), Fx(fx: "anger", sound: "voice_low")]),
+        // Its blow roots you where you stand.
+        (on: Strikes(what: (kinds: 14)), do: [ModProp(who: Other, prop: Speed, op: Sub, v: 50, dur: 100), Push(who: Other, dir: Away, force: 60), Fx(fx: "leaves", sound: "hit")], cooldown: 60),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_pinefather_slain"), delta: 1), Record(kind: "pinefather_slain"), Feel(at: Ring(r: 8, sel: (kinds: 4), max: 8), mood: Sorrow, delta: 10), Fx(fx: "leaves", sound: "break_wood")]),
+    ],
+),
+(
+    key: "hollowhorn", name: "Hollowhorn", plural: "Hollowhorns",
+    lore: "A ram as big as a hut, blind as the cliff, with a bellow that brings the cliff down. It charges whatever it hears. Give it something louder than you.",
+    tags: ["giant", "grazer"],
+    props: {Alive: 100, Mass: 100, Size: 85, Speed: 70, Jump: 60, Armor: 50, Strength: 100, Sharp: 20, Hunger: 15, Edible: 20,
+            Smart: 20, Senses: 12, Dread: 50, Loud: 100},
+    hp: 480, damage: 30,
+    look: (base: 0x77726B, accent: 0xD9CFBA, pattern: Fur, contrast: 35, top: 0x8A857D),
+    body: (plan: Quadruped, leg_pct: 80, neck_pct: 60, tail_pct: 20, head_pct: 150, girth_pct: 150, horns: 4, ears: 2, mane: true, eyes: 0),
+    drops: [(item: (kind: Item, key: "echo_horn"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 4, max: 5, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 6, max: 8, chance_pct: 100), (item: (kind: Item, key: "antler"), min: 2, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["highcrag"], weight: 1, group_min: 1, group_max: 1, y_min: 110, y_max: 230, light_min: 6, light_max: 15),
+    voice: "voice_low",
+    rules: [
+        // Footfalls bring the charge. Crouch, or stand, and it has lost you in four seconds.
+        (on: Hears(min_r: 0), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 80), Fx(fx: "dust", sound: "voice_low")], cooldown: 140),
+        // A struck bell is louder than you: it goes to the bell and stands there dazed, guard down, for fifteen seconds.
+        (on: Signal("bell_rung"), do: [Goal(who: Me, goal: Seek, toward: Other, dur: 200), ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 300), Fx(fx: "stars", sound: "bell")], cooldown: 400),
+        // A chime in the hand only tells it where you are.
+        (on: Signal("chime"), do: [Goal(who: Me, goal: Seek, toward: Other, dur: 100), Fx(fx: "anger", sound: "voice_low")], cooldown: 100),
+        (on: Strikes(what: (kinds: 14)), do: [Push(who: Other, dir: Away, force: 100), Fx(fx: "dust", sound: "hit")], cooldown: 40),
+        // From the second phase its bellow turns stone to gravel, and loose gravel falls.
+        (on: Every(ticks: 200), when: [(c: Prop(who: Me, prop: Value, cmp: Ge, v: 20)), (c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [SetBlock(at: RandomNear(r: 5, sel: (kinds: 1, id: "stone")), to: Id("gravel")), Fx(fx: "crumble", sound: "voice_low")], budget: (cap: 3, regen: 3)),
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 20, dur: 0), Push(who: Other, dir: Away, force: 100), Fx(fx: "anger", sound: "voice_low")]),
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Armor, op: Add, v: 25, dur: 0), Heal(who: Me, amount: 40), Fx(fx: "anger", sound: "voice_low")]),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_hollowhorn_slain"), delta: 1), Record(kind: "hollowhorn_slain"), Fx(fx: "crumble", sound: "voice_low")]),
+    ],
+),
+(
+    key: "snowsleeper", name: "Sleeper", plural: "Sleepers",
+    lore: "That drift with the snore is older than the pass. People creep up to comb it for down. The ones who stamped their feet to keep warm are why the pass has a name.",
+    tags: ["giant"],
+    props: {Alive: 100, Mass: 100, Size: 100, Armor: 50, Strength: 100, Sharp: 40, Cold: 20, Flammable: 10,
+            Smart: 30, Senses: 60, Stealth: 60, Dread: 40, Loud: 80},
+    hp: 600, damage: 36,
+    look: (base: 0xE4E6E4, accent: 0x9AA3A8, pattern: Fur, contrast: 25, top: 0xF4F5F3),
+    body: (plan: Quadruped, leg_pct: 60, neck_pct: 40, tail_pct: 20, head_pct: 120, girth_pct: 190, horns: 0, ears: 2, mane: true),
+    drops: [(item: (kind: Item, key: "hoarfrost_heart"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "sleeper_down"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 8, max: 8, chance_pct: 100), (item: (kind: Item, key: "claw"), min: 2, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["snowfell", "highcrag"], weight: 1, group_min: 1, group_max: 1, y_min: 100, y_max: 220, light_min: 0, light_max: 15),
+    voice: "growl",
+    rules: [
+        // Asleep (no Speed). The snore carries.
+        (on: Every(ticks: 200), when: [(c: Prop(who: Me, prop: Speed, cmp: Lt, v: 5))], do: [Fx(fx: "frost", sound: "growl")], chance: 6000),
+        // Every noisy three seconds within earshot is one count against you. Five, or one blow, and it is awake for two minutes.
+        (on: Hears(min_r: 0), when: [(c: Prop(who: Me, prop: Speed, cmp: Lt, v: 5))], do: [Count(key: (scope: Me, id: "c_wake"), delta: 1), Fx(fx: "dust", sound: "growl")], cooldown: 60),
+        (on: Hurt, when: [(c: Prop(who: Me, prop: Speed, cmp: Lt, v: 5))], do: [Count(key: (scope: Me, id: "c_wake"), delta: 5)], cooldown: 20),
+        (on: Counter(key: (scope: Me, id: "c_wake"), cmp: Ge, v: 5), do: [ModProp(who: Me, prop: Speed, op: Set, v: 70, dur: 2400), ModProp(who: Me, prop: Aggressive, op: Set, v: 95, dur: 2400), Count(key: (scope: Me, id: "c_wake"), delta: -5), Fx(fx: "anger", sound: "growl")]),
+        // Reach it without waking it (crouch) and you come away with a handful of down, once every two minutes.
+        (on: Sees(what: (kinds: 8)), when: [(c: Prop(who: Me, prop: Speed, cmp: Lt, v: 5)), (c: Near(what: (kinds: 8), r: 2, cmp: Ge, n: 1))], do: [Drop(item: "sleeper_down", count: 1), Fx(fx: "stars", sound: "squeak")], cooldown: 2400, budget: (cap: 1, regen: 1)),
+        // A chime is a lullaby: thirty seconds of sleep, whatever it was doing.
+        (on: Signal("chime"), do: [Goal(who: Me, goal: Sleep, toward: Me, dur: 600), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 600), Fx(fx: "stars", sound: "bell")], cooldown: 900),
+        // Hurt badly, it calls the snow down and thickens its coat.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 50)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Armor, op: Add, v: 20, dur: 0), Fx(fx: "frost", sound: "wind"), Weather(kind: Snow, dur: 8000)], cooldown: 6000, budget: (cap: 50, regen: 4)),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_snowsleeper_slain"), delta: 1), Record(kind: "snowsleeper_slain"), Fx(fx: "frost", sound: "growl")]),
+    ],
+),
+// ---------------------------------------------------------------- under the ground
+(
+    key: "shardmother", name: "Shardmother", plural: "Shardmothers",
+    lore: "The hollows grow their keening somewhere, and this is where. Leave her be and she seeds a shard a day or so. Or ring her like a bell and take the lot.",
+    tags: ["giant", "deep"],
+    props: {Alive: 100, Mass: 100, Size: 80, Speed: 25, Armor: 80, Strength: 90, Sharp: 70, Glow: 50, Conductive: 50,
+            Aggressive: 60, Senses: 60, Magic: 70, Dread: 50, Loud: 60},
+    hp: 480, damage: 26,
+    look: (base: 0x7FC4C2, accent: 0x2F6C78, pattern: Facets, contrast: 60, top: 0xB7E4E0),
+    body: (plan: Crab, leg_pct: 130, neck_pct: 0, tail_pct: 0, head_pct: 60, girth_pct: 150, horns: 6, ears: 0, spikes: true, shell: true, eyes: 0),
+    drops: [(item: (kind: Item, key: "mother_geode"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "keening"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "singing_sliver"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 2, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["keening_hollows"], weight: 1, group_min: 1, group_max: 1, y_min: 6, y_max: 50, light_min: 0, light_max: 12, in_caves: true),
+    voice: "voice_high",
+    rules: [
+        // The living vein: about one new shard every two days in the deepstone round her, never more than six close by.
+        (on: Every(ticks: 24000), when: [(c: Near(what: (kinds: 1, id: "keening_shard"), r: 4, cmp: Lt, n: 6))], do: [SetBlock(at: RandomNear(r: 4, sel: (kinds: 1, id: "deepstone")), to: Id("keening_shard")), Fx(fx: "glow_motes", sound: "voice_high")], chance: 5000, budget: (cap: 1, regen: 1)),
+        // She only minds you inside six paces.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 6, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 200), Fx(fx: "anger", sound: "voice_high")], cooldown: 100),
+        // A chime or a bell cracks her shell for ten seconds in every fifteen.
+        (on: Signal("chime"), do: [ModProp(who: Me, prop: Armor, op: Set, v: 10, dur: 200), Damage(who: Me, amount: 15, kind: Magic), Fx(fx: "crumble", sound: "bell")], cooldown: 300),
+        (on: Signal("bell_rung"), do: [ModProp(who: Me, prop: Armor, op: Set, v: 10, dur: 200), Damage(who: Me, amount: 15, kind: Magic), Fx(fx: "crumble", sound: "bell")], cooldown: 300),
+        // Strike the whole shell and it calves a shardling, up to four.
+        (on: Hurt, when: [(c: Prop(who: Me, prop: Armor, cmp: Ge, v: 50)), (c: Near(what: (kinds: 2, id: "shardling"), r: 8, cmp: Lt, n: 4))], do: [Spawn(what: Species("shardling"), count: 1, r: 3, inherit: false), Fx(fx: "crumble", sound: "break_stone")], cooldown: 300, budget: (cap: 8, regen: 2)),
+        // Second phase: a pulse that knocks every torch off the wall.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 20, dur: 0), Fx(fx: "shock", sound: "bell"), Break(at: Ring(r: 6, sel: (kinds: 1, id: "torch"), max: 8), drop: true)], cooldown: 200, budget: (cap: 16, regen: 2)),
+        // Third phase: the cave rings.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Fx(fx: "shock", sound: "explode"), Explode(r: 3, power: 35)], cooldown: 100, budget: (cap: 32, regen: 2)),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_shardmother_slain"), delta: 1), Record(kind: "shardmother_slain"), Fx(fx: "crumble", sound: "bell")]),
+    ],
+),
+(
+    key: "slagmother", name: "Slagmother", plural: "Slagmothers",
+    lore: "Beside the emberflow she is soft, quick and terrible. Away from it she sets like a kiln brick and cannot be scratched. A bucket of water makes her a statue for a while, should you need to be elsewhere.",
+    tags: ["giant", "deep"],
+    props: {Alive: 100, Mass: 100, Size: 90, Speed: 30, Armor: 100, Strength: 100, Heat: 60, Glow: 60,
+            Aggressive: 80, Senses: 60, Dread: 70, Loud: 60},
+    hp: 520, damage: 30,
+    look: (base: 0x3E3632, accent: 0xE08A45, pattern: Cracks, contrast: 65, top: 0x4E423C),
+    body: (plan: Giant, leg_pct: 70, neck_pct: 20, tail_pct: 0, head_pct: 80, girth_pct: 160, horns: 2, ears: 0, glow_eyes: true),
+    drops: [(item: (kind: Item, key: "forge_heart"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "slag_plate"), min: 4, max: 6, chance_pct: 100), (item: (kind: Block, key: "glasstone"), min: 4, max: 8, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 2, max: 2, chance_pct: 100)],
+    habitat: (biomes: [], weight: 1, group_min: 1, group_max: 1, y_min: 4, y_max: 30, light_min: 0, light_max: 15, in_caves: true),
+    voice: "fire",
+    rules: [
+        // Within 2 blocks of emberflow she is molten: bright, and soft enough to wound.
+        (on: Every(ticks: 40), when: [(c: Near(what: (kinds: 1, id: "emberflow"), r: 2, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Armor, op: Set, v: 10, dur: 60), ModProp(who: Me, prop: Glow, op: Set, v: 100, dur: 60)]),
+        // Water sets her solid for fifteen seconds: no use as an attack, a great deal of use as an exit.
+        (on: Every(ticks: 40), when: [(c: Adjacent(what: (kinds: 1, id: "water"), dirs: 0))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 0, dur: 300), ModProp(who: Me, prop: Glow, op: Set, v: 5, dur: 300), Goal(who: Me, goal: Idle, toward: Me, dur: 300), Fx(fx: "steam", sound: "splash")], cooldown: 400),
+        (on: FlagSet(Wet), do: [ModProp(who: Me, prop: Speed, op: Set, v: 0, dur: 300), ModProp(who: Me, prop: Glow, op: Set, v: 5, dur: 300), Goal(who: Me, goal: Idle, toward: Me, dur: 300), Fx(fx: "steam", sound: "splash")], cooldown: 400),
+        (on: Strikes(what: (kinds: 14)), do: [SetFlag(at: Other, flag: Burning, on: true), Push(who: Other, dir: Away, force: 70), Fx(fx: "flame", sound: "fire")], cooldown: 60),
+        // Second phase: her young come out of the flow.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 20, dur: 0), Fx(fx: "flame", sound: "explode"), Spawn(what: Species("slagling"), count: 3, r: 5, inherit: false)], cooldown: 200, budget: (cap: 24, regen: 2)),
+        // From then on she bakes any water you bring into glasstone.
+        (on: Every(ticks: 300), when: [(c: Prop(who: Me, prop: Value, cmp: Ge, v: 20)), (c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [SetBlock(at: RandomNear(r: 4, sel: (kinds: 1, id: "water")), to: Id("glasstone")), Fx(fx: "steam", sound: "fire")], budget: (cap: 2, regen: 2)),
+        // Third phase: she bursts her crust.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Fx(fx: "flame", sound: "explode"), Explode(r: 3, power: 40)], cooldown: 100, budget: (cap: 32, regen: 2)),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_slagmother_slain"), delta: 1), Record(kind: "slagmother_slain"), Fx(fx: "smoke", sound: "fire")]),
+    ],
+),
+(
+    key: "capfather", name: "Capfather", plural: "Capfathers",
+    lore: "The grotto's gardener, a mushroom the size of a mill. Every blow you land comes back as a lungful. It thrives in the dark and has never forgiven the sea for salt.",
+    tags: ["giant", "deep"],
+    props: {Alive: 100, Mass: 100, Size: 95, Speed: 12, Armor: 50, Strength: 80, Bouncy: 50, Toxic: 40, Glow: 45, Wet: 30,
+            Smart: 30, Senses: 50, Charm: 30, Loud: 30},
+    hp: 600, damage: 20,
+    look: (base: 0xC9BFA6, accent: 0x7FA9A2, pattern: Pores, contrast: 40, top: 0x8E6F7A),
+    body: (plan: Giant, leg_pct: 40, neck_pct: 20, tail_pct: 0, head_pct: 220, girth_pct: 130, horns: 0, ears: 0, eyes: 0),
+    drops: [(item: (kind: Item, key: "spore_heart"), min: 1, max: 1, chance_pct: 100), (item: (kind: Block, key: "mushroom"), min: 6, max: 8, chance_pct: 100), (item: (kind: Block, key: "glowcap"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 2, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["lumen_grotto"], weight: 1, group_min: 1, group_max: 1, y_min: 16, y_max: 96, light_min: 0, light_max: 12, in_caves: true),
+    voice: "hum",
+    rules: [
+        // It plants glowcaps where it rests, up to six close by.
+        (on: Every(ticks: 600), when: [(c: Near(what: (kinds: 1, need: [(Fertile, Ge, 10)]), r: 1, cmp: Ge, n: 1)), (c: Near(what: (kinds: 1, id: "glowcap"), r: 4, cmp: Lt, n: 6)), (not: true, c: Adjacent(what: (kinds: 1, tag: "liquid"), dirs: 0))],
+         do: [SetBlock(at: Here, to: Id("glowcap")), Fx(fx: "glow_motes", sound: "hum")], chance: 4000, budget: (cap: 1, regen: 1)),
+        // While it is damp every blow is answered with spores.
+        (on: Hurt, when: [(c: Prop(who: Me, prop: Toxic, cmp: Ge, v: 20))], do: [Damage(who: Other, amount: 4, kind: Poison), ModProp(who: Other, prop: Speed, op: Sub, v: 20, dur: 100), Fx(fx: "poison", sound: "squeak")], cooldown: 60),
+        // Salt on the ground dries it for twenty seconds: no spores, no armour.
+        (on: Sees(what: (kinds: 16, need: [(Sacred, Ge, 10)])), do: [ModProp(who: Me, prop: Toxic, op: Set, v: 0, dur: 400), ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 400), Fx(fx: "steam", sound: "squeak")], cooldown: 400),
+        // Darkness (light under 6) feeds it. Light the grotto first.
+        (on: Every(ticks: 100), when: [(c: Light(cmp: Lt, v: 6)), (c: Health(who: Me, cmp: Lt, pct: 100))], do: [Heal(who: Me, amount: 6)]),
+        // Second phase: it pulls up its roots and walks.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 66)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), ModProp(who: Me, prop: Speed, op: Add, v: 25, dur: 0), Heal(who: Me, amount: 40), Fx(fx: "crumble", sound: "hum")]),
+        // Third phase: the cap bursts.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 33)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 40))],
+         do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Fx(fx: "poison", sound: "explode"), Explode(r: 3, power: 30)], cooldown: 100, budget: (cap: 32, regen: 2)),
+        (on: Strikes(what: (kinds: 14)), do: [Push(who: Other, dir: Away, force: 50), Fx(fx: "poison", sound: "hit")], cooldown: 60),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_capfather_slain"), delta: 1), Record(kind: "capfather_slain"), Fx(fx: "glow_motes", sound: "hum")]),
+    ],
+),
+]

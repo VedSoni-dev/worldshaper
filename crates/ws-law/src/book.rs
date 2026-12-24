@@ -1,6 +1,6 @@
 //! Every sentence the player reads from this crate. Plain words, the real numbers, and not too solemn.
 use crate::inst::{a, cap_first, plural, pretty};
-use crate::state::{Contrib, Names, Who, NEGLECT, SUB_BELIEF, SUB_CHAIN, SUB_NONE};
+use crate::state::{Contrib, Names, Who, NEGLECT, NEGLECT_GRACE, SUB_BELIEF, SUB_CHAIN, SUB_NONE};
 use ws_types::*;
 
 fn count(n: u32, one: &str, many: &str) -> String { if n == 1 { format!("1 {one}") } else { format!("{n} {many}") } }
@@ -10,7 +10,8 @@ fn minutes(ticks: u32) -> String { let m = (ticks / 1200).max(1); count(m, "minu
 /// "felled 78 paleleaf logs". `n` names the thing when `named`, otherwise the verb's own noun is used.
 pub fn phrase(c: &Contrib, n: &Names, named: bool, quote: &str, of: (u8, u8), parent: &str) -> String {
     use Verb::*;
-    let k = c.count;
+    // Neglect is counted from when it began to matter; the sentence says how long it really was.
+    let k = if c.sub < 8 && c.sub != 4 { c.count.saturating_add(NEGLECT_GRACE[c.sub as usize] as u32 * 1200) } else { c.count };
     match c.sub {
         SUB_BELIEF => { let what = if quote.is_empty() { format!("that about {}", if named { n.ss.as_str() } else { "it" }) } else { format!("\"{quote}\"") }; return format!("{} of {} villagers believe {what}", c.count, of.1.max(of.0).max(1)); }
         SUB_CHAIN => return format!("lived with {parent} for {}", minutes(k)),
@@ -43,7 +44,7 @@ pub fn phrase(c: &Contrib, n: &Names, named: bool, quote: &str, of: (u8, u8), pa
         Dig => format!("dug {} of {u}", count(k, "block", "blocks")), Place => format!("placed {} of {u}", count(k, "block", "blocks")), Fell => format!("felled {}", count(k, u, uu)),
         Kill => format!("killed {}", count(k, u, uu)), Hurt => format!("hit {uu} {}", times(k)), Plant => format!("planted {}", count(k, u, uu)), Harvest => format!("harvested {u} {}", times(k)),
         Craft => format!("made {}", count(k, u, uu)), Fuse => format!("fused the {u} into being"), Describe => format!("imagined the {u}"), Cast => format!("cast {u} {}", times(k)), Miscast => format!("botched {u} {}", times(k)),
-        Talk => format!("talked about {uu} {}", times(k)), Claim => format!("made claims about {} {}", n.ss, times(k)), Give => format!("gave {u} as a gift {}", times(k)), Steal => format!("stole {u} {}", times(k)),
+        Talk => format!("talked about {uu} {}", times(k)), Claim => if quote.is_empty() { format!("made claims about {} {}", n.ss, times(k)) } else { format!("said so {}", times(k)) }, Give => format!("gave {u} as a gift {}", times(k)), Steal => format!("stole {u} {}", times(k)),
         Trade => format!("traded {u} {}", times(k)), Feed => format!("fed {uu} {}", times(k)), Tame => format!("tamed {}", count(k, u, uu)), Burn | Light => format!("set fire to {} of {u}", count(k, "block", "blocks")),
         Eat => format!("ate {u} {}", times(k)), Sleep => format!("slept through {}", count(k, "night", "nights")), Walk | Swim => format!("walked {} metres", k.saturating_mul(64)), Discover => format!("found {u}"),
         Die => format!("died {}", times(k)), Idle => format!("stood still for {}", minutes(k.saturating_mul(600))), Build => format!("built {}", count(k, "base", "bases")), Worship => format!("prayed to {u} {}", times(k)),
@@ -62,7 +63,7 @@ pub fn count_label(c: &Contrib, n: &Names, named: bool) -> (String, u32) {
             v if named => format!("{} {}", n.uu, v.label()), v => format!("{} {}", match v { Verb::Kill | Verb::Tame | Verb::Feed => "animals", Verb::Dig | Verb::Place | Verb::Burn | Verb::Break | Verb::Light => "blocks", Verb::Fell => "logs", Verb::Cast | Verb::Miscast => "spells", Verb::Claim => "claims", Verb::Give => "gifts", _ => "things" }, v.label()),
         },
     };
-    let n = match (c.sub, c.verb) { (4, _) | (SUB_BELIEF, _) => c.count, (0..=7, _) | (SUB_CHAIN, _) => (c.count / 1200).max(1), (_, Verb::Walk | Verb::Swim) => c.count.saturating_mul(64), (_, Verb::Idle) => (c.count / 2).max(1), _ => c.count };
+    let n = match (c.sub, c.verb) { (4, _) | (SUB_BELIEF, _) => c.count, (0..=7, _) => c.count / 1200 + NEGLECT_GRACE[c.sub as usize] as u32, (SUB_CHAIN, _) => (c.count / 1200).max(1), (_, Verb::Walk | Verb::Swim) => c.count.saturating_mul(64), (_, Verb::Idle) => (c.count / 2).max(1), _ => c.count };
     (text::clean(&label, limits::NAME_LEN), n)
 }
 
@@ -99,7 +100,10 @@ pub fn cause(i: CauseIn) -> (Cause, ArrayVec<u8, 4>) {
         if c.sub != SUB_BELIEF && last_who != Some(c.who) { p = format!("{} {p}", if c.who == Who::You { "you" } else { "the villagers" }); }
         last_who = if c.sub == SUB_BELIEF { None } else { Some(c.who) };
         if i.contrib.len() > 1 { p.push_str(&format!(" ({pct} %)")); }
-        parts.push(p); counts.push(count_label(c, i.names, named));
+        counts.push(count_label(c, i.names, named));
+        // A deed that weighed under one percent stays in the table but out of the sentence.
+        if *pct == 0 && !parts.is_empty() { last_who = None; continue; }
+        parts.push(p);
     }
     let joined = match parts.len() { 0 => "nobody is quite sure".to_string(), 1 => parts.remove(0), n => { let tail = parts.remove(n - 1); format!("{} and {tail}", parts.join(", ")) } };
     let mut line = cap_first(&joined); line.push('.');

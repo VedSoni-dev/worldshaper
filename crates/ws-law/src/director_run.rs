@@ -155,9 +155,10 @@ impl Director {
         let mut tags: ArrayVec<Sym, 8> = t.tags.iter().copied().take(5).collect(); tags.push(t.kind.tag());
         tags.push(match outcome { Outcome::Recorded => sym!("recorded"), Outcome::Averted => sym!("averted"), Outcome::Faded => sym!("faded") });
         if outcome == Outcome::Averted && t.kind == EvKind::Disaster { tags.push(sym!("averted_disaster")); }
+        let count = inst.cause.counts.first().map(|c| c.1).unwrap_or(inst.bind.count); if count >= super::BIG { let _ = tags.try_push(sym!("big")); }
         if self.peak_event == inst.id { self.peak_done = true; }
         let mut bind = inst.bind; if inst.made.is_some() { bind.other = bind.species; bind.species = inst.made; }
-        self.push_past(Past { id: inst.id, template: t.id, kind: t.kind, tier: t.tier, outcome, tick, entry: inst.main, bind, law_key: inst.law_key, law: inst.law, made: inst.made, title: std::mem::take(&mut inst.title), tags, reverted: inst.reverted, harmful: t.is_harmful(), missed: outcome == Outcome::Faded, count: inst.cause.counts.first().map(|c| c.1).unwrap_or(inst.bind.count), bind_key: inst.bind_key, foreign: false });
+        self.push_past(Past { id: inst.id, template: t.id, kind: t.kind, tier: t.tier, outcome, tick, entry: inst.main, bind, law_key: inst.law_key, law: inst.law, made: inst.made, title: std::mem::take(&mut inst.title), tags, reverted: inst.reverted, harmful: t.is_harmful(), missed: outcome == Outcome::Faded, count, bind_key: inst.bind_key, foreign: false });
     }
     /// A counter-deed landed in time. It still goes in the book, and it earns a tale.
     fn averted(&mut self, inst: &mut EventInstance, t: &EventTemplate, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) {

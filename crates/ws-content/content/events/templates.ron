@@ -192,7 +192,7 @@
  effects: [GiveTitle], tags: ["title"]),
 
 (id: "le_tall_tale", kind: Legend, tier: W, tone: Wry, weight: 10, cooldown: 2400,
- needs: [Hist("recorded", 0)], binds: [Slot("event", PastEvent("")), Slot("actor", VillagerNear(0))],
+ needs: [Hist("big", 0)], binds: [Slot("event", PastEvent("big")), Slot("actor", VillagerNear(0))],
  effects: [SeedBelief(text: "b.le_tall_tale", distort: CountX3)], tags: ["tale"]),
 
 (id: "le_ghost_story", kind: Legend, tier: W, tone: Grim, weight: 8, cooldown: 24000, max_per_world: 3,

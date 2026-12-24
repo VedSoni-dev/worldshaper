@@ -21,8 +21,18 @@ impl Pal {
 }
 #[inline] fn pc(v: u8) -> f32 { v as f32 / 100.0 }
 
-/// Rough bounding size (width, height, length) at scale 1: for the far LOD box, blob shadows and bubble anchors.
-pub fn dims(d: &BodyDef) -> Vec3 {
+/// Height of the sim's hit box per metre of `EntView::scale` (mirrors ws-sim `entity::kind_from`). Models are fitted to it,
+/// so a species' Size prop means the same thing to the eye as to the physics.
+pub fn sim_height(d: &BodyDef) -> f32 {
+    match d.plan { BodyPlan::Quadruped => 0.55 + 0.3 * pc(d.leg_pct), BodyPlan::Biped | BodyPlan::Giant | BodyPlan::Person => 1.0, BodyPlan::Bird => 0.5, BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug => 0.3,
+        BodyPlan::Blob => 0.7, BodyPlan::Ray => 0.15, BodyPlan::Crab => 0.35, BodyPlan::Wisp => 0.8 }
+}
+/// Scale applied to the raw model so that its body is as tall as the hit box.
+pub fn fit(d: &BodyDef) -> f32 { match d.plan { BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug | BodyPlan::Ray | BodyPlan::Crab => 1.0, _ => (sim_height(d) / raw_dims(d).y.max(0.05)).clamp(0.3, 2.0) } }
+fn hare(d: &BodyDef) -> bool { d.plan == BodyPlan::Quadruped && d.ears >= 4 && d.neck_pct <= 60 && d.horns == 0 }
+/// Bounding size (width, height to the top of the head, length) at scale 1: for the far LOD box, blob shadows and bubble anchors.
+pub fn dims(d: &BodyDef) -> Vec3 { raw_dims(d) * fit(d) }
+fn raw_dims(d: &BodyDef) -> Vec3 {
     let (lg, nk, hd, g) = (pc(d.leg_pct), pc(d.neck_pct), pc(d.head_pct), pc(d.girth_pct));
     match d.plan {
         BodyPlan::Quadruped => v3(0.42 * g, 0.40 * lg + 0.42 * g + 0.12 * nk + 0.2 * hd, 1.0),
@@ -41,12 +51,12 @@ pub fn dims(d: &BodyDef) -> Vec3 {
 }
 
 pub fn creature(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
-    match d.plan {
+    b.at_s(Vec3::ZERO, Quat::IDENTITY, fit(d), |b| match d.plan {
         BodyPlan::Quadruped => quadruped(b, d, pal, p), BodyPlan::Biped => biped(b, d, pal, p), BodyPlan::Bird => bird(b, d, pal, p), BodyPlan::Fish => fish(b, d, pal, p),
         BodyPlan::Serpent => serpent(b, d, pal, p), BodyPlan::Bug => bug(b, d, pal, p), BodyPlan::Blob => blob(b, d, pal, p), BodyPlan::Ray => ray(b, d, pal, p),
         BodyPlan::Crab => crab(b, d, pal, p), BodyPlan::Giant => giant(b, d, pal, p), BodyPlan::Wisp => wisp(b, d, pal, p),
         BodyPlan::Person => { let look = Appearance { skin: pal.body, hair: pal.dark, top: pal.accent, bottom: pal.dark, ..Appearance::default() }; super::person::person(b, &look, p, None, &Registry::default()) }
-    }
+    });
 }
 
 // ---------- shared pieces ----------
@@ -144,14 +154,15 @@ fn ears(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, hs: f32, top: f32) {
 fn quadruped(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     let (lg, nk, tl, hd, g) = (pc(d.leg_pct), pc(d.neck_pct), pc(d.tail_pct), pc(d.head_pct), pc(d.girth_pct));
     let f = face(p);
-    let leg_l = 0.40 * lg; let th = 0.40 * g.powf(0.8); let tw = 0.36 * g.powf(0.9); let tlen = 0.78 + 0.1 * (g - 1.0);
+    let hop = hare(d);
+    let leg_l = 0.40 * lg * if hop { 0.42 } else { 1.0 }; let th = 0.40 * g.powf(0.8) * if hop { 1.12 } else { 1.0 }; let tw = 0.36 * g.powf(0.9) * if hop { 1.1 } else { 1.0 }; let tlen = (0.78 + 0.1 * (g - 1.0)) * if hop { 0.78 } else { 1.0 };
     let hs = 0.34 * hd.powf(0.75);
     let stocky = d.neck_pct <= 45;
     let (sleep, sit, dead, eat, wor, run) = (p.a(Anim::Sleep), p.a(Anim::Sit), p.a(Anim::Dead), p.a(Anim::Eat), p.a(Anim::Worship), p.a(Anim::Run));
     let down = (sleep + dead + 0.6 * wor).min(1.0); let strike = p.strike();
     let bob = (p.phase * 2.0).sin() * 0.03 * p.stride + p.breath() * 0.005;
     let hip_y = leg_l * (1.0 - 0.86 * down) + bob - sit * 0.1 * tlen;
-    let pitch = -0.42 * sit + run * (p.phase).sin() * 0.07 - strike * 0.12 + 0.1 * p.m(Mood::Anger) + 0.18 * wor;
+    let pitch = -0.42 * sit + run * (p.phase).sin() * 0.07 - strike * 0.12 + 0.1 * p.m(Mood::Anger) + 0.18 * wor + if hop { 0.16 + (p.phase).sin() * 0.2 * p.stride } else { 0.0 };
     let lw = (0.075 + 0.05 * g) * lg.powf(0.15);
     b.at(v3(0.0, hip_y + th * 0.5 + dead * 0.1, strike * 0.22), rz(dead * 1.5) * rx(pitch), |b| {
         let br = 1.0 + 0.025 * p.breath();
@@ -164,6 +175,7 @@ fn quadruped(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
             for i in 0..n { let k = i as f32 / n as f32; let a = k * TAU * 1.7 + 0.4; let z = if d.girth_pct >= 140 { tlen * (0.38 - 0.76 * k) } else { tlen * (0.42 - 0.1 * i as f32) };
                 b.put(bx([a.sin() * tw * 0.3, th * 0.3 + a.cos().abs() * th * 0.12, z], [tw * 0.62, th * 0.5, tlen * 0.3], if i % 2 == 0 { pal.top } else { lighten(pal.top, 0.12) }).r(0.9).fl(F_FUR).det()); }
         }
+        if hop { for s in [-1.0f32, 1.0] { b.put(pal.skin(bx([s * tw * 0.4, -th * 0.08, -tlen * 0.2], [tw * 0.42, th * 0.86, tlen * 0.56], pal.body).r(0.95))); } }
         if d.shell { b.put(bx([0.0, th * 0.28, -0.02], [tw * 1.22, th * 0.8, tlen * 0.96], pal.accent).r(0.85).pat(Pattern::Scales, darken(pal.accent, 0.3), 60).fl(F_GLOSS)); }
         if d.spikes { for i in 0..5 { let z = tlen * (0.36 - 0.18 * i as f32); let s = 1.0 - 0.12 * (i as f32 - 1.5).abs(); b.put(bx([0.0, th * 0.5 + 0.05 * s, z], [0.07 * s, 0.17 * s, 0.1 * s], pal.accent).r(0.3).tp(0.1, AX_Y).rot(rx(-0.35))); } }
         if d.wings { let fly = p.a(Anim::Fly); let flap = (p.t * 14.0).sin() * 0.9 * fly + 0.1 * (p.t * 2.0).sin();
@@ -174,7 +186,7 @@ fn quadruped(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
         b.at(v3(0.0, th * 0.22, -tlen * 0.47), Quat::IDENTITY, |b| if tl <= 0.45 { b.put(bx([0.0, 0.02, -0.03], [0.11 * g, 0.11 * g, 0.12], if pal.fur { pal.belly } else { pal.body }).r(0.9).rot(ry(wag))) } else { tail(b, 0.36 * tl, 0.105 * g.sqrt(), 3, tlift, wag, pal.body, if stocky { pal.dark } else { pal.top }, pal) });
         // legs: diagonal pairs at a walk, bounding at a run
         for (i, (sx, sz)) in [(-1.0f32, 1.0f32), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].into_iter().enumerate() {
-            let off = if run > 0.5 { (if sz > 0.0 { 0.0 } else { 2.2 }) + if sx > 0.0 { 0.35 } else { 0.0 } } else if (i == 0) || (i == 3) { 0.0 } else { PI };
+            let off = if run > 0.5 || hop { (if sz > 0.0 { 0.0 } else { 2.2 }) + if sx > 0.0 { 0.35 } else { 0.0 } } else if (i == 0) || (i == 3) { 0.0 } else { PI };
             let ph = p.phase + off;
             let mut sw = ph.sin() * 0.62 * p.stride; let mut kn = ph.cos().max(0.0) * 0.9 * p.stride;
             sw += -pitch; // feet stay under the body when it tilts
@@ -182,7 +194,8 @@ fn quadruped(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
             sw = sw * (1.0 - down) + down * -1.35; kn = kn * (1.0 - down) + down * 2.3;
             if sz < 0.0 { sw = sw * (1.0 - sit) + sit * -1.25; kn = kn * (1.0 - sit) + sit * 1.9; }
             let swim = p.a(Anim::Swim); sw += swim * (p.t * 7.0 + off).sin() * 0.5;
-            leg(b, v3(sx * (tw * 0.5 - lw * 0.55), -th * 0.34, sz * (tlen * 0.5 - lw * 0.75)), leg_l + th * 0.16, lw, sw, kn, if stocky { pal.top } else { pal.body }, pal.dark, 0.0);
+            let ll = if hop && sz < 0.0 { leg_l * 1.25 } else { leg_l };
+            leg(b, v3(sx * (tw * 0.5 - lw * 0.55), -th * 0.34, sz * (tlen * 0.5 - lw * 0.75)), ll + th * 0.16, if hop && sz < 0.0 { lw * 1.2 } else { lw }, sw, kn, if stocky { pal.top } else { pal.body }, pal.dark, 0.0);
         }
         // neck and head
         let hp = -p.head_pitch + eat * (0.95 + 0.12 * (p.t * 9.0).sin()) + sleep * 0.75 + 0.4 * p.m(Mood::Sorrow) - 0.45 * p.m(Mood::Awe) + wor * 0.5 + strike * 0.25 + (p.t * 0.6).sin() * 0.04 - pitch;
@@ -571,6 +584,16 @@ mod tests {
             let mut pose = Pose::still(7, 3.3).with(a).feel(m, 1.0); pose.phase = 1.3;
             let n = count(&d, &pose); assert!((6..=96).contains(&n), "{plan:?} {a:?}: {n} parts");
         } } }
+    }
+    /// The drawn body must be about as tall as the sim's hit box, for every shipped species (crests, ears and horns may stick out).
+    #[test] fn shipped_species_fit_their_hit_box() {
+        let reg = &ws_content::content().registry; let mut bad = Vec::new();
+        for d in &reg.species { let plain = BodyDef { horns: 0, ears: 0, mane: false, spikes: false, wings: false, ..d.body };
+            if matches!(plain.plan, BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug | BodyPlan::Ray | BodyPlan::Crab | BodyPlan::Person) { continue; }
+            let mut out = Vec::new(); let mut b = Builder::new(&mut out, 4096, Xf::ID, 1.0); creature(&mut b, &plain, &Pal::from_look(&d.look, &d.props), &Pose::still(1, 0.0));
+            let top = out.iter().filter(|p| p.flags & 255 == 0 && p.half[0].max(p.half[2]) > 0.03).map(|p| p.pos[1] + p.half[1]).fold(0.0f32, f32::max); let want = sim_height(&plain);
+            if (top / want - 1.0).abs() > 0.2 { bad.push(format!("{} {:?}: drawn {top:.2} m, hit box {want:.2} m", d.key, plain.plan)); } }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
     #[test] fn extreme_proportions_stay_finite() {
         for &plan in BodyPlan::ALL { for v in [0u8, 1, 255] { let d = BodyDef { plan, leg_pct: v, neck_pct: v, tail_pct: v, head_pct: v, girth_pct: v, horns: v, ears: v, eyes: v, ..BodyDef::default() }; count(&d, &Pose::still(1, 0.0)); let s = dims(&d); assert!(s.is_finite()); } }

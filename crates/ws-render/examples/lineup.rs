@@ -113,22 +113,30 @@ fn main() {
     let mut studio = Studio::new(&g);
     let sky = SkyState { time: 0.13, ..SkyState::default() };
 
-    // ---- creatures: eight to a strip, standing, then each doing something ----
-    let n = reg.species.len(); let cols = 8usize;
-    let cam = Cam { eye: Vec3::new(1.2, 2.6, 17.5), at: Vec3::new(0.0, 0.75, 0.0), fov: 21.0 };
-    let (w, h) = (2400u32, 760u32);
+    // ---- creatures: seven to a strip beside a 1.75 m villager, at the scale the sim gives them (Size prop), standing and acting ----
+    let n = reg.species.len(); let cols = 7usize;
+    let (w, h) = (2400u32, 800u32);
     let acts = [(Anim::Walk, Mood::Content), (Anim::Eat, Mood::Content), (Anim::Run, Mood::Joy), (Anim::Sleep, Mood::Content), (Anim::Attack, Mood::Anger), (Anim::Idle, Mood::Fear), (Anim::Sit, Mood::Curiosity), (Anim::Fly, Mood::Content), (Anim::Idle, Mood::Sorrow), (Anim::Swim, Mood::Content), (Anim::Idle, Mood::Joy), (Anim::Worship, Mood::Awe), (Anim::Talk, Mood::Content), (Anim::Dead, Mood::Content), (Anim::Idle, Mood::Anger), (Anim::Walk, Mood::Curiosity)];
+    let sim_scale = |i: usize| { let size = reg.eff_species.get(i).map(|p| p.get(Prop::Size)).unwrap_or(0) as f32; if size > 0.0 { 0.25 + 3.75 * size / 100.0 } else { 1.0 } };
     for alive in [false, true] { for strip in 0..n.div_ceil(cols) {
-        let mut snap = Snapshot::default();
-        for i in strip * cols..((strip + 1) * cols).min(n) { let (a, m) = if alive { acts[(i + strip * 3) % acts.len()] } else { (Anim::Idle, Mood::Content) };
-            let pos = Vec3::new(((i % cols) as f32 - (cols as f32 - 1.0) * 0.5) * 2.45, if a == Anim::Fly { 0.6 } else { 0.0 }, 0.0);
-            snap.ents.push(ent(10 + i as u32, EntKind::Creature, i as u16, 0, pos, 3.65, a, m, if m == Mood::Content { 0 } else { 100 })); }
+        let ids: Vec<usize> = (strip * cols..((strip + 1) * cols).min(n)).collect();
+        // spacing and camera follow the biggest animal of the strip
+        let widths: Vec<f32> = ids.iter().map(|&i| { let d = ws_render::entities::body::dims(&reg.species[i].body) * sim_scale(i); d.x.max(d.z).max(0.6) + 0.7 }).collect();
+        let tallest = ids.iter().map(|&i| ws_render::entities::body::dims(&reg.species[i].body).y * sim_scale(i)).fold(1.9f32, f32::max);
+        let total: f32 = widths.iter().sum::<f32>() + 1.4;
+        let dist = (total * 0.5 / ((10.5f32).to_radians().tan() * w as f32 / h as f32)).max(tallest * 0.62 / (10.5f32).to_radians().tan()) + 1.0;
+        let cam = Cam { eye: Vec3::new(total * 0.03, tallest * 0.5 + dist * 0.1, dist), at: Vec3::new(0.0, tallest * 0.42, 0.0), fov: 21.0 };
+        let mut snap = Snapshot::default(); let mut x = -total * 0.5;
+        snap.ents.push(ent(1, EntKind::Villager, 0, 0, Vec3::new(x + 0.5, 0.0, 0.0), 3.3, Anim::Idle, Mood::Content, 0)); x += 1.4;
+        for (k, &i) in ids.iter().enumerate() { let (a, m) = if alive { acts[(i + strip * 3) % acts.len()] } else { (Anim::Idle, Mood::Content) };
+            let pos = Vec3::new(x + widths[k] * 0.5, if a == Anim::Fly { 0.6 } else { 0.0 }, 0.0); x += widths[k];
+            snap.ents.push(EntView { scale: sim_scale(i), ..ent(10 + i as u32, EntKind::Creature, i as u16, 0, pos, 3.65, a, m, if m == Mood::Content { 0 } else { 100 }) }); }
         let mut ents = Entities::new(); settle(&mut ents, &snap, reg, &people, cam.eye, 1.45);
         let mut parts = Vec::new(); ground(&mut parts, cam.eye); parts.extend_from_slice(&ents.parts);
         let img = studio.shoot(&g, w, h, &cam.scene(w as f32 / h as f32, &sky, 1.45, h as f32), &parts, &ents.blobs, None);
         let name = format!("creatures{}_{}.png", if alive { "_alive" } else { "" }, strip + 1);
         save(&out.join(&name), w, h, &img);
-        println!("{name}: {} parts: {}", ents.parts.len(), reg.species[strip * cols..((strip + 1) * cols).min(n)].iter().map(|d| d.key.as_str()).collect::<Vec<_>>().join(" "));
+        println!("{name}: {}", ids.iter().map(|&i| format!("{} {:.2}m", reg.species[i].key, ws_render::entities::body::dims(&reg.species[i].body).y * sim_scale(i))).collect::<Vec<_>>().join(", "));
     } }
 
     // ---- villagers ----

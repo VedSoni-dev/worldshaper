@@ -271,23 +271,31 @@ impl MindState {
         let persona = d.persona(p.key).map(|i| &d.personas[i as usize]);
         let mut rng = Rng::new(self.seed, tick, p.id.0 as u64, hash_str(act) ^ salt);
         let hash = |t: &str| (hash_str(t) & 0xFFFF_FFFF) as u32;
-        let mut pick = |why_s: Sym, allow_repeat: bool| -> Option<(String, u32)> {
+        let voice = &d.voices[d.voice(p.voice) as usize];
+        // Their own lines weigh most, then their voice's, then anyone's. Word swaps of the voice only touch shared lines:
+        // a line written for one person is already in their voice.
+        let mut pick = |why_s: Sym, allow_repeat: bool| -> Option<(String, u32, bool, bool)> {
             let mut cand: ArrayVec<(&str, u32), 24> = ArrayVec::new();
-            if let Some(per) = persona { for l in &per.lines { if l.a == act_s && l.w == why_s { let _ = cand.try_push((&l.t, 3)); } } }
+            if let Some(per) = persona { for l in &per.lines { if l.a == act_s && l.w == why_s { let _ = cand.try_push((&l.t, 8)); } } }
             for &i in d.lines_for(act_s, why_s) { let l = &d.lines[i as usize]; if l.v.is_none() { let _ = cand.try_push((&l.t, 1)); } else if l.v == p.voice { let _ = cand.try_push((&l.t, 2)); } }
-            let mut ok: ArrayVec<(String, u32, u32), 24> = ArrayVec::new();
-            for (t, w) in cand { let h = hash(t); if !allow_repeat && p.last_lines.contains(&h) { continue; } if let Some(f) = self.fill(v, s, t, salt ^ tick) { ok.push((f, h, w)); } }
+            let mut ok: ArrayVec<(String, u32, u32, bool), 24> = ArrayVec::new();
+            for (t, w) in cand {
+                let h = hash(t); if !allow_repeat && p.last_lines.contains(&h) { continue; }
+                let own = w == 8;
+                let swapped; let tt: &str = if w == 1 { swapped = swap_words(t, &voice.swaps); &swapped } else { t };
+                let lower_ok = !t.starts_with(['{', '*', '\'', '…']) && !t.starts_with("I ") && !t.starts_with("I'");
+                if let Some(f) = self.fill(v, s, tt, salt ^ tick) { ok.push((f, h, w, own || !lower_ok)); }
+            }
             let ws: ArrayVec<u32, 24> = ok.iter().map(|o| o.2).collect();
             let i = rng.weighted(&ws)?;
-            let (f, h, _) = ok.swap_remove(i); Some((f, h))
+            let (f, h, w, keep_case) = ok.swap_remove(i); Some((f, h, w == 8, keep_case))
         };
-        let (mut text, hash) = pick(why_s, false).or_else(|| if why.is_empty() { None } else { pick(Sym::NONE, false) }).or_else(|| pick(why_s, true)).or_else(|| pick(Sym::NONE, true))?;
-        let voice = &d.voices[d.voice(p.voice) as usize];
-        text = swap_words(&text, &voice.swaps, p);
+        let (mut text, hash, own, keep_case) = pick(why_s, false).or_else(|| if why.is_empty() { None } else { pick(Sym::NONE, false) }).or_else(|| pick(why_s, true)).or_else(|| pick(Sym::NONE, true))?;
         let mut rng = Rng::new(self.seed, tick, p.id.0 as u64, salt ^ 0x51);
         let tic = persona.map(|x| &x.tic).filter(|t| !t.text.is_empty());
         let mut led = false;
-        if let Some(t) = tic && rng.below(100) < (if dress { t.pct } else { t.pct / 2 }) as u32 {
+        let calm = !matches!(act, "threatened" | "scold" | "deny" | "confess" | "cb") && !matches!(why, "afraid" | "beast" | "caught" | "caught_out" | "doors" | "hit_me" | "lied" | "proved" | "statue" | "sick");
+        if let Some(t) = tic && calm && (dress || why == "work") && rng.below(100) < t.pct as u32 {
             match t.at {
                 TicAt::Start => { text = format!("{} {}", t.text, text); led = true; }
                 TicAt::End => { if let Some(st) = text.strip_suffix('.') { text = format!("{st}, {}.", t.text); } else { text = format!("{text} {}.", cap(&t.text)); } }
@@ -295,10 +303,19 @@ impl MindState {
                 TicAt::Trail => { if let Some(st) = text.strip_suffix('.') { text = format!("{st}{}", t.text); } }
             }
         }
-        if dress && text.len() < 150 {
+        if dress && calm && !own && text.len() < 150 {
             let r = rng.below(100);
-            if r < 30 && !led && !voice.openers.is_empty() { let o = &voice.openers[rng.below(voice.openers.len() as u32) as usize]; if !text.starts_with(o.trim_end_matches([',', '.', ':', '…'])) { text = format!("{o} {text}"); } }
-            else if (30..55).contains(&r) && !voice.closers.is_empty() && !text.ends_with('…') { let c = &voice.closers[rng.below(voice.closers.len() as u32) as usize]; text = format!("{text} {c}"); }
+            if r < 28 && !led && !voice.openers.is_empty() {
+                let o = &voice.openers[rng.below(voice.openers.len() as u32) as usize];
+                if !text.starts_with(o.trim_end_matches([',', '.', ':', '…'])) {
+                    // "Oh, you're the one..." not "Oh, You're the one...". Names keep their capital.
+                    let first = text.split([' ', ',', '.', '!', '?', '\'']).next().unwrap_or("");
+                    let name = first == self.village || self.people.iter().any(|x| x.first == first) || d.terms.iter().any(|t| t.name.starts_with(first) && first.len() > 2 && first.starts_with(|c: char| c.is_uppercase()) && t.name.starts_with(|c: char| c.is_uppercase()));
+                    if o.ends_with(',') && !keep_case && !name { let mut c = text.chars(); if let Some(f) = c.next() { text = f.to_lowercase().collect::<String>() + c.as_str(); } }
+                    text = format!("{o} {text}");
+                }
+            }
+            else if (28..50).contains(&r) && !voice.closers.is_empty() && !text.ends_with('…') { let c = &voice.closers[rng.below(voice.closers.len() as u32) as usize]; text = format!("{text} {c}"); }
         }
         Some(Said { text: tidy(&text), hash })
     }
@@ -306,8 +323,8 @@ impl MindState {
     pub(crate) fn remember_line(&mut self, v: Vid, hash: u32) { if let Some(p) = self.people.get_mut(v as usize) { p.last_lines.rotate_right(1); p.last_lines[0] = hash; } }
 }
 
-/// Whole-word swaps of the voice, keeping a leading capital. Names of people and places are left alone because swaps are common words.
-fn swap_words(text: &str, swaps: &[(String, String)], _p: &Villager) -> String {
+/// Whole-word swaps of the voice on a line template (slots are filled afterwards, so names and claims are never touched).
+fn swap_words(text: &str, swaps: &[(String, String)]) -> String {
     let mut out = text.to_string();
     for (from, to) in swaps {
         let lower = out.to_lowercase(); let mut at = 0; let mut res = String::with_capacity(out.len() + 8); let mut changed = false; let b = lower.as_bytes();
@@ -321,7 +338,13 @@ fn swap_words(text: &str, swaps: &[(String, String)], _p: &Villager) -> String {
             } else { res.push_str(&out[at..e.min(out.len())]); }
             at = e;
         }
-        if changed { res.push_str(&out[at..]); out = res; }
+        if changed {
+            res.push_str(&out[at..]); out = res;
+            // Keep "a"/"an" right after a swap changed the next word's first sound.
+            let vowel = to.starts_with(['a', 'e', 'i', 'o', 'u']);
+            let (wrong, right) = if vowel { (format!(" a {to}"), format!(" an {to}")) } else { (format!(" an {to}"), format!(" a {to}")) };
+            out = out.replace(&wrong, &right).replace(&cap(wrong.trim_start()), &cap(right.trim_start()));
+        }
     }
     out
 }

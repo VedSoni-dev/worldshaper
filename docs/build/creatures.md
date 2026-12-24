@@ -50,7 +50,7 @@ All of it is read from the instance props, so `ModProp` and laws change behaviou
 `creatures::rebuild` keeps personal differences when a law moves the species' effective props.
 
 ## Combat
-- Creature attack: `Chase` until in reach, then `Attack`: `WINDUP` 8 ticks shown (`Anim::Attack`, a voice sound), the blow
+- Creature attack: `Chase` until in reach, then `Attack`: `WINDUP` 8 ticks shown (`Anim::Attack`, a voice sound) while it keeps closing in, the blow
   lands only if the target is still in reach and in front, then `RECOVER` 12 ticks. A hit during the wind-up cancels it.
 - `combat::hurt` (via `World::hurt`): 10 ticks without a second melee hit, x2 from the player on an animal that is not in a
   fight, armour, knockback away from the attacker, remembers the attacker for 600 ticks, `Hurt` + `Hit` triggers,

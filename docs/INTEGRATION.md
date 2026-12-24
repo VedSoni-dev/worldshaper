@@ -15,3 +15,4 @@
 - [ ] sim: `SetBlock Here` in a `Broken` rule must land after the break (marrowstone).
 - [ ] content: grave_salt, bog_candle, gloom_pelt, singing_sliver, null_grit referenced by creatures/deep.ron.
 - [ ] sim: fire `Trigger::Used` on creatures (shearing, milking). A tame `pack`-tagged animal within 8 m adds bag slots.
+- [ ] sim: fire `Eaten` on items fed to creatures; honour Size, Levity, Charged, Flammable 0 on the player.

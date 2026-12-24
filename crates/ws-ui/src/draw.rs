@@ -53,9 +53,12 @@ impl Rect {
     /// (white = natural; alpha = opacity). `lift` = height above what is under it (pt): contact shadow.
     /// `thick` = visible side on the lower right (pt): a page block, a board. `curl` 0..1 = how unflat: waviness, a raised corner.
     Sheet { r: Rect, rot: f32, radius: f32, stuff: Stuff, edge: Edge, sides: u8, seed: u32, tint: [u8; 4], lift: f32, thick: f32, curl: f32, clip: Rect },
-    /// One stroke: `count` points starting at `DrawList::points[first]` (at most `INK_STROKE_POINTS`), round joins and caps.
-    /// `width` in pt. The kind decides how it is laid down: ink pools at the ends, pencil is grainy, wet ink runs, thread is a twisted cord.
-    Ink { first: u32, count: u16, width: f32, color: [u8; 4], kind: InkKind, seed: u32, clip: Rect },
+    /// One piece of a stroke: a quadratic curve from `a` to `b` bent toward `c` (a straight line when `c` is their midpoint).
+    /// `width` in pt. `u` = distance already drawn along the whole stroke at `a`, so texture runs on across pieces.
+    /// `ends`: bit 0 = the stroke begins at `a`, bit 1 = it ends at `b` (round cap; ink pools there).
+    /// The kind decides how it is laid down: ink pools, pencil is grainy, wet ink runs, thread is a twisted cord.
+    /// Self-contained: no shared buffers. One quad per item; a frame holds at most `INK_FRAME_CURVES`.
+    Ink { a: [f32; 2], c: [f32; 2], b: [f32; 2], width: f32, color: [u8; 4], kind: InkKind, seed: u32, u: f32, ends: u8, clip: Rect },
     /// A soft-edged stain or wash filling the ellipse of `r` (turned by `rot`): ink soaking in, a pool of shade,
     /// or with `add` a patch of warm light. `soft` 0..1 = how far the edge fades.
     Blot { r: Rect, rot: f32, color: [u8; 4], soft: f32, seed: u32, add: bool, clip: Rect },
@@ -79,11 +82,11 @@ pub enum Edge { /** cut clean */ #[default] Straight = 0, /** soft feathered han
 pub enum InkKind { /** soft uneven line that pools at its ends */ #[default] Ink = 0, /** grainy graphite, for uncertain things */ Pencil = 1, /** damp: a halo and short runs downward */ Wet = 2, /** waxy and broken, a child's hand */ Crayon = 3,
     /** a twisted cord, lit from the upper left, with a small shadow */ Thread = 4, /** the same thread as separate stitches */ Stitch = 5, /** metallic ink with bright flecks */ Gold = 6, /** a chiselled groove: dark, with a lit lower lip */ Carve = 7 }
 pub const SIDES_ALL: u8 = 15; pub const SIDE_TOP: u8 = 1; pub const SIDE_RIGHT: u8 = 2; pub const SIDE_BOTTOM: u8 = 4; pub const SIDE_LEFT: u8 = 8;
-/// Most points one `Ink` stroke may have, and most stroke points in one frame (more are dropped, never reallocated).
-pub const INK_STROKE_POINTS: usize = 64; pub const INK_FRAME_POINTS: usize = 24_576;
+/// Most `Ink` items ws-ui puts in one frame; more are dropped, nothing is reallocated.
+pub const INK_FRAME_CURVES: usize = 6000;
 /// The identity for `Draw::Transform`.
 pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-#[derive(Default)] pub struct DrawList { pub items: Vec<Draw>, /** pt -> px */ pub scale: f32, /** glyph atlas rows changed since last frame */ pub atlas_dirty: Option<(u32, u32)>, /** canvas pt; indexed by `Draw::Ink` */ pub points: Vec<[f32; 2]> }
+#[derive(Default)] pub struct DrawList { pub items: Vec<Draw>, /** pt -> px */ pub scale: f32, /** glyph atlas rows changed since last frame */ pub atlas_dirty: Option<(u32, u32)> }
 /// 8-bit coverage atlas, ATLAS x ATLAS.
 pub const ATLAS: usize = 2048;
 #[derive(Clone, Debug, Default)] pub struct UiInput { pub size: [f32; 2], pub scale: f32, pub dt: f32, pub mouse: [f32; 2], pub down: [bool; 3], pub pressed: [bool; 3], pub released: [bool; 3], pub scroll: [f32; 2], pub text: String, pub keys: Vec<UiKey>, pub shift: bool, pub cmd: bool }

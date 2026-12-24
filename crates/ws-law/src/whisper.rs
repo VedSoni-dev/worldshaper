@@ -98,7 +98,8 @@ impl LawState {
         let named = !n.u.is_empty();
         if !named { n = crate::state::Names { s: "thing".into(), ss: "things".into(), u: "thing".into(), uu: "things".into(), q: String::new() }; }
         let au = if named { inst::a(&n.u) } else { "something".to_string() };
-        let text = inst::fill(def.text, &n, false).replace("{au}", &au).replace("{q}", if p.quote.is_empty() { "something" } else { &p.quote });
+        n.q = if p.quote.is_empty() { "something".into() } else { p.quote.clone() };
+        let text = inst::fill(def.text, &n, false).replace("{au}", &au);
         let player = w.entity(EntityId::PLAYER).map(|i| BlockPos::from_vec(i.pos)).unwrap_or(p.pos);
         // A villager to do the walking over, repeating or humming, when the whisper needs one.
         let mut who = p.other;

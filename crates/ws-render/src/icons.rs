@@ -141,7 +141,7 @@ impl Previews {
         self.batch.upload(queue, &self.parts);
         for (i, &(a, b, h)) in self.ranges.iter().enumerate() {
             // frame the whole figure with room for a hat; taller people fill more of the cell
-            let half_h = 0.98; let half_w = half_h * PREVIEW_W as f32 / PREVIEW_H as f32; let mid = 0.9 + (h - 1.58) * 0.35;
+            let half_h = 1.08; let half_w = half_h * PREVIEW_W as f32 / PREVIEW_H as f32; let mid = 1.0 + (h - 1.75) * 0.35;
             let vp = entities::ortho(half_w, half_h, 0.1, 20.0) * entities::look_at(Vec3::new(0.0, mid + 0.35, 6.0), Vec3::new(0.0, mid, 0.0), Vec3::Y);
             self.scenes[i].set(queue, &SceneParams::studio(vp, Vec3::X, Vec3::Y, time, PREVIEW_H as f32));
             { let mut rp = self.scratch.pass(enc); self.gpu.draw(&mut rp, &self.scenes[i], &self.batch, a..b, true); }

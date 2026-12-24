@@ -24,6 +24,8 @@ const DP_CAP: u32 = 20_000;
 /// Quarrels the village can carry at once.
 const MAX_FEUDS: usize = 2;
 const VETO_REST: u64 = 9600;
+/// A count worth exaggerating.
+pub(crate) const BIG: u32 = 10;
 
 plain!(DPhase { Calm, Build, Peak, Release } default Calm);
 plain!(Stage { Seeded, Omen, Active, Aftermath } default Seeded);
@@ -48,6 +50,8 @@ impl Bindings {
         for v in [if self.has_place { rng::hash_pos(1, self.place.x, 0, self.place.z) } else { 0 }, self.species.stable_hash(), self.belief.stable_hash(), self.past as u64, self.thing.key.stable_hash(), self.mark.stable_hash()] { h = rng::hash2(h, v); }
         h
     }
+    /// What may not repeat soon. Tales are keyed by their subject alone: the same ghost story is the same whoever tells it.
+    pub fn taboo_key(&self, t: &EventTemplate) -> u64 { if t.kind == EvKind::Legend && self.past == 0 { self.subject(t.id) } else { self.key(t.id) } }
     pub fn key(&self, template: Sym) -> u64 {
         let mut h = template.stable_hash();
         // A tale about one event is the same tale whoever tells it.
@@ -236,6 +240,7 @@ impl Director {
         if let Some((entry, tick, at, thing, count, is_law)) = foreign {
             let id = self.next_id(); let has_place = at != BlockPos::default();
             let mut tags: ArrayVec<Sym, 8> = ArrayVec::new(); tags.push(sym!("recorded")); tags.push(sym!("foreign")); if is_law { tags.push(sym!("law")); }
+            if count >= BIG { tags.push(sym!("big")); }
             let mut bind = Bindings { at, place: RegionId::of(at), has_place, count: count.max(1), when: tick, ..Default::default() };
             if let Some(t) = thing { if t.kind == ThingKind::Creature { bind.species = t.key; } else { bind.thing = t; } }
             self.push_past(Past { id, kind: EvKind::Legend, tier: EvTier::W, tick, entry: Some(entry), bind, title, tags, count: count.max(1), foreign: true, ..Default::default() });
@@ -260,6 +265,7 @@ impl Director {
             if w.registry().species(p.species).is_none() { bind.species = Sym::NONE; }
             let mut tags: ArrayVec<Sym, 8> = p.tags.iter().copied().take(6).collect(); tags.push(sym!("prehistory")); tags.push(sym!("recorded"));
             for t in &p.tags { let m = self.deeds.mark(*t, p.species, at, p.count.1.max(1), tick); m.bias = p.ago; m.label = p.count.0.clone(); }
+            if p.count.1 >= BIG { let _ = tags.try_push(sym!("big")); }
             self.push_past(Past { id, template: p.key, kind: EvKind::Legend, tier: EvTier::W, outcome: Outcome::Recorded, tick, bind, title: p.title.clone(), tags, count: p.count.1.max(1), ..Default::default() });
             self.record(ops, id, true, HistoryEntry { tick, kind: p.kind, title: p.title.clone(), text: p.text.clone(), cause, weight: 5, ..Default::default() });
         }
@@ -302,7 +308,7 @@ impl Director {
         // Tales owed to finished events come first; they cost nothing.
         if let Some(i) = self.legends.iter().position(|l| tick >= l.2 + 3 * BEAT || self.past.iter().any(|p| p.id == l.1 && p.entry.is_some())) {
             let (template, past, _) = self.legends.remove(i);
-            if let Some(ti) = lib.index(template) && !self.instances.is_full() && persona(self.personality).kind[EvKind::Legend.ix()] > 0 && let Some(b) = self.bind_past(w, &lib.templates[ti], past) && !self.is_taboo(b.key(template), tick) { self.seed(w, ti, b, true); return; }
+            if let Some(ti) = lib.index(template) && !self.instances.is_full() && persona(self.personality).kind[EvKind::Legend.ix()] > 0 && let Some(b) = self.bind_past(w, &lib.templates[ti], past) && !self.is_taboo(b.taboo_key(&lib.templates[ti]), tick) { self.seed(w, ti, b, true); return; }
         }
         // G1: the world must have noticed the player by tick 900. G2: a Turn must be on its way by tick 9600.
         if !self.g1 && tick >= 900 { if self.any_story { self.g1 = true; } else if let Some((i, b)) = self.pick(w, Pick::Whisper) { self.g1 = true; self.seed(w, i, b, true); return; } }
@@ -365,8 +371,7 @@ impl Director {
             if t.kind == EvKind::Feud && self.feuds.iter().filter(|f| f.stage != FeudStage::Settled).count() >= MAX_FEUDS { continue; }
             if !self.forbids_ok(w, t) || !self.needs_ok(w, t) { continue; }
             let Some(b) = self.bind(w, t) else { continue };
-            let key = b.key(t.id);
-            if !b.has_cause() || self.is_taboo(key, tick) { continue; }
+            if !b.has_cause() || self.is_taboo(b.taboo_key(t), tick) { continue; }
             // No new cause, no repeat: the same binding must have half again as many deeds behind it.
             if st.total > 0 && st.last_key == b.subject(t.id) && t.kind != EvKind::Legend && b.count < st.last_count + st.last_count / 2 + 1 { continue; }
             // Harm takes turns with everything else: the breather after a harmful Turn or Upheaval shrinks with the storyteller's appetite for it.
@@ -399,14 +404,14 @@ impl Director {
     fn seed(&mut self, w: &dyn WorldRead, i: usize, mut b: Bindings, free: bool) {
         let lib = library(); let t = &lib.templates[i]; let tick = w.tick(); let id = self.next_id();
         if !b.has_place && b.at == BlockPos::default() { b.at = self.probe.pos; b.place = RegionId::of(b.at); }
-        let key = b.key(t.id); let cause = self.cause(w, t, &b, id);
+        let key = b.taboo_key(t); let cause = self.cause(w, t, &b, id);
         self.instances.push(EventInstance { id, template: t.id, stage: Stage::Seeded, stage_start: tick, bind: b, cause, scale: 100, seeded: tick, last_near: tick, quiet_from: tick, persona: self.personality, bind_key: key, ..Default::default() });
         if let Some(st) = self.stats.get_mut(i) { st.last = tick; st.total = st.total.saturating_add(1); if st.recent.is_full() { st.recent.remove(0); } st.recent.push(tick); st.last_key = b.subject(t.id); st.last_count = b.count; }
         self.tier_last[t.tier.ix()] = tick; self.tier_any[t.tier.ix()] = true;
         if !free { self.dp = self.dp.saturating_sub(TIER_COST[t.tier.ix()] * 100); }
         if t.needs_peak() { self.pending = id; }
         // A tale about one particular event is told once.
-        self.add_taboo(key, tick + if b.past != 0 { TABOO_TOLD } else { TABOO_REPEAT });
+        self.add_taboo(key, tick + if b.past != 0 { TABOO_TOLD } else if t.kind == EvKind::Legend { TABOO_REVERT } else { TABOO_REPEAT });
     }
     /// The rail context of one event at this moment.
     pub(crate) fn ctx<'a>(&self, w: &'a dyn WorldRead, kind: EvKind, tier: EvTier, harmful: bool, warned: u32, base_named: bool, faded: bool) -> rails::Ctx<'a> {

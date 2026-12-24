@@ -1,0 +1,34 @@
+name: Windows smoke test
+on: { workflow_dispatch: { inputs: { tag: { description: release tag, required: true } } } }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env: { GH_TOKEN: "${{ github.token }}", WORLDSHAPER_HOME: "${{ github.workspace }}\\home" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch build
+        shell: pwsh
+        run: |
+          gh release download "${{ inputs.tag }}" -p "*windows*.zip" -D dl
+          Expand-Archive dl\*.zip app
+          Get-ChildItem -Recurse app | Select-Object FullName, Length
+          "exe=$((Get-ChildItem -Recurse app -Filter *.exe | Select-Object -First 1).FullName)" >> $env:GITHUB_ENV
+      - name: Simulation without graphics
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $p = Start-Process $env:exe -ArgumentList 'headless','--persona','builder','--minutes','3','--json','headless.json' -PassThru -NoNewWindow -RedirectStandardOutput h.out -RedirectStandardError h.err
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); "timed out" }
+          "exit $($p.ExitCode)"; Get-Content h.out,h.err -Tail 60; if (Test-Path headless.json) { Get-Content headless.json -TotalCount 60 }
+      - name: Real game offscreen (software graphics)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $p = Start-Process $env:exe -ArgumentList 'bot','--script','.github/windows-smoke.txt','--shots','shots' -PassThru -NoNewWindow -RedirectStandardOutput b.out -RedirectStandardError b.err
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); "timed out" }
+          "exit $($p.ExitCode)"; Get-Content b.out,b.err -Tail 80; Get-ChildItem shots -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-smoke, path: "shots\n*.json\n*.out\n*.err", if-no-files-found: ignore }

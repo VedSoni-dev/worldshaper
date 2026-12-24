@@ -1,0 +1,15 @@
+size 1280 720
+world classic
+ui play
+wait_playing 240
+wait 5
+shot win_spawn
+tap E
+wait 2
+shot win_pack
+tap E
+key W down
+wait 5
+key W up
+shot win_walk
+quit

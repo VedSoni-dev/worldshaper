@@ -269,7 +269,7 @@
     look: (base: 0x5E7388, accent: 0xD3D8D2, pattern: Speckle, contrast: 20, top: 0x4C5F74),
     body: (plan: Worm, tail_pct: 100, head_pct: 100, girth_pct: 220, ears: 0, wings: true, carry: "lost_things"),
     drops: [(item: (kind: Item, key: "lost_glove"), min: 2, max: 4, chance_pct: 100), (item: (kind: Item, key: "blubber"), min: 2, max: 4, chance_pct: 100), (item: (kind: Item, key: "map_shard"), min: 1, max: 2, chance_pct: 100)],
-    habitat: (biomes: ["stranded_reef", "saltflat", "glass_dunes", "palm_strand"], weight: 1, group_min: 1, group_max: 1, y_min: 92, y_max: 220, light_min: 0, light_max: 15),
+    habitat: (biomes: ["stranded_reef", "saltflat", "glass_dunes", "palm_strand", "dry_steppe", "shore"], weight: 1, group_min: 1, group_max: 1, y_min: 92, y_max: 220, light_min: 0, light_max: 15),
     voice: "voice_low",
     rules: [
         // Anything dropped is somebody's.
@@ -646,7 +646,7 @@
     look: (base: 0xB5623E, accent: 0xF0C66A, pattern: Leaves, contrast: 50, top: 0x8F4632),
     body: (plan: Bird, leg_pct: 90, neck_pct: 90, tail_pct: 230, head_pct: 105, girth_pct: 140, horns: 1, ears: 0, wings: true),
     drops: [(item: (kind: Item, key: "twice_feather"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "char"), min: 1, max: 1, chance_pct: 60)],
-    habitat: (biomes: ["ember_steppe", "flatcrown_veldt", "singing_mesa"], weight: 4, group_min: 1, group_max: 3, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
+    habitat: (biomes: ["ember_steppe", "flatcrown_veldt", "singing_mesa", "dry_steppe"], weight: 4, group_min: 1, group_max: 3, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
     voice: "bird",
     rules: [
         // Dying, more often than not, does not take.

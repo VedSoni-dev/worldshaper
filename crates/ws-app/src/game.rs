@@ -694,6 +694,8 @@ impl Game {
         for i in 0..self.pressed.len() {
             match self.pressed[i] {
                 Action::Dig => { if player.target_entity.is_none() { s.sim.send(Command::Dig(true)); self.digging = true; } else { s.sim.send(Command::Attack); } }
+                // T begins a conversation, not only right click: the margin note says so.
+                Action::Talk => if hud.talk.is_none() && !player.target_entity.is_none() && snap.ents.iter().any(|e| e.id == player.target_entity && e.kind == EntKind::Villager) { s.sim.send(Command::Use); },
                 Action::Use => { use_now = true; self.use_repeat_at = now + 0.28; }
                 Action::Pick => s.sim.send(Command::Pick),
                 Action::Drop => s.sim.send(Command::DropSlot { slot: hud.selected, all: self.mods.2 }),

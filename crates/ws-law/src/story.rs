@@ -32,7 +32,7 @@ pub struct Story {
     pub errands: Errands, /** the crate the player had open last tick (the sim's own note) */ pub last_crate: Option<BlockPos>,
     pending: Vec<Sym>, next_card: u64, notes: Vec<Note>, next_note: u64,
     talked: Vec<EntityId>, gave: Vec<(Sym, u16)>, killed: Vec<(Sym, u32)>, fed: Vec<(Sym, u32)>, hits: Vec<(Sym, u16)>,
-    turns: Vec<(Sym, u32)>, misses: u8, held: bool, denied: u16, blocks: Vec<(BlockPos, Sym, bool)>, later: Vec<(u64, BlockPos, Sym)>, after_day: u64,
+    turns: Vec<(Sym, u32)>, misses: u8, held: bool, denied: u16, twice: u16, blocks: Vec<(BlockPos, Sym, bool)>, later: Vec<(u64, BlockPos, Sym)>, after_day: u64,
     /// Names of people the authored list does not know, told by the sim.
     names: Vec<(Sym, String)>, at: BlockPos,
     /// One-of-a-kind places of this world. Derived: the sim sets it after a start or a load.
@@ -171,7 +171,7 @@ impl Story {
                 (Find::Craft(k), Crafted { thing, .. }) => me && thing.key == *k, _ => false,
             });
             if !hit { continue; }
-            if again { let l = self.voice("leaf_again", w.seed()); self.say(&c.title, &l); } else { self.found(w, i, by, ops); }
+            if again { let bit = 1 << c.leaf.as_ref().map(|l| l.n).unwrap_or(0); if self.twice & bit != 0 { continue; } self.twice |= bit; let l = self.voice("leaf_again", w.seed()); self.say(&c.title, &l); } else { self.found(w, i, by, ops); }
         }
     }
     /// Where the player stands, and with whom.
@@ -220,12 +220,13 @@ impl Story {
     /// The chronicler speaks: a text too long for one note becomes several, one after another.
     pub(crate) fn say(&mut self, title: &str, text: &str) {
         let mut cur = String::new();
-        for s in sentences(text) { if !cur.is_empty() && cur.chars().count() + s.chars().count() + 1 > 215 { self.notes.push(Note { title: title.into(), text: std::mem::take(&mut cur) }); } if !cur.is_empty() { cur.push(' '); } cur.push_str(s); }
-        if !cur.is_empty() { self.notes.push(Note { title: title.into(), text: cur }); }
+        for s in sentences(text) { if !cur.is_empty() && cur.chars().count() + s.chars().count() + 1 > 215 { let t = std::mem::take(&mut cur); self.note(title, &t); } if !cur.is_empty() { cur.push(' '); } cur.push_str(s); }
+        if !cur.is_empty() { self.note(title, &cur); }
         if self.notes.len() > 32 { self.notes.drain(..self.notes.len() - 32); }
     }
+    fn note(&mut self, title: &str, t: &str) { self.notes.push(Note { title: text::clean(title, 80), text: text::clean(t, limits::LORE_LEN) }); }
     /// Only how it begins: the whole of it is in the book.
-    fn brief(&mut self, title: &str, text: &str) { self.notes.push(Note { title: title.into(), text: opening(text, 235) }); }
+    fn brief(&mut self, title: &str, text: &str) { self.note(title, &opening(text, 235)); }
     pub(crate) fn voice(&mut self, pool: &str, seed: u64) -> String {
         let k = Sym::new(pool); let n = match self.turns.iter_mut().find(|t| t.0 == k) { Some(t) => { t.1 += 1; t.1 - 1 } None => { self.turns.push((k, 1)); 0 } };
         story_lib().line(pool, seed, n).to_string()
@@ -244,7 +245,7 @@ impl Story {
             self.brief(&c.title, text); self.out.titles.push((c.title.clone(), l.law.clone(), sym!("leaf")));
             ops.push(Op::Record(Box::new(HistoryEntry { tick, kind: EntryKind::Discovery, title: c.title.clone(), text: text.clone(), cause: self.cause("You found a page torn out of this book.", at), weight: 80, ..Default::default() })));
             if let Some(g) = l.gift { ops.push(Op::Emit(Box::new(Event { tick, pos: at, actor: EntityId::PLAYER, kind: EventKind::Recorded { kind: Sym::new(&format!("gift.raise.{}", g.label().to_lowercase())) } }))); self.say(g.label(), &format!("The page taught you something on its way into your pack. Look under {}.", g.label())); }
-        } else { self.notes.push(Note { title: c.title.clone(), text: opening(text, 215) }); }
+        } else { self.note(&c.title, &opening(text, 215)); }
         if k == sym!("noon_oak") {
             // The law nobody wrote. It does next to nothing, and undoing it does nothing at all.
             let l = Law { key: sym!("story.noon_oak"), name: "No Shadow at Noon".into(), text: "For as long as it takes to say a name, the Founder's Oak throws no shadow. Nobody is entered as the cause.".into(), icon: sym!("elder_sapling"), tags: vec![sym!("story"), sym!("aspect:story_oak")], mods: vec![PropMod { sel: Sel::tagged(Kinds::BLOCK, sym!("leaf")), prop: Prop::Opaque, op: Math::Sub, v: 4 }], scope: LawScope::Sphere { center: BlockPos::new(-9, 108 + w.settings().sea_level as i32 - 96, -71), r: 10 }, strength: 60, cause: Cause { kind: CauseKind::Origin, actor: "nobody".into(), line: "Nobody did anything. I looked twice.".into(), at, ..Default::default() }, ..Default::default() };
@@ -263,7 +264,7 @@ impl Story {
             if self.misses >= 3 { self.misses = 0; if let Some(t) = lib.threads.iter().find(|t| self.has(t.a) && self.has(t.b) && !self.linked(t.a, t.b)) { l = format!("{l} Try '{}'. It has a friend on this page.", self.title(t.a)); } else { l = format!("{l} Nothing else on this page wants tying yet. Go and find more."); } }
             self.say("It will not hold", &l); return false;
         };
-        self.misses = 0; self.links.push((t.a, t.b)); self.sig += 1; self.notes.push(Note { title: "The thread holds".into(), text: opening(&t.line, 235) });
+        self.misses = 0; self.links.push((t.a, t.b)); self.sig += 1; self.note("The thread holds", &opening(&t.line, 235));
         self.truths(); true
     }
     /// What the tied threads add up to. The last truths wait until enough of the Leaves have been read to bear them.

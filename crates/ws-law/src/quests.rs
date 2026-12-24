@@ -160,8 +160,9 @@ impl Errands {
                 _ => { let g = if h.who.is_none() { near.iter().find(|e| !self.open.iter().any(|o| o.who == e.species)) } else { near.iter().find(|e| e.id == h.who) }; if g.is_none() { continue; } g }
             };
             self.hooks.remove(hi); self.next_gen = tick + GEN_GAP; self.serial += 1;
+            let cap = |s: String| text::clean(&s, limits::NAME_LEN);
             let what = if h.bound.key.is_some() { reg.name(h.bound).to_lowercase() } else { h.what.clone() };
-            let o = Open { giver: giver.map(|g| g.id).unwrap_or(EntityId::NONE), who: giver.map(|g| g.species).unwrap_or(Sym::NONE), name: giver.map(|g| st.name_of(g.species)).unwrap_or_default(), bound: h.bound, what: if h.what.is_empty() { what } else { h.what }, place: crate::echo::place_name(w, h.at), at: h.at, ..Default::default() };
+            let o = Open { giver: giver.map(|g| g.id).unwrap_or(EntityId::NONE), who: giver.map(|g| g.species).unwrap_or(Sym::NONE), name: giver.map(|g| st.name_of(g.species)).unwrap_or_default(), bound: h.bound, what: cap(if h.what.is_empty() { what } else { h.what }), place: text::clean(&crate::echo::place_name(w, h.at), limits::NAME_LEN), at: h.at, ..Default::default() };
             self.begin(w, st, d, true, o, ops); return;
         }
     }
@@ -227,7 +228,7 @@ impl Errands {
         if end.regard != 0 { let k = if o.who.is_some() { o.who } else { Sym::NONE }; if k.is_some() { upd(&mut self.regard, k, 0, |r| (r + end.regard as i16).clamp(-300, 300)); } }
         if let Some(k) = end.weather { ops.push(Op::Weather { kind: k, ticks: 3600 }); }
         if let Some((k, n)) = end.brings { let k = if k == sym!("bound") { o.bound.key } else { k }; if let Some(p) = w.entity(EntityId::PLAYER) && reg.species_ix.contains_key(&k) { let a = BlockPos::from_vec(p.pos); let (x, z) = (a.x + 14, a.z - 9); ops.push(Op::Spawn { species: k, at: BlockPos::new(x, w.surface_y(x, z).unwrap_or(a.y), z), count: n.min(limits::SPAWN_COUNT), r: 4 }); } }
-        self.closed.push(Closed { id: o.id, def: d.key, way, who: o.who, tick, title: fill(&d.title), text }); st.sig += 1;
+        self.closed.push(Closed { id: o.id, def: d.key, way, who: o.who, tick, title: text::clean(&fill(&d.title), 80), text: text::clean(&text, limits::LORE_LEN * 2) }); st.sig += 1;
     }
 
     // ---------- the ribbon ----------

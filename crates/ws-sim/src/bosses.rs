@@ -472,7 +472,9 @@ fn run(w: &mut World, f: &mut Fight) -> bool {
         // a nudge after a minute of plain fighting
         if f.stage == FightStage::Fight && f.tricks == 0 && f.told & 4 == 0 && f.struck_at != 0 && now > f.began + 1200 && !def.trick.clue.is_empty() { f.told |= 4; w.render.push(RenderEvent::Toast { title: def.name.clone(), text: def.trick.clue.clone(), icon: sym!("page"), entry: EntryId(0) }); }
         // carried off its ground altogether (a leap, a throw, a hole it blew itself): it is simply back
-        if (hdist(pos, center) > f.r + 14.0 || pos.y < center.y - 3.8) && w.moves.mover(who).is_some_and(|m| m.cur.is_none()) && let Some(back) = stand_near(w, center) {
+        let off = hdist(pos, center);
+        if (off > f.r + 14.0 || pos.y < center.y - 3.8) && w.moves.mover(who).is_some_and(|m| m.cur.is_none() || off > f.r + 18.0) && let Some(back) = stand_near(w, center) {
+            if let Some(m) = w.moves.mover_mut(who) { m.cancel(); }
             w.fx(pos + Vec3::Y, sym!("smoke"), 0, 12); if let Some(e) = w.ents.get_mut(who) { e.pos = back; e.prev = e.pos; e.vel = Vec3::ZERO; e.brain.route.clear(); } w.fx(center + Vec3::Y, sym!("smoke"), 0, 12);
             return true;
         }

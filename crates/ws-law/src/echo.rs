@@ -175,7 +175,7 @@ impl EchoState {
                     let wit = self.witnesses(w, at, *who);
                     self.plant(w, Deed::KilledPerson, false, 100, Ref { id: *who, key, at, alive: false }, at, wit, &[(Slot::Grave, Ref { at, alive: true, ..Default::default() })], 0);
                 } else if let Some(d) = reg.species(*species) {
-                    if has(&d.tags, "giant") { let wit = self.witnesses(w, at, *who); self.plant(w, Deed::SlewGiant, true, 70, Ref { id: *who, key: *species, at, alive: false }, at, wit, &[], 0); return; }
+                    if has(&d.tags, "giant") { let wit = self.witnesses(w, at, *who); self.plant(w, Deed::SlewGiant, true, 70, Ref { id: *who, key: *species, at, alive: false }, at, wit, &[(Slot::Place, Ref { at, alive: true, ..Default::default() })], 0); return; }
                     // It was at someone's throat: that someone was saved.
                     if let Some(i) = self.defended.iter().position(|d| d.0 == *who) { let (_, v, _) = self.defended.remove(i); if let Some(p) = self.people.iter().find(|p| p.id == v && p.alive) { let r = Ref { id: v, key: p.key, at: p.at, alive: true }; let wit = self.witnesses(w, at, v); self.plant(w, Deed::SavedPerson, true, 80, r, at, wit, &[(Slot::Pack, Ref { key: *species, at, alive: true, ..Default::default() })], 0); } return; }
                     // One of its own was standing by: a parent, a mate, a packmate. Once per kind and day.

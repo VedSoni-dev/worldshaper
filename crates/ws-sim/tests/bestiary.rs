@@ -103,3 +103,30 @@ fn find_biome(w: &World, key: &str) -> Option<(i32, i32)> {
         println!("{biome}: without the newcomers mean {} peak {}, with them mean {} peak {}", got[0].0, got[0].1, got[1].0, got[1].1);
         assert!(got[1].0 as f32 <= got[0].0 as f32 * 1.35 + 8.0, "{biome} got crowded: {got:?}"); }
 }
+
+/// Whoever stands against a creature with a `Touched` rule is noticed: the player, and other animals.
+#[test] fn being_touched_is_felt() {
+    let mut w = quiet(); let at = w.player.pos;
+    let id = ws_sim::spawn::spawn_creature(&mut w, Sym::new("skyhanger"), at + Vec3::new(0.3, 0.0, 0.0)).expect("skyhanger"); let _ = id;
+    let mut light = false; for _ in 0..30 { step(&mut w, 1); light |= w.player.eff.get(Prop::Levity) >= 25; } assert!(light, "touching a skyhanger changed nothing");
+    clear(&mut w); step(&mut w, 260);
+    let far = beside(&w, 9.0); let a = ws_sim::spawn::spawn_creature(&mut w, Sym::new("hoarmoth"), far).expect("moth"); let b = ws_sim::spawn::spawn_creature(&mut w, Sym::new("woolback"), far).expect("woolback"); let v0 = prop(&w, b, Prop::Speed);
+    let mut slow = false; for _ in 0..40 { let p = w.ents.get(b).map(|e| e.pos).expect("woolback"); if let Some(m) = w.ents.get_mut(a) { m.pos = p; } step(&mut w, 1); slow |= prop(&w, b, Prop::Speed) + 10 < v0; } assert!(slow, "the hoarmoth's touch was not felt");
+}
+/// From the start of the world, how far one has to walk to where each of them lives.
+#[test] #[ignore] fn how_far_to_each() {
+    let w = quiet(); let mut w2 = World::new(WorldSettings { ai_enabled: false, ..Default::default() }, &PlayerProfile::default()); settle(&mut w2); step(&mut w2, 1); drop(w);
+    let t0 = std::time::Instant::now(); let m = ws_sim::spawn::nearest_homes(&w2, 0, 0, 48); println!("97 x 97 cells in {:.0} ms", t0.elapsed().as_secs_f64() * 1000.0);
+    let mut all: Vec<(u32, Sym)> = mine().into_iter().map(|k| (m.get(&k).map(|x| x.0).unwrap_or(99_999), k)).collect(); all.sort(); for (d, k) in &all { println!("{k:<16} {d}"); }
+}
+
+/// The three gentle giants are where the land says they are: go there and one is standing in view before three minutes are out.
+#[test] fn the_giants_can_be_met() {
+    let mut w = World::new(WorldSettings { mode: GameMode::Peaceful, ai_enabled: false, ..Default::default() }, &PlayerProfile::default()); settle(&mut w); step(&mut w, 1);
+    let homes = ws_sim::spawn::nearest_homes(&w, 0, 0, 40);
+    for k in ["strollhill", "riverlong", "keepwhale"] {
+        let (far, at) = *homes.get(&Sym::new(k)).unwrap_or_else(|| panic!("no {k} within 2.5 km")); let (x, z) = (at.x + 55, at.z); let y = w.generator.surface(x, z).y.max(w.settings.sea_level as i32);
+        settle(&mut w); w.advance(&[Command::Teleport { x: x as f32 + 0.5, y: y as f32 + 3.0, z: z as f32 + 0.5 }]);
+        let mut t = 0; while t < 3600 && !w.ents.list.iter().any(|e| e.alive && e.species.as_str() == k) { step(&mut w, 1); w.player.hp = w.player.hp_max; t += 1; }
+        let d = w.ents.list.iter().find(|e| e.alive && e.species.as_str() == k).map(|e| e.pos.distance(w.player.pos)); println!("{k}: home {far} m from the start, there after {} s, {:?} m away", t / 20, d.map(|d| d as u32)); assert!(d.is_some(), "{k} was not at home at {at:?}"); }
+}

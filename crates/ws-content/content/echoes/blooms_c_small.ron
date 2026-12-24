@@ -41,8 +41,8 @@
  ],
  after: 1800, silence: (text: "You both went sideways, breathing in. {subject} said 'evening'. It was the first word in days, and there was nothing whatever the matter with it.")),
 (id: "c_wild_garden", deeds: [Spared, Restored, SlewGiant], place: Wild, min_ripe: 45, weight: 8,
- title: "You have been here before",
- text: ["You know this place, though it is a long way from {place}. The birds do not go up when you come. Something has been telling them about you, ahead of you, tree to tree. You would like to know what it said."],
+ title: "They have heard of you",
+ text: ["You have not been this way before, that you know of. The birds do not go up when you come. Something has been telling them about you, ahead of you, tree to tree. You would like to know what it said."],
  open: [Law("echo_soft_ground", 6000), SpawnKind("bird", 3), Fx(Player, "petals", "bird")],
  outs: [
   (id: "planted", kind: Kind, by: Plant(2), text: "You planted something, to be going on with. By the evening it had been inspected, turned over, and put back slightly to the left, where it would get more sun.", then: [Law("echo_soft_ground", 12000)]),

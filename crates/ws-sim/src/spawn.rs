@@ -124,12 +124,35 @@ fn habitat_fits(h: &Habitat, biome: Sym) -> bool { h.weight > 0 && (h.biomes.is_
 
 /// Fill (or top up for species invented since) the table of a cell from the habitats that fit `biome`.
 fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
-    let n_species = w.reg.species.len() as u16;
     let seen = w.creatures.pops.get(&cell).map(|p| p.species_seen);
-    if seen == Some(n_species) || (seen.is_none() && w.creatures.pops.len() >= 4096) { return; }
+    if seen == Some(w.reg.species.len() as u16) || (seen.is_none() && w.creatures.pops.len() >= 4096) { return; }
+    let old = w.creatures.pops.remove(&cell);
+    let pop = table(w, cell, biome, old);
+    w.creatures.pops.insert(cell, pop);
+}
+/// Gentle giants (no fight belongs to them) each have one home cell in every square of `HAUNT` x `HAUNT` cells, on ground that
+/// suits them, so that somebody who crosses their country meets one instead of hearing about it.
+const HAUNT: i32 = 8;
+fn gentle_giant(d: &SpeciesDef, k: &crate::entity::Kind) -> bool { k.bits & crate::entity::K_GIANT != 0 && d.props.get(Prop::Aggressive) < 40 && d.habitat.weight > 0 && !d.habitat.in_caves && crate::moves::lib().boss_of(d.key).is_none() }
+fn haunts(w: &World, i: usize, d: &SpeciesDef, cell: (i32, i32)) -> bool {
+    let sq = (cell.0.div_euclid(HAUNT), cell.1.div_euclid(HAUNT));
+    for t in 0..16 {
+        let h = rng::hash_pos(w.seed ^ 0x6861_756e, sq.0, i as i32 * 32 + t, sq.1);
+        let c = (sq.0 * HAUNT + (h % HAUNT as u64) as i32, sq.1 * HAUNT + ((h >> 16) % HAUNT as u64) as i32); let (x, z) = (c.0 * 64 + 32, c.1 * 64 + 32);
+        let suits = |x: i32, z: i32| { let s = w.generator.surface(x, z); s.water == d.habitat.in_water && w.reg.biomes.get(s.biome as usize).is_some_and(|b| habitat_fits(&d.habitat, b.key)) };
+        // room for something that size: the middle and most of what is round it
+        if suits(x, z) && [(20, 0), (-20, 0), (0, 20), (0, -20)].iter().filter(|(dx, dz)| suits(x + dx, z + dz)).count() >= if d.habitat.in_water { 1 } else { 3 } { return c == cell; }
+    }
+    false
+}
+/// Who lives in a cell, from the seed, its biome and the species known. `old` = what it held when fewer species were known.
+fn table(w: &World, cell: (i32, i32), biome: Sym, old: Option<CellPop>) -> CellPop {
+    let n_species = w.reg.species.len() as u16; let seen = old.as_ref().map(|p| p.species_seen);
     let reg = w.reg.clone(); let first = seen.unwrap_or(0) as usize;
     let mut rng = Rng::new(w.seed, first as u64, rng::hash_pos(0x706f, cell.0, first as i32, cell.1), 0x706f70);
-    let mut pop = w.creatures.pops.remove(&cell).unwrap_or_default();
+    let mut pop = old.unwrap_or_default();
+    // the gentle giant of this square comes first, beside the usual neighbours
+    if w.settings.creature_pct > 0 { for (i, d) in reg.species.iter().enumerate().skip(first) { if w.creatures.kinds.get(i).is_some_and(|k| gentle_giant(d, k)) && habitat_fits(&d.habitat, biome) && haunts(w, i, d, cell) { pop.rows.push(PopRow { species: d.key, n: 1, cap: 1, empty_since: 0 }); } } }
     for cat in [CAT_GRAZER, CAT_PREDATOR, CAT_DARK] {
         // hunters hold territories: at 100 % density two cells in three have none
         if cat == CAT_PREDATOR && rng::hash_pos(w.seed ^ 0x7072, cell.0, 0, cell.1) % 300 >= w.settings.creature_pct as u64 { continue; }
@@ -144,6 +167,7 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
             if cat != CAT_PREDATOR && rng::hash_pos(w.seed ^ 0x7465, cell.0, i as i32, cell.1) % (4 + d.habitat.group_max.max(1) as u64) * 100 >= 4 * w.settings.creature_pct.max(25) as u64 { continue; }
             // a den's own pack is the only one of its kind around it
             if w.creatures.packs.iter().any(|p| p.species == d.key && (p.center.x - (cell.0 * 64 + 32)).abs().max((p.center.z - (cell.1 * 64 + 32)).abs()) < p.r as i32 + 128) { continue; }
+            if gentle_giant(d, k) { continue; }
             // giants and bosses are events: one cell in 48 can hold a given one, and only one of it
             if k.bits & crate::entity::K_GIANT != 0 && !rng::hash_pos(w.seed ^ 0x6769, cell.0, i as i32, cell.1).is_multiple_of(48) { continue; }
             weights.push((i as u16, d.habitat.weight as u32));
@@ -167,7 +191,18 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
         }
     }
     pop.species_seen = n_species;
-    w.creatures.pops.insert(cell, pop);
+    pop
+}
+/// How far the nearest cell is that holds each species, in metres from (x, z), looking `r` cells far. Read from the seed alone,
+/// nothing is loaded: for tests, tools and anybody who wants to say "I heard there is one to the north".
+pub fn nearest_homes(w: &World, x: i32, z: i32, r: i32) -> std::collections::BTreeMap<Sym, (u32, BlockPos)> {
+    let mut m: std::collections::BTreeMap<Sym, (u32, BlockPos)> = Default::default(); let o = cell_of(x, z);
+    for cz in o.1 - r..=o.1 + r { for cx in o.0 - r..=o.0 + r {
+        let (mx, mz) = (cx * 64 + 32, cz * 64 + 32); let s = w.generator.surface(mx, mz); let Some(b) = w.reg.biomes.get(s.biome as usize) else { continue };
+        let d = (((mx - x) as f32).powi(2) + ((mz - z) as f32).powi(2)).sqrt() as u32;
+        for row in table(w, (cx, cz), b.key, None).rows { let at = BlockPos::new(mx, s.y, mz); m.entry(row.species).and_modify(|e| if d < e.0 { *e = (d, at) }).or_insert((d, at)); }
+    } }
+    m
 }
 
 /// Where a species with this habitat can stand in the column of cells at (x, z).
@@ -239,7 +274,7 @@ pub fn step(w: &mut World) {
         let hostile = k.cat != CAT_GRAZER || k.bits & crate::entity::K_GIANT != 0 || props.get(Prop::Aggressive) >= 50;
         if hostile {
             // the first two days belong to the player; and nothing dangerous materialises among the houses
-            if k.bits & crate::entity::K_GIANT != 0 && w.time.day < 2 { continue; }
+            if k.bits & crate::entity::K_GIANT != 0 && w.time.day < 2 && !gentle_giant(d, &k) { continue; }
             let mut folk = false; w.ents.for_near(at, 40.0, |_, o| { if o.kind == EntKind::Villager { folk = true; } });
             if folk { continue; }
             let eye = w.player.eye_pos(); let to = at + Vec3::Y - eye; let dist = to.length();

@@ -1,7 +1,7 @@
 // Blooms about beasts, made things, burned and mended ground, and what people come to believe.
 [
 // ------------------------------------------------------------------ one of its own stood by
-(id: "kp_grown", big: true, deeds: [KilledParent], has: [Young], place: Wild, min_ripe: 75, min_signs: 3, harm: true, weight: 20,
+(id: "kp_grown", fierce: true, big: true, deeds: [KilledParent], has: [Young], place: Wild, min_ripe: 75, min_signs: 3, harm: true, weight: 20,
  title: "The one that watched",
  text: ["It was half this size when you killed what it was standing next to. It has been behind you since the stream. It is not hiding. It has come to be looked at, first."],
  open: [Come(Young), Nemesis(Young), Fx(Young, "dust", "growl")],
@@ -23,7 +23,7 @@
   (id: "drove", kind: Fair, by: Leave(700), text: "You went out until it had gone. It had not gone far. It is under the hedge. It comes out when you are not looking and goes and lies in your doorway, to get the good of it.", then: [Mood(Young, Sorrow, 60)]),
  ],
  after: 5000, silence: (text: "In the morning it had gone. It had left the way it came, nose down, following you backwards, all the way to {place}.")),
-(id: "kp_no_more", deeds: [KilledParent, UsedPower], has: [Pack], place: AtPlace, min_ripe: 65, weight: 12,
+(id: "kp_no_more", fierce: true, deeds: [KilledParent, UsedPower], has: [Pack], place: AtPlace, min_ripe: 65, weight: 12,
  title: "No {pack} at {place}",
  text: ["You have been here a good while and not heard one. There used to be {pack} at {place}. Something has eaten the bark off every tree to the height of a shoulder, and there is nothing left that would have eaten it."],
  open: [Law("echo_empty_wood", 9000), SpawnKind("dark", 1)],
@@ -46,7 +46,7 @@
  ],
  after: 3600, silence: (text: "They stood till moonset and then went off in single file. They have done it every month since. I have marked the day.")),
 // ------------------------------------------------------------------ let go
-(id: "sp_between", big: true, deeds: [Spared], good: true, has: [Beast], place: Wild, min_ripe: 70, weight: 22,
+(id: "sp_between", fierce: true, big: true, deeds: [Spared], good: true, has: [Beast], place: Wild, min_ripe: 70, weight: 22,
  title: "It stood between",
  text: ["They had you from three sides. Then one of them turned round. It has an old wound on it that you would know anywhere, since you made it. It has put its back to you, and its teeth to the rest."],
  open: [Spawn(Pack, 2), Come(Beast), Fx(Beast, "dust", "growl"), Law("echo_safe_passage", 9000)],
@@ -57,7 +57,7 @@
   (id: "ran", kind: Away, by: Leave(300), text: "It held them and you ran. That was sensible. When you looked back it was still holding them, and was not looking to see whether you had got away. It took that for granted.", then: [Ripen(0)]),
  ],
  after: 2400, silence: (text: "Nothing happened, for quite a long time, on all four sides. Then they went. It went last, limping a little, on the leg you left it.")),
-(id: "sp_on_the_step", deeds: [Spared, KilledParent], has: [Beast], place: Home, min_ripe: 45, weight: 12,
+(id: "sp_on_the_step", fierce: true, deeds: [Spared, KilledParent], has: [Beast], place: Home, min_ripe: 45, weight: 12,
  title: "Something left on the step",
  text: ["There is a dead longear at {home}. It has been laid out straight, and nothing has been eaten off it. There are prints. One of the four is lighter than the others. You remember that leg."],
  open: [Give("raw_meat", 2), Fx(Home, "", "howl")],
@@ -67,7 +67,7 @@
   (id: "hunted", kind: Hard, by: Kill(Beast), text: "You followed the prints back and finished what you had begun. It had heard you coming. It had got up to meet you.", then: [Law("echo_hunted_ground", 12000), Plant(KilledParent, Pack, false)]),
  ],
  after: 9000, silence: (text: "There was another a week later, and then another. It cannot think why you do not eat. It is getting quite worried about you.", then: [Give("raw_meat", 1)])),
-(id: "sp_somebody_elses_sheep", deeds: [Spared], has: [Beast], place: Village, min_ripe: 60, weight: 14,
+(id: "sp_somebody_elses_sheep", fierce: true, deeds: [Spared], has: [Beast], place: Village, min_ripe: 60, weight: 14,
  title: "It had to eat something",
  text: ["What you let go has been at the flock. Two ewes. {village} knows that it was you who had it down and did not finish it. Nobody has said so. They have mentioned, several times, which animal it was."],
  open: [Mood(Witness, Anger, 50), Tale("The stranger had that beast beaten and let it go, and it came for the flock.")],

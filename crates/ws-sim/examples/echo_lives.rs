@@ -11,7 +11,7 @@ struct Bot { life: Life, block: u64, spot: usize, said: usize, prey: EntityId, t
 
 fn item(k: &str, n: u16) -> ItemStack { let s = Sym::new(k); let t = if ws_content::content().registry.item_ix.contains_key(&s) { Thing::item(s) } else { Thing::block(s) }; ItemStack::new(t, n) }
 fn kit(w: &mut World) {
-    let s = &mut w.inv.slots; let mut blade = item("blade", 1); blade.material = sym!("harrow"); s[0] = blade; s[1] = item("bread", 60); s[2] = item("plank", 60); s[3] = item("torch", 60); s[4] = item("paleleaf_sapling", 60); s[5] = item("striker", 1); s[6] = item("cooked_meat", 60);
+    let s = &mut w.inv.slots; let mut blade = item("blade", 1); blade.material = sym!("harrow"); s[0] = blade; s[1] = item("bread", 60); s[2] = item("plank", 60); s[3] = item("torch", 60); s[4] = item("paleleaf_sapling", 60); s[5] = item("striker", 1); s[6] = item("cooked_meat", 60); if s[7].is_empty() { s[7] = item("pick", 1); s[7].material = sym!("harrow"); }
     w.inv.touch(); if w.player.hp > 0 { w.player.food = 90_000; }
 }
 fn ground(w: &World, x: f32, z: f32) -> f32 { let (x, z) = (x.floor() as i32, z.floor() as i32); let mut y = w.height_at(x, z).unwrap_or(110); while y > 1 && !w.solid(BlockPos::new(x, y - 1, z)) { y -= 1; } y as f32 }
@@ -48,7 +48,7 @@ impl Bot {
         // the book, read once in a while: tie what belongs together
         if t.is_multiple_of(1800) { let st = &w.story; let cards: Vec<Sym> = st.cards.iter().map(|c| c.key).collect(); if let Some(th) = story_lib().threads.iter().filter(|th| cards.contains(&th.a) && cards.contains(&th.b) && !st.links.contains(&(th.a, th.b))).nth(0) { self.links += 1; out.push(Command::LinkClues { a: th.a, b: if self.links.is_multiple_of(4) { cards[self.links % cards.len()] } else { th.b } }); } }
         if self.answer(w, out) { return; }
-        let session = t / 1200; let s = t % 1200; let people = folk(w); if people.is_empty() { return; }
+        let session = t / 1200; let s = t % 1200; if s < 3 || (self.life == Life::Finale && !matches!(session % 6, 0 | 4) && w.player.digging) { out.push(Command::Dig(false)); } let people = folk(w); if people.is_empty() { return; }
         let key = |k: &str| people.iter().find(|p| p.1.as_str() == k).copied();
         let pal = |n: usize| people.get(n % people.len()).copied();
         match (self.life, session % 6) {
@@ -67,7 +67,7 @@ impl Bot {
             } else if self.life == Life::Finale && s % 600 > 60 {
                 // open the strongbox beside you
                 let p = BlockPos::from_vec(w.player.pos); let mut near = None; for dx in -4..=4 { for dy in -3..=3 { for dz in -4..=4 { let q = p.offset(dx, dy, dz); if w.def_at(q).key == sym!("strongbox") { near = Some(q); } } } }
-                if let Some(q) = near { aim(w, q.center(), out); if s % 40 == 0 { out.push(Command::Use); } }
+                if let Some(q) = near { aim(w, q.center(), out); let blocked = w.player.target.is_some_and(|t| t.0 != q); if blocked { out.push(Command::SelectSlot(7)); out.push(Command::Dig(true)); } else if s % 40 == 0 { out.push(Command::Dig(false)); out.push(Command::Use); } }
             },
             (Life::Finale, 5) if w.story.act == 3 => {
                 use ws_law::story::Stage; if s % 600 == 10 && w.story.hearing.stage != Stage::Question && let Some(p) = w.story.place(sym!("the_struck_page")) { out.push(Command::Teleport { x: p.x as f32 + 2.0, y: p.y as f32 + 2.0, z: p.z as f32 + 8.0 }); }
@@ -127,7 +127,7 @@ fn run(life: Life, hours: f64, seed: Option<u64>, show_cards: bool) -> bool {
     println!("---------------- errands ended:"); for c in &w.story.errands.closed { println!("  {} {} {}", clock(&w, c.tick), c.def, match c.way { 255 => "went wrong".into(), 254 => "let go".into(), n => format!("way {n}") }); }
     let secs = cost as f64 / 1e9; println!("{done} echoes answered of {} planted; {} errands ended; {toasts} notes in {hours} h; {:.3} ms a tick; save parts: story {} B, echo {} B; failures {}", w.echo.stories().len(), w.story.errands.closed.len(), secs * 1000.0 / ticks as f64, postcard_len(&w, "story"), postcard_len(&w, "echo"), b.fail);
     // the same life must go on after a save
-    let (a, q) = (w.story.state_hash(), w.echo.state_hash()); let l = World::load(w.save()).expect("loads"); if l.story.state_hash() != a || l.echo.state_hash() != q { println!("!! SAVE AND LOAD CHANGED THE STORY"); return false; }
+    let (a, q) = (w.story.state_hash(), w.echo.state_hash()); let l = World::load(w.save()).expect("loads"); if l.story.state_hash() != a || l.echo.state_hash() != q { println!("!! SAVE AND LOAD CHANGED THE {}", if l.story.state_hash() != a { "STORY" } else { "ECHOES" }); return false; }
     let ok = done >= 1 || hours < 3.0; if !ok { println!("!! A LIFE WITH NOTHING COMING BACK"); } ok
 }
 fn postcard_len(w: &World, n: &str) -> usize { w.save().state.iter().find(|s| s.0 == n).map(|s| s.1.len()).unwrap_or(0) }

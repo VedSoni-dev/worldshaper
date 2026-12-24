@@ -65,7 +65,8 @@ pub struct Bloom {
     pub deeds: Vec<Deed>, pub has: Vec<Slot>, pub lacks: Vec<Slot>, pub secret: Option<bool>, pub good: Option<bool>,
     /// Subject's job, when the shape is about a role ("healer"); empty = any.
     pub role: Sym, pub min_ripe: u8, /** Signs that must have been shown first; 0 = three when it harms, else two. */ pub min_signs: u8,
-    pub place: Place, pub near: Slot, pub hour: Hour, /** Takes or breaks something of the player's. */ pub harm: bool, pub weight: u8,
+    /// Only when the animals it is about are hunters.
+    pub fierce: bool, pub place: Place, pub near: Slot, pub hour: Hour, /** Takes or breaks something of the player's. */ pub harm: bool, pub weight: u8,
     pub title: String, pub text: Vec<String>, pub open: Vec<Do>, pub outs: Vec<Out>,
     /// What happens when the player answers with nothing.
     pub after: u32, pub silence: Out,

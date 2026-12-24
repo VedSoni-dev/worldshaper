@@ -74,3 +74,22 @@ fn a_death_comes_back() {
     let s = w.echo.stories().iter().find(|s| s.deed == ws_law::echo::defs::Deed::KilledPerson).expect("a seed"); assert!(!s.line.is_empty() && s.line.contains("Dov Karsh"), "{}", s.line);
     assert!(!w.law.history.iter().any(|h| h.text.contains(&s.line)), "the book gives nothing away yet");
 }
+/// Every Leaf can be taken out of its box by somebody standing beside it (digging a way in is allowed, magic is not).
+#[test]
+fn every_leaf_can_be_had() {
+    let mut w = world(); let mut e = Vec::new();
+    for c in story_lib().leaves() {
+        let Some(at) = w.generator.story_block(c.key, sym!("strongbox")) else { e.push(format!("{}: no box", c.key)); continue };
+        go(&mut w, at.x as f32 + 1.5, at.y as f32, at.z as f32 + 0.5); assert_eq!(w.def_at(at).key, sym!("strongbox"), "{}", c.key);
+        // the free cell beside it, if there is one
+        let free = [(1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)].iter().flat_map(|(x, z)| [0, 1, -1].map(|y| at.offset(*x, y, *z))).find(|p| !w.solid(*p) && !w.solid(p.up()));
+        let Some(f) = free else { e.push(format!("{}: walled in by {:?}", c.key, [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(x, z)| w.def_at(at.offset(x, 0, z)).key))); continue };
+        w.player.hp = w.player.hp_max; w.player.dead = false; let mut got = false;
+        for _ in 0..12 { step(&mut w, &[Command::Teleport { x: f.x as f32 + 0.5, y: f.y as f32, z: f.z as f32 + 0.5 }]); let d = at.center() - w.player.eye_pos(); let look = Command::Move(MoveInput { yaw: d.x.atan2(-d.z), pitch: (d.y / d.length()).asin(), ..Default::default() }); step(&mut w, &[look]); step(&mut w, &[Command::Use]); if w.player.crate_open.is_some() { got = true; break; }
+            // something in the way that a pick would get through
+            if let Some((q, _)) = w.player.target && q != at && w.bprops(q).get(Prop::Hard) < 60 { w.set_block(q, BlockId::AIR); } run(&mut w, 5); }
+        if !got { e.push(format!("{}: cannot open from {f:?}, looking at {:?}", c.key, w.player.target.map(|t| w.def_at(t.0).key))); continue; }
+        run(&mut w, 700); if !w.story.has(c.key) { e.push(format!("{}: opened, but no page", c.key)); }
+    }
+    assert!(e.is_empty(), "{}", e.join("\n"));
+}

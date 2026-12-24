@@ -285,6 +285,18 @@ fn chase(e: &mut Entity, id: EntityId, stalk: bool) {
     if e.target != id || !matches!(e.brain.state, State::Chase | State::Attack | State::Circle | State::Stalk) { e.brain.go(if stalk { State::Stalk } else { State::Chase }); e.target = id; }
 }
 
+/// `Touched` on a creature: the player, a person or another creature stands against it. Checked twice a second, only for kinds
+/// (or laws) with such a rule; the rule's own cooldown decides how often it answers. The nearest two others count.
+fn touching(w: &mut World, e: &Entity, pl: &Pl) {
+    let t = Trigger::Touched { by: Sel::default() }; if !w.rules.wants_ent(Kinds::CREATURE, e.def, t.index()) { return; }
+    const SKIN: f32 = 0.25; let (me, pos, hw, top) = (e.id, e.pos, e.half_w, e.pos.y + e.height);
+    let meets = |p: Vec3, w2: f32, h2: f32| hdist(p, pos) < hw + w2 + SKIN && p.y < top + SKIN && p.y + h2 > pos.y - SKIN;
+    let at = BlockPos::from_vec(pos);
+    if pl.alive && pl.mounted != me && meets(pl.pos, 0.3, 1.8) { fire(w, &t, me, at, EntityId::PLAYER); }
+    let mut by = [EntityId::NONE; 2]; let mut n = 0;
+    w.ents.for_near(pos, hw + 1.8, |_, o| if n < 2 && o.is_being() && o.id != me && o.brain.state != State::Dead && meets(o.pos, o.half_w, o.height) { by[n] = o.id; n += 1; });
+    for id in &by[..n] { fire(w, &t, me, at, *id); }
+}
 fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     let p = e.props; let (me, pos, my_def, owner, foe) = (e.id, e.pos, e.def, e.owner, e.brain.foe);
     let night = w.time.is_night(); let nocturnal = p.get(Prop::Nocturnal) >= 50; let off = nocturnal != night;
@@ -354,6 +366,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     if (k.bits & K_HEARS != 0 || w.creatures.law_hears) && pl.noise > 0.0 && pd <= pl.noise && w.creatures.fires.len() < 512 {
         let mut f = Fire::new(&Trigger::Hears { min_r: 0 }, Host::Entity(me), at).by(EntityId::PLAYER); f.flag = pd.min(255.0) as u8; w.creatures.fires.push(f);
     }
+    if e.tier == 0 { touching(w, e, pl); }
     // flyers keep a cruise height over whatever is below
     let flying = p.get(Prop::Flying);
     if flying >= 15 {

@@ -181,7 +181,7 @@ impl Bot {
                 self.log.push(format!("swing {} hp {} blows {} | events: {}", g.snapshot().player.swing, g.snapshot().hud.hp, self.blows, g.seen.list().iter().filter(|x| x.1 > 0).map(|x| format!("{} {}", x.0, x.1)).collect::<Vec<_>>().join(", "))); }
             "expect" => self.expect(c)?,
             "log" => { let g = &self.off.game; let s = g.snapshot(); let count = |k: EntKind| s.ents.iter().filter(|e| e.kind == k).count();
-                self.log.push(format!("{} | tick {} pos {:.1} {:.1} {:.1} target {:?} hp {} mode {:?} creatures {} villagers {} items {} time {:.3} biome {:?} laws {}", rest(c, 1), s.tick, s.player.pos.x, s.player.pos.y, s.player.pos.z, s.hud.target_name, s.hud.hp, g.mode, count(EntKind::Creature), count(EntKind::Villager), count(EntKind::Item), s.sky.time, s.hud.biome, s.hud.laws.len())); }
+                self.log.push(format!("{} | tick {} pos {:.1} {:.1} {:.1} target {:?} hp {} mode {:?} creatures {} villagers {} items {} time {:.3} biome {:?} laws {} talk {:?}", rest(c, 1), s.tick, s.player.pos.x, s.player.pos.y, s.player.pos.z, s.hud.target_name, s.hud.hp, g.mode, count(EntKind::Creature), count(EntKind::Villager), count(EntKind::Item), s.sky.time, s.hud.biome, s.hud.laws.len(), s.hud.talk.as_ref().map(|t| (&t.name, t.lines.last().map(|l| &l.1), &t.chips)))); }
             "quit" => return Ok(false),
             other => return Err(format!("unknown command {other:?}")),
         }

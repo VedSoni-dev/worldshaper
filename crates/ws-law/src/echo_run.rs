@@ -97,7 +97,7 @@ impl EchoState {
                 if let Some(a) = st.adds && let Some(r) = self.take_on(w, &seed, a) { seed.carriers.push((a, r)); }
                 seed.ripe = (seed.ripe as i32 + st.ripen as i32).clamp(0, 100) as u8;
                 if let Some(s) = &st.sign { self.show(w, &seed, s, ops, tick); seed.signs += 1; seed.last_sign = tick; }
-                if !st.note.is_empty() { let v: Vec<&str> = st.note.split(" | ").collect(); let note = self.fill(w, &seed, v[(rng::hash2(seed.id as u64, st.id.stable_hash()) % v.len() as u64) as usize]); seed.thread.push(Line { tick, text: note }); }
+                if !st.note.is_empty() { let v: Vec<&str> = st.note.split(" | ").collect(); let note = self.fill(w, &seed, v[(rng::hash2(seed.id as u64, st.id.stable_hash()) % v.len() as u64) as usize]); if seed.thread.last().is_none_or(|l| l.text != note) { seed.thread.push(Line { tick, text: note }); } }
                 match seed.done.iter_mut().find(|d| d.0 == st.id) { Some(d) => d.1 += 1, None => seed.done.push((st.id, 1)) }
                 applied += 1;
             }
@@ -116,9 +116,11 @@ impl EchoState {
             Place::Near => self.draw(w, seed, b.near).is_some_and(|r| r.alive && flat2(r.at, self.player) <= 24 * 24), Place::Village => folk(32) >= 2, Place::Wild => folk(64) == 0, Place::AtPlace => flat2(seed.at, self.player) <= 32 * 32,
         }
     }
+    /// The animals of this seed are the kind that hunts.
+    fn fierce(&self, w: &dyn WorldRead, seed: &Seed) -> bool { [Slot::Beast, Slot::Young, Slot::Pack].iter().find_map(|s| self.draw(w, seed, *s)).and_then(|r| w.registry().species(r.key)).is_some_and(|d| d.tags.iter().any(|t| t.as_str() == "predator") || d.props.get(Prop::Aggressive) >= 40) }
     fn shape_fits(&self, w: &dyn WorldRead, seed: &Seed, b: &Bloom) -> bool {
         (b.deeds.is_empty() || b.deeds.contains(&seed.deed)) && seed.ripe >= b.ripe() && seed.signs >= b.signs() && !b.secret.is_some_and(|s| s != seed.secret) && !b.good.is_some_and(|g| g != seed.good)
-            && (b.role.is_none() || super::graph::villager(seed.subject.key).is_some_and(|v| v.job == b.role))
+            && (!b.fierce || self.fierce(w, seed)) && (b.role.is_none() || super::graph::villager(seed.subject.key).is_some_and(|v| v.job == b.role))
             && b.has.iter().all(|s| self.draw(w, seed, *s).is_some_and(|r| r.alive)) && !b.lacks.iter().any(|s| seed.carriers.iter().any(|c| c.0 == *s && c.1.alive))
             && self.hour_ok(b.hour) && (b.hour != Hour::Any || self.phase != 2 || matches!(b.place, Place::Anywhere | Place::Wild | Place::AtPlace)) && self.place_ok(w, seed, b)
     }
@@ -139,8 +141,8 @@ impl EchoState {
         let mut best: Option<(u32, usize, usize)> = None;
         for (si, seed) in self.seeds.iter().enumerate().filter(|(_, s)| s.state == SeedState::Growing) {
             for (bi, b) in lib.blooms.iter().enumerate() {
-                // a deed needs time to become something: days for a large one, half a day for a small
-                let age = tick.saturating_sub(seed.tick); if age < if b.big { 2 * day } else { day / 2 } { continue; }
+                // a deed needs time to become something: two days for a large one, one for a small
+                let age = tick.saturating_sub(seed.tick); if age < if b.big { 2 * day } else { day } { continue; }
                 if (b.big && !big_ok) || (!b.big && !small_ok) || self.used.contains(&b.id) || !self.shape_fits(w, seed, b) { continue; }
                 let score = seed.ripe as u32 + seed.weight as u32 / 2 + b.weight as u32 + lean(seed.good) + (rng::hash2(rng::hash2(w.seed(), seed.id as u64), b.id.stable_hash()) % 16) as u32 + if b.big { 10 } else { 0 };
                 if best.is_none_or(|x| score > x.0) { best = Some((score, si, bi)); }
@@ -272,7 +274,11 @@ impl EchoState {
                 ops.push(Op::Register(Box::new(c))); ops.push(Op::Spawn { species: key, at: self.spot(w, 40, seed.id as u64 + 5), count: 3, r: 5 });
                 if !seed.carriers.is_full() { seed.carriers.push((Slot::Young, Ref { key, at: seed.at, alive: true, ..Default::default() })); }
             }
-            Do::Plant(deed, s, good) => if let Some(x) = self.draw(w, seed, *s) { let mut carriers: ArrayVec<(Slot, Ref), 4> = ArrayVec::new(); for c in seed.carriers.iter().filter(|c| matches!(c.0, Slot::Item | Slot::Pack | Slot::Place | Slot::Tale)).take(3) { carriers.push(*c); } self.plant(w, *deed, *good, 50, x, x.at, ArrayVec::new(), &carriers, seed.id); },
+            Do::Plant(deed, s, good) => if let Some(x) = self.draw(w, seed, *s) { let mut carriers: ArrayVec<(Slot, Ref), 4> = ArrayVec::new(); for c in seed.carriers.iter().filter(|c| matches!(c.0, Slot::Item | Slot::Pack | Slot::Place | Slot::Tale)).take(3) { carriers.push(*c); } if let Some(id) = self.plant(w, *deed, *good, 50, x, x.at, ArrayVec::new(), &carriers, seed.id) {
+                // It did not begin with a deed of its own but with how the last one ended. Say that, and nothing untrue.
+                let title = lib.blooms.iter().find(|b| b.id == seed.bloom).map(|b| self.fill(w, seed, &b.title)).unwrap_or_default();
+                if let Some(s) = self.seeds.iter_mut().find(|s| s.id == id) { s.line = format!("This one began on day {}, with how '{title}' ended.", tick / w.settings().ticks_per_day().max(1) + 1); if let Some(l) = s.thread.first_mut() { l.text = s.line.clone(); } }
+            } },
             Do::Tale(t) => { let teller = self.people.iter().filter(|p| p.alive && !p.id.is_none() && flat2(p.at, self.player) <= 24 * 24).min_by_key(|p| (flat2(p.at, self.player), p.id)).map(|p| p.id); if let Some(who) = teller { ops.push(Op::Speech { who, text: self.fill(w, seed, t), mood: Mood::Content, reply: false }); }
                 let topic = Sym::slug(&format!("echo tale {}", seed.id)); ops.push(Op::Emit(Box::new(Event { tick, pos: self.player, actor: EntityId::NONE, kind: EventKind::ClaimMade { topic, text: self.fill(w, seed, t), believed: 3 } }))); if !seed.carriers.iter().any(|c| c.0 == Slot::Tale) && !seed.carriers.is_full() { seed.carriers.push((Slot::Tale, Ref { key: topic, at: seed.at, alive: true, ..Default::default() })); } }
             Do::Fx(s, fx, sound) => if let Some(x) = self.draw(w, seed, *s) { ops.push(Op::Fx { at: x.at.up(), fx: *fx, color: 0xD9C7A0, sound: *sound }); },
@@ -298,7 +304,8 @@ impl EchoState {
         l.scope = LawScope::Sphere { center: if flat2(seed.at, self.player) <= 200 * 200 { seed.at } else { self.player }, r: 72 };
         if ticks == 0 { l.key = crate::director::compose::key2(key, &seed.id.to_string()); }
         l.name = self.fill(w, seed, &l.name); l.text = self.fill(w, seed, &l.text);
-        l.cause = Cause { kind: CauseKind::Deed, actor: "you".into(), actor_id: EntityId::PLAYER, line: seed.line.clone(), at: seed.at, counts: vec![("deeds behind it".into(), seed.count.max(1))], ..Default::default() };
+        let kind = src.tags.iter().any(|t| t.as_str() == "kind"); let title = library().blooms.iter().find(|b| b.id == seed.bloom).filter(|_| kind).map(|b| self.fill(w, seed, &b.title));
+        l.cause = Cause { kind: CauseKind::Deed, actor: "you".into(), actor_id: EntityId::PLAYER, line: title.map(|t| format!("'{t}' ended the way it did.")).unwrap_or_else(|| seed.line.clone()), at: seed.at, counts: vec![("deeds behind it".into(), seed.count.max(1))], ..Default::default() };
         if !l.tags.contains(&sym!("echo")) { l.tags.push(sym!("echo")); }
         if validate::law(&mut l, w.registry()).is_ok() { ops.push(Op::ProposeLaw(Box::new(l))); }
     }

@@ -128,7 +128,7 @@ C('keepwhale', 'Keepwhale', 'Keepwhales', "The sea left; it did not. It swims ov
   "\"My grandmother's umbrella went past, on a whale.\"\nHabit: collects what is dropped. Wants: to give it all back. Friend: drop something you can spare; it trades. Counter: no fight in it at all, which is the counter.",
   'giant spirit', 'Alive: 100, Mass: 80, Size: 100, Speed: 16, Flying: 16, Levity: 40, Armor: 30, Wet: 20, Magic: 30, Curious: 60, Smart: 60, Senses: 70, Charm: 80, Loud: 60',
   500, 0, '5E7388 D3D8D2 Speckle 20 4C5F74', 'plan: Worm, tail_pct: 100, head_pct: 100, girth_pct: 220, ears: 0, wings: true, carry: "lost_things"',
-  'lost_glove 2-4 100, blubber 2-4 100, map_shard 1-2 100', 'stranded_reef,saltflat,glass_dunes,palm_strand 1 1 1 92 220 0 15', 'voice_low', [
+  'lost_glove 2-4 100, blubber 2-4 100, map_shard 1-2 100', 'stranded_reef,saltflat,glass_dunes,palm_strand,dry_steppe,shore 1 1 1 92 220 0 15', 'voice_low', [
   R('Anything dropped is somebody\'s.', sees(it(need=[('Value', 'Ge', 5)])), [goal('Take', 400), fx('splash', 'voice_low')], cd=300),
   R('Every so often it tries to give something back, to whoever is nearest.', every(1200), [drop('lost_glove'), fx('splash', 'voice_low')], near(PL, 8), cd=9000, b=(1, 1)),
   R('A hand on its side is an apology accepted.', touched(), [heal('Other', 6), feel(8, 'Awe', 4), fx('heal', 'voice_low')], cd=1200),
@@ -303,7 +303,7 @@ C('twicehen', 'Twicehen', 'Twicehens', "A hen that has died before and thought l
   "\"I ate that hen on Tuesday. That hen, there.\"\nHabit: returns. Wants: an uninterrupted Tuesday. Friend: grain; warm hands. Counter: water, if you must know.",
   'bird livestock prey', 'Alive: 14, Mass: 6, Size: 9, Speed: 35, Jump: 40, Flying: 12, Glow: 20, Edible: 45, Hunger: 20, Breeds: 8, Growth: 70, Aging: 20, Fearful: 45, Social: 40, Curious: 40, Tameable: 45, Smart: 20, Senses: 45, Charm: 45, Loud: 30',
   12, 2, 'B5623E F0C66A Leaves 50 8F4632', 'plan: Bird, leg_pct: 90, neck_pct: 90, tail_pct: 230, head_pct: 105, girth_pct: 140, horns: 1, ears: 0, wings: true',
-  'twice_feather 1-1 60, char 1-1 60', 'ember_steppe,flatcrown_veldt,singing_mesa 4 1 3 92 180 0 15', 'bird', [
+  'twice_feather 1-1 60, char 1-1 60', 'ember_steppe,flatcrown_veldt,singing_mesa,dry_steppe 4 1 3 92 180 0 15', 'bird', [
   R('Dying, more often than not, does not take.', f'Died(by: {ANY})', ['Spawn(what: Same, count: 1, r: 1, inherit: true)', fx('flame', 'bird')], '!' + near(bl(id='water'), 2), ch=6000, cd=200, b=(8, 1)),
   R('Dusk makes a coal of it. Good to read by.', 'DayPhase(Dusk)', [me('Glow', 'Set', 65, 12000), fx('ember', 'bird')]),
   R('Fed, it drops a feather it was finished with.', ate(), [drop('twice_feather'), fx('hearts', 'bird')], cd=9000, b=(1, 1)),

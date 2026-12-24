@@ -3565,6 +3565,7 @@ dependencies = [
  "rustc-hash 2.1.5",
  "serde",
  "ws-content",
+ "ws-sim",
  "ws-types",
 ]
 

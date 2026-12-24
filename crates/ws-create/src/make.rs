@@ -533,6 +533,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     for r in d.inherited.drain(..) { if !neg.iter().any(|n| rule_needs(&r, *n)) && !all.contains(&r) { all.push(r); } }
     all.retain(|r| !r.conds.iter().any(|c| matches!(&c.c, Cond::Prop { who: Who::Me, prop, cmp: Cmp::Ge | Cmp::Gt, v } if p.get(*prop) < 10 && *v >= 10)));
     all.truncate(limits::RULES_PER_DEF);
+    if let Creation::Item(i) = &d.c && i.workable { for (k, min) in [(P::Hard, 30), (P::Mass, 10)] { if p.get(k) < min { p.set(k, min); } } }
     // What it has become plays around it, so the difference shows before anyone touches it.
     let gain = |k: Prop| (p.get(k) as i32 - d.base_props.get(k) as i32).max(0);
     if f.aura.is_none() && changed { let mut best = (29, ""); for (k, fx) in [(P::Heat, "flame"), (P::Cold, "frost"), (P::Charged, "spark"), (P::Toxic, "poison"), (P::Magic, "glow_motes"), (P::Sacred, "stars"), (P::Dread, "smoke"), (P::Healing, "heal"), (P::Wet, "splash"), (P::Growth, "petals"), (P::Explosive, "spark"), (P::Decay, "crumble"), (P::Charm, "hearts"), (P::Levity, "glow_motes")] { if gain(k) > best.0 { best = (gain(k), fx); } } if !best.1.is_empty() { f.aura = Sym::new(best.1); } }
@@ -573,8 +574,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
             s.sway = (2 + s.power / 10 + match s.form { SpellForm::Touch | SpellForm::Self_ => 1, SpellForm::Bolt => 2, SpellForm::Burst => 4, SpellForm::Aura | SpellForm::Wall => 6, SpellForm::Rain => 8, SpellForm::Kind => 12 }).max(1);
             s.range = match s.form { SpellForm::Touch => 4, SpellForm::Self_ => 0, SpellForm::Bolt => 24, _ => 16 }; if s.radius == 0 { s.radius = 3; }
         }
-        Creation::Item(i) => { if i.workable { for (k, min) in [(P::Hard, 30), (P::Mass, 10)] { if p.get(k) < min { p.set(k, min); } } } }
-        Creation::Building(_) => {}
+        Creation::Item(_) | Creation::Building(_) => {}
     }
 
     // 8. colour: the words first, then what it is made of, then what it gained.

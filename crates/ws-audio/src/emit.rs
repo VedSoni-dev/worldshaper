@@ -23,6 +23,7 @@ pub struct Emitters { sr: f32, rng: Xs, pub slots: [EmitSlot; EMITTERS], st: [St
 
 impl Emitters {
     pub fn new(sr: f32, seed: u32) -> Emitters { Emitters { sr, rng: Xs::new(seed ^ 0xE417), slots: [EmitSlot::default(); EMITTERS], st: [State::default(); EMITTERS] } }
+    pub fn reset(&mut self) { self.st = [State::default(); EMITTERS]; }
     pub fn active(&self) -> usize { self.st.iter().filter(|s| s.live).count() }
 
     /// `place` gives (left gain, right gain, left low-pass, right low-pass, send) for a position, radius and occlusion.

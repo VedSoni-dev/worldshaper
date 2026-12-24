@@ -137,7 +137,7 @@ fn on_path(seed: u32, x: i32, z: i32) -> bool {
     let (_, m) = path_dm(x as f32, z as f32);
     if m > 1.6 { return false; }
     let worn = 0.45 * noise2(seed ^ 0x9A7, x as f64 / 6.5, z as f64 / 6.5);
-    m <= worn || (m <= worn + 0.9 && hash2(seed ^ 0x9A8, x, z) % 3 == 0)
+    m <= worn || (m <= worn + 0.9 && hash2(seed ^ 0x9A8, x, z).is_multiple_of(3))
 }
 
 pub struct Valley {
@@ -333,9 +333,9 @@ impl Valley {
                     let h = hash2(self.seed ^ 0xC7, x, z);
                     let slope = |r: i32| { let mut s = 0; for (dx, dz) in [(r, 0), (-r, 0), (0, r), (0, -r)] { let (nx, nz) = ((lx as i32 + dx).clamp(0, 31) as usize, (lz as i32 + dz).clamp(0, 31) as usize); s = s.max((buf.ground[nx | nz << 5] as i32 - gy).abs()); } s };
                     // One in 13 on scree and at the feet of cliffs, one in 40 on the river's gravel; the banks are not scree.
-                    let want = wy <= gy && (lumpy || h % 13 == 0 || h % 40 == 0) && {
+                    let want = wy <= gy && (lumpy || h.is_multiple_of(13) || h.is_multiple_of(40)) && {
                         let d = river_d(x as f32, z as f32);
-                        if d < 12.0 { h % 40 == 0 && d > 4.5 && d < 8.5 } else { h % 13 == 0 && (slope(1) >= 2 || slope(2) >= 4) }
+                        if d < 12.0 { h.is_multiple_of(40) && d > 4.5 && d < 8.5 } else { h.is_multiple_of(13) && (slope(1) >= 2 || slope(2) >= 4) }
                     };
                     if lumpy && !want { buf.set(x, gy + 1, z, Cell::AIR); } else if !lumpy && want && wy <= gy && !chert.is_air() && !on_path(self.seed, x, z) { buf.set(x, gy + 1, z, Cell::new(chert)); }
                 }

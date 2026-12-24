@@ -150,7 +150,9 @@ pub(crate) fn make_shared(gpu: &Gpu) -> Shared {
     ] });
     let scene = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("scene"), layout: &scene_layout, entries: &[
         bind_tex(0, &shadow_view), bind_samp(1, &shadow_sampler), bind_tex(2, &pview), bind_samp(3, &linear_repeat), bind_tex(4, &nview), bind_buf(5, &material_buffer)] });
-    Shared { globals_layout, globals_main, globals_shadow, scene_layout, scene, linear_clamp, linear_repeat, nearest_clamp, shadow_sampler, shadow_view, material_buffer, globals_buf, globals_rain, rain_view, rain_layout, rain_bind,
+    let mat_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("materials"), entries: &[storage_entry(5, all)] });
+    let mat_bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("materials"), layout: &mat_layout, entries: &[bind_buf(5, &material_buffer)] });
+    Shared { globals_layout, globals_main, globals_shadow, scene_layout, scene, linear_clamp, linear_repeat, nearest_clamp, shadow_sampler, shadow_view, material_buffer, globals_buf, globals_rain, rain_view, rain_layout, rain_bind, mat_layout, mat_bind,
         shadow_layers: [layer_view(&shadow_tex, 0), layer_view(&shadow_tex, 1)] }
 }
 

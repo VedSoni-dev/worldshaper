@@ -292,6 +292,7 @@ fn grass_at(w: &World, x: i32, z: i32, y0: i32) -> Option<Vec3> {
 
 /// Once, when the world starts: dens become packs, and there is life in view of where the player stands.
 fn seed(w: &mut World) {
+    if w.settings.creature_pct == 0 { return; }
     let pp = w.player.pos; let (px, pz) = (pp.x.floor() as i32, pp.z.floor() as i32);
     let marks = w.generator.landmarks(px, pz, 600);
     // `<species>_den` is a den of that species; `<species>_wood` (if there is one) is its territory
@@ -308,7 +309,6 @@ fn seed(w: &mut World) {
     for p in &packs { for (c, pop) in w.creatures.pops.iter_mut() { if (p.center.x - (c.0 * 64 + 32)).abs().max((p.center.z - (c.1 * 64 + 32)).abs()) < p.r as i32 + 128 { pop.rows.retain(|r| r.species != p.species); } } }
     // life in view at the first moment: a herd grazing close by, hens at the water, a deer at the trees.
     // Each is skipped where the world has no such animal or no such place.
-    if w.settings.creature_pct == 0 { return; }
     let f = crate::entity::dir_of(w.player.yaw); let mut rng = Rng::new(w.seed, 0, 0x73656564, 1); let y0 = pp.y.floor() as i32;
     if let Some(&def) = w.reg.species_ix.get(&sym!("woolback")) {
         'herd: for dist in [17.0f32, 23.0, 29.0, 36.0] { for a in [0.0f32, 0.45, -0.45, 0.9, -0.9, 1.5, -1.5, 2.3, -2.3, 3.1] { let c = pp + crate::entity::rot(f, a) * dist; let mut n = 0;

@@ -11,6 +11,7 @@ pub enum ShelfMsg {
     Worlds(Vec<WorldMeta>),
     Thumb(String, Thumb),
     Creations(Vec<Creation>),
+    Presets(Vec<(String, WorldSettings)>),
     /// The file's card was read and looks like a world; the full check is running.
     ImportRead { file: PathBuf },
     /// `read` = the card could be read (the failure, if any, came from the full check).
@@ -45,6 +46,15 @@ impl Shelf {
     }
     pub fn refresh_creations(&self) {
         self.io(|tx| { let _ = tx.send(ShelfMsg::Creations(std::panic::catch_unwind(ws_save::library).unwrap_or_default())); });
+    }
+    pub fn refresh_presets(&self) {
+        self.io(|tx| { let _ = tx.send(ShelfMsg::Presets(std::panic::catch_unwind(ws_save::presets).unwrap_or_default())); });
+    }
+    pub fn save_preset(&self, name: String, settings: WorldSettings) {
+        self.io(move |tx| {
+            if let Err(e) = guarded("Could not keep that bundle", || ws_save::save_preset(&name, &settings)) { let _ = tx.send(ShelfMsg::Note(e, false)); }
+            let _ = tx.send(ShelfMsg::Presets(std::panic::catch_unwind(ws_save::presets).unwrap_or_default()));
+        });
     }
     pub fn import(&self, file: PathBuf) {
         self.io(move |tx| {

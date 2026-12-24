@@ -46,6 +46,12 @@ FERTILE = S(BL, need=[("Fertile", "Ge", 20)])
 COVER = S(BL, tag="natural", need=[("Alive", "Ge", 20), ("Hard", "Le", 1), ("Growth", "Lt", 1)])
 
 
+NATURAL, PLANT, MACHINE, LAMP, METAL, CLOTH, GLASS = S(BL, tag="natural"), S(BL, tag="plant"), S(BL, tag="machine"), S(BL, tag="light"), S(BL, tag="metal"), S(BL, tag="cloth"), S(BL, tag="glass")
+GIANT, UNDEAD, DARKC, MOUNT, PET, LIVESTOCK, GRAZER, INSECT, SPIRIT, SCAVENGER = (S(CR, tag=t) for t in ["giant", "undead", "dark", "mount", "pet", "livestock", "grazer", "insect", "spirit", "scavenger"])
+CURIOUS = S(CR, need=[("Curious", "Ge", 50)])
+def subj(k): return S(id=k)
+
+
 def blk(k): return S(BL, id=k)
 def cre(k): return S(CR, id=k)
 
@@ -162,6 +168,23 @@ def law(key, name, text, group, tier, wild, aspect, icon, tags, feeds, omen, mur
     assert rules or mods or dials, key
     LAWS.append(dict(key=key, name=name, text=text, group=group, tier=tier, wild=wild, aspect=aspect, icon=icon, tags=tags, feeds=feeds, gates=gates,
                      omen=omen, murmur=murmur, mods=mods, dials=dials, rules=rules, omen_rules=omen_rules, next=next, replaces=replaces, section=SECTION[0]))
+
+
+# Shared rule pieces --------------------------------------------------------------------------------------------------
+def herd_flees(dur=400, speed=15): return R(B, signal("herd_alarm"), [goal("Flee", dur=dur), modprop("Me", "Speed", "Add", speed, dur)])
+def lamp_rule(cap_total): return R(V, dayphase("Dusk"), [setblock(rnear(3, COVER), to("lantern")), count("c_village_lamps"), fx("spark", "place_stone")],
+                                   when=[light("Le", 7), counter("c_village_lamps", "Lt", cap_total), near(blk("lantern"), 6, "Lt", 1), near(COVER, 3, "Ge", 1)], chance=2500, cap=4, regen=1)
+def shrine_rule(): return R(V, dayphase("Noon"), [setblock(rnear(3, COVER), to("shrine")), count("c_shrines"), fx("stars", "bell"), record("shrine_raised")],
+                            when=[counter("c_shrines", "Lt", 3), near(blk("shrine"), 8, "Lt", 1), near(COVER, 3, "Ge", 1)], chance=1500, cap=2, regen=1)
+def wear_path(by, chance, regen): return R(TURF, touched(by), [setblock("Here", to("path")), fx("dust", "step_soil")], chance=chance, cap=16, regen=regen)
+def trample(): return R(GRASS, touched(P), [brk("Here", True)], chance=600, cap=8, regen=8)
+def path_speed(v): return R(PATH, touched(ANYONE), [modprop("Other", "Speed", "Add", v, 40)], cd=20)
+def trunk_shoves(force): return R(TRUNKB, hit(P), [emit("tree_alarm", 8), push("Other", "Away", force), fx("leaves", "shiver")], when=[holding("Other", AXE)], cd=40, cap=16, regen=12)
+def leaves_fall(chance): return R(LEAFB, signal("tree_alarm"), [brk()], chance=chance, cd=20, cap=16, regen=12)
+def roof_falls(kind, chance): return R(blk(kind), broken(P), [setblock("Above", to("rubble")), fx("crumble", "break_stone")], when=[height("Lt", 80), adjacent(blk(kind), UP)], chance=chance, cap=20, regen=12)
+def block_seeds(limit, chance, regen): return R(BB, "RandomTick", [spread(FERTILE), fx("glow_motes", "shiver")], when=[near(BB, 4, "Lt", limit)], chance=chance, cd=20, cap=6, regen=regen)
+def beast_seeds(limit, chance): return R(B, dayphase("Dawn"), [spawn("same", 1, 4, True), fx("glow_motes", "squeak")], when=[near(B, 8, "Lt", limit)], chance=chance, cd=200, cap=16, regen=1)
+
 
 
 def fmt_list(name, items, indent):

@@ -132,6 +132,19 @@ fn make(vi: u32, slot: u32, water: bool, cull_back: bool) -> VOut {
 @vertex fn vs_main(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> VOut { return make(vi, slot, false, false); }
 @vertex fn vs_cutout(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> VOut { return make(vi, slot, false, true); }
 @vertex fn vs_water(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> VOut { return make(vi, slot, true, false); }
+// Thin-leaved trees are meshed into the see-through stream. Their leaves are drawn solid with the other foliage (depth,
+// shells, shadows); only real glass, ice and crystal are blended.
+fn leaf_cube(info: vec2<u32>) -> bool { return (info.y & F_DETAIL) == 0u && u32(materials[info.x].params2.z) == 1u; }
+@vertex fn vs_leaf(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> VOut {
+    var o = make(vi, slot, false, true);
+    if (!leaf_cube(o.info)) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+    return o;
+}
+@vertex fn vs_glass(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> VOut {
+    var o = make(vi, slot, false, true);
+    if (leaf_cube(o.info)) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+    return o;
+}
 
 // Foliage shells: the leaf faces of near crowns drawn again, lifted off the block and spread over its outer edges, with only
 // some of the leaves on each layer. That gives a crown depth and a leafy outline instead of flat patterned boxes.
@@ -178,6 +191,15 @@ struct ShadowOut { @builtin(position) clip: vec4<f32> };
     let sec = section_table[slot];
     o.clip = G.view_proj * vec4<f32>(section_rel(sec, d.local), 1.0);
     if (d.no_shadow) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+    return o;
+}
+// Casters from the see-through stream: leaves only.
+@vertex fn vs_shadow_leaf(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> ShadowOut {
+    var o: ShadowOut;
+    let d = decode(vi, false);
+    let sec = section_table[slot];
+    o.clip = G.view_proj * vec4<f32>(section_rel(sec, d.local), 1.0);
+    if (!leaf_cube(vec2<u32>(d.mat, d.flags))) { o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
     return o;
 }
 
@@ -296,12 +318,12 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             s.albedo = mix(s.albedo, s.albedo * 1.16 + vec3<f32>(0.018), rim * 0.55);
             if (leafy && dist < 36.0) {
                 // at the outer corners of a crown the gaps open up, so its outline is leaves and not a box
-                let wide = 0.30;
+                let wide = 0.17;
                 let c0 = f32(edges & 1u) * (1.0 - smoothstep(0.0, wide, v.quv.x));
                 let c1 = f32((edges >> 1u) & 1u) * (1.0 - smoothstep(0.0, wide, v.qsize.x - v.quv.x));
                 let c2 = f32((edges >> 2u) & 1u) * (1.0 - smoothstep(0.0, wide, v.quv.y));
                 let c3 = f32((edges >> 3u) & 1u) * (1.0 - smoothstep(0.0, wide, v.qsize.y - v.quv.y));
-                if (leaf_gap * max(max(c0, c1), max(c2, c3)) > 0.45) { out.cover = 0.0; }
+                if (leaf_gap * max(max(c0, c1), max(c2, c3)) > 0.3) { out.cover = 0.0; }
             }
         }
         // turf and other topped blocks let their top colour hang over the side
@@ -374,13 +396,16 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     let uv = face_uv(v.wp, v.n) * m2.x + vec2<f32>(0.37, 0.61) * shell;
     let lm = textureSample(patterns, repeat_samp, uv, 18).r;
     let thin = smoothstep(20.0, 33.0, dist);
-    if (lm < mix(0.56, 0.78, shell - 1.0) + thin * 0.6) { discard; }
+    // seen edge-on a layer of leaves would stack up into a solid sheet: let it thin out instead
+    let vd = -v.rel / max(dist, 1e-4);
+    let graze = 1.0 - smoothstep(0.08, 0.42, abs(dot(v.n, vd)));
+    if (lm < mix(0.56, 0.78, shell - 1.0) + thin * 0.6 + graze * 0.45) { discard; }
     s.albedo *= 1.0 + 0.09 * shell;
     var li: LightIn;
     li.sky = v.light.x; li.block = v.light.y; li.ao = mix(v.light.z, 1.0, 0.4 * shell);
     li.shadow = 1.0;
     if (li.sky > 0.02 && G.key_dir.w > 0.01) { li.shadow = shadow_at(v.rel, v.n) * cloud_shadow(v.rel); }
-    let vdir = -v.rel / max(dist, 1e-4);
+    let vdir = vd;
     // leaves tilt every way: light them as if half turned to the sky
     let n = normalize(v.n + vec3<f32>(0.0, 0.7, 0.0));
     var c = light_surface(s, n, vdir, li);

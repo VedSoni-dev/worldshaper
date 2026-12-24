@@ -1183,7 +1183,7 @@ fn laws_that_hold_in_one_place_change_the_physics_there() {
     // inside the sphere / outside it (x + 40)
     for dx in [0, 40] {
         for x in 10..16 { w.put(bp(x + dx, 10, 10), c(&w, "log")); }
-        w.put(bp(12 + dx, 20, 14), c(&w, "soft"));
+        w.put(bp(12 + dx, 14, 14), c(&w, "soft"));
         w.put(bp(20 + dx, 10, 14), c(&w, "glass")); w.put(bp(21 + dx, 10, 14), c(&w, "ice"));
         w.put(bp(10 + dx, 10, 20), c(&w, "cell")); for x in 11..15 { w.put(bp(x + dx, 10, 20), c(&w, "wire")); }
         w.put(bp(20 + dx, 10, 22), Cell::new(w.id("water")));
@@ -1195,7 +1195,7 @@ fn laws_that_hold_in_one_place_change_the_physics_there() {
     assert!(e.ignite(&mut w, bp(50, 10, 10), EntityId::NONE));
     w.engine = e;
     w.run(100);
-    assert!(is(&w, bp(12, 10, 14), "soft") && is(&w, bp(52, 20, 14), "soft"), "stone falls where the law makes it loose, and only there");
+    assert!(is(&w, bp(12, 10, 14), "soft") && is(&w, bp(52, 14, 14), "soft"), "stone falls where the law makes it loose, and only there");
     assert!(w.cell(bp(11, 10, 20)).flags() == 0 && w.cell(bp(51, 10, 20)).has(Flag::Charged), "the wire is dead inside the sphere");
     assert!(w.cell(bp(22, 10, 22)).is_air() && is(&w, bp(22, 10, 22).offset(40, 0, 0), "water"), "thick water reaches one cell, ordinary water further");
     w.run(30_000);
@@ -1204,9 +1204,9 @@ fn laws_that_hold_in_one_place_change_the_physics_there() {
     assert!(is(&w, bp(14, 10, 24), "fern") && w.cell(bp(54, 10, 24)).is_air(), "in the dark only the fern inside lives");
     // the laws end: the physics goes back
     w.rebuild(None, vec![]);
-    w.put(bp(12, 20, 15), c(&w, "soft"));
+    w.put(bp(12, 14, 15), c(&w, "soft"));
     w.run(100);
-    assert!(is(&w, bp(12, 20, 15), "soft"));
+    assert!(is(&w, bp(12, 14, 15), "soft"));
 }
 
 #[test]
@@ -1259,7 +1259,8 @@ fn machines_rehop_per_cell_cooldowns_touch_and_broken() {
     // launchers move creatures and things that lie on them; a tray tells coins from pebbles
     w.put(bp(12, 9, 12), c(&w, "kick_plate")); w.put(bp(16, 9, 12), c(&w, "tally_tray"));
     let on = |x: i32| Vec3::new(x as f32 + 0.5, 10.0, 12.5);
-    let (b, coin, pebble) = (w.add_ent(Kinds::CREATURE, "bear", on(12)), w.add_ent(Kinds::ITEM, "coin", on(12)), w.add_ent(Kinds::ITEM, "pebble", on(16)));
+    let (b, coin) = (w.add_ent(Kinds::CREATURE, "bear", on(12)), w.add_ent(Kinds::ITEM, "coin", on(12)));
+    w.add_ent(Kinds::ITEM, "pebble", on(16));
     w.run(12);
     assert!(w.e(b).unwrap().vel.y >= 100.0 && w.e(coin).unwrap().vel.y >= 100.0 && counter(&w, "c_kicks") >= 2, "the plate kicks the bear and the coin");
     assert_eq!(counter(&w, "c_tallied"), 0, "a pebble is worth nothing");
@@ -1335,4 +1336,25 @@ fn water_runs_to_the_nearest_drop() {
     w.put(bp(7, 11, 43), Cell::AIR); w.put(bp(7, 10, 43), Cell::AIR);
     w.run(200);
     assert!(w.cell(bp(7, 11, 43)) == s && w.cell(bp(7, 10, 43)) == s, "the pool closes over the hole");
+}
+
+#[test]
+fn zz_debug_reload() {
+    let (mut a, mut b) = (busy_world(21), busy_world(21));
+    let water = a.id("water");
+    for t in 0..3000u64 {
+        if matches!(t, 51 | 60 | 401 | 405 | 901 | 903) || t % 500 == 250 { b.reload_engine(); }
+        for w in [&mut a, &mut b] {
+            match t { 50 => { let mut e = std::mem::take(&mut w.engine); e.ignite(w, bp(20, 13, 20), EntityId::NONE); w.engine = e; } 400 => w.put(bp(8, 11, 50), Cell::new(water)), 900 => { let mut e = std::mem::take(&mut w.engine); e.ignite(w, bp(30, 14, 30), EntityId::NONE); w.engine = e; } _ => {} }
+            if t % 97 == 0 { let ids: Vec<EntityId> = w.ents.iter().map(|e| e.id).collect(); if let Some(id) = ids.get((t / 97) as usize % ids.len().max(1)) { w.hurt(*id, 1, DamageKind::Blunt, EntityId::NONE); fire_ev!(w, Ev::cell(Trig::Touched, bp(15, 10, 50)).by(Subject::Ent(*id))); } }
+        }
+        a.step(); b.step();
+        let (qa, qb) = (a.engine.queues(), b.engine.queues());
+        if qa != qb || a.engine.sv != b.engine.sv || a.hash() != b.hash() {
+            println!("diverged at t {t}: sv {} events {} sweeps {} wheels {:?} every {} booms {} matured {} scan {} catch {} rt {} secs {} flags {}", a.engine.sv == b.engine.sv, qa.events == qb.events, qa.sweeps == qb.sweeps, (0..6).map(|i| qa.wheels.get(i) == qb.wheels.get(i)).collect::<Vec<_>>(), qa.every == qb.every, qa.booms == qb.booms, qa.matured == qb.matured, qa.scan_q == qb.scan_q, qa.catch_q == qb.catch_q, qa.rt_cursor == qb.rt_cursor, qa.secs == qb.secs, (qa.stale, qa.rescan, qb.stale, qb.rescan) == (false, false, false, false));
+            for (x, y) in qa.secs.iter().zip(&qb.secs) { if x != y { println!("  sec {x:?}\n      {y:?}"); break; } }
+            println!("  census {} burning {} {}", a.engine.census == b.engine.census, a.engine.stats.burning, b.engine.stats.burning);
+            panic!("diverged");
+        }
+    }
 }

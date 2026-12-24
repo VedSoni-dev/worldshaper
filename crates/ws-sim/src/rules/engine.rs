@@ -500,6 +500,8 @@ impl Engine {
     }
 
     // ------------------------------------------------------------ properties where a block stands
+    /// Ask the world where laws change properties locally. Done every tick and before anything that acts between ticks.
+    pub(crate) fn see_scopes<W: Sim>(&mut self, w: &W) { self.scopes.clear(); w.scopes(&mut self.scopes); self.scopes.truncate(32); }
     /// Effective properties of block `b` at `at`, with laws that hold only there.
     #[inline] pub(crate) fn props<'a, W: Sim>(&self, ix: &'a RuleIndex, w: &W, at: BlockPos, b: BlockId) -> Pr<'a> {
         if self.scopes.is_empty() || b.is_air() || !self.scopes.iter().any(|s| s.contains(at)) { return Pr::G(ix.bprops(b)); }
@@ -905,9 +907,7 @@ impl Engine {
         let s = &mut self.stats;
         (s.evals, s.fired, s.events, s.edits, s.picks, s.probes, s.water, s.fire, s.falling) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
         self.starved = false; self.fizzles = 0; self.notes = 0; self.seq = 0; self.copies = 0;
-        self.scopes.clear();
-        w.scopes(&mut self.scopes);
-        self.scopes.truncate(32);
+        self.see_scopes(w);
         if !self.restored.is_empty() { self.restored.clear(); }
         self.refresh_order(w);
     }
@@ -952,6 +952,7 @@ impl Engine {
     pub fn run_now<W: Sim>(&mut self, w: &mut W, rules: &[Rule], ev: &Ev, power: u8, salt: u64) {
         let ix = self.ix.clone();
         self.env.now = w.tick(); self.env.seed = w.seed();
+        self.see_scopes(w);
         self.sync(w);
         let Some(cx) = self.ctx(&ix, w, ev) else { return };
         self.inv += 1;

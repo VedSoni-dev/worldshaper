@@ -107,6 +107,9 @@ impl UiHost {
             self.data.worlds.push(card);
         }
     }
+    pub fn set_presets(&mut self, p: Vec<(String, WorldSettings)>) { self.data.presets = p; }
+    /// Nothing has ever been played here: Home greets instead of listing.
+    pub fn set_first_run(&mut self, first: bool) { self.data.first_run = first; }
     pub fn set_creations(&mut self, list: &[Creation]) {
         self.data.creations.clear();
         for c in list { self.data.creations.push(creation_card(c)); }

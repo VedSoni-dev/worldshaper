@@ -3,6 +3,14 @@
 
 @vertex fn vs_sky(@builtin(vertex_index) vi: u32) -> FsTri { return fullscreen(vi); }
 
+// How much a lightning flash lifts the sky along `d`: the whole sky a little, the side where the bolt stands much more.
+fn flash_glow(d: vec3<f32>) -> f32 {
+    if (G.weather.w <= 0.0) { return 0.0; }
+    let hl = max(length(d.xz), 1e-3);
+    let toward = max(dot(d.xz / hl, G.bolt.xy), 0.0);
+    return G.weather.w * (0.18 + 1.1 * pow(toward, 6.0) * (1.0 - 0.5 * clamp(d.y, 0.0, 1.0)));
+}
+
 fn disc(d: vec3<f32>, to: vec3<f32>, radius: f32) -> vec2<f32> {
     // position inside a disc of angular `radius` (radians) around `to`: xy in -1..1, or outside
     let up = normalize(cross(cross(to, vec3<f32>(0.0, 1.0, 0.001)), to));
@@ -69,7 +77,7 @@ fn stars(d: vec3<f32>) -> f32 {
         c = mix(c, face, in_disc * up);
         c += vec3<f32>(0.5, 0.6, 0.9) * smoothstep(1.6, 1.0, mr) * (1.0 - in_disc) * 0.10 * up * (0.3 + 0.7 * lit);
     }
-    c *= 1.0 + G.weather.w * 3.0;
+    c += vec3<f32>(0.5, 0.58, 0.8) * flash_glow(d);
     return vec4<f32>(c, 1.0);
 }
 
@@ -144,7 +152,7 @@ fn cloud_layer(d: vec3<f32>, scene: f32) -> CloudHit {
     // silver lining towards the sun
     let s = max(dot(d, G.sun_dir.xyz), 0.0);
     c += G.sky_glow.rgb * pow(s, 10.0) * (1.0 - thick) * 0.55;
-    c *= 1.0 + G.weather.w * 3.0;
+    c += vec3<f32>(0.6, 0.68, 0.9) * flash_glow(d) * (1.4 - thick * 0.6);
     let dist = length(d.xz * t);
     let haze = 1.0 - exp(-dist * dist * 0.0000022);
     o.color = mix(c, sky_base(d) * G.fog_color.rgb, clamp(haze, 0.0, 1.0));

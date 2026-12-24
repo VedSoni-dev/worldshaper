@@ -55,8 +55,8 @@ impl MindState {
         if !p.loaded || self.now < self.bark_tick.saturating_add(80) || self.now < p.bark_cd || p.activity == Activity::Sleep { return false; }
         let mut s2 = s.clone(); if s2.to == PLAYER && !p.near_player { s2.to = NOBODY; }
         // A bark they have used lately is not worth the breath.
-        let Some(said) = self.say(v, "bark", why, &s2, tick, 0xba, false) else { return false; };
-        if said.repeat { return false; }
+        // Nothing fresh to say: leave it a while before trying again (a failed attempt still costs a string or two).
+        let Some(said) = self.say(v, "bark", why, &s2, tick, 0xba, false).filter(|x| !x.repeat) else { self.people[v as usize].bark_cd = self.now + 240; return false; };
         self.remember_line(v, &said); self.utter(v, said.text, false, ops);
         self.bark_tick = self.now; self.people[v as usize].bark_cd = self.now + 400;
         true
@@ -334,7 +334,7 @@ impl MindState {
         }
         let cid = self.pick_gossip(v, o);
         // Nothing new to pass on (or only the old certainties): they pass the time of day instead, out loud if you are near.
-        if (cid == NO_CLAIM || self.claims[cid as usize].old) && self.people[v as usize].near_player && self.people[v as usize].loaded && self.now >= self.bark_tick.saturating_add(70) && hash2(self.seed ^ now as u64, 0x63 ^ v as u64).is_multiple_of(2) {
+        if (cid == NO_CLAIM || self.claims[cid as usize].old) && self.people[v as usize].near_player && self.people[v as usize].loaded && self.now >= self.people[v as usize].bark_cd && self.now >= self.bark_tick.saturating_add(70) && hash2(self.seed ^ now as u64, 0x63 ^ v as u64).is_multiple_of(2) {
             let h = self.hour;
             let why = if matches!(self.weather, WeatherKind::Rain | WeatherKind::Storm) { "rain" } else if self.ledger.lean { "lean" } else if !(5.0..20.0).contains(&h) { "night" } else if h < 10.0 { "morning" } else if h >= 17.0 { "evening" } else { "day" };
             let extra = [("them", self.first_name(o).to_string())];
@@ -344,7 +344,7 @@ impl MindState {
                 let extra = [("them", self.first_name(v).to_string())];
                 let s = Slots { who: self.vid_term(v), to: v, extra: &extra, ..Default::default() };
                 if let Some(back) = self.say(o, "chat", "reply", &s, tick, 0x64, false).filter(|x| !x.repeat) { self.remember_line(o, &back); self.utter(o, back.text, false, ops); }
-            }
+            } else { self.people[v as usize].bark_cd = self.now + 240; }
         }
         if cid == NO_CLAIM { return; }
         let rec = self.claims[cid as usize];

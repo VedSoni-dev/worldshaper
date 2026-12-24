@@ -336,7 +336,7 @@ fn special(st: &Style, kind: Kind, h: u32) -> (B, i32) {
 }
 
 // ---------------------------------------------------------------------------------------------- sites and roads
-fn salt(g: &Generator) -> u32 { seed32(g.settings.seed, 0x5E77_1E) }
+fn salt(g: &Generator) -> u32 { seed32(g.settings.seed, 0x005E_771E) }
 #[inline] fn in_valley(g: &Generator, x: i32, z: i32, pad: i32) -> bool { g.valley.is_some() && x.abs() < valley::HALF + valley::BLEND + pad && z.abs() < valley::HALF + valley::BLEND + pad }
 
 fn site_new(g: &Generator, cx: i32, cz: i32) -> Option<Site> {
@@ -702,7 +702,7 @@ mod tests {
             lived += 1; beds += s.homes.len(); jobs += s.works.len();
             assert!(s.homes.len() <= 40, "{} has {} beds", s.name, s.homes.len());
             for (bed, door) in &s.homes { assert!((bed.x - s.center.x).abs() <= REACH && (bed.z - s.center.z).abs() <= REACH && (door.x - bed.x).abs() + (door.z - bed.z).abs() <= 14, "{} bed {bed:?} door {door:?}", s.name); }
-            for (job, _) in &s.works { assert!(ws_content::content().jobs.iter().any(|j| j.key == *job), "unknown job {job}"); }
+            for (job, _) in &s.works { assert!(["elder", "smith", "baker", "trader", "keeper", "hunter", "farmer", "herder", "builder", "healer"].contains(&job.as_str()), "unknown job {job}"); }
         }
         assert!(cultures.len() >= 9, "cultures within 6 km: {cultures:?}");
         assert!(beds >= lived * 4 && jobs >= lived * 2, "{lived} living settlements, {beds} beds, {jobs} jobs");

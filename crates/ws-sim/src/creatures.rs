@@ -1209,7 +1209,7 @@ pub(crate) mod tests {
                 tick(&mut w); w.time.clock = if w.tick < 2500 { 3000 } else { w.time.day_half + 3000 }; w.time.day = 5;
                 let eye = w.player.eye_pos(); let look = w.player.look();
                 for e in &w.ents.list {
-                    if e.kind != EntKind::Creature || !seen.insert(e.id) || e.born != w.tick { continue; }
+                    if e.kind != EntKind::Creature || !seen.insert(e.id) || e.brain.has(bit::BABY) || e.brain.pack != 0 || w.tick < 20 { continue; }
                     let k = w.creatures.kinds[e.def as usize]; let d = hdist(e.pos, w.player.pos); total += 1;
                     assert!(d >= spawn::SPAWN_MIN - 1.0, "{} appeared {d:.1} m from the player", e.species);
                     if k.cat != CAT_GRAZER || k.bits & K_GIANT != 0 || e.props.get(Prop::Aggressive) >= 50 {

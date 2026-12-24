@@ -86,7 +86,7 @@ pub struct FrameReport {
 pub struct Game {
     pub opts: GameOpts, pub settings: AppSettings, applied: AppSettings, save_settings_at: Option<f64>,
     pub renderer: Renderer, audio: Audio, ai: Option<Ai>, pub pool: Arc<Pool>, pub ui: UiHost, shelf: Shelf,
-    session: Option<Session>, pub mode: Mode, /** loading step 2: (since, last time meshing was busy) */ settling: Option<(f64, f64)>, pub hero: crate::hero::Hero, hero_on: bool, live_view_failed: bool, pending_create: Option<PendingCreate>, next_ai_id: u32, pending_bring: Vec<Creation>,
+    session: Option<Session>, pub mode: Mode, /** loading step 2: (since, last time meshing was busy) */ settling: Option<(f64, f64)>, pub hero: crate::hero::Hero, hero_on: bool, live_view_failed: bool, pending_create: Option<PendingCreate>, next_ai_id: u32, /** creations waiting for a world to be played: (world id, "" = whichever is next) */ pending_bring: Vec<(String, Creation)>,
     pub meshes: MeshDirector, pub lod: LodDirector, preview: PreviewDirector, pub governor: Governor, decision: Decision,
     bindings: Bindings, held: [bool; ACTIONS], pressed: Vec<Action>, listening: Option<Action>,
     pub look: Look, captured: bool, digging: bool, sprint_on: bool, crouch_on: bool, last_jump_tap: f64, use_repeat_at: f64, scroll_acc: f32, spell_ix: usize,
@@ -328,7 +328,13 @@ impl Game {
                     self.settling = None;
                     self.mode = Mode::Playing;
                     self.next_thumb_at = now + 20.0;
-                    if let Some(s) = &mut self.session { for c in self.pending_bring.drain(..) { let t = c.thing(); s.sim.send(Command::Import(Box::new(c))); s.sim.send(Command::CreativeGive { thing: t, count: 1 }); } }
+                    if let Some(s) = &mut self.session {
+                        let id = s.id.clone();
+                        let mut i = 0;
+                        while i < self.pending_bring.len() {
+                            if self.pending_bring[i].0.is_empty() || self.pending_bring[i].0 == id { let (_, c) = self.pending_bring.remove(i); let t = c.thing(); s.sim.send(Command::Import(Box::new(c))); s.sim.send(Command::CreativeGive { thing: t, count: 1 }); } else { i += 1; }
+                        }
+                    }
                 }
             }
             if self.session.is_none() && self.pending_create.is_none() { self.settling = None; self.mode = Mode::Home; self.ui.go_home(); }
@@ -455,6 +461,7 @@ impl Game {
         // The menu is on screen; everything slower starts now.
         self.refresh_worlds();
         self.shelf.refresh_creations();
+        self.shelf.refresh_presets();
         match self.opts.start.clone() {
             StartMode::Home => {}
             StartMode::Open(id) => self.open_world(&id, true),
@@ -509,12 +516,14 @@ impl Game {
                 ShelfMsg::Worlds(w) => {
                     self.shelf.worlds = w;
                     let first = !self.shelf.listed; self.shelf.listed = true;
+                    self.ui.set_first_run(self.shelf.worlds.is_empty() && self.settings.last_world.is_empty());
                     if first && self.mode == Mode::Home && matches!(self.opts.start, StartMode::Home) { self.start_live_view(); }
                     let open = self.session.as_ref().filter(|s| s.started).map(|s| (s.id.as_str(), &*s.snap.get().hud));
                     self.ui.set_worlds(&self.shelf.worlds, &self.thumbs_have, open, platform::unix_secs());
                 }
                 ShelfMsg::Thumb(id, t) => { self.renderer.image(thumb_id(&id), THUMB_W as u32, THUMB_H as u32, &t); if !self.thumbs_have.contains(&id) { self.thumbs_have.push(id); } }
                 ShelfMsg::Creations(c) => { self.shelf.creations = c; self.ui.set_creations(&self.shelf.creations); }
+                ShelfMsg::Presets(p) => self.ui.set_presets(p),
                 ShelfMsg::ImportRead { file } => self.ui.set_import(&file.to_string_lossy(), ImportStage::Checking, "", ""),
                 ShelfMsg::Imported { file, read, result } => {
                     let f = file.to_string_lossy();
@@ -742,9 +751,16 @@ impl Game {
                 let name = c.name().to_string();
                 match &mut self.session {
                     Some(s) if s.started && self.mode == Mode::Playing => { s.sim.send(Command::Import(Box::new(c))); s.sim.send(Command::CreativeGive { thing: t, count: 1 }); self.ui.notify(&format!("{name} is in this world now"), true); }
-                    _ => { if self.pending_bring.len() < 16 { self.pending_bring.push(c); } self.ui.notify(&format!("{name} will arrive when you next play"), true); }
+                    _ => { if self.pending_bring.len() < 16 { self.pending_bring.push((String::new(), c)); } self.ui.notify(&format!("{name} will arrive when you next play"), true); }
                 }
             }
+            UiAction::BringCreationTo { thing, world } => {
+                let Some(c) = self.shelf.creation(thing).cloned() else { return };
+                let name = c.name().to_string();
+                let into = self.shelf.world(&world).map(|w| w.name.clone()).unwrap_or_else(|| "that world".into());
+                if self.pending_bring.len() < 16 { self.pending_bring.push((world, c)); self.ui.notify(&format!("{name} will be waiting in {into}"), true); }
+            }
+            UiAction::SavePreset(name, settings) => { let name = text::clean(&name, limits::NAME_LEN); if !name.is_empty() { self.shelf.save_preset(name, *settings); } }
             UiAction::Command(c) => {
                 if let Command::SetLook(p) = &c { self.settings.profile = (**p).clone(); }
                 self.command(c);

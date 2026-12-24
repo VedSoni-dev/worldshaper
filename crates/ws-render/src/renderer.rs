@@ -555,7 +555,8 @@ impl Renderer {
             rp.set_bind_group(0, &self.shared.globals_rain, &[]);
             rp.set_bind_group(2, &secs.bind, &[]);
             draw_list(&mut rp, &secs.shadow[2]);
-            draws += secs.shadow[2].len() as u32;
+            if !secs.shadow_leaf[2].is_empty() { rp.set_pipeline(&pipes.shadow_leaf); rp.set_bind_group(1, &self.shared.mat_bind, &[]); draw_list(&mut rp, &secs.shadow_leaf[2]); }
+            draws += (secs.shadow[2].len() + secs.shadow_leaf[2].len()) as u32;
         }
         // shadows
         for c in 0..2 {
@@ -567,7 +568,8 @@ impl Renderer {
             rp.set_bind_group(0, &self.shared.globals_shadow[c], &[]);
             rp.set_bind_group(2, &secs.bind, &[]);
             draw_list(&mut rp, &secs.shadow[c]);
-            draws += secs.shadow[c].len() as u32;
+            if !secs.shadow_leaf[c].is_empty() { rp.set_pipeline(&pipes.shadow_leaf); rp.set_bind_group(1, &self.shared.mat_bind, &[]); draw_list(&mut rp, &secs.shadow_leaf[c]); }
+            draws += (secs.shadow[c].len() + secs.shadow_leaf[c].len()) as u32;
             let st = Stage::Shadow(c as u8);
             if stage_mask & st.bit() != 0 { for p in &mut self.passes { if p.stages() & st.bit() != 0 { p.draw(st, &mut rp, &ctx); } } }
         }
@@ -585,6 +587,7 @@ impl Renderer {
             if !secs.lists.opaque.is_empty() { rp.set_pipeline(&pipes.opaque); draw_list(&mut rp, &secs.lists.opaque); }
             if !secs.lists.fading.is_empty() { rp.set_pipeline(&pipes.fade); draw_list(&mut rp, &secs.lists.fading); }
             if !secs.lists.cutout.is_empty() { rp.set_pipeline(&pipes.cutout); draw_list(&mut rp, &secs.lists.cutout); }
+            if !secs.lists.leaves.is_empty() { rp.set_pipeline(&pipes.leaf); draw_list(&mut rp, &secs.lists.leaves); }
             if q.step <= 2 && !secs.lists.shells.is_empty() {
                 // near crowns again, twice, lifted off the blocks: slot in the low bits of the instance, layer above
                 rp.set_pipeline(&pipes.shell);

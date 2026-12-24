@@ -159,6 +159,9 @@ pub struct Shared {
     pub(crate) rain_view: wgpu::TextureView,
     pub(crate) rain_layout: wgpu::BindGroupLayout,
     pub(crate) rain_bind: wgpu::BindGroup,
+    /// Group 1 with only the material table, for depth-only passes that must tell leaves from glass.
+    pub(crate) mat_layout: wgpu::BindGroupLayout,
+    pub(crate) mat_bind: wgpu::BindGroup,
     pub(crate) shadow_layers: [wgpu::TextureView; 2],
 }
 impl Shared {

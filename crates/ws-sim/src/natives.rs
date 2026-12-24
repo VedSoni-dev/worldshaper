@@ -109,6 +109,7 @@ impl Engine {
     /// Light a cell by hand or by op. Not budgeted: someone meant it.
     pub fn ignite<W: Sim>(&mut self, w: &mut W, at: BlockPos, by: EntityId) -> bool {
         let ix = self.ix.clone();
+        self.see_scopes(w);
         let c = w.cell(at);
         let Some(lit) = ignited(self, &ix, w, at, c) else { return false };
         if !self.write(w, at, lit) { return false; }

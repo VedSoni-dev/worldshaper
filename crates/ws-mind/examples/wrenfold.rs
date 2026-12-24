@@ -7,6 +7,7 @@ use ws_mind::model::Activity;
 use ws_sim::World;
 use ws_types::*;
 
+#[derive(Default)]
 struct Tally { sleep_hours: u32, in_bed: u32, work_hours: u32, at_work: u32, gathers: u32, at_gather: u32, lines: u32, replies: u32, asked: u32 }
 
 fn hour(w: &World) -> f32 { (6.0 + 24.0 * w.time.time()).rem_euclid(24.0) }
@@ -33,7 +34,7 @@ fn main() {
     let people: Vec<(EntityId, Sym, String)> = w.mind.people.iter().map(|p| (p.id, p.key, p.first.clone())).collect();
     assert!(!people.is_empty(), "no villagers were spawned");
     let name_of = |id: EntityId| -> String { if id == EntityId::PLAYER { "You".into() } else { people.iter().find(|p| p.0 == id).map(|p| p.2.clone()).unwrap_or_else(|| "?".into()) } };
-    let mut tally: BTreeMap<u32, Tally> = people.iter().map(|p| (p.0.0, Tally { sleep_hours: 0, in_bed: 0, work_hours: 0, at_work: 0, gathers: 0, at_gather: 0, lines: 0, replies: 0, asked: 0 })).collect();
+    let mut tally: BTreeMap<u32, Tally> = people.iter().map(|p| (p.0.0, Tally::default())).collect();
     let tpd = w.settings().ticks_per_day(); let h = tpd / 24;
     println!("WRENFOLD in the real world: {} villagers, a day is {tpd} ticks. You stand on the green.\n", people.len());
 
@@ -70,11 +71,11 @@ fn main() {
             let at = e.pos;
             pending.push(Command::Teleport { x: at.x + 1.6, y: at.y + 0.2, z: at.z + 0.4 });
             pending.push(Command::Say { to: p.0, words: what.to_string() });
-            asked_at.push((p.0, w.tick)); tally.get_mut(&p.0.0).unwrap().asked += 1;
+            asked_at.push((p.0, w.tick)); tally.entry(p.0.0).or_default().asked += 1;
         }
         // Replies: something said by the one we spoke to within two seconds.
-        for (who, _) in &said[log_from.min(said.len())..] { if let Some(i) = asked_at.iter().position(|a| a.0 == *who && w.tick <= a.1 + 40) { asked_at.swap_remove(i); tally.get_mut(&who.0).unwrap().replies += 1; } }
-        for (who, text) in &said[log_from.min(said.len())..] { if let Some(t) = tally.get_mut(&who.0) { t.lines += 1; } if !quiet { println!("        {}: {}", name_of(*who), text); } }
+        for (who, _) in &said[log_from.min(said.len())..] { if let Some(i) = asked_at.iter().position(|a| a.0 == *who && w.tick <= a.1 + 40) { asked_at.swap_remove(i); tally.entry(who.0).or_default().replies += 1; } }
+        for (who, text) in &said[log_from.min(said.len())..] { if let Some(t) = tally.get_mut(&who.0) { t.lines += 1; } if !quiet { let n = if *who == EntityId::PLAYER { "You".to_string() } else { w.mind.name(*who).map(|s| s.split(' ').next().unwrap_or("?").to_string()).unwrap_or_else(|| name_of(*who)) }; println!("        {n}: {text}"); } }
         log_from = said.len();
         // Once an hour: where everybody is and what they are doing.
         let hour_ix = w.tick / h;
@@ -84,7 +85,7 @@ fn main() {
             let mut row = String::new();
             for p in &w.mind.people {
                 let Some(e) = w.ents.get(p.id) else { continue; };
-                let t = tally.get_mut(&p.id.0).unwrap();
+                let t = tally.entry(p.id.0).or_default();
                 let (home_d, work_d, sq_d) = (flat(e.pos, p.home), flat(e.pos, p.work), flat(e.pos, square));
                 let whereabouts = if home_d < 2.5 { "home".to_string() } else if work_d < 4.0 { "work".to_string() } else if sq_d < 9.0 { "square".to_string() } else { format!("{:.0},{:.0}", e.pos.x, e.pos.z) };
                 match p.activity {
@@ -102,7 +103,7 @@ fn main() {
     println!("{:<9} {:>12} {:>12} {:>12} {:>7} {:>9}", "", "slept in bed", "at work", "at the bell", "lines", "answered");
     let (mut bed, mut bed_of, mut work, mut work_of, mut gath, mut gath_of, mut rep, mut ask) = (0, 0, 0, 0, 0, 0, 0, 0);
     for p in &w.mind.people {
-        let t = &tally[&p.id.0];
+        let Some(t) = tally.get(&p.id.0) else { continue; };
         println!("{:<9} {:>9}/{:<2} {:>9}/{:<2} {:>9}/{:<2} {:>7} {:>6}/{}", p.first, t.in_bed, t.sleep_hours, t.at_work, t.work_hours, t.at_gather, t.gathers, t.lines, t.replies, t.asked);
         bed += t.in_bed; bed_of += t.sleep_hours; work += t.at_work; work_of += t.work_hours; gath += t.at_gather; gath_of += t.gathers; rep += t.replies; ask += t.asked;
     }

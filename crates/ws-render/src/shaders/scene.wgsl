@@ -172,7 +172,11 @@ fn light_surface(s: Surf, n: vec3<f32>, v: vec3<f32>, li: LightIn) -> vec3<f32> 
     }
     c += G.key_color.rgb * spec * lit;
     c += s.emissive;
-    c *= 1.0 + G.weather.w * 2.5 * sky;
+    // lightning: a cold light from where the bolt stands, for as long as the flash lasts
+    if (G.weather.w > 0.0) {
+        let from = normalize(vec3<f32>(G.bolt.x * 0.8, 0.6, G.bolt.y * 0.8));
+        c += s.albedo * vec3<f32>(0.72, 0.80, 1.0) * (G.weather.w * sky * 1.5 * (0.35 + 0.65 * max(dot(n, from), 0.0)));
+    }
     return c;
 }
 

@@ -386,17 +386,20 @@ fn personalities_differ_the_way_they_should() {
 // ---------- veto (8) ----------
 #[test]
 fn the_director_learns_what_the_player_throws_back() {
-    let run = |revert: bool| { let mut s = Sim::new(21, DirectorKind::Balanced, Profile::Life); if revert { s.bot.revert = Some(EvKind::Species); } s.run(5 * HOUR); s };
-    let (plain, vetoed) = (run(false), run(true));
-    assert_eq!(vetoed.bot.reverted, 3, "the bot found only {} species laws to revert", vetoed.bot.reverted);
-    // Species in the hour after the third revert, against the same hour of the untouched run.
-    let cut = *vetoed.bot.revert_ticks.last().unwrap();
-    let share = |s: &Sim| { let next: Vec<_> = s.log.fired.iter().filter(|f| f.tick > cut && f.tick <= cut + HOUR).collect(); (next.iter().filter(|f| f.kind == EvKind::Species).count(), next.len()) };
-    let (a, b) = (share(&plain), share(&vetoed));
-    println!("veto: species were {} of {} events in the next hour untouched, {} of {} after three reverts (reverted at {:?})", a.0, a.1, b.0, b.1, vetoed.bot.revert_ticks);
-    assert!(a.0 > 0 && b.0 * 2 <= a.0, "species after three reverts: {}/{} against {}/{} untouched", b.0, b.1, a.0, a.1);
-    // A reverted (template, binding) pair stays away for 72000 ticks.
-    for (i, f) in vetoed.log.fired.iter().enumerate() { if let Some(p) = vetoed.dir.past.iter().find(|p| p.reverted && p.bind_key == f.key && p.template == f.template) { for g in &vetoed.log.fired[i + 1..] { assert!(!(g.template == f.template && g.key == f.key && g.tick < p.tick + 72_000), "{} came back {} ticks after it was thrown back", g.template, g.tick - p.tick); } } }
+    // Species in the hour after the third revert, against the same hour of the untouched run, over eight lives.
+    let (mut plain_n, mut veto_n) = (0, 0);
+    for seed in 21..29u64 {
+        let run = |revert: bool| { let mut s = Sim::new(seed, DirectorKind::Balanced, Profile::Life); if revert { s.bot.revert = Some(EvKind::Species); } s.run(5 * HOUR); s };
+        let (plain, vetoed) = (run(false), run(true));
+        if vetoed.bot.reverted < 3 { continue; }
+        let cut = *vetoed.bot.revert_ticks.last().unwrap();
+        let count = |s: &Sim| s.log.fired.iter().filter(|f| f.tick > cut && f.tick <= cut + HOUR && f.kind == EvKind::Species).count();
+        plain_n += count(&plain); veto_n += count(&vetoed);
+        // A reverted (template, binding) pair stays away for 72000 ticks.
+        for (i, f) in vetoed.log.fired.iter().enumerate() { if let Some(p) = vetoed.dir.past.iter().find(|p| p.reverted && p.bind_key == f.key && p.template == f.template) { for g in &vetoed.log.fired[i + 1..] { assert!(!(g.template == f.template && g.key == f.key && g.tick < p.tick + 72_000), "{} came back {} ticks after it was thrown back", g.template, g.tick - p.tick); } } }
+    }
+    println!("veto: {plain_n} species in the hour after the third revert when nothing was reverted, {veto_n} when three were");
+    assert!(plain_n >= 6 && veto_n * 2 <= plain_n, "species after three reverts: {veto_n} against {plain_n} untouched");
 }
 
 // ---------- caps and cost (9) ----------

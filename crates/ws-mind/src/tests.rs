@@ -526,7 +526,7 @@ fn villagers_talk_about_you() {
 fn children_and_invented_people() {
     let (mut w, mut m) = world();
     let pip = id(&m, "pip"); let pv = who(&m, "pip");
-    w.skip_to_hour(9.0); w.run(&mut m, 900);
+    w.skip_to_hour(7.0); w.run(&mut m, 900);
     let p = w.pos(pip); w.place(EntityId::PLAYER, p + glam::Vec3::new(4.0, 0.0, 0.0));
     w.spawn_creature(EntityId(900), "fenhen", p + glam::Vec3::new(-5.0, 0.0, 2.0));
     w.ops.clear(); let from = w.said.len();

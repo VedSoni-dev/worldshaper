@@ -4,7 +4,7 @@
     python3 docs/build/machines_check.py          (run from the repo root; exits 1 if a machine misbehaves)
 
 This is NOT the engine. It is a small model of the parts of ws-sim the machines rest on, written from the source as
-it stood on 2026-12-23: rules/engine.rs (event queue, deferred edits, on_change, Every, the rule bucket and the
+it stood on 2026-12-23 (second reading, after the engine gained the 6-tick first check and the re-hop): rules/engine.rs (event queue, deferred edits, on_change, Every, the rule bucket and the
 48-unit section lane), rules/eval.rs (conditions, effects, costs) and natives.rs step_charge (hop, support check,
 source feed). It parses crates/ws-content/content/blocks/*.ron itself, so the rules it runs are the shipped ones.
 Left out: fatigue and runaway, the global bucket, fluids, fire, light, entities (scenarios say who is near).
@@ -147,7 +147,7 @@ class Sim:
                 if s.prop(new.b, 'Charged'): s.push_wheel(s.src, p, 10)
             of = frozenset() if changed else old.fl
             gained, lost = new.fl - of, of - new.fl
-            if 'Charged' in gained: s.push_wheel(s.hop, p, 1); s.push_wheel(s.chk, p, 10)
+            if 'Charged' in gained: s.push_wheel(s.hop, p, 1); s.push_wheel(s.chk, p, 6)
             for f in sorted(gained):
                 if s.has_rule(new.b, 'FlagSet') or s.has_rule(new.b, 'FlagCleared'): s.incoming.append(('FlagSet', p, None, f))
             for f in sorted(lost):
@@ -175,7 +175,10 @@ class Sim:
             for dd in DIRS:
                 n = s.cell(add(p, dd))
                 if n.b != 'air' and (s.prop(n.b, 'Charged') or ('Charged' in n.fl and s.lvl(n) > mine)): fed = True
-            if fed: s.push_wheel(s.chk, p, 6)
+            if fed:
+                s.push_wheel(s.chk, p, 6)
+                # a live cell also charges conductors laid beside it later
+                if mine > 1 and any(s.cell(add(p, dd)).b != 'air' and 'Charged' not in s.cell(add(p, dd)).fl and s.prop(s.cell(add(p, dd)).b, 'Conductive') for dd in DIRS): s.push_wheel(s.hop, p, 1)
             else: s.write(p, Cell(c.b, 0 if s.stores_level(c) else c.lvl, c.fl - {'Charged'}))
         for p in s.due(s.src):
             c = s.cell(p)
@@ -405,7 +408,7 @@ def clock():
     tog = [t for t, _ in changes(s, 1200, lambda s: s.cell((0, 1, 0)).b)]
     win = [sum(1 for t in tog if a <= t < a + 200) for a in range(0, 1200, 200)]
     print('   bare sulk loop: period', tog[3] - tog[1], 'ticks, toggles per 10 s:', win, ' refused:', s.denied, ' lane left: %.1f of 48' % s.lane)
-    check(tog[3] - tog[1] == 23 and win[-1] < win[0] and s.lane < 2, 'the bare loop drains the section lane and is throttled')
+    check(tog[3] - tog[1] <= 12 and win[-1] < win[0] / 3 and s.lane < 2, 'the bare loop drains the section lane and is throttled')
 
 def memory():
     print('3. Memory cell. Twitch spring (0,0,0), spark gap on it (0,1,0), latch pin on that (0,2,0). Set wire at y=0, reset wire at y=2, output wire at y=1.')
@@ -527,8 +530,8 @@ def small_parts():
     s.run(10); s.use((0, 1, 0)); s.run(50); s.use((0, 1, 0)); off = s.now + 1
     ev = changes(s, 60, lambda s: s.on((3, 3, 0))); fired = [t - off for t, x in ev if x]
     s.poke((2, 1, 0)); p = s.now + 1; ev = changes(s, 60, lambda s: s.on((3, 3, 0))); fired2 = [t - p for t, x in ev if x]
-    print('   echo coil: fires', fired, 'ticks after a level drops; a 10-tick pulse comes out', fired2, 'ticks after it went in; cost', s.spent.get(('echo_coil', 0)), 'for the two')
-    check(len(fired) == 1 and fired2 == [12], 'echo coil fires once per falling edge')
+    print('   echo coil: fires', fired, 'ticks after a level drops; a pulse comes out', fired2, 'ticks after it went in; cost', s.spent.get(('echo_coil', 0)), 'for the two')
+    check(len(fired) == 1 and fired2 == [8], 'echo coil fires once per falling edge')
 
 def knock_door():
     print('9. Knock-knock door. Stone A sets a memory cell; the cell draws a valve grate; stone B only gets through its riser while that grate is drawn; stone D forgets everything.')

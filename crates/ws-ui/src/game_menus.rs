@@ -189,8 +189,8 @@ impl GameUi {
         pick(ui, "Provider", &mut s.ai_provider, &[AiProvider::Server, AiProvider::Local, AiProvider::Auto, AiProvider::Off], &["Your server", "This Mac", "Automatic", "Off"], true);
         match s.ai_provider {
             AiProvider::Server => {
-                let target = &mut s.ai_target; ui.setting_row("Address", |ui, r| { ui.put(r).text_field("ai_server_url_g", target, "https://gateway.api.tamu.ai/v1", 160, false); });
-                let model = &mut s.ai_model; ui.setting_row("Model", |ui, r| { ui.put(r).text_field("ai_model_g", model, "google/gemma-4-31B-it", 64, false); });
+                let target = &mut s.ai_target; ui.setting_row("Address", |ui, r| { ui.put(r).text_field("ai_server_url_g", target, "http://localhost:1234/v1", 160, false); });
+                let model = &mut s.ai_model; ui.setting_row("Model", |ui, r| { ui.put(r).text_field("ai_model_g", model, "The model name the server expects", 64, false); });
                 ui.label("The key is set on the Home screen (Settings, AI) and kept in the Keychain.", TextStyle::Caption, th.ink3);
             }
             AiProvider::Local => { let model = &mut s.ai_model; ui.setting_row("Model", |ui, r| { ui.put(r).text_field("ai_model_l", model, "Largest installed Qwen that fits", 64, false); }); ui.label("Runs with Ollama on this Mac: free and private, slower and simpler.", TextStyle::Caption, th.ink3); }

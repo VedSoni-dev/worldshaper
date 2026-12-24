@@ -426,6 +426,16 @@ fn start_felling(w: &mut World, base: BlockPos, block: BlockId) {
     w.player.felling = found;
 }
 
+/// A log taken by hand, not felled: when it was the last of its tree, the crown has nothing left to hang on and comes down too.
+/// The column the trunk stood in is searched as well, since its top logs may have been taken first.
+fn loose_crown(w: &mut World, at: BlockPos) {
+    let trunk = sym!("trunk");
+    for dy in -1..=1 { for dz in -1..=1 { for dx in -1..=1 { if w.reg.block(w.block(at.offset(dx, dy, dz))).tags.contains(&trunk) { return; } } } }
+    let mut seeds = vec![at]; for k in 1..=16 { let p = at.offset(0, k, 0); if !w.get_cell(p).is_air() { break; } seeds.push(p); }
+    let leaves = orphans(w, &seeds); if leaves.is_empty() { return; }
+    for p in leaves { if w.player.felling.len() >= 512 { break; } if !w.player.felling.contains(&p) { w.player.felling.push(p); } }
+}
+
 /// Leaves that hung on these logs and on no other tree, lowest last: they come down with the trunk instead of hanging
 /// in the air until they rot.
 fn orphans(w: &World, logs: &[BlockPos]) -> Vec<BlockPos> {
@@ -551,7 +561,7 @@ fn acting(w: &mut World) {
         let class = held.as_ref().filter(|s| s.thing.kind == ThingKind::Item).and_then(|s| reg.item(s.thing.key)).map(|d| d.tool).unwrap_or(ToolClass::None);
         let trunk = def.tags.contains(&sym!("trunk"));
         break_block_with(w, at, drops, EntityId::PLAYER, class);
-        if trunk { if class == ToolClass::Chop { start_felling(w, at, cell.block()); } else if !w.reg.block(w.block(at.down())).tags.contains(&sym!("trunk")) { w.emit(at, EntityId::PLAYER, EventKind::TreeFelled { tree: def.key, logs: 1 }); } }
+        if trunk { if class == ToolClass::Chop { start_felling(w, at, cell.block()); } else { if !w.reg.block(w.block(at.down())).tags.contains(&sym!("trunk")) { w.emit(at, EntityId::PLAYER, EventKind::TreeFelled { tree: def.key, logs: 1 }); } loose_crown(w, at); } }
         wear_tool(w, if class != ToolClass::None && class == def.tool { 1 } else { 2 });
         let p = &mut w.player; p.dig_at = None; p.dig_progress = 0; p.dig_need = 0;
         if w.settings.mode != GameMode::Creative { p.food -= 30; }

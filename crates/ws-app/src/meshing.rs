@@ -256,7 +256,7 @@ const FACE_NEIGHBOURS: u32 = (1 << 12) | (1 << 14) | (1 << 10) | (1 << 16) | (1 
 fn boundary_diff(ob: &Section, nb: &Section, ol: &LightSection, nl: &LightSection) -> u32 {
     let same_blocks = match (ob.is_uniform(), nb.is_uniform()) { (Some(a), Some(b)) => a == b, _ => false };
     let mut mask = 0u32;
-    let mut cell = |x: usize, y: usize, z: usize, mask: &mut u32| {
+    let cell = |x: usize, y: usize, z: usize, mask: &mut u32| {
         let i = local_index(x, y, z);
         if (same_blocks || ob.get(i) == nb.get(i)) && ol.raw(i) == nl.raw(i) { return; }
         let b = |v: usize| if v == 0 { -1 } else if v == 31 { 1 } else { 0 };

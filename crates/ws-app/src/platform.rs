@@ -31,8 +31,8 @@ pub fn spawn<F: FnOnce() + Send + 'static>(name: &str, qos: Qos, f: F) -> std::t
 }
 
 // ---------- power, heat, memory ----------
-#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
-pub enum Thermal { Nominal, Fair, Serious, Critical }
+#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord, Default)]
+pub enum Thermal { #[default] Nominal, Fair, Serious, Critical }
 impl Thermal { pub fn label(self) -> &'static str { match self { Thermal::Nominal => "nominal", Thermal::Fair => "fair", Thermal::Serious => "serious", Thermal::Critical => "critical" } } }
 
 fn process_info() -> Option<Retained<AnyObject>> {

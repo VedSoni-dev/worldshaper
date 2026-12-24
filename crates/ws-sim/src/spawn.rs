@@ -39,10 +39,18 @@ pub(crate) fn make(w: &mut World, def: u16, at: Vec3, baby: bool, bred: bool) ->
     let k = *w.creatures.kinds.get(def as usize)?;
     if !at.is_finite() || w.ents.census.get(def as usize).copied().unwrap_or(0) >= limits::PER_SPECIES as u32 || creature_total(w) >= limits::CREATURES as u32 { return None; }
     let sec = BlockPos::from_vec(at).section(); let cell = cell_of_pos(at);
-    let (mut in_sec, mut in_cell) = (0, 0);
-    w.ents.for_near(at, 48.0, |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { if o.block_pos().section() == sec { in_sec += 1; }
-        if cell_of_pos(o.pos) == cell { in_cell += 1; } } });
-    if in_sec >= PER_SECTION || (bred && in_cell >= BRED_PER_CELL) { return None; }
+    let (mut in_sec, mut in_cell, mut cat_in_cell) = (0, 0, 0);
+    {
+        let kinds = &w.creatures.kinds;
+        w.ents.for_near(at, if bred { 91.0 } else { 48.0 }, |_, o| {
+            if o.kind != EntKind::Creature || o.brain.state == State::Dead { return; }
+            let same_cell = cell_of_pos(o.pos) == cell;
+            if same_cell && kinds.get(o.def as usize).is_some_and(|x| x.cat == k.cat) { cat_in_cell += 1; }
+            if o.def == def { if o.block_pos().section() == sec { in_sec += 1; } if same_cell { in_cell += 1; } }
+        });
+    }
+    // births stop when the land is full: the same caps that limit spawning limit breeding
+    if in_sec >= PER_SECTION || (bred && (in_cell >= BRED_PER_CELL || cat_in_cell >= cat_cap(w, k.cat).max(2))) { return None; }
     let reg = w.reg.clone(); let d = reg.species.get(def as usize)?;
     let mut rng = w.rng(w.ents.next_id as u64, 0x6d6b);
     let mut e = Entity::new(EntKind::Creature, at);
@@ -107,8 +115,8 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
         for (i, d) in reg.species.iter().enumerate().skip(first) {
             let Some(k) = w.creatures.kinds.get(i) else { continue };
             if k.cat != cat || !habitat_fits(&d.habitat, biome) || weights.is_full() { continue; }
-            // giants and bosses are events: one cell in sixteen can hold a given one, and only one of it
-            if k.bits & crate::entity::K_GIANT != 0 && !rng::hash_pos(w.seed ^ 0x6769, cell.0, i as i32, cell.1).is_multiple_of(16) { continue; }
+            // giants and bosses are events: one cell in 48 can hold a given one, and only one of it
+            if k.bits & crate::entity::K_GIANT != 0 && !rng::hash_pos(w.seed ^ 0x6769, cell.0, i as i32, cell.1).is_multiple_of(48) { continue; }
             weights.push((i as u16, d.habitat.weight as u32));
         }
         let sum: u32 = weights.iter().map(|x| x.1).sum();

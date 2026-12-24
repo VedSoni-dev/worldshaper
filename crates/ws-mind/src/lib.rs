@@ -268,8 +268,7 @@ impl MindState {
         for b in held.into_iter().take(6) { if let Some(c) = self.claims.get(b.claim as usize) { beliefs.push((voice::cap(&self.claim_text(&c.claim, NOBODY, NOBODY)), b.conf)); } }
         Some(TalkView {
             who: id, name: p.name.clone(), job: self.job_of(v).name.clone(), mood: p.mood.word().into(), affinity: r.affinity, trust: r.trust,
-            lines: p.convo.lines.clone(), chips: self.chips(v), beliefs, wares: self.wares(v, w), thinking: p.convo.ai_until > self.now,
-        })
+            lines: p.convo.lines.clone(), chips: self.chips(v), beliefs, wares: self.wares(v, w), thinking: p.convo.ai_until > self.now, readout: String::new(), belief: None })
     }
     /// Four things worth saying to this person right now.
     fn chips(&self, v: Vid) -> Vec<String> {

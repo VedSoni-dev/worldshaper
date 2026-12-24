@@ -133,7 +133,7 @@ impl LawState {
         let mut near = std::mem::take(&mut self.rt.scratch);
         let crowd = |at: BlockPos, r: f32, near: &mut Vec<EntityInfo>| { near.clear(); w.near(Vec3::new(at.x as f32, at.y as f32, at.z as f32), r, 12, near); };
         match def.id {
-            "leaf_shiver" => if dt % 20 == 0 {
+            "leaf_shiver" => if dt.is_multiple_of(20) {
                 let o = [(2, 3, 1), (-3, 4, 2), (1, 5, -3)][(dt / 20).min(2) as usize];
                 fx(ops, l.pos.offset(o.0, o.1, o.2), "leaves", "shiver");
                 if dt == 0 { ops.push(Op::Emit(Box::new(Event { tick, pos: l.pos, actor: EntityId::NONE, kind: EventKind::SignalFired { signal: sym("leaf_shiver") } }))); }
@@ -163,7 +163,7 @@ impl LawState {
                     fx(ops, ppos.offset(0, 2, 0), "petals", "chirp");
                 }
                 if def.id == "idle_bird" {
-                    if dt > 0 && dt % 80 == 0 { fx(ops, ppos.offset(0, 2, 0), "glow_motes", "bird"); }
+                    if dt > 0 && dt.is_multiple_of(80) { fx(ops, ppos.offset(0, 2, 0), "glow_motes", "bird"); }
                     if ppos.dist2(l.anchor) > 4 { near.clear(); self.rt.scratch = near; return true; }
                 }
             }
@@ -182,11 +182,11 @@ impl LawState {
                 if dt == 20 { ops.push(Op::Speech { who: l.who, text: "Hm hm hmm. Oh! Sorry. Was I humming?".into(), mood: Mood::Joy, reply: false }); }
             },
             "spell_echo" => if dt == 15 { fx(ops, l.pos.up(), "fizzle", "cast"); },
-            "made_stare" => if dt == 0 {
+            "made_stare" if dt == 0 => {
                 crowd(l.pos, 16.0, &mut near);
                 for i in near.iter().filter(|i| i.id != EntityId::PLAYER).take(8) { ops.push(Op::Goal { who: i.id, goal: GoalKind::Idle, target: EntityId::NONE, at: l.pos, ticks: 80, speed_pct: 0 }); }
                 fx(ops, l.pos.up(), "stars", "shiver");
-            },
+            }
             _ => {}
         }
         near.clear(); self.rt.scratch = near;

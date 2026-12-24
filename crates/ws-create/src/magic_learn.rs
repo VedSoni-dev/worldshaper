@@ -83,7 +83,7 @@ impl MagicState {
             let rank = self.casters.get(&EntityId::PLAYER.0).map_or(0, |c| c.rank);
             // every second shelf is almanacs; the others hold a page no more than two ranks beyond the reader
             let pages: Vec<&SpellDef> = reg.spells.iter().filter(|s| !self.lore(s.key).known && Glyphs::of(s).rank() <= rank + 2 && !s.tags.contains(&sym!("start"))).collect();
-            if h % 2 == 0 || pages.is_empty() { self.note(w, "You look along a bookshelf: almanacs, recipes, nothing with glyphs in it.".into()); continue; }
+            if h.is_multiple_of(2) || pages.is_empty() { self.note(w, "You look along a bookshelf: almanacs, recipes, nothing with glyphs in it.".into()); continue; }
             let def = pages[(h >> 8) as usize % pages.len()].clone();
             if self.grant(w, &def, Source::Book, ops) { ops.push(Op::Fx { at, fx: sym!("glow_motes"), color: def.color, sound: sym!("page") }); self.note(w, format!("You find a page in a bookshelf: {}. {}", def.name, def.lore)); }
         } } }

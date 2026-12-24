@@ -1,5 +1,5 @@
 //! Renders the Classic valley offscreen at several times of day and writes PNGs, then measures frame cost.
-//! `scripts/cargo-lock.sh run --release -p ws-render --example scene -- [out_dir] [--size 1920x1080] [--radius 6] [--only name] [--bench 300] [--pace 8]`
+//! `scripts/cargo-lock.sh run --release -p ws-render --example scene -- [out_dir] [--size 1920x1080] [--radius 6] [--only name] [--bench 300] [--pace 8] [--no-hooks]`
 use glam::Vec3;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -31,6 +31,8 @@ fn main() {
     let (mut w, mut h, mut radius, mut bench, mut only) = (1920u32, 1080u32, 6i32, 240usize, None::<String>);
     // milliseconds to sleep between benchmark frames, standing in for vsync (0 = as fast as possible)
     let mut pace = 8u64;
+    // --no-hooks leaves out the entity, particle and UI passes
+    let mut hooks = true;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -39,6 +41,7 @@ fn main() {
             "--bench" => { i += 1; bench = args[i].parse().expect("frames"); }
             "--only" => { i += 1; only = Some(args[i].clone()); }
             "--pace" => { i += 1; pace = args[i].parse().expect("ms"); }
+            "--no-hooks" => hooks = false,
             s => out_dir = s.into(),
         }
         i += 1;
@@ -109,7 +112,7 @@ fn main() {
 
     let app = AppSettings::default();
     let tr = Instant::now();
-    let mut r = Renderer::new(None, w, h, &app).expect("renderer");
+    let mut r = if hooks { Renderer::new(None, w, h, &app) } else { Renderer::new_without_hooks(w, h, &app) }.expect("renderer");
     println!("renderer created in {:.0} ms", tr.elapsed().as_secs_f32() * 1000.0);
     r.registry(reg.clone());
     for m in meshes { r.mesh(m); }

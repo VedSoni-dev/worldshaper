@@ -192,11 +192,11 @@ fn sheet(i: VOut) -> vec4<f32> {
         if (thick > 0.0) {
             let dir = vec2<f32>(0.45, 1.0) * thick;
             let dsd = min(min(sheet_d(p - dir, h, radius, edge, sides, n), sheet_d(p - dir * 0.5, h, radius, edge, sides, n)), d);
-            let as = clamp(0.5 - dsd * sc, 0.0, 1.0);
-            if (as > 0.0) {
+            let aside = clamp(0.5 - dsd * sc, 0.0, 1.0);
+            if (aside > 0.0) {
                 var sc_col = albedo(stuff, p - dir, h, n, -4.0) * tint.rgb;
                 if (stuff == 0u) { let along = dot(p, normalize(vec2<f32>(1.0, -0.45))); sc_col *= 0.86 * (1.0 - 0.10 * step(0.5, fract(along / 1.1))); } else { sc_col *= 0.6; }
-                out = over(premul(sc_col, as), out);
+                out = over(premul(sc_col, aside), out);
             }
         }
     }

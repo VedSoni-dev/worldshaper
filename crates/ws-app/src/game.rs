@@ -1,7 +1,7 @@
 //! The game core. Knows nothing about winit: a host (window or offscreen loop) feeds it input events and
 //! calls `frame`. It owns the renderer, audio, AI, UI bridge, the running world and all scheduling on the main thread.
 use crate::alloc::{self, HotScope};
-use crate::camera::{self, Look};
+use crate::camera::Look;
 use crate::governor::{Attention, Decision, Governor};
 use crate::input::{self, vk, Bindings, ACTIONS, MOUSE};
 use crate::meshing::{LodDirector, MeshDirector, PreviewDirector};

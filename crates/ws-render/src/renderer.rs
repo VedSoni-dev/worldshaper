@@ -182,7 +182,11 @@ fn snap_to_light(p: DVec3, light: Vec3, step: f64) -> DVec3 {
 
 impl Renderer {
     /// `window` None = offscreen (bots, bench, thumbnails).
-    pub fn new(window: Option<Arc<winit::window::Window>>, w: u32, h: u32, s: &AppSettings) -> crate::anyhow_lite::Result<Renderer> {
+    pub fn new(window: Option<Arc<winit::window::Window>>, w: u32, h: u32, s: &AppSettings) -> crate::anyhow_lite::Result<Renderer> { Self::build(window, w, h, s, true) }
+    /// Offscreen renderer with terrain, sky, water and post only: no entities, particles or UI passes.
+    /// For tests and measurements of the world renderer on its own.
+    pub fn new_without_hooks(w: u32, h: u32, s: &AppSettings) -> crate::anyhow_lite::Result<Renderer> { Self::build(None, w, h, s, false) }
+    fn build(window: Option<Arc<winit::window::Window>>, w: u32, h: u32, s: &AppSettings, hooks: bool) -> crate::anyhow_lite::Result<Renderer> {
         let offscreen = window.is_none();
         let init = gpu::init(window, w, h)?;
         let gpu = init.gpu;
@@ -195,7 +199,7 @@ impl Renderer {
         let quality = quality_of(s, 0);
         let out_size = (w.max(1), h.max(1));
         let targets = Targets::new(&gpu, &lay, &shared, out_size, quality.render_scale, offscreen);
-        let mut passes = crate::hook_list::install(&gpu, &shared);
+        let mut passes = if hooks { crate::hook_list::install(&gpu, &shared) } else { Vec::new() };
         let tv = TargetViews { depth: &targets.depth_view, ui_blur: &targets.ui_blur, render_size: targets.render, out_size };
         for p in &mut passes { p.resize(&gpu, &shared, &tv); }
         let timer = GpuTimer::new(&gpu);

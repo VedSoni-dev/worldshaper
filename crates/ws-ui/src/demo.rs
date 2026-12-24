@@ -58,7 +58,7 @@ pub fn world(reg: &Registry) -> (HudView, Snapshot) {
     ];
     let talk = TalkView { who: EntityId(40), name: "Maren".into(), job: "Weaver".into(), mood: "Curious".into(), affinity: 34, trust: 62,
         lines: vec![(false, "You were out past the stones again. The wolves are louder this week.".into()), (true, "The moon is a god. It watches the valley.".into()), (false, "My mother said something like that, once. If it watches, what does it want from us?".into()), (true, "Bread, on bright nights.".into()), (false, "Then I will bake tonight. Osk will laugh at me, but Tilla will listen.".into())],
-        chips: vec!["How is the village?".into(), "What do you need?".into(), "Tell me about the wolves".into(), "Goodbye".into()], beliefs: vec![("the moon is a god".into(), 32)], wares: vec![(Thing::item(Sym::new("cloth")), 2), (Thing::item(Sym::new("cord")), 1)], thinking: false };
+        chips: vec!["How is the village?".into(), "What do you need?".into(), "Tell me about the wolves".into(), "Goodbye".into()], beliefs: vec![("the moon is a god".into(), 32)], wares: vec![(Thing::item(Sym::new("cloth")), 2), (Thing::item(Sym::new("cord")), 1)], thinking: false, readout: String::new(), belief: None };
     let recipes: Vec<Sym> = reg.recipes.iter().map(|r| r.key).take(60).collect();
     let spells: Vec<SpellDef> = reg.spells.iter().take(5).cloned().collect();
     let hud = HudView { hp: 14, hp_max: 20, food: 17, food_max: 20, stamina: 80, sway: 34, sway_max: 60, breath: None, slots, selected: 3, target_name: "Paleleaf log".into(), target_note: "burns, alive".into(), mode: GameMode::Survival, spells, spell: 0, strain: 0,

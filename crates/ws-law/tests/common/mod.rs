@@ -292,9 +292,9 @@ impl Run {
             acted |= !matches!(hb.act, Act::FolkFell(_) | Act::Rumour(..));
         }
         if self.style.sleeps && tick % day == day / 2 + 200 { self.w.player = HOME; if self.truth.iter().all(|t| t.verb != Verb::Sleep) { self.ev(EventKind::BlockPlaced { block: s("bedroll") }); self.did(Verb::Place, Thing::block(s("bedroll")), 1); } self.ev(EventKind::Slept); self.did(Verb::Sleep, Thing::default(), 1); acted = true; }
-        if acted || !self.style.idles { self.idle = 0; self.idle_units = 0; } else { self.idle += 1; if self.idle >= 600 && self.idle % 100 == 0 { let t = self.idle; self.ev(EventKind::IdleFor { ticks: t }); if t / 600 > self.idle_units { let n = t / 600 - self.idle_units; self.idle_units = t / 600; self.did(Verb::Idle, Thing::default(), n); } } }
+        if acted || !self.style.idles { self.idle = 0; self.idle_units = 0; } else { self.idle += 1; if self.idle >= 600 && self.idle.is_multiple_of(100) { let t = self.idle; self.ev(EventKind::IdleFor { ticks: t }); if t / 600 > self.idle_units { let n = t / 600 - self.idle_units; self.idle_units = t / 600; self.did(Verb::Idle, Thing::default(), n); } } }
         // The crude stand-in for what laws do to a world: bound species drift, and living laws change the ground.
-        if tick % 1200 == 0 { self.drift(); }
+        if tick.is_multiple_of(1200) { self.drift(); }
 
         let mut ops = std::mem::take(&mut self.ops); ops.clear();
         let t0 = self.time_it.then(std::time::Instant::now);
@@ -318,7 +318,7 @@ impl Run {
             Special::LockEverything => { let locks = self.law.laws.iter().filter(|l| l.status == LawStatus::Locked).count(); if locks < 12 && let Some(id) = self.law.laws.iter().find(|l| l.status == LawStatus::Active).map(|l| l.id) && self.law.set_status(id, LawStatus::Locked, "you", tick) { self.note("YOU      locked a law".into()); } }
             _ => {}
         }
-        if tick % 200 == 0 {
+        if tick.is_multiple_of(200) {
             self.max_active = self.max_active.max(self.law.laws.iter().filter(|l| l.status == LawStatus::Active && l.expires.is_none()).count());
             let forming = self.law.forming();
             self.max_looming = self.max_looming.max(forming.iter().filter(|f| matches!(f.stage, Stage::Looming | Stage::Ready)).count());
@@ -341,7 +341,7 @@ impl Run {
             }
         }
         // Hunted species recover slowly when nothing holds them down.
-        for (k, v) in self.w.pops.iter_mut() { let b = self.w.base.get(k).copied().unwrap_or(0); if *v < b && tick % 6000 == 0 { *v += 1; } }
+        for (k, v) in self.w.pops.iter_mut() { let b = self.w.base.get(k).copied().unwrap_or(0); if *v < b && tick.is_multiple_of(6000) { *v += 1; } }
         // Each living law reworks about 60 blocks a minute somewhere (moss, paths, grown saplings).
         for j in 0..n * 6 { let kind = if j % 2 == 0 { EventKind::BlockChanged { from: s("meadow_turf"), to: s("moss") } } else { EventKind::BlockChanged { from: s("air"), to: s("paleleaf_sapling") } }; for _ in 0..10 { self.events.push(Event { tick, pos: BlockPos::default(), actor: EntityId::NONE, kind: kind.clone() }); } }
     }

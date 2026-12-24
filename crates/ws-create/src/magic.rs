@@ -172,7 +172,9 @@ impl MagicState {
         let tick = w.tick();
         for e in events { match &e.kind {
             EventKind::ConvictionSpread { topic, holders, of, .. } => self.hear(*topic, *holders, *of),
-            EventKind::Hurt { who, .. } => { if let Some(c) = self.casters.get_mut(&who.0) { c.threat = tick; } if !e.actor.is_none() && e.actor != *who && *who != EntityId::PLAYER { self.bump(*who, e.actor, 25); } }
+            EventKind::Hurt { who, .. } => {
+                if let Some(c) = self.casters.get_mut(&who.0) { c.threat = tick; }
+                if !e.actor.is_none() && e.actor != *who && *who != EntityId::PLAYER { self.bump(*who, e.actor, 25); } }
             EventKind::Stole { from, .. } => self.bump(*from, e.actor, 40), EventKind::Gave { to, .. } => self.bump(*to, e.actor, -20),
             EventKind::Slept => if let Some(c) = self.casters.get_mut(&EntityId::PLAYER.0) { c.sway = c.sway_max(); },
             _ => {}

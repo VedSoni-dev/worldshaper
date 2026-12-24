@@ -1,135 +1,38 @@
-//! Draws every in-game screen to png with a small CPU rasteriser, so the interface can be looked at without the game.
-//! Usage: cargo run --release -p ws-ui --example shots -- <out dir> [scale=1] [only=name]
-//! The rasteriser implements `Draw` the way ws-render must: boxes with gradient and inner border, soft shadows,
-//! glass (blurred, darkened backdrop + tint), atlas glyphs, and stand-ins for thing icons, images and people.
+//! Draws every in-game screen to png with the reference rasteriser (`ws_ui::soft`), so the interface can be looked at without the game.
+//! Usage: cargo run --release -p ws-ui --example shots -- <out dir> [scale=1] [name filter] [backdrop dir]
+//! `backdrop dir` may hold `day.png` (a real frame from ws-render); without it a plain out-of-focus gradient stands in for the world.
 use std::sync::Arc;
 use ws_types::glam::Vec3;
 use ws_types::*;
+use ws_ui::soft::{self, Canvas};
 use ws_ui::*;
 
-struct Fb { w: usize, h: usize, px: Vec<[f32; 3]> }
 fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 fn hex(c: u32) -> [f32; 3] { [(c >> 16 & 255) as f32 / 255.0, (c >> 8 & 255) as f32 / 255.0, (c & 255) as f32 / 255.0] }
 fn mixc(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] { [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)] }
-fn hash(x: i32, y: i32) -> f32 { let mut h = (x as u32).wrapping_mul(0x9E37_79B9) ^ (y as u32).wrapping_mul(0x85EB_CA6B); h ^= h >> 15; h = h.wrapping_mul(0x2C1B_3C6D); h ^= h >> 12; (h & 0xFFFF) as f32 / 65535.0 }
 
-/// A flat painted valley: the kind of picture the HUD has to sit on. `night` makes it dark.
-fn backdrop(w: usize, h: usize, night: bool, bright: bool) -> Fb {
+/// What the interface has to sit on: a real 3D frame when one is given, else a soft sky-and-ground gradient like an unfocused photo.
+/// `night` darkens it, `bright` pushes it toward white: the two extremes the HUD must survive.
+fn backdrop(w: usize, h: usize, night: bool, bright: bool, photo: Option<&(usize, usize, Vec<[f32; 3]>)>) -> Canvas {
     let mut px = vec![[0.0; 3]; w * h];
-    let (sky_top, sky_low) = if night { (hex(0x141B2E), hex(0x2B3554)) } else if bright { (hex(0xE9F1F6), hex(0xFFFFFF)) } else { (hex(0x8FB6CF), hex(0xF1DDBB)) };
-    let layers: [(f32, f32, f32, u32, u32); 5] = [(0.50, 0.05, 2.1, 0x9DB2B4, 0x27324A), (0.57, 0.06, 3.7, 0x86A08A, 0x202B3C), (0.66, 0.05, 5.3, 0x6F9070, 0x1B2632), (0.76, 0.04, 8.9, 0x5E8259, 0x17212A), (0.88, 0.03, 13.0, 0x4F7350, 0x121A22)];
     for y in 0..h { for x in 0..w {
         let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
-        let mut c = mixc(sky_top, sky_low, (v / 0.6).min(1.0).powf(1.3));
-        let (sx, sy) = (0.72, 0.3); let d = ((u - sx) * w as f32 / h as f32).hypot(v - sy);
-        if night { if d < 0.035 { c = hex(0xE8E6DA); } else if hash(x as i32 / 3, y as i32 / 3) > 0.9985 && v < 0.5 { c = hex(0xC9D2E8); } } else { c = mixc(c, hex(0xFFF3D6), (1.0 - d / 0.25).clamp(0.0, 1.0).powi(2) * 0.8); if d < 0.03 { c = hex(0xFFF8E7); } }
-        for (base, amp, f, day, dark) in layers {
-            let ridge = base + amp * ((u * f * 3.1 + f).sin() * 0.6 + (u * f * 7.3 + 1.7 * f).sin() * 0.25 + (u * f * 17.0).sin() * 0.08);
-            if v > ridge { let n = (hash(x as i32 / 6, y as i32 / 6) - 0.5) * 0.035; let k = hex(if night { dark } else { day }); c = [k[0] + n, k[1] + n, k[2] + n]; if bright { c = mixc(c, [1.0; 3], 0.55); } }
-        }
-        // A pond and a few blocky trees for some high-contrast detail under the glass.
-        if (u - 0.33).abs() < 0.11 && (v - 0.8).abs() < 0.022 { c = if night { hex(0x24304A) } else { hex(0x9FC3CF) }; }
-        for (tx, ty, s) in [(0.14, 0.7, 0.05), (0.2, 0.73, 0.035), (0.86, 0.69, 0.055), (0.6, 0.74, 0.03)] { let (dx, dy) = ((u - tx) * w as f32 / h as f32, v - ty); if dx.abs() < s * 0.5 && dy < 0.0 && dy > -s * 1.4 { c = if night { hex(0x101820) } else { hex(0x3E6247) }; }
-        if dx.abs() < s * 0.09 && (0.0..s * 0.5).contains(&dy) { c = if night { hex(0x0C1016) } else { hex(0x5A4A3A) }; } }
+        let mut c = match photo {
+            Some((pw, ph, data)) => { let (fx, fy) = (u * (*pw as f32 - 1.0), v * (*ph as f32 - 1.0)); let (ix, iy) = (fx as usize, fy as usize); let (tx, ty) = (fx.fract(), fy.fract()); let g = |i: usize, j: usize| data[(iy + j).min(ph - 1) * pw + (ix + i).min(pw - 1)]; mixc(mixc(g(0, 0), g(1, 0), tx), mixc(g(0, 1), g(1, 1), tx), ty) }
+            None => { let horizon = 0.58; let n = (soft::fbm(u * 3.0, v * 3.0, 5) - 0.5) * 0.05; let sky = mixc(hex(0x7E9DB8), hex(0xD9D2C0), (v / horizon).min(1.0).powf(1.6)); let ground = mixc(hex(0x8C9478), hex(0x4E5A45), ((v - horizon) / (1.0 - horizon)).clamp(0.0, 1.0).powf(0.7)); let t = ((v - horizon) / 0.06 + 0.5).clamp(0.0, 1.0); let c = mixc(sky, ground, t * t * (3.0 - 2.0 * t)); [c[0] + n, c[1] + n, c[2] + n] }
+        };
+        if night { c = [c[0] * 0.16 + 0.015, c[1] * 0.19 + 0.02, c[2] * 0.3 + 0.04]; }
+        if bright { c = mixc(c, [1.0; 3], 0.62); }
         px[y * w + x] = c;
     } }
-    Fb { w, h, px }
+    Canvas { w, h, px }
 }
-/// Quarter-resolution blur with luminance held under 0.45, as the material spec asks.
-fn blurred(src: &Fb) -> Fb {
-    let (w, h) = (src.w / 4, src.h / 4); let mut a = vec![[0.0f32; 3]; w * h];
-    for y in 0..h { for x in 0..w { let mut s = [0.0; 3]; for j in 0..4 { for i in 0..4 { let p = src.px[(y * 4 + j) * src.w + x * 4 + i]; for k in 0..3 { s[k] += p[k] / 16.0; } } } a[y * w + x] = s; } }
-    let r = (w / 48).max(4) as i32;
-    for _ in 0..3 {
-        let mut b = a.clone();
-        for y in 0..h { for x in 0..w { let mut s = [0.0; 3]; for i in -r..=r { let p = a[y * w + (x as i32 + i).clamp(0, w as i32 - 1) as usize]; for k in 0..3 { s[k] += p[k]; } } for k in 0..3 { b[y * w + x][k] = s[k] / (2 * r + 1) as f32; } } }
-        for y in 0..h { for x in 0..w { let mut s = [0.0; 3]; for i in -r..=r { let p = b[(y as i32 + i).clamp(0, h as i32 - 1) as usize * w + x]; for k in 0..3 { s[k] += p[k]; } } for k in 0..3 { a[y * w + x][k] = s[k] / (2 * r + 1) as f32; } } }
-    }
-    for p in &mut a { let l = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; if l > 0.45 { let k = 0.45 / l; for c in p.iter_mut() { *c *= k; } } }
-    Fb { w, h, px: a }
+fn load_png(path: &str) -> Option<(usize, usize, Vec<[f32; 3]>)> {
+    let dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).ok()?)); let mut rd = dec.read_info().ok()?; let mut buf = vec![0; rd.output_buffer_size()?]; let info = rd.next_frame(&mut buf).ok()?;
+    let ch = match info.color_type { png::ColorType::Rgba => 4, png::ColorType::Rgb => 3, _ => return None }; let (w, h) = (info.width as usize, info.height as usize);
+    Some((w, h, (0..w * h).map(|i| [buf[i * ch] as f32 / 255.0, buf[i * ch + 1] as f32 / 255.0, buf[i * ch + 2] as f32 / 255.0]).collect()))
 }
-fn sd_round(px: f32, py: f32, r: Rect, rad: f32) -> f32 {
-    let (hx, hy) = (r.w * 0.5, r.h * 0.5); let rad = rad.min(hx).min(hy); let (dx, dy) = ((px - r.x - hx).abs() - hx + rad, (py - r.y - hy).abs() - hy + rad);
-    dx.max(dy).min(0.0) + dx.max(0.0).hypot(dy.max(0.0)) - rad
-}
-fn over(d: &mut [f32; 3], c: [u8; 4], cov: f32) { let a = c[3] as f32 / 255.0 * cov; if a <= 0.0 { return; } for k in 0..3 { d[k] = lerp(d[k], c[k] as f32 / 255.0, a); } }
-fn overf(d: &mut [f32; 3], c: [f32; 3], a: f32) { if a <= 0.0 { return; } for k in 0..3 { d[k] = lerp(d[k], c[k], a.min(1.0)); } }
-
-fn raster(fb: &mut Fb, blur: &Fb, list: &DrawList, atlas: &[u8], reg: &Registry) {
-    let s = list.scale; let (w, h) = (fb.w as f32, fb.h as f32);
-    let sc = |r: Rect| Rect::new(r.x * s, r.y * s, r.w * s, r.h * s);
-    let bounds = |r: Rect, clip: Rect, grow: f32| -> (usize, usize, usize, usize) { let c = sc(clip); let x0 = (r.x - grow).max(c.x).max(0.0).floor(); let y0 = (r.y - grow).max(c.y).max(0.0).floor(); let x1 = (r.right() + grow).min(c.right()).min(w).ceil(); let y1 = (r.bottom() + grow).min(c.bottom()).min(h).ceil(); (x0 as usize, y0 as usize, x1.max(x0) as usize, y1.max(y0) as usize) };
-    for d in &list.items {
-        match d {
-            Draw::Box { r, radius, fill, fill2, border, border_w, clip } => {
-                let r = sc(*r); let rad = radius * s; let bw = border_w * s; let (x0, y0, x1, y1) = bounds(r, *clip, 1.0);
-                for y in y0..y1 { for x in x0..x1 {
-                    let dist = sd_round(x as f32 + 0.5, y as f32 + 0.5, r, rad); let outer = (0.5 - dist).clamp(0.0, 1.0); if outer <= 0.0 { continue; }
-                    let inner = if border[3] > 0 && bw > 0.0 { (0.5 - (dist + bw)).clamp(0.0, 1.0) } else { outer };
-                    let t = ((y as f32 + 0.5 - r.y) / r.h.max(1.0)).clamp(0.0, 1.0); let f = [lerp(fill[0] as f32, fill2[0] as f32, t) as u8, lerp(fill[1] as f32, fill2[1] as f32, t) as u8, lerp(fill[2] as f32, fill2[2] as f32, t) as u8, lerp(fill[3] as f32, fill2[3] as f32, t) as u8];
-                    let p = &mut fb.px[y * fb.w + x]; over(p, f, inner); over(p, *border, outer - inner);
-                } }
-            }
-            Draw::Shadow { r, radius, blur: b, color, clip } => {
-                let r = sc(*r); let b = (b * s).max(0.5); let (x0, y0, x1, y1) = bounds(r, *clip, b * 2.0);
-                for y in y0..y1 { for x in x0..x1 { let dist = sd_round(x as f32 + 0.5, y as f32 + 0.5, r, radius * s); let t = (0.5 - dist / (2.0 * b)).clamp(0.0, 1.0); over(&mut fb.px[y * fb.w + x], *color, t * t * (3.0 - 2.0 * t)); } }
-            }
-            Draw::Glass { r, radius, tint, clip } => {
-                let r = sc(*r); let (x0, y0, x1, y1) = bounds(r, *clip, 1.0);
-                for y in y0..y1 { for x in x0..x1 {
-                    let cov = (0.5 - sd_round(x as f32 + 0.5, y as f32 + 0.5, r, radius * s)).clamp(0.0, 1.0); if cov <= 0.0 { continue; }
-                    let (bx, by) = ((x as f32 / 4.0 - 0.5).clamp(0.0, blur.w as f32 - 1.001), (y as f32 / 4.0 - 0.5).clamp(0.0, blur.h as f32 - 1.001)); let (ix, iy, fx, fy) = (bx as usize, by as usize, bx.fract(), by.fract());
-                    let g = |i: usize, j: usize| blur.px[(iy + j).min(blur.h - 1) * blur.w + (ix + i).min(blur.w - 1)];
-                    let mut c = mixc(mixc(g(0, 0), g(1, 0), fx), mixc(g(0, 1), g(1, 1), fx), fy); over(&mut c, *tint, 1.0);
-                    overf(&mut fb.px[y * fb.w + x], c, cov * (tint[3] as f32 / 255.0).max(0.02).powf(0.0));
-                } }
-            }
-            Draw::Glyph { r, uv, color, clip } => {
-                let r = sc(*r); let (x0, y0, x1, y1) = bounds(r, *clip, 0.0); let (kx, ky) = (uv[2] as f32 / r.w.max(0.01), uv[3] as f32 / r.h.max(0.01));
-                for y in y0..y1 { for x in x0..x1 {
-                    let (u, v) = ((x as f32 + 0.5 - r.x) * kx - 0.5, (y as f32 + 0.5 - r.y) * ky - 0.5); if u < -0.5 || v < -0.5 || u > uv[2] as f32 - 0.5 || v > uv[3] as f32 - 0.5 { continue; }
-                    let (ix, iy) = (u.floor(), v.floor()); let (fx, fy) = (u - ix, v - iy);
-                    let t = |i: f32, j: f32| -> f32 { let (a, b) = (ix + i, iy + j); if a < 0.0 || b < 0.0 || a >= uv[2] as f32 || b >= uv[3] as f32 { 0.0 } else { atlas[(uv[1] as usize + b as usize) * ATLAS + uv[0] as usize + a as usize] as f32 / 255.0 } };
-                    let cov = lerp(lerp(t(0.0, 0.0), t(1.0, 0.0), fx), lerp(t(0.0, 1.0), t(1.0, 1.0), fx), fy); over(&mut fb.px[y * fb.w + x], *color, cov);
-                } }
-            }
-            Draw::Icon { r, thing, dim, clip } => {
-                let r = sc(*r); let (x0, y0, x1, y1) = bounds(r, *clip, 0.0); let look = reg.look(*thing); let (base, acc) = (hex(look.base), hex(look.accent)); let top = if look.top != 0 { hex(look.top) } else { mixc(base, [1.0; 3], 0.18) };
-                let a = if *dim { 0.35 } else { 1.0 };
-                for y in y0..y1 { for x in x0..x1 {
-                    let (u, v) = ((x as f32 + 0.5 - r.x) / r.w * 2.0 - 1.0, (y as f32 + 0.5 - r.y) / r.h * 2.0 - 1.0); let aa = 2.0 / r.w.max(1.0);
-                    let (col, cov) = match thing.kind {
-                        ThingKind::Block => { // a small cube seen from above the corner
-                            let ax = u.abs(); let inside = v > -0.92 + ax * 0.5 && v < 0.92 - ax * 0.5 && ax < 0.84;
-                            let topf = v < -0.08 - ax * 0.5 + 0.0 + 0.0 || v < 0.0 - ax * 0.5 + 0.0; let c = if topf && v < -0.02 - ax * 0.5 + 0.5 * 0.0 { top } else if u < 0.0 { base } else { mixc(base, acc, 0.55) };
-                            let n = (hash((u * 6.0).floor() as i32 + thing.key.as_str().len() as i32, (v * 6.0).floor() as i32) - 0.5) * 0.05 * look.contrast as f32 / 50.0; ([c[0] + n, c[1] + n, c[2] + n], if inside { 1.0 } else { 0.0 })
-                        }
-                        ThingKind::Creature => { let body = ((u / 0.78).powi(2) + ((v - 0.2) / 0.5).powi(2)).sqrt(); let head = ((u + 0.45) / 0.36).hypot((v + 0.3) / 0.36); let eye = (u + 0.56).hypot(v + 0.36) < 0.07; (if eye { [0.08; 3] } else if head < 1.0 { mixc(base, acc, 0.3) } else { base }, ((1.0 - body.min(head)) / aa).clamp(0.0, 1.0)) }
-                        ThingKind::Spell => { let d = (u.abs().powf(0.6) + v.abs().powf(0.6)).powf(1.0 / 0.6); (base, ((0.85 - d) / aa).clamp(0.0, 1.0)) }
-                        _ => { // items: a tilted rounded bar with a darker grip, enough to read as "a thing"
-                            let k = std::f32::consts::FRAC_1_SQRT_2; let (p, q) = ((u + v) * k, (u - v) * k); let d = (p.abs() - 0.78).max(0.0).hypot((q.abs() - 0.02).max(0.0)) - 0.2; let round = u.hypot(v) - 0.62; let tool = thing.key.as_str().len() % 2 == 0;
-                            if tool { (if p > 0.25 { acc } else { base }, ((-d) / aa).clamp(0.0, 1.0)) } else { (mixc(base, acc, ((u - v) * 0.5 + 0.5).clamp(0.0, 1.0) * 0.6), ((-round) / aa).clamp(0.0, 1.0)) }
-                        }
-                    };
-                    overf(&mut fb.px[y * fb.w + x], col, cov * a);
-                } }
-            }
-            Draw::Image { r, id, radius, clip } => {
-                let r = sc(*r); let (x0, y0, x1, y1) = bounds(r, *clip, 1.0);
-                for y in y0..y1 { for x in x0..x1 { let cov = (0.5 - sd_round(x as f32 + 0.5, y as f32 + 0.5, r, radius * s)).clamp(0.0, 1.0); let v = (y as f32 - r.y) / r.h; let u = (x as f32 - r.x) / r.w;
-                    let hill = 0.6 + 0.08 * ((u * 7.0 + *id as f32).sin()); let c = if v > hill { hex(0x6F9070) } else { mixc(hex(0x8FB6CF), hex(0xF1DDBB), v / hill) }; overf(&mut fb.px[y * fb.w + x], c, cov); } }
-            }
-            Draw::Person { r, look, clip, .. } => {
-                let r = sc(*r); let (x0, y0, x1, y1) = bounds(r, *clip, 0.0); let (cx, sx) = (r.x + r.w * 0.5, r.h.min(r.w * 2.0));
-                for y in y0..y1 { for x in x0..x1 { let (u, v) = ((x as f32 + 0.5 - cx) / sx, (y as f32 + 0.5 - (r.y + r.h * 0.5)) / sx);
-                    let head = u.hypot(v + 0.27) - 0.085; let torso = sd_round(u, v, Rect::new(-0.11, -0.17, 0.22, 0.27), 0.05); let legs = sd_round(u, v, Rect::new(-0.09, 0.1, 0.18, 0.26), 0.04); let hair = u.hypot(v + 0.3) - 0.09;
-                    let aa = 1.0 / sx; let p = &mut fb.px[y * fb.w + x];
-                    overf(p, hex(look.bottom), (-legs / aa).clamp(0.0, 1.0)); overf(p, hex(look.top), (-torso / aa).clamp(0.0, 1.0)); if v < -0.3 { overf(p, hex(look.hair), (-hair / aa).clamp(0.0, 1.0)); } overf(p, hex(look.skin), (-head / aa).clamp(0.0, 1.0)); } }
-            }
-        }
-    }
-}
-fn save(path: &str, fb: &Fb) {
+fn save(path: &str, fb: &Canvas) {
     let mut out = Vec::with_capacity(fb.w * fb.h * 3); for p in &fb.px { for c in p { out.push((c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8); } }
     let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), fb.w as u32, fb.h as u32); e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
     e.write_header().unwrap().write_image_data(&out).unwrap();
@@ -147,7 +50,8 @@ fn wait(n: u32) -> Step { Step { mouse: [-10.0, -10.0], frames: n, ..Default::de
 struct Scene { name: &'static str, night: bool, bright: bool, setup: Box<dyn Fn(&mut GameUi, &mut HudView, &mut Snapshot, &mut AppSettings)>, steps: Vec<Step> }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect(); let out = args.get(1).cloned().unwrap_or_else(|| "shots".into()); let scale: f32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1.0); let only = args.get(3).cloned();
+    let args: Vec<String> = std::env::args().collect(); let out = args.get(1).cloned().unwrap_or_else(|| "shots".into()); let scale: f32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1.0); let only = args.get(3).cloned().filter(|s| s != "-");
+    let photo = args.get(4).and_then(|d| load_png(&format!("{d}/day.png"))); let plain = std::env::var("PLAIN").is_ok();
     std::fs::create_dir_all(&out).unwrap();
     let reg = Arc::new(ws_content::content().registry.clone());
     let banner = |g: &mut GameUi| g.event(&RenderEvent::Toast { title: "Wolves hunt at night".into(), text: "because you killed 9 wolves in the paleleaf wood".into(), icon: Sym::new("deed"), entry: EntryId(15) });
@@ -178,25 +82,26 @@ fn main() {
         sc("21_pack_high_contrast", Box::new(|g, _, _, a| { a.high_contrast = true; a.large_text = true; g.open(Overlay::Pack); }), vec![wait(30)]),
         Scene { name: "22_hud_high_contrast", night: false, bright: true, setup: Box::new(move |g, h, _, a| { h.talk = None; a.high_contrast = true; a.reduce_motion = true; banner(g); }), steps: vec![wait(20)] },
     ];
+    scenes.insert(0, Scene { name: "00_materials", night: false, bright: false, setup: Box::new(|_, _, _, _| {}), steps: vec![wait(3)] });
     scenes.push(Scene { name: "23_widgets", night: false, bright: false, setup: Box::new(|_, _, _, _| {}), steps: vec![wait(20), click(610.0, 331.0), at(610.0, 331.0), wait(20)] });
     let (cw, ch) = (1280.0f32, 720.0f32);
     for scn in scenes {
         if let Some(o) = &only && !scn.name.contains(o.as_str()) { continue; }
         let (mut hud, mut snap) = world(&reg); let mut app = AppSettings { last_world: "Hollow Vale".into(), ..Default::default() };
-        let mut ui = Ui::new(); let mut g = GameUi::new(); g.set_registry(reg.clone());
+        let mut ui = Ui::new(); if plain { ui.set_style(UiStyle::Plain); } let mut g = GameUi::new(); g.set_registry(reg.clone());
         (scn.setup)(&mut g, &mut hud, &mut snap, &mut app); snap.hud = Arc::new(hud);
         let mut gallery = Gallery::default(); let mut actions = Vec::new(); let t0 = std::time::Instant::now(); let mut frames = 0u32;
         for st in &scn.steps { for f in 0..st.frames.max(1) * if st.click || st.right { 2 } else { 1 } {
             let pressed = (st.click || st.right) && f == 0; let released = (st.click || st.right) && f == 1;
             let input = UiInput { size: [cw, ch], scale, dt: 1.0 / 60.0, mouse: st.mouse, down: [st.click && f == 0, st.right && f == 0, false], pressed: [st.click && pressed, st.right && pressed, false], released: [st.click && released, st.right && released, false], scroll: [0.0; 2], text: if f == 0 { st.text.into() } else { String::new() }, keys: if f == 0 { st.keys.clone() } else { vec![] }, shift: st.shift, cmd: false };
             ui.begin_frame(&input, &A11y::from_settings(&app));
-            if scn.name == "23_widgets" { gallery.frame(&mut ui); } else { actions.extend(g.frame(&mut ui, &snap, &app)); }
+            if scn.name == "23_widgets" { gallery.frame(&mut ui); } else if scn.name == "00_materials" { materials(&mut ui, &reg); } else { actions.extend(g.frame(&mut ui, &snap, &app)); }
             ui.end_frame(); frames += 1;
         } }
         let ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
         let list = ui.draw_list(); let (w, h) = ((cw * list.scale) as usize, (ch * list.scale) as usize);
-        let mut fb = backdrop(w, h, scn.night, scn.bright); let bl = blurred(&fb);
-        raster(&mut fb, &bl, list, ui.atlas(), &reg);
+        let mut fb = backdrop(w, h, scn.night, scn.bright, photo.as_ref()); let bl = soft::blurred(&fb);
+        soft::render(&mut fb, &bl, list, ui.atlas(), &reg);
         save(&format!("{out}/{}.png", scn.name), &fb);
         let glyphs = list.items.iter().filter(|d| matches!(d, Draw::Glyph { .. })).count();
         println!("{:<24} {:>5} draws ({} glyphs)  {:.3} ms/frame  actions: {}", scn.name, list.items.len(), glyphs, ms, actions.iter().filter(|a| !matches!(a, UiAction::Sound(_))).map(|a| format!("{a:?}").chars().take(60).collect::<String>()).collect::<Vec<_>>().join(" | "));
@@ -228,4 +133,50 @@ impl Gallery {
         });
         ui.put(Rect::new(r.x + 860.0, r.y + 420.0, 208.0, 173.0)).card("card", Some(7), "Hollow Vale", "Day 41 \u{00B7} 17 laws \u{00B7} 6 h", true);
     }
+}
+
+/// One of everything the valley is made of.
+fn materials(ui: &mut Ui, reg: &Registry) {
+    let ink = rgb(0x2B2520);
+    let stuffs = [(Stuff::Paper, "Paper"), (Stuff::Leather, "Leather"), (Stuff::Canvas, "Canvas"), (Stuff::Wood, "Wood"), (Stuff::Stone, "Stone"), (Stuff::Hide, "Hide"), (Stuff::Brass, "Brass"), (Stuff::Cloth, "Cloth")];
+    for (i, (st, name)) in stuffs.iter().enumerate() {
+        let r = Rect::new(30.0 + (i % 4) as f32 * 150.0, 24.0 + (i / 4) as f32 * 118.0, 130.0, 92.0);
+        ui.stuff(r, *st).lift(4.0).thick(if i % 2 == 0 { 0.0 } else { 5.0 }).seed(i as u32 + 3).tint(if *st == Stuff::Cloth { rgb(0x8E2F2A) } else { [255; 4] }).curl(if *st == Stuff::Paper { 0.8 } else { 0.0 }).radius(if *st == Stuff::Brass { 8.0 } else { 2.0 }).draw();
+        let c = if matches!(st, Stuff::Leather | Stuff::Stone | Stuff::Cloth) { rgb(0xF3ECDB) } else { ink }; ui.write(r.x + 12.0, r.y + 8.0, name, Face::Fell, 20.0, c);
+    }
+    let edges = [(Edge::Straight, "Straight"), (Edge::Deckle, "Deckle"), (Edge::Torn, "Torn"), (Edge::Jagged, "Jagged"), (Edge::Stitched, "Stitched"), (Edge::Chipped, "Chipped"), (Edge::Notched, "Notched"), (Edge::Dotted, "Dotted")];
+    for (i, (e, name)) in edges.iter().enumerate() {
+        let r = Rect::new(650.0 + (i % 4) as f32 * 152.0, 24.0 + (i / 4) as f32 * 118.0, if *e == Edge::Notched { 30.0 } else { 130.0 }, 92.0);
+        let st = match e { Edge::Stitched => Stuff::Leather, Edge::Chipped => Stuff::Stone, Edge::Notched => Stuff::Cloth, _ => Stuff::Paper };
+        ui.stuff(r, st).edge(*e).lift(3.0).seed(i as u32 * 5 + 1).tint(if st == Stuff::Cloth { rgb(0x8E2F2A) } else { [255; 4] }).rot(if *e == Edge::Torn { -0.04 } else { 0.0 }).draw();
+        ui.write(r.x + if *e == Edge::Notched { 40.0 } else { 12.0 }, r.y + 30.0, name, Face::TextItalic, 15.0, if matches!(st, Stuff::Leather | Stuff::Stone) { rgb(0xF3ECDB) } else if *e == Edge::Notched { rgb(0xF3ECDB) } else { ink });
+    }
+    // A page with type, ink and drawings.
+    let page = Rect::new(30.0, 270.0, 600.0, 420.0); ui.stuff(page, Stuff::Paper).edge(Edge::Deckle).lift(5.0).thick(6.0).curl(0.6).seed(11).draw();
+    ui.write(page.x + 26.0, page.y + 16.0, "Wolves hunt at night", Face::Fell, 30.0, ink);
+    ui.write(page.x + 26.0, page.y + 56.0, "What you hunted by day now hunts you after dark.", Face::Text, 17.0, ink);
+    ui.write(page.x + 26.0, page.y + 80.0, "Because you killed nine wolves in the paleleaf wood.", Face::TextItalic, 16.0, rgba(0x2B2520, 0.75));
+    ui.write(page.x + 26.0, page.y + 104.0, "Laws 17 active", Face::FellSc, 14.0, ink); ui.write(page.x + 170.0, page.y + 102.0, "0123456789 Bold face", Face::TextBold, 16.0, ink);
+    ui.hand(page.x + 330.0, page.y + 150.0, "34 trees. I counted.", Face::Note, 24.0, rgba(0x3A2E5C, 0.9), 1.0, 3);
+    ui.hand(page.x + 330.0, page.y + 182.0, "Then I will bake tonight.", Face::Hand, 17.5, ink, 1.0, 8);
+    let kinds = [(InkKind::Ink, "ink"), (InkKind::Pencil, "pencil"), (InkKind::Wet, "wet"), (InkKind::Crayon, "crayon"), (InkKind::Thread, "thread"), (InkKind::Stitch, "stitch"), (InkKind::Gold, "gold"), (InkKind::Carve, "carve")];
+    for (i, (k, name)) in kinds.iter().enumerate() {
+        let y = page.y + 146.0 + i as f32 * 26.0; let col = match k { InkKind::Thread | InkKind::Stitch => rgb(0x9A2A1F), InkKind::Gold => rgb(0xC9A24A), InkKind::Crayon => rgb(0x3A5C9A), _ => ink };
+        let pen = Pen::new(*k, if matches!(k, InkKind::Thread | InkKind::Stitch | InkKind::Crayon) { 3.0 } else { 1.6 }, col).seed(i as u32 + 1);
+        ui.stroke_path(&pen, &[[page.x + 30.0, y], [page.x + 80.0, y - 8.0], [page.x + 130.0, y + 6.0], [page.x + 180.0, y - 4.0], [page.x + 230.0, y]]); ui.write(page.x + 244.0, y - 12.0, name, Face::TextItalic, 14.0, rgba(0x2B2520, 0.7));
+    }
+    let wolf = Thing::creature(Sym::new("wolf")); let subjects = [Sketch::of_thing(wolf, reg), Sketch::Tree(TreeShape::Round), Sketch::Moon, Sketch::Block(Shape::Cube), Sketch::of_thing(Thing::creature(Sym::new("fenhen")), reg), Sketch::Flame, Sketch::House, Sketch::of_thing(Thing::item(Sym::new("pick")), reg), Sketch::Tree(TreeShape::Cone), Sketch::Bread];
+    for (i, sk) in subjects.iter().enumerate() { let r = Rect::new(page.x + 26.0 + (i % 5) as f32 * 112.0, page.y + 366.0 - 150.0 + (i / 5) as f32 * 0.0 + if i >= 5 { 100.0 } else { 0.0 } - if i < 5 { -0.0 } else { 0.0 } + 0.0, 96.0, 96.0).offset(0.0, if i < 5 { 148.0 - 150.0 + 150.0 - 148.0 } else { 0.0 }); let _ = r; }
+    for (i, sk) in subjects.iter().enumerate() { let r = Rect::new(page.x + 300.0 + (i % 5) as f32 * 58.0, page.y + 222.0 + (i / 5) as f32 * 92.0, 56.0, 80.0); ui.sketch(r, sk, &Pen::ink(1.2).seed(i as u32 + 2)); }
+    ui.sketch(Rect::new(page.x + 40.0, page.y + 356.0 - 0.0 - 0.0 - 0.0, 60.0, 56.0), &Sketch::of_thing(wolf, reg), &Pen::pencil(1.3).progress(0.6));
+    // Wax, ribbon, stains, light.
+    ui.seal([700.0, 330.0], 22.0, rgb(0x8A2B22), 4, 1.0); ui.seal([770.0, 330.0], 22.0, rgb(0x8A2B22), 9, 0.0); ui.seal([840.0, 330.0], 16.0, rgb(0x27365E), 2, 1.0);
+    ui.blot(Rect::new(900.0, 300.0, 90.0, 60.0), rgba(0x9A2A1F, 0.55), 0.2, 3); ui.blot(Rect::new(1010.0, 300.0, 90.0, 60.0), rgba(0x2B2520, 0.5), 0.8, 5); ui.light(Rect::new(1120.0, 290.0, 110.0, 80.0), rgba(0xFFD9A0, 0.6), 0.9, 2);
+    // A belt and a board.
+    let belt = Rect::new(660.0, 400.0, 580.0, 54.0); ui.stuff(belt, Stuff::Leather).edge(Edge::Stitched).radius(6.0).lift(4.0).thick(3.0).seed(21).draw();
+    ui.stuff(Rect::new(1196.0, 408.0, 30.0, 38.0), Stuff::Brass).radius(6.0).lift(2.0).thick(1.5).draw();
+    let board = Rect::new(660.0, 490.0, 300.0, 60.0); ui.with_rot(-0.03, board.center(), |ui| { ui.stuff(board, Stuff::Wood).radius(3.0).lift(6.0).thick(5.0).seed(8).draw(); ui.carve(board.x + 24.0, board.y + 10.0, "World History", Face::Fell, 28.0, rgb(0x3A2A1C), rgba(0xF6E7C8, 0.55)); });
+    let slate = Rect::new(990.0, 480.0, 250.0, 90.0); ui.stuff(slate, Stuff::Stone).edge(Edge::Chipped).radius(4.0).lift(5.0).thick(6.0).seed(5).draw(); ui.carve(slate.x + 20.0, slate.y + 26.0, "Warm Hands", Face::Fell, 26.0, rgb(0x2A2E33), rgba(0xDDE3E8, 0.5));
+    let roll = Rect::new(660.0, 590.0, 580.0, 100.0); ui.stuff(roll, Stuff::Canvas).edge(Edge::Stitched).radius(4.0).lift(5.0).thick(4.0).seed(13).draw();
+    for i in 0..6 { let pr = Rect::new(roll.x + 20.0 + i as f32 * 92.0, roll.y + 22.0, 80.0, 62.0); ui.stuff(pr, Stuff::Canvas).edge(Edge::Stitched).sides(SIDE_LEFT | SIDE_RIGHT | SIDE_BOTTOM).tint(rgb(0xE9E0CC)).seed(40 + i).lift(1.0).draw(); }
 }

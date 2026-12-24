@@ -75,7 +75,7 @@ impl LawState {
         self.note_settings(w.settings());
         self.flush_notices(ops);
         self.drop_stale_approvals(tick);
-        if tick % 200 == 0 { self.expire(tick); }
+        if tick.is_multiple_of(200) { self.expire(tick); }
         let speed = self.core.speed as u64;
         if speed == 0 { return; } // Frozen: nothing forms, nothing is counted, nothing is written.
         let before = self.core.dc;
@@ -341,7 +341,7 @@ impl LawState {
         let sy = Syms::default();
         let source: Vec<LawTemplate> = match &self.rt.source { Some(s) => s.as_ref().clone(), None => ws_content::content().laws.clone() };
         let mut all: Vec<LawTemplate> = source.into_iter().chain(self.core.custom.iter().cloned()).filter(|t| t.law.key.is_some() && !t.feeds.is_empty() && !t.law.key.as_str().starts_with("custom.")).chain(customs::templates(&sy)).collect();
-        all.sort_by(|a, b| a.law.key.cmp(&b.law.key)); all.dedup_by(|a, b| a.law.key == b.law.key); all.truncate(4096);
+        all.sort_by_key(|t| t.law.key); all.dedup_by(|a, b| a.law.key == b.law.key); all.truncate(4096);
         let mut cp = Compiled { by_verb: vec![Vec::new(); ledger::VERBS], sy, ..Compiled::default() };
         for (ti, mut t) in all.into_iter().enumerate() {
             t.feeds.truncate(8); t.gates.truncate(4); t.wild = t.wild.max(1);
@@ -384,7 +384,7 @@ impl LawState {
         c.meta = meta;
         self.history.truncate(limits::HISTORY_ENTRIES);
         for h in &mut self.history { h.title = text::clean(&h.title, limits::NAME_LEN * 2); h.text = text::clean(&h.text, limits::LORE_LEN * 2); h.weight = h.weight.min(100); h.cause.line = text::clean(&h.cause.line, limits::LORE_LEN); h.cause.actor = text::clean(&h.cause.actor, limits::NAME_LEN); h.cause.counts.truncate(4); h.cause.from.truncate(8); c.next_entry = c.next_entry.max(h.id.0.saturating_add(1)); }
-        c.records.truncate(RECORD_CAP); c.records.sort_by(|a, b| (a.tpl, a.bind).cmp(&(b.tpl, b.bind))); c.records.dedup_by(|a, b| (a.tpl, a.bind) == (b.tpl, b.bind));
+        c.records.truncate(RECORD_CAP); c.records.sort_by_key(|r| (r.tpl, r.bind)); c.records.dedup_by(|a, b| (a.tpl, a.bind) == (b.tpl, b.bind));
         for r in &mut c.records { clamp_names(&mut r.names); r.quote = text::clean(&r.quote, limits::SAY_LEN); r.reverts = r.reverts.min(8); r.pts = r.pts.min(1 << 24); r.serial &= 0x0FFF_FFFF; }
         c.queue.truncate(QUEUE_CAP); c.queue.retain_mut(|q| clamp_law(&mut q.law));
         c.approved.truncate(4); c.notices.truncate(64); c.custom.truncate(CUSTOM_CAP); for t in &mut c.custom { clamp_template(t); }
@@ -452,7 +452,10 @@ impl LawState {
             match d.verb {
                 Talk | Claim | Give | Trade => led.touch(0, dc), Harvest | Plant => { if reg.block_by_key(d.what.key).is_some_and(|b| b.tags.contains(&cp.sy.crop)) { led.touch(1, dc); } }
                 Feed => { if led.neglect[2].exists { led.touch(2, dc); } led.touch_named(7, d.what.key, dc); } Tame => { led.touch(2, dc); led.touch_named(7, d.what.key, dc); }
-                Sleep => led.touch(3, dc), Place => { if led.bed.is_some_and(|b| b.dist2(d.pos) <= 32 * 32) { led.touch(3, dc); } if led.named.contains_key(&(6, d.what.key)) { led.touch_named(6, d.what.key, dc); } }
+                Sleep => led.touch(3, dc), Place => {
+                    if led.bed.is_some_and(|b| b.dist2(d.pos) <= 32 * 32) { led.touch(3, dc); }
+                    if led.named.contains_key(&(6, d.what.key)) { led.touch_named(6, d.what.key, dc); }
+                }
                 Kill => led.touch_named(7, d.what.key, dc), Fuse | Describe => led.touch_named(6, d.what.key, dc), _ => {}
             }
             self.whisper_offer(d, e);
@@ -516,7 +519,11 @@ impl LawState {
         for i in &near {
             if i.id == EntityId::PLAYER { continue; }
             let d2 = (i.pos - p.pos).length_squared();
-            if i.kind == Kinds::VILLAGER { if d2 <= 36.0 { folk = true; } if speaker.is_none() { speaker = i.id; } continue; }
+            if i.kind == Kinds::VILLAGER {
+                folk |= d2 <= 36.0;
+                if speaker.is_none() { speaker = i.id; }
+                continue;
+            }
             if i.owner == EntityId::PLAYER && d2 <= 64.0 { led.touch(2, dc); }
             if led.named.contains_key(&(6, i.species)) { if d2 <= 64.0 { led.touch_named(6, i.species, dc); } } else if d2 <= 256.0 && i.kind == Kinds::CREATURE && i.species != sy.villager { led.touch_named(7, i.species, dc); }
         }

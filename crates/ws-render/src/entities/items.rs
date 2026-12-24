@@ -8,7 +8,7 @@ use std::f32::consts::PI;
 pub enum Sil { Pick, Axe, Spade, Sickle, Hoe, Blade, Spear, Maul, Bow, Arrow, Sling, Shield, Helm, Vest, Leggings, Boots, Bucket, Book, Stick, Cord, Ingot, Dust, Gem, Feather, Hide, Bone, Fang, Egg, Meat, Fish, Bread, Grain, Root, Berry, Gourd, Comb, Bowl, Seed, Striker, Orb, Stone, Tuft, Lump,
     Rod, Tap, Rammer, Lens, Bar, Fork, Chisel, Pan, Scythe, Plough, Dagger, Billhook, Flail, Harpoon, Torch, Crook, Pipe, Flute, Whistle, Dart, Staff, Wand, Whip, Cap, Mask, Crown, Wreath, Hood, Coat, Cloak, Apron, Floats, Belt,
     Snowshoe, Skate, Mirror, Locket, Jar, Pot, Nail, Pouch, Bottle, Flask, Censer, Goad, Collar, Saddle, Boat, Horn, Drum, Lyre, Harp, Bell, Chime, Gong, Bolas, Net, Puff, Snare, Trap, Caltrop, Bomb, Decoy, Drop, Shell, Kite, Hook,
-    Cloth, Wisp, Scroll, Bellows, Skewer, Pack, Key, Lantern, Compass }
+    Cloth, Wisp, Scroll, Bellows, Skewer, Pack, Key, Lantern, Compass, Claws, Mitts, Dibber, Ladle, Rake, Candle }
 /// Exact `ItemDef::icon` keys. Content may use any of these; anything else falls back to the item key, then the role.
 pub const ICONS: &[(&str, Sil)] = &[
     ("pick", Sil::Pick), ("axe", Sil::Axe), ("spade", Sil::Spade), ("sickle", Sil::Sickle), ("hoe", Sil::Hoe), ("blade", Sil::Blade), ("spear", Sil::Spear), ("maul", Sil::Maul), ("hammer", Sil::Maul), ("bow", Sil::Bow), ("arrow", Sil::Arrow),
@@ -23,6 +23,7 @@ pub const ICONS: &[(&str, Sil)] = &[
     ("censer", Sil::Censer), ("goad", Sil::Goad), ("collar", Sil::Collar), ("saddle", Sil::Saddle), ("boat", Sil::Boat), ("horn", Sil::Horn), ("drum", Sil::Drum), ("lyre", Sil::Lyre), ("harp", Sil::Harp), ("bell", Sil::Bell), ("chime", Sil::Chime),
     ("gong", Sil::Gong), ("bolas", Sil::Bolas), ("net", Sil::Net), ("puff", Sil::Puff), ("snare", Sil::Snare), ("trap", Sil::Trap), ("caltrop", Sil::Caltrop), ("bomb", Sil::Bomb), ("decoy", Sil::Decoy), ("drop", Sil::Drop), ("shell", Sil::Shell),
     ("kite", Sil::Kite), ("hook", Sil::Hook), ("cloth", Sil::Cloth), ("wisp", Sil::Wisp), ("scroll", Sil::Scroll), ("bellows", Sil::Bellows), ("skewer", Sil::Skewer), ("pack", Sil::Pack), ("key", Sil::Key), ("lantern", Sil::Lantern), ("compass", Sil::Compass),
+    ("claws", Sil::Claws), ("mitts", Sil::Mitts), ("dibber", Sil::Dibber), ("ladle", Sil::Ladle), ("rake", Sil::Rake), ("candle", Sil::Candle),
 ];
 /// Words looked for inside an item key when it has no `icon`.
 const NAMES: &[(&str, Sil)] = &[
@@ -51,7 +52,7 @@ pub fn silhouette(d: &ItemDef) -> Sil {
 impl Sil {
     /// Long things held by a handle.
     pub fn is_tool(self) -> bool { matches!(self, Sil::Pick | Sil::Axe | Sil::Spade | Sil::Sickle | Sil::Hoe | Sil::Blade | Sil::Spear | Sil::Maul | Sil::Bow | Sil::Stick | Sil::Arrow | Sil::Bone | Sil::Rod | Sil::Rammer | Sil::Bar | Sil::Fork | Sil::Chisel | Sil::Scythe
-        | Sil::Plough | Sil::Dagger | Sil::Billhook | Sil::Flail | Sil::Harpoon | Sil::Torch | Sil::Crook | Sil::Staff | Sil::Wand | Sil::Goad | Sil::Dart | Sil::Skewer | Sil::Key | Sil::Nail | Sil::Whip | Sil::Lens | Sil::Mirror) }
+        | Sil::Plough | Sil::Dagger | Sil::Billhook | Sil::Flail | Sil::Harpoon | Sil::Torch | Sil::Crook | Sil::Staff | Sil::Wand | Sil::Goad | Sil::Dart | Sil::Skewer | Sil::Key | Sil::Nail | Sil::Whip | Sil::Lens | Sil::Mirror | Sil::Dibber | Sil::Ladle | Sil::Rake) }
 }
 
 const WOOD: u32 = 0x8A6A48; const WOOD_D: u32 = 0x6B4F35; const CORD: u32 = 0xCDBE9A;
@@ -321,6 +322,12 @@ pub fn item(b: &mut Builder, sil: Sil, look: &Look, glow: u8, seed: u32) {
         Sil::Key => b.at(Vec3::ZERO, rz(-0.6), |b| { b.put(metal(bx([0.0, 0.3, 0.0], [0.28, 0.28, 0.06], m).r(1.0))); b.put(bx([0.0, 0.3, 0.0], [0.14, 0.14, 0.07], darken(m, 0.7)).r(1.0)); b.put(metal(bx([0.0, -0.1, 0.0], [0.065, 0.62, 0.06], m).r(0.4))); for y in [-0.3f32, -0.18] { b.put(metal(bx([0.08, y, 0.0], [0.13, 0.07, 0.05], m).r(0.2))); } }),
         Sil::Lantern => { b.put(metal(bx([0.0, -0.3, 0.0], [0.42, 0.08, 0.42], md).r(0.4))); b.put(bx([0.0, -0.04, 0.0], [0.3, 0.44, 0.3], if a != m { a } else { 0xF4D58A }).r(0.5).em(em.max(200))); for (x, z) in [(-0.17f32, -0.17f32), (0.17, -0.17), (-0.17, 0.17), (0.17, 0.17)] { b.put(metal(bx([x, -0.04, z], [0.04, 0.46, 0.04], md).r(0.3))); } b.put(metal(bx([0.0, 0.22, 0.0], [0.44, 0.1, 0.44], m).r(0.5).tp(0.4, AX_Y))); arc(b, Xf::new(rz(1.2), v3(-0.14, 0.26, 0.0)), 4, -0.8, 0.1, 0.025, 0.025, md); }
         Sil::Compass => { b.put(metal(bx([0.0, 0.0, 0.0], [0.64, 0.64, 0.12], m).r(1.0))); b.put(bx([0.0, 0.0, 0.02], [0.52, 0.52, 0.12], 0xEDE6D6).r(1.0)); b.put(bx([0.0, 0.1, 0.085], [0.07, 0.24, 0.02], 0xB5433A).r(0.4).tp(0.2, AX_Y).rot(rz(0.5))); b.put(bx([0.0, -0.1, 0.085], [0.07, 0.24, 0.02], 0x3A4046).r(0.4).tp(0.2, AX_Y).rot(rz(0.5 + PI))); b.put(metal(bx([0.0, 0.0, 0.09], [0.06, 0.06, 0.03], md).r(1.0))); b.put(metal(bx([0.0, 0.36, 0.0], [0.12, 0.12, 0.05], md).r(1.0))); }
+        Sil::Claws => { b.put(bx([0.0, -0.22, 0.0], [0.5, 0.3, 0.2], md).r(0.6).pat(look.pattern, a, look.contrast)); b.put(bx([0.0, -0.4, 0.0], [0.54, 0.08, 0.24], CORD).r(0.5)); for i in 0..4 { let x = -0.18 + 0.12 * i as f32; arc(b, Xf::new(rz(0.25 - 0.17 * i as f32), v3(x, -0.08, 0.0)), 4, -0.22, 0.14, 0.085, 0.02, m); } }
+        Sil::Mitts => for s in [-1.0f32, 1.0] { b.at(v3(s * 0.22, 0.0, 0.0), rz(-s * 0.15), |b| { b.put(bx([0.0, 0.06, 0.0], [0.34, 0.5, 0.2], m).r(0.85).pat(look.pattern, a, look.contrast)); b.put(bx([s * 0.19, -0.02, 0.0], [0.14, 0.24, 0.16], m).r(0.9).rot(rz(-s * 0.5))); b.put(bx([0.0, -0.26, 0.0], [0.32, 0.16, 0.22], if a != m { a } else { md }).r(0.5).fl(F_FUR)); }); },
+        Sil::Dibber => b.at(Vec3::ZERO, rz(-0.5), |b| { b.put(bx([0.0, -0.12, 0.0], [0.13, 0.66, 0.13], m).r(0.5).tp(0.15, AX_Y).rot(rz(PI))); b.put(bx([0.0, 0.26, 0.0], [0.4, 0.1, 0.12], WOOD_D).r(0.7)); b.put(bx([0.0, 0.16, 0.0], [0.15, 0.07, 0.15], if a != m { a } else { md }).r(0.5)); }),
+        Sil::Ladle => { b.put(metal(bx([0.08, 0.14, 0.0], [0.06, 0.74, 0.05], m).r(0.4).rot(rz(-0.3)))); b.put(metal(bx([0.2, 0.46, 0.0], [0.14, 0.06, 0.05], md).r(0.5))); b.put(metal(bx([-0.1, -0.28, 0.0], [0.42, 0.26, 0.4], m).r(0.9).tp(1.3, AX_Y))); b.put(bx([-0.1, -0.2, 0.0], [0.36, 0.06, 0.34], if glow > 0 { 0xF2A03A } else { darken(m, 0.6) }).r(0.9).em(if glow > 0 { 220 } else { 0 })); }
+        Sil::Rake => { b.put(bx([0.0, -0.12, 0.0], [0.06, 0.76, 0.06], WOOD).r(0.5)); b.put(bx([0.0, 0.28, 0.0], [0.6, 0.07, 0.07], m).r(0.5)); for i in 0..5 { let x = -0.26 + 0.13 * i as f32; b.put(bx([x, 0.4, 0.0], [0.05, 0.2, 0.05], if a != m { a } else { ml }).r(0.4).tp(0.2, AX_Y).rot(rz(-x * 0.6))); } }
+        Sil::Candle => { b.put(bx([0.0, -0.4, 0.0], [0.4, 0.07, 0.4], md).r(0.8)); b.put(bx([0.0, -0.14, 0.0], [0.2, 0.5, 0.2], m).r(0.5)); b.put(bx([0.07, 0.04, 0.08], [0.07, 0.16, 0.06], ml).r(0.9).det()); b.put(bx([0.0, 0.14, 0.0], [0.02, 0.08, 0.02], 0x2A2620).r(0.4)); let fc = if a != m && a != Look::default().accent { a } else { 0xF2A03A }; b.put(bx([0.0, 0.27, 0.0], [0.13, 0.24, 0.13], fc).r(0.9).tp(0.15, AX_Y).em(230)); b.put(bx([0.0, 0.24, 0.0], [0.07, 0.12, 0.07], lighten(fc, 0.6)).r(0.9).em(255)); }
     }
 }
 
@@ -362,7 +369,7 @@ mod tests {
         for &(name, s) in ICONS { if seen.contains(&s) { continue; } seen.push(s);
             for glow in [0u8, 80] { let mut out = Vec::new(); let mut b = Builder::new(&mut out, 256, Xf::ID, 1.0); item(&mut b, s, &Look::default(), glow, 3); assert!(!out.is_empty() && out.len() <= 28, "{name}: {} parts", out.len());
                 for p in &out { assert!(p.pos.iter().chain(&p.half).chain(&p.quat).all(|v| v.is_finite()), "{name}"); assert!(p.pos.iter().all(|v| v.abs() <= 0.75), "{name} leaves the unit cube: {:?}", p.pos); } } }
-        assert!(seen.len() >= 115, "{} silhouettes", seen.len());
+        assert!(seen.len() >= 120, "{} silhouettes", seen.len());
         for &sh in Shape::ALL { let mut out = Vec::new(); let mut b = Builder::new(&mut out, 256, Xf::ID, 1.0); block(&mut b, &BlockDef { shape: sh, ..Default::default() }, &Props::EMPTY); assert!(!out.is_empty() && out.len() <= 24, "{sh:?}"); }
     }
     /// Lists every `icon` key in the shipped content that has no shape of its own. More item files keep landing: when this fails, add the key to `ICONS`.

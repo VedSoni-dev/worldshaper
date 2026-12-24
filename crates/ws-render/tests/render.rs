@@ -8,7 +8,8 @@ const W: u32 = 320;
 const H: u32 = 180;
 
 fn renderer() -> Option<Renderer> {
-    match Renderer::new(None, W, H, &AppSettings::default()) { Ok(r) => Some(r), Err(e) => { eprintln!("no GPU, skipping: {e}"); None } }
+    // the world renderer on its own: these tests must not fail because an entity or UI pass is mid-change
+    match Renderer::new_without_hooks(W, H, &AppSettings::default()) { Ok(r) => Some(r), Err(e) => { eprintln!("no GPU, skipping: {e}"); None } }
 }
 fn cam(pos: Vec3, yaw: f32, pitch: f32) -> Camera { Camera { pos, yaw, pitch, fov_deg: 70.0, third_person: false } }
 fn frames(r: &mut Renderer, snap: &Snapshot, c: Camera, t0: f32, n: usize) -> ws_render::FrameStats {

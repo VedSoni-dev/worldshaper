@@ -41,7 +41,7 @@
  omens: [(Creatures, "o.st_orphan.1")],
  effects: [Stranger(role: "orphan", job: "child")], aftermath: [Mark("stranger")], tags: ["stranger", "kind"]),
 
-(id: "st_magician", kind: Feud, tier: T, tone: Wild, weight: 8, cooldown: 96000, max_per_world: 1, family: "stranger", cause: Magic,
+(id: "st_magician", kind: Miracle, tier: T, tone: Wild, weight: 8, cooldown: 96000, max_per_world: 1, family: "stranger", cause: Magic,
  needs: [Pressure(Magic, 60), Tally(Cast, "curse", 5)], binds: [Slot("place", RegionMaxPressure(Magic)), Slot("deed", Tallied(Cast, "curse"))],
  omens: [(Sky, "o.st_magician.1"), (Rumour, "o.st_magician.2")],
  effects: [Stranger(role: "magician"), TempLaw(law: "duel_flicker", site: Sphere("place", 48), ticks: 3600)], aftermath: [Mark("stranger"), Mark("rival_mage")], tags: ["stranger", "magic"]),

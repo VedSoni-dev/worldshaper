@@ -118,7 +118,7 @@ impl Cast {
             out.push(EntView {
                 id: EntityId(ID0 + i as u32), def: a.def, kind: a.kind, prev, pos, yaw_prev: prev_yaw, yaw: a.yaw, head_pitch: a.head_pitch, scale: a.scale,
                 speed: if walking { a.speed } else { 0.0 }, anim: if walking { a.moving } else { a.rest }, mood: a.mood, mood_strength: if a.mood == Mood::Content { 0 } else { 60 },
-                flags: 0, tint: 0, hurt: 255, look: a.look, thing: Thing::default(),
+                flags: 0, tint: 0, hurt: 255, look: a.look, thing: Thing::default(), light: 0xF0, glow: 0, look_at: EntityId::NONE,
             });
         }
     }

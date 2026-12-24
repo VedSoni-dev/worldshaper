@@ -110,7 +110,7 @@ for f, r in folder("recipes"):
                         station=first(r"station: (\w+)", r, "Hand"), mu=int(first(r"material_units: (\d+)", r, "0"))))
 BIOMES = {first(r'key: "(\w+)"', r): r for _, r in folder("biomes")}
 TREES = {first(r'key: "(\w+)"', r): r for _, r in folder("trees")}
-ORES = [first(r'block: "(\w+)"', r) for _, r in folder("ores")]
+ORES = [(first(r'block: "(\w+)"', r), int(first(r"y_max: (\d+)", r, "255")), re.findall(r'"(\w+)"', first(r"biomes: \[(.*?)\]", r, ""))) for _, r in folder("ores")]
 STRUCTS = {first(r'key: "(\w+)"', r): (f, re.findall(r'"(\w+)"', first(r"palette: \[(.*?)\]", r, ""))) for f, r in folder("structures")}
 SPAWNED = {first(r'structure: "(\w+)"', r) for _, r in folder("structure_spawns")}
 LAW_TEXT = "".join(r for _, r in folder("laws"))
@@ -147,13 +147,18 @@ MATS = {k: i["props"].get("Hard", 0) for k, i in ITEMS.items() if i["workable"]}
 # ---------------------------------------------------------------- tiers (progression.md 15)
 # Each tier adds stations, a bite ceiling, more of the map and more dangerous creatures. The last tier is everything.
 CAVES = {k for k, r in BIOMES.items() if "cave: true" in r}
+WEIRD = {k: int(first(r"\bweird: (\d+)", r, "0")) for k, r in BIOMES.items()}
 UNDERGROUND = {first(r'structure: "(\w+)"', r) for _, r in folder("structure_spawns") if "underground: true" in r}
-SOFT_FOES = {"predator", "dark", "deep", "giant", "undead", "spirit"}
+FOES = {"predator", "dark", "deep", "giant", "undead", "spirit"}
+NEAR = {k for k in BIOMES if k not in CAVES and WEIRD[k] < 30}           # ordinary country within an hour's walk
+SURFACE = {k for k in BIOMES if k not in CAVES} | {"lumen_grotto"}      # every strange place, and the first caves
+def lives(c, biomes): return not c["biomes"] or bool(set(c["biomes"]) & biomes)
+# name, stations, bite ceiling, biomes, deepest ore (lowest y_max worth reaching), creatures, structures
 TIERS = [
-    dict(name="10 min", stations={"Hand", "Bench", "Hearth"}, bite=50, biomes={"home_valley"}, creature=lambda k, c: not (set(c["tags"]) & SOFT_FOES) and (not c["biomes"] or "home_valley" in c["biomes"]), structure=lambda k, f: f.endswith("valley.ron")),
-    dict(name="1 h", stations={"Hand", "Bench", "Hearth", "Kiln", "Loom"}, bite=58, biomes=set(BIOMES) - CAVES, creature=lambda k, c: not (set(c["tags"]) & {"deep", "giant"}) and (not c["biomes"] or set(c["biomes"]) - CAVES), structure=lambda k, f: k not in UNDERGROUND),
-    dict(name="5 h", stations={"Hand", "Bench", "Hearth", "Kiln", "Loom", "Forge"}, bite=88, biomes=set(BIOMES), creature=lambda k, c: not c["file"].endswith("giants.ron"), structure=lambda k, f: True),
-    dict(name="20 h", stations=None, bite=100, biomes=set(BIOMES), creature=lambda k, c: True, structure=lambda k, f: True),
+    dict(name="10 min", stations={"Hand", "Bench", "Hearth"}, bite=50, biomes={"home_valley"}, ore_y=90, creature=lambda k, c: not (set(c["tags"]) & FOES) and lives(c, {"home_valley"}), structure=lambda k, f: f.endswith("valley.ron")),
+    dict(name="1 h", stations={"Hand", "Bench", "Hearth", "Kiln", "Loom"}, bite=58, biomes=NEAR, ore_y=60, creature=lambda k, c: not (set(c["tags"]) & {"deep", "giant"}) and lives(c, NEAR), structure=lambda k, f: k not in UNDERGROUND),
+    dict(name="5 h", stations={"Hand", "Bench", "Hearth", "Kiln", "Loom", "Forge"}, bite=88, biomes=SURFACE, ore_y=30, creature=lambda k, c: not c["file"].endswith("giants.ron") and lives(c, SURFACE), structure=lambda k, f: True),
+    dict(name="20 h", stations=None, bite=100, biomes=set(BIOMES), ore_y=0, creature=lambda k, c: True, structure=lambda k, f: True),
 ]
 CUT_TAGS = {"plant", "leaf", "vine", "fungus"}  # a Cut-class tool (sickle) takes these blocks whole
 
@@ -174,7 +179,8 @@ def play(tier, log=None):
         for p in re.findall(r'\("(\w+)", \d+\)', first(r"plants: \[(.*?)\]", r, "")): put(p, f"plant of biome {bk}")
         for t in re.findall(r'\("(\w+)", \d+\)', first(r"trees: \[(.*?)\]", r, "")):
             for f in ("trunk", "leaf", "fruit", "sapling"): put(first(rf'\b{f}: "(\w+)"', TREES.get(t, "")), f"tree {t}")
-    for b in ORES: put(b, "ore")
+    for b, y_max, ore_biomes in ORES:
+        if y_max >= tier["ore_y"] and (not ore_biomes or set(ore_biomes) & tier["biomes"]): put(b, "ore")
     for sk, (f, pal) in STRUCTS.items():
         if (sk in SPAWNED or f.endswith("valley.ron")) and tier["structure"](sk, f):
             for b in pal: put(b, f"structure {sk}")
@@ -327,9 +333,10 @@ def kind_of(k):
     return {"Tool": "tools", "Weapon": "weapons", "Bow": "weapons", "Ammo": "weapons", "Shield": "weapons", "Armor": "worn", "Food": "food"}.get(r, "other")
 KINDS = ["tools", "weapons", "worn", "food", "building", "station", "other"]
 def made(run):
-    """Distinct useful things a recipe gives in this tier."""
-    h, src_ = run[0], run[5]
-    return {k for k in h if re.match(r"(Hand|Bench|Hearth|Kiln|Forge|Loom|Resonator): ", src_[k]) and (k.startswith("b:") or use_of(k))}
+    """Distinct useful things some recipe gives in this tier (inputs, station and material all in reach)."""
+    h, st = run[0], run[3]
+    ok = lambda r: r["station"] in st and all((any(x in h for x in TAGGED.get(k[1:], [])) if k.startswith("#") else k in h) for k, _ in r["inputs"]) and (not r["mu"] or any(m in h for m in MATS))
+    return {r["out"] for r in RECIPES if ok(r) and (r["out"].startswith("b:") or use_of(r["out"]))}
 MADE = [made(r) for r in RUNS]
 pacing = []
 total = len(MADE[-1]) or 1

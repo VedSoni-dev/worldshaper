@@ -58,6 +58,7 @@ Tests: `scripts/cargo-lock.sh test --release -p ws-render` (35 pass): arena, fru
 - `FrameInput::time` must keep running (seconds); fades, clouds and sway use it. Same sequence of frames, same bytes.
 - `capture(w, h)`: offscreen = the final image with UI; in a window it replays anti-aliasing and the UI stage into a copy.
 - `request_thumb` / `poll_thumb`: 480 x 270 RGBA8 of the scene without UI, ready a frame or two later.
+- `Renderer::new_without_hooks(w, h, settings)`: offscreen, world passes only (tests, benches; the example's `--no-hooks`).
 - Extra, not in the stub: `flush_uploads`, `pending_uploads`, `pass_stats`, `cpu_split`, `draw_split`, `world_stats`, `quality`.
 
 ## Known gaps

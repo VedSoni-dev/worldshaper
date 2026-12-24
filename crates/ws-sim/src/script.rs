@@ -35,3 +35,45 @@ pub fn scripted(w: &World, out: &mut Vec<Command>) {
     }
     if t % 600 == 300 { out.push(Command::Use); }
 }
+
+/// What the long-run wanderer remembers between ticks.
+#[derive(Clone, Debug, Default)]
+pub struct Wanderer { pub heading: f32, stuck: u32, blocked: u32, pause_until: u64, pub deaths: u32, pub turns: u32, was_dead: bool }
+
+/// A traveller for soak runs: keeps a heading for minutes at a time so that the world streams past, climbs,
+/// swims and turns away from what it cannot pass, and now and then stops to dig, build, eat, talk, cast and make
+/// things. Deterministic: its only inputs are the world and its own memory.
+pub fn wander(w: &World, m: &mut Wanderer, out: &mut Vec<Command>) {
+    out.clear();
+    let t = w.tick + 1; let p = &w.player;
+    if p.dead { if !m.was_dead { m.was_dead = true; m.deaths += 1; } if t.is_multiple_of(40) { out.push(Command::Respawn); } return; }
+    m.was_dead = false;
+    // a new leg every three minutes, mostly onward
+    if t % 3600 == 1 { let mut r = Rng::new(w.seed, t, 0x77A2, 1); m.heading += r.frange(-0.9, 0.9); m.turns += 1; }
+    let moving = t >= m.pause_until;
+    let slow = p.vel.x.abs() + p.vel.z.abs() < 0.6;
+    if moving && slow && !p.in_water { m.stuck += 1; } else { m.stuck = 0; }
+    // jumping did not help for three seconds: go round
+    if m.stuck > 60 { m.stuck = 0; m.blocked += 1; m.heading += if m.blocked % 2 == 0 { 1.2 } else { -0.7 }; }
+    let night = w.time.is_night();
+    out.push(Command::Move(MoveInput { dir: [0.0, if moving { 1.0 } else { 0.0 }], yaw: m.heading, pitch: if moving { -0.3 } else { -1.2 }, jump: moving && (m.stuck > 2 || p.in_water || t % 97 == 0), sprint: moving && (t / 1200) % 3 == 0, crouch: false, rise: 0.0 }));
+    // a stop every five minutes
+    if t % 6000 == 0 { m.pause_until = t + 260; }
+    let since = t % 6000;
+    match since {
+        10 => { out.push(Command::SelectSlot(0)); out.push(Command::Dig(true)); }
+        150 => out.push(Command::Dig(false)),
+        160 => { if let Some(slot) = (0..HOTBAR as u8).find(|s| w.inv.get(*s).is_some_and(|x| x.thing.kind == ThingKind::Block)) { out.push(Command::SelectSlot(slot)); } }
+        170 | 180 | 190 => out.push(Command::Place),
+        200 => out.push(Command::Say { to: EntityId::NONE, words: if (t / 6000) % 2 == 0 { "Rain follows whoever sings to the river.".into() } else { "The stones on the hill are older than the valley.".into() } }),
+        210 => { if let Some(s) = p.spells.get(((t / 6000) as usize) % p.spells.len().max(1)) { out.push(Command::Cast { spell: s.key }); } }
+        _ => {}
+    }
+    // eat when hungry, whatever there is
+    if p.food < 50_000 && t.is_multiple_of(50) && let Some(slot) = (0..ARMOR_AT as u8).find(|s| w.inv.get(*s).is_some_and(|x| w.reg.props(x.thing).get(Prop::Edible) > 0)) { out.push(Command::Eat { slot }); }
+    // light the way at night if there is something to light it with
+    if night && t % 1200 == 600 && let Some(slot) = (0..HOTBAR as u8).find(|s| w.inv.get(*s).is_some_and(|x| x.thing.kind == ThingKind::Block && w.reg.props(x.thing).get(Prop::Glow) >= 30)) { out.push(Command::SelectSlot(slot)); out.push(Command::Place); }
+    // once an hour: make something while standing still
+    match t % 72_000 { 6020 => out.push(Command::Describe { words: ["a glowing blue mushroom", "a stone that hums at night", "a tiny angry woolback that glows", "a sword made of ice", "a tree that grows gold apples"][((t / 72_000) % 5) as usize].into() }), 12_020 => out.push(Command::Fuse { a: 1, b: 2, binder: 255 }), _ => {} }
+    if t % 2400 == 1200 { out.push(Command::Use); }
+}

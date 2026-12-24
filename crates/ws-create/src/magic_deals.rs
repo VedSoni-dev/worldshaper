@@ -36,7 +36,9 @@ impl MagicState {
     /// What `client` thinks of `magician` from past dealings: +1 a job done, -2 a job botched.
     pub fn standing(&self, client: EntityId, magician: EntityId) -> i8 { self.deals.iter().filter(|d| d.client == client && d.magician == magician).map(|d| match d.state { DealState::Done => 1, DealState::Botched => -2, _ => 0 }).sum::<i8>().clamp(-8, 8) }
     pub(super) fn open_deal(&self, magician: EntityId) -> Option<usize> { self.deals.iter().position(|d| d.state == DealState::Open && d.magician == magician) }
-    fn push_deal(&mut self, d: Deal) { if self.deals.len() >= 24 && let Some(i) = self.deals.iter().position(|d| d.state != DealState::Open) { self.deals.remove(i); } if self.deals.len() < 24 { self.deals.push(d); } }
+    fn push_deal(&mut self, d: Deal) { if self.deals.len() >= 24 && let Some(i) = self.deals.iter().position(|d| d.state != DealState::Open) { self.deals.remove(i); }
+        if self.deals.len() < 24 { self.deals.push(d); }
+    }
     /// A finished dealing that never waited (a lesson): remembered like any other.
     pub(super) fn close_deal(&mut self, w: &dyn WorldRead, client: EntityId, magician: EntityId, want: Sym, price: (Thing, u16), ok: bool) {
         let d = Deal { client, client_name: self.name_of(w, client), magician, magician_name: self.name_of(w, magician), want, pay: price.0, price: price.1, asked: w.tick(), due: w.tick(), state: if ok { DealState::Done } else { DealState::Botched }, ..Default::default() };

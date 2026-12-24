@@ -189,6 +189,18 @@ impl BubbleText for FontText {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Every WGSL file of the extras compiles on the real device; a failure prints the compiler's message.
+    #[test] fn shaders_compile() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) else { return };
+        let Ok((device, _queue)) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())) else { return };
+        let part = format!("{}{}", include_str!("part.wgsl"), include_str!("part_shadow.wgsl"));
+        for (name, src) in [("ui", include_str!("ui.wgsl")), ("particle", include_str!("particle.wgsl")), ("forming", include_str!("forming.wgsl")), ("part + shadow", part.as_str())] {
+            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let _m = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(name), source: wgpu::ShaderSource::Wgsl(src.into()) });
+            if let Some(e) = pollster::block_on(scope.pop()) { panic!("{name}.wgsl: {e}"); }
+        }
+    }
     #[test] fn instance_is_128_bytes() { assert_eq!(std::mem::size_of::<UiInst>(), 128); }
     #[test] fn wrap_breaks_on_words_and_caps_lines() {
         let mut t = FontText::new(); t.fonts.begin(2.0, 1.0);

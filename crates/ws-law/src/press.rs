@@ -261,7 +261,7 @@ impl LawState {
     // ---------- stages ----------
     fn cause_of_record(&self, i: usize, at: BlockPos, from: Vec<EntryId>) -> Cause {
         let r = &self.core.records[i];
-        let mut contrib = r.contrib.clone(); contrib.sort_by(|a, b| b.pts.cmp(&a.pts));
+        let mut contrib = r.contrib.clone(); contrib.sort_by_key(|c| std::cmp::Reverse(c.pts));
         let parent_kind = r.parent.and_then(|p| self.law(p)).map(|l| l.cause.kind);
         book::cause(book::CauseIn { contrib: &contrib, names: &r.names, bind: r.bind, at, quote: &r.quote, of: r.of, parent: self.parent_name(r.parent), parent_kind, from, witnessed: !r.witness.is_none() }).0
     }
@@ -604,7 +604,7 @@ impl LawState {
         if let Some(old) = ap.retire { self.end_law(old, LawStatus::Expired, End::Crowded, tick); }
         if law.strength == 0 { law.strength = START_STRENGTH; }
         let mut m = LawMeta { id, tpl: ap.tpl, bind: ap.bind, tier: ap.tier, group: ap.group, aspect: ap.aspect, applied: law.strength, ebb_dc: dc, born_dc: dc, enact_tick: tick, first_tick: tick, slot: ap.slot, stages, ..LawMeta::default() };
-        let freeze = |m: &mut LawMeta, mut contrib: ArrayVec<Contrib, 4>| { contrib.sort_by(|a, b| b.pts.cmp(&a.pts)); m.shares = book::shares(&contrib); m.cause = contrib.clone(); m.contrib = contrib; };
+        let freeze = |m: &mut LawMeta, mut contrib: ArrayVec<Contrib, 4>| { contrib.sort_by_key(|c| std::cmp::Reverse(c.pts)); m.shares = book::shares(&contrib); m.cause = contrib.clone(); m.contrib = contrib; };
         if ap.tpl.is_some() && let Ok(ri) = self.record_ix(ap.tpl, ap.bind) {
             let r = self.core.records.remove(ri);
             m.depth = r.parent.and_then(|p| self.core.meta.iter().find(|x| x.id == p)).map(|x| x.depth + (ap.how != How::Escalation) as u8).unwrap_or(0);

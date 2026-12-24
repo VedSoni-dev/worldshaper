@@ -373,7 +373,7 @@ pub fn break_block_with(w: &mut World, at: BlockPos, drops: bool, by: EntityId, 
     let cell = w.get_cell(at); if cell.is_air() { return; }
     let reg = w.reg.clone(); let def = reg.block(cell.block());
     rules::fire(w, Fire::new(&Trigger::Broken { by: Sel::default() }, Host::Cell(at), at).by(by));
-    if matches!(def.role, BlockRole::Crate | BlockRole::Cairn) { inventory::spill(w, at); }
+    if matches!(def.role, BlockRole::Crate | BlockRole::Cairn) { inventory::first_open(w, at); inventory::spill(w, at); }
     if w.player.bed == Some(at) { w.player.bed = None; }
     if def.role == BlockRole::Sign { w.signs.remove(&at); }
     w.set_cell_urgent(at, Cell::AIR);

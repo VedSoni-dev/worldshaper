@@ -60,6 +60,7 @@ fn real_world_rule_phase_at_full_load() {
             let s = *w.rules.stats();
             assert!(s.evals <= l::RULE_EVALS_PER_TICK, "{} evaluations in one tick", s.evals);
             evals_max = evals_max.max(s.evals); fired += s.fired as u64; ticking = s.ticking;
+            if run == 0 && (t < 3 || t == 500) { println!("DEBUG t{t}: {s:?} alive {}", w.ents.list.iter().filter(|e| e.alive).count()); }
         }
         let h = w.state_hash();
         if run == 0 { hash = h; } else { assert_eq!(hash, h, "the load run is deterministic"); }

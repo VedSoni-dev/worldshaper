@@ -34,6 +34,8 @@ pub fn kill(w: &mut World, who: EntityId, by: EntityId) {
 /// Damage to an entity that is currently taken out of the list (see `entity::with_entity`).
 pub(crate) fn hurt_ent(w: &mut World, e: &mut Entity, amount: u16, kind: DamageKind, by: EntityId) -> u16 {
     if !e.is_being() || !e.alive || e.brain.state == State::Dead || amount == 0 || e.hp == 0 { return 0; }
+    // somebody on the ground is past the reach of anything but the player's own hand; and people learn to step round a thorn
+    if e.kind == EntKind::Villager && by != EntityId::PLAYER && (e.brain.has(bit::DOWN) || (by.0 == 0 && melee(kind) && e.hp * 5 <= e.hp_max * 2)) { return 0; }
     if melee(kind) && e.hurt_at != 0 && w.tick < e.hurt_at + IFRAMES { return 0; }
     // moves agent hook: shields, poise and stagger, boss stages, the Nemesis's hide
     let amount = crate::moves::incoming(w, e, amount, kind, by); if amount == 0 { return 0; }
@@ -43,6 +45,8 @@ pub(crate) fn hurt_ent(w: &mut World, e: &mut Entity, amount: u16, kind: DamageK
     if by == EntityId::PLAYER && melee(kind) && e.kind == EntKind::Creature && !aware(e) && e.brain.foe != EntityId::PLAYER { raw *= 2; }
     let mut dealt = if matches!(kind, DamageKind::Blunt | DamageKind::Pierce | DamageKind::Fire | DamageKind::Cold | DamageKind::Shock | DamageKind::Magic) { after_armor(raw, e.props.get(Prop::Armor)) } else { raw }.min(e.hp as u32) as u16;
     if e.kind == EntKind::Villager && !w.settings.rules.villagers_can_die && dealt >= e.hp { dealt = e.hp - 1; if dealt == 0 { return 0; } }
+    // people do not die of a wolf: they go down, and can be saved (village.rs)
+    let down = e.kind == EntKind::Villager && by != EntityId::PLAYER && dealt >= e.hp; if down { dealt = e.hp - 1; }
     e.hp -= dealt;
     let quiet = matches!(kind, DamageKind::Hunger | DamageKind::Poison | DamageKind::Drown);
     if !quiet || by.0 != 0 { e.hurt_at = w.tick; }
@@ -80,8 +84,8 @@ pub(crate) fn hurt_ent(w: &mut World, e: &mut Entity, amount: u16, kind: DamageK
     if !quiet && e.tier == 0 { let p = e.center(); w.sound(p, sym!("hurt"), 0.6, (1.4 - e.scale * 0.25).clamp(0.6, 1.6)); }
     fire(w, &Trigger::Hurt, e.id, at, by);
     if by.0 != 0 { fire(w, &Trigger::Hit { by: Sel::default() }, e.id, at, by); }
-    if e.hp == 0 { die(w, e, by, kind); }
-    dealt
+    if e.hp == 0 { die(w, e, by, kind); } else if down { crate::village::fall(w, e, by); }
+    dealt.max(down as u16)
 }
 
 /// The entity dies: body stays for a second, drops fall, the killer eats. `e` is out of the list.

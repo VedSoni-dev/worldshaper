@@ -37,8 +37,14 @@ Nothing adds room: cells keep 12 grazers, 3 hunters, 8 dark. Weights are 1 to 7 
 ## Checks
 `scripts/cargo-lock.sh test --release -p ws-sim --test bestiary`: moves and rules whole, everyone lives a minute petted and fed, 24 promises kept. With `-- --ignored --nocapture`: three days in five biomes (`BIOMES="fen highcrag"` for others) and the same ground with and without the newcomers.
 
+## Read at 20 m, stand on the ground
+- `carry` also takes `deer`, `ox` and `deer_<thing>` (a deer that carries something); frames now draw horns, spikes and manes. The older animals in base, land, deep, giants and wild use the frames.
+- `horror::glim`: pale parts give back a little light from 7 m outward, so skeletons, spiders, the centipede and the drowned choir keep their shape in dark and fog. It is zero up close and by day.
+- `body::settle` puts bugs, crabs, snakes, worms, spiders and centipedes on the ground by their lowest part, unless they fly, swim or hover.
+- `--example bestiary` stands a 1.75 m villager beside each species (`--solo`: not) and names whatever floats or sinks more than a few centimetres. Tails of spirits, trailing threads and digging claws still show there; they are meant to.
+
 ## Known gaps
 - Fig jungle, singing mesa and saltflat were not found within 8 km of the origin of the default seed, so their animals were only tested spawned by hand.
 - Carried things on two-legged and floating bodies do not follow a death pose exactly.
-- Older animals (wolf, cragcat, honeypaw, driftfox, galehorn, grassprowl ...) still use the plain four-legged frame: adding `carry: "dog"`, `"big_cat"`, `"bear"`, `"fox"` or `"horse"` to their `body` is all it takes.
+- Fish and small gentle spirits all share one build each; they are clean but not very different from one another.
 - `docs/build/bestiary_gen/*.py` wrote the files first; the .ron files are the truth.

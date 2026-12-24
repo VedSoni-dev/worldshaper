@@ -45,7 +45,9 @@ impl Look {
         let mut back = 0.0;
         if let Some(h) = head {
             let eye = p.pos + Vec3::new(0.0, if p.eye > 0.1 { p.eye } else { 1.62 }, 0.0);
-            let (yaw, pitch) = aim(eye, h - Vec3::Y * 0.12);
+            // aimed from where the eye will stand once it has stepped back, head in the upper middle
+            let flat = Vec3::new(h.x - eye.x, 0.0, h.z - eye.z); let far = flat.normalize_or(Vec3::NEG_Z) * flat.length().max(2.3);
+            let (yaw, pitch) = aim(Vec3::new(h.x, eye.y, h.z) - far, h - Vec3::Y * 0.3);
             let r = if s.reduce_motion { 3.0 } else { 5.0 };
             self.yaw = wrap_angle(self.yaw + wrap_angle(yaw - self.yaw) * k(r)); self.pitch += (pitch.clamp(-0.5, 0.5) - self.pitch) * k(r);
             back = (2.3 - Vec3::new(h.x - eye.x, 0.0, h.z - eye.z).length()).clamp(0.0, 2.0);

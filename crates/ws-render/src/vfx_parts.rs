@@ -183,7 +183,7 @@ impl Bits {
             for k in 0..n {
                 let j = hash01(tr.seed ^ (k as u32 * 13)) - 0.5;
                 let wdt = 0.9 - 0.25 * (k as f32 / n as f32);
-                b.put(bx([j * 0.06, (k as f32 + 0.5) * seg, -j * 0.05], [wdt, seg * 1.02, wdt], mix(tr.trunk.base, tr.trunk.accent, 0.4)).r(0.12).pat(tr.trunk.pattern, tr.trunk.accent, tr.trunk.contrast));
+                b.put(bx([j * 0.06, (k as f32 + 0.5) * seg, -j * 0.05], [wdt, seg * 1.02, wdt], crate::entities::darken(mix(tr.trunk.base, tr.trunk.accent, 0.6), 0.12)).r(0.12).pat(tr.trunk.pattern, tr.trunk.accent, tr.trunk.contrast));
             }
             // the cut end, pale
             b.put(bx([0.0, 0.03, 0.0], [0.8, 0.06, 0.8], crate::entities::lighten(tr.trunk.base, 0.55)).r(0.2));

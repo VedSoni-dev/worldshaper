@@ -59,13 +59,13 @@ impl EchoState {
         if seed.done.iter().find(|d| d.0 == st.id).is_some_and(|d| d.1 >= st.times.max(1)) || seed.done.is_full() { return false; }
         if st.has.iter().any(|s| !self.draw(w, seed, *s).is_some_and(|r| r.alive)) || st.lacks.iter().any(|s| seed.carriers.iter().any(|c| c.0 == *s && c.1.alive)) { return false; }
         if let Some(a) = st.adds && (seed.carriers.is_full() || seed.carriers.iter().any(|c| c.0 == a) || self.take_on(w, seed, a).is_none()) { return false; }
-        if let Some(s) = &st.sign && (seed.signs >= 5 || (seed.last_sign != 0 && tick.saturating_sub(seed.last_sign) < 1200) || !self.sign_ok(w, seed, s)) { return false; }
+        if let Some(s) = &st.sign && (seed.signs >= 5 || (seed.last_sign != 0 && tick.saturating_sub(seed.last_sign) < 1200) || !self.sign_ok(w, seed, s) || (matches!(s, Sign::Say(..)) && self.choose(seed, st, true).is_none())) { return false; }
         st.chance == 0 || Rng::new(w.seed(), tick / BEAT, ENTITY, rng::hash2(seed.id as u64, st.id.stable_hash())).below(100) < st.chance as u32
     }
-    fn show(&self, w: &dyn WorldRead, seed: &Seed, sign: &Sign, ops: &mut Vec<Op>, tick: u64) {
+    fn show(&self, w: &dyn WorldRead, seed: &Seed, sign: &Sign, line: &str, ops: &mut Vec<Op>) {
         let r = |s: Slot| self.draw(w, seed, s).unwrap_or_default();
         match sign {
-            Sign::Say(s, lines) => { let line = &lines[(rng::hash2(seed.id as u64, tick) % lines.len().max(1) as u64) as usize]; ops.push(Op::Speech { who: r(*s).id, text: self.fill(w, seed, line), mood: Mood::Content, reply: false }); }
+            Sign::Say(s, _) => { ops.push(Op::Speech { who: r(*s).id, text: self.fill(w, seed, line), mood: Mood::Content, reply: false }); }
             Sign::Mood(s, m) => ops.push(Op::SetMood { who: r(*s).id, mood: *m, strength: 60 }),
             Sign::Watch(s) => ops.push(Op::Goal { who: r(*s).id, goal: GoalKind::Follow, target: EntityId::PLAYER, at: self.player, ticks: 400, speed_pct: 70 }),
             Sign::Avoid(s) => ops.push(Op::Goal { who: r(*s).id, goal: GoalKind::Flee, target: EntityId::PLAYER, at: self.player, ticks: 300, speed_pct: 100 }),
@@ -96,8 +96,8 @@ impl EchoState {
                 let Some(st) = lib.steps.iter().find(|st| st.when == t.when && self.fits(w, &seed, st, tick)) else { continue };
                 if let Some(a) = st.adds && let Some(r) = self.take_on(w, &seed, a) { seed.carriers.push((a, r)); }
                 seed.ripe = (seed.ripe as i32 + st.ripen as i32).clamp(0, 100) as u8;
-                if let Some(s) = &st.sign { self.show(w, &seed, s, ops, tick); seed.signs += 1; seed.last_sign = tick; }
-                if !st.note.is_empty() { let v: Vec<&str> = st.note.split(" | ").collect(); let note = self.fill(w, &seed, v[(rng::hash2(seed.id as u64, st.id.stable_hash()) % v.len() as u64) as usize]); if seed.thread.last().is_none_or(|l| l.text != note) { seed.thread.push(Line { tick, text: note }); } }
+                if let Some(s) = &st.sign { let line = if matches!(s, Sign::Say(..)) { self.choose(&seed, st, true) } else { None }; if let Some(l) = line { self.tell(l); } self.show(w, &seed, s, line.unwrap_or(""), ops); seed.signs += 1; seed.last_sign = tick; }
+                if let Some(t) = self.choose(&seed, st, false) { let note = self.fill(w, &seed, t); self.tell(t); seed.thread.push(Line { tick, text: note }); }
                 match seed.done.iter_mut().find(|d| d.0 == st.id) { Some(d) => d.1 += 1, None => seed.done.push((st.id, 1)) }
                 applied += 1;
             }
@@ -120,9 +120,14 @@ impl EchoState {
     fn fierce(&self, w: &dyn WorldRead, seed: &Seed) -> bool { [Slot::Beast, Slot::Young, Slot::Pack].iter().find_map(|s| self.draw(w, seed, *s)).and_then(|r| w.registry().species(r.key)).is_some_and(|d| d.tags.iter().any(|t| t.as_str() == "predator") || d.props.get(Prop::Aggressive) >= 40) }
     fn shape_fits(&self, w: &dyn WorldRead, seed: &Seed, b: &Bloom) -> bool {
         (b.deeds.is_empty() || b.deeds.contains(&seed.deed)) && seed.ripe >= b.ripe() && seed.signs >= b.signs() && !b.secret.is_some_and(|s| s != seed.secret) && !b.good.is_some_and(|g| g != seed.good)
-            && (!b.fierce || self.fierce(w, seed)) && (b.role.is_none() || super::graph::villager(seed.subject.key).is_some_and(|v| v.job == b.role))
+            && (!b.fierce || self.fierce(w, seed)) && (b.role.is_none() || self.job_of(seed.subject.key) == b.role)
             && b.has.iter().all(|s| self.draw(w, seed, *s).is_some_and(|r| r.alive)) && !b.lacks.iter().any(|s| seed.carriers.iter().any(|c| c.0 == *s && c.1.alive))
             && self.hour_ok(b.hour) && (b.hour != Hour::Any || self.phase != 2 || matches!(b.place, Place::Anywhere | Place::Wild | Place::AtPlace)) && self.place_ok(w, seed, b)
+    }
+    /// A made thing feels each force in turn: what it has not felt yet pulls hardest, more the better known it is.
+    fn pull(&self, seed: &Seed, b: &Bloom) -> u32 {
+        if b.force == Force::None { return 0; } let Some(it) = seed.carriers.iter().find(|c| c.0 == Slot::Item).and_then(|c| self.items.iter().find(|i| i.thing.key == c.1.key)) else { return 0 };
+        if it.felt & (1 << b.force as u8) != 0 { 0 } else { 45 + it.notoriety as u32 / 2 }
     }
     pub(super) fn bloom_beat(&mut self, w: &dyn WorldRead, mind: &MindView, ops: &mut Vec<Op>) {
         let lib = library(); let tick = w.tick();
@@ -144,7 +149,7 @@ impl EchoState {
                 // a deed needs time to become something: two days for a large one, one for a small
                 let age = tick.saturating_sub(seed.tick); if age < if b.big { 2 * day } else { day } { continue; }
                 if (b.big && !big_ok) || (!b.big && !small_ok) || self.used.contains(&b.id) || !self.shape_fits(w, seed, b) { continue; }
-                let score = seed.ripe as u32 + seed.weight as u32 / 2 + b.weight as u32 + lean(seed.good) + (rng::hash2(rng::hash2(w.seed(), seed.id as u64), b.id.stable_hash()) % 16) as u32 + if b.big { 10 } else { 0 };
+                let score = seed.ripe as u32 + seed.weight as u32 / 2 + b.weight as u32 + lean(seed.good) + (rng::hash2(rng::hash2(w.seed(), seed.id as u64), b.id.stable_hash()) % 16) as u32 + if b.big { 10 } else { 0 } + self.pull(seed, b);
                 if best.is_none_or(|x| score > x.0) { best = Some((score, si, bi)); }
             }
         }
@@ -153,6 +158,7 @@ impl EchoState {
         seed.state = SeedState::Blooming; seed.bloom = b.id;
         let mut run = Run { seed: seed.id, bloom: b.id, start: tick, at: self.player, ..Default::default() };
         if let Some(it) = self.items.iter().find(|i| seed.carriers.iter().any(|c| c.0 == Slot::Item && c.1.key == i.thing.key)) && it.holder != Holder::Player { run.bits |= 128; }
+        if b.force != Force::None && let Some(k) = seed.carriers.iter().find(|c| c.0 == Slot::Item).map(|c| c.1.key) && let Some(it) = self.items.iter_mut().find(|i| i.thing.key == k) { it.felt |= 1 << b.force as u8; }
         for d in &b.open { self.act(w, mind, &mut seed, d, ops); }
         let title = self.fill(w, &seed, &b.title); let text = self.fill(w, &seed, &b.text[(rng::hash2(w.seed(), seed.id as u64) % b.text.len() as u64) as usize]);
         ops.push(Op::Toast { title: title.clone(), text: crate::story::opening(&text, 238), icon: sym!("page") });
@@ -212,6 +218,8 @@ impl EchoState {
         ops.push(Op::Toast { title: self.fill(w, &seed, &b.title), text: crate::story::opening(&text, 238), icon: sym!("page") });
         ops.push(Op::Emit(Box::new(Event { tick, pos: self.player, actor: EntityId::PLAYER, kind: EventKind::SignalFired { signal: sym!("echo_out") } })));
         self.write(w, &mut seed, b, ops);
+        // people saw how that went
+        if matches!(out.kind, OutKind::Kind | OutKind::Fair | OutKind::Hard) && out.id.is_some() { let pool = format!("{}.{}", seed.deed.name(), if out.kind == OutKind::Hard { "hard" } else { "kind" }); self.gossip(w, &pool, &seed); }
         self.seeds[si] = seed;
     }
     /// Only now does the book speak: the thread, page by page, from the day it began.
@@ -290,6 +298,7 @@ impl EchoState {
                 else if p.get(Prop::Alive) >= 30 || reg.tags(it.thing).iter().any(|t| t.as_str() == "wood") { if let Some(y) = w.surface_y(rest.x, rest.z) && reg.block_ix.contains_key(&sym!("paleleaf_sapling")) { ops.push(Op::SetBlock { at: BlockPos::new(rest.x, y, rest.z), to: sym!("paleleaf_sapling"), soft: true }); } }
                 else if p.get(Prop::Loud) >= 40 || p.get(Prop::Magic) >= 50 { self.act(w, mind, seed, &Do::SpawnKind(sym!("deep"), 2), ops); } else if p.get(Prop::Glow) >= 40 { self.act(w, mind, seed, &Do::SpawnKind(sym!("insect"), 4), ops); } else { self.law(w, seed, sym!("cost_heavy_hands"), 6000, ops); }
             }
+            Do::Strike(s, n) => { let by = self.draw(w, seed, *s).map(|r| r.id).unwrap_or(EntityId::NONE); let hp = w.entity(EntityId::PLAYER).map(|p| p.hp_pct).unwrap_or(0); if hp > n.saturating_add(10) { ops.push(Op::Hurt { who: EntityId::PLAYER, amount: *n as u16, kind: DamageKind::Shock, by }); } }
             Do::Ripen(n) => seed.ripe = (seed.ripe as i32 + *n as i32).clamp(0, 100) as u8,
         }
         let _ = lib;

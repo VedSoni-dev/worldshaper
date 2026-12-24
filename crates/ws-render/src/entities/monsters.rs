@@ -424,12 +424,13 @@ fn carried(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose, size: Vec3) {
         else if matches!(d.plan, BodyPlan::Quadruped | BodyPlan::Dragon | BodyPlan::Bird) && let Some(fa) = b.face { on_face(b, fa, |b, [y, z, gap, _]| b.at_s(v3(0.0, y - gap * 1.35, z + gap * if d.plan == BodyPlan::Dragon { 1.5 } else { 1.25 }), rx(swing * tilt), gap * 5.0, |b| f(b))); }
         else { let h = (size.z * 0.5).max(size.y * 0.9); b.at_s(v3(0.0, back.y * 0.9, back.z), Quat::IDENTITY, h, |b| { b.put(bx([0.0, 0.45, 0.0], [0.045, 1.0, 0.045], 0x6B4F35).r(0.5)); b.put(bx([0.0, 0.94, 0.14], [0.04, 0.04, 0.34], 0x6B4F35).r(0.5)); b.at_s(v3(0.0, 0.93, 0.29), rx(swing * tilt), 1.1, |b| f(b)); }); }
     };
+    if let Some(rest) = what.strip_prefix("deer_") { let d = BodyDef { carry: Sym::new(rest), ..*d }; return carried(b, &d, pal, p, size); }
     if beasts::frame_of(d).is_some() || features(b, d, pal, p, what) { return; }
     match what {
         "lantern" => hang(b, k, 1.0, &hung_lantern),
         "bell" => hang(b, k, 1.6, &|b| { b.put(bx([0.0, -0.16, 0.0], [0.24, 0.24, 0.24], 0xB08D3E).r(0.6).tp(0.55, AX_Y).fl(F_GLOSS)); b.put(bx([0.0, -0.3, 0.0], [0.07; 3], 0x5A4622).r(1.0)); }),
         "cage" => hang(b, k, 1.0, &|b| { for i in 0..8u32 { let a = i as f32 / 8.0 * TAU; b.put(bx([a.sin() * 0.13, -0.24, a.cos() * 0.13], [0.018, 0.34, 0.018], 0x4A4A52).r(0.5)); } for y in [-0.06, -0.42] { b.put(bx([0.0, y, 0.0], [0.3, 0.03, 0.3], 0x3E3E46).r(0.8)); } b.put(bx([0.0, -0.28 + 0.03 * (p.t * 3.0).sin(), 0.0], [0.08; 3], pal.glow_col).r(1.0).em(160)); }),
-        "candle" => hang(b, k, 0.0, &|b| { b.put(bx([0.0, 0.0, 0.0], [0.07, 0.2, 0.07], 0xEFE6D2).r(0.6)); b.put(bx([0.0, 0.15, 0.0], [0.05, 0.1 + 0.02 * (p.t * 11.0).sin(), 0.05], 0xFFB84D).r(1.0).tp(0.3, AX_Y).em(200)); }),
+        "candle" => hang(b, k, 0.0, &|b| { let (x, y) = if d.plan == BodyPlan::Biped && !b.grim { (-0.14, -0.1) } else { (0.0, 0.0) }; b.at(v3(x, y, 0.0), Quat::IDENTITY, |b| { b.put(bx([0.0, 0.0, 0.0], [0.07, 0.2, 0.07], 0xEFE6D2).r(0.6)); b.put(bx([0.0, 0.15, 0.0], [0.05, 0.1 + 0.02 * (p.t * 11.0).sin(), 0.05], 0xFFB84D).r(1.0).tp(0.3, AX_Y).em(200)); }); }),
         "chains" => for s in [-1.0f32, 1.0] { b.at(v3(s * size.x * 0.5, size.y * 0.6, 0.0), Quat::IDENTITY, |b| chain(b, 0, 6, size.y * 0.09, 0.05 * k, 0.05 * k, &|i| bx([0.0; 3], [0.1; 3], if i % 2 == 0 { 0x6A6A72 } else { 0x4A4A52 }).r(0.8).fl(F_GLOSS), &|i| rx((p.t * 1.5 - i as f32 * 0.5 + s).sin() * 0.1 + 0.15 * p.stride))); },
         "crown" | "antler_tree" | "nest" => {
             let worn = |b: &mut Builder| match what {

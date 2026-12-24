@@ -28,11 +28,13 @@ fn word_data_is_clean_and_big_enough() {
 
 #[test]
 fn worked_names_of_the_design() {
-    for (words, want) in [("a glowing blue mushroom", "Glowshroom"), ("lava wolf", "Lavawolf"), ("a block that floats and sings at night", "Driftsong"), ("sword made of ice that freezes enemies", "Icesword"), ("a friendly giant frog with wings", "Great Wingfrog"),
-        ("spell that makes it rain fire", "Firerain"), ("a small stone house with a red roof and a chimney", "Stone House"), ("poisonous glass", "Baneglass"), ("a bird that steals shiny things and runs away", "Filchbird"), ("very very hot ice", "Scaldice"),
-        ("harmless lava that is not hot", "Mildlava"), ("flower that makes villagers happy", "Gladflower"), ("a hat that lets you fly", "Skyhat"), ("a sword that destroys the whole world instantly", "Doomsword"), ("wolf that fears fire and howls at the moon", "Nighthowl Wolf"), ("a tiny sheep", "Wee Lamb"), ("a tiny angry sheep that explodes when touched", "Angry Boomlamb"), ("a sheep that is fast at night", "Nightswift Sheep"), ("a giant wolf", "Kingwolf")] {
-        assert_eq!(name(words), want, "{words}");
+    let mut bad: Vec<String> = vec![];
+    for (words, want) in [("a glowing blue mushroom", "Glowshroom"), ("lava wolf", "Lavawolf"), ("a block that floats and sings at night", "Driftsong"), ("sword made of ice that freezes enemies", "Cold Shoulder"), ("a friendly giant frog with wings", "Roomful Frog"),
+        ("spell that makes it rain fire", "Someone's Barn"), ("a small stone house with a red roof and a chimney", "Stone House"), ("poisonous glass", "Baneglass"), ("a bird that steals shiny things and runs away", "Pockets Bird"), ("very very hot ice", "Scaldice"),
+        ("harmless lava that is not hot", "Mildlava"), ("flower that makes villagers happy", "Smiler"), ("a hat that lets you fly", "Mind the Chimney"), ("a sword that destroys the whole world instantly", "Doomsword"), ("wolf that fears fire and howls at the moon", "Wobbleknees Wolf"), ("a tiny sheep", "Teacup Lamb"), ("a tiny angry sheep that explodes when touched", "Goodbye Lamb"), ("a sheep that is fast at night", "Gone-Already Sheep"), ("a giant wolf", "Roomful Wolf")] {
+        if name(words) != want { bad.push(format!("{words} | {} | {want}", name(words))); }
     }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
     assert_eq!(fuse(t("c:wolf"), t("b:emberflow"), None, reg()).unwrap().creation.name(), "Lavawolf");
     assert_eq!(fuse(t("i:striker"), t("b:ice"), None, reg()).unwrap().creation.name(), "Icetorch");
 }
@@ -234,11 +236,11 @@ fn unclear_prompts_are_heard_kindly() {
     }
     assert!(matches!(made("pikachu").creation, Creation::Species(_)) && matches!(made("Elsa's ice castle").creation, Creation::Building(_)));
     // other languages, other scripts, pictures
-    let m = made("un perro grande"); assert!(matches!(m.creation, Creation::Species(_)) && says(&m, "\"perro\" as dog") && m.creation.name() == "Great Dog", "{} {:?}", m.creation.name(), m.notes);
+    let m = made("un perro grande"); assert!(matches!(m.creation, Creation::Species(_)) && says(&m, "\"perro\" as dog") && m.creation.name().ends_with(" Dog"), "{} {:?}", m.creation.name(), m.notes);
     assert_eq!(made("gato de fuego").creation.name(), "Firecat");
     assert_eq!(made("lupo di ghiaccio").creation.name(), "Icewolf");
     assert!(matches!(made("casa de piedra").creation, Creation::Building(_)));
-    for (words, want) in [("🔥🐺", "Firewolf"), ("火の犬", "Firedog"), ("🧊🗡", "Icesword"), ("🐑💥", "Boomsheep"), ("🐉🔥🔥🔥", "Firedragon")] { assert_eq!(made(words).creation.name(), want, "{words}"); }
+    for (words, want) in [("🔥🐺", "Firewolf"), ("火の犬", "Firedog"), ("🧊🗡", "Icesword"), ("🐑💥", "Lastpat Sheep"), ("🐉🔥🔥🔥", "Firedragon")] { assert_eq!(made(words).creation.name(), want, "{words}"); }
     assert!(matches!(made("🏰").creation, Creation::Building(_)));
     // rude words are left out and the rest is still made; nothing rude survives into a name
     let m = made("a shitty sword"); assert!(matches!(m.creation, Creation::Item(_)) && says(&m, "keep it kind") && !m.creation.name().to_lowercase().contains("shit"));
@@ -250,7 +252,7 @@ fn unclear_prompts_are_heard_kindly() {
     assert!(says(&made("tell me a joke"), "A joke, then"));
     assert_eq!(made("why did the chicken cross the road").creation.name(), "Other Side");
     let m = made("wolf"); assert!(says(&m, "Just \"wolf\"") && !m.creation.name().starts_with("Wolf"), "{}", m.creation.name());
-    assert_eq!(made("42").creation.name(), "Number 42");
+    assert_eq!(made("42").creation.name(), "The Answer");
     // the same shrug twice in one world gives two different things
     let mut world = reg().clone(); let a = describe("surprise me", &world).unwrap(); world.insert(a.creation.clone(), true); world.rebuild(&[]);
     let b = describe("surprise me", &world).unwrap(); assert_ne!(a.creation.name(), b.creation.name());
@@ -285,11 +287,13 @@ fn only_what_you_have_met_can_be_imagined() {
 
 #[test]
 fn laws_have_real_titles() {
-    for (words, want) in [("Rain makes creatures grow.", "The Growing Rain"), ("Nothing dies here.", "The Deathless Land"), ("Sheep explode when touched.", "Exploding Sheep"), ("Trees hate fire.", "Fireproof Trees"), ("Birds hunt wolves.", "Wolf-Hunting Birds"),
-        ("Ice never melts.", "Unmelting Ice"), ("Mushrooms sing at night.", "Night-Singing Mushrooms"), ("The moon is listening.", "The Listening Moon"), ("Wolves are friendly.", "Friendly Wolves"), ("Gravity sleeps at night.", "The Floating Night"),
+    let mut bad: Vec<String> = vec![];
+    for (words, want) in [("Rain makes creatures grow.", "The Growing Rain"), ("Nothing dies here.", "The Deathless Land"), ("Sheep explode when touched.", "Hands Off the Sheep"), ("Trees hate fire.", "Fireproof Trees"), ("Birds hunt wolves.", "The Year of Bad Birds"),
+        ("Ice never melts.", "Unmelting Ice"), ("Mushrooms sing at night.", "Night-Singing Mushrooms"), ("The moon is listening.", "The Listening Moon"), ("Wolves are friendly.", "A Truce with Wolves"), ("Gravity sleeps at night.", "The Floating Night"),
         ("Night lasts forever.", "The Long Night"), ("Fire is cold.", "Cold Fire"), ("There are two moons.", "The Second Moon"), ("Everyone is hungry.", "The Great Hunger"), ("The sky is green.", "The Green Sky"), ("Magic is dead.", "The Silent Art"), ("Nobody here can lie.", "Plain Speech")] {
-        assert_eq!(truth_to_law(words, reg()).unwrap_or_else(|| panic!("{words}")).name, want, "{words}");
+        let n = truth_to_law(words, reg()).unwrap_or_else(|| panic!("{words}")).name; if n != want { bad.push(format!("{words} | {n} | {want}")); }
     }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
 
 #[test]

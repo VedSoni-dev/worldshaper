@@ -102,7 +102,8 @@ impl MindState {
             match (secret, loved) { (Some(s), _) if hash2(self.seed, d as u64 ^ 0x1a57).is_multiple_of(2) => format!("{s}…"), (_, Some(l)) => format!("Tell {l}… tell {l} I…"), (Some(s), None) => format!("{s}…"), _ => "Not like this.".to_string() }
         } else { String::new() };
         let n = self.echo.holes.len() as i32;
-        let yard = self.graveyard(); let grave = BlockPos::new(yard.x + (n % 6) * 3, 0, yard.z - (n / 6) * 3);
+        // somebody of another settlement is buried at home, not in Wrenfold
+        let yard = self.graveyard(); let yard = if yard.dist2(BlockPos::new(home.x, yard.y, home.z)) > 160 * 160 { BlockPos::new(home.x + 9, 0, home.z + 7) } else { yard }; let grave = BlockPos::new(yard.x + (n % 6) * 3, 0, yard.z - (n / 6) * 3);
         self.echo.holes.push(Hole { who: d, job, day: self.day, by, seen, filled_by: NOBODY, unwilling: false, grave, last_words: last_words.clone(), heir, blamed: NOBODY, visitors: 0, flowers: 0 });
         // A grave, and a mark on it.
         let stone = ["standing_stone", "cairn", "stone"].iter().map(|k| Sym::new(k)).find(|k| reg.block_ix.contains_key(k));

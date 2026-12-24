@@ -2,8 +2,8 @@
 //!   scripts/cargo-lock.sh run --release -p ws-render --example bestiary -- <out dir> [--plans] [--ron <creatures file>]... [--keys a,b] [--night] [--act]
 //! `--plans`: the fourteen newer body plans in a few proportions. `--ron`: reads the species straight from the file, so an edit
 //! shows without a rebuild. `--act`: everyone does something. `--poses`: each one standing, walking, running, sitting, asleep, glad,
-//! angry, afraid, eating, curious. Prints which creature is in which tile, and its part count.
-use glam::{Mat4, Vec3};
+//! angry, afraid, eating, curious. A villager stands beside each for scale (`--solo`: not). Names whatever floats or sinks. Prints which creature is in which tile, and its part count.
+use glam::{Mat4, Quat, Vec3};
 use ws_render::entities::{self, body, bx, Builder, Entities, EntityFrame, PartGpu, PartInst, SceneParams, Xf};
 use ws_types::*;
 
@@ -27,9 +27,13 @@ fn plans() -> Vec<SpeciesDef> {
     v
 }
 
+fn mix_z(a: f32, b: f32) -> f32 { a + (b - a) * 0.35 }
+/// One villager standing at the origin.
+fn villager(reg: &Registry) -> Vec<PartInst> { let e = EntView { light: 0xF0, glow: 0, look_at: EntityId::NONE, id: EntityId(5), def: 0, kind: EntKind::Villager, prev: Vec3::ZERO, pos: Vec3::ZERO, yaw_prev: 3.4, yaw: 3.4, head_pitch: 0.0, scale: 1.0, speed: 0.0, anim: Anim::Idle, mood: Mood::Content, mood_strength: 0, flags: 0, tint: 0, hurt: 255, look: 0, thing: Thing::default() }; let snap = Snapshot { ents: vec![e], ..Snapshot::default() }; let mut ents = Entities::new(); let light = |_: Vec3| (15u8, 0u8); let visible = |_: Vec3, _: f32| true; for i in 0..60 { ents.build(&EntityFrame { snap: &snap, alpha: 1.0, cam: Vec3::ZERO, time: 1.0 + i as f32 / 60.0, dt: 1.0 / 60.0, registry: reg, people: &[Appearance::default()], light: &light, visible: &visible, part_cap: 4096, detail: 96.0 }); } ents.parts }
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect(); let mut out = std::path::PathBuf::from("target/bestiary"); let (mut night, mut act, mut poses) = (false, false, false); let mut defs: Vec<SpeciesDef> = Vec::new(); let mut keys: Vec<String> = Vec::new(); let mut name = String::from("all"); let mut i = 0;
-    while i < args.len() { match args[i].as_str() { "--night" => night = true, "--act" => act = true, "--poses" => poses = true, "--plans" => { defs.extend(plans()); name = "plans".into(); }
+    let args: Vec<String> = std::env::args().skip(1).collect(); let mut out = std::path::PathBuf::from("target/bestiary"); let (mut night, mut act, mut poses, mut solo) = (false, false, false, false); let mut defs: Vec<SpeciesDef> = Vec::new(); let mut keys: Vec<String> = Vec::new(); let mut name = String::from("all"); let mut i = 0;
+    while i < args.len() { match args[i].as_str() { "--night" => night = true, "--act" => act = true, "--poses" => poses = true, "--solo" => solo = true, "--plans" => { defs.extend(plans()); name = "plans".into(); }
         "--ron" => { i += 1; let p = std::path::PathBuf::from(&args[i]); let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())); defs.extend(ws_content::parse_list::<SpeciesDef>(&text).unwrap_or_else(|e| panic!("{}: {e}", p.display()))); name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("ron").into(); }
         "--keys" => { i += 1; keys = args[i].split(',').map(str::to_string).collect(); name = format!("{name}_some"); }
         s => out = s.into() } i += 1; }
@@ -49,7 +53,7 @@ fn main() {
     let color = tex(TILE, TILE, SRGB, 4, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default()); let depth = tex(TILE, TILE, DEPTH, 4, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default());
     let resolve = tex(TILE, TILE, SRGB, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC); let rv = resolve.create_view(&Default::default());
     let stride = (TILE * 4).div_ceil(256) * 256;
-    let per = COLS * ROWS;
+    let per = COLS * ROWS; let man = if solo { Vec::new() } else { villager(&reg) };
     for (page, chunk) in reg.species.chunks(per).enumerate() {
         let rows = chunk.len().div_ceil(COLS) as u32; let (sw, sh) = (TILE * COLS as u32, TILE * rows); let mut sheet = vec![30u8; (sw * sh * 4) as usize]; let mut names = Vec::new();
         for (k, d) in chunk.iter().enumerate() {
@@ -60,12 +64,15 @@ fn main() {
             while t < 1.45 { t += 1.0 / 60.0; ents.build(&EntityFrame { snap: &snap, alpha: 1.0, cam: Vec3::ZERO, time: t, dt: 1.0 / 60.0, registry: &reg, people: &[], light: &light, visible: &visible, part_cap: entities::MAX_PARTS, detail: 96.0 }); }
             // fit the camera to what was really built, antlers, wings and lanterns included
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)); for p in &ents.parts { let (c, r) = (Vec3::from(p.pos), Vec3::from(p.half).length() * 0.7); lo = lo.min(c - r); hi = hi.max(c + r); }
+            // a villager of 1.75 m beside it; the small ones only see the legs
+            let tall = hi.y; let stand = Vec3::new(lo.x - 0.42, 0.0, mix_z(lo.z, hi.z)); if tall > 0.75 && !solo { lo.x -= 0.75; hi.y = hi.y.max(1.8); }
+            let low = ents.parts.iter().filter(|q| q.flags & 255 == 0).map(|q| { let r = Quat::from_array(q.quat).inverse() * Vec3::Y; q.pos[1] - (r.abs() * Vec3::from(q.half)).element_sum() * 0.92 }).fold(f32::MAX, f32::min); let flies = d.props.get(Prop::Flying) >= 15 || d.habitat.in_water || d.body.hover > 0 || matches!(d.body.plan, BodyPlan::Mask | BodyPlan::Jelly | BodyPlan::Swarm | BodyPlan::Wisp | BodyPlan::Ray | BodyPlan::Fish); if (low < -0.05 * scale.max(0.6)) || (low > 0.07 * scale.max(0.6) && !flies) { println!("  !! {} {}: lowest part at {low:.2} m", d.key, if low < 0.0 { "sinks" } else { "floats" }); }
             let mid = (lo + hi) * 0.5; let ext = ((hi - lo).x.max((hi - lo).y)).max(0.3); let fov = 24.0f32; let dist = ext * 0.56 / (fov * 0.5).to_radians().tan() + (hi.z - mid.z) * 0.7; let eye = Vec3::new(mid.x + dist * 0.1, mid.y + dist * 0.2, mid.z + dist); let at = Vec3::new(mid.x, mid.y, mid.z);
             ents.build(&EntityFrame { snap: &snap, alpha: 1.0, cam: eye, time: t, dt: 1.0 / 60.0, registry: &reg, people: &[], light: &light, visible: &visible, part_cap: entities::MAX_PARTS, detail: 96.0 });
             let mut parts: Vec<PartInst> = Vec::new(); { let mut b = Builder::new(&mut parts, usize::MAX, Xf::new(glam::Quat::IDENTITY, -eye), 1.0); b.flags = entities::F_NO_SHADOW; b.put(bx([0.0, -0.5, 0.0], [600.0, 1.0, 600.0], 0x7E9A5B).r(0.0).pat(Pattern::Moss, 0x6C8A4E, 45)); }
             // a metre stick with a mark every quarter
             { let mut b = Builder::new(&mut parts, usize::MAX, Xf::new(glam::Quat::IDENTITY, Vec3::new(lo.x - 0.06 * ext, 0.0, mid.z) - eye), 1.0); let n = if ext > 2.0 { 4 } else { 1 }; for q in 0..4 * n { b.put(bx([0.0, 0.125 + 0.25 * q as f32, 0.0], [0.02 * ext, 0.25, 0.02 * ext], if q % 2 == 0 { 0xE8E0D0 } else { 0xB5533E }).r(0.0)); } }
-            parts.extend_from_slice(&ents.parts);
+            parts.extend_from_slice(&ents.parts); parts.extend_from_slice(&man.iter().map(|q| { let mut q = *q; q.pos = (Vec3::from(q.pos) + stand - eye).into(); q }).collect::<Vec<_>>());
             let vp: Mat4 = entities::perspective(fov.to_radians(), 1.0, 0.1) * entities::look_at(Vec3::ZERO, at - eye, Vec3::Y); let f = (at - eye).normalize(); let r = f.cross(Vec3::Y).normalize(); let u = r.cross(f);
             let mut s = SceneParams::from_sky(vp, r, u, &sky, 1.45, TILE as f32).tonemapped(); s.fog_col[3] = 0.004;
             view.set(&queue, &s); batch.upload(&queue, &parts); blobs.upload(&queue, &ents.blobs);

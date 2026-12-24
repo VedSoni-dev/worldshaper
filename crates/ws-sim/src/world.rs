@@ -182,6 +182,8 @@ impl Entities {
     pub fn remove(&mut self, id: EntityId) { if let Some(i) = self.slot(id) { self.list[i].alive = false; } }
     /// Drop dead entities, rebuild the id index and the census. Called once per tick by the lead.
     pub(crate) fn sweep(&mut self) {
+        // nothing leaves the world: a save would refuse it
+        let lim = WORLD_LIMIT as f32 - 1.0; for e in &mut self.list { if e.pos.x.abs() > lim || e.pos.z.abs() > lim { e.pos.x = e.pos.x.clamp(-lim, lim); e.pos.z = e.pos.z.clamp(-lim, lim); e.vel.x = 0.0; e.vel.z = 0.0; } }
         if self.list.iter().all(|e| e.alive) { return; }
         self.list.retain(|e| e.alive);
         self.reindex();
@@ -284,7 +286,7 @@ pub struct World {
     // ---- systems
     pub time: TimeState,
     pub law: ws_law::LawState, pub mind: ws_mind::MindState, pub magic: ws_create::magic::MagicState, pub director: ws_law::director::Director,
-    pub rules: RuleState, pub creatures: CreatureState, pub gifts: crate::gifts::GiftState, /** help for beginners (guide.rs) */ pub guide: crate::guide::GuideState, /** moves, bosses, the Nemesis (moves.rs) */ pub moves: crate::moves::MoveState, /** makings on trial (proving.rs) */ pub proving: crate::proving::ProvingState, /** the mystery and the errands (story.rs) */ pub story: ws_law::story::Story, /** decisions that come back */ pub echo: ws_law::echo::EchoState,
+    pub rules: RuleState, pub creatures: CreatureState, pub gifts: crate::gifts::GiftState, /** help for beginners (guide.rs) */ pub guide: crate::guide::GuideState, /** moves, bosses, the Nemesis (moves.rs) */ pub moves: crate::moves::MoveState, /** makings on trial (proving.rs) */ pub proving: crate::proving::ProvingState, /** the mystery and the errands (story.rs) */ pub story: ws_law::story::Story, /** decisions that come back */ pub echo: ws_law::echo::EchoState, /** the village looks after its own (village.rs) */ pub village: crate::village::VillageState,
     // ---- derived, refreshed when laws change
     pub dials: [u32; Dial::ALL.len()],
     pub laws_view: Vec<Law>,
@@ -385,7 +387,7 @@ impl World {
         }
         self.edits_this_tick += 1;
         self.changes.push(CellChange { pos: p, old, new: c });
-        self.lightq.engine.edit(p, old, c);
+        self.lightq.engine.edit(p, old, c); self.lightq.touched(p.column());
         Some(old)
     }
     /// Replace only the block id, keeping level 0 and no flags.

@@ -43,6 +43,7 @@ pub(crate) fn on_goal(e: &mut Entity, _at_loaded: bool) {
 pub(crate) fn update(w: &mut World, e: &mut Entity, sc: &mut Scratch, pl: &Pl, dt: u32) {
     let k = w.creatures.villager;
     if e.brain.state == State::Dead { e.brain.t = e.brain.t.saturating_add(dt as u16); e.anim = Anim::Dead; if e.brain.t >= 60 { e.alive = false; } else if dt == 1 { creatures::locomote(w, e, &k, Vec3::ZERO, 0.0, false); } return; }
+    if e.brain.has(bit::DOWN) { e.anim = Anim::Sleep; if dt == 1 { creatures::locomote(w, e, &k, Vec3::ZERO, 0.0, false); } return; }
     e.brain.t = e.brain.t.saturating_add(dt as u16); e.brain.cd = e.brain.cd.saturating_sub(dt as u16);
     if e.brain.foe.0 != 0 && w.tick >= e.brain.foe_until { e.brain.foe = EntityId::NONE; }
     if e.brain.has(bit::FORCED) {

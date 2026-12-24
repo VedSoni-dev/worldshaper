@@ -1,6 +1,6 @@
 //! Villager minds: needs, moods, memories, relations, beliefs, jobs, talk. Bodies live in ws-sim.
 //! How it works and how to tune it: docs/build/mind.md.
-pub mod belief; pub mod data; pub mod echo; mod events; pub mod lex; mod life; pub mod mock; pub mod model; mod talk; mod trade; pub mod voice; pub mod works;
+pub mod belief; pub mod data; pub mod echo; mod events; pub mod lex; mod life; pub mod mock; pub mod remark; pub mod model; mod talk; mod trade; pub mod voice; pub mod works;
 #[cfg(test)] mod tests;
 use model::*;
 use serde::{Deserialize, Serialize};

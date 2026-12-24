@@ -55,6 +55,8 @@ pub fn creature_total(w: &World) -> u32 { let n = w.creatures.kinds.len(); w.ent
 /// Make one creature. Checks the hard caps (species, total, per section; per cell when `bred`).
 pub(crate) fn make(w: &mut World, def: u16, at: Vec3, baby: bool, bred: bool) -> Option<EntityId> {
     let k = *w.creatures.kinds.get(def as usize)?;
+    // nothing is born past the edge of the world (the ground near the edge reaches a little beyond it)
+    let lim = w.settings.size.half_extent() as f32 - 1.0; if at.x.abs() > lim || at.z.abs() > lim { return None; }
     if !at.is_finite() || w.ents.census.get(def as usize).copied().unwrap_or(0) >= limits::PER_SPECIES as u32 || creature_total(w) >= limits::CREATURES as u32 { return None; }
     let sec = BlockPos::from_vec(at).section(); let cell = cell_of_pos(at);
     let (mut in_sec, mut in_cell, mut cat_in_cell) = (0, 0, 0);
@@ -345,10 +347,14 @@ fn regrow(w: &mut World) {
 
 fn find_village(w: &mut World) {
     let (mut sum, mut n) = (Vec3::ZERO, 0u32);
-    for e in &w.ents.list { if e.alive && e.kind == EntKind::Villager { sum += e.brain.home.center(); n += 1; } }
+    // one place at a time: the homes round the one nearest to the player, not the middle of two towns
+    let p = w.player.pos; let mut near: Option<(f32, Vec3)> = None;
+    for e in &w.ents.list { if e.alive && e.kind == EntKind::Villager { let h = e.brain.home.center(); let d = crate::entity::hdist(h, p); if near.is_none_or(|x| d < x.0) { near = Some((d, h)); } } }
+    let mid = near.map(|x| x.1).unwrap_or_default(); let here = |e: &crate::world::Entity| e.alive && e.kind == EntKind::Villager && crate::entity::hdist(e.brain.home.center(), mid) < 96.0;
+    for e in &w.ents.list { if here(e) { sum += e.brain.home.center(); n += 1; } }
     if n < 3 { w.creatures.village_r = 0.0; return; }
     let c = sum / n as f32; let mut r = 0.0f32;
-    for e in &w.ents.list { if e.alive && e.kind == EntKind::Villager { r = r.max(crate::entity::hdist(e.brain.home.center(), c)); } }
+    for e in &w.ents.list { if here(e) { r = r.max(crate::entity::hdist(e.brain.home.center(), c)); } }
     w.creatures.village = c.into(); w.creatures.village_r = r.clamp(12.0, 60.0);
 }
 

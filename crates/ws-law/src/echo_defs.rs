@@ -23,6 +23,9 @@ When { Dawn, Dusk, Night, Rain, Storm, Talk, Meet, Away, Return, Death, Kill, Bi
 names!(Place { Anywhere, Home, Near, Village, Wild, AtPlace });
 names!(Hour { Any, Day, Dusk, Night });
 names!(OutKind { Kind, Fair, Hard, Away });
+names!(
+/// The ways power has gravity (docs/ECHOES.md). A made thing feels each in turn before it feels one twice.
+Force { None, Want, Copy, Adapt, Cost, Wake });
 
 /// Something the player can notice and later explain.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -55,7 +58,7 @@ pub enum Do {
     /** A law body from content/echoes/laws*.ron, for so many ticks (0 = lasting). */ Law(Sym, u32),
     /** Hands a grudge to the Director's feuds. */ Grudge(Slot), /** Hands a creature to Nemesis. */ Nemesis(Slot),
     /** Young of the slot's kind are born resistant to what the made thing does. */ Adapt(Slot),
-    /** A seed of its own. */ Plant(Deed, Slot, bool), Tale(String), Fx(Slot, Sym, Sym), /** The made thing gets a name. */ Name, /** What it is made of comes due. */ Cost, Ripen(i8),
+    /** A seed of its own. */ Plant(Deed, Slot, bool), Tale(String), Fx(Slot, Sym, Sym), /** The made thing gets a name. */ Name, /** What it is made of comes due. */ Cost, Ripen(i8), /** The made thing in somebody else's hands: the player is hit, n health, never to death. */ Strike(Slot, u8),
 }
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)] #[serde(default, deny_unknown_fields)]
 pub struct Out { pub id: Sym, pub kind: OutKind, pub by: Option<By>, pub text: String, pub then: Vec<Do> }
@@ -66,15 +69,22 @@ pub struct Bloom {
     /// Subject's job, when the shape is about a role ("healer"); empty = any.
     pub role: Sym, pub min_ripe: u8, /** Signs that must have been shown first; 0 = three when it harms, else two. */ pub min_signs: u8,
     /// Only when the animals it is about are hunters.
-    pub fierce: bool, pub place: Place, pub near: Slot, pub hour: Hour, /** Takes or breaks something of the player's. */ pub harm: bool, pub weight: u8,
+    pub fierce: bool, /** which pull of a powerful thing this is */ pub force: Force, pub place: Place, pub near: Slot, pub hour: Hour, /** Takes or breaks something of the player's. */ pub harm: bool, pub weight: u8,
     pub title: String, pub text: Vec<String>, pub open: Vec<Do>, pub outs: Vec<Out>,
     /// What happens when the player answers with nothing.
     pub after: u32, pub silence: Out,
 }
 impl Bloom { pub fn signs(&self) -> u8 { if self.min_signs > 0 { self.min_signs } else if self.harm { 3 } else { 2 } } pub fn ripe(&self) -> u8 { if self.min_ripe > 0 { self.min_ripe } else { 60 } } }
 
+/// More ways to say what a step has to say. `deeds` empty = fits any deed; a line for the deed is used before a general one.
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)] #[serde(default, deny_unknown_fields)]
+pub struct Lines { pub step: Sym, pub deeds: Vec<Deed>, pub notes: Vec<String>, pub says: Vec<String> }
+/// What a neighbour says about something you did. Pools: `<Deed>.kind`, `<Deed>.hard`, and names given by ws-sim.
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)] #[serde(default, deny_unknown_fields)]
+pub struct Pool { pub pool: Sym, pub lines: Vec<String> }
+
 #[derive(Default)]
-pub struct Library { pub steps: Vec<Step>, pub blooms: Vec<Bloom>, pub laws: Vec<Law>, pub errors: Vec<String> }
+pub struct Library { pub lines: Vec<Lines>, pub pools: Vec<Pool>,  pub steps: Vec<Step>, pub blooms: Vec<Bloom>, pub laws: Vec<Law>, pub errors: Vec<String> }
 impl Library { pub fn law(&self, k: Sym) -> Option<&Law> { self.laws.iter().find(|l| l.key == k) } }
 pub fn library() -> &'static Library { static L: OnceLock<Library> = OnceLock::new(); L.get_or_init(load) }
 
@@ -84,7 +94,7 @@ fn load() -> Library {
         if *d != "echoes" { continue; }
         let w = format!("echoes/{f}.ron");
         macro_rules! list { ($t:ty) => { match ws_content::parse_list::<$t>(text) { Ok(v) => v, Err(x) => { e.push(format!("{w}: {x}")); Vec::new() } } }; }
-        if f.starts_with("steps") { lib.steps.extend(list!(Step)); } else if f.starts_with("laws") { lib.laws.extend(list!(Law)); } else { lib.blooms.extend(list!(Bloom)); }
+        if f.starts_with("lines") { lib.lines.extend(list!(Lines)); } else if f.starts_with("remarks") { lib.pools.extend(list!(Pool)); } else if f.starts_with("steps") { lib.steps.extend(list!(Step)); } else if f.starts_with("laws") { lib.laws.extend(list!(Law)); } else { lib.blooms.extend(list!(Bloom)); }
     }
     for b in &mut lib.blooms { needs(b); }
     check(&lib, &mut e); lib.errors = e; lib
@@ -109,6 +119,9 @@ fn check(lib: &Library, e: &mut Vec<String>) {
         if let Some(Sign::Say(_, lines)) = &s.sign { if lines.is_empty() { e.push(format!("{w}: nothing to say")); } for l in lines { slots_in(l, e, &w); } }
         if s.sign.is_none() && s.adds.is_none() && s.ripen == 0 { e.push(format!("{w}: does nothing")); }
     }
+    for l in &lib.lines { let w = format!("lines for {}", l.step); if !lib.steps.iter().any(|s| s.id == l.step) { e.push(format!("{w}: no such step")); } for t in l.notes.iter().chain(&l.says) { slots_in(t, e, &w); if t.is_empty() || t.chars().count() > 230 { e.push(format!("{w}: empty or over 230 characters: {t}")); } } if !l.says.is_empty() && !lib.steps.iter().any(|s| s.id == l.step && matches!(s.sign, Some(Sign::Say(..)))) { e.push(format!("{w}: nobody speaks in that step")); } }
+    let mut all = rustc_hash::FxHashSet::default(); for t in lib.steps.iter().flat_map(|s| s.note.split(" | ")).chain(lib.lines.iter().flat_map(|l| l.notes.iter().chain(&l.says).map(|s| s.as_str()))).chain(lib.pools.iter().flat_map(|p| p.lines.iter().map(|s| s.as_str()))) { if !t.is_empty() && !all.insert(t) { e.push(format!("written twice: {t}")); } }
+    for p in &lib.pools { let w = format!("remarks {}", p.pool); if p.lines.len() < 3 { e.push(format!("{w}: fewer than three lines")); } for t in &p.lines { slots_in(t, e, &w); if t.chars().count() > 200 { e.push(format!("{w}: too long to say: {t}")); } } }
     let dos = |v: &[Do], w: &str, e: &mut Vec<String>| for d in v { match d { Do::Say(_, t) | Do::Tale(t) | Do::Arrive(t) => slots_in(t, e, w), Do::Law(k, _) if lib.law(*k).is_none() => e.push(format!("{w}: unknown law {k}")), _ => {} } };
     for b in &lib.blooms {
         let w = format!("bloom {}", b.id);

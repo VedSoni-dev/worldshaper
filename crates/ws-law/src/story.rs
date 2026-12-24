@@ -3,10 +3,12 @@
 //! file only notices, remembers and speaks. ws-sim calls `step` once a tick and drains `out`. Notes: docs/build/story.md.
 #[path = "story_defs.rs"] pub mod defs;
 #[path = "story_hearing.rs"] mod hearing;
+#[path = "story_pages.rs"] pub mod pages;
 #[cfg(test)] #[path = "story_tests.rs"] mod tests;
 
 use crate::quests::Errands;
 use defs::*;
+use pages::{page_of, Page, Where};
 use serde::{Deserialize, Serialize};
 use ws_types::*;
 
@@ -19,7 +21,7 @@ const CARD_GAP: u64 = 160;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Stage { #[default] Closed, Open, Law, Loved, Third, Question, Answered }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Hearing { pub stage: Stage, pub at: BlockPos, pub next: u64, pub away: bool, pub red: u8, pub laid: u8, /** who spoke for you */ pub loved: Sym }
+pub struct Hearing { pub stage: Stage, pub at: BlockPos, pub next: u64, pub away: bool, pub red: u8, pub laid: u8, /** looks taken while pages are missing */ pub waited: u16, /** who spoke for you */ pub loved: Sym }
 
 /// What the sim must do with this tick's words that no `Op` can carry. Drained every tick, never saved.
 #[derive(Clone, Debug, Default)]
@@ -29,7 +31,7 @@ pub struct Out { /** (title, line under it, style) across the sky */ pub titles:
 pub struct Story {
     pub cards: Vec<Card>, pub links: Vec<(Sym, Sym)>, /** 0 before the first act */ pub act: u8,
     pub hearing: Hearing, /** key of the ending chosen */ pub ending: Sym, pub ended: u64,
-    pub errands: Errands, /** the crate the player had open last tick (the sim's own note) */ pub last_crate: Option<BlockPos>,
+    pub errands: Errands, /** where each found Leaf is */ pub pages: Vec<Page>, /** how many ended errands the village has already heard of (the sim's own note) */ pub heard: u32, /** the crate the player had open last tick (the sim's own note) */ pub last_crate: Option<BlockPos>,
     pending: Vec<Sym>, next_card: u64, notes: Vec<Note>, next_note: u64,
     talked: Vec<EntityId>, gave: Vec<(Sym, u16)>, killed: Vec<(Sym, u32)>, fed: Vec<(Sym, u32)>, hits: Vec<(Sym, u16)>,
     turns: Vec<(Sym, u32)>, misses: u8, held: bool, denied: u16, twice: u16, blocks: Vec<(BlockPos, Sym, bool)>, later: Vec<(u64, BlockPos, Sym)>, after_day: u64,
@@ -104,6 +106,7 @@ impl Story {
         let ok = |p: &BlockPos| p.x.unsigned_abs() < WORLD_LIMIT as u32 && p.z.unsigned_abs() < WORLD_LIMIT as u32 && (-64..=512).contains(&p.y);
         self.blocks.retain(|b| ok(&b.0)); self.later.retain(|b| ok(&b.1)); if !ok(&self.at) { self.at = BlockPos::default(); }
         if !ok(&self.hearing.at) { self.hearing = Hearing::default(); }
+        self.pages.truncate(9); self.pages.retain(|p| ok(&p.at) && l.clue(p.leaf).is_some_and(|c| c.leaf.is_some()));
         self.errands.sanitize();
     }
     pub fn state_hash(&self) -> u64 { postcard::to_allocvec(self).map(|b| b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, x| (h ^ *x as u64).wrapping_mul(0x100_0000_01b3))).unwrap_or(0) }
@@ -114,6 +117,7 @@ impl Story {
         for ev in events { self.observe(w, law, ev, ops); }
         if tick % 10 == 4 { self.look(w, ops); }
         if tick % 20 == 11 { self.count(w, ops); }
+        if tick % 200 == 151 && !self.pages.is_empty() { self.mind_pages(w, ops); }
         if !self.pending.is_empty() && tick >= self.next_card { let k = self.pending.remove(0); self.reveal(w, k, ops); self.next_card = tick + CARD_GAP; }
         if !self.notes.is_empty() && tick >= self.next_note { let n = self.notes.remove(0); self.next_note = tick + 60 + n.text.chars().count() as u64 * 6 / 5; ops.push(Op::Toast { title: n.title, text: n.text, icon: sym!("page") }); }
         if let Some(i) = self.later.iter().position(|l| l.0 <= tick) { let (_, at, sound) = self.later.remove(i); ops.push(Op::Fx { at, fx: Sym::NONE, color: 0, sound }); }
@@ -127,10 +131,10 @@ impl Story {
     fn ripe(&self, c: &ClueDef, f: &Find) -> bool { c.leaf.is_none() || self.act >= 2 || matches!(f, Find::Box(_)) }
     pub(crate) fn grant(&mut self, k: Sym) { if story_lib().clue_ix.contains_key(&k) && !self.knows(k) { self.pending.push(k); } }
     fn found(&mut self, w: &dyn WorldRead, i: u16, by: EntityId, ops: &mut Vec<Op>) {
-        let c = &story_lib().clues[i as usize]; if self.knows(c.key) { return; }
-        self.pending.push(c.key);
+        let c = &story_lib().clues[i as usize]; if self.knows(c.key) || (c.leaf.is_some() && self.page(c.key).is_some()) { return; }
+        // a Leaf is a thing: the card comes with the page, when it is in the pack
+        if c.leaf.is_some() { let at = self.at; self.issue(c.key, at, w.tick()); ops.push(Op::GiveItem { to: EntityId::PLAYER, thing: Thing::item(page_of(c.key)), count: 1 }); } else { self.pending.push(c.key); }
         if !c.says.is_empty() && !by.is_none() && by != EntityId::PLAYER { ops.push(Op::Speech { who: by, text: c.says.clone(), mood: Mood::Content, reply: true }); self.out.talk.push((by, c.says.clone())); }
-        let _ = w;
     }
     fn observe(&mut self, w: &dyn WorldRead, law: &crate::LawState, ev: &Event, ops: &mut Vec<Op>) {
         use EventKind::*;
@@ -138,9 +142,10 @@ impl Story {
         let who_of = |id: EntityId| w.entity(id).filter(|e| e.kind == Kinds::VILLAGER).map(|e| e.species).unwrap_or(Sym::NONE);
         let mut person = Sym::NONE; let mut by = EntityId::NONE;
         match &ev.kind {
-            Said { to, .. } if me => { person = who_of(*to); by = *to; if person.is_some() && !self.talked.contains(to) && self.talked.len() < 256 { self.talked.push(*to); } }
-            Gave { to, count, .. } if me => { person = who_of(*to); by = *to; if person.is_some() { bump(&mut self.gave, person, (*count).min(1000)); } }
+            Said { to, words } if me => { self.ask_back(w, *to, words, ops); person = who_of(*to); by = *to; if person.is_some() && !self.talked.contains(to) && self.talked.len() < 256 { self.talked.push(*to); } }
+            Gave { to, count, .. } if me => { person = who_of(*to); by = *to; if person.is_some() { bump(&mut self.gave, person, (*count).min(1000)); if let Gave { thing, .. } = &ev.kind { self.give_page(w, thing.key, *to, person, ops); } } }
             Hurt { who, .. } if me => { let k = who_of(*who); if k.is_some() { bump(&mut self.hits, k, 1); } return; }
+            Killed { who, .. } if self.pages.iter().any(|p| matches!(p.place, Where::With(id, _) if id == *who)) => self.drop_from_the_dead(*who, ev.pos, ops),
             Killed { species, .. } if me => bump(&mut self.killed, *species, 1),
             Fed { species, .. } if me => bump(&mut self.fed, *species, 1),
             // Forty years late and a little flat.
@@ -156,7 +161,7 @@ impl Story {
             let again = self.knows(c.key); if (again && c.leaf.is_none()) || !Self::classic_ok(c, w) { continue; }
             let hit = c.find.iter().any(|f| self.ripe(c, f) && match (f, &ev.kind) {
                 (Find::Landmark(k), Landmark { key }) => me && k == key,
-                (Find::Box(k), Recorded { kind }) => me && kind.as_str().strip_prefix("opened.") == Some(k.as_str()),
+                (Find::Box(k), Recorded { kind }) if again => me && kind.as_str().strip_prefix("opened.") == Some(k.as_str()),
                 _ if again => false,
                 (Find::Opened(k), Recorded { kind }) => me && kind.as_str().strip_prefix("opened.") == Some(k.as_str()),
                 (Find::Ask { who, words }, Said { words: said, .. }) => me && person.is_some() && (who.is_none() || *who == person) && has_words(said, words),
@@ -198,7 +203,7 @@ impl Story {
             }
             // A page the player holds, and somebody who says it was never so.
             if e.goal == GoalKind::Sleep || w.tick() < self.next_note { continue; }
-            if let Some(l) = lib.leaves().find_map(|c| c.leaf.as_ref().filter(|l| l.denier == e.species && self.denied & (1 << l.n) == 0 && self.has(c.key))) {
+            if let Some(l) = lib.leaves().find_map(|c| c.leaf.as_ref().filter(|l| l.denier == e.species && self.denied & (1 << l.n) == 0 && self.has(c.key) && self.page(c.key).is_some_and(|p| p.place == Where::Pack))) {
                 self.denied |= 1 << l.n; self.next_note = w.tick() + 200;
                 ops.push(Op::Speech { who: e.id, text: l.denial.clone(), mood: Mood::Content, reply: true }); self.out.talk.push((e.id, l.denial.clone()));
                 ops.push(Op::Record(Box::new(HistoryEntry { tick: w.tick(), kind: EntryKind::Rumor, title: format!("{} never heard of it", self.name_of(l.denier)), text: format!("You had the page that says '{}' in your pack. {} said: '{}'", l.law, self.name_of(l.denier), l.denial), cause: self.cause("You carried a torn page past somebody who was there.", at), weight: 25, ..Default::default() })));
@@ -210,7 +215,7 @@ impl Story {
         let lib = story_lib(); let minutes = (w.tick() / 1200) as u32;
         for &i in &lib.by_count {
             let c = &lib.clues[i as usize]; if self.knows(c.key) || !Self::classic_ok(c, w) { continue; }
-            if c.find.iter().any(|f| self.ripe(c, f) && match f { Find::Talked(n) => self.talked.len() >= *n as usize, Find::Give { to, n } => self.given(*to) >= *n, Find::Clues(n) => self.cards.len() >= *n as usize, Find::Links(n) => self.links.len() >= *n as usize, Find::Leaves(n) => self.leaves() >= *n as usize, Find::Minutes(n) => minutes >= *n, _ => false }) { self.pending.push(c.key); }
+            if c.find.iter().any(|f| self.ripe(c, f) && match f { Find::Talked(n) => self.talked.len() >= *n as usize, Find::Give { to, n } => self.given(*to) >= *n, Find::Clues(n) => self.cards.len() >= *n as usize, Find::Links(n) => self.links.len() >= *n as usize, Find::Leaves(n) => self.leaves() >= *n as usize, Find::Minutes(n) => minutes >= *n, _ => false }) { self.found(w, i, EntityId::NONE, ops); }
         }
         self.truths(); let leaves = self.leaves(); let n = self.cards.len();
         let want = if leaves >= self.leaves_needed().max(1) && self.has_places() { 3 } else if leaves > 0 || (minutes >= 60 && ((n >= 6 && self.links.len() >= 2) || n >= 14)) { 2 } else if n >= 2 && minutes >= 5 { 1 } else { 0 };
@@ -315,14 +320,14 @@ impl Story {
                 let mut open: Vec<&ClueDef> = lib.leaves().filter(|c| !self.has(c.key)).collect(); open.sort_by_key(|c| c.leaf.as_ref().map(|l| l.n));
                 let got = self.leaves(); let near = nearest(true);
                 if let Some(c) = near.and_then(|p| lib.clue(p.0)).or(open.first().copied()) && let Some(l) = &c.leaf { q.text = l.riddle.clone(); if let Some(p) = near { q.text += &format!(" That one is the nearest: {}.", bearing(self.at, p.1)); } }
-                if got > 0 { q.steps.push((format!("{got} of nine found."), true)); }
+                if got > 0 { q.steps.push((format!("{got} of nine found."), true)); } for s in self.strays().into_iter().take(2) { q.steps.push((s, false)); }
                 for c in open.iter().take(if got > 0 { 5 } else { 6 }) { if let Some(l) = &c.leaf { q.steps.push((sentences(&l.riddle).first().map(|s| s.to_string()).unwrap_or_default(), false)); } }
             }
             _ if self.ending.is_some() => { let e = lib.ending(self.ending)?; q.title = e.title.clone(); q.text = opening(&e.text.replace("{who}", &self.name_of(self.hearing.loved)), 300); q.steps = vec![(e.how.clone(), true)]; q.done = true; }
             _ => {
                 q.text = opening(&a.text, 150);
                 if self.hearing.stage == Stage::Question { q.steps = lib.endings.iter().map(|e| (e.how.clone(), false)).collect(); }
-                else { q.steps = vec![("Take the nine leaves back to the book they were torn from.".into(), false)]; if let Some(p) = self.place(sym!("the_struck_page")) { q.text += &format!(" The book lies open {}.", bearing(self.at, p)); q.at = Some(p); } }
+                else { q.steps = vec![("Take the nine leaves back to the book they were torn from.".into(), false), (format!("{} of nine in your pack.", self.in_pack()), self.in_pack() == 9)]; q.steps.extend(self.strays().into_iter().map(|s| (s, false))); if let Some(p) = self.place(sym!("the_struck_page")) { q.text += &format!(" The book lies open {}.", bearing(self.at, p)); q.at = Some(p); } }
             }
         }
         Some(q)

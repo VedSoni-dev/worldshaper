@@ -239,13 +239,22 @@ impl MagicState {
     /// None when the blob is damaged; the caller then starts from `new`.
     pub fn load(bytes: &[u8]) -> Option<MagicState> { let mut m: MagicState = postcard::from_bytes(bytes).ok()?; m.sanitize(); Some(m) }
     /// Clamp everything after loading a save.
+    /// Drop what a file cannot justify: bends whose spell does not pass `ok`. They are never rewritten.
+    pub fn keep_bends(&mut self, mut ok: impl FnMut(&SpellDef) -> bool) { self.bends.retain(|b| ok(&b.spell)); }
+    pub fn bends_text(&self) -> String { format!("{:?}", self.bends) }
+    /// The saved state in named pieces with a hash each (torture tests).
+    pub fn parts(&self) -> Vec<(&'static str, u64)> {
+        fn h<T: serde::Serialize>(v: &T) -> u64 { postcard::to_allocvec(v).unwrap_or_default().iter().fold(7, |h, x| rng::hash2(h, *x as u64)) }
+        vec![("casters", h(&self.casters)), ("cells", h(&self.cells)), ("bends", h(&self.bends)), ("rifts", h(&self.rifts)), ("names", h(&self.names)), ("lore", h(&self.lore)), ("shelves", h(&self.shelves)), ("deals", h(&self.deals)), ("grudges", h(&self.grudges)), ("misc", h(&(self.serial, self.magic_on, self.taboo, self.favour, &self.stats)))]
+    }
     pub fn sanitize(&mut self) {
         while self.casters.len() > 256 { self.casters.pop_last(); }
         for c in self.casters.values_mut() { c.rank = c.rank.min(5); c.sway = c.sway.min(c.sway_max()); c.focus = c.focus.min(15); c.practised.truncate(64); c.practised.sort_unstable(); c.practised.dedup(); c.book.truncate(tune::BOOK); c.name = text::clean(&c.name, 24); for s in &mut c.book { glyphs::compile(s); s.name = text::clean(&s.name, 32); } }
         while self.cells.len() > 4096 { self.cells.pop_last(); }
         for c in self.cells.values_mut() { c.strain = c.strain.min(100); for r in &mut c.rites { r.casts.truncate(3); r.spell = text::clean(&r.spell, 32); } }
         self.bends.truncate(tune::BENDS_WORLD + tune::MAGIC_LAWS); self.rifts.truncate(tune::RIFTS);
-        for b in &mut self.bends { b.power = b.power.min(100); b.radius = b.radius.min(64); b.name = text::clean(&b.name, limits::NAME_LEN); b.text = text::clean(&b.text, limits::LORE_LEN); glyphs::compile(&mut b.spell); }
+        for b in &mut self.bends { b.power = b.power.min(100); b.radius = b.radius.min(64); b.name = text::clean(&b.name, limits::NAME_LEN); b.text = text::clean(&b.text, limits::LORE_LEN); }
+        // the spell of a bend is what took hold, flips and wrong nouns included: compiling it again would make it another spell (see `keep_bends`)
         while self.names.len() > 512 { self.names.pop_last(); }
         while self.lore.len() > 1024 { self.lore.pop_last(); }
         self.shelves.truncate(512); self.grudges.truncate(64); self.deals.truncate(24);

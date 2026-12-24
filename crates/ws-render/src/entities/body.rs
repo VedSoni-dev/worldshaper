@@ -32,7 +32,7 @@ pub fn grim(d: &BodyDef, pal: &Pal) -> bool {
 /// Height of the sim's hit box per metre of `EntView::scale` (mirrors ws-sim `entity::kind_from`). Models are fitted to it,
 /// so a species' Size prop means the same thing to the eye as to the physics.
 pub fn sim_height(d: &BodyDef) -> f32 {
-    match d.plan { BodyPlan::Stalker | BodyPlan::Treant => 1.5, BodyPlan::Skeletal | BodyPlan::Shade => 1.05, BodyPlan::Spider | BodyPlan::Mask => 0.5, BodyPlan::Centipede | BodyPlan::Worm => 0.35, BodyPlan::Tentacled => 0.9, BodyPlan::Jelly | BodyPlan::Swarm | BodyPlan::Dragon => 0.8, BodyPlan::Golem => 1.1, BodyPlan::Centaur => 1.2, BodyPlan::Quadruped => 0.55 + 0.3 * pc(d.leg_pct), BodyPlan::Biped | BodyPlan::Giant | BodyPlan::Person => 1.0, BodyPlan::Bird => 0.5, BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug => 0.3,
+    match d.plan { BodyPlan::Stalker | BodyPlan::Treant => 1.5, BodyPlan::Skeletal | BodyPlan::Shade => 1.05, BodyPlan::Spider | BodyPlan::Mask => 0.5, BodyPlan::Centipede => 0.6, BodyPlan::Worm => 0.35, BodyPlan::Tentacled => 0.9, BodyPlan::Jelly | BodyPlan::Swarm | BodyPlan::Dragon => 0.8, BodyPlan::Golem => 1.1, BodyPlan::Centaur => 1.2, BodyPlan::Quadruped => 0.55 + 0.3 * pc(d.leg_pct), BodyPlan::Biped | BodyPlan::Giant | BodyPlan::Person => 1.0, BodyPlan::Bird => 0.5, BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug => 0.3,
         BodyPlan::Blob => 0.7, BodyPlan::Ray => 0.15, BodyPlan::Crab => 0.35, BodyPlan::Wisp => 0.8 }
 }
 fn hare(d: &BodyDef) -> bool { d.plan == BodyPlan::Quadruped && d.ears >= 4 && d.neck_pct <= 60 && d.horns == 0 }
@@ -92,8 +92,17 @@ pub fn creature(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     if (harm || wrong) && matches!(p.mood, Mood::Content | Mood::Joy | Mood::Curiosity) && p.a(Anim::Sleep) < 0.5 { p.mood = Mood::Anger; p.mood_k = 0.5; }
     b.mouth = d.mouth; b.face = None;
     let lift = d.hover as f32 * 0.1 * (1.0 - p.a(Anim::Dead)) + if d.hover > 0 { (p.t * 1.3).sin() * 0.04 } else { 0.0 };
+    let n0 = b.out.len();
     b.at_s(v3(0.0, lift, 0.0), Quat::IDENTITY, k, |b| { raw(b, d, pal, &p); super::monsters::trims(b, d, pal, &p, size / k); });
+    // whatever crawls touches the ground with something, however its legs or coils happen to lie
+    let air = p.a(Anim::Fly).max(p.a(Anim::Swim)); if d.hover == 0 && air < 1.0 && matches!(d.plan, BodyPlan::Bug | BodyPlan::Crab | BodyPlan::Serpent | BodyPlan::Worm | BodyPlan::Spider | BodyPlan::Centipede) { settle(b, n0, 1.0 - air); }
     b.mouth = 0; b.grim = false;
+}
+/// Moves the parts from `n0` on up or down until the lowest solid one rests on the ground.
+fn settle(b: &mut Builder, n0: usize, k: f32) {
+    let up = b.root.q * Vec3::Y; let n0 = n0.min(b.out.len());
+    let low = b.out[n0..].iter().filter(|q| q.flags & 255 == 0).map(|q| { let r = Quat::from_array(q.quat).inverse() * up; (Vec3::from(q.pos) - b.root.t).dot(up) - (r.abs() * Vec3::from(q.half)).element_sum() * 0.92 }).fold(f32::MAX, f32::min);
+    if low == f32::MAX { return; } let by = up * (-low * k); for q in &mut b.out[n0..] { q.pos = (Vec3::from(q.pos) + by).into(); }
 }
 fn raw(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     match d.plan {
@@ -162,7 +171,7 @@ pub fn mouth(b: &mut Builder, f: &Face, c: [f32; 3], w: f32, col: u32) {
     if f.open > 0.25 { b.put(dc(c, w * (0.75 + 0.25 * f.open), w * (0.35 + 0.5 * f.open) / if b.mouth == 2 { 1.6 } else { 1.0 }, SH_MOUTH, 0x4A2028).c2(0xE08A8A).pr(if f.smile.abs() < 0.15 && f.open > 0.7 { 0.0 } else if f.smile >= 0.0 { 1.0 } else { -1.0 }, 0.0, 0.0, 0.0)); }
     else { b.put(dc(c, w, w * 0.5 / if b.mouth == 2 { 1.8 } else { 1.0 }, SH_ARC, col).pr(f.smile, 0.02, 0.0, 0.0)); }
 }
-pub(super) fn blush(b: &mut Builder, pal: &Pal, skin: u32, y: f32, z: f32, gap: f32, r: f32) { if pal.cute { for s in [-1.0, 1.0] { b.put(dc([s * gap, y, z], r * 1.2, r * 0.8, SH_BLUSH, 0xF29C96).c2(skin)); } } }
+pub(super) fn blush(b: &mut Builder, pal: &Pal, skin: u32, y: f32, z: f32, gap: f32, r: f32) { if pal.cute { for s in [-1.0, 1.0] { b.put(dc([s * gap * 0.88, y, z], r, r * 0.68, SH_DISC, mix(skin, 0xF29C96, 0.42))); } } }
 /// Two-segment leg hanging from the current frame. `swing` rotates at the hip (+ = backwards), `knee` bends the shin.
 pub(super) fn leg(b: &mut Builder, hip: Vec3, len: f32, th: f32, swing: f32, knee: f32, col: u32, foot: u32, splay: f32) {
     b.at(hip, rz(splay) * rx(swing), |b| {
@@ -328,7 +337,8 @@ fn biped(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
             if d.wings { let fly = p.a(Anim::Fly); b.at(v3(s * tw * 0.3, th * 0.8, -tw * 0.3), Quat::IDENTITY, |b| wing(b, s, 0.8, 0.4, 1.0 - fly, (p.t * 13.0).sin() * 0.9 * fly, pal.accent, pal.belly)); }
         }
         let hp = -p.head_pitch + 0.4 * p.m(Mood::Sorrow) - 0.4 * p.m(Mood::Awe) + 0.5 * p.a(Anim::Eat) + 0.3 * sleep;
-        b.at(v3(0.0, th + 0.04 * nk, 0.02), rx(hp - 0.25 * p.stride) * ry(p.head_yaw) * rz(0.3 * p.m(Mood::Curiosity)), |b| {
+        let long = (nk - 1.1).max(0.0) * 0.42; if long > 0.0 { b.put(pal.skin(bx([0.0, th + long * 0.5, 0.0], [hs * 0.5, long + 0.16, hs * 0.5], pal.body).r(0.7))); }
+        b.at(v3(0.0, th + 0.04 * nk + long, 0.02), rx(hp - 0.25 * p.stride) * ry(p.head_yaw) * rz(0.3 * p.m(Mood::Curiosity)), |b| {
             b.put(pal.skin(bx([0.0, hs * 0.45, 0.02], [hs * 1.1, hs * 0.95, hs], pal.body).r(0.65)));
             b.put(bx([0.0, hs * 0.28, hs * 0.5], [hs * 0.56, hs * 0.4, hs * 0.34], pal.belly).r(0.7));
             mouth(b, &f, [0.0, hs * 0.2, hs * 0.675], hs * 0.14, 0x2A2228);
@@ -597,13 +607,13 @@ fn giant(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
         if d.shell { for (x, y, z, s) in [(-0.3f32, 1.02f32, -0.1f32, 0.34f32), (0.26, 1.06, -0.14, 0.4), (0.0, 0.98, -0.3, 0.3)] { b.put(bx([x * tw, y * th, z], [s, s * 0.7, s], pal.body).r(0.4).pat(Pattern::Moss, 0x6F8F5A, 70).rot(ry(x * 3.0) * rz(x))); } }
         if d.spikes { for i in 0..3 { b.put(bx([0.0, th * (1.0 - 0.3 * i as f32), -tw * 0.4], [0.1, 0.16, 0.24], pal.accent).r(0.3).tp(0.1, AX_Z).rot(rx(PI + 0.4))); } }
         // heart-light in the chest when the species glows or has glowing eyes
-        if d.glow_eyes || pal.glow > 0 { b.put(dc([0.0, th * 0.62, tw * 0.4 + 0.004], 0.09, 0.09, SH_RUNE, pal.glow_col).pr(0.21, 0.0, 0.0, 0.0).em(220)); }
+        if d.glow_eyes || pal.glow > 0 { b.put(dc([0.0, th * 0.8, tw * 0.42 + 0.004], 0.09, 0.09, SH_RUNE, pal.glow_col).pr(0.21, 0.0, 0.0, 0.0).em(220)); }
         for s in [-1.0f32, 1.0] {
             let ph = p.phase + if s > 0.0 { PI } else { 0.0 };
             leg(b, v3(s * tw * 0.3, 0.04, 0.0), leg_l + 0.06, 0.3 * g.sqrt(), ph.sin() * 0.5 * p.stride - 0.22 + sit * -1.3, ph.cos().max(0.0) * 0.6 * p.stride + sit * 1.6, pal.body, pal.dark, 0.0);
             // long heavy arms that nearly drag
             let hit = if s > 0.0 { strike } else { strike * 0.4 };
-            b.at(v3(s * tw * 0.72, th * 0.9, 0.0), rz(s * (0.12 + 0.9 * wor)) * rx(-ph.sin() * 0.4 * p.stride - 0.18 - hit * 2.1 - 1.9 * wor + 0.3 * sleep), |b| {
+            b.at_s(v3(s * tw * 0.72, th * 0.9, 0.0), rz(s * (0.12 + 0.9 * wor)) * rx(-ph.sin() * 0.4 * p.stride - 0.18 - hit * 2.1 - 1.9 * wor + 0.3 * sleep), ((leg_l + 0.8) / 1.6).clamp(0.4, 1.0), |b| {
                 b.put(stone(bx([0.0, -0.3, 0.0], [0.3, 0.66, 0.3], pal.top).r(0.5)));
                 b.at(v3(0.0, -0.6, 0.0), rx(-0.35 - 0.5 * hit), |b| {
                     b.put(stone(bx([0.0, -0.3, 0.0], [0.34, 0.66, 0.34], pal.body).r(0.5).tp(0.8, AX_Y)));

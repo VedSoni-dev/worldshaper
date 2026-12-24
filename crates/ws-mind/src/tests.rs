@@ -43,7 +43,7 @@ fn content_loads_clean() {
 fn lines_are_well_formed() {
     let d = crate::data::data();
     const SLOTS: &[&str] = &["you", "epithet", "claim", "belief", "subj", "obj", "thing", "what", "it", "who", "mem", "src", "kin", "tie", "job", "name", "first", "bio", "village", "need", "lore", "deed", "loss", "god", "n", "price", "count", "act",
-        "word", "dir", "dist", "place", "wares", "seller", "lie", "doubter", "hint", "feud", "faith", "clan", "them", "item", "letter", "yes", "no"];
+        "foe", "word", "dir", "dist", "place", "wares", "seller", "lie", "doubter", "hint", "feud", "faith", "clan", "them", "item", "letter", "yes", "no"];
     let persona_lines = d.personas.iter().flat_map(|p| p.lines.iter());
     for l in d.lines.iter().chain(persona_lines) {
         let mut rest = l.t.as_str();
@@ -65,7 +65,7 @@ fn lines_are_well_formed() {
         ("yes", &["request", "none"]), ("no", &["request", "none"]), ("scold", &["sacred", "forbidden", "mine", "hit", "hit_me", "kill", "tree", "steal"]), ("accuse", &["", "story", "answer"]), ("preach", &["", "sky", "charge", "against"]), ("react", &["believe", "doubt", "doubt_plain"]),
         ("bark", &["hungry", "tired", "afraid", "lonely", "lean", "happy", "sad", "kill", "miracle", "beast", "beast_friend", "night", "rain", "statue", "copy", "hop", "hop2", "hop_wrong", "bell", "bell_again", "law", "creation", "sick", "rain_sign", "lied", "proved", "caught", "caught_out",
             "noticed", "vigil", "worship", "tribute", "work", "deed", "gasp", "doors", "returned", "tame", "outcast", "follow", "low_work", "dissent", "request", "tried", "play", "raise", "ward", "feed", "bar", "shun", "offering"]),
-        ("talk", &["built", "killed", "planted", "made", "wore", "felled", "gave", "hit", "deed", "reply"]), ("chat", &["morning", "day", "evening", "night", "rain", "lean", "reply"]),
+        ("alarm", &["shout", "gone", "killed", "coming", "helped", "saved"]), ("talk", &["built", "killed", "planted", "made", "wore", "felled", "gave", "hit", "deed", "reply"]), ("chat", &["morning", "day", "evening", "night", "rain", "lean", "reply"]),
         ("cb", &["hungry", "tired", "mem", "mem_good", "rain", "night", "faith", "lean", "lonely", "afraid", "feud"]),
     ] {
         for why in whys { if d.lines_for(Sym::new(act), Sym::new(why)).len() < if act == "cb" || act == "time" { 1 } else { 2 } { thin.push(format!("{act}/{why}")); } }

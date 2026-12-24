@@ -149,6 +149,7 @@ pub fn step(w: &mut World) {
     if st.counts != before { finished(w, &mut st, d, &before); }
     if tick > 40 && tick.is_multiple_of(EVERY) && !w.player.dead && !w.player.sleeping { notes(w, &mut st, d); }
     if tick.is_multiple_of(20) { rescue(w, &mut st, d); }
+    if tick.is_multiple_of(5) { hold_still(w); }
     w.guide = st;
 }
 
@@ -211,8 +212,8 @@ fn counters(w: &World, st: &mut GuideState) {
     // pushing against something: asking to move and not moving
     st.wall = if moving && step < 2 && p.on_ground && !p.in_water && !p.digging { st.wall.saturating_add(1) } else { st.wall.saturating_sub(st.wall.min(4)) };
     st.miss = if p.digging && p.target.is_none() && p.target_entity.is_none() { st.miss.saturating_add(1) } else { 0 };
-    // climbing out, walking off or 30 quiet seconds ends a pit count
-    if st.pit_jumps > 0 && (pos[1] - st.pit_at[1] >= 150 || (pos[0] - st.pit_at[0]).abs() > 400 || (pos[2] - st.pit_at[2]).abs() > 400 || tick - st.pit_since > 600) { st.pit_jumps = 0; }
+    // climbing out, walking off or a quiet minute ends a pit count
+    if st.pit_jumps > 0 && (pos[1] - st.pit_at[1] >= 150 || (pos[0] - st.pit_at[0]).abs() > 400 || (pos[2] - st.pit_at[2]).abs() > 400 || tick - st.pit_since > 1200) { st.pit_jumps = 0; }
     if !p.talk.is_none() { st.once(Deed::Talked, tick); st.novelty_at = tick; }
     if w.time.day >= 1 { st.once(Deed::Dawn, tick); }
     if tick.is_multiple_of(40) {
@@ -316,7 +317,7 @@ fn holds(w: &World, counts: &[u8; DEEDS], c: &When, n: &Near, novelty_at: u64, s
         When::Dark(v) => w.light_at(BlockPos::from_vec(p.pos + Vec3::new(0.0, 1.0, 0.0))) <= v,
         When::InWater(t) => slow.0 >= t,
         When::Wall(t) => slow.1 >= t,
-        When::Pit => slow.4 >= 5 && boxed_in(w),
+        When::Pit => slow.4 >= 3 && boxed_in(w),
         When::Miss(t) => slow.2 >= t,
         When::Idle(t) => w.tick.saturating_sub(novelty_at) >= t as u64,
         When::Did(d) => counts[d as usize] > 0,
@@ -545,6 +546,15 @@ fn present(w: &World) -> (Thing, u16) {
     let has_tool = w.inv.slots.iter().take(ARMOR_AT).any(|s| s.count > 0 && s.thing.kind == ThingKind::Item && reg.item(s.thing.key).is_some_and(|i| i.tool != ToolClass::None));
     let pick = if !has_tool { it("knapped_chert", 3) } else if w.player.food < 50_000 { it("bread", 2) } else { (Thing::block(Sym::new("torch")), 2) };
     if reg.exists(pick.0) { pick } else { it("bread", 1) }
+}
+
+/// Whoever the player is talking to stands and faces them; without this they walk off to work in the middle of a sentence.
+fn hold_still(w: &mut World) {
+    let who = w.player.talk; if who.is_none() { return; }
+    let Some(e) = w.ents.get(who) else { return };
+    if e.kind != EntKind::Villager || matches!(e.goal, GoalKind::Flee | GoalKind::Attack) { return; }
+    let at = BlockPos::from_vec(w.player.pos);
+    w.ops.push(Op::Goal { who, goal: GoalKind::Talk, target: EntityId::PLAYER, at, ticks: 30, speed_pct: 100 });
 }
 
 /// Stuck in a hole: earth steps grow up the nearest way out. Three a day.

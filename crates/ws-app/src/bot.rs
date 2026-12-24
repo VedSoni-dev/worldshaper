@@ -204,7 +204,7 @@ impl Bot {
                 if far > 3.2 && now >= self.next_hop { self.next_hop = now + 0.5; let d = glam::Vec3::new(eye.x - e.pos.x, 0.0, eye.z - e.pos.z).normalize_or(glam::Vec3::Z) * (1.5 + e.scale.min(3.0) * 0.4); self.off.game.command(Command::Teleport { x: e.pos.x + d.x, y: e.pos.y + 0.1, z: e.pos.z + d.z }); }
                 if now >= self.next_blow && self.off.game.snapshot().player.target_entity == e.id { let g = &mut self.off.game; self.next_blow = now + self.fight; self.blows += 1; g.command(Command::Attack); }
             } else { g.auto_move = None; }
-        } else if let Some(id) = self.watch {
+        } else if let Some(id) = self.watch.filter(|_| self.off.game.snapshot().hud.talk.is_none()) {
             let g = &mut self.off.game; let snap = g.snapshot(); let eye = snap.player.pos + glam::Vec3::Y * snap.player.eye; let slow = snap.player.speed < 0.6; let feet = snap.player.pos;
             if let Some(e) = snap.ents.iter().find(|e| e.id == id).copied() {
                 let (yaw, pitch) = crate::camera::aim(eye, e.pos + glam::Vec3::Y * 1.1 * e.scale); let far = e.pos.distance(feet) > 3.0;

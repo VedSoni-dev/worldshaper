@@ -185,11 +185,17 @@ fn thing_truth(w: &[String], lx: &'static Lexicon, reg: &Registry, o: &mut Out) 
         if o.modp(s, *prop, *op, *v) { said.push(match op { Math::Set if *v == 0 => format!("no {}", prop.name()), Math::Set => format!("{} {v}", prop.name()), Math::Sub => format!("{} -{v}", prop.name()), _ => format!("{} +{v}", prop.name()) }); did = true; }
     }
     if !said.is_empty() { o.says.push(format!("{label}: {}.", said.join(", "))); }
+    // the title villagers give it, from what changes most
+    let witty = if universal { None } else {
+        let mut on: Vec<Act> = d.explicit.iter().filter_map(crate::promise::deed_of).map(|x| x.act).collect();
+        on.extend(d.ops.iter().map(|(p, op, v)| Act::Mod(*p, match op { Math::Sub | Math::Min => -1, Math::Set if *v < 45 => -1, _ => 1 })));
+        crate::wit::law(&on, &label, rng::hash_str(&label))
+    };
     for r in d.explicit { let mut r = r; if r.budget.cap < 24 { r.budget = Budget { cap: 24, regen: 12 }; }
         if o.rule(sel.clone(), r) { did = true; } }
     for s in &d.does { o.says.push(format!("{label} {}.", if is_plural(&label) { plural_verb(s) } else { s.clone() })); }
     if d.notes.iter().any(|n| n.starts_with("A block cannot change with the hour")) { o.says.push(if timed.is_empty() { "It holds at every hour: blocks cannot follow the clock." } else { "Blocks cannot follow the clock, so for them it holds at every hour." }.into()); }
-    if did { o.name(&title); }
+    if did { o.name(witty.as_deref().unwrap_or(&title)); }
     did
 }
 /// Truths whose subject is a weather or an hour: "rain makes creatures grow", "the sun burns the undead", "moonlight heals".

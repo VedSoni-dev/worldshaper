@@ -359,6 +359,7 @@ pub fn compile(c: &Clause, h: &Host) -> Out {
         let ev = w.event(ws.clone(), h.kind);
         let lasting = matches!(w, When::Night | When::Day | When::Rain | When::Storm | When::Snow | When::Fog | When::Clear | When::Wet | When::Burning | When::Charged);
         let usable = match &ev { None => false, Some((_, Ctr::None)) => (st == Style::OneShot || (st == Style::Ambient && !lasting) || (st == Style::Directed && c.act.has_area() && t_living != Some(true))) && !(c.ambient && lasting), Some(_) => !c.ambient };
+        if *w == When::Weak && usable && let Some(cd) = w.cond(None, h.kind) { conds.push(cd); }
         if trig.is_none() && usable { trig = ev; explicit = true; said.push(w.label(wt.as_ref().map(|t| t.label.as_str()).unwrap_or(""), h.kind)); }
         else if let Some(cd) = w.cond(ws, h.kind) { conds.push(cd); said.push(w.label(wt.as_ref().map(|t| t.label.as_str()).unwrap_or(""), h.kind)); }
     }
@@ -366,6 +367,7 @@ pub fn compile(c: &Clause, h: &Host) -> Out {
         out.fail = format!("{} cannot {}", article(&h.kind.label().to_lowercase()), plain(c.act.verb())); return out;
     };
     let mut mode = match ctr { Ctr::Other => Mode::Direct(Who::Other), Ctr::Target => Mode::Direct(Who::Target), Ctr::Owner => Mode::Direct(Who::Owner), Ctr::Me => Mode::Direct(Who::Me), Ctr::None => Mode::Area };
+    if matches!(mode, Mode::Direct(_)) && c.target.as_ref().and_then(|t| t.who) == Some(Who::Me) && matches!(h.kind, ThingKind::Creature) { mode = Mode::Direct(Who::Me); }
     if let (Mode::Direct(Who::Target), Some(Who::Owner)) = (mode, c.target.as_ref().and_then(|t| t.who)) { mode = Mode::Direct(Who::Owner); }
     if matches!(mode, Mode::Direct(_)) && t_living == Some(false) && c.act.has_area() && st != Style::Seeker { mode = Mode::Area; }
     if mode == Mode::Area && !c.act.has_area() { out.fail = format!("it needs someone to {}", plain(c.act.verb())); return out; }

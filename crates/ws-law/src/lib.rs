@@ -95,6 +95,9 @@ impl LawState {
         self.flush_notices(ops);
     }
 
+    /// In place of `step` while laws are switched off: nothing forms, but what was already said is still said and the settings are known.
+    pub fn idle(&mut self, s: &WorldSettings, ops: &mut Vec<Op>) { self.note_settings(s); self.flush_notices(ops); }
+
     /// The sim calls this when it accepts Op::ProposeLaw. Returns the id, or None when refused (cap, locked conflict)
     /// or when the law has to wait for a pacing slot: then it is queued and comes back as a new `Op::ProposeLaw` later.
     pub fn enact(&mut self, law: Law, tick: u64) -> Option<LawId> { self.ensure(); self.enact_inner(law, tick) }
@@ -321,7 +324,7 @@ impl LawState {
     pub(crate) fn mag(&self) -> u32 { (self.core.wild_pct as u32).clamp(60, 200) }
     pub(crate) fn wild(&self) -> u8 { wild_of(self.core.wild_pct) }
     /// Every tick, laws on or off: what a loaded world reads from its settings must be what the running one already knew.
-    pub fn note_settings(&mut self, s: &WorldSettings) {
+    fn note_settings(&mut self, s: &WorldSettings) {
         let c = &mut self.core;
         c.speed = if s.rules.laws_enabled { s.change_speed_pct.min(500) } else { 0 };
         if c.wild_pct != s.change_wildness_pct { c.wild_pct = s.change_wildness_pct; c.version = c.version.wrapping_add(1); }

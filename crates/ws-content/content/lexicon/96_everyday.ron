@@ -1,0 +1,19 @@
+// Kitchens, offices and moods: words people type that no valley ever needed until now.
+[
+(w: "spoon|fork|ladle|spatula|chopsticks", like: "knife", s: "spoon"),
+(w: "spaghetti|macaroni|lasagna|ramen", like: "soup", s: "noodle"),
+(w: "toaster|microwave", c: Alias, like: "small hot metal block"),
+(w: "wassermelone|sandia|pasteque|anguria", c: Alias, like: "pumpkin"),
+(w: "volant|volador|fliegend|volante", c: Alias, like: "flying"),
+(w: "magico|magique|magisch", c: Alias, like: "magic"),
+(w: "grosser|gros|grosses", c: Alias, like: "big"),
+(w: "thor|loki|odin", c: Echo, like: "storm"),
+(w: "dreamhouse", c: Alias, like: "pink house"),
+(w: "goth|gothic|emo", c: Alias, like: "black gloomy"),
+(w: "judges|judge|judging|glares|glares at|glaring|disapproves|disapproves of|frowns at|tuts at|tuts", c: Verb, act: Sadden, s: "tut"),
+(w: "plays|playing|strums|plays the drums|plays drums|plays the fiddle|plays guitar", c: Verb, act: Sing, s: "drum"),
+(w: "disappointed|let down|unimpressed|fed up|judgemental|judgmental", c: Adj, s: "sigh", d: [(Charm, -15), (Speed, -10), (Smart, 15)]),
+(w: "thinks|believes|secretly|probably|obviously|apparently|kinda|kindof|sorta", c: Glue),
+(w: "job|jobs|briefcase", c: Glue),
+(w: "rude|sassy|sarcastic", c: Adj, s: "cheek", d: [(Aggressive, 15), (Loud, 25)]),
+]

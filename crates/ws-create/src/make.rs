@@ -190,7 +190,7 @@ pub struct Draft {
     /// Working properties. May hold values the kind cannot keep; reactions still see them.
     pub raw: Props,
     pub head: Stem, pub plain: String, /** (rank, weight, stem): lower rank names first. */ pub mods: Vec<(u8, u32, Stem)>, pub name: Option<String>,
-    pub explicit: Vec<Rule>, pub inherited: Vec<Rule>, pub colours: Vec<u32>, pub pattern: Option<Pattern>, pub negated: Vec<Prop>,
+    /** named the way a local would (things described in words, not what a sentence invents on the way) */ pub wit: bool, pub explicit: Vec<Rule>, pub inherited: Vec<Rule>, pub colours: Vec<u32>, pub pattern: Option<Pattern>, pub negated: Vec<Prop>,
     pub weakness: Option<Prop>, pub opposition: u32, pub depth: u8, pub binder: u8, pub notes: Vec<String>, pub does: Vec<String>,
     pub revert: Option<Thing>, pub parents: Vec<Thing>, pub words: String, pub seed: u64, pub wake: Option<Sym>, pub react: bool, pub scale: f32,
     /// Every change asked for, in order. Truths read this back as law modifiers.
@@ -204,7 +204,7 @@ impl Draft {
     pub fn start(c: Creation, head: Stem, seed: u64) -> Draft {
         let p = props(&c); let l = look(&c);
         let inherited = rules(&c).to_vec(); let plain = c.name().to_string(); let stock = vec![Stock::of(&c)];
-        Draft { stock, mod_look: None, mod_body: None, mod_soft: false, size: 0, young: String::new(), epithet: None, topics: vec![], c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0, ops: vec![] }
+        Draft { wit: false, stock, mod_look: None, mod_body: None, mod_soft: false, size: 0, young: String::new(), epithet: None, topics: vec![], c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0, ops: vec![] }
     }
     pub fn kind(&self) -> ThingKind { self.c.thing().kind }
     pub fn add(&mut self, p: Prop, d: i16) { let v = (self.raw.get(p) as i16 + d).clamp(0, 100) as u8; self.raw.set(p, v); if d > 0 { self.negated.retain(|x| *x != p); }
@@ -239,6 +239,8 @@ impl Draft {
         // A block keeps the build of its dominant parent: a solid stays solid, a liquid stays liquid.
         if dk == ThingKind::Block { for p in [P::Solid, P::Loose, P::Fluid] { self.raw.set(p, d0.get(p)); } if d0.get(P::Fluid) > 0 { self.raw.set(P::Solid, 0); } }
         if dk == ThingKind::Block && mk == ThingKind::Creature && d0.get(P::Alive) == 0 && mp.get(P::Alive) >= 40 { self.wake = Some(match m { Creation::Species(s) if s.voice.is_some() => s.voice, _ => Sym::new("squeak") }); }
+        // living essence worked into dead matter wakes it too
+        if matches!(dk, ThingKind::Block | ThingKind::Item) && matches!(m, Creation::Item(i) if i.role == ItemRole::Essence) { self.wake = Some(Sym::new("squeak")); }
         if dk == ThingKind::Item && mk == ThingKind::Creature && mp.get(P::Alive) >= 40 { self.wake = Some(Sym::new("squeak")); }
         let mut l = look(&self.c); l.base = color::mix(l.base, ml.base, if dk == ThingKind::Spell && mk != ThingKind::Spell { 0.75 } else { 0.4 }); l.accent = color::mix(l.accent, ml.accent, 0.5);
         if matches!(l.pattern, Pattern::Flat | Pattern::Grain) && !matches!(ml.pattern, Pattern::Flat | Pattern::Grain) { l.pattern = ml.pattern; }
@@ -655,8 +657,19 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
             _ => name,
         };
     }
+    // Described in words: a local has an opinion about it. What the thing brings forth names it better than any joke.
+    let mut witty = false;
+    if coined && d.wit && !head.is_empty() && d.mods.first().is_none_or(|m| m.0 != 1) && let Some(of) = crate::wit::category(&d.c) {
+        let mut on: Vec<Act> = d.explicit.iter().filter_map(|r| crate::promise::deed_of(r)).map(|x| x.act).collect();
+        if d.size != 0 { on.push(Act::Mod(P::Size, d.size)); }
+        if let Some((_, _, top)) = &d.epithet { on.push(Act::Mod(*top, if d.raw.get(*top) >= d.base_props.get(*top) { 1 } else { -1 })); }
+        // what it is made of stays in the name of the animal ("Doorstep Glasswolf")
+        let noun = match d.mods.iter().find(|m| m.0 == 0) { Some(m) => naming::coin(&m.2, &head, "", &plain), None => plain.clone() };
+        let me = d.c.thing().kind; let taken = |n: &str| from_registry(Thing { kind: me, key: Sym::slug(n) }, reg).is_some();
+        if let Some(n) = crate::wit::name(of, &on, &noun, d.seed, &taken) { name = n; witty = true; }
+    }
     // A strong describing word rides in front of a name coined from what it does: "Angry Boomlamb".
-    if coined && !head.is_empty() && !name.contains(' ') && name.len() <= 11 && d.mods.first().is_some_and(|m| m.0 < 3) && let Some((w, e, top)) = &d.epithet && *w >= 40 && d.mods.len() >= 2 && !d.topics.contains(top) && !name.to_lowercase().contains(&e[..e.len().min(4)]) { name = format!("{} {name}", naming::title(e)); }
+    if coined && !witty && !head.is_empty() && !name.contains(' ') && name.len() <= 11 && d.mods.first().is_some_and(|m| m.0 < 3) && let Some((w, e, top)) = &d.epithet && *w >= 40 && d.mods.len() >= 2 && !d.topics.contains(top) && !name.to_lowercase().contains(&e[..e.len().min(4)]) { name = format!("{} {name}", naming::title(e)); }
     let me = d.c.thing().kind; let words = d.words.clone(); let parents = d.parents.clone();
     let (name, key) = naming::unique(&name, |k| { let t = Thing { kind: me, key: k }; match from_registry(t, reg).as_ref().map(origin) { Some(Origin::Player { parents: p2, words: w2 }) => !(*p2 == parents && *w2 == words), Some(_) => true, None => k.as_str() == "air" || k.as_str() == "dross" } });
 

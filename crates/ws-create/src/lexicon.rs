@@ -106,8 +106,14 @@ impl Lexicon {
     }
     /// One letter off, for words of five letters or more.
     pub fn fuzzy(&self, w: &str) -> Option<Hit> {
-        if w.len() < 6 || !w.is_ascii() { return None; }
+        if w.len() < 4 || !w.is_ascii() { return None; }
         let mut best: Option<(&str, u32)> = None;
+        if w.len() < 6 {
+            // short words: only swapped neighbours or one letter lost, and only for words that name or do something
+            let sorted = |s: &str| { let mut b = s.as_bytes().to_vec(); b.sort_unstable(); b }; let me = sorted(w);
+            for (k, i) in &self.map { let e = self.get(*i); if !k.contains(' ') && (4..=7).contains(&k.len()) && k.as_bytes()[0] == w.as_bytes()[0] && matches!(e.c, Class::Noun | Class::Verb | Class::Adj | Class::Part) && within_one(k.as_bytes(), w.as_bytes()) && (k.len() == w.len() + 1 || (k.len() == w.len() && sorted(k) == me)) && best.is_none_or(|b| k.as_str() < b.0) { best = Some((k.as_str(), *i)); } }
+            return best.map(|b| Hit { ix: b.1, fuzzy: true, ..Hit::default() });
+        }
         for (k, i) in &self.map { if k.len().abs_diff(w.len()) <= 1 && !k.contains(' ') && k.len() >= 6 && k.as_bytes()[0] == w.as_bytes()[0] && within_one(k.as_bytes(), w.as_bytes()) && best.is_none_or(|b| k.as_str() < b.0) { best = Some((k.as_str(), *i)); } }
         best.map(|b| Hit { ix: b.1, fuzzy: true, ..Hit::default() })
     }
@@ -189,7 +195,7 @@ pub const SIGNS: &[(&str, &str)] = &[
 ];
 /// Swap pictures and other scripts for English words. Returns the new text and whether anything unreadable is left.
 pub fn read_signs(text: &str) -> (String, bool) {
-    let mut t = text.to_string();
+    let mut t = text.replace('ß', "ss");
     for (sign, word) in SIGNS { if t.contains(sign) { t = t.replace(sign, &format!(" {word} ")); } }
     let lost = t.chars().any(|c| !c.is_ascii() && c.is_alphabetic() && fold(c) == c) || t.chars().any(|c| (c as u32) >= 0x1F000);
     (t, lost)

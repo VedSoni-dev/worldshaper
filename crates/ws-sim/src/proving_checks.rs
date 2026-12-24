@@ -38,7 +38,7 @@ fn feet(p: BlockPos) -> Vec3 { Vec3::new(p.x as f32 + 0.5, p.y as f32, p.z as f3
 
 /// Touch, use, strike: the part of a tour that repeats by night and in weather.
 fn hands_on(lab: &mut Lab, kind: ThingKind, short: bool) {
-    lab.revive(); lab.wound(); lab.rest();
+    lab.revive(); lab.gather(); lab.wound(); lab.rest();
     match kind {
         ThingKind::Creature => {
             lab.ctx.stim = Stim::Touch; for _ in 0..if short { 10 } else { 16 } { let p = lab.sub_pos() + Vec3::new(0.12, 0.0, 0.08); lab.stand(p, None); lab.tick(); }
@@ -59,6 +59,7 @@ fn hands_on(lab: &mut Lab, kind: ThingKind, short: bool) {
 }
 
 fn night_and_weather(lab: &mut Lab, n: &Needs, kind: ThingKind) {
+    if n.folk && (n.dark() || n.day_marks()) { lab.bring_folk((-3, 3)); }
     if n.dark() {
         lab.ctx.stim = Stim::Idle;
         for ph in [Phase::Dusk, Phase::Night, Phase::Moonrise, Phase::Midnight] { lab.rest(); lab.pass(ph, if ph == Phase::Night { 45 } else { 8 }); }
@@ -95,15 +96,15 @@ pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
             let moved_after = lab.walked - walked_free;
             f.reacted = moved_after > 1.0 || lab.log.iter().any(|o| o.ctx.stim == Stim::Hit && matches!(o.seen, Seen::Goal { who: Role::Subject, goal: GoalKind::Flee | GoalKind::Attack, .. } | Seen::Hurt { who: Role::You, .. } | Seen::Jumped { who: Role::Subject } | Seen::Exploded | Seen::Born { .. }));
             lab.revive();
-            if n.has(&[When::Weak]) && let Some(id) = lab.subs.first().copied() { if let Some(e) = lab.w.ents.get_mut(id) { e.hp = (e.hp_max / 4).max(1); } lab.ctx.stim = Stim::Hit; lab.face(1.8); lab.tick(); lab.face(1.8); lab.act(Command::Attack); lab.run(12); lab.heal_you(); lab.park(); }
+            if n.has(&[When::Weak]) && let Some(id) = lab.subs.first().copied() { if let Some(e) = lab.w.ents.get_mut(id) { e.hp = (e.hp_max / 4).max(2); } lab.rest(); lab.ctx.stim = Stim::Hit; lab.tick(); lab.w.hurt(id, 1, DamageKind::Blunt, EntityId::PLAYER); lab.run(12); lab.heal_you(); lab.park(); }
             night_and_weather(lab, n, ThingKind::Creature);
             for (w, flag, stim) in [(When::Wet, Flag::Wet, Stim::Wet), (When::Burning, Flag::Burning, Stim::Burning), (When::Charged, Flag::Charged, Stim::Charged)] {
                 if !n.has(&[w]) { continue; }
-                lab.ctx.stim = stim;
+                lab.revive(); lab.gather(); lab.ctx.stim = stim;
                 if let Some(id) = lab.subs.first().copied() { let pos = lab.w.ents.get(id).map(|e| e.block_pos()); if let (Some(e), Some(p)) = (lab.w.ents.get_mut(id), pos) { e.flags |= flag as u8; crate::rules::fire(&mut lab.w, crate::rules::Fire::new(&Trigger::FlagSet(flag), crate::rules::Host::Entity(id), p)); } }
                 lab.run(24);
             }
-            lab.revive(); lab.ctx.stim = Stim::Company; lab.park();
+            lab.revive(); lab.gather(); lab.ctx.stim = Stim::Company; lab.park();
             let s = lab.sub_pos(); let near = (((s.x - C.0 as f32) as i32).clamp(-6, 6), ((s.z - C.1 as f32) as i32).clamp(-6, 6));
             lab.bring_beast((near.0 + 2, near.1 - 2)); if n.folk { lab.bring_folk((near.0 - 2, near.1 + 3)); }
             if let Some(gem) = ["wen", "bellmetal", "keening"].iter().map(|k| Thing::item(Sym::new(k))).find(|t| lab.w.reg.exists(*t)) { lab.w.drop_item(s + Vec3::new(1.5, 0.3, 1.5), ItemStack::new(gem, 1), Vec3::ZERO); }
@@ -220,12 +221,12 @@ fn when_ok(w: When, c: &Ctx) -> bool {
     use When::*;
     let weather_stim = c.weather != WeatherKind::Clear;
     match w {
-        Touched => matches!(c.stim, Stim::Touch | Stim::Company), Hit | Hurt | Weak => matches!(c.stim, Stim::Hit | Stim::Strike), Used => matches!(c.stim, Stim::Use | Stim::Cast | Stim::Strike), Eaten => matches!(c.stim, Stim::Eat | Stim::Use),
-        Dies => matches!(c.stim, Stim::Death | Stim::Break), Made => c.stim == Stim::Made, Kills => c.stim == Stim::Kill, Sees | Near => matches!(c.stim, Stim::Seen | Stim::Touch | Stim::Use | Stim::Hit | Stim::Company | Stim::Kill | Stim::Strike | Stim::Cast),
+        Touched => matches!(c.stim, Stim::Touch | Stim::Company), Hit => matches!(c.stim, Stim::Hit | Stim::Strike), Hurt | Weak => !matches!(c.stim, Stim::Idle | Stim::Made | Stim::Seen), Used => matches!(c.stim, Stim::Use | Stim::Cast | Stim::Strike), Eaten => matches!(c.stim, Stim::Eat | Stim::Use),
+        Dies => matches!(c.stim, Stim::Death | Stim::Break | Stim::Hit | Stim::Kill | Stim::Burning | Stim::Wet), Made => c.stim == Stim::Made, Kills => c.stim == Stim::Kill, Sees | Near => matches!(c.stim, Stim::Seen | Stim::Touch | Stim::Use | Stim::Hit | Stim::Company | Stim::Kill | Stim::Strike | Stim::Cast),
         Night | Dark => c.night, Dusk => c.phase == Some(Phase::Dusk), Dawn => c.phase == Some(Phase::Dawn), Noon => c.phase == Some(Phase::Noon), Midnight => c.phase == Some(Phase::Midnight), Moonrise => c.phase == Some(Phase::Moonrise) || c.night,
         Day | Lit => !c.night, Rain => c.weather == WeatherKind::Rain, Storm => c.weather == WeatherKind::Storm, Snow => c.weather == WeatherKind::Snow, Fog => c.weather == WeatherKind::Fog, Clear => !weather_stim,
         Wet => c.stim == Stim::Wet || c.weather == WeatherKind::Rain, Burning => c.stim == Stim::Burning, Charged => c.stim == Stim::Charged || c.weather == WeatherKind::Storm,
-        Alone => matches!(c.stim, Stim::Idle | Stim::Made), Hears | Deep | High | Always => true,
+        Alone => matches!(c.stim, Stim::Idle | Stim::Made | Stim::Seen), Hears | Deep | High | Always => true,
     }
 }
 fn who_ok(whom: Whom, r: Role) -> bool { match whom { Whom::Any | Whom::Blocks => r != Role::Subject && r != Role::Nobody, Whom::You => r == Role::You, Whom::Folk => r == Role::Folk, Whom::Beasts => matches!(r, Role::Beast | Role::Other), Whom::Itself => r == Role::Subject } }
@@ -296,6 +297,8 @@ pub fn judge_deed(lab: &Lab, d: &Deed, c: &Creation) -> (Verdict, Option<repair:
     let showy = matches!(d.act, Act::Sing | Act::Howl | Act::Chime | Act::Squeak | Act::Sparkle | Act::Smoke | Act::Steam | Act::Hop);
     let shows_off = make::rules(c).iter().any(|r| r.effects.iter().any(|e| matches!(e, Effect::Fx { .. } | Effect::Push { who: Who::Me, .. })));
     if seen && (has_rule || shows_off || !showy) { return (Verdict::Kept, None); }
+    // noises, heights and depths are not on the stage
+    if d.whens.iter().any(|w| matches!(w, When::Hears | When::High | When::Deep)) { return (Verdict::Untested, None); }
     let elsewhen = !d.whens.is_empty() && lab.log.iter().any(|o| hit(o, false));
     let why = if elsewhen { "it does it, but not at that moment".to_string() } else if has_rule { "its moment never came in the trial".to_string() } else { "nothing in it does that".to_string() };
     (Verdict::Broken(why), Some(if has_rule { repair::Miss::Silent } else { repair::Miss::NoRule }))

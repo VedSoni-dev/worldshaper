@@ -160,7 +160,9 @@ pub(crate) fn populate(w: &mut World) {
         let home = content.villagers.first().map(|v| BlockPos::new(v.home.0, v.home.1, v.home.2)).unwrap_or(sp);
         for n in content.villagers.len()..want.min(limits::VILLAGERS) { let v = ws_mind::MindState::invent(w.seed, n as u32, home); if v.key.is_some() || !v.name.is_empty() { spawn_villager(w, &v); } }
     } else if !w.settings.classic_valley && content.villagers.is_empty() {
-        for n in 0..want.min(limits::VILLAGERS) { let v = ws_mind::MindState::invent(w.seed, n as u32, sp); if v.key.is_some() || !v.name.is_empty() { spawn_villager(w, &v); } }
+        let mut folk: Vec<AuthoredVillager> = (0..want.min(limits::VILLAGERS)).map(|n| ws_mind::MindState::invent(w.seed, n as u32, sp)).collect();
+        let roofs: Vec<u32> = (0..folk.len() as u32).map(|i| i / 3).collect(); ws_mind::MindState::families(w.seed, &mut folk, &roofs);
+        for v in &folk { if v.key.is_some() || !v.name.is_empty() { spawn_villager(w, v); } }
     }
     // spells everyone starts with
     let mut magic = std::mem::take(&mut w.magic);
@@ -208,18 +210,25 @@ pub(crate) fn settle_step(w: &mut World) {
         if s.abandoned || w.settled.contains_key(&s.id) || !w.is_loaded(s.center) || s.homes.is_empty() || s.works.is_empty() { continue; }
         let alive = w.ents.list.iter().filter(|e| e.kind == EntKind::Villager && e.alive).count();
         let n = s.homes.len().min((w.settings.villager_count as usize / 2).max(3)).min(limits::VILLAGERS.saturating_sub(alive));
-        let mut out = Vec::new();
+        let mut out = Vec::new(); let (mut folk, mut roofs, mut doors) = (Vec::new(), Vec::new(), Vec::new());
         for i in 0..n {
             let (bed, door) = s.homes[i]; let (job, work) = s.works[i % s.works.len()];
             let mut v = ws_mind::MindState::invent(rng::hash2(w.seed, s.id), i as u32, bed);
             v.job = job; v.work = (work.x, work.y, work.z);
             if v.key.is_none() || w.villager_keys.values().any(|k| *k == v.key) { v.key = Sym::new(&format!("settler_{:x}_{i}", s.id & 0xFFFF_FFFF)); }
+            roofs.push(s.homes.iter().position(|h| h.1 == door).unwrap_or(i) as u32); doors.push(door); folk.push(v);
+        }
+        ws_mind::MindState::families(rng::hash2(w.seed, s.id), &mut folk, &roofs);
+        let mut ties = Vec::new();
+        for (v, door) in folk.into_iter().zip(doors) {
             if !w.is_loaded(door) { continue; }
             if let Some(id) = spawn_villager(w, &v) {
+                ties.push((id, v.relations));
                 if let Some(e) = w.ents.get_mut(id) { e.pos = Vec3::new(door.x as f32 + 0.5, door.y as f32, door.z as f32 + 0.5); e.prev = e.pos; e.persist = true; }
                 out.push(id);
             }
         }
+        w.mind.tie(&ties);
         w.settled.insert(s.id, crate::world::Settled { center: s.center, out, stored: Vec::new() });
     }
 }
@@ -239,7 +248,7 @@ pub(crate) fn apply_ops(w: &mut World) {
 
 fn apply(w: &mut World, op: Op) {
     match op {
-        Op::Goal { who, goal, target, at, ticks, speed_pct } => { if w.ents.get(who).is_some() { creatures::set_goal(w, who, goal, target, at, ticks, speed_pct.clamp(10, 250)); } }
+        Op::Goal { who, goal, target, at, ticks, speed_pct } => { if w.ents.get(who).is_some() && !w.village.holds(who, w.tick) { creatures::set_goal(w, who, goal, target, at, ticks, speed_pct.clamp(10, 250)); } }
         Op::Speech { who, text, mood, reply } => {
             let text = ws_types::text::clean(&text, limits::SAY_LEN); if text.is_empty() { return; }
             if w.pos_of(who).is_some() { w.render.push(RenderEvent::Bubble { who, text, mood }); }

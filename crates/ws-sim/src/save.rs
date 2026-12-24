@@ -27,7 +27,7 @@ fn enc<T: Serialize>(v: &T) -> Vec<u8> { postcard::to_allocvec(v).unwrap_or_defa
 
 /// Every saved blob, by name. `state_hash` hashes exactly these bytes.
 pub(crate) fn blobs(w: &World) -> Vec<(&'static str, Vec<u8>)> {
-    vec![("sim", enc(&core_of(w))), ("entities", enc(&w.ents.list)), ("rules", enc(&w.rules)), ("creatures", enc(&w.creatures)), ("gifts", enc(&w.gifts)), ("guide", enc(&w.guide)), ("moves", enc(&w.moves)), ("proving", w.proving.save()), ("story", enc(&w.story)), ("echo", enc(&w.echo)),
+    vec![("sim", enc(&core_of(w))), ("entities", enc(&w.ents.list)), ("rules", enc(&w.rules)), ("creatures", enc(&w.creatures)), ("gifts", enc(&w.gifts)), ("guide", enc(&w.guide)), ("moves", enc(&w.moves)), ("proving", w.proving.save()), ("story", enc(&w.story)), ("echo", enc(&w.echo)), ("village", enc(&w.village)),
         ("mind", enc(&w.mind)), ("law", enc(&w.law)), ("magic", enc(&w.magic)), ("director", enc(&w.director))]
 }
 
@@ -92,6 +92,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     };
     w.mind = dec(&p, "mind").unwrap_or_else(|| ws_mind::MindState::new(&w.settings));
     w.magic = blob(&p, "magic").and_then(ws_create::magic::MagicState::load).unwrap_or_else(|| ws_create::magic::MagicState::new(&w.settings));
+    w.magic.keep_bends(|s| validate::creation(&mut Creation::Spell(s.clone()), &reg).is_ok());
     w.director = dec(&p, "director").unwrap_or_else(|| ws_law::director::Director::new(&w.settings)); w.director.sanitize();
     w.rules = dec(&p, "rules").unwrap_or_default();
     w.creatures = dec(&p, "creatures").unwrap_or_default();
@@ -101,6 +102,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     w.proving = blob(&p, "proving").map(crate::proving::ProvingState::load).unwrap_or_default();
     w.story = dec(&p, "story").unwrap_or_default(); w.story.sanitize();
     w.echo = dec(&p, "echo").unwrap_or_else(|| ws_law::echo::EchoState::new(&w.settings)); w.echo.sanitize();
+    w.village = dec(&p, "village").unwrap_or_default(); w.village.sanitize();
     // ---- the lead's own state
     if let Some(mut c) = core {
         if !finite(c.player.pos) || !finite(c.player.spawn) || !c.player.vel.is_finite() || !c.player.yaw.is_finite() || !c.player.pitch.is_finite() { let sp = w.player.spawn; c.player.pos = sp; c.player.prev = sp; c.player.spawn = sp; c.player.vel = glam::Vec3::ZERO; c.player.yaw = 0.0; c.player.pitch = 0.0; c.player.input = MoveInput::default(); }
@@ -175,6 +177,13 @@ impl World {
         vec![("player", h(&c.player)), ("inv", h(&c.inv)), ("time", h(&c.time)), ("next_entity", h(&c.next_entity)), ("forming", h(&(&c.forming, c.forming_serial))), ("stamps", h(&c.stamps)), ("chests", h(&c.chests)), ("people", h(&c.people)), ("active", h(&c.active)), ("bases", h(&c.bases)),
             ("events", h(&c.events)), ("events_prev", h(&c.events_prev)), ("marks", h(&(c.carry, c.carry_prev, c.think_mark))), ("changes", h(&c.changes)), ("retired", h(&c.retired)), ("skip", h(&c.skip)), ("packs", h(&c.packs)), ("signs", h(&c.signs)), ("villager_keys", h(&c.villager_keys)), ("looted", h(&c.looted)), ("settled", h(&(&c.settled, &c.settled_at)))]
     }
+    /// The rule engine's saved state piece by piece, to name what differs.
+    pub fn rule_parts(&self) -> Vec<(&'static str, String)> {
+        let (s, q) = (&self.rules.0.sv, self.rules.0.queues());
+        vec![("buckets", format!("{:?}", s.buckets)), ("counters", format!("{:?}", s.counters)), ("learned", format!("{:?}", s.learned)), ("mods", format!("{:?}", s.mods)), ("timed", format!("{:?} {}", s.timed, s.timed_seq)), ("global", format!("{} {} {}", s.global, s.global_tick, s.runaways)),
+            ("born", format!("{:?} {:?}", s.born, s.died)), ("left", format!("{:?}", s.left)), ("events", format!("{:?} {:?}", q.events, q.sweeps)), ("wheels", format!("{:?}", q.wheels)), ("every", format!("{:?}", q.every)), ("booms", format!("{:?} {} {:?} {}", q.booms, q.boom_waiting, q.matured, q.water_slow)),
+            ("scan", format!("{:?}", q.scan_q)), ("catch", format!("{:?}", q.catch_q)), ("cursor", format!("{} {} {}", q.rt_cursor, q.stale, q.rescan)), ("secs", format!("{:?}", q.secs)), ("emitted", format!("{:?}", q.emitted)), ("cool", format!("{:?}", q.cool))]
+    }
     /// Loaded cells that differ from another world's, at most `n`.
     pub fn cell_diff(&self, o: &World, n: usize) -> Vec<(BlockPos, Cell, Cell)> {
         let mut out = Vec::new();
@@ -189,7 +198,7 @@ impl World {
     /// Light work still queued: (columns waiting to join, cells whose light differs from `o`'s, an example).
     pub fn light_state(&self, o: &World) -> (usize, usize, Option<(BlockPos, u8, u8)>) {
         let (mut n, mut first) = (0, None);
-        for c in &self.cols.order { let g = c.origin(); if !o.is_loaded(g) { continue; } for y in 0..WORLD_HEIGHT { for z in 0..32 { for x in 0..32 { let p = g.offset(x, y, z); let (a, b) = (self.light_raw(p), o.light_raw(p)); if a != b { n += 1; if first.is_none() { first = Some((p, a, b)); } } } } } }
+        let pc = BlockPos::from_vec(self.player.pos).column(); for c in &self.cols.order { let g = c.origin(); if !o.is_loaded(g) || (c.x - pc.x).abs().max((c.z - pc.z).abs()) > limits::R_TICK { continue; } for y in 0..WORLD_HEIGHT { for z in 0..32 { for x in 0..32 { let p = g.offset(x, y, z); let (a, b) = (self.light_raw(p), o.light_raw(p)); if a != b { n += 1; if first.is_none() { first = Some((p, a, b)); } } } } } }
         (self.lightq.joining.len(), n, first)
     }
 }

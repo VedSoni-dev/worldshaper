@@ -1,5 +1,5 @@
 //! Act III: nine candles, three witnesses drawn from this world, one question, three endings.
-use super::{defs::*, flat2, opening, valley_place, Stage, Story};
+use super::{defs::*, pages::{page_of, Where}, flat2, opening, valley_place, Stage, Story};
 use ws_types::*;
 
 const PAGE: i64 = 30;
@@ -12,7 +12,7 @@ fn fill(t: &str, slots: &[(&str, String)]) -> String {
 
 impl Story {
     /// Where the Hearing is held: the great book, or where the player woke if this world has no room for it.
-    fn page(&self) -> BlockPos { self.place(sym!("the_struck_page")).unwrap_or_default() }
+    fn court(&self) -> BlockPos { self.place(sym!("the_struck_page")).unwrap_or_default() }
     pub(super) fn hearing_step(&mut self, w: &dyn WorldRead, law: &crate::LawState, ops: &mut Vec<Op>) {
         let tick = w.tick(); let day = tick / w.settings().ticks_per_day().max(1);
         if self.ending.is_some() {
@@ -24,14 +24,17 @@ impl Story {
             return;
         }
         if self.act < 3 { return; }
-        let Some(p) = w.entity(EntityId::PLAYER).map(|p| BlockPos::from_vec(p.pos)) else { return }; let page = self.page(); let d = flat2(p, page);
+        let Some(p) = w.entity(EntityId::PLAYER).map(|p| BlockPos::from_vec(p.pos)) else { return }; let page = self.court(); let d = flat2(p, page);
         if self.hearing.stage == Stage::Closed {
-            if d > 26 * 26 { return; }
+            if d > 26 * 26 { self.hearing.waited = 0; return; }
+            // nine leaves, or a wait, and then without: that is a statement too
+            let got = self.in_pack(); if got < 9 { if self.hearing.waited == 0 { let l = self.voice("hearing_short", w.seed()).replace("{n}", &got.to_string()); self.say("The Hearing", &l); } self.hearing.waited += 1; if self.hearing.waited < 45 { return; } }
             self.hearing.stage = Stage::Open; self.hearing.at = page; self.hearing.next = tick; self.sig += 1;
             // a candle on each of the nine trays
             let base = w.surface_y(page.x, page.z).unwrap_or(page.y).max(page.y); let mut n = 0;
-            for x in -30..=30 { for z in -30..=30 { for y in page.y - 3..=base.min(page.y + 14) { let q = BlockPos::new(page.x + x, y, page.z + z); if n < 9 && w.registry().block(w.cell(q).block()).key == sym!("tally_tray") { self.blocks.push((q.up(), sym!("candle"), true)); n += 1; } } } }
+            for x in -30..=30 { for z in -30..=30 { for y in page.y - 3..=base.min(page.y + 14) { let q = BlockPos::new(page.x + x, y, page.z + z); if n < got && w.registry().block(w.cell(q).block()).key == sym!("tally_tray") { self.blocks.push((q.up(), sym!("candle"), true)); n += 1; } } } }
             if self.place(sym!("the_struck_page")).is_none() && let Some(y) = w.surface_y(page.x + 3, page.z + 3) { for i in 0..3 { self.blocks.push((BlockPos::new(page.x + 3 + i, y, page.z + 3), sym!("wool_red"), true)); } }
+            for p in self.pages.iter_mut().filter(|p| p.place == Where::Pack) { p.place = Where::Tray; p.at = page; ops.push(Op::TakeItem { from: EntityId::PLAYER, thing: Thing::item(page_of(p.leaf)), count: 1 }); }
             self.out.titles.push(("The Hearing".into(), "The valley has a question.".into(), sym!("act"))); let l = self.voice("hearing_open", w.seed()); self.say("The Hearing", &l); return;
         }
         let far = d > 96 * 96;

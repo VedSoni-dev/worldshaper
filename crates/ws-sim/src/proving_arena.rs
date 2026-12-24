@@ -204,11 +204,17 @@ impl Lab {
         let len = self.w.time.day_len() as u64; let half = self.w.time.day_half as u64; let nh = self.w.time.night_half as u64;
         let clock = if pm < 500 { pm * half / 500 } else { half + (pm - 500) * nh / 500 };
         crate::time::set_clock(&mut self.w, ((clock + len - 3) % len) as u32);
+        self.gather();
         self.ctx.phase = Some(ph); self.ctx.night = matches!(ph, Phase::Night | Phase::Moonrise | Phase::Midnight);
         self.run(6 + after);
     }
     pub fn morning(&mut self) { let c = self.w.time.day_len() / 8; crate::time::set_clock(&mut self.w, c); self.ctx.phase = None; self.ctx.night = false; self.run(2); }
-    pub fn weather(&mut self, k: WeatherKind, ticks: u32) { crate::time::set_weather(&mut self.w, k, 4000); self.ctx.weather = k; self.run(ticks); }
+    /// Whoever is about stands within a few steps of the thing: what it does to those near it needs somebody near.
+    pub fn gather(&mut self) {
+        // a creature that wandered off the stage is brought back to where it can be seen
+        if let Some(id) = self.subs.first().copied() && let Some(e) = self.w.ents.get_mut(id) && (e.pos.x - C.0 as f32).hypot(e.pos.z - C.1 as f32) > 6.0 { let p = Vec3::new(C.0 as f32 + 0.5, e.pos.y.clamp((G + 1) as f32, (G + 4) as f32), C.1 as f32 + 0.5); e.pos = p; e.prev = p; if let Some(t) = self.tracks.iter_mut().find(|t| t.id == id) { t.pos = p; } }
+        let s = self.sub_pos(); for (id, d) in [(self.folk, Vec3::new(2.0, 0.0, 1.0)), (self.beast, Vec3::new(-2.0, 0.0, 1.0))] { if let Some(e) = self.w.ents.get_mut(id) && e.pos.distance(s) > 4.0 { let mut p = s + d; p.y = p.y.max((G + 1) as f32); e.pos = p; e.prev = p; if let Some(t) = self.tracks.iter_mut().find(|t| t.id == id) { t.pos = p; } } } }
+    pub fn weather(&mut self, k: WeatherKind, ticks: u32) { self.gather(); crate::time::set_weather(&mut self.w, k, 4000); self.ctx.weather = k; self.run(ticks); }
 
     // ------------------------------------------------------------ watching
     fn note(&mut self, seen: Seen) { if self.log.len() < 4000 { self.log.push(Obs { t: self.ticks, ctx: self.ctx, seen }); } }

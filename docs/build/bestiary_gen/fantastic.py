@@ -44,7 +44,7 @@ C('kettlewyrm', 'Kettlewyrm', 'Kettlewyrms', "A dragon of the smallest size, whi
 C('tickhart', 'Tickhart', 'Tickharts', "Somebody built it to show the hours and then forgot to be there when it did. It has been running on politeness since.",
   "\"I wound up a deer.\"\nHabit: strikes noon. Runs down slowly and stands mid-step until somebody helps. Wants: winding. Friend: a hand on the key. Counter: rust, that is, rain.",
   'construct mount', 'Alive: 40, Mass: 60, Size: 32, Speed: 55, Jump: 55, Armor: 45, Strength: 35, Conductive: 70, Fearful: 30, Curious: 45, Smart: 40, Senses: 60, Charm: 45, Loud: 25, Value: 40',
-  55, 6, 'B08D4E 5E6E72 Rings 40 C4A468', 'plan: Quadruped, leg_pct: 140, neck_pct: 125, tail_pct: 30, head_pct: 85, girth_pct: 75, horns: 8, ears: 2, twitch: 55, carry: "wind_key"',
+  55, 6, 'B08D4E 5E6E72 Rings 40 C4A468', 'plan: Quadruped, leg_pct: 140, neck_pct: 125, tail_pct: 30, head_pct: 85, girth_pct: 75, horns: 8, ears: 2, twitch: 55, carry: "deer_wind_key"',
   'hart_gear 1-1 100, wen_spring 1-2 100, russet 1-2 80', 'chalk_downs,singing_mesa,amber_grove,sky_meadow 3 1 2 92 200 0 15', 'click', [
   R('It runs down: every minute and a half a little slower.', every(1800), [me('Speed', 'Sub', 8, 9000), fx('dust', 'click')]),
   R('A hand on the key winds it: for two minutes it runs, and it runs with you.', touched(), [me('Speed', 'Set', 95, 2400), goal('Follow', 1200), fx('stars', 'click')], cd=600),
@@ -67,7 +67,7 @@ C('foldcrane', 'Foldcrane', 'Foldcranes', "Forty folds and an opinion about the 
 C('panefox', 'Panefox', 'Panefoxes', "A fox made of window. You see the wood through it, slightly improved.",
   "\"I only saw it because the sun came through it and landed on me.\"\nHabit: at noon it stands in the light and throws colours. Wants: quiet. Friend: food and soft feet. Counter: a bell; it rings along with it and comes apart.",
   'prey', 'Alive: 12, Mass: 14, Size: 13, Speed: 85, Jump: 55, Armor: 10, Sharp: 25, Brittle: 70, Edible: 5, Fearful: 70, Curious: 55, Tameable: 25, Smart: 50, Senses: 85, Stealth: 80, Charm: 60, Glow: 6',
-  12, 3, 'C3DAD6 E0B9A0 Facets 35 DCEAE6', 'plan: Quadruped, leg_pct: 90, neck_pct: 80, tail_pct: 210, head_pct: 100, girth_pct: 62, ears: 3',
+  12, 3, 'C3DAD6 E0B9A0 Facets 35 DCEAE6', 'plan: Quadruped, leg_pct: 90, neck_pct: 80, tail_pct: 210, head_pct: 100, girth_pct: 62, ears: 3, carry: "fox"',
   'prism_sliver 1-3 100', 'glass_dunes,amber_grove,sky_meadow,rime_spires 4 1 2 92 200 0 15', 'shiver', [
   R('Noon: for two minutes it is not hiding, it is showing off. Whoever stands near feels better.', 'DayPhase(Noon)', [me('Stealth', 'Set', 0, 2400), me('Glow', 'Set', 60, 2400), fx('stars', 'shiver')]),
   R('', sees(PL), [heal('Other', 1), fx('glow_motes', 'shiver')], [prop('Me', 'Glow', 'Ge', 50), near(PL, 5)], cd=100),
@@ -103,7 +103,7 @@ C('softstone', 'Softstone', 'Softstones', "A boulder that kept company with moss
 C('loafhound', 'Loafhound', 'Loafhounds', "It was left to prove overnight and it did. Warm, crusty, loyal, and stale by Thursday.",
   "\"I have a dog and it is bread.\"\nHabit: rises at dawn, by a third. Wants: to be near an oven. Friend: hullgrain. Counter: ducks. All of them.",
   'pet prey', 'Alive: 22, Mass: 8, Size: 14, Speed: 60, Jump: 40, Strength: 12, Flammable: 20, Fuel: 20, Edible: 60, Hunger: 15, Fearful: 25, Social: 55, Curious: 70, Tameable: 70, Smart: 25, Senses: 60, Charm: 70, Loud: 25',
-  22, 3, 'C99A5E 8A5A34 Cracks 35 DDB67E', 'plan: Quadruped, leg_pct: 70, neck_pct: 60, tail_pct: 90, head_pct: 125, girth_pct: 135, ears: 3',
+  22, 3, 'C99A5E 8A5A34 Cracks 35 DDB67E', 'plan: Quadruped, leg_pct: 70, neck_pct: 60, tail_pct: 90, head_pct: 125, girth_pct: 135, ears: 3, carry: "dog"',
   'warm_loaf 1-2 100', 'home_valley,chalk_downs,flatcrown_veldt,amber_grove 3 1 2 92 170 0 15', 'voice_mid', [
   R('It rises.', 'DayPhase(Dawn)', [me('Size', 'Add', 5, 9000), me('Charm', 'Set', 90, 9000), fx('steam', 'voice_mid')]),
   R('Fed grain, it is briefly two loaves.', ate(), [drop('warm_loaf'), fx('hearts', 'voice_mid')], cd=9000, b=(1, 1)),
@@ -278,7 +278,7 @@ C('twigling', 'Twigling', 'Twiglings', "A tree of about a year, out looking at p
 C('surfsteed', 'Surfsteed', 'Surfsteeds', "The seventh wave, if you are quick. On land it goes slower and slower until it is a wet place with a bridle.",
   "\"I rode the tide in and it bucked.\"\nHabit: gallops the waterline. Wants: the water. Friend: seaweed. Counter: walk inland; it cannot follow.",
   'mount grazer', 'Alive: 55, Mass: 45, Size: 40, Speed: 100, Jump: 40, Swimming: 100, Buoyant: 80, Wet: 60, Strength: 45, Conductive: 50, Edible: 10, Hunger: 12, Fearful: 45, Social: 65, Curious: 40, Tameable: 35, Smart: 35, Senses: 70, Charm: 50',
-  60, 8, '7FAAB2 EDF3EE Ripples 45 A4C6C8', 'plan: Quadruped, leg_pct: 135, neck_pct: 160, tail_pct: 190, head_pct: 85, girth_pct: 90, ears: 2, mane: true',
+  60, 8, '7FAAB2 EDF3EE Ripples 45 A4C6C8', 'plan: Quadruped, leg_pct: 135, neck_pct: 160, tail_pct: 190, head_pct: 95, girth_pct: 90, ears: 2, mane: true, carry: "horse"',
   'foam_mane 1-1 100, salt_pinch 1-2 100', 'shore,palm_strand,open_sea 5 2 4 88 100 0 15', 'splash', [
   R('Near water it is whole.', every(60), [heal('Me', 2), me('Speed', 'Set', 100, 200)], near(bl(id='water'), 4)),
   R('Inland it leaks.', every(100), [me('Speed', 'Set', 25, 110), fx('splash', 'splash')], '!' + near(bl(id='water'), 8)),

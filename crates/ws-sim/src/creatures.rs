@@ -309,11 +309,12 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     let enraged = aggr >= 75 && hp_pct + aggr as u32 > 100;
     let my_size = p.get(Prop::Size).max(1) as u32; let my_edible = p.get(Prop::Edible);
     let wants_item = p.has(Prop::Hunger) && fill < 60; let now = w.tick;
+    let by_houses = owner.0 == 0 && w.creatures.village_r > 0.0 && hdist(pos, Vec3::from(w.creatures.village)) < w.creatures.village_r + 20.0;
     let mut s = Seen::default();
     {
         let kinds = &w.creatures.kinds; let reg = &w.reg;
         w.ents.for_near(pos, r, |_, o| {
-            if o.brain.state == State::Dead { return; }
+            if o.brain.state == State::Dead || (o.kind == EntKind::Villager && o.brain.has(bit::DOWN)) { return; }
             let d = o.pos.distance(pos);
             if o.id != foe && d > r * (1.0 - o.props.get(Prop::Stealth) as f32 / 125.0) { return; }
             match o.kind {
@@ -335,7 +336,8 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
                 EntKind::Villager => {
                     if s.seen.len() < 4 { s.seen.push(o.id); }
                     if o.id == foe { s.foe_seen = true; nearer(&mut s.threat, d, o.id); }
-                    if enraged { nearer(&mut s.enemy, d, o.id); }
+                    // by day nothing wild picks a fight where people live
+                    if enraged && (night || !by_houses) { nearer(&mut s.enemy, d, o.id); }
                 }
                 EntKind::Item => {
                     if !s.item { s.item = true; s.seen.push(o.id); }
@@ -519,7 +521,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     let pack = e.brain.pack as usize;
     let range = if pack != 0 { w.creatures.packs.get(pack - 1).map(|p| p.r as f32).unwrap_or(40.0) } else { 40.0 };
     // wild hunters keep clear of where people live
-    if hunter && vr > 0.0 && owner.is_none() && !enraged && hdist(village, pos) < vr + 20.0 && st0 != State::Return {
+    if hunter && vr > 0.0 && owner.is_none() && (!enraged || !night) && hdist(village, pos) < vr + 20.0 && st0 != State::Return {
         let away = (Vec3::new(pos.x - village.x, 0.0, pos.z - village.z)).normalize_or_zero();
         let h = e.brain.home.center(); let d = if hdist(h, village) > vr + 30.0 { h } else { pos + away * 30.0 };
         e.brain.go(State::Return); e.brain.set_dest(d); return;
@@ -968,7 +970,7 @@ pub fn set_goal(w: &mut World, who: EntityId, goal: GoalKind, target: EntityId, 
     if !e.is_being() || e.brain.state == State::Dead { return; }
     let target = if target == who { EntityId::NONE } else { target };
     e.goal = goal; e.target = target; e.goal_at = at; e.goal_ticks = ticks; e.speed_pct = if speed_pct == 0 { 100 } else { speed_pct.min(200) };
-    if e.kind == EntKind::Villager { villager_body::on_goal(e, loaded); return; }
+    if e.kind == EntKind::Villager { if e.brain.has(bit::DOWN) { e.goal = GoalKind::Idle; e.target = EntityId::NONE; e.goal_ticks = 0; return; } villager_body::on_goal(e, loaded); return; }
     if ticks == 0 { e.goal_ticks = 200; }
     let here = e.pos; let has_at = at != BlockPos::default();
     let dest = if has_at { Vec3::new(at.x as f32 + 0.5, at.y as f32, at.z as f32 + 0.5) } else { here };

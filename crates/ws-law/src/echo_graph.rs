@@ -5,7 +5,7 @@ use super::{EchoState, Ref, Seed};
 use ws_types::*;
 
 /// Every `{word}` a text may use.
-pub const WORDS: &[&str] = &["subject", "kin", "tie", "child", "rival", "friend", "witness", "blamed", "heir", "successor", "holder", "smith", "stranger", "beast", "young", "pack", "item", "made", "place", "home", "valued", "role", "secret", "debt", "day", "days", "count", "village", "you"];
+pub const WORDS: &[&str] = &["subject", "kin", "tie", "child", "rival", "friend", "witness", "blamed", "heir", "successor", "holder", "smith", "stranger", "beast", "young", "pack", "item", "made", "place", "home", "valued", "role", "secret", "debt", "day", "days", "count", "village", "you", "what"];
 const TIES: &[&str] = &["wife", "husband", "sister", "brother", "grandchild", "grandmother", "grandfather", "mother", "father", "son", "daughter"];
 
 pub fn villager(key: Sym) -> Option<&'static AuthoredVillager> { ws_content::content().villagers.iter().find(|v| v.key == key) }
@@ -13,15 +13,24 @@ fn tie_word(note: &str) -> Option<&'static str> { TIES.iter().copied().find(|t| 
 /// "sister" seen from the other side.
 fn mirror(tie: &str) -> &'static str { match tie { "wife" => "husband", "husband" => "wife", "grandchild" => "grandmother", "grandmother" | "grandfather" => "grandchild", "mother" | "father" => "child", "son" | "daughter" => "parent", "sister" => "sister", "brother" => "brother", _ => "kin" } }
 
-/// Everyone tied to `key`, both directions: (other, affinity, tie word as the other would say it, debt owed to the other).
+/// Everyone tied to `key`, both directions: (other, affinity, what the other is to `key`, debt owed to the other).
 pub fn ties(key: Sym, mut f: impl FnMut(Sym, i8, &'static str, i32)) {
     let all = &ws_content::content().villagers;
     let debt = |note: &str| note.split_once("debt ").and_then(|(_, n)| n.split(' ').next()).and_then(|n| n.parse::<i32>().ok()).unwrap_or(0);
-    if let Some(v) = all.iter().find(|v| v.key == key) { for (who, aff, note) in &v.relations { f(*who, *aff, tie_word(note).map(mirror).unwrap_or(""), debt(note)); } }
-    for v in all.iter().filter(|v| v.key != key) { for (who, aff, note) in &v.relations { if *who == key && !villager(key).is_some_and(|me| me.relations.iter().any(|r| r.0 == v.key)) { f(v.key, *aff, tie_word(note).unwrap_or(""), -debt(note)); } } }
+    if let Some(v) = all.iter().find(|v| v.key == key) { for (who, aff, note) in &v.relations { f(*who, *aff, tie_word(note).unwrap_or(""), debt(note)); } }
+    for v in all.iter().filter(|v| v.key != key) { for (who, aff, note) in &v.relations { if *who == key && !villager(key).is_some_and(|me| me.relations.iter().any(|r| r.0 == v.key)) { f(v.key, *aff, tie_word(note).map(mirror).unwrap_or(""), -debt(note)); } } }
 }
 
 impl EchoState {
+    /// Settlers and strangers: what ws-mind told us when we first saw them.
+    fn met(&self, key: Sym) -> Option<&super::Person> { if key.is_none() { None } else { self.people.iter().find(|p| p.key == key) } }
+    pub(super) fn job_of(&self, key: Sym) -> Sym { villager(key).map(|v| v.job).or_else(|| self.met(key).map(|p| p.job)).unwrap_or(Sym::NONE) }
+    pub(super) fn is_child(&self, key: Sym) -> bool { villager(key).map(|v| v.age).or_else(|| self.met(key).map(|p| p.age)).is_some_and(|a| a > 0 && a < 14) }
+    /// Everyone tied to `key`, wherever they live.
+    pub(super) fn bonds(&self, key: Sym, mut f: impl FnMut(Sym, i8, &'static str, i32)) {
+        if villager(key).is_some() { return ties(key, f); }
+        if let Some(p) = self.met(key) { for (k, aff, tie, debt) in &p.ties { f(*k, *aff, tie_word(tie.as_str()).unwrap_or(""), *debt as i32); } }
+    }
     pub(super) fn person_ref(&self, key: Sym) -> Option<Ref> { self.people.iter().find(|p| p.key == key && p.alive).map(|p| Ref { id: p.id, key: p.key, at: p.at, alive: true }) }
     pub(super) fn name_of(&self, r: &Ref) -> String {
         if r.id == EntityId::PLAYER { return "you".into(); }
@@ -36,16 +45,16 @@ impl EchoState {
         let best: std::cell::Cell<Option<(i32, Sym)>> = std::cell::Cell::new(None);
         let pick = |score: i32, k: Sym| { if self.person_ref(k).is_some() && k != subj && best.get().is_none_or(|b| score > b.0 || (score == b.0 && k < b.1)) { best.set(Some((score, k))); } };
         match slot {
-            Slot::Kin => ties(subj, |k, aff, tie, _| if !tie.is_empty() { pick(aff as i32, k) }),
-            Slot::Child => { ties(subj, |k, aff, _, _| if villager(k).is_some_and(|v| v.age < 14) { pick(aff as i32 + 100, k) }); if best.get().is_none() { for p in &self.people { if villager(p.key).is_some_and(|v| v.age < 14) { pick(p.said as i32, p.key); } } } }
-            Slot::Friend => ties(subj, |k, aff, tie, _| if tie.is_empty() && aff >= 30 && !taken(k) { pick(aff as i32, k) }),
-            Slot::Rival => ties(subj, |k, aff, _, _| if aff <= -10 { pick(-(aff as i32), k) }),
+            Slot::Kin => self.bonds(subj, |k, aff, tie, _| if !tie.is_empty() { pick(aff as i32, k) }),
+            Slot::Child => { self.bonds(subj, |k, aff, _, _| if self.is_child(k) { pick(aff as i32 + 100, k) }); if best.get().is_none() { for p in &self.people { if self.is_child(p.key) { pick(p.said as i32, p.key); } } } }
+            Slot::Friend => self.bonds(subj, |k, aff, tie, _| if tie.is_empty() && aff >= 30 && !taken(k) { pick(aff as i32, k) }),
+            Slot::Rival => self.bonds(subj, |k, aff, _, _| if aff <= -10 { pick(-(aff as i32), k) }),
             // Nobody saw: the one the dead quarrelled with is the one the village looks at. Failing that, the newest face.
-            Slot::Blamed => { if !seed.secret { return None; } ties(subj, |k, aff, _, _| if aff <= -10 { pick(-(aff as i32), k) }); if best.get().is_none() { for p in self.people.iter().filter(|p| villager(p.key).is_none() && p.alive) { pick(p.id.0 as i32, p.key); } } }
-            Slot::Heir => { ties(subj, |k, aff, tie, _| if !tie.is_empty() { pick(aff as i32 + 50, k) } else if aff >= 30 { pick(aff as i32, k) }); }
-            Slot::Successor => { let job = villager(subj).map(|v| v.job); ties(subj, |k, aff, _, _| pick(aff as i32 / 2 + if villager(k).map(|v| v.job) == job { 100 } else { 0 }, k)); if let Some(v) = villager(subj) { for (who, _, note) in &v.relations { if note.contains("apprentice") { pick(200, *who); } } } }
-            Slot::Holder => { ties(subj, |k, _, _, d| if d != 0 { pick(d.abs(), k) }); if best.get().is_none() { for p in self.people.iter().filter(|p| p.alive && p.key != subj) { pick(-(super::flat2(p.at, seed.at).min(1 << 30) as i32), p.key); } } }
-            Slot::Smith => { for p in self.people.iter().filter(|p| p.alive) { if villager(p.key).is_some_and(|v| v.job.as_str() == "smith") { pick(1, p.key); } } }
+            Slot::Blamed => { if !seed.secret { return None; } self.bonds(subj, |k, aff, _, _| if aff <= -10 { pick(-(aff as i32), k) }); if best.get().is_none() { for p in self.people.iter().filter(|p| villager(p.key).is_none() && p.alive) { pick(p.id.0 as i32, p.key); } } }
+            Slot::Heir => { self.bonds(subj, |k, aff, tie, _| if !tie.is_empty() { pick(aff as i32 + 50, k) } else if aff >= 30 { pick(aff as i32, k) }); }
+            Slot::Successor => { let job = self.job_of(subj); self.bonds(subj, |k, aff, _, _| pick(aff as i32 / 2 + if job.is_some() && self.job_of(k) == job { 100 } else { 0 }, k)); if let Some(v) = villager(subj) { for (who, _, note) in &v.relations { if note.contains("apprentice") { pick(200, *who); } } } }
+            Slot::Holder => { self.bonds(subj, |k, _, _, d| if d != 0 { pick(d.abs(), k) }); if best.get().is_none() { for p in self.people.iter().filter(|p| p.alive && p.key != subj) { pick(-(super::flat2(p.at, seed.at).min(1 << 30) as i32), p.key); } } }
+            Slot::Smith => { for p in self.people.iter().filter(|p| p.alive) { if self.job_of(p.key).as_str() == "smith" { pick(1, p.key); } } }
             Slot::Witness => { for id in &seed.witnesses { if let Some(p) = self.people.iter().find(|p| p.id == *id && p.alive) { return Some(Ref { id: p.id, key: p.key, at: p.at, alive: true }); } } return None; }
             Slot::Valued => return self.valued(w),
             Slot::Home => return w.bases().iter().min_by_key(|b| (super::flat2(b.0, self.player), b.0)).map(|b| Ref { at: b.0, alive: true, ..Default::default() }),
@@ -72,19 +81,19 @@ impl EchoState {
             "kin" => person(Slot::Kin, out, "their people"), "child" => person(Slot::Child, out, "a child"), "rival" => person(Slot::Rival, out, "an old rival"), "friend" => person(Slot::Friend, out, "a friend of theirs"),
             "witness" => person(Slot::Witness, out, "nobody"), "blamed" => person(Slot::Blamed, out, "a stranger"), "heir" => person(Slot::Heir, out, "whoever is left"), "successor" => person(Slot::Successor, out, "somebody new"),
             "holder" => person(Slot::Holder, out, "somebody"), "smith" => person(Slot::Smith, out, "the smith"), "stranger" => person(Slot::Stranger, out, "a stranger"),
-            "tie" => { let kin = self.carrier(w, seed, Slot::Kin).map(|r| r.key); let mut t = ""; ties(subj, |k, _, tie, _| if Some(k) == kin && !tie.is_empty() { t = tie }); out.push_str(if t.is_empty() { "kin" } else { t }); }
+            "tie" => { let kin = self.carrier(w, seed, Slot::Kin).map(|r| r.key); let mut t = ""; self.bonds(subj, |k, _, tie, _| if Some(k) == kin && !tie.is_empty() { t = tie }); out.push_str(if t.is_empty() { "kin" } else { t }); }
             "beast" | "young" => { let r = self.carrier(w, seed, if name == "beast" { Slot::Beast } else { Slot::Young }); out.push_str("the "); kind(r.map(|r| r.key).unwrap_or(subj), false, out); }
             "pack" => kind(self.carrier(w, seed, Slot::Pack).map(|r| r.key).unwrap_or(subj), true, out),
             "item" => { let k = self.carrier(w, seed, Slot::Item).map(|r| r.key).unwrap_or(subj); match self.items.iter().find(|i| i.thing.key == k && !i.name.is_empty()) { Some(i) => out.push_str(&i.name), None => { out.push_str("the "); out.push_str(&self.thing_name(reg, k)); } } }
             "made" => { let k = self.carrier(w, seed, Slot::Item).map(|r| r.key).unwrap_or(subj); out.push_str(&self.made_of(reg, k)); }
             "place" => out.push_str(&super::place_name(w, seed.at)), "home" => out.push_str(if w.bases().is_empty() { "your camp" } else { "your door" }),
             "valued" => match self.valued(w) { Some(r) if reg.species_ix.contains_key(&r.key) && villager(r.key).is_none() => { out.push_str("your "); kind(r.key, false, out); } Some(r) if !r.id.is_none() => out.push_str(&self.name_of(&r)), _ => out.push_str("your home") },
-            "role" => out.push_str(villager(subj).map(|v| v.job.as_str()).unwrap_or("neighbour")),
-            "secret" => out.push_str(villager(subj).map(|v| v.secret.trim_end_matches('.')).filter(|s| !s.is_empty()).unwrap_or("something nobody was ever told")),
-            "debt" => { let mut d: Option<(i32, Sym)> = None; ties(subj, |k, _, _, owed| if owed != 0 && d.is_none_or(|x| owed.abs() > x.0.abs()) { d = Some((owed, k)); }); let mine = self.carrier(w, seed, Slot::Holder).map(|r| r.key); match d { Some((n, k)) if Some(k) == mine => out.push_str(&n.abs().to_string()), Some((n, k)) => { let who = villager(k).map(|v| v.name.as_str()).unwrap_or("someone"); if n > 0 { out.push_str(&format!("{} to {who}", n)); } else { out.push_str(&format!("{} from {who}", -n)); } } None => out.push_str("nothing to anyone") } }
+            "role" => { let j = self.job_of(subj); out.push_str(if j.is_none() || j.as_str() == "villager" { "neighbour" } else { j.as_str() }) },
+            "secret" => out.push_str(villager(subj).map(|v| v.secret.as_str()).or_else(|| self.met(subj).map(|p| p.secret.as_str())).map(|s| s.trim_end_matches('.')).filter(|s| !s.is_empty()).unwrap_or("something nobody was ever told")),
+            "debt" => { let mut d: Option<(i32, Sym)> = None; self.bonds(subj, |k, _, _, owed| if owed != 0 && d.is_none_or(|x| owed.abs() > x.0.abs()) { d = Some((owed, k)); }); let mine = self.carrier(w, seed, Slot::Holder).map(|r| r.key); match d { Some((n, k)) if Some(k) == mine => out.push_str(&n.abs().to_string()), Some((n, k)) => { let who = self.person_ref(k).map(|r| self.name_of(&r)).or_else(|| villager(k).map(|v| v.name.clone())).unwrap_or_else(|| "someone".into()); if n > 0 { out.push_str(&format!("{} to {who}", n)); } else { out.push_str(&format!("{} from {who}", -n)); } } None => out.push_str("nothing to anyone") } }
             "day" => out.push_str(&format!("day {}", seed.tick / w.settings().ticks_per_day().max(1) + 1)),
             "days" => { let d = w.tick().saturating_sub(seed.tick) / w.settings().ticks_per_day().max(1); out.push_str(&match d { 0 => "earlier today".to_string(), 1 => "a day ago".to_string(), n => format!("{n} days ago") }); }
-            "count" => out.push_str(&seed.count.to_string()), "village" => out.push_str("Wrenfold"), "you" => out.push_str(if self.title.is_empty() { "you" } else { &self.title }),
+            "count" => out.push_str(&seed.count.to_string()), "village" => out.push_str(if seed.village.is_empty() { "Wrenfold" } else { &seed.village }), "what" => out.push_str(&seed.line), "you" => out.push_str(if self.title.is_empty() { "you" } else { &self.title }),
             _ => {}
         }
     }

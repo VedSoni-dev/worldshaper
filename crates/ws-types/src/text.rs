@@ -10,6 +10,8 @@ pub fn clean(s: &str, max: usize) -> String {
         if space { out.push(' '); n += 1; space = false; if n >= max { break; } }
         out.push(c); n += 1;
     }
+    // cut in the middle of a gap: no space at the end, so that cleaning twice is cleaning once
+    if out.ends_with(' ') { out.pop(); }
     out
 }
 

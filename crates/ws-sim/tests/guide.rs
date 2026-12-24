@@ -134,7 +134,8 @@ fn a_pit_grows_steps() {
     let yaw = w.player.yaw; let mut said = false;
     for t in 0..500 { settle(&mut w); w.advance(&[Command::Move(MoveInput { yaw, jump: t % 12 < 3, ..Default::default() })]); let n = notes(&mut w).0; if !n.is_empty() || t % 10 == 0 && t < 200 { eprintln!("t{t} y{} jumps{} pit{:?} stairs{} last_note{} tick{}", w.player.pos.y, w.guide.pit_jumps, w.guide.per.iter().find(|p| p.0.as_str() == "pit").map(|p| p.1), w.guide.stairs, w.guide.last_note, w.tick); } if n.iter().any(|s| s.0 == "pit") { said = true; break; } }
     assert!(said, "nobody noticed the pit");
-    run(&mut w, 3, &[]);
+    // land first: the note may come in the middle of a jump
+    run(&mut w, 20, &[Command::Move(MoveInput { yaw, ..Default::default() })]);
     // one neighbour of the hole floor is now a step with air above it
     let floor = BlockPos::from_vec(w.player.pos + glam::Vec3::new(0.0, 0.2, 0.0));
     assert!(Face::SIDES.iter().any(|f| { let s = floor.step(*f); w.solid(s) && !w.solid(s.up()) && !w.solid(s.up().up()) }), "no step beside the hole floor");
@@ -152,4 +153,18 @@ fn the_guide_is_saved_with_the_world() {
     run(&mut a, 300, &[]); run(&mut b, 300, &[]);
     assert_eq!(a.guide, b.guide);
     assert_eq!(a.state_hash(), b.state_hash());
+}
+
+#[test]
+fn whoever_is_talked_to_stays_until_the_talk_is_over() {
+    let mut w = world(WorldSettings { villager_count: 12, ..quiet() });
+    let snap = |w: &World| { let mut s = Snapshot::default(); w.snapshot(&mut s); s };
+    run(&mut w, 40, &[]);
+    let id = snap(&w).ents.iter().find(|e| e.kind == EntKind::Villager).map(|e| e.id).expect("somebody lives here");
+    let at = snap(&w).ents.iter().find(|e| e.id == id).unwrap().pos;
+    run(&mut w, 2, &[Command::Teleport { x: at.x + 1.5, y: at.y, z: at.z }]);
+    run(&mut w, 1, &[Command::Say { to: id, words: "hello".into() }]);
+    run(&mut w, 200, &[]);
+    let s = snap(&w); let e = s.ents.iter().find(|e| e.id == id).unwrap();
+    assert!(s.hud.talk.is_some(), "the talk ended by itself"); assert!(e.pos.distance(s.player.pos) < 5.0, "walked off: {}", e.pos.distance(s.player.pos));
 }

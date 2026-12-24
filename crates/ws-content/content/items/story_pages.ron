@@ -1,0 +1,23 @@
+// The Nine Leaves as things: torn pages of one book. One of each in a world (ws-law/src/story_pages.rs keeps count). Each does, very
+// faintly and only for whoever holds it, the piece of the law that is written on it. They do not burn. They were written by
+// somebody who had thought of that.
+[
+(key: "page_sound", name: "Leaf 1: What We All Sing", lore: "'What the whole valley sings at The Count shall be so.' Seven hands have held the margin. If you hum near it, it hums a third above.", tags: ["treasure", "page"], props: {Mass: 1, Loud: 12, Magic: 40, Value: 60}, look: (base: 0xE9DCC0, accent: 0x6B4F6E, pattern: Runes, contrast: 40), icon: "cloth", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Used, do: [Emit(signal: "chime", r: 12), Fx(fx: "ripple", sound: "hum")], cooldown: 100)]),
+(key: "page_heat", name: "Leaf 2: No Cold Hearth", lore: "'No hearth in this valley shall go cold.' Warm to the touch, always, about as warm as a hand that has just let go of yours.", tags: ["treasure", "page"], props: {Mass: 1, Heat: 14, Magic: 40, Value: 60}, look: (base: 0xEAD6AE, accent: 0xB8632E, pattern: Runes, contrast: 40), icon: "cloth", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Every(ticks: 100), do: [ModProp(who: Owner, prop: Heat, op: Add, v: 6, dur: 110)])]),
+(key: "page_water", name: "Leaf 3: Water Where It Is Wanted", lore: "'Water shall go where it is wanted.' Water-stained, which is fair. Set down on a slope it is always a little damp on the uphill side.", tags: ["treasure", "page"], props: {Mass: 1, Wet: 20, Buoyant: 60, Magic: 40, Value: 60}, look: (base: 0xDCD8C4, accent: 0x4C8FB5, pattern: Runes, contrast: 40), icon: "cloth", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Used, do: [SetFlag(at: Target, flag: Burning, on: false), SetFlag(at: Target, flag: Wet, on: true), Fx(fx: "splash", sound: "splash")], cooldown: 100)]),
+(key: "page_scale", name: "Leaf 4: Room for One More", lore: "'There shall be room at every table for one more.' However you fold it there is a corner left over.", tags: ["treasure", "page"], props: {Mass: 1, Charm: 20, Magic: 40, Value: 60}, look: (base: 0xEBDDC0, accent: 0x7A6A42, pattern: Runes, contrast: 40), icon: "cloth", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Every(ticks: 100), do: [ModProp(who: Owner, prop: Charm, op: Add, v: 8, dur: 110)])]),
+(key: "page_gravity", name: "Leaf 5: No One Shall Fall", lore: "'No one shall fall to their death in this valley.' Let go of it and it thinks about it first.", tags: ["treasure", "page"], props: {Levity: 40, Magic: 40, Value: 60}, look: (base: 0xE6E0D2, accent: 0x8AA0B8, pattern: Runes, contrast: 40), icon: "cloth", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Every(ticks: 100), do: [ModProp(who: Owner, prop: Levity, op: Add, v: 10, dur: 110)])]),
+(key: "page_light", name: "Leaf 6: The Dark Means No Harm", lore: "'Nothing in the dark of this valley shall mean us harm.' Chewed at one corner, by something that had a right to.", tags: ["treasure", "page"], props: {Mass: 1, Glow: 18, Magic: 40, Value: 60}, look: (base: 0xE9DCC0, accent: 0x4A4E58, pattern: Runes, contrast: 45), icon: "cloth", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Every(ticks: 100), do: [ModProp(who: Owner, prop: Stealth, op: Add, v: 10, dur: 110)])]),
+(key: "page_space", name: "Leaf 7: No Door Shut", lore: "'No door in this valley shall be shut against a neighbour.' It will not stay in an envelope.", tags: ["treasure", "page"], props: {Mass: 1, Magic: 40, Value: 60}, look: (base: 0xE4D8C6, accent: 0x9A6A3A, pattern: Runes, contrast: 40), icon: "cloth", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Used, do: [Emit(signal: "open_sesame", r: 6), Fx(fx: "dust", sound: "open")], cooldown: 60)]),
+(key: "page_direction", name: "Leaf 8: Every Road Home", lore: "'Every road in this valley shall lead home.' Put it in your pocket and your feet have opinions.", tags: ["treasure", "page"], props: {Mass: 1, Magic: 40, Value: 60}, look: (base: 0xE9DCC0, accent: 0x54718A, pattern: Runes, contrast: 40), icon: "cloth", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Every(ticks: 100), do: [ModProp(who: Owner, prop: Speed, op: Add, v: 3, dur: 110)])]),
+(key: "page_time", name: "Leaf 9: Odra", lore: "'Odra Venn shall not grieve.' Four words. Folded very small, for a long time, by somebody who took it out to read more often than she will tell you.", tags: ["treasure", "page"], props: {Mass: 1, Dread: 10, Magic: 40, Value: 60}, look: (base: 0xE2D2B4, accent: 0xB0302A, pattern: Runes, contrast: 50), icon: "cloth", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Used, do: [Fx(fx: "tears", sound: "voice_low")], cooldown: 100)]),
+]

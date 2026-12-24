@@ -18,6 +18,11 @@ pub struct Light {
     pub(crate) scratch: LightScratch,
     /// Columns waiting for a full relight after a law changed Opaque or Glow, nearest handled first.
     relight: Vec<ColumnPos>,
+    /// Light of a relight in the making. Nothing of it is shown until every column has its own: old light beside new would leak into it
+    /// and never be taken back.
+    fresh: std::collections::BTreeMap<ColumnPos, [Arc<LightSection>; 8]>,
+    /// The table differs from the one columns are generated with (a law on Opaque or Glow): a new column has to be lit again here.
+    pub(crate) lawful: bool, plain: LightTable,
     /// Columns that became active and still have to join their light to their neighbours', oldest first.
     /// Joining one column's borders costs about 0.3 ms whatever the operation count says, so a few per tick.
     pub(crate) joining: std::collections::VecDeque<ColumnPos>,
@@ -27,7 +32,9 @@ pub struct Light {
     pub last_nodes: u32,
 }
 impl Light {
-    pub fn new(reg: &Registry) -> Light { Light { engine: LightEngine::new(), table: LightTable::new(reg), scratch: LightScratch::default(), relight: Vec::new(), joining: Default::default(), known: reg.blocks.len(), last_nodes: 0 } }
+    pub fn new(reg: &Registry) -> Light { Light { engine: LightEngine::new(), table: LightTable::new(reg), scratch: LightScratch::default(), relight: Vec::new(), fresh: Default::default(), lawful: false, plain: LightTable::new(reg), joining: Default::default(), known: reg.blocks.len(), last_nodes: 0 } }
+    /// A block changed in a column whose new light was already worked out: it is worked out again when they all change over.
+    #[inline] pub(crate) fn touched(&mut self, c: ColumnPos) { if !self.fresh.is_empty() { self.fresh.remove(&c); } }
     pub fn backlog(&self) -> usize { self.engine.pending() + self.relight.len() * 4096 + self.joining.len() * 32 }
 }
 
@@ -52,11 +59,22 @@ impl LightWorld for ColumnMap {
 /// Tick phase "light": at most `limits::LIGHT_NODES_PER_TICK` operations; the rest waits in order.
 pub fn step(w: &mut World) {
     // a law changed how blocks pass or give light: relight a few columns per tick
-    for _ in 0..4 {
-        let Some(c) = w.lightq.relight.pop() else { break };
-        let l = &mut w.lightq;
-        if let Some(col) = w.cols.get_mut(c) { col.col.light_with(&l.table, &mut l.scratch); col.mesh_dirty = 0xFF; for v in &mut col.version { *v = v.wrapping_add(1); } l.engine.column_added(c); }
-        w.cols.any_mesh_dirty = true;
+    if !w.lightq.relight.is_empty() {
+        for _ in 0..4 {
+            let Some(c) = w.lightq.relight.pop() else { break };
+            let l = &mut w.lightq;
+            if let Some(col) = w.cols.get(c) { let mut own = col.col.clone(); own.light_with(&l.table, &mut l.scratch); l.fresh.insert(c, own.light); }
+        }
+        // all of them at once, then their borders
+        if w.lightq.relight.is_empty() {
+            let fresh = std::mem::take(&mut w.lightq.fresh); w.lightq.engine.clear();
+            for i in 0..w.cols.order.len() {
+                let c = w.cols.order[i]; let l = &mut w.lightq; let Some(col) = w.cols.get_mut(c) else { continue };
+                match fresh.get(&c) { Some(light) => col.col.light = light.clone(), None => col.col.light_with(&l.table, &mut l.scratch) }
+                col.mesh_dirty = 0xFF; for v in &mut col.version { *v = v.wrapping_add(1); } l.engine.column_added(c);
+            }
+            w.lightq.joining.clear(); w.cols.any_mesh_dirty = true;
+        }
     }
     for _ in 0..JOIN_PER_TICK { let Some(c) = w.lightq.joining.pop_front() else { break }; if w.cols.has(c) { w.lightq.engine.column_added(c); } }
     let l = &mut w.lightq;
@@ -71,6 +89,7 @@ pub fn registry_changed(w: &mut World) {
     let same = (0..known as u32).all(|i| t.get(BlockId(i as u16)) == w.lightq.table.get(BlockId(i as u16)));
     w.lightq.table = t; w.lightq.known = w.reg.blocks.len();
     if same { return; }
+    let l = &mut w.lightq; l.lawful = (0..known as u32).any(|i| l.plain.get(BlockId(i as u16)) != l.table.get(BlockId(i as u16))); l.fresh.clear();
     let pc = BlockPos::from_vec(w.player.pos).column();
     let mut all = w.cols.order.clone();
     all.sort_by(|a, b| b.dist2(pc).cmp(&a.dist2(pc)).then(a.cmp(b))); // popped from the back: nearest first

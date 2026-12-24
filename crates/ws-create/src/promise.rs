@@ -226,6 +226,7 @@ pub fn deed_of(r: &Rule) -> Option<Deed> {
             Effect::SetFlag { flag: Flag::Wet, on: true, .. } => Some((Act::Soak, Whom::Any)), Effect::SetFlag { flag: Flag::Charged, on: true, .. } => Some((Act::Shock, Whom::Any)),
             Effect::Damage { who, kind, .. } => Some((match kind { DamageKind::Fire => Act::Ignite, DamageKind::Cold => Act::Freeze, DamageKind::Shock => Act::Shock, DamageKind::Poison => Act::Poison, _ => Act::Harm }, who_whom(*who))),
             Effect::Heal { who, .. } => Some((Act::Heal, who_whom(*who))),
+            Effect::Push { who: Who::Me, dir, .. } if *dir != PushDir::Up => None, // a lunge is how it moves, not what it does
             Effect::Push { who, dir, .. } => Some((match dir { PushDir::Up => if *who == Who::Me { Act::Hop } else { Act::Launch }, PushDir::Toward => Act::Pull, _ => Act::Push }, who_whom(*who))),
             Effect::Teleport { who, .. } => Some((Act::Teleport, who_whom(*who))), Effect::Spawn { what: SpawnRef::Same, .. } => Some((Act::Split, Whom::Any)), Effect::Spawn { .. } => Some((Act::Spawn, Whom::Any)), Effect::Drop { .. } => Some((Act::Drop, Whom::Any)),
             Effect::Spread { .. } => Some((Act::Spread, Whom::Blocks)), Effect::Transform { who, .. } => Some((Act::Transform, who_whom(*who))), Effect::Consume => Some((Act::Vanish, Whom::Itself)),
@@ -234,10 +235,10 @@ pub fn deed_of(r: &Rule) -> Option<Deed> {
             Effect::Goal { who: Who::Me, goal, .. } => match goal { GoalKind::Follow => Some((Act::Follow, Whom::Any)), GoalKind::Flee => Some((Act::Flee, Whom::Any)), GoalKind::Attack => Some((Act::Hunt, Whom::Any)), GoalKind::Guard => Some((Act::Guard, Whom::Any)), GoalKind::Worship => Some((Act::Worship, Whom::Any)), GoalKind::Take => Some((Act::Steal, Whom::Any)), _ => None },
             Effect::Goal { goal, .. } => match goal { GoalKind::Sleep => Some((Act::Sleep, Whom::Any)), GoalKind::Follow => Some((Act::Befriend, Whom::Any)), GoalKind::Flee => Some((Act::Scare, Whom::Any)), _ => None },
             Effect::Feel { mood, .. } => Some((match mood { Mood::Joy => Act::Cheer, Mood::Fear => Act::Scare, Mood::Anger => Act::Anger, Mood::Sorrow => Act::Sadden, Mood::Awe => Act::Awe, _ => Act::Cheer }, Whom::Any)),
-            Effect::Break { .. } => Some((Act::Break, Whom::Blocks)),
+            Effect::Break { at: Where::Here, .. } => Some((Act::Vanish, Whom::Itself)), Effect::Break { .. } => Some((Act::Break, Whom::Blocks)),
             Effect::SetBlock { to: BlockRef::Form(f), .. } => Some((match f { Form::Frozen => Act::Freeze, Form::Melted => Act::Melt, Form::Withered | Form::Rotted => Act::Wither, Form::Burnt => Act::Ignite, Form::Soaked => Act::Soak, _ => Act::Transform }, Whom::Blocks)),
             Effect::SetBlock { to: BlockRef::Air, .. } => Some((Act::Absorb, Whom::Blocks)), Effect::SetBlock { .. } => Some((Act::Transform, Whom::Blocks)), Effect::SetLevel { .. } => Some((Act::Fertilize, Whom::Blocks)),
-            Effect::Emit { .. } => Some((Act::Pack, Whom::Any)), _ => None,
+            Effect::Emit { .. } if matches!(r.on, Trigger::Hurt | Trigger::Sees { .. } | Trigger::Died { .. }) => Some((Act::Pack, Whom::Any)), _ => None,
         };
         if d.is_some() { found = d; break; }
     }
@@ -252,11 +253,19 @@ fn deed_text(d: &Deed, kind: ThingKind) -> String {
     joined(&[d.act.verb(), if matches!(d.act, Act::Explode | Act::Sing | Act::Howl | Act::Hop | Act::Sparkle | Act::Vanish | Act::Split | Act::Smoke | Act::Steam | Act::Rain | Act::Storm | Act::Snow | Act::Fog | Act::Clear | Act::Pack | Act::Spread | Act::Drop | Act::Spawn) { "" } else { whom_text(d.whom) }, &whens.join(" ")])
 }
 
+/// Can a visitor with ordinary things bring about the moment this rule waits for?
+fn stageable(r: &Rule) -> bool {
+    let plain = |s: &Sel| s.id.is_none() && s.tag.is_none() && s.need.is_empty();
+    (match &r.on { Trigger::Touched { by: s } | Trigger::Hit { by: s } | Trigger::Broken { by: s } | Trigger::Died { by: s } => plain(s), Trigger::Strikes { .. } | Trigger::Sees { .. } | Trigger::Ate { .. } => true, Trigger::Counter { .. } | Trigger::Signal(_) | Trigger::Spoken { .. } | Trigger::NeighborChanged { .. } => false, _ => true })
+        && r.conds.iter().all(|c| when_of_cond(c).is_some() && !matches!(&c.c, Cond::Near { what, .. } if !plain(what)))
+}
 /// Promises of a draft that came without words (a fusion, an AI draft, a Director species, an import): what its
 /// rules do and what it most strongly is.
 pub fn of_creation(c: &Creation, base: Option<&Props>) -> Vec<Promise> {
     let kind = c.thing().kind; let mut out: Vec<Promise> = Vec::new();
     for r in make::rules(c) {
+        // a weakness is no promise, and a moment nobody can stage ("near a flock", "after the third time") is not one to test
+        if r.effects.iter().any(|e| matches!(e, Effect::Damage { who: Who::Me, .. } | Effect::ModProp { who: Who::Me, op: Math::Sub | Math::Min, .. })) || !stageable(r) { continue; }
         let Some(d) = deed_of(r) else { continue };
         let text = deed_text(&d, kind);
         if !out.iter().any(|p| p.text == text) { out.push(Promise::new(text, Check::Deed(d), Src::Draft)); }

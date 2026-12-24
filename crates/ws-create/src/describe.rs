@@ -352,7 +352,7 @@ fn run_clean(w: &[String], name: Option<String>, reg0: &Registry, deep: bool, to
     let revert = if from_world { Some(base.thing()) } else { None };
     let base_name = base.name().to_lowercase();
     let mut d = Draft::start(base, head_stem, seed);
-    d.words = w.join(" "); d.revert = revert; d.name = p.name.clone(); d.notes = notes;
+    d.words = w.join(" "); d.wit = top; d.revert = revert; d.name = p.name.clone(); d.notes = notes;
     if let Some((h, surf)) = &head { d.plain = naming::title(&typed(h, surf, lx).unwrap_or_else(|| h.word().to_string())); d.young = if h.young.is_empty() { lx.root(h).young.clone() } else { h.young.clone() }; }
     else {
         d.plain = match kind { ThingKind::Creature => "Creature", ThingKind::Item => "Thing", ThingKind::Spell => "Spell", _ => "Block" }.into(); d.inherited.clear();

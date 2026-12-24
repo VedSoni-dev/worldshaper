@@ -12,7 +12,7 @@
 // ---- emergent reactions ----
 (id: "steam", needs: [(Heat, 40), (Wet, 40)], adds: [(Levity, 25)], act: Steam, adj: "Steam", weak: Cold, pat: Swirl, tint: 0xD8DCE0, note: "Steam: heat meets water, so it hisses and gives off vapour."),
 (id: "ember", needs: [(Heat, 40), (Alive, 40)], kinds: [Creature], act: Ignite, adj: "Ember", weak: Wet, pat: Veins, note: "Ember: heat in something alive. Whatever it strikes catches fire."),
-(id: "molten", needs: [(Heat, 60), (Fluid, 30)], kinds: [Block], act: Melt, adj: "Molten", weak: Wet, pat: Veins, note: "Molten: it melts what can melt around it."),
+(id: "molten", needs: [(Heat, 45), (Fluid, 20)], kinds: [Block], act: Melt, adj: "Molten", weak: Wet, pat: Veins, note: "Molten: it melts what can melt around it."),
 (id: "forge", needs: [(Heat, 50), (Hard, 55)], kinds: [Block, Item], adds: [(Glow, 25), (Sharp, 10)], adj: "Forged", weak: Wet, pat: Cracks, tint: 0xC8643C, note: "Forged: hot and hard, it glows from within."),
 (id: "frost", needs: [(Cold, 40), (Wet, 40)], kinds: [Block, Creature], act: Freeze, when: Always, adj: "Frost", weak: Heat, pat: Frost, note: "Frost: cold and wet, it freezes water near it."),
 (id: "glide", needs: [(Cold, 40), (Slick, 40)], kinds: [Block], adds: [(Slick, 20)], adj: "Glide", weak: Heat, note: "Glide: slicker than ice."),

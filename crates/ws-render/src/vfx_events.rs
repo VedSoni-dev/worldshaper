@@ -152,13 +152,15 @@ impl Vfx {
         ents.hit(who, by, dir, p, stop, kill, now);
         if soft || calm { ents.pop(who, -0.8 * p); }
         let (c1, c2) = damage_tones(kind);
+        // at arm's length a star of the usual size would be the whole view; reduced flashes make it small and thin
+        let room = (near / 3.5).clamp(0.4, 1.0) * if soft { 0.55 } else { 1.0 }; let strength = if soft { 0.55 } else { 1.0 };
         let release = now + stop;
         let feet = body.map(|b| b.0).unwrap_or(at - Vec3::Y * 0.9);
         let tall = body.map(|b| b.2).unwrap_or(1.2);
         // contact: a small hard star, held through the freeze
-        self.add(Fx::burst(at, 0.22 + 0.5 * p, 8.0 + 6.0 * p).col(INK, c1).life(0.09 + stop).grow(0.8, 1.0).at(now));
+        self.add(Fx::burst(at, (0.22 + 0.5 * p) * room, 8.0 + 6.0 * p).col(INK, c1).life(0.09 + stop).grow(0.8, 1.0).at(now));
         // release: the blow goes through. Star, a line of force, things thrown.
-        self.add(Fx::burst(at, 0.5 + 1.5 * p, 10.0 + 9.0 * p).col(c1, PAPER).life(0.13 + 0.1 * p).at(release));
+        self.add(Fx::burst(at, (0.5 + 1.5 * p) * room, 10.0 + 9.0 * p).alpha(strength).col(c1, PAPER).life(0.13 + 0.1 * p).at(release));
         self.add(Fx::ribbon(at - dir * (0.2 + 0.5 * p), at + dir * (0.9 + 2.6 * p), 0.015, 0.05 + 0.1 * p).col(c1, PAPER).life(0.2 + 0.08 * p).head(0.3).tail(0.3, 1.0).at(release));
         if power >= 25 {
             let side = dir.cross(Vec3::Y).normalize_or(Vec3::X);
@@ -176,8 +178,8 @@ impl Vfx {
         if kill {
             // the last blow: a second, wider star in ink, and a ring standing in the air where the body was
             let (r, u) = (self.ev.basis.1, self.ev.basis.2);
-            self.add(Fx::burst(at, 1.1 + 1.6 * p, 19.0).col(INK, c1).life(0.22).at(release + 0.02));
-            self.add(Fx::ring(feet + Vec3::Y * tall * 0.5, r * tall * 0.5, u * tall * 0.5, 0.09).col(PAPER, c1).life(0.28).grow(0.6, 1.9).fade(0.35).at(release));
+            self.add(Fx::burst(at, (1.1 + 1.6 * p) * room, 19.0).alpha(strength).col(INK, c1).life(0.22).at(release + 0.02));
+            self.add(Fx::ring(feet + Vec3::Y * tall * 0.5, r * tall * 0.5 * room, u * tall * 0.5 * room, 0.09).col(PAPER, c1).life(0.28).grow(0.6, 1.9).fade(0.35).at(release));
         }
         // the camera takes it too, less with distance
         let k = p * if who == EntityId::PLAYER { 1.0 } else if by == EntityId::PLAYER { 0.75 } else { 0.5 } / (1.0 + near * 0.1);

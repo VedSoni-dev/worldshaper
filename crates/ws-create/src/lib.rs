@@ -16,6 +16,7 @@ pub mod repair;
 pub mod tools;
 pub mod truth;
 pub mod world;
+pub mod wit;
 pub mod worth;
 use ws_types::*;
 
@@ -42,7 +43,7 @@ pub use tools::{craft_plan, dig_ticks, hit_damage, tool_stats, ToolStats};
 /// Problems in the word and reaction data, empty when all is well.
 pub fn data_errors() -> Vec<String> {
     let lx = lexicon::lexicon();
-    let mut out: Vec<String> = lx.errors.iter().chain(&make::reactions().1).cloned().collect();
+    let mut out: Vec<String> = lx.errors.iter().chain(&make::reactions().1).chain(&wit::table().1).cloned().collect();
     // What another language's word or a borrowed name is read as must itself be understood, word for word.
     for e in lx.entries.iter().filter(|e| matches!(e.c, lexicon::Class::Alias | lexicon::Class::Echo)) {
         let lost: Vec<String> = describe::lex_tokens(&lexicon::tokens(&e.like, 32), lx).into_iter().filter(|t| t.lex.is_none() && !t.comma && t.num.is_none()).map(|t| t.text).collect();

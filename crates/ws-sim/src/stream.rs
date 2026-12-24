@@ -172,6 +172,7 @@ fn place(w: &mut World, mut col: Column) {
     let pos = col.pos;
     // edits this session that the provider may not have seen yet win (usually already applied at `provide`)
     apply_parked(w, &mut col);
+    if w.lightq.lawful { let l = &mut w.lightq; col.light_with(&l.table, &mut l.scratch); }
     let mut edited = 0u8; let mut dirty = 0u8;
     for sy in 0..COLUMN_SECTIONS { if let Some(p) = w.parked.remove(&pos.section(sy)) { edited |= 1 << sy; if p.taken.is_none() { dirty |= 1 << sy; } } }
     // a wrap collision (after a long teleport) evicts the old column properly first

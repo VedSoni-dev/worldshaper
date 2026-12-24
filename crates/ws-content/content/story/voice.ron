@@ -85,4 +85,46 @@
 (key: "countersign", lines: [
   "'Fair.'", "'I'd have put it stronger.'", "'Against. But write that I was asked.'", "'Hm.'", "'Provided somebody tells the sheep.'", "'For, with a grudge.'", "'I don't understand it and I'm for it.'", "'Ask me again in winter.'", "'Mark me, we sang worse ones.'",
 ]),
+
+// ------------------------------------------------------------------ the pages as things
+(key: "page_down", lines: [
+  "You have put it down, at {place}. It lies very flat. It has had practice.",
+  "On the ground, at {place}. I have made a note of the spot. Somebody should.",
+  "You let go of it at {place}. It was torn out once already. I expect that it thinks this is the same thing.",
+  "Left at {place}. If that was on purpose, it is a good place. If it was not, it is the same place.",
+]),
+(key: "page_hidden", lines: [
+  "In a crate, at {place}. That is what the last person did with it, too.",
+  "Shut in a crate at {place}. I shall not tell anyone. I shall only write it down.",
+  "You have hidden it at {place}. I should say that nobody will look there. I should have said so last time as well.",
+]),
+(key: "page_back", lines: [
+  "You have it again. It has a new crease.",
+  "Back in the pack. I had left the line open.",
+  "There it is. I was not worried. I had written 'not worried' and underlined it.",
+]),
+(key: "page_beast", lines: [
+  "A {beast} has it. It went off with the page in its mouth, looking pleased. They can't read. I have always assumed that they can't read.",
+  "The {beast} took it. I don't think that it is theft if they only liked the look of it. I'd still go after it.",
+]),
+(key: "page_lost", lines: [
+  "I can't see it any more. It is not on the ground and it is not in anybody's hands. Lost things in this country come ashore in the end, sorted by size. Give it a day.",
+  "Gone. Under something, or down something. It doesn't drown. It floats, and it goes where lost things go, and it waits there with the spoons.",
+]),
+(key: "page_given", lines: [
+  "For me? It's got writing on it. It's got YOUR writing on it.",
+  "I'll keep it safe. What is it? No. Don't tell me. I'll keep it safe.",
+  "My grandmother had a bit of paper like this. She burned it. It didn't burn.",
+  "It's warm. No, it isn't. What a funny thing to give a person.",
+  "Are you sure you want ME to have this?",
+]),
+(key: "page_returned", lines: [
+  "Here. I'd got used to it. That was starting to bother me.",
+  "Take it. I read it every night. I still don't know what it wants.",
+  "It's yours. I think that it's been yours the whole time.",
+]),
+(key: "hearing_short", lines: [
+  "{n} of nine. I can count, whatever they say in the village. There are trays with nothing on them. You can go and fetch the rest, and I would. Or you can stand there until I begin without them. That will be a statement as well.",
+  "You have brought {n}. The other places are laid too. I will wait a little. I have some practice at it. Then I will begin, and the gaps will be read into the book like everything else.",
+]),
 ]

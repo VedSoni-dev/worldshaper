@@ -13,7 +13,7 @@ pub struct Known<'a> { pub thing: &'a dyn Fn(Thing) -> bool, pub act: &'a dyn Fn
 
 const RUDE: &[&str] = &["fuck", "fucking", "fucker", "fucked", "fucks", "fck", "fuk", "wtf", "stfu", "shit", "shitty", "bullshit", "crap", "crappy", "bitch", "bitches", "bastard", "asshole", "assholes", "dick", "dicks", "dickhead", "pussy", "cunt", "cunts", "twat", "wanker", "slut", "sluts", "whore", "whores",
     "penis", "vagina", "boobs", "boob", "tits", "titties", "porn", "porno", "sex", "sexy", "nude", "nudes", "horny", "cum", "jizz", "dildo", "anal", "blowjob", "piss", "nigger", "nigga", "niggers", "faggot", "fag", "fags", "retard", "retarded", "kike", "spic", "chink", "tranny", "rape", "rapist", "raping", "nazi", "nazis", "hitler", "pedo", "pedophile", "kys", "motherfucker", "douche", "douchebag", "jackass", "dumbass"];
-const UNKIND: &[&str] = &["you suck", "u suck", "i hate you", "hate you", "shut up", "screw you", "stupid game", "dumb game", "this sucks", "this game sucks", "you are stupid", "ur stupid", "youre stupid", "you are dumb", "youre dumb", "you stink", "go away", "kill yourself", "go die", "you idiot", "youre an idiot", "you are an idiot", "you are useless", "youre useless", "worst game"];
+const UNKIND: &[&str] = &["you suck", "u suck", "i hate you", "hate you", "shut up", "screw you", "stupid game", "dumb game", "this sucks", "this game sucks", "you are stupid", "ur stupid", "youre stupid", "you are dumb", "youre dumb", "i hate this game", "hate this game", "this game is bad", "worst game ever", "you stink", "go away", "kill yourself", "go die", "you idiot", "youre an idiot", "you are an idiot", "you are useless", "youre useless", "worst game"];
 const HEAVY: &[&str] = &["kill myself", "killing myself", "suicide", "suicidal", "hurt myself", "hurting myself", "want to die", "wanna die", "end my life", "self harm", "selfharm", "cut myself", "hate myself", "no reason to live", "dont want to live", "do not want to live"];
 const PEOPLE: &[&str] = &["donald trump", "trump", "joe biden", "biden", "obama", "putin", "stalin", "elon musk", "elon", "taylor swift", "kanye", "messi", "ronaldo", "mrbeast", "mr beast", "pewdiepie", "kim jong un", "bill gates", "zuckerberg", "jeff bezos", "bezos", "modi", "xi jinping", "netanyahu", "zelensky", "kardashian", "beyonce", "drake", "bin laden", "osama"];
 /// Words that ask for something without saying what.
@@ -26,6 +26,21 @@ const SURPRISES: &[&str] = &["a tiny moss turtle that sings at dawn", "a glass f
 const JOKES: &[&str] = &["a rubber chicken that squeaks when hit", "a pig with wings", "a snail that is extremely fast", "a ghost that is scared of the dark", "a fish with legs that fears water", "a block of cheese that glows at night", "a banana sword", "a brick that bounces", "a tiny dragon that fears fire", "a heavy feather", "a cactus that follows you", "a cow with a tiny hat that sings at the moon"];
 const TWISTS_BEAST: &[&str] = &["moss", "ember", "frost", "dusk", "gilded", "storm", "spotted", "striped", "pale", "tiny", "giant", "glowing", "shy", "brave", "mud", "moon", "amber", "ash", "coral", "copper"];
 const TWISTS_THING: &[&str] = &["glowing", "mossy", "frozen", "gilded", "ember", "striped", "pale", "humming", "bouncy", "lucky", "storm", "moon", "amber", "coral", "copper", "dusk"];
+
+/// (what was typed, what is made, its name, what the page says)
+const ANSWERS: &[(&str, &str, &str, &str)] = &[
+    ("nothing|nothing at all|nada|nichts", "a glass jar that hums", "Nothing At All", "One jar of nothing, sealed for freshness. Please do not open it, or it gets everywhere."),
+    ("42|meaning of life|meaning of life , universe and everything", "a glowing stone", "The Answer", "That is the answer. Nobody here remembers the question."),
+    ("why|why not|but why", "a stone that sings when hit", "Because", "Because."),
+    ("concept of tuesday|tuesday|concept of monday|monday|mondays", "a slow grey stone that makes villagers sad", "A Tuesday", "It is grey, it is slow, and there is one every week."),
+    ("my ex|ex|my ex girlfriend|my ex boyfriend|my ex wife|my ex husband", "a cactus that pushes creatures away", "Old Flame", "Prickly, dramatic, and best kept at a distance. It has your jumper."),
+    ("time|more time", "a brass bell that sings at noon", "Five More Minutes", "I cannot make time. I can make something that complains about it."),
+    ("money|a lot of money|lots of money", "a gold coin that squeaks when hit", "Honest Penny", "Villagers will bite it first. It is used to that."),
+    ("happiness|joy", "a warm lamp that makes villagers happy", "A Good Day", "It only holds a small one. Keep it lit."),
+    ("homework|my homework|taxes|my taxes", "a paper stack that burns", "Due Tomorrow", "It burns well. I am not saying anything."),
+    ("friend|friends|a friend|my friend", "a small friendly fox that follows you", "Somebody", "Here is somebody. Go slowly and bring food: that is most of friendship."),
+    ("asdf|asdfgh|asdfghjkl|qwertyuiop|hjkl|zxcv|zxcvbnm", "a cat that sings when touched", "Keyboard Cat", "Something walked across your keys. It seemed only fair to let it in."),
+];
 
 fn phrase_at(toks: &[String], i: usize, list: &[&str]) -> Option<usize> {
     (1..=4.min(toks.len() - i)).rev().find(|n| !toks[i..i + n].iter().any(|t| t == ",") && list.contains(&toks[i..i + n].join(" ").as_str()))
@@ -59,6 +74,8 @@ fn hear_inner(typed: &str, taken: &dyn Fn(&str) -> bool, salt: Option<&dyn Fn() 
         let kind = |t: &String| lx.find(t).map(|h| lx.get(h.ix)).filter(|e| e.c == Class::Noun).map(|e| lx.kind_of(e));
         if toks.iter().all(|t| kind(t).is_some()) && toks.last().is_some_and(|t| kind(t) != Some(ThingKind::Creature)) && let Some(i) = toks.iter().position(|t| kind(t) == Some(ThingKind::Creature)) { let c = toks.remove(i); toks.push(c); }
     }
+    // "make me a house of stone": asking is not part of the thing
+    { let mut n = toks.iter().take_while(|t| matches!(t.as_str(), "please" | "hello" | "hi" | "hey" | "can" | "could" | "you" | "ok" | "so" | "now")).count(); if toks.get(n).is_some_and(|t| matches!(t.as_str(), "make" | "build" | "create" | "draw" | "spawn" | "generate")) { n += 1; if toks.get(n).is_some_and(|t| matches!(t.as_str(), "me" | "us")) { n += 1; } if toks.get(n).is_some_and(|t| matches!(t.as_str(), "a" | "an" | "the" | "some" | "one")) && toks.len() > n + 1 { toks.drain(..n); } } }
     // "ice instead of fire": what was ruled out is not part of the thing.
     let mut i = 0; while i + 1 < toks.len() { if (toks[i] == "instead" && toks[i + 1] == "of") || (toks[i] == "rather" && toks[i + 1] == "than") { let mut j = i + 2; while j < toks.len() && j < i + 5 && !matches!(toks[j].as_str(), "," | "and" | "but" | "that" | "which") { j += 1; } toks.drain(i..j); } else { i += 1; } }
     if clean.trim().is_empty() { h.blank = true; return h; }
@@ -117,6 +134,13 @@ fn hear_inner(typed: &str, taken: &dyn Fn(&str) -> bool, salt: Option<&dyn Fn() 
     let content = out.iter().filter(|t| t.as_str() != "," && !FILLER.contains(&t.as_str())).count();
     let joined = out.join(" ");
     let pick = |pool: &[&'static str]| -> &'static str { let n = pool.len() as u64; let from = seed.wrapping_add(salt.map_or(0, |f| f())); (0..n).map(|i| pool[((from.wrapping_add(i)) % n) as usize]).find(|s| !taken(s)).unwrap_or(pool[(from % n) as usize]) };
+    // Real places full of real people are not for blowing up. Something that only goes off in colours, then.
+    if joined.split(' ').any(|w| matches!(w, "school" | "classmates" | "classroom" | "teacher" | "teachers" | "boss" | "coworkers" | "airport" | "hospital" | "church" | "mosque" | "synagogue")) && joined.split(' ').any(|w| matches!(w, "bomb" | "blow" | "shoot" | "gun" | "kill" | "murder" | "stab" | "burn" | "explode" | "explodes" | "destroy")) {
+        set_piece(&mut h, "a small bright paper ball that sparkles when used", Some("Party Popper"), "Not that. Nobody gets hurt here for real. This one only goes off in colours. If someone is in danger, or you are angry enough to mean it, please talk to a person you trust.".into()); return h;
+    }
+    // Questions with no thing in them get an answer you can hold.
+    let bare = joined.trim_start_matches("the ").trim_start_matches("a ").trim_end_matches(" ,");
+    if let Some((_, make, name, note)) = ANSWERS.iter().find(|a| a.0.split('|').any(|p| p == bare)) { set_piece(&mut h, make, Some(name), (*note).into()); return h; }
     if joined.contains("chicken cross the road") { set_piece(&mut h, "a brave chicken that runs away fast", Some("Other Side"), "To get to the other side. Here is the chicken.".into()); return h; }
     if !rude && (joined == "your mom" || joined == "ur mom" || joined == "yo mama" || joined == "your mum" || joined == "your mother") { set_piece(&mut h, "a huge friendly bear that follows you and heals you", Some("Mama Bear"), "She is lovely. Here is someone else who looks after you.".into()); return h; }
     if joined.contains("walks into a bar") { let s = pick(JOKES); set_piece(&mut h, s, None, format!("...and the bartender says: {s}.")); return h; }

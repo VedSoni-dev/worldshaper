@@ -52,6 +52,20 @@ pub struct Famous {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Echo { pub holes: Vec<Hole>, pub letters: Vec<Letter>, pub trials: Vec<Trial>, pub famous: Option<Famous>, pub graveyard: BlockPos }
 
+impl Echo {
+    /// Drops whatever a damaged or foreign save points at that does not exist. `n` = number of people.
+    pub(crate) fn validate(&mut self, n: Vid) {
+        let ok = |v: Vid| v < n || v == PLAYER || v == NOBODY;
+        self.holes.truncate(64); self.letters.truncate(64); self.trials.truncate(16);
+        self.holes.retain(|h| h.who < n && ok(h.by) && ok(h.filled_by) && ok(h.heir) && ok(h.blamed));
+        for h in &mut self.holes { h.last_words = ws_types::text::clean(&h.last_words, limits::SAY_LEN); }
+        self.letters.retain(|l| l.from < n && ok(l.holder)); for l in &mut self.letters { l.text = ws_types::text::clean(&l.text, limits::SAY_LEN); }
+        self.trials.retain(|t| ok(t.accused) && t.victim < n && ok(t.culprit));
+        if self.famous.as_ref().is_some_and(|f| !ok(f.holder) || !ok(f.wanter)) { self.famous = None; }
+        if let Some(f) = &mut self.famous { f.name = ws_types::text::clean(&f.name, limits::NAME_LEN); f.fame = f.fame.min(100); }
+    }
+}
+
 // ---------- what the echo engine may ask ----------
 #[derive(Clone, Debug, PartialEq)] pub struct Bond { pub from: EntityId, pub to: EntityId, pub affinity: i8, pub tie: Sym, pub grudge: bool }
 #[derive(Clone, Debug, PartialEq)] pub struct Sighting { pub who: EntityId, pub tick: u32, pub kind: MemKind, pub about: Term, pub first_hand: bool, pub weight: u8 }
@@ -106,7 +120,8 @@ impl MindState {
         // What they had goes to the heir: debts both ways, quarrels at half, the secret, the stock on their shelf.
         if heir < PLAYER {
             let rels: ArrayVec<Relation, 16> = self.people[d as usize].rel.clone();
-            for r in rels.iter().filter(|r| r.other < PLAYER && r.other != heir && !self.people[r.other as usize].dead) {
+            for r in rels.iter() {
+                if r.other >= PLAYER || r.other == heir || self.people[r.other as usize].dead { continue; }
                 if r.debt != 0 { let h = self.rel_mut(heir, r.other); h.debt = h.debt.saturating_add(r.debt); let back = self.rel_mut(r.other, heir); back.debt = back.debt.saturating_sub(r.debt); }
                 if r.flags & R_GRUDGE != 0 { let cur = self.rel_of(heir, r.other).affinity as i32; let half = r.affinity as i32 / 2; if cur > half { let h = self.rel_mut(heir, r.other); h.affinity = half as i8; h.flags |= R_RIVAL; } self.clan_strain(heir, r.other, -10); }
             }
@@ -202,7 +217,8 @@ impl MindState {
             let r = self.rel_of(v, hole.who);
             let unwilling = r.flags & (R_MENTOR | R_KIN | R_SPOUSE) == 0 && self.people[v as usize].need(PURPOSE) >= 50;
             let old = self.people[v as usize].job;
-            { let p = &mut self.people[v as usize]; p.old_job = old; p.job = hole.job; p.skill = if r.flags & R_MENTOR != 0 { 70 } else { 45 }; p.work = self.people[hole.who as usize].work; p.unwilling = unwilling; p.stock = [1; 4]; }
+            let place = self.people[hole.who as usize].work;
+            { let p = &mut self.people[v as usize]; p.old_job = old; p.job = hole.job; p.skill = if r.flags & R_MENTOR != 0 { 70 } else { 45 }; p.work = place; p.unwilling = unwilling; p.stock = [1; 4]; }
             self.echo.holes[hi].filled_by = v; self.echo.holes[hi].unwilling = unwilling;
             let job_name = d.jobs[d.job(hole.job) as usize].name.to_lowercase();
             let extra = [("job", job_name.clone())];
@@ -420,6 +436,21 @@ impl MindState {
         f.holder = v; f.lent_day = self.day; f.stolen = false; f.misused = false; true
     }
     /// The player asks for it back from whoever has it. True when it is handed over.
+    /// The player hands over the thing everybody talks about, on loan or for good.
+    pub(crate) fn lent(&mut self, v: Vid, thing: Thing, tick: u64, ops: &mut Vec<Op>) {
+        self.people[v as usize].convo.pending = Pending::None;
+        self.affect(v, PLAYER, 12, 8, 0);
+        let what = Term::of_thing(thing); let now = self.now;
+        self.remember(v, Memory { tick: now, kind: MemKind::Helped, who: Term::YOU, what, weight: 80, valence: 30, src: NOBODY, ..Default::default() });
+        self.speak(v, "famous", "lent", &Slots { thing: what, ..Default::default() }, tick, 2, true, ops);
+    }
+    /// Somebody they grieve for died by the player's hand, and they know it.
+    pub(crate) fn blood(&self, v: Vid) -> Option<Vid> {
+        let d = self.people[v as usize].grief.1;
+        if d == NOBODY || d == v { return None; }
+        let h = self.hole_of(d)?;
+        (h.by == PLAYER && (h.seen || self.hold(v, self.vid_term(PLAYER), &[Pred::Killed], 60).is_some())).then_some(d)
+    }
     pub(crate) fn famous_demanded(&mut self, v: Vid, thing: Thing, ops: &mut Vec<Op>) -> Option<bool> {
         let f = self.echo.famous.clone()?;
         if f.thing != thing || f.holder != v { return None; }

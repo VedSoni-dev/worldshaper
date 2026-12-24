@@ -32,7 +32,7 @@ impl MindState {
         match self.people[o as usize].activity { Activity::Work | Activity::Trade => "at work", Activity::Gather | Activity::Socialize | Activity::Haul => "on the square", Activity::Sleep | Activity::Eat | Activity::Hide => "at home", Activity::Worship => "at prayers", Activity::Secret => "off on some business nobody's meant to ask about", Activity::Follow => "trailing after you", Activity::Watch => "keeping watch over something", _ => "wandering about" }
     }
     fn top_bad_mem(&self, v: Vid) -> Option<Memory> { self.people[v as usize].mem.iter().filter(|m| m.who == Term::YOU && m.kind.bad()).max_by_key(|m| (m.weight, m.tick)).copied() }
-    fn seller_of(&self, thing: Thing, not: Vid) -> Option<Vid> { (0..self.people.len() as Vid).find(|o| *o != not && self.job_of(*o).sells.contains(&thing)) }
+    fn seller_of(&self, thing: Thing, not: Vid) -> Option<Vid> { (0..self.people.len() as Vid).find(|o| *o != not && !self.people[*o as usize].dead && self.job_of(*o).sells.contains(&thing)) }
 
     /// Things in sight of this conversation: nearby creatures and named places. Used for "the subject is right there".
     fn look_around(&mut self, v: Vid, w: &dyn WorldRead) {

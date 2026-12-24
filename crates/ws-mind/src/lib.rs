@@ -246,7 +246,7 @@ impl MindState {
                 self.gather_mark = mark;
                 let present: Vec<Vid> = (0..n as Vid).filter(|v| { let p = &self.people[*v as usize]; !p.dead && p.activity == Activity::Gather }).collect();
                 self.gather_round(&present, w.registry(), ops, tick);
-                if slot == 2 { self.grudge_stories(&present, tick, ops); }
+                if slot == 2 { self.grudge_stories(&present, tick, ops); self.hold_trials(&present, tick, ops); }
             }
         }
         let hour_ix = self.now / self.hticks;
@@ -422,6 +422,8 @@ impl MindState {
         if self.first_word.as_ref().is_some_and(|c| c.0 >= n) { self.first_word = None; }
         self.roads.truncate(250); let nr = self.roads.len(); self.links.retain(|l| (l.0 as usize) < nr && (l.1 as usize) < nr); self.links.truncate(1000); self.river.truncate(16); self.bridges.truncate(4);
         self.works.queue.truncate(works::QUEUE_CAP); self.works.torches = self.works.torches.min(works::TORCH_CAP); self.works.flowers = self.works.flowers.min(works::FLOWER_CAP);
+        self.echo.validate(n);
+        for p in &mut self.people { if !ok(p.grief.1) { p.grief = Default::default(); } p.green = p.green.min(90); }
         self.setup.clear(); self.cache = Cache::default();
     }
 }

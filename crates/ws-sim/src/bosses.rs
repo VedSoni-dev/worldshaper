@@ -475,7 +475,8 @@ fn do_op(w: &mut World, f: &mut Fight, op: &ArenaOp, j: &mut Job) -> bool {
     let now = w.tick; let center = Vec3::from(f.center); let who = f.who;
     let at = w.ents.get(who).map(|e| e.pos).unwrap_or(center);
     let seed = (j.list as u64) << 8 | j.idx as u64;
-    let rnd = |i: u64| Rng::new(w.seed, f.began, who.0 as u64, seed ^ i << 16);
+    let world_seed = w.seed;
+    let rnd = |i: u64| Rng::new(world_seed, f.began, who.0 as u64, seed ^ i << 16);
     let cell = |w: &World, p: Vec3| floor_y(w, p.x, p.z, center.y + 1.0).map(|y| BlockPos::new(p.x.floor() as i32, y as i32, p.z.floor() as i32));
     let free = |w: &World, q: BlockPos| { let c = q.center(); let p = w.player.pos; let mut any = (p.x - c.x).abs() < 1.2 && (p.z - c.z).abs() < 1.2 && (p.y - c.y).abs() < 2.5; w.ents.for_near(c, 1.6, |_, o| { if o.is_being() { any = true; } }); !any };
     match op {

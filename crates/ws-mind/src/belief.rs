@@ -222,7 +222,7 @@ impl MindState {
     fn opposing(&self, v: Vid, c: &Claim) -> (u8, u16) {
         self.people[v as usize].beliefs.iter().filter(|b| self.claims.get(b.claim as usize).is_some_and(|r| opposes(&r.claim, c))).map(|b| (b.conf, b.claim)).max().unwrap_or((0, NO_CLAIM))
     }
-    pub(crate) fn population(&self) -> u32 { self.people.len().max(1) as u32 }
+    pub(crate) fn population(&self) -> u32 { self.people.iter().filter(|p| !p.dead).count().max(1) as u32 }
 
     /// A listener hears a claim from a speaker. Applies the acceptance formula of villagers.md section 5 and returns what happened.
     pub(crate) fn hear(&mut self, v: Vid, speaker: Vid, cid: u16, ctx: HearCtx, reg: &Registry) -> Heard {
@@ -288,6 +288,7 @@ impl MindState {
         if self.gossip.len() < GOSSIP_RING { self.gossip.push(rec); } else { let at = self.gossip_at as usize % GOSSIP_RING; self.gossip[at] = rec; }
         self.gossip_at = self.gossip_at.wrapping_add(1);
         if delta >= 10 { self.remember(v, Memory { tick: now, kind: MemKind::Told, who: self.vid_term(speaker), claim: cid, weight: (10 + delta / 2).min(60) as u8, valence: 0, src: NOBODY, ..Default::default() }); }
+        if conf >= 60 && before < 60 { self.charge_lands(v, cid); }
         Heard { delta, raw, before, conf, why, opp: opp_id, mem, t: t as u8, p: p as u8, f: f.min(255) as u8 }
     }
 
@@ -475,7 +476,7 @@ impl MindState {
     // ---------- counting heads: rumour, custom, dogma, faded ----------
     pub(crate) fn recount(&mut self, cid: u16) {
         let (mut h, mut s, mut c) = (0u8, 0u8, 0u8);
-        for p in &self.people { let x = p.conf(cid); if x >= 30 { h += 1; }
+        for p in self.people.iter().filter(|p| !p.dead) { let x = p.conf(cid); if x >= 30 { h += 1; }
         if x >= 60 { s += 1; }
         if x >= 70 { c += 1; } }
         if let Some(st) = self.stats.get_mut(cid as usize) { st.holders = h; st.strong = s; st.convinced = c; }

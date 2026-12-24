@@ -236,6 +236,8 @@ pub struct Villager {
     /// Indexes into `MindState::factions`, 255 = none.
     pub clan: u8, pub faith: u8,
     pub stock: [u8; 4],
+    /// How good they are at their job, 0..=100. Newcomers to a dead person's work start low.
+    #[serde(default = "full")] pub skill: u8,
     pub activity: Activity, pub act_until: u32, pub goal_tick: u32, pub goal: GoalKind, pub goal_at: BlockPos, pub goal_target: EntityId,
     /// Long walks are done in legs: where the journey ends and what to do there.
     pub journey: (BlockPos, GoalKind),
@@ -301,3 +303,5 @@ pub struct PlayerRec {
 /// A thing the player named into being.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct Coined { pub key: Sym, pub name: String }
+
+fn full() -> u8 { 100 }

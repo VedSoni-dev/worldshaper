@@ -130,7 +130,7 @@ pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
             lab.ctx.stim = Stim::Idle; lab.run(70);
             hands_on(lab, ThingKind::Block, false);
             night_and_weather(lab, n, ThingKind::Block);
-            if n.dark() || d.props.get(Prop::Glow) > 0 { let was = lab.w.time.clock; crate::time::set_clock(&mut lab.w, lab.w.time.day_len() * 3 / 4); lab.run(3); f.night_light = [at(0, 1, 0), at(2, 0, 1), at(0, 0, 2)].iter().map(|p| lab.w.light_at(*p)).max().unwrap_or(0); crate::time::set_clock(&mut lab.w, was); lab.run(2); }
+            if n.dark() || d.props.get(Prop::Glow) > 0 { let was = lab.w.time.clock; { let t = lab.w.time.day_len() * 3 / 4; crate::time::set_clock(&mut lab.w, t); } lab.run(3); f.night_light = [at(0, 1, 0), at(2, 0, 1), at(0, 0, 2)].iter().map(|p| lab.w.light_at(*p)).max().unwrap_or(0); crate::time::set_clock(&mut lab.w, was); lab.run(2); }
             for (w, flag, stim) in [(When::Wet, Flag::Wet, Stim::Wet), (When::Burning, Flag::Burning, Stim::Burning), (When::Charged, Flag::Charged, Stim::Charged)] {
                 if !n.has(&[w]) { continue; }
                 lab.ctx.stim = stim; let p = at(0, 0, 0); let cell = lab.w.get_cell(p);
@@ -330,7 +330,7 @@ pub fn trial_building(reg: &Arc<Registry>, laws: &[Law], d: &StructureDef) -> Ve
     if total > 0 && wrong * 10 > total { out[0].1 = Verdict::Broken("part of it would not go down".into()); }
     if !plan.has_room() { return out; }
     // light at midnight where someone would stand
-    crate::time::set_clock(&mut lab.w, lab.w.time.day_len() * 3 / 4); lab.run(4);
+    { let t = lab.w.time.day_len() * 3 / 4; crate::time::set_clock(&mut lab.w, t); } lab.run(4);
     let best = plan.stand.iter().map(|c| lab.w.light_at(cell(*c)).max(lab.w.light_at(cell((c.0, c.1 + 1, c.2))))).max().unwrap_or(0);
     if out[3].1.kept() && best < 5 { out[3].1 = Verdict::Broken(format!("its lamp gives the room almost no light ({best})")); }
     lab.morning();
@@ -392,7 +392,7 @@ pub fn wild(reg: &Arc<Registry>, laws: &[Law], with: &[Creation], ticks: u32) ->
     let mut out = Wild::default();
     for c in with { if lab.register(c).is_none() { return out; } }
     // the hut: plank walls, thatch on top, a door to the east
-    for dy in 0..3 { for dz in -2..=2 { for dx in -2..=2 { if dx.abs() == 2 || dz.abs() == 2 { lab.set(at(HOUSE.0 + dx, dy, HOUSE.1 + dz), "plank"); } } } }
+    for dy in 0..3 { for dz in -2i32..=2 { for dx in -2i32..=2 { if dx.abs() == 2 || dz.abs() == 2 { lab.set(at(HOUSE.0 + dx, dy, HOUSE.1 + dz), "plank"); } } } }
     for dz in -2..=2 { for dx in -2..=2 { lab.set(at(HOUSE.0 + dx, 3, HOUSE.1 + dz), "thatch"); } }
     lab.set(at(HOUSE.0 + 2, 0, HOUSE.1), "door"); lab.set(at(HOUSE.0 + 2, 1, HOUSE.1), "air");
     for dx in -2..=2 { for dz in 6..=8 { lab.set(at(dx, -1, dz), "tilled_soil"); lab.set(at(dx, 0, dz), "hullgrain_crop"); } }

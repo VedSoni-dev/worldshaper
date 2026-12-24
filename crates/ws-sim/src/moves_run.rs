@@ -47,6 +47,7 @@ pub(crate) fn run(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl, m: &mut Move
     e.brain.look_at = m.target;
     let own = matches!(def.kind, MoveKind::Shield | MoveKind::Enrage | MoveKind::Summon | MoveKind::Roar);
     match m.stage {
+        Stage::Idle => {}
         Stage::Tell => {
             if tgt.is_none() && !flee && !own { finish(w, m, true); stand(w, e, k); return; }
             // some moves follow you through the whole tell, the fast ones commit early: that is when you step aside

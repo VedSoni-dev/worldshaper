@@ -85,7 +85,8 @@ impl MindState {
         let wake = if job.wake > 0.0 { job.wake } else { 5.0 };
         if !(wake..21.0).contains(&h) { return Activity::Sleep; }
         if h < wake + 1.0 { return Activity::Eat; }
-        if (12.0..13.0).contains(&h) || (18.0..19.0).contains(&h) { return Activity::Gather; }
+        // Nobody rings the hours in when the keeper is gone, and nobody stands beside someone the village has put out.
+        if ((12.0..13.0).contains(&h) || (18.0..19.0).contains(&h)) && !p.outcast && self.bell_kept() { return Activity::Gather; }
         if Self::work_hours(job, h) {
             if p.low_days >= 3 { return Activity::Wander; }
             // Nobody works beside a thing they hold cursed.
@@ -431,7 +432,7 @@ impl MindState {
         let mut best: Option<(i64, Vid)> = None;
         for (i, o) in self.people.iter().enumerate() {
             let o_id = i as Vid;
-            if o_id == v || !o.loaded || !o.activity.can_talk() || o.talk_cd > now { continue; }
+            if o_id == v || !o.loaded || o.outcast || !o.activity.can_talk() || o.talk_cd > now { continue; }
             let d = dist2(p.pos, o.pos); if d > reach { continue; }
             if p.grudge(o_id) || o.grudge(v) || self.feud_between(v, o_id).is_some_and(|f| f.heat <= -60) { continue; }
             let d = d + if p.last_partner == o_id { 1000 } else { 0 };
@@ -606,7 +607,7 @@ impl MindState {
             if !matches!(p.activity, Activity::Work | Activity::Trade) || p.sick_until > self.now { continue; }
             let job = self.job_of(v);
             for (good, rate) in &job.makes {
-                let mut made = *rate as u32;
+                let mut made = *rate as u32 * (100 - p.green.min(90) as u32) / 100;
                 if *good == Good::Meat && truce { made /= 2; }
                 for (need, per) in &job.uses { let have = self.ledger.stock[*need as usize]; made = made.min(have * 10 / (*per).max(1) as u32); }
                 for (need, per) in &job.uses { let s = &mut self.ledger.stock[*need as usize]; *s = s.saturating_sub(made * *per as u32 / 10); }
@@ -633,7 +634,8 @@ impl MindState {
                 self.recount(told);
             }
         }
-        if new_day { self.daily(w, ops); }
+        if new_day { self.daily(w, ops); self.echo_daily(w, ops); }
+        self.echo_hourly(w, ops);
         self.stage_check(w, ops, new_day);
         self.faction_check(w, ops, new_day);
         // Outcast: half the village holds that you stole, killed or lied.
@@ -657,6 +659,7 @@ impl MindState {
         let now = self.now; let day_t = self.hticks * 24; let tick = w.tick(); let reg = w.registry();
         self.ledger.day = self.day;
         for v in 0..self.people.len() as Vid {
+            if self.people[v as usize].dead { continue; }
             // Held beliefs fade a point a day unless heard again; convictions stay.
             { let p = &mut self.people[v as usize]; for b in p.beliefs.iter_mut() { if b.conf < 70 && now.saturating_sub(b.heard_tick) >= day_t && b.flags & B_SEEN == 0 { b.conf = b.conf.saturating_sub(if b.conf < 30 { 3 } else { 1 }); } } p.beliefs.retain(|b| b.conf >= 10); }
             { let p = &mut self.people[v as usize]; p.low_days = if matches!(p.mood, MoodKind::Low | MoodKind::Miserable) { p.low_days.saturating_add(1) } else { 0 }; }

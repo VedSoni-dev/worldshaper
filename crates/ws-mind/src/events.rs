@@ -74,7 +74,7 @@ impl MindState {
                 let v = self.vid(*to).or_else(|| if to.is_none() { self.witnesses(e.pos, 8, &mut ws); ws.first().copied() } else { None });
                 if let Some(v) = v { self.player_says(v, words, w, ops); }
             }
-            EventKind::Gave { to, thing, count } if by_player => { if let Some(v) = self.vid(*to) { self.gift(v, *thing, *count, w, ops); } }
+            EventKind::Gave { to, thing, count } if by_player => { if let Some(v) = self.vid(*to).filter(|v| !self.people[*v as usize].dead) { if self.famous_given(v, *thing) { self.lent(v, *thing, tick, ops); } else { self.gift(v, *thing, *count, w, ops); } } }
             EventKind::Traded { with, thing } if by_player => {
                 if let Some(v) = self.vid(*with) {
                     self.affect(v, PLAYER, 2, 1, 0); self.player.trades = self.player.trades.saturating_add(1);
@@ -140,24 +140,31 @@ impl MindState {
                 }
             }
             EventKind::Killed { who, species } => {
-                let dead = self.vid(*who);
+                let dead = self.vid(*who).filter(|d| !self.people[*d as usize].dead);
                 self.witnesses(e.pos, 24, &mut ws);
                 if let Some(d) = dead {
-                    // One of their own. Everyone who cared carries it.
+                    // One of their own. Everyone who cared carries it. Who did it is only known if somebody saw.
                     let dt = self.vid_term(d);
+                    let seen = ws.iter().any(|o| *o != d);
+                    let by = if by_player { PLAYER } else { self.vid(e.actor).unwrap_or(NOBODY) };
+                    let mut told: ArrayVec<Vid, 64> = ArrayVec::new();
                     for o in 0..self.people.len() as Vid {
                         if o == d { continue; }
                         let aff = self.rel_of(o, d).affinity as i32; let kin = self.rel_of(o, d).flags & (R_KIN | R_SPOUSE | R_FRIEND) != 0;
                         self.remember(o, Memory { tick: now, kind: MemKind::Death, who: dt, what: Term::NONE, weight: if kin || aff >= 40 { 90 } else { 50 }, valence: -60, src: NOBODY, ..Default::default() });
-                        if by_player && (kin || aff >= 40 || ws.contains(&o)) {
+                        if by_player && seen && (kin || aff >= 40 || ws.contains(&o)) {
+                            let _ = told.try_push(o);
                             self.remember(o, Memory { tick: now, kind: MemKind::Harmed, who: Term::YOU, what: dt, weight: 100, valence: -80, src: NOBODY, ..Default::default() });
                             { let r = self.rel_mut(o, PLAYER); r.loss = r.loss.saturating_add(200); }
                             if kin || aff >= 40 { self.affect(o, PLAYER, -80, -60, 40); } else { self.affect(o, PLAYER, -40, -30, 40); }
                         }
                         if ws.contains(&o) { self.people[o as usize].add_need(SAFETY, -40); }
                     }
-                    if by_player { let c = Claim::new(Term::YOU, Pred::Killed).about(dt); if self.facts.len() < 96 { self.facts.push(Fact { claim: c, tick: now, by: PLAYER, ongoing: false }); } let id = self.claim_id(c, PLAYER, now, NO_CLAIM, false); if id != NO_CLAIM { for &o in &ws { self.set_conf(o, id, 100, o); } } }
-                    let p = &mut self.people[d as usize]; p.loaded = false; p.activity = Activity::Idle; p.dead = true;
+                    if by_player { let c = Claim::new(Term::YOU, Pred::Killed).about(dt); if self.facts.len() < 96 { self.facts.push(Fact { claim: c, tick: now, by: PLAYER, ongoing: false }); } let id = self.claim_id(c, PLAYER, now, NO_CLAIM, false); if id != NO_CLAIM { for &o in &told { let saw = ws.contains(&o); self.set_conf(o, id, if saw { 100 } else { 85 }, if saw { o } else { ws.iter().copied().find(|x| *x != d).unwrap_or(o) }); if let Some(b) = self.people[o as usize].beliefs.iter_mut().find(|b| b.claim == id) { b.flags |= B_ACTED | if saw { B_SEEN } else { 0 }; } } self.recount(id); } }
+                    else if by < PLAYER && seen { let c = Claim::new(self.vid_term(by), Pred::Killed).about(dt); let id = self.claim_id(c, NOBODY, now, NO_CLAIM, false); if id != NO_CLAIM { for &o in ws.iter().filter(|o| **o != d && **o != by) { self.set_conf(o, id, 100, o); self.charge_lands(o, id); } self.recount(id); } }
+                    { let p = &mut self.people[d as usize]; p.loaded = false; p.activity = Activity::Idle; p.dead = true; }
+                    self.on_death(d, by, &ws, w, ops);
+                    self.people[d as usize].beliefs.clear();
                 } else if species.is_some() {
                     let kind = Term::new(TermKind::Creature, *species);
                     if by_player {
@@ -261,6 +268,7 @@ impl MindState {
                 for &o in &ws { self.people[o as usize].add_need(WONDER, 10); }
                 self.witness_mem(&ws, Memory { tick: now, kind: MemKind::SawMiracle, who: Term::YOU, what: Term::of_thing(*thing), weight: 45, valence: 10, src: NOBODY, n: 2, ..Default::default() });
                 if let Some(&o) = ws.first() { self.exclaim(o, "bark", "creation", &Slots::default(), tick, ops); }
+                if thing.kind == ThingKind::Item && !ws.is_empty() { let name = reg.name(*thing).to_string(); self.fame(*thing, &name, (30 + ws.len() * 4).min(70) as u8); }
             }
             EventKind::Cast { .. } | EventKind::Miscast { .. } if by_player => {
                 self.player.casts = self.player.casts.saturating_add(1);
@@ -374,6 +382,17 @@ impl MindState {
         self.remember(v, Memory { tick: now, kind: if asked { MemKind::Helped } else { MemKind::Gifted }, who: Term::YOU, what, weight: if asked { 70 } else { 30 }, valence: 25, src: NOBODY, ..Default::default() });
         // Enough to mend a grudge: twice what was lost.
         let rel = self.rel_of(v, PLAYER);
+        let blood = self.blood(v);
+        if let Some(dead) = blood {
+            // A death is not bought off. Owned up to, it can be paid down; not owned, the gift is an insult.
+            let s = Slots { thing: what, who: self.vid_term(dead), ..Default::default() };
+            if rel.owned {
+                let left = { let r = self.rel_mut(v, PLAYER); r.loss = r.loss.saturating_sub((value as u16).min(60)); r.loss };
+                self.affect(v, PLAYER, aff / 2, 1, -2);
+                if left == 0 && self.people[v as usize].grief.0 != GriefForm::Revenge { self.forgive(v, PLAYER, tick, ops); } else { self.speak(v, "thank", "blood_owned", &s, tick, 2, true, ops); }
+            } else { self.affect(v, PLAYER, -3, 0, 0); self.speak(v, "thank", "blood", &s, tick, 2, true, ops); }
+            return;
+        }
         let forgave = rel.flags & R_GRUDGE != 0 && value >= rel.loss as u32 * 2;
         self.affect(v, PLAYER, aff, trust, if asked { -10 } else { -2 });
         if forgave {

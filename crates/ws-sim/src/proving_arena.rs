@@ -71,7 +71,7 @@ pub fn pocket(reg: &Arc<Registry>, laws: &[Law]) -> World {
     ops::refresh_laws(&mut w, true);
     // clear weather that holds until the trial changes it, mid-morning
     w.time.weather = WeatherKind::Clear; w.time.weather_left = 40_000;
-    crate::time::set_clock(&mut w, w.time.day_len() / 8);
+    { let t = w.time.day_len() / 8; crate::time::set_clock(&mut w, t); }
     w.render.clear();
     w
 }

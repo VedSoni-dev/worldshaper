@@ -266,7 +266,7 @@ fn late(w: &World) -> bool { matches!(w.time.phase, Phase::Dusk | Phase::Night |
 fn night(w: &World) -> bool { matches!(w.time.phase, Phase::Night | Phase::Midnight | Phase::Moonrise) || w.time.clock >= w.time.day_half }
 /// In a hole: the cells a walker could reach from here (stepping up one at most) are few and none of them is higher than the feet.
 fn boxed_in(w: &World) -> bool {
-    let start = BlockPos::from_vec(w.player.pos + Vec3::new(0.0, 0.2, 0.0));
+    let start = floor_under(w);
     let mut seen: arrayvec::ArrayVec<BlockPos, 40> = arrayvec::ArrayVec::new(); seen.push(start);
     let mut i = 0;
     while i < seen.len() {
@@ -284,6 +284,9 @@ fn boxed_in(w: &World) -> bool {
     // a pit, not a plain: the rim is above the head somewhere close on every side
     Face::SIDES.iter().all(|f| (1..=6).any(|k| { let d = f.dir(); w.solid(BlockPos::new(start.x + d.x * k, start.y + 1, start.z + d.z * k)) }))
 }
+
+/// The cell the player's feet are in, or would be once a jump lands.
+fn floor_under(w: &World) -> BlockPos { let mut c = BlockPos::from_vec(w.player.pos + Vec3::new(0.0, 0.2, 0.0)); for _ in 0..3 { if w.solid(c.down()) { break; } c = c.down(); } c }
 
 type Slow = (u16, u16, u16, u32, u8);
 fn holds(w: &World, counts: &[u8; DEEDS], c: &When, n: &Near, novelty_at: u64, slow: Slow) -> bool {
@@ -548,13 +551,13 @@ fn present(w: &World) -> (Thing, u16) {
 fn root_stair(w: &mut World, st: &mut GuideState, d: &Data) -> bool {
     if st.stairs_day != w.time.day { st.stairs_day = w.time.day; st.stairs = 0; }
     if st.stairs >= 3 { return false; }
-    let feet = BlockPos::from_vec(w.player.pos + Vec3::new(0.0, 0.2, 0.0));
+    let feet = floor_under(w);
     let mut best: Option<(i32, Face)> = None;
     for f in Face::SIDES {
         let dir = f.dir();
-        // the stair ends where a walker can stand without help: free, headroom, ground under it
+        // the stair ends where it comes out into the open: free, headroom, and ground no more than a short drop below
         let mut n = None;
-        for i in 2..=12 { let s = BlockPos::new(feet.x + dir.x * i, feet.y + i - 1, feet.z + dir.z * i); if !w.is_loaded(s) { break; } if !w.solid(s) && !w.solid(s.up()) && w.solid(s.down()) { n = Some(i); break; } }
+        for i in 2..=14 { let s = BlockPos::new(feet.x + dir.x * i, feet.y + i - 1, feet.z + dir.z * i); if !w.is_loaded(s) { break; } if !w.solid(s) && !w.solid(s.up()) && (1..=3).any(|k| w.solid(s.offset(0, -k, 0))) { n = Some(i); break; } }
         if let Some(n) = n && best.is_none_or(|b| n < b.0) { best = Some((n, f)); }
     }
     let Some((n, f)) = best else { return false };

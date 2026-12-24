@@ -289,7 +289,7 @@ fn answered(w: &mut World, st: &mut ProvingState, id: u32, proven: Option<&Creat
     let Some(c) = proven else {
         st.refused += 1;
         let line = notes.first().cloned().unwrap_or_else(|| "It would not hold together.".into());
-        match p.what { Waiting::Director => { ops::retire_quiet(w, p.creation.thing()); } _ => { w.toast(&p.creation.name().to_string(), &line, sym!("page")); } }
+        match p.what { Waiting::Director => { ops::retire(w, p.creation.thing()); } _ => { w.toast(&p.creation.name().to_string(), &line, sym!("page")); } }
         if let Some(pg) = st.page.as_mut().filter(|pg| pg.id == id) { pg.done = true; pg.until = w.tick + PAGE_STAYS; }
         w.hud_dirty = true; return true;
     };

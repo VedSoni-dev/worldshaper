@@ -7,8 +7,8 @@ use ws_types::*;
 #[derive(Default)]
 pub struct SettingsEd {
     pub tab: usize,
-    key: String,
-    buf: String,
+    pub(super) key: String,
+    pub(super) buf: String,
 }
 
 pub const TABS: [(&str, Icon); 7] = [
@@ -68,6 +68,25 @@ pub(super) fn settings(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &mut A
         // A reading-width column: rows this short should not stretch across the whole sheet.
         let col = Rect::new(b.x, b.y, b.w.min(640.0), b.h);
         ui.scroll("settings_body", col, |ui| {
+            go_player = tab_body(ui, ed, data, app);
+            ui.space(16.0);
+        });
+        let (l, rest) = foot.split_left(120.0);
+        if ed.tab < 6 {
+            if ui.put(l).button("Reset Tab", ButtonKind::Quiet).clicked { reset_tab(app, ed.tab); ui.sound("click"); }
+            ui.tooltip("Put everything on this tab back to how it came");
+        }
+        let (d, _) = rest.split_right(120.0);
+        done = ui.put(d).button("Done", ButtonKind::Primary).clicked;
+    });
+    if go_player { h.open(Screen::Player); }
+    SheetResponse { visible: resp.visible, close: resp.close || done }
+}
+
+/// The rows of the current tab, in the current area. Returns true when "Edit Player" was pressed.
+pub(super) fn tab_body(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) -> bool {
+    let th = ui.th;
+    let mut go_player = false;
             match ed.tab {
                 0 => {
                     pick(ui, "Quality", &mut app.quality, Quality::ALL, &["Auto", "Low", "Medium", "High", "Ultra"], crate::os_str!("Auto picks for this Mac and eases off when it runs hot", "Auto picks for this PC and eases off when frames run slow"));
@@ -126,18 +145,7 @@ pub(super) fn settings(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &mut A
                     ui.text_in(r, if data.version.is_empty() { "Development build" } else { &data.version }, TextStyle::Callout, th.ink1, Align::Right);
                 }
             }
-            ui.space(16.0);
-        });
-        let (l, rest) = foot.split_left(120.0);
-        if ed.tab < 6 {
-            if ui.put(l).button("Reset Tab", ButtonKind::Quiet).clicked { reset_tab(app, ed.tab); ui.sound("click"); }
-            ui.tooltip("Put everything on this tab back to how it came");
-        }
-        let (d, _) = rest.split_right(120.0);
-        done = ui.put(d).button("Done", ButtonKind::Primary).clicked;
-    });
-    if go_player { h.open(Screen::Player); }
-    SheetResponse { visible: resp.visible, close: resp.close || done }
+    go_player
 }
 
 fn controls(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &mut AppSettings) {

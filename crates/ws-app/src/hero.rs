@@ -75,7 +75,7 @@ pub struct Hero {
     snap: Snapshot, draws: Vec<Draw>,
     cover: f32, cut_cover: f32, cover_rgb: [[u8; 3]; 2], sampled: bool,
     par: Vec2, lift: f32, flash: f32, tint: (Vec3, Vec3, f32, f32), seed: u64,
-    cam: Camera,
+    cam: Camera, fx_shock: Sym, fx_spark: Sym, fx_motes: Sym,
 }
 
 impl Default for Hero { fn default() -> Self { Self::new() } }
@@ -90,7 +90,8 @@ impl Hero {
             at: 0, t: 0.0, clock: 0.0, load_t: 0.0, fade: 0.0, entered: 0, came_by_cut: false, cue_at: 0, site_at: 0, emit_acc: Vec::with_capacity(8),
             snap: Snapshot::default(), draws: Vec::with_capacity(4), cover: 1.0, cut_cover: 0.0, cover_rgb: [INK; 2], sampled: false,
             par: Vec2::ZERO, lift: 0.0, flash: 0.0, tint: (Vec3::ONE, Vec3::ONE, 1.0, 1.0), seed: 0x5EED,
-            cam: Camera { pos: Vec3::new(0.0, 120.0, 0.0), yaw: 0.0, pitch: 0.0, fov_deg: 50.0, third_person: false } }
+            cam: Camera { pos: Vec3::new(0.0, 120.0, 0.0), yaw: 0.0, pitch: 0.0, fov_deg: 50.0, third_person: false },
+            fx_shock: Sym::new("shock"), fx_spark: Sym::new("spark"), fx_motes: Sym::new("glow_motes") }
     }
 
     /// The hero's own view of the world: its sky and its cast. Give this to the renderer instead of the session's.
@@ -308,8 +309,8 @@ impl Hero {
                     Ev::Fx { at, fx, color, n } => renderer.event(&RenderEvent::Fx { at, fx, color, n }),
                     Ev::Bolt { at } => {
                         self.flash = 1.0;
-                        renderer.event(&RenderEvent::Fx { at, fx: Sym::new("shock"), color: 0xDCEBFF, n: 32 });
-                        renderer.event(&RenderEvent::Fx { at, fx: Sym::new("spark"), color: 0, n: 16 });
+                        renderer.event(&RenderEvent::Fx { at, fx: self.fx_shock, color: 0xDCEBFF, n: 32 });
+                        renderer.event(&RenderEvent::Fx { at, fx: self.fx_spark, color: 0, n: 16 });
                         if !i.reduce_motion { renderer.event(&RenderEvent::Shake { at, power: 0.7 }); }
                     }
                     Ev::Tint { grass, secs } => { let now_c = self.tint.0.lerp(self.tint.1, smooth(self.tint.2)); self.tint = (now_c, if grass == 0 { Vec3::ONE } else { rgb_vec(grass) }, 0.0, secs); }
@@ -346,7 +347,7 @@ impl Hero {
                 if k == 1 && was <= 0.0 && let Some(s) = b.plan.sites.first() { renderer.event(&RenderEvent::Forming { at: s.at, size: s.size, kind: ThingKind::Building, ticks: (s.secs * TPS as f32) as u16, color: 0 }); }
             }
             let (f0, f1) = b.fresh;
-            for j in (f0..f1).filter(|j| j % 6 == 0) { renderer.event(&RenderEvent::Fx { at: b.plan.pieces[j].at.center(), fx: Sym::new("glow_motes"), color: SPARK, n: 2 }); }
+            for j in (f0..f1).filter(|j| j % 6 == 0) { renderer.event(&RenderEvent::Fx { at: b.plan.pieces[j].at.center(), fx: self.fx_motes, color: SPARK, n: 2 }); }
         }
 
         // ---- snapshot ----

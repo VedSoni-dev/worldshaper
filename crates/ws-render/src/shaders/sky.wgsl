@@ -88,13 +88,13 @@ fn stars(d: vec3<f32>) -> f32 {
         over = smoothstep(G.fog_params.z, G.fog_params.w, length(d.xz) * scene / max(fwd, 1e-3));
         if (over <= 0.0) { discard; }
     }
-    let xz = d.xz * t + G.cam_wrap.xz;
+    let xz = d.xz * t;
     let detail = G.quality.y;
     var cov = cloud_cover_at(xz);
     var edge = cov;
     if (detail > 0.5) {
         // finer scallops along the edge only
-        let fine = textureSampleLevel(noise_tex, repeat_samp, (xz + G.wind.zw * 2.0) / 192.0, 0.0).b;
+        let fine = textureSampleLevel(noise_tex, repeat_samp, (xz + G.wind.zw) / 192.0, 0.0).b;
         edge = smoothstep(0.25, 0.62, cov + (fine - 0.5) * 0.55 * (1.0 - abs(cov * 2.0 - 1.0) * 0.4));
     }
     if (edge < 0.004) { discard; }

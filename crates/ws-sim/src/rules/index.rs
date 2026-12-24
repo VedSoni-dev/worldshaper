@@ -9,10 +9,10 @@ pub const T_RANDOM: usize = 0;
 pub const T_EVERY: usize = 1;
 pub const T_PLACED: usize = 2;
 pub const T_NEIGHBOR: usize = 4;
+pub const T_TOUCHED: usize = 5;
 pub const T_FLAG_SET: usize = 11;
 pub const T_FLAG_CLEARED: usize = 12;
 pub const T_LEVEL_MAX: usize = 13;
-pub const T_SIGNAL: usize = 24;
 
 /// One rule ready to run. A law rule is stored once and shared by every definition it expanded to, so it
 /// has one budget bucket however many things host it.

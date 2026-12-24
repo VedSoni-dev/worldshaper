@@ -1,5 +1,8 @@
 //! Home, New World, My Worlds, Import, Creations, Settings, Player. Notes: docs/build/home.md.
+#[path = "home_craft.rs"] pub mod craft;
 #[path = "home_library.rs"] mod library;
+#[path = "home_paper.rs"] mod paper;
+#[path = "home_shelf.rs"] mod shelf;
 #[path = "home_main.rs"] mod main;
 #[path = "home_model.rs"] pub mod model;
 #[path = "home_options.rs"] mod options;

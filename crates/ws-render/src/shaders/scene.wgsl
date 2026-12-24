@@ -25,9 +25,10 @@ fn ao_level(v: f32) -> f32 { return mix(0.5, 1.0, v * v * (3.0 - 2.0 * v)); }
 // Two fbm fields, world anchored. xz in world metres (wrapped coordinates are fine: the texture tiles every 256 texels).
 fn noise2(xz: vec2<f32>, metres_per_tile: f32) -> vec4<f32> { return textureSampleLevel(noise_tex, repeat_samp, xz / metres_per_tile, 0.0); }
 
-// Cloud cover 0..1 above world xz (render space xz + camera wrap). One fetch; shared by the cloud layer and its shadow.
-fn cloud_cover_at(world_xz: vec2<f32>) -> f32 {
-    let p = world_xz + G.wind.zw;
+// Cloud cover 0..1 above a point given as render-space xz. `G.wind.zw` carries the camera position and the wind scroll,
+// wrapped at the cloud field's own period, so the sky never jumps. Shared by the cloud layer, its shadow and reflections.
+fn cloud_cover_at(rel_xz: vec2<f32>) -> f32 {
+    let p = rel_xz + G.wind.zw;
     let n = textureSampleLevel(noise_tex, repeat_samp, p / 1536.0, 0.0).r * 0.72 + textureSampleLevel(noise_tex, repeat_samp, p / 384.0 + vec2<f32>(0.37, 0.11), 0.0).g * 0.28;
     let cover = G.sky_horizon.w;
     return smoothstep(1.0 - cover - 0.06, 1.0 - cover + 0.10, n * 1.08);
@@ -36,8 +37,7 @@ fn cloud_shadow(rel: vec3<f32>) -> f32 {
     if (G.sky_horizon.w <= 0.01) { return 1.0; }
     let l = G.key_dir.xyz;
     let t = (G.extra.w - rel.y) / max(l.y, 0.12);
-    let xz = rel.xz + G.cam_wrap.xz + l.xz * t;
-    return 1.0 - cloud_cover_at(xz) * 0.55 * G.key_dir.w;
+    return 1.0 - cloud_cover_at(rel.xz + l.xz * t) * 0.55 * G.key_dir.w;
 }
 
 fn shadow_tap(uv: vec2<f32>, layer: i32, z: f32) -> f32 { return textureSampleCompareLevel(shadow_map, shadow_samp, uv, layer, z); }
@@ -90,8 +90,9 @@ fn material_surface(id: u32, p: vec3<f32>, n: vec3<f32>, h: u32, top: bool) -> S
     let uv = face_uv(p, n);
     let pat = textureSample(patterns, repeat_samp, uv * m.params2.x, i32(m.color_a.w)).r;
     // Broad brush strokes and a slow wash break up flat fields without any pixel grid.
-    let brush = textureSample(patterns, repeat_samp, uv * 0.19 + vec2<f32>(0.13, 0.57), i32(LAYER_BRUSH)).r;
-    let wash = textureSampleLevel(noise_tex, repeat_samp, (uv + vec2<f32>(p.y * 0.37)) / 48.0, 0.0).rg;
+    // every scale here divides 256 m, the period positions are wrapped at, so nothing shows a seam there
+    let brush = textureSample(patterns, repeat_samp, uv * 0.1875 + vec2<f32>(0.13, 0.57), i32(LAYER_BRUSH)).r;
+    let wash = textureSampleLevel(noise_tex, repeat_samp, (uv + vec2<f32>(p.y * 0.375)) / 64.0, 0.0).rg;
     var a = m.color_a.rgb;
     if (top && m.color_top.w > 0.5) { a = m.color_top.rgb; }
     let k = clamp((pat - 0.5) * 1.3 + 0.5 + (brush - 0.5) * 0.5, 0.0, 1.0) * m.color_b.w;

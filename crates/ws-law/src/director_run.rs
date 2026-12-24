@@ -50,7 +50,7 @@ impl Director {
             Stage::Omen => {
                 if tick < inst.hold { return true; }
                 if let Some(Avert::Deed(kind, _, n, _)) = &t.avert {
-                    match kind { AvertKind::Quiet => inst.avert = tick.saturating_sub(inst.quiet_from) as u32, AvertKind::Attend => if self.probe.ok && flat2(self.probe.pos, inst.bind.at) <= 256 { inst.avert += BEAT as u32 }, _ => {} }
+                    match kind { AvertKind::Quiet => inst.avert = tick.saturating_sub(inst.quiet_from) as u32, AvertKind::Attend if self.probe.ok && flat2(self.probe.pos, inst.bind.at) <= 256 => inst.avert += BEAT as u32, _ => {} }
                     if inst.avert >= *n { self.averted(inst, t, w, ops, tick); return false; }
                 }
                 let Some(&(ch, sym)) = t.omens.get(inst.omen as usize) else { return self.activate(inst, t, w, ops, tick) };
@@ -147,7 +147,9 @@ impl Director {
         if th.events.is_full() { th.events.remove(0); } th.events.push(id); th.heat = th.heat.saturating_add(20).min(100); th.last_tick = tick;
         // A thread follows the newest kind it produced, so the next event can be about the sprites, not the trees.
         if made.is_some() { th.species = made; } else if th.species.is_none() { th.species = b.species; }
-        if !th.has_place && b.has_place { th.has_place = true; th.place = b.place; } if th.a.is_none() { th.a = b.a; } if th.law_key.is_none() { th.law_key = law_key; }
+        if !th.has_place && b.has_place { th.has_place = true; th.place = b.place; }
+        if th.a.is_none() { th.a = b.a; }
+        if th.law_key.is_none() { th.law_key = law_key; }
     }
     fn finish(&mut self, inst: &mut EventInstance, t: &EventTemplate, outcome: Outcome, tick: u64) {
         let mut tags: ArrayVec<Sym, 8> = t.tags.iter().copied().take(5).collect(); tags.push(t.kind.tag());
@@ -179,7 +181,8 @@ impl Director {
     fn find_site(&self, w: &dyn WorldRead, around: BlockPos, min_player: i64, rings: &[i32], salt: u32) -> Option<BlockPos> {
         let ok = |x: i32, z: i32| { let p = BlockPos::new(x, w.surface_y(x, z)?, z); (flat2(p, self.probe.pos) >= min_player * min_player && rails::in_base(w.bases(), p, 4).is_none()).then_some(p) };
         for (centre, rs) in [(around, rings), (self.probe.pos, &[min_player as i32 + 8, min_player as i32 + 24][..])] {
-            for r in rs { for k in 0..8 { let (dx, dz) = DIRS[(k + salt as usize) % 8]; if let Some(p) = ok(centre.x + dx * r, centre.z + dz * r) { return Some(p); } if *r == 0 { break; } } }
+            for r in rs { for k in 0..8 { let (dx, dz) = DIRS[(k + salt as usize) % 8]; if let Some(p) = ok(centre.x + dx * r, centre.z + dz * r) { return Some(p); }
+            if *r == 0 { break; } } }
         }
         None
     }
@@ -252,7 +255,8 @@ impl Director {
                 self.feuds.push(Feud { id: inst.id, template: t.id, a: if war { EntityId::NONE } else { b.a }, b: if war { EntityId::NONE } else { b.b }, sa: if war { b.species } else { Sym::NONE }, sb: if war { b.other } else { Sym::NONE }, stage: FeudStage::Slight, cause: inst.cause.clone(), started: tick, last_step: tick, at: b.at, ..Default::default() });
                 if !war { ops.push(Op::SetMood { who: b.b, mood: Mood::Anger, strength: 40 }); ops.push(Op::Emit(Box::new(Event { tick, pos: b.at, actor: b.b, kind: EventKind::SignalFired { signal: sym!("feud_slight") } }))); }
             }
-            EffectDef::SetGrudge { v } => { if let Some(p) = self.deeds.people.iter_mut().find(|p| p.id == b.b) { p.grudge = p.grudge.max(*v); } if !b.b.is_none() { ops.push(Op::SetMood { who: b.b, mood: Mood::Anger, strength: *v }); } }
+            EffectDef::SetGrudge { v } => { if let Some(p) = self.deeds.people.iter_mut().find(|p| p.id == b.b) { p.grudge = p.grudge.max(*v); }
+            if !b.b.is_none() { ops.push(Op::SetMood { who: b.b, mood: Mood::Anger, strength: *v }); } }
             EffectDef::SeedBelief { text, distort } => {
                 let mut s = self.slots(w, &b, &inst.name, "");
                 match distort { Distort::CountX3 => s.count = s.count.max(1) * 3, Distort::WrongCause => s.actor = grammar::word(lib, "wrong.cause", seed, inst.id as u64, t.tone, &s), Distort::SwapActor => { std::mem::swap(&mut s.actor, &mut s.victim); if s.actor.is_empty() { s.actor = "a stranger".into(); } } _ => {} }
@@ -301,8 +305,11 @@ impl Director {
             EffectDef::Mark(tag) => { let what = if inst.made.is_some() { inst.made } else { b.species }; self.deeds.mark(*tag, what, b.at, 1, tick).entry = inst.main; }
             EffectDef::Exodus { pct } => {
                 if w.loaded(b.at) && let Some(camp) = self.find_site(w, b.at, 0, &[72, 96], inst.id) {
-                    self.scratch.clear(); w.near(b.at.center(), 64.0, 32, &mut self.scratch); let pct = (*pct).min(100) as u32; let mut k = 0u32;
-                    for v in self.scratch.iter().filter(|v| v.kind == Kinds::VILLAGER) { if k * pct / 100 != (k + 1) * pct / 100 { ops.push(Op::Goal { who: v.id, goal: GoalKind::Seek, target: EntityId::NONE, at: camp, ticks: t.active_ticks().min(60_000) as u16, speed_pct: 80 }); ops.push(Op::SetMood { who: v.id, mood: Mood::Sorrow, strength: 60 }); } k += 1; }
+                    self.scratch.clear(); w.near(b.at.center(), 64.0, 32, &mut self.scratch); let pct = (*pct).min(100) as u32;
+                    for (k, v) in self.scratch.iter().filter(|v| v.kind == Kinds::VILLAGER).enumerate() {
+                        let k = k as u32; if k * pct / 100 == (k + 1) * pct / 100 { continue; }
+                        ops.push(Op::Goal { who: v.id, goal: GoalKind::Seek, target: EntityId::NONE, at: camp, ticks: t.active_ticks().min(60_000) as u16, speed_pct: 80 }); ops.push(Op::SetMood { who: v.id, mood: Mood::Sorrow, strength: 60 });
+                    }
                     inst.site = camp;
                 }
             }
@@ -351,8 +358,10 @@ impl Director {
                 (AvertKind::Plant, Planted { crop }) if me && here => (*crop != b.thing.key && (word.is_none() || crop == word || tagged(*crop, *word))) as u32,
                 (AvertKind::Plant, BlockPlaced { block }) if me && here => (*block != b.thing.key && if word.is_none() { tagged(*block, sym!("sapling")) || tagged(*block, sym!("crop")) } else { tagged(*block, *word) }) as u32,
                 (AvertKind::Gift, Gave { to, thing, count }) if me => { let who = match slot.as_str() { "victim" => *to == b.a, "actor" => *to == b.b, _ => true }; if !who { 0 } else if word.is_none() { 1 } else if reg.tags(*thing).contains(word) { *count as u32 } else { 0 } }
-                (AvertKind::GiftBoth, Gave { to, .. }) | (AvertKind::TradeBoth, Traded { with: to, .. }) if me => { if *to == b.a { bit(inst, 1); } if *to == b.b { bit(inst, 2); } 0 }
-                (AvertKind::Feed, Fed { species, .. }) if me => { if b.other.is_some() { if *species == b.species { bit(inst, 1); } if *species == b.other { bit(inst, 2); } 0 } else { (b.species.is_none() || *species == b.species) as u32 } }
+                (AvertKind::GiftBoth, Gave { to, .. }) | (AvertKind::TradeBoth, Traded { with: to, .. }) if me => { if *to == b.a { bit(inst, 1); }
+                if *to == b.b { bit(inst, 2); } 0 }
+                (AvertKind::Feed, Fed { species, .. }) if me => { if b.other.is_some() { if *species == b.species { bit(inst, 1); }
+                if *species == b.other { bit(inst, 2); } 0 } else { (b.species.is_none() || *species == b.species) as u32 } }
                 (AvertKind::Dig, BlockBroken { .. }) if me && here => 1,
                 (AvertKind::Lock, LawChanged { law, status: LawStatus::Locked }) => if Some(*law) == b.law { 1_000_000 } else { 0 },
                 (AvertKind::Say, Said { to, .. }) if me => (b.a.is_none() || *to == b.a || *to == b.b) as u32,
@@ -368,9 +377,11 @@ impl Director {
         }
         for f in &mut self.feuds {
             match &ev.kind {
-                Gave { to, .. } if me => { if *to == f.a { f.bits |= 1; } if *to == f.b { f.bits |= 2; } }
+                Gave { to, .. } if me => { if *to == f.a { f.bits |= 1; }
+                if *to == f.b { f.bits |= 2; } }
                 Said { to, words } if me && (*to == f.a || *to == f.b) && confesses(words) => f.bits |= 4,
-                Fed { species, .. } if me && f.sa.is_some() => { if *species == f.sa { f.bits |= 1; } if *species == f.sb { f.bits |= 2; } }
+                Fed { species, .. } if me && f.sa.is_some() => { if *species == f.sa { f.bits |= 1; }
+                if *species == f.sb { f.bits |= 2; } }
                 _ => {}
             }
         }

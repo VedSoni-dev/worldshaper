@@ -25,7 +25,7 @@ struct Globals {
     fog_color: vec4<f32>,          // rgb tint over the sky colour (1 = none), w density per metre
     fog_params: vec4<f32>,         // x height falloff per metre, y camera height above the fog floor, z far fade start, w far fade end
     weather: vec4<f32>,            // x wetness, y snow, z precipitation strength, w lightning flash
-    wind: vec4<f32>,               // xy wind (m/s), zw cloud scroll offset (world metres, wrapped)
+    wind: vec4<f32>,               // xy wind (m/s), zw camera xz plus cloud scroll, wrapped at the cloud period (add to render-space xz)
     grass_tint: vec4<f32>,         // rgb multiplier for living greens, w strength
     water_tint: vec4<f32>,         // rgb, w strength
     screen: vec4<f32>,             // xy render size in px, zw 1 / size

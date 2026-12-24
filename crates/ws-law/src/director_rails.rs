@@ -57,7 +57,8 @@ pub fn allow(e: &Intent, c: &Ctx) -> Verdict {
     match *e {
         Intent::Activate => { if no_disaster { Deny("disasters are off") } else if c.harmful && grace(c) { Deny("grace") } else { Allow } }
         Intent::Harm { at, r } => {
-            if no_disaster { return Deny("disasters are off"); } if grace(c) { return Deny("grace"); }
+            if no_disaster { return Deny("disasters are off"); }
+            if grace(c) { return Deny("grace"); }
             // Clipped at every base edge. Damage inside a base only ever comes through BaseHarm.
             let mut r = r as i64;
             for b in c.bases { let d = isqrt(flat2(b.0, at)) - guard(b); if d < r { r = d; } }

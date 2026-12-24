@@ -134,7 +134,7 @@ pub fn tag(ui: &mut Ui, label: &str, r: Rect, kind: Tag) -> Response {
     let id = ui.id(label);
     let resp = ui.interact_r(id, r, 4.0);
     let press = ui.spring(label, if resp.held { 1.0 } else { 0.0 }, 0.12, 0.8);
-    let off = ui.disabled_now();
+    let off = ui.disabled > 0;
     ui.with_scale(1.0 - 0.03 * press, r.center(), |ui| {
         let hot = resp.hovered || resp.focused;
         match kind {

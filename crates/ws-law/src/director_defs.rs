@@ -208,8 +208,10 @@ fn load() -> Library {
 /// Every reference inside the Director's own content must resolve. Keys of the world registry are checked at run time.
 fn check(lib: &Library, e: &mut Vec<String>) {
     let mut seen = rustc_hash::FxHashSet::default();
-    for l in &lib.laws { if l.key.is_none() || !seen.insert(("law", l.key)) { e.push(format!("director law: missing or duplicate key {}", l.key)); } if l.name.is_empty() || l.text.is_empty() { e.push(format!("director law {}: needs name and text", l.key)); } }
-    for r in &lib.recipes { if r.key.is_none() || !seen.insert(("recipe", r.key)) { e.push(format!("recipe: missing or duplicate key {}", r.key)); } if lib.law(r.law).is_none() { e.push(format!("recipe {}: unknown law {}", r.key, r.law)); } }
+    for l in &lib.laws { if l.key.is_none() || !seen.insert(("law", l.key)) { e.push(format!("director law: missing or duplicate key {}", l.key)); }
+    if l.name.is_empty() || l.text.is_empty() { e.push(format!("director law {}: needs name and text", l.key)); } }
+    for r in &lib.recipes { if r.key.is_none() || !seen.insert(("recipe", r.key)) { e.push(format!("recipe: missing or duplicate key {}", r.key)); }
+    if lib.law(r.law).is_none() { e.push(format!("recipe {}: unknown law {}", r.key, r.law)); } }
     for s in &lib.structures { let (x, y, z) = s.size; if s.key.is_none() || !seen.insert(("structure", s.key)) || x == 0 || y == 0 || z == 0 || x > 5 || y > 5 || z > 5 { e.push(format!("stamp {}: needs a unique key and a size of at most 5x5x5", s.key)); } }
     for p in &lib.prehistory { if p.key.is_none() || !seen.insert(("prehistory", p.key)) || p.title.is_empty() || p.text.is_empty() { e.push(format!("prehistory {}: needs a unique key, title and text", p.key)); } }
     let slot_ok = |s: Sym| SLOT_NAMES.contains(&s.as_str());
@@ -224,16 +226,18 @@ fn check(lib: &Library, e: &mut Vec<String>) {
         if t.tier == EvTier::U && !matches!(t.omens.last(), Some((OmenCh::Villager | OmenCh::Rumour, _))) { e.push(format!("{w}: the last omen of an Upheaval must be in words")); }
         if t.omens.len() > 4 { e.push(format!("{w}: at most 4 omens")); }
         for (_, s) in &t.omens { if !lib.has(s.as_str()) { e.push(format!("{w}: omen symbol {s} is missing")); } }
-        for b in &t.binds { if !slot_ok(b.0) { e.push(format!("{w}: unknown slot {}", b.0)); } if let Selector::TopDeeds(_, s, _) = &b.1 && !slot_ok(*s) { e.push(format!("{w}: unknown slot {s}")); } }
+        for b in &t.binds { if !slot_ok(b.0) { e.push(format!("{w}: unknown slot {}", b.0)); }
+        if let Selector::TopDeeds(_, s, _) = &b.1 && !slot_ok(*s) { e.push(format!("{w}: unknown slot {s}")); } }
         if let Some(Avert::Deed(_, _, n, s)) = &t.avert && (*n == 0 || (s.is_some() && !slot_ok(*s))) { e.push(format!("{w}: bad avert")); }
         for f in t.effects.iter().chain(&t.aftermath) { match f {
-            EffectDef::TempLaw { law, ticks, .. } => { if lib.law(*law).is_none() { e.push(format!("{w}: unknown law {law}")); } if *ticks == 0 { e.push(format!("{w}: temp law without ticks")); } }
+            EffectDef::TempLaw { law, ticks, .. } => { if lib.law(*law).is_none() { e.push(format!("{w}: unknown law {law}")); }
+            if *ticks == 0 { e.push(format!("{w}: temp law without ticks")); } }
             EffectDef::ProposeLaw { law, .. } => if lib.law(*law).is_none() { e.push(format!("{w}: unknown law {law}")); },
             EffectDef::SpawnSpecies { recipe } => if lib.recipe(*recipe).is_none() { e.push(format!("{w}: unknown recipe {recipe}")); },
             EffectDef::Stamp { structure } => if lib.structure(*structure).is_none() { e.push(format!("{w}: unknown stamp {structure}")); },
             EffectDef::SeedBelief { text, .. } => if !lib.has(text.as_str()) { e.push(format!("{w}: belief symbol {text} is missing")); },
             EffectDef::Legend(id) => if !lib.templates.iter().any(|x| x.id == *id && x.kind == EvKind::Legend) { e.push(format!("{w}: unknown legend {id}")); },
-            EffectDef::SpawnGroup { slot, .. } => if !slot_ok(*slot) { e.push(format!("{w}: unknown slot {slot}")); },
+            EffectDef::SpawnGroup { slot, .. } if !slot_ok(*slot) => e.push(format!("{w}: unknown slot {slot}")),
             _ => {}
         } }
     }

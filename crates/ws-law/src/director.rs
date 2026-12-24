@@ -221,8 +221,9 @@ impl Director {
             let h = entry_hash(&e.title, &e.text, e.tick);
             if let Some(i) = self.awaiting.iter().position(|a| a.hash == h) {
                 let a = self.awaiting.remove(i); let id = Some(e.id);
-                if let Some(inst) = self.instances.iter_mut().find(|x| x.id == a.event) { if inst.entry.is_none() { inst.entry = id; } if a.main { inst.main = id; } }
-                if let Some(p) = self.past.iter_mut().find(|x| x.id == a.event) { if a.main || p.entry.is_none() { p.entry = id; } }
+                if let Some(inst) = self.instances.iter_mut().find(|x| x.id == a.event) { if inst.entry.is_none() { inst.entry = id; }
+                if a.main { inst.main = id; } }
+                if let Some(p) = self.past.iter_mut().find(|x| x.id == a.event) && (a.main || p.entry.is_none()) { p.entry = id; }
                 if let Some(f) = self.feuds.iter_mut().find(|x| x.id == a.event) { f.entry = id; }
                 for t in &mut self.threads { if t.root.is_none() && t.events.first() == Some(&a.event) { t.root = id; } }
             } else if foreign.is_none() && e.tick > 0 && e.weight >= 30 && !matches!(e.cause.kind, CauseKind::Origin | CauseKind::Setting) && matches!(e.kind, EntryKind::Law | EntryKind::Birth | EntryKind::Death | EntryKind::Faith | EntryKind::Discovery | EntryKind::Magic) {

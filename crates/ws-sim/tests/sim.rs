@@ -234,3 +234,30 @@ fn building_is_noticed_as_a_base() {
     let (at, r, n) = WorldRead::bases(&w)[0];
     assert!(n >= 24 && r >= 8 && at.dist2(BlockPos::from_vec(w.player.pos)) < 32 * 32, "{at:?} {r} {n}");
 }
+
+#[test]
+fn gear_changes_what_the_player_is() {
+    let mut w = still_world();
+    let reg = w.registry().clone();
+    assert_eq!(w.player.eff.get(Prop::Speed), 54, "an empty hand leaves the base walker");
+    // something that glows in the hand makes the player glow for everyone who asks
+    if let Some(d) = reg.items.iter().find(|d| reg.props(Thing::item(d.key)).get(Prop::Glow) > 0) {
+        w.inv.slots[0] = ItemStack::new(Thing::item(d.key), 1);
+        w.advance(&[Command::SelectSlot(0)]); w.advance(&[]);
+        let glow = reg.props(Thing::item(d.key)).get(Prop::Glow);
+        assert_eq!(w.player.eff.get(Prop::Glow), glow);
+        assert_eq!(WorldRead::entity(&w, EntityId::PLAYER).unwrap().props.get(Prop::Glow), glow);
+        w.inv.slots[0] = ItemStack::default(); w.advance(&[]);
+        assert_eq!(w.player.eff.get(Prop::Glow), 0);
+    }
+    // a bow looses the first ammunition in the pack
+    let (bow, ammo) = (reg.items.iter().find(|d| d.role == ItemRole::Bow), reg.items.iter().find(|d| d.role == ItemRole::Ammo));
+    if let (Some(bow), Some(ammo)) = (bow, ammo) {
+        w.inv.slots[0] = ItemStack::new(Thing::item(bow.key), 1); w.inv.slots[12] = ItemStack::new(Thing::item(ammo.key), 5);
+        let yaw = w.player.yaw;
+        w.advance(&[Command::SelectSlot(0), Command::Move(MoveInput { yaw, pitch: 0.6, ..Default::default() })]);
+        w.advance(&[Command::Use]);
+        assert_eq!(w.inv.slots[12].count, 4, "one arrow gone");
+        assert_eq!(w.ents.list.iter().filter(|e| e.kind == EntKind::Projectile).count(), 1);
+    }
+}

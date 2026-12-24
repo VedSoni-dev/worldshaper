@@ -96,7 +96,9 @@ pub fn block_flags(d: &BlockDef, p: &Props) -> u8 {
     use path::*;
     let mut f = 0; let fluid = p.has(Prop::Fluid);
     let solid = p.get(Prop::Solid) >= 50 && d.shape != Shape::Carpet;
-    if solid { f |= P_SOLID } if fluid { f |= P_FLUID } if p.has(Prop::Climbable) { f |= P_CLIMB }
+    if solid { f |= P_SOLID }
+        if fluid { f |= P_FLUID }
+        if p.has(Prop::Climbable) { f |= P_CLIMB }
     if d.shape == Shape::Door || d.role == BlockRole::Door { f |= P_DOOR }
     if p.get(Prop::Heat) >= 40 || p.has(Prop::Corrosive) || p.get(Prop::Charged) >= 10 || p.get(Prop::Sharp) >= 20 || (fluid && p.get(Prop::Toxic) >= 30) { f |= P_HARM }
     if p.has(Prop::Alive) && !fluid && f & P_HARM == 0 && !d.tags.contains(&sym!("trunk")) && (p.has(Prop::Edible) || !solid || d.tags.contains(&sym!("grass"))) { f |= P_FOOD }

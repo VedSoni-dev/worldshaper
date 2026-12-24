@@ -4,6 +4,7 @@
 #   scripts/windows-build.sh             dist profile (LTO, stripped); the build folder is deleted afterwards
 #   scripts/windows-build.sh --release   the quicker release profile
 #   scripts/windows-build.sh --keep      keep target/windows-x64 for the next build (about 2 GB)
+# WS_SRC=<dir> builds a copy of the sources instead of this tree (a snapshot taken while other work goes on here).
 # One-time setup:  rustup target add x86_64-pc-windows-gnu  &&  brew install mingw-w64
 set -e
 ROOT=${0:A:h:h}; cd $ROOT
@@ -14,7 +15,8 @@ for a in "$@"; do case $a in --release) PROFILE=release;; --keep) KEEP=1;; *) ec
 rustup target list --installed | grep -qx $WIN_TARGET || { echo "windows-build: run  rustup target add $WIN_TARGET"; exit 1; }
 for t in gcc windres objdump; do command -v x86_64-w64-mingw32-$t > /dev/null || { echo "windows-build: x86_64-w64-mingw32-$t is missing; run  brew install mingw-w64"; exit 1; }; done
 
-VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+SRC=${WS_SRC:-$ROOT}
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' $SRC/Cargo.toml | head -1)
 TDIR=$ROOT/target/windows-x64
 RES=$TDIR/resources; rm -rf $RES; mkdir -p $RES
 
@@ -88,7 +90,7 @@ RC
 # -mwindows: a window program, so no console window opens behind the game (platform_windows.rs borrows the
 # terminal when there is one). The resource object carries the icon, the manifest and the version.
 PARGS=(--profile dist); [[ $PROFILE == release ]] && PARGS=(--release)
-scripts/cargo-lock.sh rustc $PARGS -p ws-app --bin worldshaper --target $WIN_TARGET --target-dir $TDIR -- -C link-arg=$RES/worldshaper.res.o -C link-arg=-mwindows
+scripts/cargo-lock.sh rustc $PARGS --manifest-path $SRC/Cargo.toml -p ws-app --bin worldshaper --target $WIN_TARGET --target-dir $TDIR -- -C link-arg=$RES/worldshaper.res.o -C link-arg=-mwindows
 EXE=$TDIR/$WIN_TARGET/$PROFILE/worldshaper.exe
 [[ -f $EXE ]] || { echo "windows-build: $EXE was not produced"; exit 1; }
 

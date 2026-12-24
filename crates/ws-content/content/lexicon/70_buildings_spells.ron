@@ -1,7 +1,7 @@
 // Buildings (a template; `base` is the default wall block) and ready-made spell nouns.
 [
 (w: "house|houses|cottage|cottages|cabin|cabins|lodge|bungalow|farmhouse|homestead|villa|manor|mansion|inn|tavern|shop|store|bakery|library|school|workshop|smithy|forge house|hall|longhouse|town hall", k: Building, tpl: House, s: "house"),
-(w: "hut|huts|shack|shed|hovel|outhouse|kennel|doghouse|hideout|den house|treehouse|playhouse|booth|kiosk|stall", k: Building, tpl: Hut, s: "hut"),
+(w: "hut|huts|shack|hovel|outhouse|kennel|doghouse|hideout|den house|treehouse|playhouse|booth|kiosk|stall", k: Building, tpl: Hut, s: "hut"),
 (w: "tower|towers|watchtower|spire tower|keep tower|turret tower|skyscraper|belfry tower|bell tower|clock tower|wizard tower|mage tower|minaret|steeple|silo", k: Building, tpl: Tower, s: "tower"),
 (w: "lighthouse|lighthouses|beacon tower|signal tower|light tower", k: Building, tpl: Lighthouse, s: "lighthouse"),
 (w: "windmill|windmills|mill|watermill", k: Building, tpl: Windmill, s: "mill"),
@@ -16,7 +16,7 @@
 (w: "arch|archway|arches|gatehouse|triumphal arch|torii|portal frame|doorframe|gateway arch", k: Building, tpl: Arch, s: "arch"),
 (w: "stairs|staircase|stairway|steps|grand staircase|stair|ramp|stairway to heaven", k: Building, tpl: Stairs, s: "stair"),
 (w: "castle|castles|fort|fortress|forts|stronghold|citadel|palace|keep|bastion|garrison|outpost|kingdom hall", k: Building, tpl: Castle, s: "castle"),
-(w: "barn|barns|stable|stables|granary|storehouse|warehouse|hangar|garage|coop|henhouse|pigsty|cowshed", k: Building, tpl: Barn, s: "barn"),
+(w: "barn|barns|stables|granary|storehouse|warehouse|hangar|garage|coop|henhouse|pigsty|cowshed", k: Building, tpl: Barn, s: "barn"),
 (w: "dome|domes|igloo|igloos|rotunda|observatory|planetarium|bubble house|yurt|beehive hut|bunker", k: Building, tpl: Dome, base: "snow", s: "dome"),
 (w: "tent|tents|teepee|tipi|wigwam|marquee|canopy tent|camp|campsite|pup tent|lean to", k: Building, tpl: Tent, s: "tent"),
 (w: "stone circle|henge|standing stones|ring of stones|circle of stones|ritual circle|fairy ring|druid circle|megaliths", k: Building, tpl: Circle, s: "henge"),

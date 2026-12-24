@@ -6,47 +6,26 @@ use ws_types::*;
 #[derive(Default)]
 pub struct Library {
     // My Worlds
-    query: String,
-    sort: usize,
-    selected: String,
-    rename: String,
-    rename_for: String,
-    confirm_delete: bool,
-    order: Vec<usize>,
+    pub(super) query: String,
+    pub(super) sort: usize,
+    pub(super) selected: String,
+    pub(super) rename: String,
+    pub(super) rename_for: String,
+    pub(super) confirm_delete: bool,
+    pub(super) order: Vec<usize>,
     // Creations
-    kind: usize,
-    cquery: String,
-    cselected: Option<Thing>,
-    confirm_cdelete: bool,
-    corder: Vec<usize>,
-    buf: String,
+    pub(super) kind: usize,
+    pub(super) cquery: String,
+    pub(super) cselected: Option<Thing>,
+    pub(super) confirm_cdelete: bool,
+    pub(super) corder: Vec<usize>,
+    pub(super) buf: String,
 }
 
 impl Library {
-    pub(super) fn stage_delete(&mut self, creation: bool) { if creation { self.confirm_cdelete = true } else { self.confirm_delete = true } }
-}
-
-const INSPECTOR: f32 = 320.0;
-
-/// Label over value, the quiet way facts are listed in both inspectors.
-fn fact(ui: &mut Ui, label: &str, value: &str) {
-    let th = ui.th;
-    let r = ui.alloc(ui.avail().w, 22.0);
-    ui.text_in(Rect::new(r.x, r.y, 96.0, r.h), label, TextStyle::Callout, th.ink3, Align::Left);
-    ui.text_in(Rect::new(r.x + 96.0, r.y, r.w - 96.0, r.h), value, TextStyle::Callout, th.ink1, Align::Left);
-}
-
-fn empty_state(ui: &mut Ui, r: Rect, title: &str, line: &str) {
-    let th = ui.th;
-    let c = r.center();
-    ui.text_in(Rect::new(r.x, c[1] - 34.0, r.w, 28.0), title, TextStyle::Title2, th.ink1, Align::Center);
-    ui.text_in(Rect::new(r.x, c[1] - 2.0, r.w, 20.0), line, TextStyle::Body, th.ink2, Align::Center);
-}
-
-pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings, open: bool) -> SheetResponse {
-    let lib = &mut h.lib;
-    let mut go: Option<Screen> = None;
-    let mut done = false;
+    /// Filter, sort and keep a selection for My Worlds.
+    pub(super) fn prep_worlds(&mut self, data: &HomeData, app: &AppSettings) {
+        let lib = self;
     // Filter and sort into a retained index list.
     lib.order.clear();
     lib.order.extend((0..data.worlds.len()).filter(|&i| lib.query.is_empty() || matches(&data.worlds[i].name, &lib.query)));
@@ -62,6 +41,45 @@ pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         if !lib.selected.is_empty() || lib.order.is_empty() { lib.confirm_delete = false; }
         lib.selected = lib.order.iter().find(|&&i| w[i].id == app.last_world).or(lib.order.first()).map(|&i| w[i].id.clone()).unwrap_or_default();
     }
+        let sel = w.iter().find(|x| x.id == lib.selected);
+        if lib.rename_for != lib.selected { lib.rename_for.clone_from(&lib.selected); lib.rename = sel.map(|x| safe(&x.name, 32)).unwrap_or_default(); }
+    }
+    /// Filter, sort and keep a selection for Creations.
+    pub(super) fn prep_creations(&mut self, data: &HomeData) {
+        let lib = self; let cs = &data.creations;
+    lib.kind = lib.kind.min(KINDS.len() - 1);
+    let kind = KINDS[lib.kind].1;
+    lib.corder.clear();
+    lib.corder.extend((0..cs.len()).filter(|&i| kind.is_none_or(|k| cs[i].thing.kind == k) && (lib.cquery.is_empty() || matches(&cs[i].name, &lib.cquery))));
+    lib.corder.sort_unstable_by(|&a, &b| cs[a].name.to_lowercase().cmp(&cs[b].name.to_lowercase()).then(a.cmp(&b)));
+    if !lib.corder.iter().any(|&i| Some(cs[i].thing) == lib.cselected) { if lib.cselected.is_some() || lib.corder.is_empty() { lib.confirm_cdelete = false; } lib.cselected = lib.corder.first().map(|&i| cs[i].thing); }
+    }
+    pub(super) fn stage_delete(&mut self, creation: bool) { if creation { self.confirm_cdelete = true } else { self.confirm_delete = true } }
+}
+
+pub(super) const INSPECTOR: f32 = 320.0;
+
+/// Label over value, the quiet way facts are listed in both inspectors.
+pub(super) fn fact(ui: &mut Ui, label: &str, value: &str) {
+    let th = ui.th;
+    let r = ui.alloc(ui.avail().w, 22.0);
+    ui.text_in(Rect::new(r.x, r.y, 96.0, r.h), label, TextStyle::Callout, th.ink3, Align::Left);
+    ui.text_in(Rect::new(r.x + 96.0, r.y, r.w - 96.0, r.h), value, TextStyle::Callout, th.ink1, Align::Left);
+}
+
+pub(super) fn empty_state(ui: &mut Ui, r: Rect, title: &str, line: &str) {
+    let th = ui.th;
+    let c = r.center();
+    ui.text_in(Rect::new(r.x, c[1] - 34.0, r.w, 28.0), title, TextStyle::Title2, th.ink1, Align::Center);
+    ui.text_in(Rect::new(r.x, c[1] - 2.0, r.w, 20.0), line, TextStyle::Body, th.ink2, Align::Center);
+}
+
+pub(super) fn my_worlds(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings, open: bool) -> SheetResponse {
+    let lib = &mut h.lib;
+    let mut go: Option<Screen> = None;
+    let mut done = false;
+    lib.prep_worlds(data, app);
+    let w = &data.worlds;
     let sel = w.iter().find(|x| x.id == lib.selected);
     if lib.rename_for != lib.selected { lib.rename_for.clone_from(&lib.selected); lib.rename = sel.map(|x| safe(&x.name, 32)).unwrap_or_default(); }
 
@@ -257,18 +275,13 @@ pub(super) fn import(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, open: bool) -
     SheetResponse { visible: resp.visible, close: resp.close || done }
 }
 
-const KINDS: [(&str, Option<ThingKind>); 6] = [("All", None), ("Blocks", Some(ThingKind::Block)), ("Creatures", Some(ThingKind::Creature)), ("Items", Some(ThingKind::Item)), ("Spells", Some(ThingKind::Spell)), ("Buildings", Some(ThingKind::Building))];
+pub(super) const KINDS: [(&str, Option<ThingKind>); 6] = [("All", None), ("Blocks", Some(ThingKind::Block)), ("Creatures", Some(ThingKind::Creature)), ("Items", Some(ThingKind::Item)), ("Spells", Some(ThingKind::Spell)), ("Buildings", Some(ThingKind::Building))];
 
 pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings, open: bool) -> SheetResponse {
     let lib = &mut h.lib;
     let mut done = false;
     let cs = &data.creations;
-    lib.kind = lib.kind.min(KINDS.len() - 1);
-    let kind = KINDS[lib.kind].1;
-    lib.corder.clear();
-    lib.corder.extend((0..cs.len()).filter(|&i| kind.is_none_or(|k| cs[i].thing.kind == k) && (lib.cquery.is_empty() || matches(&cs[i].name, &lib.cquery))));
-    lib.corder.sort_unstable_by(|&a, &b| cs[a].name.to_lowercase().cmp(&cs[b].name.to_lowercase()).then(a.cmp(&b)));
-    if !lib.corder.iter().any(|&i| Some(cs[i].thing) == lib.cselected) { if lib.cselected.is_some() || lib.corder.is_empty() { lib.confirm_cdelete = false; } lib.cselected = lib.corder.first().map(|&i| cs[i].thing); }
+    lib.prep_creations(data);
     let sel = lib.cselected.and_then(|t| cs.iter().find(|c| c.thing == t));
     let last_world = data.worlds.iter().find(|w| w.id == app.last_world).or_else(|| data.worlds.iter().max_by_key(|w| w.last_played));
 

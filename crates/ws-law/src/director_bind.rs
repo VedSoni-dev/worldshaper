@@ -144,7 +144,8 @@ impl Director {
                 }
                 Selector::RecentLaw => {
                     let l = w.laws().iter().filter(|l| l.status == LawStatus::Active && l.expires.is_none() && tick.saturating_sub(l.born) <= 24_000 && !l.tags.contains(&sym!("storm")) && super::compose::invert_law(l).is_some()).max_by_key(|l| (l.born, l.id))?;
-                    b.law = Some(l.id); b.law_key = l.key; if b.from.is_none() { b.from = Some(l.entry); } if !b.has_place { b.at = if l.cause.at != BlockPos::default() { l.cause.at } else { self.probe.pos }; b.place = RegionId::of(b.at); b.has_place = true; }
+                    b.law = Some(l.id); b.law_key = l.key; if b.from.is_none() { b.from = Some(l.entry); }
+                    if !b.has_place { b.at = if l.cause.at != BlockPos::default() { l.cause.at } else { self.probe.pos }; b.place = RegionId::of(b.at); b.has_place = true; }
                     count(&mut b, self.deeds.recent_laws(tick, 6000).max(1), l.born);
                 }
                 Selector::Base => {
@@ -167,8 +168,14 @@ impl Director {
     /// A later event takes over what the earlier one was about, wherever it has nothing of its own.
     fn inherit(&self, b: &mut Bindings, p: &Bindings) {
         if !b.has_place && p.has_place { b.has_place = true; b.place = p.place; b.at = p.at; }
-        if b.species.is_none() { b.species = p.species; } if b.other.is_none() { b.other = p.other; } if b.a.is_none() { b.a = p.a; } if b.b.is_none() { b.b = p.b; }
-        if b.belief.is_none() { b.belief = p.belief; } if b.thing.key.is_none() { b.thing = p.thing; } if b.ch.is_none() { b.ch = p.ch; } if b.law_key.is_none() { b.law_key = p.law_key; }
+        if b.species.is_none() { b.species = p.species; }
+        if b.other.is_none() { b.other = p.other; }
+        if b.a.is_none() { b.a = p.a; }
+        if b.b.is_none() { b.b = p.b; }
+        if b.belief.is_none() { b.belief = p.belief; }
+        if b.thing.key.is_none() { b.thing = p.thing; }
+        if b.ch.is_none() { b.ch = p.ch; }
+        if b.law_key.is_none() { b.law_key = p.law_key; }
     }
     /// Bind a legend straight to one finished event.
     pub(super) fn bind_past(&self, w: &dyn WorldRead, t: &EventTemplate, past: u32) -> Option<Bindings> {
@@ -186,7 +193,8 @@ impl Director {
     /// The traceable reason: who, what was counted, where, and which earlier entries it grew out of.
     pub(super) fn cause(&self, w: &dyn WorldRead, t: &EventTemplate, b: &Bindings, event: u32) -> Cause {
         let lib = library(); let kind = Self::channel_cause(b.ch, t.cause); let slots = self.slots(w, b, "", "");
-        let pick = |pre: &str| -> String { let by_id = format!("{pre}.{}", t.id); if lib.has(&by_id) { return by_id; } if let Some(ch) = b.ch { let by_ch = format!("{pre}.{}", ch.name().to_ascii_lowercase()); if lib.has(&by_ch) { return by_ch; } } format!("{pre}.any") };
+        let pick = |pre: &str| -> String { let by_id = format!("{pre}.{}", t.id); if lib.has(&by_id) { return by_id; }
+        if let Some(ch) = b.ch { let by_ch = format!("{pre}.{}", ch.name().to_ascii_lowercase()); if lib.has(&by_ch) { return by_ch; } } format!("{pre}.any") };
         let mut c = Cause { kind, actor: match kind { CauseKind::Belief => "the faithful".into(), CauseKind::Origin => "the first settlers".into(), CauseKind::Director => "fate".into(), _ => "you".into() }, actor_id: if matches!(kind, CauseKind::Belief | CauseKind::Origin | CauseKind::Director) { EntityId::NONE } else { EntityId::PLAYER },
             line: grammar::render(lib, &pick("c"), w.seed(), event, t.tone, &slots), at: b.at, thing: b.thing.key.is_some().then_some(b.thing), ..Default::default() };
         if b.count > 0 { c.counts.push((grammar::word(lib, &pick("n"), w.seed(), event as u64, t.tone, &slots), b.count)); }
@@ -196,7 +204,8 @@ impl Director {
         c
     }
     pub(super) fn person_name(&self, w: &dyn WorldRead, id: EntityId) -> String {
-        if id.is_none() { return String::new(); } if id == EntityId::PLAYER { return "you".into(); }
+        if id.is_none() { return String::new(); }
+        if id == EntityId::PLAYER { return "you".into(); }
         let key = self.deeds.people.iter().find(|p| p.id == id).map(|p| p.key).filter(|k| k.is_some()).or_else(|| w.entity(id).map(|e| e.species)).unwrap_or(Sym::NONE);
         if let Some(v) = ws_content::content().villagers.iter().find(|v| v.key == key) { return v.name.clone(); }
         if key.is_none() || key.as_str() == "villager" || key.as_str() == "person" { "a neighbour".into() } else { text::title_case(&key.as_str().replace('_', " ")) }

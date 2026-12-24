@@ -315,7 +315,9 @@ impl Renderer {
         env.write(sky, g);
         if self.settings.reduce_flashes { g.weather[3] *= 0.15; }
         g.fog_params = [0.011, (cam.pos.y - (sea as f32 + 28.0)).max(-40.0), q.far * 0.74, q.far - 6.0];
-        g.wind = [sky.wind[0], sky.wind[1], self.cloud_off[0] as f32, self.cloud_off[1] as f32];
+        // cloud field position of the camera: world xz plus scroll, wrapped where the cloud noise repeats
+        let cloud_at = |i: usize, block: i32, frac: f32| ((block.rem_euclid(1536)) as f64 + frac as f64 + self.cloud_off[i]).rem_euclid(1536.0) as f32;
+        g.wind = [sky.wind[0], sky.wind[1], cloud_at(0, cam_block.x, cam_frac.x), cloud_at(1, cam_block.z, cam_frac.z)];
         g.screen = [self.targets.render.0 as f32, self.targets.render.1 as f32, 1.0 / self.targets.render.0 as f32, 1.0 / self.targets.render.1 as f32];
         let far_range = if q.far_shadows { C1_RANGE } else { C0_RANGE };
         g.shadow = [C0_RANGE, far_range, 1.0 / SHADOW_RES as f32, if q.shadows { 1.0 } else { 0.0 }];

@@ -1,5 +1,6 @@
 //! `worldshaper`: the game, plus `bot`, `headless`, `bench`, `bench-compare`, `soak` and `icon`.
 //! Design: docs/design/performance.md. Notes: docs/build/app.md.
+#![recursion_limit = "256"]
 mod alloc;
 mod bench;
 mod bot;
@@ -8,7 +9,6 @@ mod colgen;
 mod game;
 mod governor;
 mod headless;
-mod hero;
 mod hero;
 mod host;
 mod icon;

@@ -316,7 +316,8 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     // 7. sleep through the off hours
     let calm = s.threat.is_none() && now > e.hurt_at + 200;
     let sleepy = off && calm && k.bits & K_GILLS == 0 && (!p.has(Prop::Hunger) || fill >= if hunter { 50 } else { 15 }) && owner.is_none();
-    if sleepy { if st0 != State::Sleep && (e.on_ground || e.in_water || flying >= 15) { e.brain.go(State::Sleep); } if e.brain.state == State::Sleep { return; } }
+    if sleepy { if st0 != State::Sleep && (e.on_ground || e.in_water || flying >= 15) { e.brain.go(State::Sleep); }
+        if e.brain.state == State::Sleep { return; } }
     else if st0 == State::Sleep { e.brain.go(State::Idle); }
     // 8. graze
     if !hunter && p.has(Prop::Hunger) && (fill < 60 || (st0 == State::Graze && fill < 90)) {
@@ -445,7 +446,7 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, sc: &mut Scratch, pl: &Pl, dt: u
                             if e.tier == 0 { w.sound(e.pos, if k.voice.is_some() { k.voice } else { sym!("growl") }, 0.8, 1.0); }
                         } else {
                             // packs circle before they close in
-                            if p.get(Prop::Social) >= 50 && k.bits & K_HUNTER != 0 && !e.brain.has(bit::STRUCK) && d < 7.0 && d > reach + 1.5 && !t.fleeing && e.id.0 % 3 != 0 { e.brain.state = State::Circle; e.brain.t = 0; }
+                            if p.get(Prop::Social) >= 50 && k.bits & K_HUNTER != 0 && !e.brain.has(bit::STRUCK) && d < 7.0 && d > reach + 1.5 && !t.fleeing && !e.id.0.is_multiple_of(3) { e.brain.state = State::Circle; e.brain.t = 0; }
                             go = Some((t.pos, 1.0, reach * 0.7));
                             let lost = d > 48.0 || (!e.brain.has(bit::FORCED) && e.brain.t > 500);
                             if lost { e.brain.go(State::Idle); e.target = EntityId::NONE; e.brain.cd = 60; }
@@ -586,7 +587,9 @@ fn ahead_ok(w: &World, e: &Entity, k: &Kind, dir: Vec3, flee: bool) -> bool {
     if f & P_SOLID != 0 { return w.flags(c.up()) & (P_SOLID | P_HARM) == 0; }
     let wet_ok = e.in_water || flee || e.props.has(Prop::Swimming);
     if f & P_FLUID != 0 { return wet_ok; }
-    for dy in 1..=(if flee { 5 } else { 3 }) { let g = w.flags(c.offset(0, -dy, 0)); if g & P_HARM != 0 { return false; } if g & P_FLUID != 0 { return wet_ok; } if g & P_SOLID != 0 { return true; } }
+    for dy in 1..=(if flee { 5 } else { 3 }) { let g = w.flags(c.offset(0, -dy, 0)); if g & P_HARM != 0 { return false; }
+        if g & P_FLUID != 0 { return wet_ok; }
+        if g & P_SOLID != 0 { return true; } }
     false
 }
 
@@ -768,7 +771,7 @@ pub(crate) mod tests {
         assert!(!stone.is_air() && !turf.is_air() && !grass.is_air(), "base blocks missing from content");
         let bi = *reg.biome_ix.get(&Sym::new(biome)).expect("biome") as u8;
         for cz in -r..=r { for cx in -r..=r {
-            let mut col = Column::from_fn(ColumnPos::new(cx, cz), |x, y, z| if y < 63 { stone } else if y == 63 { turf } else if y == 64 && rng::hash_pos(7, x, 0, z) % 9 == 0 { grass } else { Cell::AIR });
+            let mut col = Column::from_fn(ColumnPos::new(cx, cz), |x, y, z| if y < 63 { stone } else if y == 63 { turf } else if y == 64 && rng::hash_pos(7, x, 0, z).is_multiple_of(9) { grass } else { Cell::AIR });
             col.biomes = Arc::new([bi; 1024]);
             w.cols.insert(col, 0);
         } }
@@ -850,7 +853,8 @@ pub(crate) mod tests {
             spawn::spawn_group(&mut w, sym!("wolf"), Vec3::new(12.5, 64.0, 12.5), 3, 3);
             spawn::spawn_group(&mut w, sym!("branchdeer"), Vec3::new(-8.5, 64.0, 6.5), 4, 3);
             let mut hs = Vec::new();
-            for t in 0..4000 { tick(&mut w); if t % 500 == 499 { hs.push(hash(&w)); } if t == 2000 { w.player.pos.x += 30.0; } }
+            for t in 0..4000 { tick(&mut w); if t % 500 == 499 { hs.push(hash(&w)); }
+                if t == 2000 { w.player.pos.x += 30.0; } }
             (hs, w.ents.list.len())
         };
         let (a, na) = run(); let (b, nb) = run();

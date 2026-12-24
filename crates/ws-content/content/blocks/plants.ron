@@ -566,12 +566,12 @@
  props: {Solid: 100, Hard: 12, Mass: 10, Opaque: 20, Alive: 20, Flammable: 6, Fuel: 100},
  shape: Slab, tool: Chop, sound: "step_wood", look: (base: 0xB89A72, accent: 0x8A6E4E, top: 0xD8C8A8, pattern: Rings, contrast: 46),
  forms: [(Burnt, "ash")]),
-(key: "inkcap", name: "Inkcap", lore: "Up at dusk, black soup by the third morning. Scribes pick them on the second day and say nothing of the smell.",
+(key: "inkcap", name: "Inkcap", lore: "Up overnight, black soup within the week. Scribes pick them early and say nothing of the smell.",
  tags: ["plant", "fungus", "natural", "dye"],
- props: {Hard: 1, Alive: 20, Decay: 30},
+ props: {Hard: 1, Alive: 20, Decay: 10},
  shape: Mushroom, tool: Cut, sound: "step_grass", look: (base: 0xD8D2C8, accent: 0x3A3536, pattern: Grain, contrast: 56),
  rules: [
-  (on: RandomTick, when: [(c: Near(what: (kinds: 1, id: "inkcap"), r: 4, cmp: Lt, n: 4)), (c: Light(cmp: Le, v: 9)), (c: Near(what: (kinds: 1, need: [(Fertile, Ge, 50)]), r: 2, cmp: Ge, n: 1))], do: [Spread(to: Me, into: (kinds: 1, need: [(Fertile, Ge, 10), (Solid, Ge, 50)]), dirs: 51, count: 1)], chance: 1000, cooldown: 20, budget: (cap: 6, regen: 3)),
+  (on: RandomTick, when: [(c: Near(what: (kinds: 1, id: "inkcap"), r: 4, cmp: Lt, n: 4)), (c: Light(cmp: Le, v: 9)), (c: Near(what: (kinds: 1, need: [(Fertile, Ge, 50)]), r: 2, cmp: Ge, n: 1))], do: [Spread(to: Me, into: (kinds: 1, need: [(Fertile, Ge, 10), (Solid, Ge, 50)]), dirs: 51, count: 1)], chance: 2000, cooldown: 20, budget: (cap: 6, regen: 3)),
  ]),
 (key: "shadecap", name: "Shadecap", lore: "Grey as a held breath. Bring a torch near and it is simply not there any more, like most things worth stealing.",
  tags: ["plant", "fungus", "natural"],
@@ -660,7 +660,7 @@
  ]),
 
 // ───────────────────────── hungry plants and plants that will not stay put
-// None of these breeds without a count limit; the walker can also walk off for good, which is what keeps it rare.
+// None of these breeds without a count limit. Strideroot walks by dying behind and sprouting ahead, never more than three to a stand.
 (key: "gulpbloom", name: "Gulpbloom", lore: "A flower with a hinge. It smells of ripe fruit to anything smaller than a hen and does not smell of hen afterwards.",
  tags: ["plant", "natural"],
  props: {Solid: 20, Hard: 5, Alive: 40, Sharp: 20, Charm: 30},
@@ -690,14 +690,13 @@
  rules: [
   (on: Touched(by: (kinds: 2, need: [(Size, Le, 8)])), do: [Damage(who: Other, amount: 3, kind: Poison), Fx(fx: "splash", sound: "ripple")], cooldown: 100),
  ]),
-(key: "strideroot", name: "Strideroot", lore: "Plant it by the gate and look for it by the well. It moves a pace when it likes, and some simply leave.",
+(key: "strideroot", name: "Strideroot", lore: "Plant it by the gate and look for it by the well. Each one lasts a week and leaves an heir one pace on.",
  tags: ["plant", "natural"],
- props: {Hard: 2, Alive: 30, Edible: 10, Charm: 10},
+ props: {Hard: 2, Alive: 30, Edible: 10, Charm: 10, Decay: 10},
  shape: Cross, tool: Cut, sound: "step_grass", look: (base: 0x8FA06A, accent: 0xB89A78, pattern: Veins, contrast: 44),
  forms: [(Withered, "air")],
  rules: [
-  (on: RandomTick, do: [Spread(to: Me, into: (kinds: 1, tag: "grass", need: [(Fertile, Ge, 20)]), dirs: 51, count: 1), SetBlock(at: Here, to: Air), Fx(fx: "dust", sound: "step_grass")], chance: 300, cooldown: 20, budget: (cap: 6, regen: 3)),
-  (on: RandomTick, when: [(c: Near(what: (kinds: 1, id: "strideroot"), r: 8, cmp: Lt, n: 2))], do: [Spread(to: Me, into: (kinds: 1, tag: "grass", need: [(Fertile, Ge, 20)]), dirs: 51, count: 1)], chance: 200, cooldown: 20, budget: (cap: 4, regen: 2)),
+  (on: RandomTick, when: [(c: Near(what: (kinds: 1, id: "strideroot"), r: 8, cmp: Lt, n: 3))], do: [Spread(to: Me, into: (kinds: 1, tag: "grass", need: [(Fertile, Ge, 20)]), dirs: 51, count: 1)], chance: 2000, cooldown: 20, budget: (cap: 6, regen: 3)),
  ]),
 (key: "shyfold", name: "Shyfold", lore: "Wide pink fans that clap shut the moment you are close enough to admire them. Pick it at arm's length.",
  tags: ["plant", "flower", "natural"],

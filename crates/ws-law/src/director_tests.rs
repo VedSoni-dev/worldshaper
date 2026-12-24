@@ -27,7 +27,8 @@ impl WorldRead for Mock {
     /// Bases are plank boxes with a crate and a bedroll in the middle.
     fn cell(&self, p: BlockPos) -> Cell {
         for b in &self.bases { let (dx, dy, dz) = (p.x - b.0.x, p.y - b.0.y, p.z - b.0.z);
-            if dx == 0 && dy == 0 && dz == 0 { return Cell::new(self.reg.block_id(sym!("crate"))); } if dx == 1 && dy == 0 && dz == 0 { return Cell::new(self.reg.block_id(sym!("bedroll"))); }
+            if dx == 0 && dy == 0 && dz == 0 { return Cell::new(self.reg.block_id(sym!("crate"))); }
+            if dx == 1 && dy == 0 && dz == 0 { return Cell::new(self.reg.block_id(sym!("bedroll"))); }
             if dx.abs() <= b.1 as i32 && dz.abs() <= b.1 as i32 && (0..5).contains(&dy) && (dx + dz) % 2 == 0 { return Cell::new(self.reg.block_id(sym!("plank"))); } }
         Cell::AIR
     }
@@ -166,27 +167,29 @@ impl Bot {
         if self.deaths && t == 0 && (tick / SESSION) % 17 == 9 { ev(EventKind::PlayerDied { kind: DamageKind::Fall }); self.hurt_until = tick + 400; }
         sim.w.ents[0].hp_pct = if tick < self.hurt_until { 20 } else if what == Do::HuntPred && t % 1000 < 150 { 60 } else { 100 };
         match what {
-            Do::Idle => if t % 600 == 0 { ev(EventKind::IdleFor { ticks: 600 }) },
-            Do::Fell => if t % 60 == 0 { ev(EventKind::TreeFelled { tree: sym!("paleleaf"), logs: 5 }) },
-            Do::Replant => if t % 60 == 0 { ev(EventKind::Planted { crop: sym!("paleleaf_sapling") }) },
-            Do::Mine => if t % 6 == 0 { ev(EventKind::BlockBroken { block: sym!("stone") }) },
-            Do::Build => if t % 8 == 0 { ev(EventKind::BlockPlaced { block: sym!("plank") }); self.built += 1; if self.built >= 40 { sim.w.bases = vec![(HOME, 10, self.built)]; } },
-            Do::Hunt => if t % 250 == 0 { let sp = [sym!("longear"), sym!("branchdeer"), sym!("woolback")][(tick / 250 % 3) as usize]; if let Some(c) = sim.w.counts.get_mut(&sp) { *c = c.saturating_sub(1).max(1); } ev(EventKind::Killed { who: EntityId(5000 + tick as u32), species: sp }) },
-            Do::HuntPred => if t % 300 == 0 { ev(EventKind::Killed { who: EntityId(5000 + tick as u32), species: sym!("wolf") }) },
-            Do::Farm => { if t % 30 == 0 { ev(EventKind::Planted { crop: if self.seed % 3 == 0 && t % 150 == 0 { sym!("knobroot_crop") } else { sym!("hullgrain_crop") } }) } if t % 45 == 0 { ev(EventKind::Harvested { crop: sym!("hullgrain_crop") }) } }
-            Do::Gift => if t % 300 == 0 { ev(EventKind::Gave { to: v(1), thing: bread, count: 1 }) },
-            Do::Trade => if t % 250 == 0 { ev(EventKind::Traded { with: v(3), thing: bread }) },
+            Do::Idle => if t.is_multiple_of(600) { ev(EventKind::IdleFor { ticks: 600 }) },
+            Do::Fell => if t.is_multiple_of(60) { ev(EventKind::TreeFelled { tree: sym!("paleleaf"), logs: 5 }) },
+            Do::Replant => if t.is_multiple_of(60) { ev(EventKind::Planted { crop: sym!("paleleaf_sapling") }) },
+            Do::Mine => if t.is_multiple_of(6) { ev(EventKind::BlockBroken { block: sym!("stone") }) },
+            Do::Build => if t.is_multiple_of(8) { ev(EventKind::BlockPlaced { block: sym!("plank") }); self.built += 1; if self.built >= 40 { sim.w.bases = vec![(HOME, 10, self.built)]; } },
+            Do::Hunt => if t.is_multiple_of(250) { let sp = [sym!("longear"), sym!("branchdeer"), sym!("woolback")][(tick / 250 % 3) as usize]; if let Some(c) = sim.w.counts.get_mut(&sp) { *c = c.saturating_sub(1).max(1); } ev(EventKind::Killed { who: EntityId(5000 + tick as u32), species: sp }) },
+            Do::HuntPred => if t.is_multiple_of(300) { ev(EventKind::Killed { who: EntityId(5000 + tick as u32), species: sym!("wolf") }) },
+            Do::Farm => { if t.is_multiple_of(30) { ev(EventKind::Planted { crop: if self.seed.is_multiple_of(3) && t.is_multiple_of(150) { sym!("knobroot_crop") } else { sym!("hullgrain_crop") } }) }
+            if t.is_multiple_of(45) { ev(EventKind::Harvested { crop: sym!("hullgrain_crop") }) } }
+            Do::Gift => if t.is_multiple_of(300) { ev(EventKind::Gave { to: v(1), thing: bread, count: 1 }) },
+            Do::Trade => if t.is_multiple_of(250) { ev(EventKind::Traded { with: v(3), thing: bread }) },
             Do::Preach => {
-                if t % 400 == 0 { self.preached += 1; let text = if self.preached > 14 && self.preached % 5 == 0 { "the moon is only a stone, I was wrong" } else { "the moon is a lantern someone forgot to put out" }; ev(EventKind::ClaimMade { topic: sym!("moon"), text: text.into(), believed: 1 }) }
+                if t.is_multiple_of(400) { self.preached += 1; let text = if self.preached > 14 && self.preached.is_multiple_of(5) { "the moon is only a stone, I was wrong" } else { "the moon is a lantern someone forgot to put out" }; ev(EventKind::ClaimMade { topic: sym!("moon"), text: text.into(), believed: 1 }) }
                 if t % 600 == 300 { self.believers = (self.believers + 1).min(10); out.push(Event { tick, pos: at, actor: EntityId::NONE, kind: EventKind::ConvictionSpread { topic: sym!("moon"), text: "the moon is a lantern someone forgot to put out".into(), holders: self.believers, of: 12 } }); }
             }
-            Do::Magic => { if t % 40 == 0 { ev(EventKind::Cast { spell: sym!("spark"), clean: true }) } if t % 700 == 350 { ev(EventKind::Miscast { spell: sym!("spark"), severity: 2 }) } }
+            Do::Magic => { if t.is_multiple_of(40) { ev(EventKind::Cast { spell: sym!("spark"), clean: true }) }
+            if t % 700 == 350 { ev(EventKind::Miscast { spell: sym!("spark"), severity: 2 }) } }
             Do::Create => if t % 500 == 250 { ev(EventKind::Created { thing: Thing::creature(sym!("glass_hen")), how: Verb::Fuse, words: "a hen made of glass".into() }) },
-            Do::Water => if t % 20 == 0 { ev(EventKind::BlockPlaced { block: sym!("water") }) },
+            Do::Water => if t.is_multiple_of(20) { ev(EventKind::BlockPlaced { block: sym!("water") }) },
             Do::Burn => if t % 500 == 100 { ev(EventKind::Ignited { block: sym!("tall_grass") }) },
-            Do::Away => if t % 200 == 0 { ev(EventKind::Moved { meters: 40 }) },
+            Do::Away => if t.is_multiple_of(200) { ev(EventKind::Moved { meters: 40 }) },
             Do::Steal => if t == 100 { ev(EventKind::Stole { from: v(4), thing: bread }) },
-            Do::Feed => if t % 200 == 0 { ev(EventKind::Fed { who: EntityId(200), species: sym!("woolback"), item: sym!("hullgrain") }) },
+            Do::Feed => if t.is_multiple_of(200) { ev(EventKind::Fed { who: EntityId(200), species: sym!("woolback"), item: sym!("hullgrain") }) },
             Do::Loud => if t == 50 { ev(EventKind::Exploded { r: 3 }) },
         }
         // A player who throws back every law of one kind, three times.

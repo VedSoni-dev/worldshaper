@@ -795,10 +795,18 @@ fn block_rules_touch_neighbour_flags_and_levels() {
     let player = w.add_ent(Kinds::PLAYER, "", Vec3::new(9.5, 10.0, 9.5));
     let at = bp(5, 10, 5);
     w.put(at, cell(&w, "bramble"));
-    // touched every tick, but the rule has a 10 tick cooldown per visitor
-    for _ in 0..25 { fire_ev!(w, Ev::cell(Trig::Touched, at).by(Subject::Ent(deer))); w.step(); }
-    assert_eq!(w.e(deer).unwrap().hp, 40 - 3 * 2);
-    assert!(w.fx.iter().filter(|f| f.1 == sym("leaves")).count() == 3);
+    // a creature standing in the bramble touches it every 4 ticks; the rule has a 10 tick cooldown per visitor
+    w.run(40);
+    let pricks = (40 - w.e(deer).unwrap().hp) / 2;
+    assert!((3..=4).contains(&pricks), "{pricks} pricks in 40 ticks");
+    assert_eq!(w.fx.iter().filter(|f| f.1 == sym("leaves")).count(), pricks as usize);
+    w.e_mut(deer).unwrap().pos = Vec3::new(7.5, 10.0, 5.5);
+    w.run(40);
+    assert_eq!((40 - w.e(deer).unwrap().hp) / 2, pricks, "out of the bramble nothing pricks");
+    // a burning body burns out by itself
+    w.e_mut(deer).unwrap().flags = Flag::Burning as u8;
+    w.run(2000);
+    assert_eq!(w.e(deer).unwrap().flags, 0);
     // emberflow meets water
     w.put(bp(12, 10, 12), cell(&w, "emberflow"));
     w.run(3);

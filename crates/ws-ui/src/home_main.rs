@@ -27,6 +27,15 @@ pub(super) fn tile(ui: &mut Ui, key: &str, r: Rect, selected: bool, radius: f32,
     let resp = ui.interact(id, r);
     let th = ui.th;
     let press = ui.spring(key, if resp.held { 0.97 } else { 1.0 }, 0.12, 0.8);
+    if ui.on_paper {
+        // On a page nothing is a filled box: the chosen one is ringed in ink, the rest sit on a faint rule.
+        ui.with_scale(press, [r.x + r.w * 0.5, r.y + r.h * 0.5], |ui| {
+            if selected { super::craft::ink_ring(ui, r, super::craft::INK, 1.0); }
+            else { let a = if resp.hovered || resp.focused { 0.4 } else { 0.14 }; ui.fill(Rect::new(r.x + 10.0, r.bottom() - 1.0, r.w - 20.0, 1.0), 0.0, rgba(super::craft::INK, a)); }
+            draw(ui, r, selected);
+        });
+        return resp;
+    }
     ui.with_scale(press, [r.x + r.w * 0.5, r.y + r.h * 0.5], |ui| {
         let fill = if selected { fade(th.accent, 0.13) } else if resp.held { th.fill_press } else if resp.hovered || resp.focused { th.fill_hover } else { th.fill0 };
         let (border, bw) = if selected { (th.accent, 1.5) } else { (th.hairline, 1.0) };
@@ -105,34 +114,36 @@ pub struct NewWorld {
     pub name: String,
     pub settings: WorldSettings,
     pub editor: OptionEditor,
-    deal: u32,
+    pub(super) deal: u32,
     /// 0..3 = one of the dealt truths, None = own words or nothing yet.
-    pick: Option<usize>,
-    own_truth: String,
-    words: String,
-    read_words: String,
-    chips: Vec<Chip>,
-    names: u64,
+    pub(super) pick: Option<usize>,
+    pub(super) own_truth: String,
+    pub(super) words: String,
+    pub(super) read_words: String,
+    pub(super) chips: Vec<Chip>,
+    pub(super) names: u64,
 }
 
-pub struct PlayerEd { tab: usize, rolls: u64 }
+pub struct PlayerEd { pub(super) tab: usize, pub(super) rolls: u64 }
 
 pub struct HomeUi {
+    /// The v1 look (glass sheets, system type): the "Plain style" of Accessibility. Default off = things from the valley.
+    pub plain: bool,
     /// Open sheets, top last. Empty = the Home menu itself.
-    stack: Vec<Screen>,
+    pub(super) stack: Vec<Screen>,
     /// Sheets that are still on screen (open or animating out).
-    alive: [bool; 6],
-    entropy: u64,
+    pub(super) alive: [bool; 6],
+    pub(super) entropy: u64,
     pub nw: NewWorld,
-    player: PlayerEd,
+    pub(super) player: PlayerEd,
     pub(super) lib: Library,
     pub(super) set: SettingsEd,
-    biomes: Vec<String>,
-    summary: String,
-    summary_for: Option<WorldSettings>,
-    last_app: Option<AppSettings>,
-    last_import: String,
-    buf: String,
+    pub(super) biomes: Vec<String>,
+    pub(super) summary: String,
+    pub(super) summary_for: Option<WorldSettings>,
+    pub(super) last_app: Option<AppSettings>,
+    pub(super) last_import: String,
+    pub(super) buf: String,
 }
 
 impl Default for HomeUi { fn default() -> Self { Self::new() } }
@@ -147,7 +158,7 @@ impl HomeUi {
     pub fn with_entropy(entropy: u64) -> Self {
         let biomes = ws_content::content().registry.biomes.iter().map(|b| if b.name.is_empty() { b.key.as_str().replace('_', " ") } else { b.name.clone() }).collect();
         let mut s = HomeUi {
-            stack: Vec::with_capacity(4), alive: [false; 6], entropy,
+            plain: false, stack: Vec::with_capacity(4), alive: [false; 6], entropy,
             nw: NewWorld { start: Start::Classic, name: String::new(), settings: WorldSettings::default(), editor: OptionEditor::default(), deal: 0, pick: None, own_truth: String::new(), words: String::new(), read_words: String::new(), chips: Vec::new(), names: 0 },
             player: PlayerEd { tab: 0, rolls: 0 }, lib: Library::default(), set: SettingsEd::default(), biomes, summary: String::new(), summary_for: None, last_app: None, last_import: String::new(), buf: String::new(),
         };
@@ -209,19 +220,27 @@ impl HomeUi {
             self.last_import.clone_from(&data.import.file);
             if !data.import.file.is_empty() && self.screen() != Some(Screen::Import) { self.open(Screen::Import); }
         }
-        if !data.in_game { self.home(ui, data, app); }
+        let plain = self.plain;
+        if !data.in_game { if plain { self.home(ui, data, app); } else { super::paper::signpost(self, ui, data, app); } }
         for s in Screen::ALL {
             let open = self.screen() == Some(s);
             let i = s as usize;
             if !open && !self.alive[i] { continue; }
-            let resp = match s {
+            let resp = if !plain { match s {
+                Screen::NewWorld => super::paper::new_world(self, ui, data, app, open),
+                Screen::Player => super::paper::player(self, ui, app, open),
+                Screen::Settings => super::paper::settings(self, ui, data, app, open),
+                Screen::MyWorlds => super::shelf::my_worlds(self, ui, data, app, open),
+                Screen::Import => super::shelf::import(self, ui, data, open),
+                Screen::Creations => super::shelf::creations(self, ui, data, app, open),
+            } } else { match s {
                 Screen::NewWorld => self.new_world(ui, data, app, open),
                 Screen::Player => self.player(ui, app, open),
                 Screen::MyWorlds => super::library::my_worlds(self, ui, data, app, open),
                 Screen::Import => super::library::import(self, ui, data, open),
                 Screen::Creations => super::library::creations(self, ui, data, app, open),
                 Screen::Settings => super::settings::settings(self, ui, data, app, open),
-            };
+            } };
             self.alive[i] = resp.visible;
             if open && resp.close { self.back(); ui.sound("close"); }
         }
@@ -371,8 +390,25 @@ impl HomeUi {
             let x = b.x + 384.0;
             ui.put(Rect::new(x, b.y, (b.right() - x).min(480.0), 28.0)).segmented("", &mut ed.tab, &["Body", "Face", "Clothing", "Colours", "Start"]);
             ui.scroll("player_tab", Rect::new(x, b.y + 44.0, b.right() - x, b.h - 44.0), |ui| {
+                player_tab(ui, ed.tab, p);
+                ui.space(16.0);
+            });
+            let (l, rest) = foot.split_left(120.0);
+            if ui.put(l).button("Randomise", ButtonKind::Normal).clicked { ed.rolls += 1; p.look = random_look(entropy ^ ed.rolls.wrapping_mul(0x9E37)); }
+            let (l, rest) = Rect::new(rest.x + 8.0, rest.y, rest.w - 8.0, rest.h).split_left(88.0);
+            if ui.put(l).button("Reset", ButtonKind::Quiet).clicked { p.look = Appearance::default(); }
+            let (d, _) = rest.split_right(120.0);
+            done = ui.put(d).button("Done", ButtonKind::Primary).clicked;
+        });
+        SheetResponse { visible: resp.visible, close: resp.close || done }
+    }
+}
+
+/// The controls of one Player tab (Body, Face, Clothing, Colours, Start), in the current area.
+pub(super) fn player_tab(ui: &mut Ui, tab: usize, p: &mut PlayerProfile) {
+    let th = ui.th;
                 let a = &mut p.look;
-                match ed.tab {
+                match tab {
                     0 => {
                         let mut build = a.build_pct as f32;
                         if ui.slider("Build", &mut build, BUILD.0 as f32..=BUILD.1 as f32, 5.0, Fmt::Named(&[(70.0, "Slim"), (100.0, "Medium"), (130.0, "Broad")])).changed { a.build_pct = build.round() as u8; }
@@ -424,21 +460,10 @@ impl HomeUi {
                         ui.label("Creative worlds ignore the kit.", TextStyle::Caption, th.ink3);
                     }
                 }
-                ui.space(16.0);
-            });
-            let (l, rest) = foot.split_left(120.0);
-            if ui.put(l).button("Randomise", ButtonKind::Normal).clicked { ed.rolls += 1; p.look = random_look(entropy ^ ed.rolls.wrapping_mul(0x9E37)); }
-            let (l, rest) = Rect::new(rest.x + 8.0, rest.y, rest.w - 8.0, rest.h).split_left(88.0);
-            if ui.put(l).button("Reset", ButtonKind::Quiet).clicked { p.look = Appearance::default(); }
-            let (d, _) = rest.split_right(120.0);
-            done = ui.put(d).button("Done", ButtonKind::Primary).clicked;
-        });
-        SheetResponse { visible: resp.visible, close: resp.close || done }
-    }
 }
 
 impl NewWorld {
-    fn set_start(&mut self, st: Start) {
+    pub(super) fn set_start(&mut self, st: Start) {
         self.start = st;
         match st {
             Start::Classic => { self.settings.classic_valley = true; enforce_classic(&mut self.settings); self.settings.strange_truth.clear(); }
@@ -446,7 +471,7 @@ impl NewWorld {
             Start::Describe => { self.settings.strange_truth.clear(); apply_chips(&mut self.settings, &self.chips); }
         }
     }
-    fn sync_truth(&mut self) {
+    pub(super) fn sync_truth(&mut self) {
         let own = ws_types::text::clean(&self.own_truth, 120);
         self.settings.strange_truth = if !own.is_empty() { own } else { match self.pick { Some(i) => TRUTHS[deal_truths(self.deal)[i.min(2)]].to_string(), None => String::new() } };
     }
@@ -492,7 +517,7 @@ impl NewWorld {
     }
 
     /// Read the words again, keeping which chips the player switched off.
-    fn reread(&mut self) {
+    pub(super) fn reread(&mut self) {
         self.read_words.clone_from(&self.words);
         let mut new = describe(&self.words);
         for c in &mut new { if self.chips.iter().any(|o| o.edit == c.edit && !o.on) { c.on = false; } }
@@ -500,7 +525,7 @@ impl NewWorld {
         self.chips = new;
         apply_chips(&mut self.settings, &self.chips);
     }
-    fn rebuild_from_chips(&mut self) { self.undo_chips(); apply_chips(&mut self.settings, &self.chips); }
+    pub(super) fn rebuild_from_chips(&mut self) { self.undo_chips(); apply_chips(&mut self.settings, &self.chips); }
     /// Put back the default for everything the current chips set.
     fn undo_chips(&mut self) {
         let d = WorldSettings::default();

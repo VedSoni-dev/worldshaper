@@ -60,8 +60,8 @@ struct LOut {
 fn lod_color(v: LOut) -> vec3<f32> {
     let dist = length(v.rel);
     let vdir = -v.rel / max(dist, 1e-4);
-    let wash = textureSample(noise_tex, repeat_samp, (v.wp.xz + vec2<f32>(v.wp.y * 0.37)) / 48.0).rg;
-    let fine = textureSample(noise_tex, repeat_samp, v.wp.xz / 9.0).a;
+    let wash = textureSample(noise_tex, repeat_samp, (v.wp.xz + vec2<f32>(v.wp.y * 0.375)) / 64.0).rg;
+    let fine = textureSample(noise_tex, repeat_samp, v.wp.xz / 8.0).a;
     var c: vec3<f32>;
     if (v.misc.y > 0.5) {
         let fres = 0.03 + 0.97 * pow(1.0 - max(vdir.y, 0.0), 5.0);

@@ -213,7 +213,7 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     // loose bits growing out of a topped block (grass blades on turf) take the top colour
     let top = ng.y > 0.5 || detail;
     var s = material_surface(mat, v.wp, ng, h, top);
-    let rim_noise = textureSample(noise_tex, repeat_samp, (face_uv(v.wp, ng)) / 5.0).a;
+    let rim_noise = textureSample(noise_tex, repeat_samp, (face_uv(v.wp, ng)) / 4.0).a;
     let dist = length(v.rel);
     out.cover = 1.0;
     var n = ng;
@@ -324,8 +324,8 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     let t = G.cam_frac.w;
     // ripples: two scrolling fields; calm by default, rougher in wind and rain
     let rough = 0.35 + 0.5 * length(G.wind.xy) + 1.4 * G.weather.z;
-    let r1 = textureSample(noise_tex, repeat_samp, wxz / 23.0 + vec2<f32>(t * 0.013, t * 0.008)).rg - 0.5;
-    let r2 = textureSample(noise_tex, repeat_samp, wxz / 7.0 - vec2<f32>(t * 0.021, -t * 0.017)).ga - 0.5;
+    let r1 = textureSample(noise_tex, repeat_samp, wxz / 32.0 + vec2<f32>(t * 0.011, t * 0.007)).rg - 0.5;
+    let r2 = textureSample(noise_tex, repeat_samp, wxz / 8.0 - vec2<f32>(t * 0.019, -t * 0.015)).ga - 0.5;
     let fade = 1.0 / (1.0 + dist * 0.025);
     var n = v.n;
     if (top) { n = normalize(vec3<f32>((r1.x + r2.x * 0.6) * 0.34 * rough * fade, 1.0, (r1.y + r2.y * 0.6) * 0.34 * rough * fade)); }
@@ -351,7 +351,7 @@ fn shade(v: VOut, facing: bool) -> Shaded {
         // clouds mirrored in still water
         if (G.sky_horizon.w > 0.01 && rdir.y > 0.03) {
             let tc = (G.extra.w - v.rel.y) / rdir.y;
-            let cc = cloud_cover_at(wxz + rdir.xz * tc) * exp(-tc * 0.0012);
+            let cc = cloud_cover_at(v.rel.xz + rdir.xz * tc) * exp(-tc * 0.0012);
             refl = mix(refl, (G.ambient_sky.rgb + G.key_color.rgb * 0.35 * G.key_dir.w) * 0.95, cc * 0.7);
         }
         refl *= sky_l;

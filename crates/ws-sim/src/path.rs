@@ -90,7 +90,8 @@ impl PathFinder {
     #[inline] fn slot(p: BlockPos) -> usize { (rng::hash_pos(0x51, p.x, p.y, p.z) as usize) & (TABLE - 1) }
     fn lookup(&self, p: BlockPos) -> Option<u32> {
         let mut s = Self::slot(p);
-        loop { let v = self.table[s]; if v == 0 { return None; } if self.nodes[v as usize - 1].pos == p { return Some(v - 1); } s = (s + 1) & (TABLE - 1); }
+        loop { let v = self.table[s]; if v == 0 { return None; }
+            if self.nodes[v as usize - 1].pos == p { return Some(v - 1); } s = (s + 1) & (TABLE - 1); }
     }
     fn insert(&mut self, n: Node) -> u32 {
         let i = self.nodes.len() as u32; let mut s = Self::slot(n.pos);
@@ -132,7 +133,8 @@ impl PathFinder {
                 if clear(g, q, &caps) {
                     open[d] = true;
                     if standable(g, q, &caps) { let f = g.flags(q); self.relax(q, n.g + 10 + if f & P_DOOR != 0 { 20 } else { 0 } + if f & P_FLUID != 0 { 25 } else { 0 }, i, to); }
-                    else { for dy in 1..=caps.drop as i32 { let r = q.offset(0, -dy, 0); if !pass(g, r, &caps) { break; } if standable(g, r, &caps) { self.relax(r, n.g + 12 + 4 * dy as u32, i, to); break; } } }
+                    else { for dy in 1..=caps.drop as i32 { let r = q.offset(0, -dy, 0); if !pass(g, r, &caps) { break; }
+                        if standable(g, r, &caps) { self.relax(r, n.g + 12 + 4 * dy as u32, i, to); break; } } }
                 } else {
                     for j in 1..=caps.jump as i32 { if !pass(g, p.offset(0, caps.height as i32 - 1 + j, 0), &caps) { break; } let r = q.offset(0, j, 0); if standable(g, r, &caps) { self.relax(r, n.g + 12 + 8 * j as u32, i, to); break; } }
                 }

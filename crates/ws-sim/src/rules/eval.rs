@@ -18,7 +18,7 @@ impl Ctx {
 }
 
 /// A subject looked up: enough to test selectors and conditions.
-pub(crate) struct Info { pub kind: Kinds, pub key: Sym, tags: (u8, u16), pub props: Props, pub flags: u8, pub level: u8, pub pos: BlockPos, pub hp_pct: u8, pub holding: Thing, pub owner: EntityId }
+pub(crate) struct Info { pub kind: Kinds, pub key: Sym, tags: (u8, u16), pub props: Props, pub flags: u8, pub level: u8, pub hp_pct: u8, pub holding: Thing }
 impl Info {
     fn tags<'a>(&self, reg: &'a Registry) -> &'a [Sym] {
         let i = self.tags.1 as usize;
@@ -60,26 +60,26 @@ pub(crate) fn info<W: Sim>(ix: &RuleIndex, w: &W, s: Subject) -> Option<Info> {
             if b.is_air() || b.0 as u32 >= ix.nb { return None; }
             let mut pr = *ix.bprops(b);
             if w.has_scoped() { w.scoped_props(p, b, &mut pr); }
-            Some(Info { kind: Kinds::BLOCK, key: reg.blocks[b.0 as usize].key, tags: (0, b.0), props: pr, flags: c.flags() | if pr.has(Prop::Wet) { Flag::Wet as u8 } else { 0 }, level: c.level(), pos: p, hp_pct: 100, holding: Thing::default(), owner: EntityId::NONE })
+            Some(Info { kind: Kinds::BLOCK, key: reg.blocks[b.0 as usize].key, tags: (0, b.0), props: pr, flags: c.flags() | if pr.has(Prop::Wet) { Flag::Wet as u8 } else { 0 }, level: c.level(), hp_pct: 100, holding: Thing::default() })
         }
         Subject::Ent(id) => w.ent(id).map(|e| ent_info(&e)),
-        Subject::Held { holder, item } => { let d = reg.items.get(item as usize)?; Some(Info { kind: Kinds::ITEM, key: d.key, tags: (2, item), props: reg.eff_items.get(item as usize).copied().unwrap_or(d.props), flags: 0, level: 0, pos: w.ent(holder).map(|e| e.cell()).unwrap_or_default(), hp_pct: 100, holding: Thing::default(), owner: holder }) }
-        Subject::Spell { caster, spell } => { let d = reg.spells.get(spell as usize)?; Some(Info { kind: Kinds::SPELL, key: d.key, tags: (3, spell), props: d.props, flags: 0, level: 0, pos: w.ent(caster).map(|e| e.cell()).unwrap_or_default(), hp_pct: 100, holding: Thing::default(), owner: caster }) }
+        Subject::Held { item, .. } => { let d = reg.items.get(item as usize)?; Some(Info { kind: Kinds::ITEM, key: d.key, tags: (2, item), props: reg.eff_items.get(item as usize).copied().unwrap_or(d.props), flags: 0, level: 0, hp_pct: 100, holding: Thing::default() }) }
+        Subject::Spell { spell, .. } => { let d = reg.spells.get(spell as usize)?; Some(Info { kind: Kinds::SPELL, key: d.key, tags: (3, spell), props: d.props, flags: 0, level: 0, hp_pct: 100, holding: Thing::default() }) }
     }
 }
 fn ent_info(e: &EntRef) -> Info {
     let tags = if e.kind.0 & Kinds::ITEM.0 != 0 { (2, e.def) } else if e.kind.0 & (Kinds::CREATURE.0 | Kinds::VILLAGER.0) != 0 { (1, e.def) } else { (9, 0) };
-    Info { kind: e.kind, key: e.key, tags, props: e.props, flags: e.flags, level: 0, pos: e.cell(), hp_pct: if e.hp_max == 0 { 0 } else { (e.hp as u32 * 100 / e.hp_max as u32).min(100) as u8 }, holding: e.holding, owner: e.owner }
+    Info { kind: e.kind, key: e.key, tags, props: e.props, flags: e.flags, level: 0, hp_pct: if e.hp_max == 0 { 0 } else { (e.hp as u32 * 100 / e.hp_max as u32).min(100) as u8 }, holding: e.holding }
 }
 /// Like `info`, but something that is already gone (a killed creature, a broken block) is described by its definition.
 fn info_cx<W: Sim>(ix: &RuleIndex, w: &W, cx: &Ctx, s: Subject) -> Option<Info> {
     info(ix, w, s).or_else(|| {
         if s == Subject::None || s != cx.other || cx.oslot == u32::MAX { return None; }
         let (reg, slot) = (&ix.reg, cx.oslot);
-        if slot < ix.nb { let d = reg.blocks.get(slot as usize)?; return Some(Info { kind: Kinds::BLOCK, key: d.key, tags: (0, slot as u16), props: *ix.bprops(BlockId(slot as u16)), flags: 0, level: 0, pos: cx.pos, hp_pct: 0, holding: Thing::default(), owner: EntityId::NONE }); }
+        if slot < ix.nb { let d = reg.blocks.get(slot as usize)?; return Some(Info { kind: Kinds::BLOCK, key: d.key, tags: (0, slot as u16), props: *ix.bprops(BlockId(slot as u16)), flags: 0, level: 0, hp_pct: 0, holding: Thing::default() }); }
         let i = slot - ix.nb;
         let d = reg.species.get(i as usize)?;
-        Some(Info { kind: Kinds::CREATURE, key: d.key, tags: (1, i as u16), props: reg.eff_species.get(i as usize).copied().unwrap_or(d.props), flags: 0, level: 0, pos: cx.pos, hp_pct: 0, holding: Thing::default(), owner: EntityId::NONE })
+        Some(Info { kind: Kinds::CREATURE, key: d.key, tags: (1, i as u16), props: reg.eff_species.get(i as usize).copied().unwrap_or(d.props), flags: 0, level: 0, hp_pct: 0, holding: Thing::default() })
     })
 }
 fn sel_subject<W: Sim>(ix: &RuleIndex, w: &W, cx: &Ctx, s: &Sel, who: Subject) -> bool {

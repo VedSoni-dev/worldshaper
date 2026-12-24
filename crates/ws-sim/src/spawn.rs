@@ -40,7 +40,8 @@ pub(crate) fn make(w: &mut World, def: u16, at: Vec3, baby: bool, bred: bool) ->
     if !at.is_finite() || w.ents.census.get(def as usize).copied().unwrap_or(0) >= limits::PER_SPECIES as u32 || creature_total(w) >= limits::CREATURES as u32 { return None; }
     let sec = BlockPos::from_vec(at).section(); let cell = cell_of_pos(at);
     let (mut in_sec, mut in_cell) = (0, 0);
-    w.ents.for_near(at, 48.0, |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { if o.block_pos().section() == sec { in_sec += 1; } if cell_of_pos(o.pos) == cell { in_cell += 1; } } });
+    w.ents.for_near(at, 48.0, |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { if o.block_pos().section() == sec { in_sec += 1; }
+        if cell_of_pos(o.pos) == cell { in_cell += 1; } } });
     if in_sec >= PER_SECTION || (bred && in_cell >= BRED_PER_CELL) { return None; }
     let reg = w.reg.clone(); let d = reg.species.get(def as usize)?;
     let mut rng = w.rng(w.ents.next_id as u64, 0x6d6b);
@@ -133,7 +134,8 @@ fn place(w: &World, d: &SpeciesDef, props: &Props, x: i32, z: i32, rng: &mut Rng
     let y = if h.in_caves {
         let hi = (top - 6).min(y_max); let lo = y_min.max(2); if hi <= lo { return None; }
         let start = rng.range(lo, hi); let mut found = None;
-        for dy in 0..24 { let q = BlockPos::new(x, start - dy, z); if q.y < lo { break; } if free(q) && free(q.up()) && w.flags(q.down()) & P_SOLID != 0 && !w.sees_sky(q) { found = Some(q.y); break; } }
+        for dy in 0..24 { let q = BlockPos::new(x, start - dy, z); if q.y < lo { break; }
+            if free(q) && free(q.up()) && w.flags(q.down()) & P_SOLID != 0 && !w.sees_sky(q) { found = Some(q.y); break; } }
         found?
     } else if h.in_water {
         if w.flags(BlockPos::new(x, top, z)) & P_FLUID == 0 { return None; }

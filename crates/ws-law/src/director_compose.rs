@@ -76,8 +76,11 @@ pub fn species(lib: &Library, reg: &Registry, r: &SpeciesRecipe, parent: &Specie
     let (key, name) = grammar::species_name(lib, seed, event, &top, &root, &|k| reg.species_ix.contains_key(&k) || reg.block_ix.contains_key(&k) || reg.item_ix.contains_key(&k));
     let mut look = parent.look; if r.tint != 0 { look.base = blend(look.base, r.tint, 45); look.accent = blend(look.accent, r.tint, 25); }
     let mut body = parent.body; if let Some(pl) = r.plan { body.plan = pl; }
-    if props.get(Prop::Nocturnal) >= 60 { body.glow_eyes = true; } if props.get(Prop::Aggressive) >= 70 && change[Prop::Aggressive as usize] > 0 { body.spikes = true; } if props.get(Prop::Armor) >= 60 { body.shell = true; }
-    if change[Prop::Burrow as usize] > 0 { body.leg_pct = (body.leg_pct as u32 * 80 / 100) as u8; } if change[Prop::Senses as usize] > 0 || change[Prop::Fearful as usize] > 0 { body.ears = body.ears.saturating_add(1).min(4); }
+    if props.get(Prop::Nocturnal) >= 60 { body.glow_eyes = true; }
+    if props.get(Prop::Aggressive) >= 70 && change[Prop::Aggressive as usize] > 0 { body.spikes = true; }
+    if props.get(Prop::Armor) >= 60 { body.shell = true; }
+    if change[Prop::Burrow as usize] > 0 { body.leg_pct = (body.leg_pct as u32 * 80 / 100) as u8; }
+    if change[Prop::Senses as usize] > 0 || change[Prop::Fearful as usize] > 0 { body.ears = body.ears.saturating_add(1).min(4); }
     let mut tags = parent.tags.clone(); for t in &r.tags { if !tags.contains(t) { tags.push(*t); } } tags.truncate(8);
     let mut habitat = parent.habitat.clone(); habitat.weight = 0;
     let plural = grammar::plural(&name);

@@ -26,8 +26,7 @@ fn env_or<T: std::str::FromStr>(k: &str, d: T) -> T { std::env::var(k).ok().and_
 impl Rig {
     fn new() -> Rig {
         let size: (u32, u32) = std::env::var("HERO_SIZE").ok().and_then(|s| { let (a, b) = s.split_once('x')?; Some((a.parse().ok()?, b.parse().ok()?)) }).unwrap_or((1280, 720));
-        let mut app = AppSettings::default();
-        app.view_chunks = env_or("HERO_VIEW", app.view_chunks);
+        let app = AppSettings { view_chunks: env_or("HERO_VIEW", AppSettings::default().view_chunks), ..AppSettings::default() };
         let (hot, cold) = default_layout();
         let pool = Arc::new(Pool::new(hot, cold));
         let mut ws = WorldSettings::default();
@@ -194,9 +193,10 @@ fn timing() {
     assert!(w.1 < 33.3, "the hero must hold 30 fps: p95 {:.2} ms", w.1);
 }
 
-/// The hero never moves the camera with reduced motion, and never leaves its blocks behind.
+/// Every authored and generated shot is long enough for its cuts, keeps its subject right of centre and stays inside
+/// the world it was made for.
 #[test]
-fn reduced_motion_holds_still_and_leave_restores_the_world() {
+fn shot_lists_are_sound() {
     let (hot, cold) = default_layout();
     let pool = Arc::new(Pool::new(hot.min(2), cold.min(2)));
     let w = SyncWorld::new(WorldSettings::default(), &PlayerProfile::default(), pool);

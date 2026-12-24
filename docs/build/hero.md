@@ -4,7 +4,7 @@ Files: `crates/ws-app/src/hero.rs` (director, API), `hero_shots.rs` (shot list a
 villagers and creatures), `hero_title.rs` (the WORLDSHAPER voxels), `hero_check.rs` (offscreen frame renders, tests).
 Status: API below is fixed; see "State" at the bottom for what is finished.
 
-## Hook-in for the ws-app lead (5 places in `game.rs`)
+## Hook-in for the ws-app lead (6 places in `game.rs`; `mod hero;` is already in `main.rs`)
 
 ```rust
 // 1. field
@@ -36,9 +36,12 @@ let f = FrameInput { snap: if hero_on { self.hero.snapshot() } else { snap }, al
 //    self.hero.draws(size_pt) -> &[Draw]: put them FIRST in the DrawList (under the scrim and the menu text).
 //    They are the launch cover (opaque until the first shot is meshed, then fades) and the cut cover of a dissolve.
 
-// 5. leaving Home (Play, OpenWorld, end_session, delete): take the title blocks out of the mesh data again
+// 5. leaving Home for the world (Play, OpenWorld of the session behind the menu): take the hero's blocks out of the mesh data
 self.hero.leave(&mut self.meshes);
+// 6. end_session (next to renderer.clear_world / meshes.clear): forget the world
+self.hero.world_closed();
 ```
+When the hook is in, delete the `#![allow(dead_code)]` line at the top of `hero.rs`.
 
 Rules the hero relies on:
 - While `hero_on`, mesh and LOD scheduling follow `out.focus`, not the player. The sim stays paused; the hero never sends commands.

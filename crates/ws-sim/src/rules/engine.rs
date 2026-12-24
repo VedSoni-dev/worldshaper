@@ -283,7 +283,6 @@ impl Wheel {
         let slot = &mut self.slots[(now & 63) as usize];
         if slot.is_empty() { *slot = due; }
     }
-    pub fn clear(&mut self) { for s in &mut self.slots { s.clear(); } self.queued.clear(); }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -978,12 +977,24 @@ impl Engine {
         let mut list = std::mem::take(&mut self.list); list.clear();
         w.ents(&mut list);
         let (now, seed) = (self.env.now, self.env.seed);
+        let touchy = ix.any_block & (1 << T_TOUCHED) != 0;
         for &(id, kind, def) in &list {
             if self.starved { break; }
             let slot = ix.slot_ent(kind, def);
             let m = ix.mask_of(slot);
             let random = roll(seed, now, id.0 as u64, 0xE471) & 63 == 0;
             let every = m & (1 << T_EVERY) != 0 && ix.rules_of(slot, T_EVERY).iter().any(|ri| if let Trigger::Every { ticks } = ix.rules[*ri as usize].rule.on { let t = ticks.max(l::MIN_EVERY) as u64; (now + id.0 as u64 % t).is_multiple_of(t) } else { false });
+            // creatures and villagers touch the cell they stand in, or else the one under their feet (the player's
+            // touches are raised by the player code)
+            if touchy && kind.0 & (Kinds::CREATURE.0 | Kinds::VILLAGER.0) != 0 && (now + id.0 as u64) & 3 == 0 && let Some(e) = w.ent(id) {
+                let feet = BlockPos::from_vec(e.pos + Vec3::new(0.0, 0.1, 0.0));
+                for p in [feet, feet.down()] {
+                    let c = w.cell(p);
+                    if c.is_air() { continue; }
+                    if ix.mask_block(c.block()) & (1 << T_TOUCHED) != 0 { self.push(Ev::cell(Trig::Touched, p).by(Subject::Ent(id))); }
+                    break;
+                }
+            }
             if !random && !every { continue; }
             let ev = Ev::on(Trig::RandomTick, Subject::Ent(id), BlockPos::default());
             let Some(cx) = self.ctx(ix, w, &ev) else { continue };

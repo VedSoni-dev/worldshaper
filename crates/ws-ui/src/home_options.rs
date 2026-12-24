@@ -42,12 +42,20 @@ pub fn world_options(ui: &mut Ui, ed: &mut OptionEditor, s: &mut WorldSettings, 
         ed.tab = ed.tab.min(OptTab::ALL.len() - 1);
     }
     ui.space(4.0);
-    let tab = OptTab::ALL[ed.tab];
+    let (adv, tab) = (ed.advanced, ed.tab);
+    changed |= option_rows(ui, ed, s, cx, adv, tab);
+    changed
+}
+
+/// Just the rows of one page: the six basic ones (`advanced` false) or one tab. For callers that draw their own page switch.
+pub fn option_rows(ui: &mut Ui, ed: &mut OptionEditor, s: &mut WorldSettings, cx: &EditorCtx, advanced: bool, tab: usize) -> bool {
+    let mut changed = false;
+    let tab = OptTab::ALL[tab.min(OptTab::ALL.len() - 1)];
     for d in OPTIONS {
-        if if ed.advanced { d.tab != tab } else { !d.basic } { continue; }
+        if if advanced { d.tab != tab } else { !d.basic } { continue; }
         changed |= row(ui, ed, s, d, cx);
     }
-    if ed.advanced && tab == OptTab::Rules {
+    if advanced && tab == OptTab::Rules {
         for i in 0..RULE_COUNT {
             let mut b = get(s, Opt::Rule(i)) != 0;
             let (label, help) = RULES[i as usize];

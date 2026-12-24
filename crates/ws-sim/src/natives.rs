@@ -1,7 +1,7 @@
 //! OWNER: rule engine agent. Native behaviour of properties that is not fire, fluid or growth: heat, cold,
 //! porous, corrosion, loose and floating blocks, charge and conduction, explosions.
 //! Natives read effective properties only, so a law that changes a property changes the physics.
-use crate::rules::{engine::*, eval::{ignited, is_wet, stores_level}, index::*, with};
+use crate::rules::{engine::*, eval::{fuel_steps, ignited, is_wet, stores_level}, index::*, with};
 use crate::world::World;
 use ws_types::{glam::Vec3, limits as l, rng::mix, *};
 
@@ -38,6 +38,10 @@ impl Engine {
         let h = roll(self.env.seed, self.env.now, e.id.0 as u64, 0x9A72);
         if e.props.has(Prop::Heat) || e.flags & Flag::Burning as u8 != 0 { self.heat(ix, w, e.cell(), e.props.get(Prop::Heat).max(if e.flags & Flag::Burning as u8 != 0 { 60 } else { 0 }), h); }
         if e.props.has(Prop::Cold) { self.cold(ix, w, e.cell(), e.props.get(Prop::Cold)); }
+        // a burning body burns out by itself: Fuel decides for how long (about 3 s with none, 48 s at 100)
+        if e.flags & Flag::Burning as u8 != 0 && mix(h ^ 9).is_multiple_of(fuel_steps(&e.props) as u64) && w.set_ent_flag(e.id, Flag::Burning, false) {
+            self.push(Ev::on(Trig::FlagCleared(Flag::Burning), Subject::Ent(e.id), e.cell()));
+        }
         if e.props.has(Prop::Wet) || e.flags & Flag::Wet as u8 != 0 {
             for f in Face::ALL { let q = e.cell().step(f); if w.cell(q).has(Flag::Burning) { self.edit(w, q, EditOp::Flag(Flag::Burning, false), Subject::Ent(e.id)); } }
         }

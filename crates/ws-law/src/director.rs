@@ -24,6 +24,9 @@ const DP_CAP: u32 = 20_000;
 /// Quarrels the village can carry at once.
 const MAX_FEUDS: usize = 2;
 const VETO_REST: u64 = 9600;
+/// One event in this many may be a tale.
+const LEGEND_SHARE: u32 = 8;
+pub(crate) const MAX_STRANGERS: u8 = 8;
 /// A count worth exaggerating.
 pub(crate) const BIG: u32 = 10;
 
@@ -80,7 +83,9 @@ pub struct Past {
     pub law_key: Sym, pub law: Option<LawId>, pub made: Sym, pub title: String, pub tags: ArrayVec<Sym, 8>, pub reverted: bool, pub harmful: bool, /** Faded: a villager still owes the player the news. */ pub missed: bool, pub count: u32, /** `Bindings::key` as it was when seeded. */ pub bind_key: u64, /** An entry somebody else wrote (a divergence law, a birth): tales may be told about it. */ pub foreign: bool,
 }
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Feud { pub id: u32, pub template: Sym, pub a: EntityId, pub b: EntityId, /** Species at war, when it is not between people. */ pub sa: Sym, pub sb: Sym, pub stage: FeudStage, pub cause: Cause, pub started: u64, pub last_step: u64, pub at: BlockPos, pub bits: u8, pub by_player: bool, pub entry: Option<EntryId> }
+pub struct Feud { pub id: u32, pub template: Sym, pub a: EntityId, pub b: EntityId, /** Species at war, when it is not between people. */ pub sa: Sym, pub sb: Sym, pub stage: FeudStage, pub cause: Cause, pub started: u64, pub last_step: u64, pub at: BlockPos, pub bits: u8, pub by_player: bool, pub entry: Option<EntryId>,
+    /// Progress of the template's own levers: end it, worsen it, profit from it.
+    pub mend: u32, pub mend_bits: u8, pub worsen: u32, pub worsen_bits: u8, pub profit: u32, pub profit_bits: u8, pub profited: bool, pub thing: Thing }
 /// A chain of events that share a species, place, villager or law.
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Thread { pub root: Option<EntryId>, pub events: ArrayVec<u32, 6>, pub heat: u8, pub last_tick: u64, pub species: Sym, pub place: RegionId, pub has_place: bool, pub a: EntityId, pub law_key: Sym }
@@ -106,6 +111,8 @@ pub struct Director {
     pub deeds: deeds::Deeds, pub probe: Probe, pub press: [u8; 12], pub press_at: [RegionId; 12],
     pub entry_cursor: Option<u32>, pub awaiting: ArrayVec<Await, 16>, pub last_entry_tick: u64, pub any_story: bool, pub any_turn: bool, pub g1: bool, pub g2: bool, pub prehistory: bool,
     pub title: String, pub renown: Sym, pub proposed_now: u8, pub last_hp: u8, pub averting: bool, pub harm_last: Option<u64>, /** After a missed veto roll a whole kind rests until this tick. */ pub kind_sleep: [u64; 5],
+    /// Lowest and highest villager id seen (names of the authored villagers, arrivals of strangers), strangers brought, names waiting for their bodies.
+    pub first_villager: u32, pub last_villager: u32, pub strangers: u8, pub arrivals: ArrayVec<String, 4>,
     #[serde(skip)] scratch: Vec<EntityInfo>,
 }
 
@@ -188,7 +195,11 @@ impl Director {
     // ---------- beat 0: tension, boredom, drama points ----------
     fn beat_sense(&mut self, w: &dyn WorldRead, law: &crate::LawState, ops: &mut Vec<Op>) {
         let tick = w.tick(); let s = w.settings(); self.personality = s.director; self.align();
-        if !self.prehistory { self.prehistory = true; self.write_prehistory(w, ops); }
+        if !self.prehistory {
+            self.prehistory = true; self.write_prehistory(w, ops);
+            // One wide look at the start: who lives here.
+            if let Some(p) = w.entity(EntityId::PLAYER) { self.scratch.clear(); w.near(p.pos, 256.0, 256, &mut self.scratch); for e in self.scratch.iter().filter(|e| e.kind == Kinds::VILLAGER) { if self.first_villager == 0 || e.id.0 < self.first_villager { self.first_villager = e.id.0; } self.last_villager = self.last_villager.max(e.id.0); } }
+        }
         if let Some(p) = w.entity(EntityId::PLAYER) {
             let pos = BlockPos::from_vec(p.pos); let mut pr = Probe { ok: true, pos, hp: p.hp_pct, hungry: p.hunger_pct < 30 && s.rules.hunger, ..Default::default() };
             self.scratch.clear(); w.near(p.pos, 32.0, 48, &mut self.scratch);
@@ -196,7 +207,12 @@ impl Director {
                 if e.id == EntityId::PLAYER { continue; } let ep = BlockPos::from_vec(e.pos);
                 if e.kind == Kinds::CREATURE { if ep.dist2(pos) <= 576 && ((e.goal == GoalKind::Attack && e.target == EntityId::PLAYER) || (e.props.get(Prop::Aggressive) >= 60 && s.mode != GameMode::Peaceful)) { pr.hostiles = (pr.hostiles + 1).min(4); } }
                 else if e.kind == Kinds::ITEM { pr.items = pr.items.saturating_add(1); }
-                else if e.kind == Kinds::VILLAGER { if (pr.near_n as usize) < 3 && ep.dist2(pos) <= 576 { pr.near_v[pr.near_n as usize] = e.id; pr.near_n += 1; } self.deeds.person(e.id, e.species, ep, tick); }
+                else if e.kind == Kinds::VILLAGER {
+                    if (pr.near_n as usize) < 3 && ep.dist2(pos) <= 576 { pr.near_v[pr.near_n as usize] = e.id; pr.near_n += 1; }
+                    // A face newer than any seen before: the stranger whose name has been waiting.
+                    let new = e.id.0 > self.last_villager && self.last_villager != 0; self.last_villager = self.last_villager.max(e.id.0); if self.first_villager == 0 { self.first_villager = e.id.0; }
+                    if let Some(p) = self.deeds.person(e.id, e.species, ep, tick) && new && !self.arrivals.is_empty() { p.name = self.arrivals.remove(0); }
+                }
             }
             pr.night_out = w.time_of_day() >= 0.5 && w.surface_y(pos.x, pos.z).is_none_or(|y| pos.y + 2 >= y);
             let hurt = (self.deeds.last_hurt > 0 && tick.saturating_sub(self.deeds.last_hurt) < 200) || p.hp_pct + 5 < self.last_hp; self.last_hp = p.hp_pct;
@@ -289,7 +305,7 @@ impl Director {
             if let Some(id) = closed { self.queue_legend(sym!("le_tall_tale"), id, tick); }
         }
     }
-    pub(crate) fn queue_legend(&mut self, template: Sym, past: u32, tick: u64) { if !self.legends.is_full() && !self.legends.iter().any(|l| l.0 == template && l.1 == past) { self.legends.push((template, past, tick)); } }
+    pub(crate) fn queue_legend(&mut self, template: Sym, past: u32, tick: u64) { if self.legends.iter().any(|l| l.0 == template && l.1 == past) { return; } if self.legends.is_full() { self.legends.remove(0); } self.legends.push((template, past, tick)); }
 
     // ---------- beat 40: phase machine and seeding ----------
     fn beat_choose(&mut self, w: &dyn WorldRead) {
@@ -306,7 +322,7 @@ impl Director {
         if let Some(n) = next { self.phase = n; self.phase_start = tick; if n == DPhase::Peak { self.peak_event = 0; self.peak_done = false; } }
         if !self.any_turn && w.laws().iter().any(|l| !matches!(l.cause.kind, CauseKind::Origin | CauseKind::Setting) && !l.tags.contains(&sym!("temp"))) { self.any_turn = true; }
         // Tales owed to finished events come first; they cost nothing.
-        if let Some(i) = self.legends.iter().position(|l| tick >= l.2 + 3 * BEAT || self.past.iter().any(|p| p.id == l.1 && p.entry.is_some())) {
+        if self.tale_room(&p) && let Some(i) = self.legends.iter().position(|l| tick >= l.2 + 3 * BEAT || self.past.iter().any(|p| p.id == l.1 && p.entry.is_some())) {
             let (template, past, _) = self.legends.remove(i);
             if let Some(ti) = lib.index(template) && !self.instances.is_full() && persona(self.personality).kind[EvKind::Legend.ix()] > 0 && let Some(b) = self.bind_past(w, &lib.templates[ti], past) && !self.is_taboo(b.taboo_key(&lib.templates[ti]), tick) { self.seed(w, ti, b, true); return; }
         }
@@ -314,6 +330,13 @@ impl Director {
         if !self.g1 && tick >= 900 { if self.any_story { self.g1 = true; } else if let Some((i, b)) = self.pick(w, Pick::Whisper) { self.g1 = true; self.seed(w, i, b, true); return; } }
         if !self.g2 && tick >= 9600 { if self.any_turn || self.pending != 0 { self.g2 = true; } else if let Some((i, b)) = self.pick(w, Pick::Turn) { self.g2 = true; self.seed(w, i, b, true); return; } }
         if let Some((i, b)) = self.pick(w, Pick::Regular) { self.seed(w, i, b, false); }
+    }
+    /// Tales are seasoning: at most one event in seven is a legend, unless the storyteller tells nothing else.
+    pub(crate) fn tale_room(&self, p: &Persona) -> bool {
+        if p.kind[..4].iter().all(|k| *k == 0) { return true; }
+        let lib = library(); let (mut tales, mut all) = (0u32, 0u32);
+        for (t, s) in lib.templates.iter().zip(&self.stats) { all += s.total as u32; if t.kind == EvKind::Legend { tales += s.total as u32; } }
+        (tales + 1) * LEGEND_SHARE <= all + 1
     }
     fn phase_allows(&self, t: &EventTemplate) -> bool {
         match self.phase {
@@ -341,6 +364,7 @@ impl Director {
         if self.instances.is_full() || !self.probe.ok || self.stats.len() != lib.templates.len() { return None; }
         let mut live = [0usize; 4]; for i in &self.instances { if let Some(t) = lib.template(i.template) { live[t.tier.ix()] += 1; } }
         let ctx = self.ctx(w, EvKind::Species, EvTier::T, false, 0, false, false);
+        let tales = self.tale_room(&p);
         let mut top: ArrayVec<(u64, usize, Bindings), 6> = ArrayVec::new(); let mut asleep: ArrayVec<(usize, u64), 8> = ArrayVec::new();
         for (i, t) in lib.templates.iter().enumerate() {
             let tier = t.tier.ix(); let kw = p.kind[t.kind.ix()];
@@ -354,6 +378,7 @@ impl Director {
                 }
             }
             if t.needs_peak() && self.pending != 0 { continue; }
+            if t.kind == EvKind::Legend && mode == Pick::Regular && !tales { continue; }
             if mode == Pick::Regular && self.kind_sleep[t.kind.ix()] > tick { continue; }
             let veto = (100 - self.veto[t.kind.ix()] as u32).max(25);
             let appetite = (kw * p.tone_pct(t.tone) / 100 * veto / 100).clamp(5, 300);

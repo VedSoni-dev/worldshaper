@@ -22,8 +22,8 @@ RES=$TDIR/resources; rm -rf $RES; mkdir -p $RES
 
 # Icon: drawn in code by the Mac binary (the same pictures as the .app), packed into one .ico.
 MAC=$ROOT/target/release/worldshaper
-[[ -x $MAC ]] || scripts/cargo-lock.sh build --release -p ws-app
-$MAC icon --out $RES/icons > /dev/null
+icons() { [[ -x $MAC ]] && $MAC icon --out $RES/icons > /dev/null 2>&1 && [[ -f $RES/icons/Creation.iconset/icon_256x256.png ]] }
+icons || { scripts/cargo-lock.sh build --release --manifest-path $SRC/Cargo.toml -p ws-app; icons || { echo "windows-build: $MAC icon did not write the icons"; exit 1; } }
 for kind in Worldshaper World Creation; do
   S=$RES/icons/$kind.iconset
   sips -z 48 48 $S/icon_128x128.png --out $S/icon_48x48.png > /dev/null
@@ -89,8 +89,9 @@ RC
 
 # -mwindows: a window program, so no console window opens behind the game (platform_windows.rs borrows the
 # terminal when there is one). The resource object carries the icon, the manifest and the version.
+# --stack: the main thread gets 8 MB like on macOS (the Windows default is 1 MB).
 PARGS=(--profile dist); [[ $PROFILE == release ]] && PARGS=(--release)
-scripts/cargo-lock.sh rustc $PARGS --manifest-path $SRC/Cargo.toml -p ws-app --bin worldshaper --target $WIN_TARGET --target-dir $TDIR -- -C link-arg=$RES/worldshaper.res.o -C link-arg=-mwindows
+scripts/cargo-lock.sh rustc $PARGS --manifest-path $SRC/Cargo.toml -p ws-app --bin worldshaper --target $WIN_TARGET --target-dir $TDIR -- -C link-arg=$RES/worldshaper.res.o -C link-arg=-mwindows -C link-arg=-Wl,--stack,8388608
 EXE=$TDIR/$WIN_TARGET/$PROFILE/worldshaper.exe
 [[ -f $EXE ]] || { echo "windows-build: $EXE was not produced"; exit 1; }
 

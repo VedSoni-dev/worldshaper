@@ -5,6 +5,11 @@ use serde::{Deserialize, Serialize};
 use ws_types::*;
 
 pub const CRATE_SLOTS: usize = 32;
+/// Bag slots a tame pack animal carries for you.
+pub const PACK_SLOTS: usize = 16;
+/// Saddlebags have no place in the world: the UI addresses them as a crate at this height, x = the animal's id.
+pub const PACK_Y: i32 = -4096;
+pub fn pack_addr(id: EntityId) -> BlockPos { BlockPos::new(id.0 as i32, PACK_Y, 0) }
 pub const JOB_QUEUE: usize = 4;
 
 /// 0..9 hotbar, 9..45 bag, 45..49 armour (head, chest, legs, feet). Every change bumps `ver` (HUD rebuild).
@@ -180,6 +185,7 @@ pub fn chest_at(w: &World, at: BlockPos) -> bool {
 
 /// Command::CrateMove.
 pub fn crate_move(w: &mut World, at: BlockPos, from_crate: bool, slot: u8, count: u16) {
+    if at.y == PACK_Y { pack_move(w, EntityId(at.x as u32), from_crate, slot, count); return; }
     if !chest_at(w, at) { return; }
     let reg = w.reg.clone();
     let cairn = w.reg.block(w.block(at)).role == BlockRole::Cairn;
@@ -219,4 +225,65 @@ pub fn spill(w: &mut World, at: BlockPos) {
     for s in ch.slots { if !s.is_empty() { let v = Vec3::new(r.frange(-1.5, 1.5), 3.0, r.frange(-1.5, 1.5)); if let Some(id) = w.drop_item(at.center(), s, v) && ch.cairn && let Some(e) = w.ents.get_mut(id) { e.persist = true; } } }
     w.player.cairns.retain(|c| *c != at);
     if w.player.crate_open == Some(at) { w.player.crate_open = None; }
+}
+
+// ------------------------------------------------------------------ pack animals
+
+fn is_pack(w: &World, id: EntityId) -> bool {
+    w.ents.get(id).is_some_and(|e| e.owner == EntityId::PLAYER && e.kind == EntKind::Creature && e.pos.distance(w.player.pos) <= 8.0 && w.reg.species.get(e.def as usize).is_some_and(|d| d.tags.contains(&sym!("pack"))))
+}
+/// Your nearest tame pack animal within 8 m.
+pub fn pack_near(w: &World) -> Option<EntityId> {
+    let mut best: Option<(EntityId, f32)> = None;
+    w.ents.for_near(w.player.pos, 8.0, |_, e| { if e.owner == EntityId::PLAYER && e.kind == EntKind::Creature && w.reg.species.get(e.def as usize).is_some_and(|d| d.tags.contains(&sym!("pack"))) { let d = e.pos.distance_squared(w.player.pos); if best.is_none_or(|b| d < b.1 || (d == b.1 && e.id < b.0)) { best = Some((e.id, d)); } } });
+    best.map(|b| b.0)
+}
+pub fn open_pack(w: &mut World, id: EntityId) {
+    if !is_pack(w, id) { return; }
+    let at = w.ents.get(id).map(|e| e.block_pos()).unwrap_or_default();
+    w.packs.entry(id.0).or_insert_with(|| (at, Chest { slots: vec![ItemStack::default(); PACK_SLOTS], cairn: false, made: 0 }));
+    w.player.pack_open = id; w.player.crate_open = None; w.hud_dirty = true;
+    let p = at.center(); w.sound(p, sym!("open"), 0.6, 1.1);
+}
+/// Put a stack into the bags of a pack animal near you. Returns what did not fit.
+pub fn pack_add(w: &mut World, st: ItemStack) -> u16 {
+    let Some(id) = pack_near(w) else { return st.count };
+    let reg = w.reg.clone(); let at = w.ents.get(id).map(|e| e.block_pos()).unwrap_or_default();
+    let (_, chest) = w.packs.entry(id.0).or_insert_with(|| (at, Chest { slots: vec![ItemStack::default(); PACK_SLOTS], cairn: false, made: 0 }));
+    let max = stack_max(&reg, st.thing); let mut left = st.count;
+    for s in chest.slots.iter_mut() { if left == 0 { break; } if !s.is_empty() && same(s, &st) && s.count < max { let m = (max - s.count).min(left); s.count += m; left -= m; } }
+    for s in chest.slots.iter_mut() { if left == 0 { break; } if s.is_empty() { let m = max.min(left); *s = ItemStack { count: m, ..st.clone() }; left -= m; } }
+    if left != st.count { w.inv.touch(); }
+    left
+}
+/// Keep track of where the animals are; bags of one that died or is gone fall where it last stood.
+pub fn packs_check(w: &mut World) {
+    if !w.player.pack_open.is_none() && !is_pack(w, w.player.pack_open) { w.player.pack_open = EntityId::NONE; w.hud_dirty = true; }
+    if w.packs.is_empty() { return; }
+    let mut gone: ArrayVec<u32, 8> = ArrayVec::new();
+    for (id, (at, _)) in w.packs.iter_mut() { match w.ents.get(EntityId(*id)) { Some(e) if e.owner == EntityId::PLAYER => *at = e.block_pos(), _ => { let _ = gone.try_push(*id); } } }
+    for id in gone {
+        let Some((at, ch)) = w.packs.remove(&id) else { continue };
+        for s in ch.slots { if !s.is_empty() && let Some(e) = w.drop_item(at.center(), s, Vec3::new(0.0, 2.0, 0.0)) && let Some(e) = w.ents.get_mut(e) { e.persist = true; } }
+    }
+}
+fn pack_move(w: &mut World, id: EntityId, from_pack: bool, slot: u8, count: u16) {
+    if !is_pack(w, id) { return; }
+    let reg = w.reg.clone();
+    let Some((_, chest)) = w.packs.get_mut(&id.0) else { return };
+    if from_pack {
+        let Some(s) = chest.slots.get_mut(slot as usize) else { return }; if s.is_empty() { return; }
+        let n = if count == 0 { s.count } else { count.min(s.count) };
+        let mut moved = s.clone(); moved.count = n;
+        let left = w.inv.add(&reg, moved);
+        if let Some((_, c)) = w.packs.get_mut(&id.0) { let s = &mut c.slots[slot as usize]; s.count -= n - left; if s.count == 0 { *s = ItemStack::default(); } }
+    } else {
+        let Some(src) = w.inv.get(slot).cloned() else { return };
+        let n = if count == 0 { src.count } else { count.min(src.count) };
+        let max = stack_max(&reg, src.thing); let mut left = n;
+        for s in chest.slots.iter_mut() { if left == 0 { break; } if !s.is_empty() && same(s, &src) && s.count < max { let m = (max - s.count).min(left); s.count += m; left -= m; } }
+        for s in chest.slots.iter_mut() { if left == 0 { break; } if s.is_empty() { let m = max.min(left); *s = ItemStack { count: m, ..src.clone() }; left -= m; } }
+        w.inv.take_slot(slot, n - left);
+    }
+    w.inv.touch();
 }

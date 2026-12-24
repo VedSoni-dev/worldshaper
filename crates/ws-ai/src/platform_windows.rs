@@ -120,7 +120,10 @@ pub(crate) fn adopt(child: &Child) {
             CloseHandle(job);
             return;
         }
-        jobs().push((child.id(), job as usize));
+        // A child that ended by itself was never killed here: its entry is stale and its id may be this one again.
+        let mut table = jobs();
+        while let Some(i) = table.iter().position(|x| x.0 == child.id()) { CloseHandle(table.swap_remove(i).1 as Handle); }
+        table.push((child.id(), job as usize));
     }
 }
 

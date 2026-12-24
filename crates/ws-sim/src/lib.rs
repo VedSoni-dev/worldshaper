@@ -30,14 +30,14 @@ impl World {
         player.pos = pos; player.prev = pos; player.spawn = pos; player.yaw = yaw; player.spawn_yaw = yaw; player.input.yaw = yaw;
         let mut w = World {
             seed: settings.seed, profile: profile.clone(), tick: 0, creations: Vec::new(), ids: world::Ids::default(), generator,
-            cols: world::ColumnMap::default(), changes: Vec::new(), edits_this_tick: 0, lightq: light::Light::new(&reg), parked: BTreeMap::new(), must_have: Vec::new(), restoring: false,
+            cols: world::ColumnMap::default(), changes: Vec::new(), edits_this_tick: 0, lightq: light::Light::new(&reg), parked: BTreeMap::new(), must_have: Vec::new(), restoring: false, booting: true,
             ents: world::Entities::default(), player, inv: inventory::Inventory::default(),
             events: Vec::new(), events_prev: Vec::new(), carry: 0, carry_prev: 0, think_mark: 0, ops: Vec::new(), render: Vec::new(),
             time: time::TimeState::default(),
             law: ws_law::LawState::new(&settings), mind: ws_mind::MindState::new(&settings), magic: ws_create::magic::MagicState::new(&settings), director: ws_law::director::Director::new(&settings),
             rules: Default::default(), creatures: Default::default(),
             dials: [100; Dial::ALL.len()], laws_view: Vec::new(), law_sig: 0, has_scoped: false, bases: Vec::new(),
-            forming: Vec::new(), forming_serial: 0, stamps: Vec::new(), chests: BTreeMap::new(), retired: Vec::new(), skip: 0,
+            forming: Vec::new(), forming_serial: 0, stamps: Vec::new(), chests: BTreeMap::new(), packs: BTreeMap::new(), signs: BTreeMap::new(), retired: Vec::new(), skip: 0,
             stations: vec![StationKind::Hand], pressures: Vec::new(), pressures_at: 0, pressures_sig: 0, settings_ver: 1, settings_arc: Arc::new(settings.clone()),
             history_arc: Arc::new(Vec::new()), history_len: 0, history_sig: 0,
             people: Vec::new(), people_dirty: true, hud: Arc::new(HudView::default()), hud_dirty: true, hud_sig: 0, registry_dirty: false, paused: false,

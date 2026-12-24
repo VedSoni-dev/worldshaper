@@ -1,21 +1,22 @@
 // Wild trees. Same fields as base.ron; crown <= 4 so no leaf is further than 5 from a trunk.
+// fruit = one hanging block on about one tree in twelve: the tree's own fruit, or a vine or bracket from blocks/plants.ron.
 // Dead shapes grow no leaves: their `leaf` names a neighbour's leaf only because the field must resolve.
 [
 (key: "blushbough", name: "Blushbough", shape: Round, trunk: "blushbough_log", leaf: "blushbough_leaves", fruit: "blushplum_ripe", h_min: 5, h_max: 8, crown: 3, sapling: "blushbough_sapling"),
 (key: "heather", name: "Heather", shape: Shrub, trunk: "heather_stem", leaf: "heather_bloom", h_min: 3, h_max: 4, crown: 1, sapling: "heather_sapling"),
 (key: "wardberry", name: "Wardberry", shape: Shrub, trunk: "wardberry_log", leaf: "wardberry_leaves", h_min: 3, h_max: 4, crown: 2, sapling: "wardberry_sapling"),
-(key: "cloudcedar", name: "Cloudcedar", shape: Giant, trunk: "cloudcedar_log", leaf: "cloudcedar_leaves", h_min: 16, h_max: 26, crown: 4, sapling: "cloudcedar_sapling"),
-(key: "mossbeard", name: "Mossbeard", shape: Weeping, trunk: "mossbeard_log", leaf: "mossbeard_leaves", h_min: 6, h_max: 9, crown: 4, sapling: "mossbeard_sapling"),
+(key: "cloudcedar", name: "Cloudcedar", shape: Giant, trunk: "cloudcedar_log", leaf: "cloudcedar_leaves", fruit: "ropevine", h_min: 16, h_max: 26, crown: 4, sapling: "cloudcedar_sapling"),
+(key: "mossbeard", name: "Mossbeard", shape: Weeping, trunk: "mossbeard_log", leaf: "mossbeard_leaves", fruit: "beardmoss", h_min: 6, h_max: 9, crown: 4, sapling: "mossbeard_sapling"),
 (key: "flatcrown", name: "Flatcrown", shape: Umbrella, trunk: "flatcrown_log", leaf: "flatcrown_leaves", h_min: 5, h_max: 8, crown: 4, sapling: "flatcrown_sapling"),
 (key: "waterbole", name: "Waterbole", shape: Columnar, trunk: "waterbole_log", leaf: "waterbole_leaves", h_min: 5, h_max: 8, crown: 2, sapling: "waterbole_sapling"),
 (key: "lanternfig", name: "Lanternfig", shape: Giant, trunk: "lanternfig_log", leaf: "lanternfig_leaves", fruit: "glowfig_ripe", h_min: 14, h_max: 22, crown: 4, sapling: "lanternfig_sapling"),
-(key: "fanpalm", name: "Fanpalm", shape: Palm, trunk: "fanpalm_log", leaf: "fanpalm_leaves", h_min: 5, h_max: 9, crown: 3, sapling: "fanpalm_sapling"),
+(key: "fanpalm", name: "Fanpalm", shape: Palm, trunk: "fanpalm_log", leaf: "fanpalm_leaves", fruit: "glowdrop_vine", h_min: 5, h_max: 9, crown: 3, sapling: "fanpalm_sapling"),
 (key: "coirpalm", name: "Coirpalm", shape: Palm, trunk: "coirpalm_log", leaf: "coirpalm_leaves", fruit: "milknut_ripe", h_min: 7, h_max: 12, crown: 4, sapling: "coirpalm_sapling"),
 (key: "hoarfir", name: "Hoarfir", shape: Cone, trunk: "hoarfir_log", leaf: "hoarfir_leaves", h_min: 6, h_max: 11, crown: 3, sapling: "hoarfir_sapling"),
-(key: "goldlarch", name: "Goldlarch", shape: Cone, trunk: "goldlarch_log", leaf: "goldlarch_leaves", h_min: 8, h_max: 14, crown: 3, sapling: "goldlarch_sapling"),
+(key: "goldlarch", name: "Goldlarch", shape: Cone, trunk: "goldlarch_log", leaf: "goldlarch_leaves", fruit: "sapvine", h_min: 8, h_max: 14, crown: 3, sapling: "goldlarch_sapling"),
 (key: "bogblack", name: "Bogblack", shape: Dead, trunk: "bogblack_log", leaf: "mossbeard_leaves", h_min: 5, h_max: 9, crown: 2, sapling: "bogblack_sapling"),
 (key: "needlespire", name: "Needlespire", shape: Columnar, trunk: "needlespire_log", leaf: "needlespire_leaves", h_min: 8, h_max: 13, crown: 2, sapling: "needlespire_sapling"),
-(key: "silverbeech", name: "Silverbeech", shape: Tall, trunk: "silverbeech_log", leaf: "silverbeech_leaves", h_min: 9, h_max: 14, crown: 4, sapling: "silverbeech_sapling"),
+(key: "silverbeech", name: "Silverbeech", shape: Tall, trunk: "silverbeech_log", leaf: "silverbeech_leaves", fruit: "shelfconk", h_min: 9, h_max: 14, crown: 4, sapling: "silverbeech_sapling"),
 (key: "marrowpear", name: "Marrowpear", shape: Round, trunk: "marrowpear_log", leaf: "marrowpear_leaves", fruit: "marrowpear_ripe", h_min: 4, h_max: 7, crown: 3, sapling: "marrowpear_sapling"),
 (key: "ribtree", name: "Ribtree", shape: Dead, trunk: "ribtree_log", leaf: "marrowpear_leaves", h_min: 5, h_max: 8, crown: 2, sapling: "ribtree_sapling"),
 (key: "prismthorn", name: "Prismthorn", shape: Coral, trunk: "prismthorn_log", leaf: "prismthorn_leaves", h_min: 6, h_max: 11, crown: 2, sapling: "prismthorn_sapling"),

@@ -4,7 +4,7 @@ use crate::alloc::{self, HotScope};
 use crate::camera::{self, Look};
 use crate::governor::{Attention, Decision, Governor};
 use crate::input::{self, vk, Bindings, ACTIONS, MOUSE};
-use crate::meshing::{LodDirector, MeshDirector};
+use crate::meshing::{LodDirector, MeshDirector, PreviewDirector};
 use crate::platform::{self, now_ns, now_s};
 use crate::pool::Pool;
 use crate::shelf::{self, Shelf, ShelfMsg};
@@ -68,7 +68,7 @@ impl Default for GameOpts { fn default() -> Self { GameOpts { start: StartMode::
 pub enum Mode { Home, Loading { since: f64 }, Playing }
 
 struct Session {
-    sim: SimHandle, snap: crate::triple::Reader<Snapshot>, id: String, name: String, registry: Option<Arc<Registry>>, generator: Option<Arc<Generator>>,
+    sim: SimHandle, snap: crate::triple::Reader<Snapshot>, id: String, name: String, registry: Option<Arc<Registry>>, generator: Option<Arc<Generator>>, source: Option<Arc<crate::colgen::ColumnSource>>,
     started: bool, told_paused: bool, dead: bool, music_mood: f32, biome: Sym, hud_seen: usize,
 }
 
@@ -87,7 +87,7 @@ pub struct Game {
     pub opts: GameOpts, pub settings: AppSettings, applied: AppSettings, save_settings_at: Option<f64>,
     pub renderer: Renderer, audio: Audio, ai: Option<Ai>, pub pool: Arc<Pool>, pub ui: UiHost, shelf: Shelf,
     session: Option<Session>, pub mode: Mode, pub hero: crate::hero::Hero, hero_on: bool, live_view_failed: bool, pending_create: Option<PendingCreate>, next_ai_id: u32, pending_bring: Vec<Creation>,
-    pub meshes: MeshDirector, pub lod: LodDirector, pub governor: Governor, decision: Decision,
+    pub meshes: MeshDirector, pub lod: LodDirector, preview: PreviewDirector, pub governor: Governor, decision: Decision,
     bindings: Bindings, held: [bool; ACTIONS], pressed: Vec<Action>, listening: Option<Action>,
     pub look: Look, captured: bool, digging: bool, sprint_on: bool, crouch_on: bool, last_jump_tap: f64, use_repeat_at: f64, scroll_acc: f32, spell_ix: usize,
     hide_ui: bool, show_debug: bool, want_screenshot: bool, pub screenshot_dir: Option<PathBuf>,
@@ -120,7 +120,7 @@ impl Game {
         let mut g = Game {
             applied: settings.clone(), settings, save_settings_at: None, renderer, audio, ai, pool, ui: UiHost::new(), shelf: Shelf::new(),
             session: None, mode: Mode::Home, hero: crate::hero::Hero::new(), hero_on: false, live_view_failed: false, pending_create: None, next_ai_id: 0x4000_0000, pending_bring: Vec::new(),
-            meshes: MeshDirector::new(), lod: LodDirector::new(), governor, decision: Decision { level: 0, fps_cap: 60, saver: false, stop_render: false },
+            meshes: MeshDirector::new(), lod: LodDirector::new(), preview: PreviewDirector::new(), governor, decision: Decision { level: 0, fps_cap: 60, saver: false, stop_render: false },
             bindings, held: [false; ACTIONS], pressed: Vec::with_capacity(16), listening: None,
             look: Look::default(), captured: false, digging: false, sprint_on: false, crouch_on: false, last_jump_tap: -10.0, use_repeat_at: 0.0, scroll_acc: 0.0, spell_ix: 0,
             hide_ui: false, show_debug: false, want_screenshot: false, screenshot_dir: None,
@@ -226,7 +226,7 @@ impl Game {
         self.end_session(true);
         let (id, name) = match &start { Start::New { name, .. } => (String::new(), name.clone()), Start::Open { id, .. } => (id.clone(), self.shelf.world(id).map(|w| w.name.clone()).unwrap_or_default()) };
         let (sim, snap) = simthread::start(start, self.pool.clone(), true);
-        self.session = Some(Session { sim, snap, id, name, registry: None, generator: None, started: false, told_paused: true, dead: false, music_mood: 100.0, biome: Sym::NONE, hud_seen: 0 });
+        self.session = Some(Session { sim, snap, id, name, registry: None, generator: None, source: None, started: false, told_paused: true, dead: false, music_mood: 100.0, biome: Sym::NONE, hud_seen: 0 });
         self.mode = if play { Mode::Loading { since: now_s() } } else { Mode::Home };
         self.was_paused = true;
         if play { self.ui.enter_game(); }
@@ -238,7 +238,7 @@ impl Game {
             s.sim.stop(thumb, 5.0);
         }
         self.hero.leave(&mut self.meshes); self.hero.world_closed(); self.hero_on = false;
-        self.renderer.clear_world(); self.meshes.clear(); self.lod.clear();
+        self.renderer.clear_world(); self.meshes.clear(); self.lod.clear(); self.preview.clear();
         self.last_thumb = None; self.thumb_pending = false; self.next_thumb_at = f64::MAX; self.captured = false;
     }
     fn new_world(&mut self, name: String, mut settings: Box<WorldSettings>, persist: bool, play: bool) {
@@ -388,6 +388,12 @@ impl Game {
         self.meshes.drain(&mut self.renderer, t_ns);
         if let Some(s) = &self.session && let (Some(reg), Some(generator)) = (&s.registry, &s.generator) {
             let focus = hero_focus.unwrap_or(if self.mode == Mode::Playing { cam.pos } else { s.snap.get().player.pos });
+            // The backdrop's camera travels far from the paused player: give it real terrain there too.
+            if hero_focus.is_some() && let Some(source) = &s.source {
+                let (hero, meshes) = (&mut self.hero, &mut self.meshes);
+                self.preview.take(4, |col| for y in 0..COLUMN_SECTIONS { let p = col.pos.section(y); let (b, l) = (col.sections[y as usize].clone(), col.light[y as usize].clone()); hero.on_section(p, &b, &l, 0); meshes.on_section(p, b, l, 0, false, t_ns); });
+                self.preview.request(focus, &self.meshes, &self.pool, source, reg);
+            }
             self.meshes.schedule(focus, &mut self.renderer, &self.pool, reg, t_ns);
             self.lod.step(focus, &mut self.renderer, &self.pool, generator, self.settings.view_chunks >= 6 && s.started);
         }
@@ -440,7 +446,7 @@ impl Game {
         self.refresh_worlds();
         self.shelf.refresh_creations();
         match self.opts.start.clone() {
-            StartMode::Home => { if !UiHost::HAS_MENUS { self.new_world(CLASSIC_NAME.into(), Box::default(), false, true); } }
+            StartMode::Home => {}
             StartMode::Open(id) => self.open_world(&id, true),
             StartMode::New { name, settings, persist } => self.new_world(name, settings, persist, true),
         }
@@ -458,7 +464,7 @@ impl Game {
             self.meshes.radius_m = (base - if self.shed >= 2 { 32.0 } else { 0.0 } - if self.shed >= 3 { 32.0 } else { 0.0 }).max(80.0);
         }
         if now >= self.ai_info_at { self.ai_info_at = now + 1.0; self.push_ai_info(); }
-        if self.mode == Mode::Home && self.frames > 2 && UiHost::HAS_MENUS && matches!(self.opts.start, StartMode::Home) && !self.shelf_loading() { self.start_live_view(); }
+        if self.mode == Mode::Home && self.shelf.listed && matches!(self.opts.start, StartMode::Home) { self.start_live_view(); }
         // Keep the cards of the open world current (day, laws, recent history).
         if let Some(s) = &mut self.session && s.started {
             let snap = s.snap.get();
@@ -473,7 +479,6 @@ impl Game {
             }
         }
     }
-    fn shelf_loading(&self) -> bool { self.frames < 4 }
 
     fn push_ai_info(&mut self) {
         let info = match &self.ai {
@@ -493,6 +498,8 @@ impl Game {
             match m {
                 ShelfMsg::Worlds(w) => {
                     self.shelf.worlds = w;
+                    let first = !self.shelf.listed; self.shelf.listed = true;
+                    if first && self.mode == Mode::Home && matches!(self.opts.start, StartMode::Home) { self.start_live_view(); }
                     let open = self.session.as_ref().filter(|s| s.started).map(|s| (s.id.as_str(), &*s.snap.get().hud));
                     self.ui.set_worlds(&self.shelf.worlds, &self.thumbs_have, open, platform::unix_secs());
                 }
@@ -551,7 +558,9 @@ impl Game {
                         _ => { self.renderer.event(&e); self.ui.event(&e); }
                     }
                 }
-                MainMsg::Started { id, name, registry, generator, spawn_yaw } => {
+                MainMsg::Source(src) => s.source = Some(src),
+                MainMsg::Started { id, name, registry, generator, source, spawn_yaw } => {
+                    s.source = Some(source);
                     s.started = true; s.id = id; if !name.is_empty() { s.name = name; }
                     self.renderer.registry(registry.clone()); self.ui.set_registry(registry.clone());
                     s.registry = Some(registry); s.generator = Some(generator);

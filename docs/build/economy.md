@@ -1,7 +1,7 @@
 # Economy: items and recipes
 
 Files: `crates/ws-content/content/items/base.ron` (98 items), `recipes/base.ron` (121 recipes). One record per line, hand-editable.
-Proof: `python3 docs/build/economy_check.py` (add `--order` for the full bot log). Last run: `98 items, 121 recipes, 6 stations built, final bite 98, 0 errors`.
+Proof: `python3 docs/build/economy_check.py` (add `--order` for the full bot log). The check now covers all content; see "Whole-content check" at the end.
 
 ## How it works
 - **Blocks are not items.** A recipe that makes or eats a block uses `(kind: Block, key: ...)`. Only canonical SPEC block keys are used (the check enforces it), so nothing here waits on a block that may not exist.
@@ -71,3 +71,26 @@ Every item and every recipe output is reached by the bot from blocks, the creatu
 - `glasstone`, `ash`, `mud`, `silt`, `peat`, `snow`, `ice`, `bramble`, saplings have no recipe; they are placed or burned as they are.
 - `map_shard`, `antler`, `tusk`, `claw`, `shell`, `jaw_plate`, `husk_core`, `harrow_nugget` exist but nothing drops them yet. They are ready as creature drops or cairn loot.
 - The content test cannot pass until the canonical blocks and biomes are written by their owners.
+
+## Whole-content check (round 2)
+`python3 docs/build/economy_check.py [--order] [--owners] [--quiet]` now reads every content file, not a fixed list: all items and recipes, block drops and forms, creature drops, rule `Drop`/`SetBlock`/`Spawn`, biome surfaces and plants, the trees of those biomes, ores, structure palettes with a spawn, bucket fills. It plays the same bot (a block gives its drops only when its `Hard` <= the best material held; hand = 30) and reports, grouped by owning file:
+- **ERR**: broken references, more than 4 inputs, a ladder rung that cannot cut the next ore, a base station nobody can build, a recipe loop with no way in or one that multiplies goods.
+- **UNREACHABLE**: items, recipe outputs and craftable blocks nothing hands over.
+- **DEAD-END**: obtainable items that no recipe, rule, role, material use, fuel or engine key gives a purpose.
+- **DROPS NO RECIPE USES**: drops that act by themselves but cannot be made into anything (food and seeds are not listed).
+Exit code 1 while any ERR or UNREACHABLE remains. The engine hands over two things the content cannot show (`ENGINE_GIVES`: essence, egg) and acts on a few items by key (`ENGINE_USES`); edit those two lists at the top when that changes.
+
+One finding changes how recipes must be written: **a block with a `drops` list never gives itself** (`ws-sim/player.rs`). Reed, fern, tall grass, bramble and every leaf drop fiber, sticks or seeds, so a recipe that asks for the block (`Exact((kind: Block, key: "reed"))`, `Tag("leaf")`) can never be made. Use the dropped item, or give the block a self-drop.
+
+Last run: `458 items, 749 recipes, 625 blocks (606 in the world), 160 creatures (160 appear), 6 stations, final bite 98: 2 errors, 24 unreachable, 0 dead-end items, 0 drops no recipe uses`. Nothing in `gear.ron` or `trophies.ron` is listed. What is left, by owner:
+
+| Owner file | Problem | Fix |
+|---|---|---|
+| recipes/base.ron | `bellows_pump` needs block `reed` (so item `bellows_pump` is unreachable). `fiber_from_reed`, `fiber_from_tall_grass`, `compost` (`Tag("leaf")`), `compost_from_plants` can never be crafted either (their outputs are reached another way, so the check does not list them) | ask for `fiber` instead of the block |
+| recipes/building.ron | `reed_mat`, `reed_thatch` (block `reed`), `sod_roof` (block `tall_grass`), `bullseye_pane`, `hedge_from_fern` (block `fern`), `hedge` (`Tag("leaf")`): outputs unreachable. `flower_box` has 5 inputs | swap to `fiber` / `stick`; cut one input |
+| recipes/machines.ron | `gust_vent`, `tone_pipe` need block `reed` | swap to `fiber` or `stick` |
+| recipes/food.ron | `graft_gloamthorn`, `graft_wallrose` need block `bramble`; `graft_whisperrye` needs block `tall_grass`; those three plants appear nowhere else | swap the input, or add the plants to a biome |
+| recipes/sea.ron | `storm_harness` has 5 inputs | cut one input |
+| items/sea.ron, blocks/sea.ron | `vent_nodule` drops only from `smoker_vent` and `vent_scale`, which no biome, ore, structure or rule puts in the world | place the vents (ore or structure) |
+
+Fixed in my own files this round: five gear recipes asked for block `reed` (fen blowpipe, fen mask, game call, reed coracle, reed pipe) and now take fiber or sticks. Every drop that was a dead end or had no recipe (`bog_candle`, `agate`, `static_fleece`, `drift_silk`, `lyre_plume`, `husk_core`, and the drops whose only use was their own rule, material or fuel value) now feeds at least one recipe in `recipes/trophies.ron`.

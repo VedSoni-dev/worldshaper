@@ -20,11 +20,11 @@ pub enum ShelfMsg {
     Note(String, bool),
 }
 
-pub struct Shelf { tx: Sender<ShelfMsg>, pub rx: Receiver<ShelfMsg>, pub worlds: Vec<WorldMeta>, pub creations: Vec<Creation>, pub busy: u32 }
+pub struct Shelf { tx: Sender<ShelfMsg>, pub rx: Receiver<ShelfMsg>, pub worlds: Vec<WorldMeta>, pub creations: Vec<Creation>, /** the world list has been read at least once */ pub listed: bool }
 
 impl Default for Shelf { fn default() -> Self { Self::new() } }
 impl Shelf {
-    pub fn new() -> Shelf { let (tx, rx) = unbounded(); Shelf { tx, rx, worlds: Vec::new(), creations: Vec::new(), busy: 0 } }
+    pub fn new() -> Shelf { let (tx, rx) = unbounded(); Shelf { tx, rx, worlds: Vec::new(), creations: Vec::new(), listed: false } }
 
     fn io(&self, f: impl FnOnce(&Sender<ShelfMsg>) + Send + 'static) {
         let tx = self.tx.clone();

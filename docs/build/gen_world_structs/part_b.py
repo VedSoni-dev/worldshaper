@@ -8,7 +8,7 @@ def reg(biomes, spacing, chance, y_min=0, y_max=0):
         WORLD.append((fn, dict(biomes=biomes, spacing=spacing, chance=chance, y_min=y_min, y_max=y_max))); return fn
     return deco
 
-def gable(s, x0, y0, z0, w, d, wall, roof, post=None, h=3, base=None, floor='plank', ridge='x', over=1, pitch=1):
+def gable(s, x0, y0, z0, w, d, wall, roof, post=None, h=3, base=None, floor='plank', ridge='x', over=1, pitch=1, cap=None):
     """A house body: floor on layer y0, walls h high, a stepped gable roof. ridge 'x' = roof slopes north and south.
     Needs one free cell outside the eaves. Returns the layer of the ridge."""
     P = (lambda a, b: (a, b)) if ridge == 'x' else (lambda a, b: (b, a))
@@ -25,7 +25,7 @@ def gable(s, x0, y0, z0, w, d, wall, roof, post=None, h=3, base=None, floor='pla
         if b0 > b1: break
         for step in range(pitch):
             yy = y + step
-            for a in range(x0 - over, x0 + w + over): put(a, yy, b0, roof); put(a, yy, b1, roof)
+            for a in range(x0 - over, x0 + w + over): put(a, yy, b0, cap if cap and b0 == b1 else roof); put(a, yy, b1, cap if cap and b0 == b1 else roof)
             if yy > y0 + h:
                 for b in range(b0 + 1, b1):
                     for a in range(x0, x0 + w): put(a, yy, b, wall if a in (x0, x0 + w - 1) else 'air')
@@ -325,7 +325,7 @@ def hull(s, x0, y0, z0, L, beam, depth, wood='plank', keel='pine_log', deck=True
 
 @reg(["shore"], 900, 75)
 def beached_cog():
-    s = S("beached_cog", "Beached trader", 13, 10, 25, 1, ("find", "wreck"),
+    s = S("beached_cog", "Beached trader", 13, 10, 25, 0, ("find", "wreck"),
           "Driven ashore whole and broken later, by people. The stern cabin was unbolted and carried off; the cargo of brick was not worth the walk. The ship's bell was, and they dropped it twenty paces up the beach.")
     d = hull(s, 2, 0, 2, 20, 7, 5, broken=(11, 12))
     for z in range(13, 23):                                   # the stern half slumps a layer

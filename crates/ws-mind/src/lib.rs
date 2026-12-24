@@ -172,6 +172,8 @@ impl MindState {
         let pop = self.population();
         if self.ledger.stock.iter().all(|s| *s == 0) { self.ledger.stock[Good::Bread as usize] = pop * 40; self.ledger.stock[Good::Meat as usize] = pop * 20; self.ledger.stock[Good::Grain as usize] = pop * 40; self.ledger.stock[Good::Logs as usize] = pop * 40; self.ledger.stock[Good::Food as usize] = pop * 12; }
         self.bell_at = self.square;
+        // Room for the whole gossip ring and the claim table up front, so telling never grows a vector mid-tick.
+        self.gossip.reserve(GOSSIP_RING.saturating_sub(self.gossip.len())); self.claims.reserve(64); self.stats.reserve(64); self.facts.reserve(96usize.saturating_sub(self.facts.len()));
         self.hour_mark = self.now / self.hticks.max(1); self.day = self.now / (self.hticks.max(1) * 24);
         let mut ops = Vec::new();
         for v in 0..self.people.len() as Vid { self.think(v, w, &mut ops); }
@@ -194,9 +196,9 @@ impl MindState {
         for v in 0..n {
             let p = &self.people[v as usize]; if p.dead { continue; }
             let period = if p.near_player { 10 } else if p.loaded { 20 } else { 200 };
-            if (self.now.wrapping_add(v * 7)) % period == 0 { self.think(v as Vid, w, ops); }
+            if (self.now.wrapping_add(v * 7)).is_multiple_of(period) { self.think(v as Vid, w, ops); }
         }
-        if n > 0 && self.now % 20 == 0 { let pos = self.player.pos; self.people.iter_mut().for_each(|p| if p.loaded && !p.near_player { p.near_player = (p.pos.x - pos.x).abs() <= 48 && (p.pos.z - pos.z).abs() <= 48 }); }
+        if n > 0 && self.now.is_multiple_of(20) { let pos = self.player.pos; self.people.iter_mut().for_each(|p| if p.loaded && !p.near_player { p.near_player = (p.pos.x - pos.x).abs() <= 48 && (p.pos.z - pos.z).abs() <= 48 }); }
         // The bell: ten seconds to assemble, then one hearing.
         if self.bell_round != 0 && self.now >= self.bell_round {
             self.bell_round = 0;
@@ -322,6 +324,17 @@ impl MindState {
     }
     /// Every claim somebody holds: (wire topic, plain text, holders, convinced).
     pub fn beliefs(&self) -> Vec<(Sym, String, u8, u8)> { self.claims.iter().zip(&self.stats).filter(|(_, s)| s.holders > 0).map(|(c, s)| (Self::wire_topic(&c.claim), voice::cap(&self.claim_text(&c.claim, NOBODY, NOBODY)), s.holders, s.convinced)).collect() }
+    /// Plant a belief in the village (Director legends, strange truths at world start). `topic` is "predicate:subject[.object]",
+    /// optionally "not_" first; the `holders` most talkative villagers take it at `conf`. False when the topic names nothing known.
+    pub fn seed_belief(&mut self, topic: &str, conf: u8, holders: u8) -> bool {
+        let Some(c) = self.claim_from_topic(topic) else { return false; };
+        let cid = self.claim_id(c, NOBODY, self.now, NO_CLAIM, false);
+        if cid == NO_CLAIM { return false; }
+        let mut order: Vec<Vid> = (0..self.people.len() as Vid).filter(|v| !self.people[*v as usize].dead && self.vid_term(*v) != c.subj).collect();
+        order.sort_by_key(|v| (std::cmp::Reverse(self.people[*v as usize].traits[TALKATIVE]), *v));
+        for v in order.into_iter().take(holders as usize) { self.set_conf(v, cid, conf.min(100), NOBODY); }
+        self.recount(cid); true
+    }
     /// A line for a law's `Effect::Say { line }` key spoken by this villager, in their voice.
     pub fn law_line(&mut self, who: EntityId, key: Sym, tick: u64) -> Option<String> {
         let v = self.vid(who)?;
@@ -355,12 +368,17 @@ impl MindState {
             p.name = ws_types::text::clean(&p.name, limits::NAME_LEN); p.first = ws_types::text::clean(&p.first, limits::NAME_LEN); p.bio = ws_types::text::clean(&p.bio, limits::LORE_LEN);
             p.beliefs.retain(|b| b.claim < nc && ok(b.src)); p.rel.retain(|r| r.other < n || r.other == PLAYER); p.mem.retain(|m| (m.claim < nc || m.claim == NO_CLAIM) && ok(m.src));
             for b in p.beliefs.iter_mut() { b.conf = b.conf.min(100); } for t in &mut p.traits { *t = (*t).min(100); } for x in &mut p.needs { *x = (*x).min(25_600); }
-            if p.clan >= nf { p.clan = 255; } if p.faith >= nf { p.faith = 255; } if p.eager >= nc { p.eager = NO_CLAIM; } if !ok(p.watch) { p.watch = NOBODY; } if p.persona >= personas { p.persona = u16::MAX; }
+            if p.clan >= nf { p.clan = 255; }
+            if p.faith >= nf { p.faith = 255; }
+            if p.eager >= nc { p.eager = NO_CLAIM; }
+            if !ok(p.watch) { p.watch = NOBODY; }
+            if p.persona >= personas { p.persona = u16::MAX; }
             p.convo.lines.truncate(6); for l in &mut p.convo.lines { l.1 = ws_types::text::clean(&l.1, limits::SAY_LEN); }
             if p.convo.last_claim >= nc { p.convo.last_claim = NO_CLAIM; }
         }
         for c in &mut self.claims { if c.parent >= nc { c.parent = NO_CLAIM; } }
-        for f in &mut self.factions { f.tenets.retain(|t| *t < nc); if f.founder >= n { f.founder = 0; } if f.sides.0 >= nf || f.sides.1 >= nf { f.sides = (0, 0); if f.kind == FactionKind::Feud { f.alive = false; } } f.name = ws_types::text::clean(&f.name, limits::NAME_LEN); }
+        for f in &mut self.factions { f.tenets.retain(|t| *t < nc); if f.founder >= n { f.founder = 0; }
+        if f.sides.0 >= nf || f.sides.1 >= nf { f.sides = (0, 0); if f.kind == FactionKind::Feud { f.alive = false; } } f.name = ws_types::text::clean(&f.name, limits::NAME_LEN); }
         self.gossip.retain(|g| g.claim < nc && ok(g.from) && ok(g.to));
         self.ids = self.people.iter().enumerate().map(|(i, p)| (p.id, i as Vid)).collect(); self.ids.sort_unstable(); self.ids.dedup_by_key(|x| x.0);
         if self.poke.is_some_and(|v| v >= n) { self.poke = None; }

@@ -19,12 +19,12 @@
   (on: FlagSet(Charged), when: [(not: true, c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 51))], do: [SetFlag(at: Above, flag: Charged, on: true), Fx(fx: "spark", sound: "click")], budget: (cap: 64, regen: 60)),
  ]),
 
-(key: "echo_coil", name: "Echo coil", lore: "Says nothing while the spark is passing and repeats it upward the moment it has gone. Half a second late, like a cousin at a joke.",
+(key: "echo_coil", name: "Echo coil", lore: "Says nothing while the spark is passing, then throws it two paces up, clean over its own head, the moment it has gone. Half a second late, like a cousin at a joke. It will not throw through a conductor.",
  tags: ["metal", "built", "machine"],
  props: {Solid: 100, Hard: 24, Mass: 30, Conductive: 4, Value: 12, Loud: 16},
  shape: Post, tool: Mine, sound: "step_metal", look: (base: 0xA3A69C, accent: 0xB07A5A, pattern: Swirl, contrast: 46),
  rules: [
-  (on: FlagCleared(Charged), when: [(not: true, c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 51))], do: [SetFlag(at: Above, flag: Charged, on: true), Fx(fx: "spark", sound: "click")], budget: (cap: 64, regen: 60)),
+  (on: FlagCleared(Charged), when: [(not: true, c: Adjacent(what: (kinds: 1, tag: "slack"), dirs: 51)), (not: true, c: Adjacent(what: (kinds: 1, need: [(Conductive, Ge, 1)]), dirs: 4))], do: [SetFlag(at: Offset(0, 2, 0), flag: Charged, on: true), Fx(fx: "spark", sound: "click")], budget: (cap: 64, regen: 60)),
  ]),
 
 (key: "fuse_cord", name: "Slow match", lore: "Cord soaked in resin and second thoughts. It burns about a pace a second, which is exactly long enough to remember what you left behind.",
@@ -146,7 +146,7 @@
  props: {Hard: 14, Mass: 6, Value: 16},
  shape: Post, tool: Mine, sound: "step_metal", look: (base: 0xD8D6CC, accent: 0x76727E, pattern: Flat, contrast: 40),
  rules: [
-  (on: Every(ticks: 40), when: [(c: Near(what: (kinds: 2, need: [(Aggressive, Ge, 50)]), r: 8, cmp: Ge, n: 1))], do: [SetBlock(at: Here, to: Id("fang_ward_roused")), Fx(fx: "anger", sound: "shiver")], budget: (cap: 16, regen: 12)),
+  (on: Every(ticks: 20), when: [(c: Near(what: (kinds: 2, need: [(Aggressive, Ge, 50)]), r: 8, cmp: Ge, n: 1))], do: [SetBlock(at: Here, to: Id("fang_ward_roused")), Fx(fx: "anger", sound: "shiver")], budget: (cap: 16, regen: 12)),
  ]),
 (key: "fang_ward_roused", name: "Fang ward, trembling", lore: "Something out there has teeth and opinions. The tooth on the wire remembers what that was like.",
  tags: ["metal", "built", "machine"],
@@ -154,7 +154,7 @@
  shape: Post, tool: Mine, sound: "step_metal", look: (base: 0xE6DFCB, accent: 0xA86C58, pattern: Flat, contrast: 50),
  drops: [(item: (kind: Block, key: "fang_ward"), min: 1, max: 1, chance_pct: 100)],
  rules: [
-  (on: Every(ticks: 40), when: [(not: true, c: Near(what: (kinds: 2, need: [(Aggressive, Ge, 50)]), r: 8, cmp: Ge, n: 1))], do: [SetBlock(at: Here, to: Id("fang_ward"))], budget: (cap: 16, regen: 12)),
+  (on: Every(ticks: 20), when: [(not: true, c: Near(what: (kinds: 2, need: [(Aggressive, Ge, 50)]), r: 8, cmp: Ge, n: 1))], do: [SetBlock(at: Here, to: Id("fang_ward"))], budget: (cap: 16, regen: 12)),
  ]),
 
 (key: "folk_knocker", name: "Folk knocker", lore: "A little brass hand that lifts when a person stands within three paces. It does not lift for woolbacks. They have noticed.",

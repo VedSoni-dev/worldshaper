@@ -34,3 +34,11 @@ Change the number in the rule: `v` is the strength, `dur` the length, `cooldown`
 3. Bows taking any `Ammo` item, and running the ammo's `Strikes` rules on a hit, is assumed (fire, whistling and marking arrows, darts, salt shot).
 4. New icon keys: rod tap hammer rammer lens bar fork chisel pan scythe plough dagger billhook flail harpoon torch crook pipe dart staff whip cap mask crown wreath hood coat cloak apron floats belt snowshoe skate mirror locket jar nail pouch bottle censer goad collar boat flute horn whistle drum lyre bell harp gong bolas net flask puff snare trap caltrop bomb decoy.
 5. Six gear keys were dropped or renamed because other agents had them: fishing pole, rain rattle, fish trap, featherfall cape (sea.ron has the same ideas); `slipstone` -> `slip_pebble`, `wet_blanket` -> `fire_blanket`.
+
+# Trophies: `items/trophies.ron` (48 items) and `recipes/trophies.ron` (61 recipes)
+Made from creature drops, same conventions as above. No new signals, blocks or creatures.
+- **14 signature rewards, one per giant in `creatures/giants.ron`**, each consuming that giant's own trophy (keep the relic or make the thing) and echoing its weakness: barrow helm (Barrowlord), mistcaller (Mistmother), harvest crown (Straw King), moonwing cloak (Moonmoth), thunder treads (Thunderhoof), noon lantern (Noontyrant), lofting rod (Unmoored), pilgrim staff (Pilgrim), greenwarden shield (Pinefather), ram maul (Hollowhorn), sleeper coat (Snowsleeper), choir bell (Shardmother), slag carapace (Slagmother), capfather cap (Capfather). All `known: false`.
+- **34 others**: 8 worn, 8 tools and weapons, 4 kinds of ammunition, 7 consumables and charms, 6 traps, plus the sliver whistle.
+- **13 building recipes** turn trophies into blocks that already exist (candle, brazier, paper lantern, lantern x2, hide rug, hammock, bed, wind chime, tapestry, chandelier, forge) and drift silk into cloth. I own no block file, so there is no new trophy block; a wall mount for giant relics would need one.
+- The same sim gaps apply: 17 of the 48 depend on worn or carried `Every`, 6 on `Touched`.
+- New icon keys: ladle dibber rake claws mitts candle.

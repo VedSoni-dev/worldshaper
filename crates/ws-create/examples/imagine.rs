@@ -64,7 +64,7 @@ fn short<T: std::fmt::Debug>(t: &T) -> String { let s = format!("{t:?}"); s.spli
 fn rule(r: &Rule) -> String {
     let on = match &r.on { Trigger::Every { ticks } => format!("Every{ticks}"), Trigger::DayPhase(p) => format!("{p:?}"), Trigger::Weather(w) => format!("Weather{w:?}"), Trigger::FlagSet(f) => format!("Flag{f:?}"), t => short(t) };
     let conds: Vec<String> = r.conds.iter().map(|c| format!("{}{}", if c.not { "!" } else { "" }, short(&c.c))).collect();
-    let eff: Vec<String> = r.effects.iter().filter(|e| !matches!(e, Effect::Fx { .. })).map(|e| match e { Effect::ModProp { who, prop, op, v, .. } => format!("{op:?} {prop:?} {v} on {who:?}"), Effect::Damage { who, amount, kind } => format!("{kind:?} {amount} on {who:?}"), Effect::Goal { who, goal, .. } => format!("{who:?} {goal:?}"), Effect::Drop { item, .. } => format!("Drop {item}"), Effect::Spawn { what, .. } => format!("Spawn {what:?}"), Effect::SetBlock { to, .. } => format!("SetBlock {to:?}"), Effect::Transform { into, .. } => format!("Transform->{into}"), Effect::SetFlag { flag, on, .. } => format!("{}{flag:?}", if *on { "+" } else { "-" }), Effect::Feel { mood, .. } => format!("Feel {mood:?}"), e => short(e) }).collect();
+    let eff: Vec<String> = r.effects.iter().map(|e| match e { Effect::Fx { fx, sound } => format!("fx:{fx}{}{sound}", if sound.is_some() { "/" } else { "" }), Effect::ModProp { who, prop, op, v, .. } => format!("{op:?} {prop:?} {v} on {who:?}"), Effect::Damage { who, amount, kind } => format!("{kind:?} {amount} on {who:?}"), Effect::Goal { who, goal, .. } => format!("{who:?} {goal:?}"), Effect::Drop { item, .. } => format!("Drop {item}"), Effect::Spawn { what, .. } => format!("Spawn {what:?}"), Effect::SetBlock { to, .. } => format!("SetBlock {to:?}"), Effect::Transform { into, .. } => format!("Transform->{into}"), Effect::SetFlag { flag, on, .. } => format!("{}{flag:?}", if *on { "+" } else { "-" }), Effect::Feel { mood, .. } => format!("Feel {mood:?}"), e => short(e) }).collect();
     format!("{on}{}{} -> {}{}", if conds.is_empty() { "" } else { " if " }, conds.join("&"), eff.join(", "), if r.chance < 10_000 { format!(" ({}%)", r.chance / 100) } else { String::new() })
 }
 fn show(m: &Made, reg: &Registry) {
@@ -96,7 +96,7 @@ fn main() {
         let t0 = std::time::Instant::now();
         for (i, p) in PROMPTS.iter().enumerate() {
             println!("{:3}. \"{p}\"", i + 1);
-            match describe_parts(p, &reg) { Ok((m, parts)) => { for part in &parts { print!("   part"); show(part, &reg); } show(&m, &reg); } Err(e) => println!("  !! ERROR {e}") }
+            match describe_parts(p, &reg) { Ok((m, parts)) => { let mut r2 = reg.clone(); for part in &parts { print!("   part"); show(part, &reg); r2.insert(part.creation.clone(), true); } show(&m, &r2); let plain = describe(p, &reg).unwrap(); let mut c = plain.creation.clone(); if validate::creation(&mut c, &reg).is_err() || c != plain.creation { println!("     !! plain describe is not valid on its own"); } } Err(e) => println!("  !! ERROR {e}") }
         }
         println!("\n{} prompts in {:.1} ms", PROMPTS.len(), t0.elapsed().as_secs_f64() * 1000.0);
     }

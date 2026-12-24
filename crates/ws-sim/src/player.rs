@@ -29,6 +29,8 @@ pub struct Player {
     pub pos: Vec3, pub prev: Vec3, pub vel: Vec3, pub yaw: f32, pub pitch: f32,
     pub on_ground: bool, pub in_water: bool, pub flying: bool, pub crouching: bool, pub sprinting: bool, pub climbing: bool,
     pub eye: f32, pub ground: BlockId,
+    /// Body scale from the Size property: 1 = a person. Shrinking and growing spells change it.
+    pub scale: f32,
     pub hp: i32, pub hp_max: i32, pub food: i32, pub stamina: i32, pub breath: i32,
     /// Personal properties: `base_props` plus what rules changed (the rule engine writes these and keeps the ledger).
     pub props: Props, pub flags: u8,
@@ -49,6 +51,8 @@ pub struct Player {
     pub cairns: Vec<BlockPos>,
     pub moved_cm: u32, pub biome: Sym, pub biome_wait: u8, pub landmarks: Vec<Sym>,
     pub talk: EntityId, pub crate_open: Option<BlockPos>, pub mounted: EntityId,
+    /// The pack animal whose bags are open, and metres swum since the last swim event.
+    pub pack_open: EntityId, pub swum_cm: u32,
     pub hint: String, pub hint_until: u64,
     /// Logs still to topple, top first.
     pub felling: Vec<BlockPos>,
@@ -63,15 +67,17 @@ pub struct Player {
 impl Default for Player {
     fn default() -> Self {
         Player { pos: Vec3::new(0.5, 100.0, 0.5), prev: Vec3::new(0.5, 100.0, 0.5), vel: Vec3::ZERO, yaw: 0.0, pitch: 0.0, on_ground: false, in_water: false, flying: false, crouching: false, sprinting: false, climbing: false,
-            eye: EYE, ground: BlockId::AIR, hp: FULL, hp_max: FULL, food: FULL, stamina: FULL, breath: 300, props: base_props(), flags: 0, eff: base_props(),
+            eye: EYE, ground: BlockId::AIR, scale: 1.0, hp: FULL, hp_max: FULL, food: FULL, stamina: FULL, breath: 300, props: base_props(), flags: 0, eff: base_props(),
             dead: false, bed: None, spawn: Vec3::new(0.5, 100.0, 0.5), spawn_yaw: 0.0, invuln: 0, hurt_at: 0, hurt_flash: 0, input: MoveInput::default(),
             coyote: 0, jump_buf: 0, jump_was: false, air_peak: 0.0, still_ticks: 0, idle_ticks: 0, step_acc: 0.0, digging: false, dig_at: None, dig_progress: 0, dig_need: 0, dig_idle: 0, swing: 0, attack_cd: 0, hold_ticks: 0, use_cd: 0,
             target: None, target_entity: EntityId::NONE, selected: 0, eating: None, sleeping: false, winded: 0, queasy: 0, poison: 0, spells: Vec::new(), spell: 0, spell_cd: 0, cairns: Vec::new(),
-            moved_cm: 0, biome: Sym::NONE, biome_wait: 0, landmarks: Vec::new(), talk: EntityId::NONE, crate_open: None, mounted: EntityId::NONE, hint: String::new(), hint_until: 0, felling: Vec::new(), placed: BTreeMap::new(), placed_total: 0, bases_total: 0, marks_at: BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1), populated: false }
+            moved_cm: 0, biome: Sym::NONE, biome_wait: 0, landmarks: Vec::new(), talk: EntityId::NONE, crate_open: None, mounted: EntityId::NONE, pack_open: EntityId::NONE, swum_cm: 0, hint: String::new(), hint_until: 0, felling: Vec::new(), placed: BTreeMap::new(), placed_total: 0, bases_total: 0, marks_at: BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1), populated: false }
     }
 }
 /// What a person is before gear, food and magic: walks 4.3 m/s (Speed 54), jumps 1.25 m (Jump 31).
-pub fn base_props() -> Props { Props::of(&[(Prop::Alive, 100), (Prop::Speed, 54), (Prop::Jump, 31), (Prop::Swimming, 40), (Prop::Flammable, 15), (Prop::Smart, 100), (Prop::Senses, 60)]) }
+pub fn base_props() -> Props { Props::of(&[(Prop::Alive, 100), (Prop::Speed, 54), (Prop::Jump, 31), (Prop::Swimming, 40), (Prop::Size, BASE_SIZE), (Prop::Flammable, 15), (Prop::Smart, 100), (Prop::Senses, 60)]) }
+/// Size of a person 1.8 m tall (body scale = 0.25 + 3.75 x Size / 100 metres).
+pub const BASE_SIZE: u8 = 41;
 /// Properties of worn and held things that pass to the wearer as they are (the rest act through their rules).
 const GEAR: [Prop; 14] = [Prop::Swimming, Prop::Buoyant, Prop::Mass, Prop::Charged, Prop::Glow, Prop::Charm, Prop::Stealth, Prop::Speed, Prop::Jump, Prop::Levity, Prop::Slick, Prop::Burrow, Prop::Flying, Prop::Dread];
 
@@ -104,7 +110,8 @@ fn gear_rules(w: &mut World) {
 }
 
 impl Player {
-    #[inline] pub fn height(&self) -> f32 { if self.crouching { HEIGHT_CROUCH } else { HEIGHT } }
+    #[inline] pub fn height(&self) -> f32 { (if self.crouching { HEIGHT_CROUCH } else { HEIGHT }) * self.scale }
+    #[inline] pub fn half_w(&self) -> f32 { (HALF_W * self.scale).min(1.4) }
     #[inline] pub fn eye_pos(&self) -> Vec3 { self.pos + Vec3::new(0.0, self.eye, 0.0) }
     #[inline] pub fn look(&self) -> Vec3 { physics::look_dir(self.yaw, self.pitch) }
 }
@@ -162,7 +169,12 @@ pub fn step(w: &mut World) {
             _ => { w.player.mounted = EntityId::NONE; }
         }
     }
-    let k = physics::contact(w, w.player.pos, HALF_W, w.player.height());
+    // Size: grow only where there is room
+    { let want = ((0.25 + 3.75 * w.player.eff.get(Prop::Size) as f32 / 100.0) / (0.25 + 3.75 * BASE_SIZE as f32 / 100.0)).clamp(0.3, 2.5);
+      let cur = w.player.scale;
+      if (want - cur).abs() > 0.005 { let next = cur + (want - cur).clamp(-0.05, 0.05); if next < cur || physics::box_free(w, w.player.pos, (HALF_W * next).min(1.4), HEIGHT * next) { w.player.scale = next; } } }
+    let half_w = w.player.half_w();
+    let k = physics::contact(w, w.player.pos, half_w, w.player.height());
     let g = physics::gravity(w);
     let reg = w.reg.clone();
     let gp = reg.bprops(w.player.ground);
@@ -170,9 +182,9 @@ pub fn step(w: &mut World) {
     let (slick, bouncy) = (gp.get(Prop::Slick).max(eff.get(Prop::Slick)) as f32 / 100.0, gp.get(Prop::Bouncy) as f32 / 100.0);
     // crouch: can only stand up when there is room
     let want_crouch = inp.crouch && !w.player.flying;
-    if want_crouch != w.player.crouching && (want_crouch || physics::box_free(w, w.player.pos, HALF_W, HEIGHT)) { w.player.crouching = want_crouch; }
+    if want_crouch != w.player.crouching && (want_crouch || physics::box_free(w, w.player.pos, half_w, HEIGHT * w.player.scale)) { w.player.crouching = want_crouch; }
     let height = w.player.height();
-    let target_eye = if w.player.crouching { EYE_CROUCH } else { EYE };
+    let target_eye = (if w.player.crouching { EYE_CROUCH } else { EYE }) * w.player.scale;
     w.player.eye += (target_eye - w.player.eye) * 0.5;
     if !creative && w.player.flying && eff.get(Prop::Flying) == 0 { w.player.flying = false; }
 
@@ -183,7 +195,7 @@ pub fn step(w: &mut World) {
     if jump_edge { w.player.jump_buf = 3; } else if w.player.jump_buf > 0 { w.player.jump_buf -= 1; }
     if w.player.on_ground { w.player.coyote = 3; } else if w.player.coyote > 0 { w.player.coyote -= 1; }
 
-    let mut body = Body { pos: w.player.pos, vel: w.player.vel, half_w: HALF_W, height, on_ground: w.player.on_ground, ..Body::default() };
+    let mut body = Body { pos: w.player.pos, vel: w.player.vel, half_w, height, on_ground: w.player.on_ground, ..Body::default() };
     let slow = (100 - k.slow_pct.min(90)) as f32 / 100.0 * (100 - k.sticky.min(90)) as f32 / 100.0 * (100.0 - k.cold as f32 / 2.0) / 100.0 * if w.player.eating.is_some() { 0.6 } else { 1.0 } * (eff.get(Prop::Speed) as f32 / 54.0).clamp(0.2, 1.85);
     let can_sprint = inp.sprint && inp.dir[1] > 0.1 && !w.player.crouching && w.player.winded == 0 && (creative || w.player.stamina > 0) && w.player.food > 6000 || (inp.sprint && w.player.flying);
     let swimming = k.fluid != BlockId::AIR && { let d = fluid_depth(w, w.player.pos, height); d > 0.45 };
@@ -254,6 +266,7 @@ pub fn step(w: &mut World) {
     let moved = Vec3::new(body.pos.x - w.player.pos.x, 0.0, body.pos.z - w.player.pos.z).length();
     w.player.moved_cm += (moved * 100.0) as u32;
     if body.on_ground && !w.player.crouching { w.player.step_acc += moved; let stride = if w.player.sprinting { 2.6 } else { 2.2 }; if w.player.step_acc >= stride { w.player.step_acc = 0.0; let s = reg.block(body.ground).sound; let at = body.pos; w.sound(at, if s.is_none() { sym!("step_stone") } else { s }, 0.35, 1.0); } }
+    if swimming { w.player.swum_cm += (moved * 100.0) as u32; if w.player.swum_cm >= 800 { w.player.swum_cm -= 800; let at = BlockPos::from_vec(body.pos); w.emit(at, EntityId::PLAYER, EventKind::Recorded { kind: sym!("swim") }); } }
     if swimming && !w.player.in_water { let at = body.pos; w.sound(at, sym!("splash"), 0.7, 1.0); w.fx(at + Vec3::Y * 0.6, sym!("splash"), 0xBFD8E8, 10); }
     {
         let p = &mut w.player;
@@ -281,7 +294,7 @@ pub fn step(w: &mut World) {
     surroundings(w);
 }
 
-fn has_floor(w: &World, pos: Vec3) -> bool { !physics::box_free(w, Vec3::new(pos.x, pos.y - 0.55, pos.z), HALF_W, 0.5) }
+fn has_floor(w: &World, pos: Vec3) -> bool { !physics::box_free(w, Vec3::new(pos.x, pos.y - 0.55, pos.z), w.player.half_w(), 0.5) }
 fn fluid_depth(w: &World, pos: Vec3, height: f32) -> f32 {
     let mut d = 0.0; let (y0, y1) = (pos.y.floor() as i32, (pos.y + height).floor() as i32);
     for y in y0..=y1 { let c = w.get_cell(BlockPos::new(pos.x.floor() as i32, y, pos.z.floor() as i32)); if !c.is_air() && w.reg.bprops(c.block()).has(Prop::Fluid) { d += ((y as f32 + 1.0).min(pos.y + height) - (y as f32).max(pos.y)).max(0.0); } }
@@ -295,7 +308,8 @@ fn climb_value(w: &World, pos: Vec3, height: f32) -> u8 {
 
 fn touch_damage(w: &mut World, k: &physics::Contact, moving: bool) {
     if w.settings.mode == GameMode::Creative { return; }
-    if k.burning { hurt(w, 2, DamageKind::Fire, EntityId::NONE); }
+    let fireproof = w.player.eff.get(Prop::Flammable) == 0;
+    if k.burning && !fireproof { hurt(w, 2, DamageKind::Fire, EntityId::NONE); }
     else if k.heat >= 40 && !k.wet { hurt(w, (k.heat as u16 / 40).max(1), DamageKind::Fire, EntityId::NONE); }
     if k.sharp >= 10 && moving { hurt(w, (k.sharp as u16 / 20).max(1), DamageKind::Pierce, EntityId::NONE); }
     if k.corrosive >= 10 { hurt(w, (k.corrosive as u16 / 20).max(1), DamageKind::Poison, EntityId::NONE); }
@@ -308,7 +322,7 @@ fn touch_damage(w: &mut World, k: &physics::Contact, moving: bool) {
 /// What the crosshair is on.
 fn targeting(w: &mut World) {
     let (eye, dir) = (w.player.eye_pos(), w.player.look());
-    let reach = if w.settings.mode == GameMode::Creative { 6.0 } else { REACH };
+    let reach = (if w.settings.mode == GameMode::Creative { 6.0 } else { REACH }) * w.player.scale.max(1.0);
     let hit = physics::raycast(w, eye, dir, reach, false);
     let held_reach = w.inv.get(w.player.selected).filter(|s| s.thing.kind == ThingKind::Item).and_then(|s| w.reg.item(s.thing.key)).map(|d| d.reach_dm as f32 / 10.0).unwrap_or(REACH_ENTITY).max(REACH_ENTITY);
     let ent = physics::ray_entity(w, eye, dir, held_reach.min(hit.map(|h| h.t).unwrap_or(f32::MAX)), w.player.mounted);
@@ -357,6 +371,7 @@ pub fn break_block(w: &mut World, at: BlockPos, drops: bool, by: EntityId) {
     rules::fire(w, Fire::new(&Trigger::Broken { by: Sel::default() }, Host::Cell(at), at).by(by));
     if matches!(def.role, BlockRole::Crate | BlockRole::Cairn) { inventory::spill(w, at); }
     if w.player.bed == Some(at) { w.player.bed = None; }
+    if def.role == BlockRole::Sign { w.signs.remove(&at); }
     w.set_cell_urgent(at, Cell::AIR);
     w.emit(at, by, EventKind::BlockBroken { block: def.key });
     if def.tags.contains(&sym!("crop")) && cell.level() >= 12 { w.emit(at, by, EventKind::Harvested { crop: def.key }); }
@@ -400,12 +415,29 @@ pub(crate) fn attack(w: &mut World, target: EntityId) {
     let kind = if !held.is_empty() && sharp >= 30 { DamageKind::Pierce } else { DamageKind::Blunt };
     let at = w.pos_of(target).unwrap_or(w.player.pos);
     w.hurt(target, raw.min(u16::MAX as u32) as u16, kind, EntityId::PLAYER);
+    // what the tool is made of comes through in the blow
+    let mp = if held.is_empty() { Props::EMPTY } else if held.material.is_some() && reg.item(held.material).is_some() { reg.props(Thing::item(held.material)) } else if held.material.is_some() { reg.props(Thing::block(held.material)) } else { reg.props(held.thing) };
+    let quiet = mp.get(Prop::Stealth) >= 30;
+    if !held.is_empty() && held.thing.kind == ThingKind::Item {
+        if mp.get(Prop::Toxic) >= 10 { w.hurt(target, (mp.get(Prop::Toxic) / 10) as u16, DamageKind::Poison, EntityId::PLAYER); w.fx(at, sym!("poison"), 0x7FA04A, 4); }
+        if mp.get(Prop::Magic) >= 10 { w.hurt(target, (mp.get(Prop::Magic) / 10) as u16, DamageKind::Magic, EntityId::PLAYER); }
+        let mut fx: ArrayVec<Effect, 4> = ArrayVec::new();
+        if mp.get(Prop::Cold) >= 20 { fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Speed, op: Math::Sub, v: mp.get(Prop::Cold) / 3, dur: 60 }); }
+        if mp.get(Prop::Levity) >= 20 { fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Levity, op: Math::Add, v: mp.get(Prop::Levity) / 2, dur: 40 }); fx.push(Effect::Push { who: Who::Other, dir: PushDir::Up, force: mp.get(Prop::Levity) / 2 }); }
+        if mp.get(Prop::Dread) >= 30 { fx.push(Effect::Goal { who: Who::Other, goal: GoalKind::Flee, toward: Who::Me, dur: 100 }); }
+        if !fx.is_empty() {
+            let on = Trigger::Strikes { what: Sel::default() };
+            let rule = Rule { id: Sym::NONE, on: on.clone(), conds: ArrayVec::new(), effects: fx, chance: 10_000, cooldown: 0, budget: Budget::default() };
+            rules::run(w, std::slice::from_ref(&rule), Fire::new(&on, Host::Item { holder: EntityId::PLAYER, item: held.thing.key }, BlockPos::from_vec(at)).by(target).aim(target, BlockPos::from_vec(at)), 100);
+        }
+        if mp.get(Prop::Brittle) >= 20 { wear_tool(w, (mp.get(Prop::Brittle) / 20) as u16); }
+    }
     if !held.is_empty() && held.thing.kind == ThingKind::Item { rules::fire(w, Fire::new(&Trigger::Strikes { what: Sel::default() }, Host::Item { holder: EntityId::PLAYER, item: held.thing.key }, BlockPos::from_vec(at)).by(target).aim(target, BlockPos::from_vec(at))); }
     let p = &mut w.player;
     p.attack_cd = idef.map(|d| d.cooldown).unwrap_or(10).max(4); p.swing = p.swing.wrapping_add(1); p.hold_ticks = 0;
     if !creative { p.food -= 50; }
     wear_tool(w, if idef.is_some_and(|d| d.role == ItemRole::Weapon) { 1 } else { 2 });
-    w.sound(at, sym!("hit"), 0.8, 1.0);
+    if !quiet { w.sound(at, sym!("hit"), 0.8, 1.0); }
 }
 
 /// Held dig/attack, toppling trees, eating in progress.
@@ -469,7 +501,7 @@ pub fn place(w: &mut World, block: Option<Sym>) -> bool {
         let (lo, hi) = (at.min(), at.min() + Vec3::ONE);
         let p = &w.player; let h = p.height();
         let over = |c: Vec3, hw: f32, hh: f32| c.x + hw > lo.x + 0.001 && c.x - hw < hi.x - 0.001 && c.z + hw > lo.z + 0.001 && c.z - hw < hi.z - 0.001 && c.y + hh > lo.y + 0.001 && c.y < hi.y - 0.001;
-        let mut blocked = over(p.pos, HALF_W, h);
+        let mut blocked = over(p.pos, p.half_w(), h);
         w.ents.for_near(at.center(), 4.0, |_, e| { if e.is_being() && over(e.pos, e.half_w, e.height) { blocked = true; } });
         if blocked { let c = at.center(); w.sound(c, sym!("deny"), 0.3, 1.2); return false; }
     }
@@ -483,6 +515,7 @@ pub fn place(w: &mut World, block: Option<Sym>) -> bool {
     w.set_cell_urgent(at, Cell::with(id, level, 0));
     if block.is_none() && w.settings.mode != GameMode::Creative { w.inv.take_slot(sel, 1); }
     w.emit(at, EntityId::PLAYER, EventKind::BlockPlaced { block: key });
+    if reg.bprops(id).get(Prop::Glow) >= 30 { w.emit(at, EntityId::PLAYER, EventKind::Recorded { kind: sym!("light") }); }
     if def.tags.contains(&sym!("crop")) || def.tags.contains(&sym!("sapling")) { w.emit(at, EntityId::PLAYER, EventKind::Planted { crop: key }); }
     rules::fire(w, Fire::new(&Trigger::Placed, Host::Cell(at), at).by(EntityId::PLAYER));
     let s = def.sound.as_str(); let snd = if let Some(rest) = s.strip_prefix("step_") { Sym::new(&["place_", rest].concat()) } else { sym!("place_stone") };
@@ -503,7 +536,22 @@ pub fn use_action(w: &mut World, may_place: bool) {
     let te = w.player.target_entity;
     if !te.is_none() && let Some(kind) = w.ents.get(te).map(|e| e.kind) {
         if kind == EntKind::Villager { w.player.talk = te; w.hud_dirty = true; return; }
-        if crate::creatures::use_on(w, te, sel) { return; }
+        if kind == EntKind::Creature {
+            let (def, at, own) = w.ents.get(te).map(|e| (e.def, e.block_pos(), e.owner == EntityId::PLAYER)).unwrap_or((0, BlockPos::default(), false));
+            let held = w.inv.get(sel).map(|s| (s.thing, s.count));
+            // crouching beside your own pack animal opens its bags
+            if own && w.player.crouching && reg.species.get(def as usize).is_some_and(|d| d.tags.contains(&sym!("pack"))) { inventory::open_pack(w, te); return; }
+            // something in hand that is not food: the animal's own Used rules decide (shears, a pail)
+            let food = held.is_some_and(|h| reg.props(h.0).get(Prop::Edible) > 0);
+            let wants = w.rules.wants_ent(Kinds::CREATURE, def, Trigger::Used.index());
+            if wants { rules::fire(w, Fire::new(&Trigger::Used, Host::Entity(te), at).by(EntityId::PLAYER)); }
+            if wants && held.is_some() && !food { w.player.swing = w.player.swing.wrapping_add(1); return; }
+            if crate::creatures::use_on(w, te, sel) {
+                // what left the hand was eaten: the food's own Eaten rules run with the animal as the eater
+                if let Some((thing, n)) = held && thing.kind == ThingKind::Item && w.inv.get(sel).map(|s| s.count).unwrap_or(0) < n { rules::fire(w, Fire::new(&Trigger::Eaten, Host::Item { holder: te, item: thing.key }, at).by(te)); }
+                return;
+            }
+        }
     }
     // 2. a block with a job
     if let Some((at, _)) = w.player.target {
@@ -525,6 +573,7 @@ pub fn use_action(w: &mut World, may_place: bool) {
         if d.role == ItemRole::Food || reg.props(held.thing).get(Prop::Edible) > 0 { if w.player.food < FULL - 500 || w.settings.mode == GameMode::Creative || reg.props(held.thing).get(Prop::Healing) > 0 { eat(w, sel); } return; }
         if d.role == ItemRole::Bucket { bucket(w, sel, d); return; }
         if d.role == ItemRole::Bow { shoot(w, &held); return; }
+        if d.role == ItemRole::Weapon && d.reach_dm >= 40 { throw(w, sel, &held); return; }
         if d.places.is_some() { if place(w, Some(d.places)) && w.settings.mode != GameMode::Creative { w.inv.take_slot(sel, 1); } return; }
         let (tp, te2) = (w.player.target.map(|t| t.0).unwrap_or(BlockPos::from_vec(w.player.eye_pos() + w.player.look() * 2.0)), w.player.target_entity);
         rules::fire(w, Fire::new(&Trigger::Used, Host::Item { holder: EntityId::PLAYER, item: held.thing.key }, BlockPos::from_vec(w.player.pos)).by(EntityId::PLAYER).aim(te2, tp));
@@ -547,6 +596,19 @@ fn shoot(w: &mut World, bow: &ItemStack) {
     w.player.attack_cd = 16; w.player.use_cd = 16; w.player.swing = w.player.swing.wrapping_add(1);
     wear_tool(w, 1);
     w.sound(eye, sym!("flap"), 0.6, 1.4);
+}
+
+/// Long weapons (spears, harpoons) are thrown with Use and lie where they land.
+fn throw(w: &mut World, sel: u8, held: &ItemStack) {
+    if w.player.attack_cd > 0 { return; }
+    let reg = w.reg.clone();
+    let dmg = ws_create::tool_stats(held, &reg).damage * 9 / 10;
+    let mut one = if w.settings.mode == GameMode::Creative { held.clone() } else { w.inv.take_slot(sel, 1) }; one.count = 1; one.wear = one.wear.saturating_add(1);
+    let (eye, dir) = (w.player.eye_pos(), w.player.look());
+    crate::combat::shoot(w, EntityId::PLAYER, eye + dir * 0.4, dir * 26.0 + w.player.vel * 0.5, one, dmg.max(1));
+    w.player.attack_cd = 14; w.player.use_cd = 14; w.player.swing = w.player.swing.wrapping_add(1);
+    if w.settings.mode != GameMode::Creative { w.player.stamina -= 4000; }
+    w.sound(eye, sym!("flap"), 0.6, 0.9);
 }
 
 /// Buckets: an empty one scoops the fluid it points at, a full one pours its block.
@@ -655,7 +717,7 @@ fn vitals(w: &mut World, swimming: bool) {
         if head_under && p.eff.get(Prop::Swimming) < 60 { p.breath -= 1; if p.breath <= 0 && tick.is_multiple_of(20) { damage = Some((5, DamageKind::Drown)); } } else { p.breath = (p.breath + 10).min(300); }
         // poison
         if p.poison > 0 { p.poison -= 1; if tick.is_multiple_of(20) { damage = Some((1, DamageKind::Poison)); } }
-        if p.flags & Flag::Burning as u8 != 0 && tick.is_multiple_of(20) { damage = Some((2, DamageKind::Fire)); }
+        if p.flags & Flag::Burning as u8 != 0 { if p.eff.get(Prop::Flammable) == 0 { p.flags &= !(Flag::Burning as u8); } else if tick.is_multiple_of(20) { damage = Some((2, DamageKind::Fire)); } }
     }
     if let Some((d, k)) = damage { hurt_raw(w, d, k, EntityId::NONE); }
 }
@@ -768,6 +830,7 @@ fn surroundings(w: &mut World) {
     // closing things that are out of reach
     if w.tick % 10 == 3 {
         if let Some(c) = w.player.crate_open && !inventory::chest_at(w, c) { w.player.crate_open = None; w.hud_dirty = true; }
+        inventory::packs_check(w);
         let t = w.player.talk; if !t.is_none() && w.ents.get(t).is_none_or(|e| e.pos.distance(w.player.pos) > 8.0) { w.player.talk = EntityId::NONE; w.hud_dirty = true; }
     }
 }

@@ -43,7 +43,10 @@ pub fn names(reg: &Registry, t: Thing) -> Names {
 pub fn belief_names(reg: &Registry, subject: Thing, quote: &str, phrase: bool) -> Names {
     const UNIQUE: [&str; 24] = ["moon", "sun", "sky", "well", "river", "bell", "sea", "rain", "wind", "night", "dark", "forest", "mountain", "village", "stars", "storm", "snow", "fog", "dawn", "dusk", "lake", "mill", "shrine", "valley"];
     let mut n = names(reg, subject);
-    let q = lower_first(quote.trim().trim_end_matches('.'));
+    // "The moon is a god" reads on as "the moon is a god"; "Jun stole from Dov" keeps its capital.
+    const LEADS: [&str; 16] = ["The", "A", "An", "You", "Your", "Our", "All", "No", "Every", "Some", "This", "That", "These", "Those", "It", "They"];
+    let q = quote.trim().trim_end_matches('.');
+    let q = if LEADS.contains(&q.split(' ').next().unwrap_or("")) || reg_word(reg, q) { lower_first(q) } else { q.to_string() };
     n.q = text::clean(if q.is_empty() { "it" } else { &q }, 120);
     if phrase {
         let s = if subject.kind == ThingKind::Creature { n.ss.clone() } else if UNIQUE.contains(&n.s.as_str()) { format!("the {}", n.s) } else { n.s.clone() };
@@ -55,20 +58,21 @@ pub fn belief_names(reg: &Registry, subject: Thing, quote: &str, phrase: bool) -
 /// Replace `{s}` `{ss}` (as written), `{S}` `{Ss}` (capitalised), `{u}` `{uu}` (the counted unit). `title` capitalises every word put in.
 pub fn fill(text: &str, n: &Names, title: bool) -> String {
     if !text.contains('{') { return text.to_string(); }
-    let t = |s: &str| if title { text::title_case(s) } else { s.to_string() };
+    // Title case for what is put in, with its small words kept small: "the Moon", "Wolves of the North".
+    const SMALL: [&str; 15] = ["the", "of", "a", "an", "and", "to", "in", "on", "for", "with", "at", "by", "is", "are", "from"];
+    let t = |s: &str| if title { s.split(' ').map(|w| if SMALL.contains(&w.to_lowercase().as_str()) { w.to_lowercase() } else { cap_first(w) }).collect::<Vec<_>>().join(" ") } else { s.to_string() };
     let out = text.replace("{Ss}", &cap_first(&t(&n.ss))).replace("{SS}", &cap_first(&t(&n.ss))).replace("{ss}", &t(&n.ss)).replace("{S}", &cap_first(&t(&n.s))).replace("{s}", &t(&n.s)).replace("{uu}", &t(&n.uu)).replace("{u}", &t(&n.u))
         .replace("{Q}", &cap_first(&t(&n.q))).replace("{q}", &t(&n.q)).replace("{claim}", &n.q).replace("{V}", VILLAGE).replace("{n}", "most").replace("{of}", "all");
-    if !title { return out; }
-    // Title case keeps its small words small, except the first.
-    let mut fixed = String::with_capacity(out.len());
-    for (i, w) in out.split(' ').enumerate() {
-        if i > 0 { fixed.push(' '); }
-        if i > 0 && ["The", "Of", "A", "An", "And", "To", "In", "On", "For", "With", "At", "By", "Is", "Are", "From"].contains(&w) && !fixed.trim_end().ends_with(':') { fixed.push_str(&w.to_lowercase()); } else { fixed.push_str(w); }
-    }
-    fixed
+    if title { cap_first(&out) } else { out }
 }
 /// SPEC ruling 12.
 pub const VILLAGE: &str = "Wrenfold";
+
+/// Does the sentence begin with the name of a shipped thing ("Woolbacks are holy")? Those are common nouns.
+fn reg_word(reg: &Registry, sentence: &str) -> bool {
+    let first = sentence.split(' ').next().unwrap_or("").to_lowercase();
+    !first.is_empty() && (reg.species.iter().any(|d| d.name.to_lowercase() == first || d.plural.to_lowercase() == first || plural(&d.name.to_lowercase()) == first) || reg.item_ix.keys().chain(reg.block_ix.keys()).any(|k| k.as_str() == first || plural(k.as_str()) == first))
+}
 
 /// A template's omen as a clause: capitalised, bound, without a full stop.
 pub fn omen(t: &LawTemplate, n: &Names) -> String { cap_first(fill(&t.omen, n, false).trim().trim_end_matches('.')) }
@@ -189,7 +193,9 @@ mod tests {
         assert_eq!(fill("The {ss} Fear the Axe", &n, true), "The Paleleaf Trees Fear the Axe");
         assert_eq!(fill("{Ss} flinch. You felled {uu}.", &n, false), "Paleleaf trees flinch. You felled paleleaf logs.");
         assert_eq!(fill("{V} Holds: {Q}", &n, true), "Wrenfold Holds: The Moon is a God");
-        assert_eq!(fill("The Worship of {S}", &Names { s: "the moon".into(), ..Names::default() }, true), "The Worship of the Moon");
+        assert_eq!(fill("The Worship of {s}", &Names { s: "the moon".into(), ..Names::default() }, true), "The Worship of the Moon");
+        assert_eq!(fill("{s} Kept Holy", &Names { s: "the well".into(), ..Names::default() }, true), "The Well Kept Holy");
+        assert_eq!(fill("{Ss} Are as Bad as They Say", &Names { ss: "woolbacks".into(), ..Names::default() }, true), "Woolbacks Are as Bad as They Say");
         assert_eq!(fill("{V} holds that {claim}.", &n, false), "Wrenfold holds that the moon is a god.");
     }
     #[test]

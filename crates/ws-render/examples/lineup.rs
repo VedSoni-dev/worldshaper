@@ -82,7 +82,7 @@ fn ground(parts: &mut Vec<PartInst>, cam: Vec3) {
 }
 fn ent(id: u32, kind: EntKind, def: u16, look: u16, pos: Vec3, yaw: f32, anim: Anim, mood: Mood, k: u8) -> EntView {
     let speed = match anim { Anim::Walk => 1.6, Anim::Run => 4.5, Anim::Swim | Anim::Fly => 2.0, _ => 0.0 };
-    EntView { id: EntityId(id), def, kind, prev: pos, pos, yaw_prev: yaw, yaw, head_pitch: 0.0, scale: 1.0, speed, anim, mood, mood_strength: k, flags: 0, tint: 0, hurt: 255, look, thing: Thing::default() }
+    EntView { light: 0xF0, glow: 0, look_at: EntityId::NONE, id: EntityId(id), def, kind, prev: pos, pos, yaw_prev: yaw, yaw, head_pitch: 0.0, scale: 1.0, speed, anim, mood, mood_strength: k, flags: 0, tint: 0, hurt: 255, look, thing: Thing::default() }
 }
 /// Run the entity builder for a second and a half so gaits and blends settle, then return its lists.
 fn settle(ents: &mut Entities, snap: &Snapshot, reg: &Registry, people: &[Appearance], cam: Vec3, until: f32) {

@@ -1,4 +1,4 @@
-//! Draws a `ws_ui::DrawList`: every `Draw` variant becomes one 112-byte instance of a single pipeline, in painter's order.
+//! Draws a `ws_ui::DrawList`: every `Draw` variant becomes one 128-byte instance of a single pipeline, in painter's order.
 //! Clipping, rotation and the current `Draw::Transform` are per instance, so the whole interface is one draw call
 //! (plus one per run of a different image). The Valley materials (docs/build/ui-materials.md) are procedural in `ui.wgsl`.
 use crate::entities::{buffer, BubbleText};
@@ -36,7 +36,7 @@ impl UiPass {
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ui"), bind_group_layouts: &[Some(&layout0), Some(&layout1)], immediate_size: 0 });
         const ATTR: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Uint32x4];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("ui"), layout: Some(&pl),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 112, step_mode: wgpu::VertexStepMode::Instance, attributes: &ATTR })] },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 128, step_mode: wgpu::VertexStepMode::Instance, attributes: &ATTR })] },
             primitive: wgpu::PrimitiveState::default(), depth_stencil: None, multisample: Default::default(),
             fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: target, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }), multiview_mask: None, cache: None });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("ui"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
@@ -47,7 +47,7 @@ impl UiPass {
         let white_bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("ui white"), layout: &layout1, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&wv) }] });
         let backdrop = wt.create_view(&Default::default());
         let uniform = buffer(device, "ui", 32, wgpu::BufferUsages::UNIFORM);
-        let buf = buffer(device, "ui instances", (START_CAP * 112) as u64, wgpu::BufferUsages::VERTEX);
+        let buf = buffer(device, "ui instances", (START_CAP * 128) as u64, wgpu::BufferUsages::VERTEX);
         let mut s = UiPass { pipeline, layout0, layout1, uniform, sampler, bind0: None, atlas: [a0, a1], atlas_view: [v0, v1], atlas_loaded: [false; 2], backdrop, white: Image { view: wv, bind: white_bind, bytes: 4 }, images: FxHashMap::default(),
             icons: IconAtlas::new(device, queue), previews: Previews::new(device, queue), inst: Vec::with_capacity(START_CAP), runs: Vec::with_capacity(32), buf, cap: START_CAP, glass: false, target_srgb: target.has_srgb_suffix(), time: 0.0, scale: 1.0, xf: ws_ui::IDENTITY, stats: (0, 0) };
         s.rebind(device); s
@@ -138,7 +138,7 @@ impl UiPass {
     /// Upload the frame's instances. `size` = target size in px.
     pub fn finish(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32)) {
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[size.0 as f32, size.1 as f32, self.target_srgb as u8 as f32, self.time, self.scale, 0.0, 0.0, 0.0]));
-        if self.inst.len() > self.cap { self.cap = self.inst.len().next_power_of_two(); self.buf = buffer(device, "ui instances", (self.cap * 112) as u64, wgpu::BufferUsages::VERTEX); }
+        if self.inst.len() > self.cap { self.cap = self.inst.len().next_power_of_two(); self.buf = buffer(device, "ui instances", (self.cap * 128) as u64, wgpu::BufferUsages::VERTEX); }
         if !self.inst.is_empty() { queue.write_buffer(&self.buf, 0, bytemuck::cast_slice(&self.inst)); }
         self.stats = (self.inst.len() as u32, self.runs.len() as u32);
     }
@@ -151,7 +151,7 @@ impl UiPass {
         pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, b0, &[]); pass.set_vertex_buffer(0, self.buf.slice(..));
         for &(a, b, image) in &self.runs { pass.set_bind_group(1, &self.images.get(&image).unwrap_or(&self.white).bind, &[]); pass.draw(0..6, a..b); }
     }
-    pub fn gpu_bytes(&self) -> u64 { 2 * (ATLAS * ATLAS) as u64 + (self.cap * 112) as u64 + self.images.values().map(|i| i.bytes).sum::<u64>() + self.icons.gpu_bytes() + self.previews.gpu_bytes() }
+    pub fn gpu_bytes(&self) -> u64 { 2 * (ATLAS * ATLAS) as u64 + (self.cap * 128) as u64 + self.images.values().map(|i| i.bytes).sum::<u64>() + self.icons.gpu_bytes() + self.previews.gpu_bytes() }
     /// View of an uploaded image (tests and tools).
     pub fn image_view(&self, id: u64) -> Option<&wgpu::TextureView> { self.images.get(&id).map(|i| &i.view) }
 }
@@ -189,7 +189,7 @@ impl BubbleText for FontText {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn instance_is_112_bytes() { assert_eq!(std::mem::size_of::<UiInst>(), 112); }
+    #[test] fn instance_is_128_bytes() { assert_eq!(std::mem::size_of::<UiInst>(), 128); }
     #[test] fn wrap_breaks_on_words_and_caps_lines() {
         let mut t = FontText::new(); t.fonts.begin(2.0, 1.0);
         let one = t.measure("Hello", 220.0); let two = t.measure("The moon is a god and the wolves are its teeth, said Tam", 220.0);

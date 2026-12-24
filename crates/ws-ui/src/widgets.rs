@@ -3,7 +3,9 @@
 //! (focus, springs, scroll offsets, the text being edited, the glyph atlas). Controls live in `controls.rs`.
 use crate::draw::*;
 use crate::icons::Icon;
+use crate::scribe::Scribe;
 use crate::text::{Fonts, TextStyle};
+use crate::valley::UiStyle;
 use rustc_hash::FxHashMap;
 use std::hash::{Hash, Hasher};
 use ws_types::*;
@@ -62,11 +64,17 @@ impl Theme {
             glass_thin: rgba(0x14161A, 0.55), glass_regular: rgba(0x14161A, 0.72), glass_thick: rgba(0x14161A, 0.88), solid_glass: a.reduce_transparency || hc, high_contrast: hc, color_vision: a.color_vision,
         }
     }
+    /// The valley style: everything sits on paper, wood or cloth, so the ink is dark; red ink and wax for what matters.
+    pub fn valley(a: &A11y) -> Theme {
+        let hc = a.high_contrast; let ink = 0x2B2520;
+        Theme { ink1: rgb(ink), ink2: rgba(ink, if hc { 0.92 } else { 0.72 }), ink3: rgba(ink, if hc { 0.78 } else { 0.5 }), ink_off: rgba(ink, 0.28), fill0: rgba(ink, 0.06), fill_hover: rgba(ink, 0.1), fill_press: rgba(ink, 0.16), hairline: rgba(ink, if hc { 0.5 } else { 0.2 }),
+            accent: rgb(0x8A2B22), on_accent: rgb(0xF3ECDB), good: rgb(0x3F7A4B), warn: rgb(0x8A6A12), bad: rgb(0xB23A28), info: rgb(0x2F5F8A), well: rgba(ink, 0.05), ..Theme::new(a) }
+    }
     /// The same tokens for the paper of the History book: dark ink on a light page, ink for the accent.
     pub fn on_paper(&self) -> Theme {
         let ink = 0x2A2620; let hc = self.high_contrast;
         Theme { ink1: rgb(ink), ink2: self.paper_ink2, ink3: rgba(ink, if hc { 0.75 } else { 0.46 }), ink_off: rgba(ink, 0.26), fill0: rgba(ink, 0.06), fill_hover: rgba(ink, 0.1), fill_press: rgba(ink, 0.15), hairline: self.paper_rule,
-            accent: rgb(ink), on_accent: self.paper, good: rgb(0x3F7A4B), warn: rgb(0x8A6A12), bad: rgb(0xB23A28), info: rgb(0x2F6A96), well: rgba(ink, 0.05), ..*self }
+            accent: if self.accent == rgb(0x8A2B22) { self.accent } else { rgb(ink) }, on_accent: self.paper, good: rgb(0x3F7A4B), warn: rgb(0x8A6A12), bad: rgb(0xB23A28), info: rgb(0x2F6A96), well: rgba(ink, 0.05), ..*self }
     }
     /// Cause mark: always shown as glyph + word + colour.
     pub fn cause(&self, k: CauseKind) -> (Icon, Color) {
@@ -103,17 +111,16 @@ pub fn sheet_rects(canvas: Rect, sidebar: bool) -> SheetRects {
 #[derive(Clone, Copy)] struct Layout { r: Rect, x: f32, y: f32, dir: Dir, gap: f32, cross: f32, /** fixed row height: children centre in it */ fixed_h: f32, cols: u32, cell: [f32; 2], n: u32 }
 #[derive(Clone, Copy)] struct Spring { x: f32, v: f32, seen: u32 }
 #[derive(Clone, Copy, Default)] pub(crate) struct ScrollState { pub y: f32, pub content: f32, pub seen: u32, pub active: f32, pub ensure: Option<(f32, f32)> }
-#[derive(Clone, Copy)] struct Focusable { id: Id, rect: Rect, radius: f32, layer: u8, scroll: u64 }
+#[derive(Clone, Copy)] struct Focusable { id: Id, rect: Rect, /** bounds on the canvas */ nav: Rect, m: [f32; 6], radius: f32, layer: u8, scroll: u64 }
 #[derive(Clone, Copy, Default)] pub(crate) struct Edit { pub id: Id, pub caret: usize, pub anchor: usize, pub blink: f32, pub scroll: f32 }
 struct Toast { text: String, kind: ToastKind, age: f32 }
-#[derive(Clone, Copy)] struct Xf { s: f32, ox: f32, oy: f32 }
 
 pub struct Ui {
     pub th: Theme, pub fonts: Fonts,
     pub(crate) a11y: A11y, pub(crate) input: UiInput, canvas: [f32; 2], ui_scale: f32, pub(crate) dt: f32, pub(crate) frame: u32, pub(crate) time: f32,
     pub(crate) mouse: [f32; 2], pub(crate) kind: InputKind, pub(crate) keys: Vec<UiKey>,
     layers: [Vec<Draw>; 5], pub(crate) layer: usize, out: DrawList,
-    pub(crate) clip_r: Rect, alpha: f32, xf: Xf, pub(crate) text_shadow: bool, pub(crate) on_paper: bool,
+    pub(crate) clip_r: Rect, pub(crate) alpha: f32, pub(crate) m: [f32; 6], layer_m: [[f32; 6]; 5], pub(crate) style: UiStyle, style_changed: bool, pub scribe: Scribe, pub(crate) inks: usize, pub(crate) text_shadow: bool, pub(crate) on_paper: bool,
     pub(crate) ids: Vec<u64>,
     pub(crate) hot: Id, pub(crate) active: Id, pub(crate) focus: [Id; 5], pub(crate) press_at: [f32; 2],
     focusables: Vec<Focusable>, default_focus: [Id; 5], pub(crate) block: usize, pub(crate) prev_block: usize, focus_moved: bool,
@@ -131,7 +138,7 @@ impl Ui {
         Ui {
             th: Theme::new(&A11y::default()), fonts: Fonts::new(), a11y: A11y::default(), input: UiInput::default(), canvas: [1280.0, 720.0], ui_scale: 1.0, dt: 1.0 / 60.0, frame: 0, time: 0.0,
             mouse: [-1.0, -1.0], kind: InputKind::Mouse, keys: Vec::new(), layers: Default::default(), layer: 0, out: DrawList { items: Vec::new(), scale: 1.0, atlas_dirty: None },
-            clip_r: Rect::EVERYTHING, alpha: 1.0, xf: Xf { s: 1.0, ox: 0.0, oy: 0.0 }, text_shadow: false, on_paper: false, ids: Vec::new(),
+            clip_r: Rect::EVERYTHING, alpha: 1.0, m: IDENTITY, layer_m: [IDENTITY; 5], style: UiStyle::Valley, style_changed: true, scribe: Scribe::new(), inks: 0, text_shadow: false, on_paper: false, ids: Vec::new(),
             hot: Id(0), active: Id(0), focus: [Id(0); 5], press_at: [0.0; 2], focusables: Vec::new(), default_focus: [Id(0); 5], block: 0, prev_block: 0, focus_moved: false,
             lay: Vec::new(), forced: None, next_w: None, disabled: 0, disabled_reason: String::new(),
             springs: FxHashMap::default(), fades: FxHashMap::default(), scrolls: FxHashMap::default(), values: FxHashMap::default(), cur_scroll: 0, scroll_used: false,
@@ -143,7 +150,7 @@ impl Ui {
     // ---------- frame ----------
     /// `input.size` and `input.mouse` are window points, `input.scale` the backing factor.
     pub fn begin_frame(&mut self, input: &UiInput, a11y: &A11y) {
-        if *a11y != self.a11y || self.frame == 0 { self.a11y = *a11y; self.th = Theme::new(a11y); }
+        if *a11y != self.a11y || self.frame == 0 || self.style_changed { self.a11y = *a11y; self.th = if self.style == UiStyle::Valley { Theme::valley(a11y) } else { Theme::new(a11y) }; }
         let size = [input.size[0].max(64.0), input.size[1].max(64.0)];
         self.ui_scale = ui_scale_for(size, a11y.ui_scale);
         self.canvas = [size[0] / self.ui_scale, size[1] / self.ui_scale];
@@ -158,9 +165,9 @@ impl Ui {
         if moved > 4.0 || input.pressed.iter().any(|p| *p) { self.kind = InputKind::Mouse; }
         if self.keys.iter().any(|k| matches!(k, UiKey::Up | UiKey::Down | UiKey::Left | UiKey::Right | UiKey::Tab)) && self.kind == InputKind::Mouse { self.kind = InputKind::Keys; }
         if !input.down[0] && !input.released[0] { self.active = Id(0); }
-        self.fonts.begin(self.ui_scale * input.scale.max(0.5), a11y.text_scale);
+        self.fonts.begin(self.ui_scale * input.scale.max(0.5), a11y.text_scale); self.scribe.begin(self.ui_scale * input.scale.max(0.5)); self.inks = 0; self.layer_m = [IDENTITY; 5];
         for l in &mut self.layers { l.clear(); }
-        self.layer = 0; self.clip_r = Rect::EVERYTHING; self.alpha = 1.0; self.xf = Xf { s: 1.0, ox: 0.0, oy: 0.0 }; self.text_shadow = false; self.on_paper = false;
+        self.layer = 0; self.clip_r = Rect::EVERYTHING; self.alpha = 1.0; self.m = IDENTITY; self.text_shadow = false; self.on_paper = false;
         self.ids.clear(); self.lay.clear(); self.forced = None; self.next_w = None; self.disabled = 0;
         self.prev_block = self.block; self.block = 0; self.focusables.clear(); self.default_focus = [Id(0); 5];
         self.hot = Id(0); self.cursor = Cursor::Default; self.hit_any = false; self.scroll_used = false; self.cur_scroll = 0; self.tip.clear();
@@ -176,17 +183,18 @@ impl Ui {
         self.move_focus(); self.draw_ring(); self.draw_tip(); self.draw_toasts();
         if self.input.released[0] { self.active = Id(0); }
         self.out.items.clear();
-        for l in &mut self.layers { self.out.items.append(l); }
-        self.out.scale = self.ui_scale * self.input.scale.max(0.5); self.out.atlas_dirty = self.fonts.take_dirty();
-        UiOutput { draw: &self.out, atlas: self.fonts.atlas(), wants_pointer: self.block > 0 || self.hit_any, wants_keys: self.block > 0 || self.typing(), cursor: self.cursor,
+        for (i, l) in self.layers.iter_mut().enumerate() { if self.layer_m[i] != IDENTITY { l.push(Draw::Transform { m: IDENTITY }); self.layer_m[i] = IDENTITY; } self.out.items.append(l); }
+        self.out.scale = self.ui_scale * self.input.scale.max(0.5); let valley = self.style == UiStyle::Valley; self.out.atlas_dirty = if valley { self.scribe.take_dirty() } else { self.fonts.take_dirty() };
+        if self.style_changed { self.style_changed = false; self.out.atlas_dirty = Some((0, ATLAS as u32)); }
+        UiOutput { draw: &self.out, atlas: if valley { self.scribe.atlas() } else { self.fonts.atlas() }, wants_pointer: self.block > 0 || self.hit_any, wants_keys: self.block > 0 || self.typing(), cursor: self.cursor,
             announce: if self.announce.is_empty() { None } else { Some(&self.announce) }, copy: if self.copy.is_empty() { None } else { Some(&self.copy) } }
     }
     pub fn draw_list(&self) -> &DrawList { &self.out }
     /// For tests and tools: what could take focus in the top layer of the frame just built, and what has it.
-    pub fn focusables(&self) -> Vec<(Id, Rect)> { let top = self.block.min(4); self.focusables.iter().filter(|f| f.layer as usize == top).map(|f| (f.id, f.rect)).collect() }
+    pub fn focusables(&self) -> Vec<(Id, Rect)> { let top = self.block.min(4); self.focusables.iter().filter(|f| f.layer as usize == top).map(|f| (f.id, f.nav)).collect() }
     pub fn focused(&self) -> Id { self.focus[self.block.min(4)] }
     pub fn spring_count(&self) -> usize { self.springs.len() }
-    pub fn atlas(&self) -> &[u8] { self.fonts.atlas() }
+    pub fn atlas(&self) -> &[u8] { if self.style == UiStyle::Valley { self.scribe.atlas() } else { self.fonts.atlas() } }
     pub fn emit(&mut self, a: UiAction) { self.actions.push(a); }
     pub fn sound(&mut self, key: &str) { self.actions.push(UiAction::Sound(Sym::new(key))); }
     pub fn take_actions(&mut self) -> Vec<UiAction> { std::mem::take(&mut self.actions) }
@@ -247,9 +255,8 @@ impl Ui {
     pub fn set_value(&mut self, id: Id, v: f32) { let f = self.frame; self.values.insert(id.0, (v, f)); }
     pub fn with_alpha(&mut self, a: f32, f: impl FnOnce(&mut Ui)) { let old = self.alpha; self.alpha *= a.clamp(0.0, 1.0); f(self); self.alpha = old; }
     pub fn with_scale(&mut self, s: f32, origin: [f32; 2], f: impl FnOnce(&mut Ui)) {
-        let old = self.xf; if self.a11y.reduce_motion || (s - 1.0).abs() < 1e-4 { f(self); return; }
-        // p' = old(origin + (p - origin) * s)
-        self.xf = Xf { s: old.s * s, ox: old.ox + old.s * origin[0] * (1.0 - s), oy: old.oy + old.s * origin[1] * (1.0 - s) }; f(self); self.xf = old;
+        if self.a11y.reduce_motion || (s - 1.0).abs() < 1e-4 { f(self); return; }
+        self.with_transform([s, 0.0, 0.0, s, origin[0] * (1.0 - s), origin[1] * (1.0 - s)], f);
     }
     pub fn with_text_shadow(&mut self, f: impl FnOnce(&mut Ui)) { let old = self.text_shadow; self.text_shadow = true; f(self); self.text_shadow = old; }
 
@@ -349,9 +356,9 @@ impl Ui {
     pub fn interact_r(&mut self, id: Id, r: Rect, radius: f32) -> Response {
         let mut resp = Response { rect: r, ..Default::default() };
         let inside = r.contains(self.mouse) && self.clip_r.contains(self.mouse);
-        if self.disabled > 0 { if inside && !self.disabled_reason.is_empty() { self.tip.clear(); let t = std::mem::take(&mut self.disabled_reason); self.tip.push_str(&t); self.disabled_reason = t; self.tip_at = r; self.hover = (id, 1.0); } self.last = resp; self.last_id = id; return resp; }
+        if self.disabled > 0 { if inside && !self.disabled_reason.is_empty() { self.tip.clear(); let t = std::mem::take(&mut self.disabled_reason); self.tip.push_str(&t); self.disabled_reason = t; self.tip_at = self.to_canvas(r); self.hover = (id, 1.0); } self.last = resp; self.last_id = id; return resp; }
         if self.layer < self.prev_block { self.last = resp; self.last_id = id; return resp; }
-        self.focusables.push(Focusable { id, rect: r, radius, layer: self.layer as u8, scroll: self.cur_scroll });
+        let nav = self.to_canvas(r); self.focusables.push(Focusable { id, rect: r, nav, m: self.m, radius, layer: self.layer as u8, scroll: self.cur_scroll });
         let l = self.layer.min(4);
         resp.hovered = inside && (self.active.0 == 0 || self.active == id);
         if resp.hovered { self.hot = id; self.hit_any = true; }
@@ -395,15 +402,15 @@ impl Ui {
             let at = list.iter().position(|i| *i == hi).unwrap_or(0) as i32; let n = list.len() as i32;
             Some(self.focusables[list[((at + tab).rem_euclid(n.max(1))) as usize]])
         } else {
-            let c = from.rect.center(); let mut best: Option<(f32, Focusable)> = None;
+            let c = from.nav.center(); let mut best: Option<(f32, Focusable)> = None;
             for f in self.focusables.iter().filter(|f| cands(f) && f.id != cur) {
                 // Distance between the facing edges on the main axis, centre offset (less overlap) on the cross axis.
                 let (main, cross) = if dx != 0 {
-                    let m = if dx > 0 { f.rect.x - from.rect.right() } else { from.rect.x - f.rect.right() };
-                    let o = (f.rect.center()[1] - c[1]).abs() - (f.rect.h + from.rect.h) * 0.5; (m, o.max(0.0) + (f.rect.center()[1] - c[1]).abs() * 0.05)
+                    let m = if dx > 0 { f.nav.x - from.nav.right() } else { from.nav.x - f.nav.right() };
+                    let o = (f.nav.center()[1] - c[1]).abs() - (f.nav.h + from.nav.h) * 0.5; (m, o.max(0.0) + (f.nav.center()[1] - c[1]).abs() * 0.05)
                 } else {
-                    let m = if dy > 0 { f.rect.y - from.rect.bottom() } else { from.rect.y - f.rect.bottom() };
-                    let o = (f.rect.center()[0] - c[0]).abs() - (f.rect.w + from.rect.w) * 0.5; (m, o.max(0.0) + (f.rect.center()[0] - c[0]).abs() * 0.05)
+                    let m = if dy > 0 { f.nav.y - from.nav.bottom() } else { from.nav.y - f.nav.bottom() };
+                    let o = (f.nav.center()[0] - c[0]).abs() - (f.nav.w + from.nav.w) * 0.5; (m, o.max(0.0) + (f.nav.center()[0] - c[0]).abs() * 0.05)
                 };
                 if main < -1.0 { continue; }
                 let score = main.max(0.0) + 2.0 * cross;
@@ -423,40 +430,45 @@ impl Ui {
         for i in 0..4 { self.ring[i] = if fresh || self.a11y.reduce_motion { t[i] } else { self.ring[i] + (t[i] - self.ring[i]) * (1.0 - (-self.dt * 28.0).exp()) }; }
         self.ring[4] = 1.0;
         let r = Rect::new(self.ring[0], self.ring[1], self.ring[2], self.ring[3]).inset(-3.0);
-        let (c, w) = (self.th.accent, self.a11y.ring); let old = self.layer; self.layer = Layer::Tip as usize; let clip = self.clip_r; self.clip_r = Rect::EVERYTHING;
-        self.stroke(r, f.radius + 3.0, c, w); self.layer = old; self.clip_r = clip;
+        let (c, w) = (self.th.accent, self.a11y.ring); let (old, clip, om) = (self.layer, self.clip_r, self.m); self.layer = Layer::Tip as usize; self.clip_r = Rect::EVERYTHING; self.m = f.m;
+        if self.style == UiStyle::Valley { self.ink_ring(r, f.radius + 3.0, w); } else { self.stroke(r, f.radius + 3.0, c, w); }
+        self.layer = old; self.clip_r = clip; self.m = om;
     }
 
     // ---------- drawing ----------
-    #[inline] fn xr(&self, r: Rect) -> Rect { if self.xf.s == 1.0 && self.xf.ox == 0.0 && self.xf.oy == 0.0 { r } else { Rect::new(r.x * self.xf.s + self.xf.ox, r.y * self.xf.s + self.xf.oy, r.w * self.xf.s, r.h * self.xf.s) } }
-    #[inline] fn ca(&self, c: Color) -> Color { if self.alpha >= 0.999 { c } else { [c[0], c[1], c[2], (c[3] as f32 * self.alpha).round() as u8] } }
-    #[inline] fn vis(&self, r: Rect) -> bool { self.alpha > 0.003 && r.overlaps(self.clip_r) }
-    #[inline] fn xclip(&self) -> Rect { self.xr(self.clip_r) }
+    #[inline] fn xr(&self, r: Rect) -> Rect { r }
+    #[inline] pub(crate) fn ca(&self, c: Color) -> Color { if self.alpha >= 0.999 { c } else { [c[0], c[1], c[2], (c[3] as f32 * self.alpha).round() as u8] } }
+    #[inline] pub(crate) fn vis(&self, r: Rect) -> bool { self.alpha > 0.003 && r.overlaps(self.clip_r) }
+    /// The clip rect on the canvas (items carry it untransformed).
+    #[inline] pub(crate) fn xclip(&self) -> Rect { if self.m == IDENTITY { self.clip_r } else { self.to_canvas(self.clip_r) } }
+    /// Append one item to the current layer, telling the renderer first when the transform changed.
+    pub(crate) fn push(&mut self, d: Draw) { let l = self.layer; if self.layer_m[l] != self.m { self.layer_m[l] = self.m; self.layers[l].push(Draw::Transform { m: self.m }); } self.layers[l].push(d); }
     pub fn boxed(&mut self, r: Rect, radius: f32, fill: Color, border: Color, border_w: f32) {
         if !self.vis(r) || (fill[3] == 0 && border[3] == 0) { return; }
-        let d = Draw::Box { r: self.xr(r), radius: (radius * self.xf.s).min(r.w * 0.5 * self.xf.s).min(r.h * 0.5 * self.xf.s).max(0.0), fill: self.ca(fill), fill2: self.ca(fill), border: self.ca(border), border_w, clip: self.xclip() };
-        self.layers[self.layer].push(d);
+        let d = Draw::Box { r: self.xr(r), radius: (radius).min(r.w * 0.5).min(r.h * 0.5).max(0.0), fill: self.ca(fill), fill2: self.ca(fill), border: self.ca(border), border_w, clip: self.xclip() };
+        self.push(d);
     }
     pub fn fill(&mut self, r: Rect, radius: f32, color: Color) { self.boxed(r, radius, color, CLEAR, 0.0) }
     pub fn stroke(&mut self, r: Rect, radius: f32, color: Color, w: f32) { self.boxed(r, radius, CLEAR, color, w) }
     /// Vertical gradient, top to bottom.
     pub fn gradient(&mut self, r: Rect, radius: f32, top: Color, bottom: Color) {
         if !self.vis(r) { return; }
-        let d = Draw::Box { r: self.xr(r), radius: (radius * self.xf.s).min(r.w * 0.5).min(r.h * 0.5), fill: self.ca(top), fill2: self.ca(bottom), border: CLEAR, border_w: 0.0, clip: self.xclip() };
-        self.layers[self.layer].push(d);
+        let d = Draw::Box { r: self.xr(r), radius: (radius).min(r.w * 0.5).min(r.h * 0.5), fill: self.ca(top), fill2: self.ca(bottom), border: CLEAR, border_w: 0.0, clip: self.xclip() };
+        self.push(d);
     }
-    pub fn shadow(&mut self, r: Rect, radius: f32, blur: f32, color: Color) { if !self.vis(r.inset(-blur * 2.0)) { return; } let d = Draw::Shadow { r: self.xr(r), radius: radius * self.xf.s, blur: blur * self.xf.s, color: self.ca(color), clip: self.xclip() }; self.layers[self.layer].push(d); }
+    pub fn shadow(&mut self, r: Rect, radius: f32, blur: f32, color: Color) { if !self.vis(r.inset(-blur * 2.0)) { return; } let d = Draw::Shadow { r: self.xr(r), radius: radius, blur: blur, color: self.ca(color), clip: self.xclip() }; self.push(d); }
     pub fn hline(&mut self, x: f32, y: f32, w: f32, color: Color) { let h = self.hair(); self.fill(Rect::new(x, y, w, h), 0.0, color) }
     pub fn vline(&mut self, x: f32, y: f32, h: f32, color: Color) { let w = self.hair(); self.fill(Rect::new(x, y, w, h), 0.0, color) }
     pub fn icon(&mut self, r: Rect, icon: Icon, color: Color) {
         if !self.vis(r) { return; }
+        if self.style == UiStyle::Valley { self.ink_icon(r, icon, color); return; }
         let n = self.fonts.quads.len(); self.fonts.icon(icon, r);
-        if let Some(q) = self.fonts.quads.get(n).copied() { self.fonts.quads.truncate(n); let d = Draw::Glyph { r: self.xr(q.r), uv: q.uv, color: self.ca(color), clip: self.xclip() }; self.layers[self.layer].push(d); }
+        if let Some(q) = self.fonts.quads.get(n).copied() { self.fonts.quads.truncate(n); let d = Draw::Glyph { r: self.xr(q.r), uv: q.uv, color: self.ca(color), clip: self.xclip() }; self.push(d); }
     }
     /// Item, block, creature or spell picture; ws-render draws it from the thing's look.
-    pub fn thing(&mut self, r: Rect, thing: Thing, dim: bool) { if !self.vis(r) || thing.key.is_none() { return; } let d = Draw::Icon { r: self.xr(r), thing, dim: dim || self.alpha < 0.6, clip: self.xclip() }; self.layers[self.layer].push(d); }
-    pub fn image(&mut self, r: Rect, id: u64, radius: f32) { if !self.vis(r) { return; } let d = Draw::Image { r: self.xr(r), id, radius, clip: self.xclip() }; self.layers[self.layer].push(d); }
-    pub fn person(&mut self, r: Rect, look: &Appearance, yaw: f32) { if !self.vis(r) { return; } let d = Draw::Person { r: self.xr(r), look: Box::new(look.clone()), yaw, clip: self.xclip() }; self.layers[self.layer].push(d); }
+    pub fn thing(&mut self, r: Rect, thing: Thing, dim: bool) { if !self.vis(r) || thing.key.is_none() { return; } let d = Draw::Icon { r: self.xr(r), thing, dim: dim || self.alpha < 0.6, clip: self.xclip() }; self.push(d); }
+    pub fn image(&mut self, r: Rect, id: u64, radius: f32) { if !self.vis(r) { return; } let d = Draw::Image { r: self.xr(r), id, radius, clip: self.xclip() }; self.push(d); }
+    pub fn person(&mut self, r: Rect, look: &Appearance, yaw: f32) { if !self.vis(r) { return; } let d = Draw::Person { r: self.xr(r), look: Box::new(look.clone()), yaw, clip: self.xclip() }; self.push(d); }
     /// The material alone: shadow, blurred backdrop + tint (or solid), hairline.
     pub fn surface(&mut self, r: Rect, radius: f32, m: Material) {
         if !self.vis(r.inset(-32.0)) { return; }
@@ -468,7 +480,7 @@ impl Ui {
                 let tint = match m { Material::Thin => self.th.glass_thin, Material::Regular => self.th.glass_regular, _ => self.th.glass_thick };
                 if m != Material::Thin { self.shadow(r.offset(0.0, 6.0), radius, 12.0, rgba(0x000000, 0.25)); }
                 if self.th.solid_glass { let s = fade(self.th.solid, if self.th.high_contrast { 1.0 } else { 0.92 }); self.boxed(r, radius, s, hair, hw); }
-                else { let d = Draw::Glass { r: self.xr(r), radius: radius * self.xf.s, tint: self.ca(tint), clip: self.xclip() }; self.layers[self.layer].push(d); self.stroke(r, radius, hair, hw); }
+                else { let d = Draw::Glass { r: self.xr(r), radius: radius, tint: self.ca(tint), clip: self.xclip() }; self.push(d); self.stroke(r, radius, hair, hw); }
             }
         }
     }
@@ -481,46 +493,55 @@ impl Ui {
     pub fn scrim_left(&mut self, w: f32) { let h = self.canvas[1]; let px = self.fonts.px(); let n = 96; let edge = |i: i32| (i as f32 / n as f32 * w * px).round() / px; for i in 0..n { let t = (i as f32 + 0.5) / n as f32; let a = 0.45 * (1.0 - t).powf(1.6); self.fill(Rect::new(edge(i), 0.0, edge(i + 1) - edge(i), h), 0.0, rgba(0x000000, a)); } }
 
     // ---------- text ----------
-    pub fn line_h(&mut self, st: TextStyle) -> f32 { self.fonts.metrics(st).line }
-    pub fn measure(&mut self, s: &str, st: TextStyle) -> f32 { self.fonts.measure(s, st) }
+    pub fn line_h(&mut self, st: TextStyle) -> f32 { self.tline(st) }
+    pub fn measure(&mut self, s: &str, st: TextStyle) -> f32 { self.tmeasure(s, st) }
+    // One text style, two type systems: the valley's embedded faces, or the system fonts of the Plain style.
+    pub(crate) fn tline(&mut self, st: TextStyle) -> f32 { if self.style == UiStyle::Valley { (crate::valley::vstyle(st).2 * self.a11y.text_scale).round() } else { self.fonts.metrics(st).line } }
+    pub(crate) fn tmeasure(&mut self, s: &str, st: TextStyle) -> f32 { if self.style == UiStyle::Valley { let (f, size, _) = crate::valley::vstyle(st); self.scribe.measure(s, f, size * self.a11y.text_scale) } else { self.fonts.measure(s, st) } }
+    fn temit(&mut self, s: &str, st: TextStyle, x: f32, y: f32, max_w: f32) -> f32 {
+        if self.style != UiStyle::Valley { return self.fonts.emit(s, st, x, y, max_w); }
+        let (f, size, line) = crate::valley::vstyle(st); let k = self.a11y.text_scale; let m = self.scribe.metrics(f, size * k);
+        let base = y + ((line * k).round() - (m.ascent + m.descent)) * 0.5 + m.ascent; let w = self.scribe.emit(s, f, size * k, x, base, max_w);
+        self.fonts.quads.append(&mut self.scribe.quads); w
+    }
     fn flush_text(&mut self, from: usize, color: Color) {
         let quads = std::mem::take(&mut self.fonts.quads); let clip = self.xclip(); let c = self.ca(color);
-        if self.text_shadow && c[3] > 0 { let o = self.hair(); let sc = [0, 0, 0, (c[3] as f32 * 0.4) as u8]; for q in &quads[from..] { self.layers[self.layer].push(Draw::Glyph { r: self.xr(q.r.offset(0.0, o)), uv: q.uv, color: sc, clip }); } }
-        for q in &quads[from..] { self.layers[self.layer].push(Draw::Glyph { r: self.xr(q.r), uv: q.uv, color: c, clip }); }
+        if self.text_shadow && c[3] > 0 { let o = self.hair(); let sc = [0, 0, 0, (c[3] as f32 * 0.4) as u8]; for q in &quads[from..] { self.push(Draw::Glyph { r: self.xr(q.r.offset(0.0, o)), uv: q.uv, color: sc, clip }); } }
+        for q in &quads[from..] { self.push(Draw::Glyph { r: self.xr(q.r), uv: q.uv, color: c, clip }); }
         self.fonts.quads = quads; self.fonts.quads.truncate(from);
     }
     /// One line with its line box at (x, y). Returns the width.
     pub fn text(&mut self, x: f32, y: f32, s: &str, st: TextStyle, color: Color) -> f32 { self.text_max(x, y, s, st, color, f32::MAX) }
     pub fn text_max(&mut self, x: f32, y: f32, s: &str, st: TextStyle, color: Color, max_w: f32) -> f32 {
         if s.is_empty() { return 0.0; }
-        let lh = self.fonts.metrics(st).line;
-        if !self.vis(Rect::new(x - 4.0, y - 4.0, max_w.min(4000.0) + 8.0, lh + 8.0)) { return self.fonts.measure(s, st).min(max_w); }
-        let n = self.fonts.quads.len(); let w = self.fonts.emit(s, st, x, y, max_w); self.flush_text(n, color); w
+        let lh = self.tline(st);
+        if !self.vis(Rect::new(x - 4.0, y - 4.0, max_w.min(4000.0) + 8.0, lh + 8.0)) { return self.tmeasure(s, st).min(max_w); }
+        let n = self.fonts.quads.len(); let w = self.temit(s, st, x, y, max_w); self.flush_text(n, color); w
     }
     /// One line inside `r`: vertically centred, cut with an ellipsis.
     pub fn text_in(&mut self, r: Rect, s: &str, st: TextStyle, color: Color, align: Align) {
         if s.is_empty() { return; }
-        let lh = self.fonts.metrics(st).line; let y = r.y + ((r.h - lh) * 0.5).round();
-        let x = match align { Align::Left => r.x, _ => { let w = self.fonts.measure(s, st).min(r.w); if align == Align::Center { r.x + ((r.w - w) * 0.5).round() } else { r.right() - w } } };
+        let lh = self.tline(st); let y = r.y + ((r.h - lh) * 0.5).round();
+        let x = match align { Align::Left => r.x, _ => { let w = self.tmeasure(s, st).min(r.w); if align == Align::Center { r.x + ((r.w - w) * 0.5).round() } else { r.right() - w } } };
         self.text_max(x, y, s, st, color, r.w);
     }
     /// Break `s` into lines of at most `w`. Byte ranges go to `self.lines`.
     pub(crate) fn wrap_lines(&mut self, s: &str, st: TextStyle, w: f32) {
         self.lines.clear();
-        let space = self.fonts.measure(" ", st);
+        let space = self.tmeasure(" ", st);
         let mut line_start = 0usize; let mut pen = 0.0f32; let mut i = 0usize; let b = s.as_bytes(); let mut line_end = 0usize;
         while i <= b.len() {
             // next word [i, j)
             let mut j = i; while j < b.len() && b[j] != b' ' && b[j] != b'\n' { j += 1; }
             if j > i {
-                let ww = self.fonts.measure(&s[i..j], st);
+                let ww = self.tmeasure(&s[i..j], st);
                 if pen > 0.0 && pen + ww > w { self.lines.push((line_start as u32, line_end as u32)); line_start = i; pen = 0.0; }
                 if ww > w && pen == 0.0 {
                     // A single word wider than the line: break inside it.
                     let mut a = i;
-                    while a < j { let mut e = a; let mut last = a; for (k, ch) in s[a..j].char_indices() { let k2 = a + k + ch.len_utf8(); if self.fonts.measure(&s[a..k2], st) > w && last > a { break; } last = k2; e = k2; }
+                    while a < j { let mut e = a; let mut last = a; for (k, ch) in s[a..j].char_indices() { let k2 = a + k + ch.len_utf8(); if self.tmeasure(&s[a..k2], st) > w && last > a { break; } last = k2; e = k2; }
                     if e >= j { break; } self.lines.push((a as u32, e as u32)); a = e; }
-                    line_start = a; pen = self.fonts.measure(&s[a..j], st) + space; line_end = j;
+                    line_start = a; pen = self.tmeasure(&s[a..j], st) + space; line_end = j;
                 } else { pen += ww + space; line_end = j; }
             }
             if j >= b.len() { break; }
@@ -532,23 +553,23 @@ impl Ui {
     /// Wrapped text from the top-left of `r` (height of `r` is ignored). Returns the height used.
     pub fn text_wrap(&mut self, r: Rect, s: &str, st: TextStyle, color: Color, max_lines: u32) -> f32 {
         if s.is_empty() { return 0.0; }
-        let lh = self.fonts.metrics(st).line; self.wrap_lines(s, st, r.w);
+        let lh = self.tline(st); self.wrap_lines(s, st, r.w);
         let lines = std::mem::take(&mut self.lines); let n = lines.len().min(max_lines.max(1) as usize);
         for (i, (a, b)) in lines.iter().take(n).enumerate() {
             let y = r.y + i as f32 * lh; let seg = &s[*a as usize..*b as usize];
-            if i + 1 == n && lines.len() > n { let ew = self.fonts.measure("\u{2026}", st); let w = self.text_max(r.x, y, seg, st, color, r.w - ew); self.text(r.x + w, y, "\u{2026}", st, color); }
+            if i + 1 == n && lines.len() > n { let ew = self.tmeasure("\u{2026}", st); let w = self.text_max(r.x, y, seg, st, color, r.w - ew); self.text(r.x + w, y, "\u{2026}", st, color); }
             else { self.text_max(r.x, y, seg, st, color, r.w + 0.5); }
         }
         self.lines = lines; n as f32 * lh
     }
-    pub fn measure_wrap(&mut self, s: &str, st: TextStyle, w: f32) -> f32 { if s.is_empty() { return 0.0; } let lh = self.fonts.metrics(st).line; self.wrap_lines(s, st, w); self.lines.len() as f32 * lh }
+    pub fn measure_wrap(&mut self, s: &str, st: TextStyle, w: f32) -> f32 { if s.is_empty() { return 0.0; } let lh = self.tline(st); self.wrap_lines(s, st, w); self.lines.len() as f32 * lh }
     /// Wrapped text where every word gets its own colour and optional highlight behind it. `mark(word, index)`.
     pub fn text_marked(&mut self, r: Rect, s: &str, st: TextStyle, mut mark: impl FnMut(&str, usize) -> (Color, Option<Color>)) -> f32 {
-        let lh = self.fonts.metrics(st).line; let space = self.fonts.measure(" ", st);
+        let lh = self.tline(st); let space = self.tmeasure(" ", st);
         let (mut x, mut y, mut i) = (r.x, r.y, 0usize);
         for word in s.split(' ') {
             if word.is_empty() { continue; }
-            let w = self.fonts.measure(word, st);
+            let w = self.tmeasure(word, st);
             if x > r.x && x + w > r.right() { x = r.x; y += lh; }
             let (c, bg) = mark(word, i); i += 1;
             if let Some(bg) = bg { self.fill(Rect::new(x - 2.0, y + 1.0, w + 4.0, lh - 2.0), 5.0, bg); }
@@ -558,7 +579,7 @@ impl Ui {
     }
     /// One line taking space from the layout.
     pub fn label(&mut self, text: &str, st: TextStyle, color: Color) {
-        let lh = self.line_h(st); let natural = self.fonts.measure(text, st);
+        let lh = self.line_h(st); let natural = self.tmeasure(text, st);
         let in_row = matches!(self.lay.last().map(|l| l.dir), Some(Dir::Row | Dir::RowRev));
         let r = self.alloc(if in_row { natural.ceil() } else { 0.0 }, lh); self.text_in(r, text, st, color, Align::Left);
     }
@@ -574,7 +595,7 @@ impl Ui {
         if !self.last.hovered || self.active.0 != 0 { return; }
         if self.hover.0 != self.last_id { self.hover = (self.last_id, 0.0); }
         self.hover.1 += self.dt;
-        if self.hover.1 > 0.55 { self.tip.clear(); self.tip.push_str(text); self.tip_at = self.last.rect; }
+        if self.hover.1 > 0.55 { self.tip.clear(); self.tip.push_str(text); self.tip_at = self.to_canvas(self.last.rect); }
     }
     fn draw_tip(&mut self) {
         if self.tip.is_empty() { if self.hot != self.hover.0 { self.hover = (Id(0), 0.0); } return; }

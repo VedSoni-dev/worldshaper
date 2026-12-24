@@ -32,9 +32,10 @@ fn main() {
         } }
         if w.tick.is_multiple_of(1200) { let p = w.player.pos; println!("-- minute {:>2}: at ({:.0}, {:.0}, {:.0}) hp {} food {} | {} columns, {} entities, {} laws, light backlog {}", w.tick / 1200, p.x, p.y, p.z, snap.hud.hp, snap.hud.food, w.cols.len(), w.ents.len(), w.law.laws.len(), w.lightq.backlog()); }
     }
+    let first = times[0] as f64 / 1000.0;
     times.sort_unstable();
     let pct = |p: f64| times[((times.len() - 1) as f64 * p) as usize] as f64 / 1000.0;
-    println!("ticks: {}  median {:.3} ms  p95 {:.3} ms  p99 {:.3} ms  max {:.3} ms", times.len(), pct(0.5), pct(0.95), pct(0.99), pct(1.0));
+    println!("ticks: {}  median {:.3} ms  p95 {:.3} ms  p99 {:.3} ms  max {:.3} ms  (first tick {first:.3} ms)", times.len(), pct(0.5), pct(0.95), pct(0.99), pct(1.0));
     println!("columns generated: {columns} in {:.0} ms ({:.2} ms each, outside the tick)", gen_ns as f64 / 1e6, gen_ns as f64 / 1e6 / columns.max(1) as f64);
     println!("section events: {sections}, render events: {effects}, history entries: {}, creations: {}", w.law.history.len(), w.creations.len());
     println!("state hash: {:016x}", w.state_hash());

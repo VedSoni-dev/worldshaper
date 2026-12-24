@@ -97,7 +97,7 @@ impl MindState {
     /// Where the schedule puts someone who has no body in the loaded world.
     fn schedule_pos(&self, v: Vid, a: Activity) -> BlockPos {
         let p = &self.people[v as usize];
-        match a { Activity::Work | Activity::Trade => p.work, Activity::Gather | Activity::Socialize | Activity::Haul | Activity::Confront => self.square, Activity::Secret => self.secret_spot(v), Activity::Watch => p.work, Activity::Worship => self.factions.get(p.faith as usize).map(|f| f.shrine).unwrap_or(p.home), Activity::Follow => self.player.pos, _ => p.home }
+        match a { Activity::Errand => p.errand.0, Activity::Work | Activity::Trade => p.work, Activity::Gather | Activity::Socialize | Activity::Haul | Activity::Confront => self.square, Activity::Secret => self.secret_spot(v), Activity::Watch => p.work, Activity::Worship => self.factions.get(p.faith as usize).map(|f| f.shrine).unwrap_or(p.home), Activity::Follow => self.player.pos, _ => p.home }
     }
     fn gather_spot(&self, v: Vid) -> BlockPos {
         let p = &self.people[v as usize];
@@ -173,7 +173,7 @@ impl MindState {
             }
             if p.follow_until > now && worst == 0 { act = Activity::Follow; }
             if self.bell_until > now && dist2(p.pos, self.bell_at) <= 48 * 48 && !matches!(act, Activity::Flee | Activity::Hide) { act = Activity::Gather; }
-            if p.act_until > now && matches!(p.activity, Activity::Confront | Activity::Mourn) && worst == 0 { act = p.activity; }
+            if p.act_until > now && matches!(p.activity, Activity::Confront | Activity::Mourn | Activity::Errand) && worst == 0 { act = p.activity; }
         }
         // Eating takes from the larder.
         if (act == Activity::Eat || (act == Activity::Gather && self.people[v as usize].need(HUNGER) < 60)) && self.people[v as usize].need(HUNGER) < 70 {
@@ -213,7 +213,7 @@ impl MindState {
                 } else if p.request.is_some_and(|r| !r.asked) { if self.bark(v, "request", &Slots::default(), tick, ops) && let Some(r) = &mut self.people[v as usize].request { r.asked = true; } }
                 else if self.player.outcast && roll < 2 { self.bark(v, "outcast", &Slots::default(), tick, ops); }
             }
-            else if roll == 99 && matches!(act, Activity::Work | Activity::Trade) && dist2(p.pos, self.player.pos) <= 20 * 20 && self.now % 3 == 0 { self.bark(v, "work", &Slots::default(), tick, ops); }
+            else if roll == 99 && matches!(act, Activity::Work | Activity::Trade) && dist2(p.pos, self.player.pos) <= 20 * 20 && self.now.is_multiple_of(3) { self.bark(v, "work", &Slots::default(), tick, ops); }
             else if roll == 98 && act == Activity::Worship { let why = if self.factions.get(p.faith as usize).is_some_and(|f| f.rite == Rite::Vigil) { "vigil" } else { "worship" }; self.bark(v, why, &Slots::default(), tick, ops); }
             else if roll == 97 && night_out && p.need(SAFETY) < 50 { self.bark(v, "night", &Slots::default(), tick, ops); }
             else if roll == 96 && lean { self.bark(v, "lean", &Slots::default(), tick, ops); }
@@ -259,7 +259,7 @@ impl MindState {
             Activity::Worship => (GoalKind::Worship, self.factions.get(p.faith as usize).filter(|f| f.alive).map(|f| f.shrine).unwrap_or(p.home)),
             Activity::Wander => (GoalKind::Wander, if p.is_child() { p.work } else { self.square }),
             Activity::Flee => { target = threat; speed = 160; (if threat.is_none() { GoalKind::Return } else { GoalKind::Flee }, p.home) }
-            Activity::Confront => (GoalKind::Seek, p.goal_at), Activity::Follow => { target = EntityId::PLAYER; speed = 120; (GoalKind::Follow, self.player.pos) }
+            Activity::Confront => (GoalKind::Seek, p.goal_at), Activity::Errand => (p.errand.1, p.errand.0), Activity::Follow => { target = EntityId::PLAYER; speed = 120; (GoalKind::Follow, self.player.pos) }
             Activity::Secret => (GoalKind::Seek, self.secret_spot(v)), Activity::Watch => (GoalKind::Guard, p.work),
         };
         if let Some(y) = w.surface_y(at.x, at.z) && act != Activity::Secret { at.y = y; }
@@ -306,7 +306,7 @@ impl MindState {
             let why = if told != cid { "hop_wrong" } else if src == PLAYER { "hop" } else { "hop2" };
             if self.bark(v, why, &s, tick, ops) {
                 self.stats[told as usize].barked = self.now.max(1);
-                if h.delta < 10 { self.people[o as usize].bark_cd = 0; let s = Slots { claim: told, to: v, ..Default::default() }; self.speak(o, "react", "doubt", &s, tick, 3, false, ops); }
+                if h.delta < 10 { self.people[o as usize].bark_cd = 0; let s = Slots { claim: told, to: v, ..Default::default() }; self.speak(o, "react", if rec.claim.pred.is_faith() { "doubt" } else { "doubt_plain" }, &s, tick, 3, false, ops); }
             }
         }
     }
@@ -329,7 +329,7 @@ impl MindState {
                 self.affect(vic, v, -35, -30, 0);
             } else {
                 self.remember(vic, Memory { tick: now, kind: MemKind::Robbed, who: Term::NONE, weight: 60, valence: -30, src: NOBODY, ..Default::default() });
-                if first || days % 3 == 0 { self.bark(vic, "noticed", &Slots::default(), tick, ops); }
+                if first || days.is_multiple_of(3) { self.bark(vic, "noticed", &Slots::default(), tick, ops); }
                 // After a few mornings of it they sit up and wait.
                 if days > s.notice as u16 + 4 && self.people[vic as usize].watch == NOBODY && self.people[vic as usize].traits[BOLD] >= 50 { self.people[vic as usize].watch = v; }
             }
@@ -396,7 +396,7 @@ impl MindState {
         for &o in witnesses {
             if o == holder || o >= PLAYER { continue; }
             let test = |c: &Claim| -> i8 {
-                if let Some(s) = &supports { if c.subj == s.subj && c.pred == s.pred && c.neg == s.neg { return 1; } }
+                if let Some(s) = &supports && c.subj == s.subj && c.pred == s.pred && c.neg == s.neg { return 1; }
                 if let Some(x) = &collapses && c.subj == x.subj && c.pred == x.pred && c.neg == x.neg { return -1; }
                 if facts.iter().any(|f| f.same_core(c)) { return 1; }
                 0
@@ -433,7 +433,8 @@ impl MindState {
         self.ledger.lean = lean;
         // People with no body in the loaded world still talk.
         for v in 0..self.people.len() as Vid {
-            let (skip, n) = { let p = &self.people[v as usize]; (p.loaded || p.dead || !p.activity.can_talk(), 1 + p.traits[TALKATIVE] as u32 / 50) };
+            // Work is mostly done alone; talk happens where people meet. Tuned to match the loaded tiers (tier_equivalence test).
+            let (skip, n) = { let p = &self.people[v as usize]; (p.loaded || p.dead || !matches!(p.activity, Activity::Gather | Activity::Socialize | Activity::Haul), 1 + p.traits[TALKATIVE] as u32 / 50) };
             if skip { continue; }
             for k in 0..n {
                 let pick = (hash2(hash2(self.seed, self.now as u64), (v as u64) << 8 | k as u64) % self.people.len() as u64) as Vid;
@@ -459,7 +460,7 @@ impl MindState {
                 let job = self.job_of(v);
                 let want = if p.need(HUNGER) < 45 || self.ledger.lean { Some(Thing::item(Sym::new("bread"))) } else { let i = (hash2(self.seed ^ self.day as u64, v as u64) % 7) as usize; job.buys.get(i).copied() };
                 let Some(thing) = want.filter(|t| reg.exists(*t)) else { continue; };
-                if hash2(self.seed ^ 0x72 ^ self.day as u64, v as u64) % 3 != 0 { continue; }
+                if !hash2(self.seed ^ 0x72 ^ self.day as u64, v as u64).is_multiple_of(3) { continue; }
                 let qty = 1 + (hash2(self.seed ^ self.day as u64, v as u64 + 99) % 3) as u8;
                 let p = &mut self.people[v as usize]; p.request = Some(Request { thing, qty, expires: self.now + self.hticks * 36, asked: false }); p.request_day = self.day + 1;
             }
@@ -525,7 +526,7 @@ impl MindState {
             // The faithful leave something at the shrine; believers in you bring it to you.
             let p = &self.people[v as usize];
             if let Some(f) = self.factions.get(p.faith as usize).filter(|f| f.alive && f.kind == FactionKind::Religion) {
-                if f.rite == Rite::Tribute && p.near_player && hash2(self.seed ^ self.day as u64, v as u64) % 2 == 0 {
+                if f.rite == Rite::Tribute && p.near_player && hash2(self.seed ^ self.day as u64, v as u64).is_multiple_of(2) {
                     let gift = self.job_of(v).sells.first().copied().filter(|t| reg.exists(*t)).unwrap_or(Thing::item(Sym::new("bread")));
                     if reg.exists(gift) { ops.push(Op::GiveItem { to: EntityId::PLAYER, thing: gift, count: 1 }); self.bark(v, "tribute", &Slots::default(), tick, ops); }
                 } else if self.ledger.food() > self.population() * 3 { let _ = self.ledger.take_food(); }

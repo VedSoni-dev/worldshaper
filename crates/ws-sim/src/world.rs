@@ -252,6 +252,8 @@ pub struct World {
     /// True while columns of a loaded save are being put back (`on_column` hooks: rebuild derived data only,
     /// nothing was away, do not catch up or repopulate).
     pub restoring: bool,
+    /// True until the first tick of a new or loaded world: provided columns go straight in (stream.rs).
+    pub booting: bool,
     // ---- things that move
     pub ents: Entities, pub player: Player, pub inv: Inventory,
     // ---- facts of this tick and the last
@@ -273,6 +275,10 @@ pub struct World {
     // ---- lead-owned gameplay state
     pub forming: Vec<FormingJob>, pub(crate) forming_serial: u32, pub stamps: Vec<StampJob>,
     pub chests: BTreeMap<BlockPos, Chest>,
+    /// Saddlebags of tame pack animals by entity id, with where the animal last stood.
+    pub packs: BTreeMap<u32, (BlockPos, Chest)>,
+    /// What is written on signs.
+    pub signs: BTreeMap<BlockPos, String>,
     /// Creations the player retired: still defined, no longer offered or spreading.
     pub retired: Vec<Thing>,
     /// Ticks still to run without input (Command::SkipTicks).
@@ -408,6 +414,13 @@ impl World {
     }
     /// Position of any entity including the player.
     pub fn pos_of(&self, id: EntityId) -> Option<Vec3> { if id == EntityId::PLAYER { Some(self.player.pos) } else { self.ents.get(id).map(|e| e.pos) } }
+    /// Write on a sign-role block (empty text wipes it). The command for it does not exist in ws-types yet.
+    pub fn set_sign(&mut self, at: BlockPos, text: &str) -> bool {
+        if !self.is_loaded(at) || self.def_at(at).role != BlockRole::Sign { return false; }
+        let text = ws_types::text::clean(text, 120);
+        if text.is_empty() { self.signs.remove(&at); } else { if self.signs.len() >= 4096 && !self.signs.contains_key(&at) { return false; } self.signs.insert(at, text); }
+        self.hud_dirty = true; true
+    }
     /// Drop an item stack into the world as an entity. Returns its id.
     pub fn drop_item(&mut self, at: Vec3, stack: ItemStack, vel: Vec3) -> Option<EntityId> {
         if stack.is_empty() { return None; }

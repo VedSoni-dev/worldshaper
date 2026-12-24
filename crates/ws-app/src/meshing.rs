@@ -1,6 +1,6 @@
 //! Mesh director (main thread): decides which sections are meshed, in what order, and feeds the results
 //! to the renderer under a per-frame upload cap. Also schedules distant-terrain tiles.
-use crate::pool::Pool;
+use crate::pool::{Job, Pool};
 use crate::stats::Ring;
 use crossbeam_channel::{bounded, Receiver, Sender};
 use glam::Vec3;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use ws_gen::Generator;
 use ws_render::Renderer;
 use ws_types::*;
-use ws_voxel::{mesh_section, LightSection, LodTile, MeshInput, MeshOutput, Section};
+use ws_voxel::{LightSection, LodTile, MeshInput, MeshOutput, Section};
 
 pub const MAX_MESH_IN_FLIGHT: usize = 24;
 const UPLOADS_PER_FRAME: usize = 8;
@@ -35,7 +35,7 @@ pub struct MeshDirector {
     secs: FxHashMap<SectionPos, Sec>,
     cols: FxHashMap<ColumnPos, u8>,
     work: Vec<SectionPos>,
-    scored: Vec<(f32, SectionPos)>,
+    scored: Vec<(f32, SectionPos, bool)>,
     flying: usize, next_job: u64,
     done_tx: Sender<(u64, Box<MeshOutput>)>, done_rx: Receiver<(u64, Box<MeshOutput>)>,
     ready: VecDeque<(u64, Box<MeshOutput>)>,
@@ -60,6 +60,7 @@ impl MeshDirector {
     }
     pub fn sections(&self) -> usize { self.secs.len() }
     pub fn columns(&self) -> usize { self.cols.len() }
+    pub fn has_column(&self, c: ColumnPos) -> bool { self.cols.contains_key(&c) }
     pub fn in_flight(&self) -> usize { self.flying }
     pub fn pending(&self) -> usize { self.work.len() + self.ready.len() }
 
@@ -182,7 +183,7 @@ impl MeshDirector {
                 if now.saturating_sub(s.first_ns) < NEIGHBOUR_WAIT_NS && !self.column_ready(pos.column()) { return true; }
             }
             let vis = r.visible(*pos);
-            self.scored.push((d3 - if vis { 4096.0 } else { 0.0 } - if s.urgent { 16384.0 } else { 0.0 }, *pos));
+            self.scored.push((d3 - if vis { 4096.0 } else { 0.0 } - if s.urgent { 16384.0 } else { 0.0 }, *pos, vis));
             true
         });
         self.work = work;
@@ -191,7 +192,7 @@ impl MeshDirector {
         if take < self.scored.len() { self.scored.select_nth_unstable_by(take - 1, |a, b| a.0.total_cmp(&b.0)); }
         self.scored[..take].sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         for i in 0..take {
-            let pos = self.scored[i].1;
+            let (pos, vis) = (self.scored[i].1, self.scored[i].2);
             let mut sections: [Option<Arc<Section>>; 27] = Default::default();
             let mut light: [Option<Arc<LightSection>>; 27] = Default::default();
             let mut mask = 0u32;
@@ -205,16 +206,9 @@ impl MeshDirector {
             let d2 = dist2_xz(cam, pos);
             let detail = d2 < self.detail_m * self.detail_m;
             let input = MeshInput { pos, version: s.version, sections, light, detail };
-            let pri = if s.urgent { 0 } else if self.scored[i].0 < 0.0 { 1 } else { 2 };
+            let pri = if s.urgent { 0 } else if vis { 1 } else { 2 };
             let job = self.next_job;
-            let (tx, reg) = (self.done_tx.clone(), reg.clone());
-            let ok = pool.submit(pri, move |scratch| {
-                let mut out = Box::new(MeshOutput::default());
-                let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| mesh_section(&input, &reg, &mut scratch.mesh, &mut out))).is_ok();
-                if !done { *out = MeshOutput { pos: input.pos, version: input.version, ..Default::default() }; scratch.mesh = Default::default(); }
-                drop(input);
-                let _ = tx.send((job, out));
-            });
+            let ok = pool.submit(pri, Job::Mesh { input, reg: reg.clone(), id: job, tx: self.done_tx.clone() });
             if !ok { break; }
             self.next_job += 1; self.flying += 1; self.jobs += 1;
             s.job = job; s.dirty = false; s.urgent = false; s.detail = detail; s.neigh_mask = mask; s.last_submit_ns = now;
@@ -277,6 +271,39 @@ fn boundary_diff(ob: &Section, nb: &Section, ol: &LightSection, nl: &LightSectio
     mask
 }
 
+/// Full-detail terrain for a paused world away from the player (the Home backdrop's camera travels).
+/// The sim only loads columns around the player, so these are generated here and shown as they are:
+/// generated blocks, saved edits, each column's own light.
+pub struct PreviewDirector {
+    flying: FxHashSet<ColumnPos>, tx: Sender<(ColumnPos, Option<ws_voxel::Column>)>, rx: Receiver<(ColumnPos, Option<ws_voxel::Column>)>, ring: Vec<ColumnPos>, centre: Option<ColumnPos>,
+    pub radius: i32, pub columns: u64,
+}
+impl Default for PreviewDirector { fn default() -> Self { Self::new() } }
+impl PreviewDirector {
+    pub fn new() -> PreviewDirector { let (tx, rx) = bounded(32); PreviewDirector { flying: FxHashSet::default(), tx, rx, ring: Vec::with_capacity(256), centre: None, radius: 6, columns: 0 } }
+    pub fn clear(&mut self) { self.centre = None; self.ring.clear(); }
+    /// Finished columns, at most `max` per frame. The caller hands their sections to the mesh director.
+    pub fn take(&mut self, max: usize, mut each: impl FnMut(ws_voxel::Column)) {
+        for _ in 0..max { let Ok((pos, col)) = self.rx.try_recv() else { break }; self.flying.remove(&pos); if let Some(c) = col { self.columns += 1; each(c); } }
+    }
+    pub fn request(&mut self, focus: Vec3, meshes: &MeshDirector, pool: &Pool, source: &Arc<crate::colgen::ColumnSource>, reg: &Arc<Registry>) {
+        let c = BlockPos::from_vec(focus).column();
+        if self.centre != Some(c) {
+            self.centre = Some(c); self.ring.clear();
+            let r = self.radius;
+            for dz in -r..=r { for dx in -r..=r { self.ring.push(ColumnPos::new(c.x + dx, c.z + dz)); } }
+            self.ring.sort_unstable_by_key(|p| (p.dist2(c), p.x, p.z));
+        }
+        for i in 0..self.ring.len() {
+            if self.flying.len() >= 12 { break; }
+            let pos = self.ring[i];
+            if self.flying.contains(&pos) || meshes.has_column(pos) { continue; }
+            if !pool.submit(1, Job::Column { src: source.clone(), reg: reg.clone(), pos, tx: self.tx.clone() }) { break; }
+            self.flying.insert(pos);
+        }
+    }
+}
+
 /// Distant terrain tiles around the player.
 pub struct LodDirector {
     sent: FxHashSet<ColumnPos>, flying: usize, tx: Sender<LodTile>, rx: Receiver<LodTile>, center: Option<ColumnPos>, ring: Vec<ColumnPos>, at: usize,
@@ -307,8 +334,7 @@ impl LodDirector {
         }
         while self.flying < 8 && self.at < self.ring.len() {
             let p = self.ring[self.at];
-            let (g, tx) = (generator.clone(), self.tx.clone());
-            if !pool.submit(2, move |_| { if let Ok(t) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.lod_tile(p))) { let _ = tx.send(t); } }) { break; }
+            if !pool.submit(2, Job::Lod { generator: generator.clone(), pos: p, tx: self.tx.clone() }) { break; }
             self.sent.insert(p); self.flying += 1; self.at += 1;
         }
     }

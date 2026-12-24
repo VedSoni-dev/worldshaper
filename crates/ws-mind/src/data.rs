@@ -181,7 +181,8 @@ fn load() -> Data {
     let mut term_ix = FxHashMap::default();
     for (i, t) in terms.iter().enumerate() { if t.key.is_none() || term_ix.insert(t.key, i as u16).is_some() { e.push(format!("synonyms: missing or duplicate key {:?}", t.key)); } }
     let mut persona_ix = FxHashMap::default(); let mut pool = Vec::new();
-    for (i, p) in personas.iter().enumerate() { if p.pool { pool.push(i as u16); } if p.key.is_none() || persona_ix.insert(p.key, i as u16).is_some() { e.push(format!("personas: missing or duplicate key {:?}", p.key)); } }
+    for (i, p) in personas.iter().enumerate() { if p.pool { pool.push(i as u16); }
+    if p.key.is_none() || persona_ix.insert(p.key, i as u16).is_some() { e.push(format!("personas: missing or duplicate key {:?}", p.key)); } }
     let job_ix = jobs.iter().enumerate().map(|(i, j)| (j.key, i as u16)).collect();
     let voice_ix = voices.iter().enumerate().map(|(i, v)| (v.key, i as u8)).collect();
     Data { terms, preds, voices, lines, personas, jobs, pool, line_ix, lists, term_ix, persona_ix, job_ix, voice_ix, errors: e }

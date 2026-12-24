@@ -60,6 +60,9 @@ impl LawState {
         }
         (e * g.g_fb as u64 / 100).clamp(20, 100) as u32
     }
+    /// Major opens with the third slot, Epochal with the eighth, whether or not the earlier slots were used: a player who does one thing
+    /// all day still earns the big law for it. Tame worlds stop at Major.
+    pub(crate) fn tier_open(&self, tier: Tier) -> bool { let g = &self.core.gov; tier <= max_tier(self.wild()) && TIER_UNLOCK[tier as usize] <= g.seen.max(g.used + 1) }
     fn slot_free_now(&self) -> bool {
         let g = &self.core.gov;
         self.core.approved.is_empty() && !(self.core.classic && g.first_law_tick.is_none()) && self.slots_open() >= 1 && (g.used == 0 || self.core.dc.saturating_sub(g.last_enact_dc) >= 2 * DC_MIN)
@@ -210,7 +213,7 @@ impl LawState {
             let Some(m) = self.core.meta.get(i) else { continue };
             let Some(tp) = cp.by_key.get(&m.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
             let Some(nt) = cp.by_key.get(&tp.t.next).map(|t| &cp.tpl[*t as usize]) else { continue };
-            if nt.t.wild > wild || nt.t.tier > max_tier(wild) || TIER_UNLOCK[nt.t.tier as usize] > self.core.gov.used + 1 { continue; }
+            if nt.t.wild > wild || !self.tier_open(nt.t.tier) { continue; }
             let (old, nkey, bind) = (m.id, nt.t.law.key, if nt.parametric { m.bind } else { Thing::default() });
             if (nt.parametric && bind.key.is_none()) || self.core.sealed.contains(&(nkey, bind)) { continue; }
             let ikey = inst::instance_key(nkey, bind);
@@ -312,9 +315,12 @@ impl LawState {
             let Some(tp) = cp.by_key.get(&self.core.records[i].tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
             let held_gone = self.core.records[i].held.is_some_and(|h| self.law(h).is_none_or(|l| l.status != LawStatus::Locked));
             let orphan = self.core.records[i].escalating && self.core.records[i].parent.and_then(|p| self.law(p)).is_none_or(|l| l.status != LawStatus::Active);
+            let held_cap = (self.theta(tp.t.tier, self.core.records[i].reverts, 100) * 99 / 100) as u32;
             let r = &mut self.core.records[i];
             if held_gone { r.held = None; }
             if orphan { r.escalating = false; r.forced = false; }
+            // Held by a locked law: it waits at 99 %, however much more is done.
+            if r.held.is_some() { r.pts = r.pts.min(held_cap); }
             if dc.saturating_sub(r.fed_dc) >= DC_STEP { r.pts = (r.pts as u64 * 9943 / 10_000) as u32; }
             let (stage, forced, since, held, bind, blocked) = (r.stage, r.forced, r.stage_tick, r.held.is_some() || r.escalating, r.bind, r.blocked_dc > dc);
             let pct = self.pct(&self.core.records[i], tp.t.tier, g);
@@ -356,7 +362,10 @@ impl LawState {
             let named = l.key == c.key || c.replaces.contains(&l.key);
             if !named && !(c.aspect.is_some() && m.aspect == c.aspect && m.bind == c.bind) { continue; }
             if l.status == LawStatus::Locked { return Err(Hold::Locked(l.id)); }
-            if !named && (c.tier < m.tier || (c.tier == m.tier && pct < 125)) { return Err(Hold::Wait); }
+            // Higher tier wins; an equal needs 125 %. A smaller law takes ground from a bigger one only when it is overwhelming (200 %)
+            // and the bigger one has gone unfed for 15 divergence-minutes: you stopped being that, and became this.
+            let stale = self.core.dc.saturating_sub(m.fed_dc.max(m.born_dc)) >= 15 * DC_MIN;
+            if !named && ((c.tier < m.tier && !(pct >= 200 && stale)) || (c.tier == m.tier && pct < 125)) { return Err(Hold::Wait); }
             if out.try_push(l.id).is_err() { return Err(Hold::Wait); }
         }
         let live = |l: &Law| l.status == LawStatus::Active && l.expires.is_none() && !out.contains(&l.id);
@@ -380,7 +389,7 @@ impl LawState {
     fn propose_record(&mut self, cp: &Compiled, key: Sym, bind: Thing, pct: u32, how: How, strength: u8, w: &dyn WorldRead, ops: &mut Vec<Op>) -> bool {
         let (Ok(i), Some(tp)) = (self.record_ix(key, bind), cp.by_key.get(&key).map(|t| &cp.tpl[*t as usize])) else { return false };
         let (wild, dc) = (self.wild(), self.core.dc);
-        if tp.t.tier > max_tier(wild) || TIER_UNLOCK[tp.t.tier as usize] > self.core.gov.used + 1 { return false; }
+        if !self.tier_open(tp.t.tier) { return false; }
         let parent = self.core.records[i].parent;
         let depth = parent.and_then(|p| self.core.meta.iter().find(|m| m.id == p)).map(|m| m.depth + (how != How::Escalation) as u8).unwrap_or(0);
         if depth > wild { return false; }
@@ -461,7 +470,7 @@ impl LawState {
             let mut best: Option<(u32, usize)> = None;
             for (i, r) in self.core.records.iter().enumerate() {
                 let Some(tp) = cp.by_key.get(&r.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
-                if r.pts == 0 || r.blocked_dc > dc || r.held.is_some() || r.escalating || r.stage == Stage::Proposed || tp.t.wild > wild || tp.t.tier > max_tier(wild) || TIER_UNLOCK[tp.t.tier as usize] > self.core.gov.used + 1 || !self.gates_ok(tp, r.bind, g, w.registry()) { continue; }
+                if r.pts == 0 || r.blocked_dc > dc || r.held.is_some() || r.escalating || r.stage == Stage::Proposed || tp.t.wild > wild || !self.tier_open(tp.t.tier) || !self.gates_ok(tp, r.bind, g, w.registry()) { continue; }
                 let pct = self.pct(r, tp.t.tier, g);
                 if best.is_none_or(|b| pct > b.0) { best = Some((pct, i)); }
             }
@@ -594,7 +603,7 @@ impl LawState {
         }
         if let Some(old) = ap.retire { self.end_law(old, LawStatus::Expired, End::Crowded, tick); }
         if law.strength == 0 { law.strength = START_STRENGTH; }
-        let mut m = LawMeta { id, tpl: ap.tpl, bind: ap.bind, tier: ap.tier, group: ap.group, aspect: ap.aspect, applied: law.strength, ebb_dc: dc, enact_tick: tick, first_tick: tick, slot: ap.slot, stages, ..LawMeta::default() };
+        let mut m = LawMeta { id, tpl: ap.tpl, bind: ap.bind, tier: ap.tier, group: ap.group, aspect: ap.aspect, applied: law.strength, ebb_dc: dc, born_dc: dc, enact_tick: tick, first_tick: tick, slot: ap.slot, stages, ..LawMeta::default() };
         let freeze = |m: &mut LawMeta, mut contrib: ArrayVec<Contrib, 4>| { contrib.sort_by(|a, b| b.pts.cmp(&a.pts)); m.shares = book::shares(&contrib); m.cause = contrib.clone(); m.contrib = contrib; };
         if ap.tpl.is_some() && let Ok(ri) = self.record_ix(ap.tpl, ap.bind) {
             let r = self.core.records.remove(ri);

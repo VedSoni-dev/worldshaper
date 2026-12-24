@@ -37,6 +37,13 @@ impl World {
         let pc = self.player_column();
         if self.cols.has(c.pos) { return; }
         if cheb(c.pos, pc) > R_UNLOAD && !self.must_have.contains(&c.pos) { return; }
+        // before the first tick (new world or loaded save) the columns the sim will start with go straight in
+        // and their light is joined here, a slice per column, so that the first tick has nothing heavy left
+        if self.booting && (cheb(c.pos, pc) <= R_BLOCK || self.must_have.contains(&c.pos)) {
+            place(self, c);
+            let l = &mut self.lightq; l.engine.run(&mut self.cols, &l.table, LIGHT_NODES_PER_TICK);
+            return;
+        }
         if self.cols.staged.len() >= MAX_COLUMNS { return; }
         self.cols.staged.insert(c.pos, c);
     }
@@ -83,6 +90,16 @@ impl World {
 /// Start of every tick: activate what the player reached, drop what is far behind.
 pub(crate) fn step(w: &mut World) {
     let pc = w.player_column();
+    if w.booting {
+        // the columns are already in place; tell the other systems in sorted order, as any later tick would
+        w.booting = false;
+        let must = std::mem::take(&mut w.must_have);
+        w.restoring = !must.is_empty();
+        for i in 0..w.cols.order.len() { let c = w.cols.order[i]; crate::rules::on_column(w, c, true); crate::spawn::on_column(w, c, true); }
+        w.restoring = false;
+        // whatever light is still unsettled is finished before anything reads it
+        crate::light::settle(w);
+    }
     // ---- unload beyond R_UNLOAD (all at once: the set must not depend on how fast we got here)
     let mut far = std::mem::take(&mut w.scratch_cols); far.clear();
     for c in &w.cols.order { if cheb(*c, pc) > R_UNLOAD { far.push(*c); } }
@@ -93,7 +110,7 @@ pub(crate) fn step(w: &mut World) {
     let must = std::mem::take(&mut w.must_have);
     w.restoring = !must.is_empty();
     for c in &must { if !w.cols.has(*c) && let Some(col) = w.cols.staged.remove(c) { activate(w, col); } }
-    let fresh = w.restoring || w.tick <= 1;
+    let fresh = w.restoring;
     w.restoring = false;
     for dz in -R_BLOCK..=R_BLOCK { for dx in -R_BLOCK..=R_BLOCK {
         let c = ColumnPos::new(pc.x + dx, pc.z + dz);
@@ -105,7 +122,15 @@ pub(crate) fn step(w: &mut World) {
     if w.tick.is_multiple_of(200) && !w.parked.is_empty() { let t = w.tick; w.parked.retain(|_, p| p.taken.is_none_or(|at| t.saturating_sub(at) < 1200)); }
 }
 
-fn activate(w: &mut World, mut col: Column) {
+fn activate(w: &mut World, col: Column) {
+    let pos = col.pos;
+    place(w, col);
+    crate::rules::on_column(w, pos, true);
+    crate::spawn::on_column(w, pos, true);
+}
+
+/// Put a column into the world: parked edits, storage, light borders, neighbours' meshes. No hooks.
+fn place(w: &mut World, mut col: Column) {
     let pos = col.pos;
     // edits this session that the provider may not have seen yet win
     let mut edited = 0u8; let mut dirty = 0u8;
@@ -120,8 +145,6 @@ fn activate(w: &mut World, mut col: Column) {
     w.lightq.engine.column_added(pos);
     // neighbours meshed their border against nothing: they must look again
     for dz in -1..=1 { for dx in -1..=1 { if (dx != 0 || dz != 0) && let Some(n) = w.cols.get_mut(ColumnPos::new(pos.x + dx, pos.z + dz)) { n.mesh_dirty = 0xFF; for v in &mut n.version { *v = v.wrapping_add(1); } } } }
-    crate::rules::on_column(w, pos, true);
-    crate::spawn::on_column(w, pos, true);
 }
 
 fn deactivate(w: &mut World, pos: ColumnPos) {

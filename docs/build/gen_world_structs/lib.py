@@ -112,25 +112,29 @@ class S:
             return CH(pal[1:].index(b) + 1)
         L = ",\n    ".join("[" + ", ".join('"' + "".join('.' if b is None else c(b) for b in r) + '"' for r in lay) + "]" for lay in s.g)
         tags = ", ".join('"%s"' % t for t in s.tags); p = ", ".join('"%s"' % x for x in pal)
-        head = "// %s\n" % s.story if s.story else ""
-        return head + '(key: "%s", name: "%s", tags: [%s], size: (%d, %d, %d), sink: %d, palette: [%s], layers: [\n    %s\n]),' % (s.key, s.name, tags, s.sx, s.sy, s.sz, s.sink, p, L)
+        lore = getattr(s, 'lore', None) or s.story
+        return '(key: "%s", name: "%s", lore: "%s", tags: [%s], size: (%d, %d, %d), sink: %d, palette: [%s], layers: [\n    %s\n]),' % (s.key, s.name, lore.replace('"', "'"), tags, s.sx, s.sy, s.sz, s.sink, p, L)
 
 # ---------------------------------------------------------------- block facts
 BLOCKS = {}; SOLID = set(); CUBE = set()
 def load_blocks(path):
-    src = open(path).read()
-    for e in re.split(r'\n\(key: ', src)[1:]:
+    import glob, os
+    src = "\n".join(open(f).read() for f in sorted(glob.glob(os.path.dirname(path) + '/*.ron'), key=lambda f: (not f.endswith('base.ron'), f)))
+    for e in re.split(r'\n\s*\(key: ', src)[1:]:
         k = re.match(r'"(\w+)"', e).group(1)
         if k in BLOCKS: continue
         sh = re.search(r'\bshape: (\w+)', e); sol = re.search(r'Solid: (\d+)', e); base = re.search(r'base: 0x(\w+)', e); top = re.search(r'top: 0x(\w+)', e)
-        pr = dict((a, int(v)) for a, v in re.findall(r'(\w+): (\d+)', re.search(r'props: \{([^}]*)\}', e).group(1)))
-        tags = re.findall(r'"(\w+)"', re.search(r'tags: \[([^\]]*)\]', e).group(1))
-        BLOCKS[k] = dict(shape=sh.group(1) if sh else 'Cube', solid=int(sol.group(1)) if sol else 0, col=int(base.group(1), 16), top=int(top.group(1), 16) if top else None, props=pr, tags=tags)
+        pm = re.search(r'props: \{([^}]*)\}', e); tm = re.search(r'tags: \[([^\]]*)\]', e); role = re.search(r'\brole: (\w+)', e)
+        pr = dict((a, int(v)) for a, v in re.findall(r'(\w+): (\d+)', pm.group(1))) if pm else {}
+        tags = re.findall(r'"(\w+)"', tm.group(1)) if tm else []
+        BLOCKS[k] = dict(shape=sh.group(1) if sh else 'Cube', solid=int(sol.group(1)) if sol else 0, col=int(base.group(1), 16) if base else 0x9A9488, top=int(top.group(1), 16) if top else None, props=pr, tags=tags, role=role.group(1) if role else '')
     for k, b in BLOCKS.items():
         if b['solid'] >= 50: SOLID.add(k)
         if b['solid'] >= 50 and b['shape'] in ('Cube', 'Slab', 'Stairs'): CUBE.add(k)
 
 HANG = ('lantern', 'bell', 'hive')
+def hangs(b): return BLOCKS.get(b, {}).get('shape') == 'Hanging'
+def stands(b): return BLOCKS.get(b, {}).get('shape') in ('Cross', 'Crop', 'Tuft', 'Mushroom', 'Lump', 'Post', 'Crystal', 'Door', 'Fence') or b in ('bedroll', 'crate', 'bench')
 PLANTS = ('tall_grass', 'fern', 'mushroom', 'glowcap', 'bramble', 'daisy', 'bluebell', 'poppy', 'hullgrain_crop', 'hullgrain_ripe', 'knobroot_crop', 'knobroot_ripe',
           'duskberry_bush', 'duskberry_bush_ripe', 'gourd_crop', 'gourd_ripe', 'paleleaf_sapling', 'pine_sapling', 'willow_sapling', 'elder_sapling', 'moss', 'chert', 'reed')
 
@@ -153,19 +157,19 @@ def check(s):
                 if b in (None, 'air'): continue
                 at = "%s at %d,%d,%d" % (b, x, y, z); below = s.get(x, y-1, z)
                 if (x, y, z) in s.ok: continue
-                if b in HANG and not solid(x, y+1, z): out.append(at + " hangs from nothing")
+                if hangs(b) and not (solid(x, y+1, z) or hangs(s.get(x, y+1, z)) or s.get(x, y+1, z) in ('fence', 'chain') or BLOCKS.get(s.get(x, y+1, z), {}).get('shape') in ('Fence', 'Post')): out.append(at + " hangs from nothing")
                 if b == 'ladder' and not any(s.get(x+dx, y, z+dz) in CUBE for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))): out.append(at + " has no wall")
                 if b == 'torch' and not (below in SOLID or any(s.get(x+dx, y, z+dz) in CUBE for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)))) and not (below is None and y <= s.sink): out.append(at + " floats")
-                if b in PLANTS or b in ('bedroll', 'cairn', 'shrine', 'waystone', 'scarecrow', 'boundary_stone', 'fence', 'door', 'crate', 'bench'):
-                    if not (below in SOLID or (below in ('fence', 'door') and b in ('fence', 'door', 'lantern', 'slab', 'torch')) or (below is None and (y <= s.sink + 1 or under))):
-                        if not (b == 'fence' and (s.get(x, y+1, z) in SOLID or any(s.get(x+dx, y, z+dz) in SOLID for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))))): out.append(at + " stands on nothing (%s)" % below)
-                if b.endswith('_leaves') and not any(abs(x-a)+abs(y-c)+abs(z-d) <= 5 for a, c, d in logs): out.append(at + " too far from a trunk")
+                if stands(b) and not (wet and BLOCKS[b]['shape'] in ('Cross', 'Tuft', 'Lump', 'Post')):
+                    if not (below in SOLID or (BLOCKS.get(below, {}).get('shape') in ('Fence', 'Door', 'Post', 'Slab', 'Stairs', 'Pane') ) or (below == 'water' and b in ('reed', 'kelp', 'lampkelp', 'sea_fan', 'bubblewort', 'breadrush')) or (below == b and BLOCKS[b]['shape'] in ('Cross', 'Post')) or (below is None and (y <= s.sink + 1 or under))):
+                        if not (BLOCKS[b]['shape'] in ('Fence', 'Post') and (s.get(x, y+1, z) in SOLID or any(s.get(x+dx, y, z+dz) in SOLID for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))))): out.append(at + " stands on nothing (%s)" % below)
+                if b.endswith('_leaves') and b != 'paleleaf_leaves_x' and not any(abs(x-a)+abs(y-c)+abs(z-d) <= 5 for a, c, d in logs): out.append(at + " too far from a trunk")
                 if BLOCKS.get(b, {}).get('props', {}).get('Loose') and (x, y, z) not in s.ok_loose:
                     if below == 'air' or (below is not None and below not in SOLID and BLOCKS.get(below, {}).get('props', {}).get('Fluid') is None): out.append(at + " is loose over " + str(below))
                 if BLOCKS.get(b, {}).get('shape') == 'Liquid' and (x, y, z) not in s.ok_loose:
                     for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)):
                         n = s.get(x+dx, y+dy, z+dz); inside = s.inb(x+dx, y+dy, z+dz)
-                        if n == 'air' or (n is None and not (wet or under or (dy == -1 and y == 0)) and not (inside and y <= s.sink and False)) or (n is not None and n not in SOLID and n != b and n != 'air' and BLOCKS[n]['shape'] != 'Liquid' and n not in ('lily', 'kelp', 'reed')):
+                        if n == 'air' or (n is None and not (wet or under or (dy == -1 and y == 0)) and not (inside and y <= s.sink and False)) or (n is not None and n not in SOLID and n != b and n != 'air' and BLOCKS[n]['shape'] != 'Liquid' and n not in ('lily', 'kelp', 'reed') and BLOCKS[n]['shape'] not in ('Carpet', 'Cross', 'Tuft') and n != 'raftleaf'):
                             out.append(at + " can leak to %s" % n); break
     return out
 
@@ -198,8 +202,8 @@ def iso(s, u=4, cut=None, ycut=None):
                 if b in (None, 'air'): continue
                 B = BLOCKS[b]; col = B['col']; sh = B['shape']
                 ox = (x - z + s.sz) * u; oy = (x + z) * u // 2 + (s.sy - y) * u
-                if sh in ('Cube', 'Liquid', 'Slab', 'Stairs', 'Door', 'Pane', 'Fence', 'Post', 'Hanging', 'Ladder'):
-                    thin = sh in ('Fence', 'Post', 'Ladder', 'Hanging'); hh = u // 2 if sh in ('Slab', 'Liquid') else u
+                if sh in ('Cube', 'Liquid', 'Slab', 'Stairs', 'Door', 'Pane', 'Fence', 'Post', 'Hanging', 'Ladder', 'Lump', 'Crystal'):
+                    thin = sh in ('Fence', 'Post', 'Ladder', 'Hanging', 'Lump', 'Crystal'); hh = u // 2 if sh in ('Slab', 'Liquid') else u
                     t, so, ea = vis(x, y+1, z), vis(x, y, z+1), vis(x+1, y, z)
                     if not (t or so or ea): continue
                     glow = 1.25 if 'Glow' in B['props'] else 1.0
@@ -248,7 +252,7 @@ def pockets(s):
     def open_(x, y, z):
         b = s.g[y][z][x]
         if b is None: return (not under) and (y > s.sink or wet)
-        return b == 'air' or b not in SOLID or b in ('door', 'ladder', 'stairs', 'slab', 'bedroll', 'fence') or BLOCKS[b]['shape'] == 'Liquid'
+        return b == 'air' or b not in SOLID or b in ('bedroll',) or BLOCKS[b]['shape'] in ('Liquid', 'Door', 'Ladder', 'Stairs', 'Slab', 'Fence', 'Pane', 'Carpet')
     seen = set(); out = []
     for y in range(s.sy):
         for z in range(s.sz):

@@ -69,7 +69,7 @@ pub(crate) fn hud_refresh(w: &mut World) {
     h = mix(h, w.settings_ver as u64 | (p.spells.len() as u64) << 32 | (p.spell as u64) << 40 | (w.magic.strain(BlockPos::from_vec(p.pos)) as u64 / 5) << 48);
     for s in &w.stations { h = mix(h, *s as u64); }
     if let Some(j) = w.inv.jobs.first() { h = mix(h, j.recipe.stable_hash() ^ ((j.ticks_left as u64 * 20 / j.total.max(1) as u64) << 8) ^ ((j.left as u64) << 16) ^ ((w.inv.jobs.len() as u64) << 24)); }
-    h = mix(h, p.crate_open.map(|c| rng::hash_pos(1, c.x, c.y, c.z)).unwrap_or(0));
+    h = mix(h, p.crate_open.map(|c| rng::hash_pos(1, c.x, c.y, c.z)).unwrap_or(0) ^ ((p.pack_open.0 as u64) << 20) ^ ((w.signs.len() as u64) << 44));
     h = mix(h, p.talk.0 as u64 | if p.talk.is_none() { 0 } else { (w.tick / 5) << 32 });
     h = mix(h, w.law_sig ^ (w.law.history.len() as u64) << 20 ^ (w.creations.len() as u64) << 44 ^ (w.retired.len() as u64) << 54);
     for pr in &w.pressures { h = mix(h, pr.pct as u64 ^ (pr.title.len() as u64) << 8); }
@@ -85,6 +85,7 @@ pub(crate) fn hud_refresh(w: &mut World) {
     let p = &w.player;
     let talk = if p.talk.is_none() { None } else { w.mind.talk_view(&*w, p.talk) };
     let crate_open = p.crate_open.and_then(|c| w.chests.get(&c).map(|ch| (c, ch.slots.clone())).or_else(|| if inventory::chest_at(w, c) { Some((c, vec![ItemStack::default(); inventory::CRATE_SLOTS])) } else { None }));
+    let crate_open = if p.pack_open.is_none() { crate_open } else { w.packs.get(&p.pack_open.0).map(|(_, ch)| (inventory::pack_addr(p.pack_open), ch.slots.clone())) };
     let creations: Vec<Thing> = w.creations.iter().map(|c| c.1.thing()).filter(|t| !w.retired.contains(t)).collect();
     let hud = HudView {
         hp: (p.hp.max(0) / 1000) as u16, hp_max: (p.hp_max / 1000) as u16, food: (p.food.max(0) / 1000) as u16, food_max: 100, stamina: (p.stamina.max(0) / 1000) as u16, sway, sway_max,
@@ -112,7 +113,7 @@ fn target_text(w: &World) -> (String, String) {
     let d = reg.block(cell.block());
     let held = w.inv.get(p.selected);
     let note = match d.role {
-        BlockRole::Crate => "Open".to_string(), BlockRole::Cairn => "Your things are inside".to_string(), BlockRole::Bed => "Rest".to_string(), BlockRole::Door => "Open or close".to_string(), BlockRole::Bell => "Ring".to_string(), BlockRole::Station => d.station.label().to_string(),
+        BlockRole::Sign => w.signs.get(&at).cloned().unwrap_or_default(), BlockRole::Crate => "Open".to_string(), BlockRole::Cairn => "Your things are inside".to_string(), BlockRole::Bed => "Rest".to_string(), BlockRole::Door => "Open or close".to_string(), BlockRole::Bell => "Ring".to_string(), BlockRole::Station => d.station.label().to_string(),
         _ => match crate::player::dig_ticks(w, cell.block(), held) { None => "Cannot be broken".to_string(), Some((_, false)) if w.settings.mode != GameMode::Creative => format!("Needs a better {}", d.tool.label()), _ => String::new() },
     };
     (d.name.clone(), note)

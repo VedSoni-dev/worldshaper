@@ -74,3 +74,10 @@ For clouds use `cloud_cover_at(rel.xz)`: `G.wind.zw` already holds the camera po
 
 ## Known gaps
 - No `ids` layer. No MSAA. Translucents are not sorted against each other (premultiplied blend, depth-tested against opaque only).
+
+## Entity light and shadows (from the entities agent)
+What the extras pass does now, and the one thing it would like from the renderer:
+- **Entities** use `EntView::light` (sky << 4 | block, sampled by the sim where they stand) and `EntView::glow`, smoothed over ~0.1 s.
+- **Sun shadows**: parts sample `shared.shadow_view` with `shared.shadow_sampler` and `GlobalsData::shadow_vp` / `shadow` (same maths as `shadow_at`, a slightly larger normal offset because parts also cast into cascade 0). Nothing to do on your side; if the layer count, depth convention or the meaning of `G.shadow` changes, `part_shadow.wgsl` must follow.
+- **Player body, first-person hand**: `PlayerView` has no light, so they read `ws_render::entities::light_grid()`, a process-wide `Mutex<LightGrid>`, and fall back to `1 - 0.9 * in_cave` while it is empty. **Request**: fill it from the columns the renderer is given, when the camera has moved 4 blocks or a section near it was remeshed:
+  `entities::light_grid().lock().fill(origin, IVec3::new(24, 16, 24), |x, y, z| column.light_raw(BlockPos::new(x, y, z)))` with `origin = camera block - (12, 8, 12)`. 9216 bytes, no allocation after the first fill. Alternatively add `light: u8` to `PlayerView` and the grid can go.

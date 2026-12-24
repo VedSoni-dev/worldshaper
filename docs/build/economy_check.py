@@ -10,7 +10,7 @@ It plays a bot through the world the content describes:
                    and material it holds.
 Hard failures (exit 1): a broken reference in a recipe, the base ladder out of order, a base station nobody can build,
 a canonical item missing, a recipe loop, or anything listed under UNREACHABLE.
-Reports (exit 0): DEAD-END items (obtainable, but nothing uses them) and notes, grouped by the file that owns them.
+Reports (exit 0): DEAD-END items (obtainable, but nothing uses them), drops no recipe uses, and notes (--owners),\ngrouped by the file that owns them.
 """
 import glob, os, re, sys
 from collections import defaultdict
@@ -224,8 +224,10 @@ for k, b in BLOCKS.items():
     if made and "b:" + k not in have: unreachable[b["file"]].append(f"block {k}")
 for s in BASE_STATIONS:
     if s not in stations: errs.append(f"station never built: {s}")
-pos = [next((n for n, l in enumerate(order) if l.split()[0] == m), -1) for m in LADDER]
-if -1 in pos or pos != sorted(pos): errs.append(f"ladder out of order: {pos}")
+# each rung must cut the ore of the next: the ore's Hard <= the Hard of the material below it
+for below, ore in zip(LADDER, ["russet_ore", "wen_ore", "harrow_ore", "keening_shard"]):
+    if ore in BLOCKS and BLOCKS[ore]["props"].get("Hard", 0) > MATS.get(below, 0): errs.append(f"ladder: a {below} pick (bite {MATS.get(below, 0)}) cannot cut {ore} (hard {BLOCKS[ore]['props'].get('Hard', 0)})")
+if BLOCKS.get("chert", {}).get("props", {}).get("Hard", 0) > HAND_BITE: errs.append("ladder: chert cannot be taken by hand")
 for a, b in zip(LADDER, LADDER[1:]):
     if a in MATS and b in MATS and MATS[a] >= MATS[b]: errs.append(f"bite does not rise from {a} to {b}")
 
@@ -276,20 +278,33 @@ def dfs(n):
         else: state[node] = 2; path.pop(); stack.pop()
 for n in sorted(edges):
     if state.get(n) is None: dfs(n)
-# a loop is only a fault when nothing outside it makes its members: a pair that converts back and forth is fine
+# Converting back and forth is fine. A loop is a fault when a member cannot be had from outside it,
+# or when single-input recipes round the loop give back more than they take (free goods).
+def best_ratio(x, y):
+    rs = [r["n"] / r["inputs"][0][1] for r in RECIPES if r["out"] == y and len(r["inputs"]) == 1 and not r["mu"] and (r["inputs"][0][0] == x or (r["inputs"][0][0].startswith("#") and x in TAGGED.get(r["inputs"][0][0][1:], [])))]
+    return max(rs) if rs else None
 for l in sorted(set(loops)):
-    members = l.split(" -> ")[:-1]
-    outside = all(any(r["out"] == m and not any(k in members or (k.startswith("#") and set(TAGGED.get(k[1:], [])) & set(members)) for k, _ in r["inputs"]) for r in RECIPES) or not any(r["out"] == m for r in RECIPES) for m in members)
-    if not outside: errs.append("recipe loop with no way in: " + l)
+    members = l.split(" -> ")
+    if any(m not in have for m in members): errs.append("recipe loop with no way in: " + l); continue
+    gain = 1.0
+    for x, y in zip(members, members[1:]):
+        q = best_ratio(x, y)
+        if q is None: gain = 0; break
+        gain *= q
+    if gain > 1.0001: errs.append(f"recipe loop multiplies goods x{gain:.2f}: {l}")
+# drops whose only use is what they already do in the hand: nothing can be made of them
+no_recipe = defaultdict(list)
+for k, i in ITEMS.items():
+    if dropped_by[k] and not used_in[k] and use_of(k) is not None and i["role"] not in ("Seed", "Food"): no_recipe[i["file"]].append(f"{k} ({use_of(k)}; drop of {', '.join(sorted(set(dropped_by[k]))[:3])})")
 
 # ---------------------------------------------------------------- report
 if "--order" in sys.argv: print("\n".join(order))
 n_unreach = sum(len(v) for v in unreachable.values()); n_dead = sum(len(v) for v in dead.values())
 print(f"{len(ITEMS)} items, {len(RECIPES)} recipes, {len(BLOCKS)} blocks ({len(world)} in the world), {len(CREATURES)} creatures ({len(alive)} appear), "
-      f"{len(stations) - 1} stations, final bite {bite}: {len(errs)} errors, {n_unreach} unreachable, {n_dead} dead-end items")
+      f"{len(stations) - 1} stations, final bite {bite}: {len(errs)} errors, {n_unreach} unreachable, {n_dead} dead-end items, {sum(len(v) for v in no_recipe.values())} drops no recipe uses")
 if "--quiet" not in sys.argv:
     for e in errs: print("ERR", e)
-    for title, table in (("UNREACHABLE (nothing in the content hands it over)", unreachable), ("DEAD-END (obtainable, used by nothing)", dead)):
+    for title, table in (("UNREACHABLE (nothing in the content hands it over)", unreachable), ("DEAD-END (obtainable, used by nothing)", dead), ("DROPS NO RECIPE USES (still do something by themselves)", no_recipe)):
         if table: print("\n" + title)
         for f in sorted(table):
             print(f"  {f}: {len(table[f])}")

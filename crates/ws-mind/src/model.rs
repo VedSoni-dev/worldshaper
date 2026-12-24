@@ -75,7 +75,7 @@ impl Claim {
     pub fn new(subj: Term, pred: Pred) -> Claim { Claim { subj, pred, ..Default::default() } }
     pub fn about(mut self, obj: Term) -> Claim { self.obj = obj; self }
     pub fn with(mut self, what: Term) -> Claim { self.what = what; self }
-    pub fn not(mut self) -> Claim { self.neg = true; self }
+    pub fn negated(mut self) -> Claim { self.neg = true; self }
     /// Same statement with the sign flipped.
     pub fn denial(mut self) -> Claim { self.neg = !self.neg; self }
     /// Same thing said, ignoring detail that drifts in gossip.
@@ -142,7 +142,7 @@ pub struct Belief {
 impl Belief { pub fn held(&self) -> bool { self.conf >= 30 } pub fn conviction(&self) -> bool { self.conf >= 70 } }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
-pub enum Activity { #[default] Idle, Sleep, Eat, Work, Haul, Gather, Socialize, Worship, Trade, Wander, Flee, Hide, Mourn, Confront, Follow, Secret, Watch }
+pub enum Activity { #[default] Idle, Sleep, Eat, Work, Haul, Gather, Socialize, Worship, Trade, Wander, Flee, Hide, Mourn, Confront, Follow, Secret, Watch, /** sent somewhere on a job: `errand` says where and how */ Errand }
 impl Activity { pub fn can_talk(self) -> bool { matches!(self, Activity::Socialize | Activity::Gather | Activity::Work | Activity::Trade | Activity::Wander | Activity::Idle | Activity::Haul | Activity::Worship) } }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
@@ -240,6 +240,8 @@ pub struct Villager {
     /// Watching for a thief at this hour window.
     pub watch: Vid,
     pub sick_until: u32, pub tried_day: u32, pub confess_day: u32, pub threat_until: u32,
+    /// Where an errand takes them and what they do there; valid while `act_until` is ahead.
+    pub errand: (BlockPos, GoalKind),
     /// Index into the personas content (their own, or a template for invented people); u16::MAX = none.
     pub persona: u16,
     /// The other party of their secret, when it has one.

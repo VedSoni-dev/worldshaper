@@ -24,7 +24,7 @@ pub struct Row {
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct SpeciesRow { pub species: Sym, pub kills: u32, pub total: u32, pub last_kill: u64, pub region: RegionId, pub at: BlockPos, pub fed: u16 }
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Person { pub id: EntityId, pub key: Sym, pub gifts: u16, pub trades: u16, pub robbed: u8, pub hurt: u8, pub grudge: u8, pub said: u16, pub at: BlockPos, pub last: u64 }
+pub struct Person { pub id: EntityId, pub key: Sym, /** Known only for strangers the Director brought. */ pub name: String, pub gifts: u16, pub trades: u16, pub robbed: u8, pub hurt: u8, pub grudge: u8, pub said: u16, pub at: BlockPos, pub last: u64 }
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct BeliefRow { pub topic: Sym, pub text: String, pub holders: u8, pub of: u8, pub contradicted: bool, pub tick: u64, pub at: BlockPos }
 /// A dated fact other templates can lean on: "predator_scarce", "death_site", "feud_settled"...
@@ -37,12 +37,18 @@ pub struct MadeThing { pub thing: Thing, pub born: u64, pub seen: u64, pub at: B
 pub struct Deeds {
     pub rows: Vec<Row>, pub species: ArrayVec<SpeciesRow, 24>, pub people: ArrayVec<Person, 24>, pub beliefs: ArrayVec<BeliefRow, 8>, pub marks: ArrayVec<Mark, 40>, pub made: ArrayVec<MadeThing, 12>,
     /// Lifetime count per verb, and counts for a few (verb, word) pairs.
-    pub verbs: [u32; 32], pub keyed: ArrayVec<(Verb, Sym, u32), 32>, pub crops: ArrayVec<(Sym, u32), 8>, pub law_births: ArrayVec<u64, 8>,
+    pub verbs: [u32; 32], pub keyed: ArrayVec<(Verb, Sym, u32), 96>, pub crops: ArrayVec<(Sym, u32), 8>, pub law_births: ArrayVec<u64, 8>,
     /// Deed magnitude since the last beat.
     pub new_mag: u32, pub last_decay: u64, pub last_death: Option<u64>, pub last_hurt: u64, pub last_deed: u64, pub keepsake: Thing, pub lost: bool,
 }
 
 fn has(tags: &[Sym], t: Sym) -> bool { tags.contains(&t) }
+/// Tags worth counting per verb, so templates can ask "ten birds killed" or "a machine built" without knowing keys.
+const WATCH: &[&str] = &["ore", "crystal", "flower", "fungus", "ice", "deep", "machine", "banner", "market", "glass", "garden", "light", "magic", "metal", "furniture", "sign",
+    "predator", "prey", "giant", "spirit", "dark", "undead", "bird", "fish", "insect", "livestock", "pet", "mount", "grazer", "scavenger",
+    "curse", "heal", "repel", "long", "wide", "trap", "instrument", "weapon", "treasure", "trinket", "food", "tool", "scarecrow", "roof", "crop", "trunk", "soil", "stone", "fuel", "seed"];
+/// Kinds of places worth remembering once found.
+const PLACES: &[&str] = &["tomb", "bones", "wreck", "sacred", "ruin", "camp", "tower", "magic", "maze", "mill", "bridge", "garden", "dungeon", "home"];
 
 impl Deeds {
     pub fn row(&self, r: RegionId) -> Option<&Row> { self.rows.iter().find(|x| x.region == r) }
@@ -63,6 +69,8 @@ impl Deeds {
         if ch == Channel::Neglect { return if row.total[Channel::Build.ix()] + row.total[Channel::Farm.ix()] * 4 + row.total[Channel::Kind.ix()] * 10 >= 20 { (tick.saturating_sub(row.visit) / 720).min(100) as u8 } else { 0 }; }
         ((row.tally[c] / 16) * 100 / FULL[c]).min(100) as u8
     }
+    /// Count a deed against every watched tag of the thing it was done to.
+    fn tagged(&mut self, v: Verb, tags: &[Sym], n: u32) { for t in tags { if WATCH.contains(&t.as_str()) { self.key_add(v, *t, n); } } }
     fn verb(&mut self, v: Verb, n: u32) { let i = v as usize; if i < 32 { self.verbs[i] = self.verbs[i].saturating_add(n); } }
     pub fn key_add(&mut self, v: Verb, what: Sym, n: u32) {
         if let Some(k) = self.keyed.iter_mut().find(|k| k.0 == v && k.1 == what) { k.2 = k.2.saturating_add(n); return; }
@@ -121,6 +129,7 @@ impl Deeds {
             BlockBroken { block } if me => {
                 self.verb(Verb::Dig, 1);
                 if let Some(d) = reg.block_by_key(*block) {
+                    self.tagged(Verb::Dig, &d.tags, 1);
                     if d.tool == ToolClass::Mine || has(&d.tags, sym!("stone")) || has(&d.tags, sym!("ore")) { self.add(Channel::Mine, pos, 1, *block, tick); }
                     if has(&d.tags, sym!("liquid")) { self.key_add(Verb::Place, sym!("water"), 1); self.mark(sym!("water_moved"), Sym::NONE, pos, 1, tick); }
                 }
@@ -128,6 +137,7 @@ impl Deeds {
             BlockPlaced { block } if me => {
                 self.verb(Verb::Place, 1); self.add(Channel::Build, pos, 1, *block, tick); self.seen(Thing::block(*block), tick, pos);
                 if let Some(d) = reg.block_by_key(*block) {
+                    self.tagged(Verb::Place, &d.tags, 1);
                     if has(&d.tags, sym!("sapling")) { self.key_add(Verb::Plant, sym!("sapling"), 1); self.verb(Verb::Plant, 1); }
                     if has(&d.tags, sym!("liquid")) { self.key_add(Verb::Place, sym!("water"), 1); self.mark(sym!("water_moved"), Sym::NONE, pos, 1, tick); }
                     if has(&d.tags, sym!("light")) { self.key_add(Verb::Light, sym!("light"), 1); }
@@ -141,12 +151,12 @@ impl Deeds {
             BellRung => { self.mark(sym!("loud"), Sym::NONE, pos, 1, tick); if me { self.verb(Verb::Worship, 1); } }
             Hurt { who, species, .. } => {
                 if *who == EntityId::PLAYER { self.last_hurt = tick; }
-                else if me && !reg.species_ix.contains_key(species) { self.verb(Verb::Hurt, 1); self.add(Channel::Cruel, pos, 1, *species, tick); if let Some(p) = self.person(*who, *species, pos, tick) { p.hurt = p.hurt.saturating_add(1); p.grudge = p.grudge.saturating_add(10).min(100); } }
+                else if me && (*species == sym!("villager") || !reg.species_ix.contains_key(species)) { self.verb(Verb::Hurt, 1); self.add(Channel::Cruel, pos, 1, *species, tick); if let Some(p) = self.person(*who, *species, pos, tick) { p.hurt = p.hurt.saturating_add(1); p.grudge = p.grudge.saturating_add(10).min(100); } }
             }
             Killed { who, species } => {
-                if let Some(d) = reg.species(*species) {
+                if let Some(d) = reg.species(*species).filter(|_| *species != sym!("villager")) {
                     if !me { return; }
-                    self.verb(Verb::Kill, 1); self.add(Channel::Hunt, pos, 1, *species, tick);
+                    self.verb(Verb::Kill, 1); self.add(Channel::Hunt, pos, 1, *species, tick); self.tagged(Verb::Kill, &d.tags, 1);
                     let predator = has(&d.tags, sym!("predator")); let region = RegionId::of(pos); let left = w.count_species(*species);
                     let total = match self.species_row(*species) { Some(r) => { r.kills = r.kills.saturating_add(16); r.total += 1; r.last_kill = tick; r.region = region; r.at = pos; r.total } None => 0 };
                     if predator { self.key_add(Verb::Kill, sym!("predator"), 1); if self.tally(Verb::Kill, sym!("predator")) >= 6 { self.mark(sym!("predator_scarce"), *species, pos, 1, tick); } }
@@ -160,10 +170,10 @@ impl Deeds {
                     if let Some(i) = self.people.iter().position(|p| p.id == *who) { self.people.remove(i); }
                 }
             }
-            Tamed { species, .. } if me => { self.verb(Verb::Tame, 1); self.add(Channel::Kind, pos, 2, *species, tick); self.seen(Thing::creature(*species), tick, pos); }
-            Fed { species, .. } if me => { self.verb(Verb::Feed, 1); self.add(Channel::Kind, pos, 1, *species, tick); self.seen(Thing::creature(*species), tick, pos); if let Some(r) = self.species_row(*species) { r.fed = r.fed.saturating_add(1); } }
+            Tamed { species, .. } if me => { if let Some(d) = reg.species(*species) { self.tagged(Verb::Tame, &d.tags, 1); } self.verb(Verb::Tame, 1); self.add(Channel::Kind, pos, 2, *species, tick); self.seen(Thing::creature(*species), tick, pos); }
+            Fed { species, .. } if me => { if let Some(d) = reg.species(*species) { self.tagged(Verb::Feed, &d.tags, 1); } self.verb(Verb::Feed, 1); self.add(Channel::Kind, pos, 1, *species, tick); self.seen(Thing::creature(*species), tick, pos); if let Some(r) = self.species_row(*species) { r.fed = r.fed.saturating_add(1); } }
             PlayerDied { .. } => { self.verb(Verb::Die, 1); self.last_death = Some(tick); self.mark(sym!("death_site"), Sym::NONE, pos, 1, tick); self.mark(sym!("fresh_grave"), Sym::NONE, pos, 1, tick); if !w.settings().rules.keep_inventory { self.lost = true; self.mark(sym!("lost_items"), Sym::NONE, pos, 1, tick); } }
-            Crafted { thing, count } if me => { self.verb(Verb::Craft, *count as u32); self.seen(*thing, tick, pos); if thing.kind == ThingKind::Item && reg.item(thing.key).is_some_and(|d| matches!(d.role, ItemRole::Tool | ItemRole::Weapon | ItemRole::Armor)) { self.keepsake = *thing; } }
+            Crafted { thing, count } if me => { self.verb(Verb::Craft, *count as u32); self.seen(*thing, tick, pos); self.tagged(Verb::Craft, reg.tags(*thing), *count as u32); if thing.kind == ThingKind::Item && reg.item(thing.key).is_some_and(|d| matches!(d.role, ItemRole::Tool | ItemRole::Weapon | ItemRole::Armor)) { self.keepsake = *thing; } }
             Harvested { crop } if me => { self.verb(Verb::Harvest, 1); self.add(Channel::Farm, pos, 1, *crop, tick); }
             Planted { crop } if me => {
                 self.verb(Verb::Plant, 1);
@@ -173,7 +183,11 @@ impl Deeds {
             }
             Moved { meters } if me => { self.verb(Verb::Walk, *meters as u32); self.add(Channel::Roam, pos, *meters as u32, Sym::NONE, tick); }
             BiomeEntered { biome } if me => { self.verb(Verb::Discover, 1); self.add(Channel::Roam, pos, 60, *biome, tick); }
-            Landmark { key } if me => { self.verb(Verb::Discover, 1); self.add(Channel::Roam, pos, 120, *key, tick); }
+            Landmark { key } if me => {
+                self.verb(Verb::Discover, 1); self.add(Channel::Roam, pos, 120, *key, tick);
+                // "found_tomb", "found_bones"...: what the place is, where, and which one.
+                if let Some(d) = reg.structure(*key) { for t in &d.tags { if PLACES.contains(&t.as_str()) { let tag = Sym::new(&format!("found_{t}")); self.mark(tag, *key, pos, 1, tick); } } self.mark(sym!("found"), *key, pos, 1, tick); }
+            }
             IdleFor { ticks } if me => self.verb(Verb::Idle, *ticks),
             Said { to, .. } if me => { self.verb(Verb::Talk, 1); if let Some(p) = self.person(*to, Sym::NONE, pos, tick) { p.said = p.said.saturating_add(1); } }
             ClaimMade { topic, text, believed } if me => {
@@ -187,7 +201,7 @@ impl Deeds {
             }
             Gave { to, thing, count } if me => {
                 self.verb(Verb::Give, 1); self.add(Channel::Kind, pos, 1, thing.key, tick);
-                if reg.tags(*thing).contains(&sym!("food")) { self.key_add(Verb::Give, sym!("food"), *count as u32); }
+                self.tagged(Verb::Give, reg.tags(*thing), *count as u32);
                 if let Some(p) = self.person(*to, Sym::NONE, pos, tick) { p.gifts = p.gifts.saturating_add(1); p.grudge = p.grudge.saturating_sub(20); }
             }
             Traded { with, .. } if me => { self.verb(Verb::Trade, 1); if let Some(p) = self.person(*with, Sym::NONE, pos, tick) { p.trades = p.trades.saturating_add(1); } }
@@ -197,7 +211,7 @@ impl Deeds {
                 if !self.made.iter().any(|m| m.thing == *thing) { if self.made.is_full() { self.made.remove(0); } self.made.push(MadeThing { thing: *thing, born: tick, seen: tick, at: pos }); }
             }
             CreationStage { thing, .. } => self.seen(*thing, tick, pos),
-            Cast { spell, .. } if me => { self.verb(Verb::Cast, 1); self.add(Channel::Magic, pos, 1, *spell, tick); }
+            Cast { spell, .. } if me => { self.verb(Verb::Cast, 1); self.add(Channel::Magic, pos, 1, *spell, tick); if let Some(d) = reg.spell(*spell) { self.tagged(Verb::Cast, &d.tags, 1); } }
             Miscast { spell, severity } if me => { self.verb(Verb::Miscast, 1); self.add(Channel::Magic, pos, 3, *spell, tick); self.mark(sym!("mage_mistake"), *spell, pos, (*severity).max(1) as u32, tick); }
             LawBorn { .. } => { if self.law_births.is_full() { self.law_births.remove(0); } self.law_births.push(tick); }
             BaseFound { blocks } => { self.mark(sym!("base"), Sym::NONE, pos, *blocks as u32, tick); }

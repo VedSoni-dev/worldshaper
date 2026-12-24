@@ -23,6 +23,8 @@ impl Director {
             Fact::Wildness => super::wildness(w.settings()),
             Fact::Robbed => self.deeds.people.iter().map(|p| p.robbed as u32).max().unwrap_or(0),
             Fact::Lost => self.deeds.lost as u32,
+            Fact::Strangers => self.strangers as u32,
+            Fact::Day => (tick / w.settings().ticks_per_day().max(1)) as u32,
             // Known villagers within 64 m of where the player builds most.
             Fact::BuildNearFolk => { let c = Channel::Build.ix(); match self.deeds.row(self.press_at[c]) { Some(r) if r.total[c] > 0 => self.deeds.people.iter().filter(|p| flat2(p.at, r.at[c]) <= 64 * 64).count() as u32, _ => 0 } }
         }
@@ -46,6 +48,8 @@ impl Director {
             Need::Belief(v) => self.deeds.beliefs.iter().any(|b| b.holders >= *v),
             Need::Grudge(v) => self.deeds.people.iter().any(|p| p.grudge >= *v),
             Need::Fact(f, v) => self.fact(w, *f) >= *v,
+            Need::Biome(k) => w.biome(self.probe.pos.x, self.probe.pos.z) == *k,
+            Need::After(t) => tick >= *t as u64,
         })
     }
     pub(super) fn forbids_ok(&self, w: &dyn WorldRead, t: &EventTemplate) -> bool {
@@ -86,6 +90,17 @@ impl Director {
                 Selector::SpeciesMaxFed => {
                     let row = self.deeds.species.iter().filter(|r| r.fed > 0 && reg.species_ix.contains_key(&r.species)).max_by(|x, y| x.fed.cmp(&y.fed).then(y.species.cmp(&x.species)))?;
                     if second { b.other = row.species; } else { b.species = row.species; }
+                }
+                Selector::Species(k) => { if !reg.species_ix.contains_key(k) { return None; } if second { b.other = *k; } else { b.species = *k; } }
+                Selector::Tallied(verb, what) => { let n = self.deeds.tally(*verb, *what); if n == 0 { return None; } count(&mut b, n, self.deeds.last_deed); }
+                Selector::Kind(tag) => {
+                    // A shipped kind with this tag: one that lives in this biome if there is any; which one depends on the place and the template.
+                    let biome = w.biome(self.probe.pos.x, self.probe.pos.z);
+                    let fits = |d: &SpeciesDef, local: bool| d.origin == Origin::Core && d.key != b.species && d.key != b.other && d.tags.contains(tag) && (!local || d.habitat.biomes.contains(&biome));
+                    let local = reg.species.iter().any(|d| fits(d, true)); let n = reg.species.iter().filter(|d| fits(d, local)).count(); if n == 0 { return None; }
+                    let pick = (rng::hash2(rng::hash2(w.seed(), t.id.stable_hash()), rng::hash_pos(7, self.probe.pos.x >> 7, 0, self.probe.pos.z >> 7)) % n as u64) as usize;
+                    let k = reg.species.iter().filter(|d| fits(d, local)).nth(pick)?.key;
+                    if second { b.other = k; } else { b.species = k; }
                 }
                 Selector::LocalSpecies(tag) => {
                     let mut best: Option<(u32, Sym)> = None;
@@ -203,12 +218,18 @@ impl Director {
         if t.kind != EvKind::Legend && let Some(i) = self.thread_of(b) && let Some(r) = self.threads[i].root && !c.from.contains(&r) { c.from.push(r); }
         c
     }
+    /// Who somebody is. Strangers the Director brought carry their names; the authored villagers of a Classic world are
+    /// recognised by the order they were born in (ws-sim spawns them first, in content order); anyone else is "a neighbour".
     pub(super) fn person_name(&self, w: &dyn WorldRead, id: EntityId) -> String {
         if id.is_none() { return String::new(); }
         if id == EntityId::PLAYER { return "you".into(); }
-        let key = self.deeds.people.iter().find(|p| p.id == id).map(|p| p.key).filter(|k| k.is_some()).or_else(|| w.entity(id).map(|e| e.species)).unwrap_or(Sym::NONE);
-        if let Some(v) = ws_content::content().villagers.iter().find(|v| v.key == key) { return v.name.clone(); }
-        if key.is_none() || key.as_str() == "villager" || key.as_str() == "person" { "a neighbour".into() } else { text::title_case(&key.as_str().replace('_', " ")) }
+        let row = self.deeds.people.iter().find(|p| p.id == id);
+        if let Some(p) = row && !p.name.is_empty() { return p.name.clone(); }
+        let people = &ws_content::content().villagers;
+        let key = row.map(|p| p.key).filter(|k| k.is_some()).or_else(|| w.entity(id).map(|e| e.species)).unwrap_or(Sym::NONE);
+        if let Some(v) = people.iter().find(|v| v.key == key) { return v.name.clone(); }
+        if self.first_villager != 0 && id.0 >= self.first_villager && w.settings().classic_valley && let Some(v) = people.get((id.0 - self.first_villager) as usize) { return v.name.clone(); }
+        if key.is_none() || key.as_str() == "villager" || key.as_str() == "person" { grammar::person_name(library(), w.seed(), id.0 as u64) } else { text::title_case(&key.as_str().replace('_', " ")) }
     }
     /// Values for the grammar slots of one binding. `name` = the new thing, `title` = the title of the event itself.
     pub(super) fn slots(&self, w: &dyn WorldRead, b: &Bindings, name: &str, title: &str) -> Slots {
@@ -220,7 +241,7 @@ impl Director {
         let law = b.law.and_then(|id| w.laws().iter().find(|l| l.id == id)).map(|l| l.name.clone()).unwrap_or_default();
         Slots { actor: if b.b.is_none() { String::new() } else { self.person_name(w, b.b) }, victim: self.person_name(w, b.a), species, species_pl, other,
             place: if b.has_place { grammar::place_name(lib, w, b.place) } else { String::new() }, block: if b.thing.key.is_some() && reg.exists(b.thing) { reg.name(b.thing).to_lowercase() } else { String::new() },
-            belief, count: b.count, ago: if b.when > 0 || b.count > 0 { grammar::ago(tick, b.when, w.settings().ticks_per_day(), 0) } else { String::new() }, title: self.title.clone(), name: name.to_string(), event, law }
+            belief, count: b.count, ago: if b.when > 0 || b.count > 0 { grammar::ago(tick, b.when, w.settings().ticks_per_day(), 0) } else { String::new() }, title: self.title.clone(), name: name.to_string(), event, law, god: if b.belief.is_some() { grammar::god_name(lib, w.seed(), b.belief) } else { String::new() } }
     }
     /// The channel the player leans on hardest, for titles.
     pub(super) fn top_channel(&self) -> Channel {

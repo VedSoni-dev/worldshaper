@@ -25,7 +25,9 @@ impl World {
     }
     pub fn give_stack(&mut self, st: ItemStack) {
         let reg = self.reg.clone();
-        let left = self.inv.add(&reg, st.clone());
+        let mut left = self.inv.add(&reg, st.clone());
+        // a full pack overflows into the bags of a pack animal beside you
+        if left > 0 { left = inventory::pack_add(self, ItemStack { count: left, ..st.clone() }); }
         if left > 0 { let at = self.player.pos + Vec3::new(0.0, 1.0, 0.0); if let Some(id) = self.drop_item(at, ItemStack { count: left, ..st }, Vec3::ZERO) && let Some(e) = self.ents.get_mut(id) { e.cool[0] = (self.tick + 40) as u32; } }
         else { let at = self.player.pos; self.sound(at, sym!("pickup"), 0.4, 1.0); }
     }
@@ -57,7 +59,7 @@ fn law_signature(laws: &[Law]) -> u64 {
 
 /// Once per tick after ops: if the law set changed, refresh dials, the laws view and the registry.
 pub(crate) fn refresh_laws(w: &mut World, force: bool) {
-    let sig = law_signature(&w.law.laws);
+    let sig = law_signature(&w.law.laws) ^ (w.law.version() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     if sig != w.law_sig || force {
         w.law_sig = sig;
         w.laws_view.clone_from(&w.law.laws);
@@ -72,14 +74,8 @@ pub(crate) fn refresh_laws(w: &mut World, force: bool) {
 /// Recompute effective properties from the active World-scope laws and tell everyone who caches them.
 pub(crate) fn rebuild_registry(w: &mut World) {
     w.registry_dirty = false;
-    let mut mods: Vec<PropMod> = Vec::new();
-    let mut laws: Vec<&Law> = w.law.laws.iter().filter(|l| matches!(l.status, LawStatus::Active | LawStatus::Locked) && l.scope == LawScope::World).collect();
-    laws.sort_by_key(|l| l.id);
-    for l in laws { for m in &l.mods {
-        let mut m = m.clone();
-        if l.strength < 100 && matches!(m.op, Math::Add | Math::Sub) { m.v = (m.v as u32 * l.strength as u32 / 100) as u8; }
-        mods.push(m);
-    } }
+    // scaled by strength and wildness, World-scope laws only, in LawId order
+    let mods: Vec<PropMod> = w.law.prop_mods();
     let refs: Vec<&PropMod> = mods.iter().collect();
     Arc::make_mut(&mut w.reg).rebuild(&refs);
     refresh_ids(w);
@@ -350,7 +346,7 @@ pub(crate) fn save_building(w: &mut World, a: BlockPos, b: BlockPos, name: &str)
     if palette.len() < 2 { inventory::deny(w, "There is nothing there to save."); return; }
     let mut key = Sym::slug(&name); let mut n = 2;
     while key.is_none() || w.reg.structure(key).is_some() { key = Sym::slug(&format!("{name} {n}")); n += 1; if n > 99 { return; } }
-    let def = StructureDef { key, name: name.clone(), tags: vec![sym!("built")], size: (size.0 as u8, size.1 as u8, size.2 as u8), palette, layers, sink: 0, origin: Origin::Player { parents: vec![], words: name.clone() } };
+    let def = StructureDef { key, name: name.clone(), tags: vec![sym!("built")], size: (size.0 as u8, size.1 as u8, size.2 as u8), palette, layers, sink: 0, origin: Origin::Player { parents: vec![], words: name.clone() }, ..Default::default() };
     let o = def.origin.clone();
     if let Some(t) = register(w, Creation::Building(def), o) { w.emit(lo, EntityId::PLAYER, EventKind::Created { thing: t, how: Verb::Build, words: name.clone() }); w.toast(&name, "Saved to your Creations.", sym!("page")); w.hud_dirty = true; }
 }

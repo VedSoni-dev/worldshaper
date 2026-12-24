@@ -13,14 +13,14 @@ struct Core {
     forming: Vec<FormingJob>, forming_serial: u32, stamps: Vec<StampJob>, chests: BTreeMap<BlockPos, Chest>, people: Vec<Appearance>,
     active: Vec<ColumnPos>, bases: Vec<(BlockPos, u16, u32)>,
     events: Vec<Event>, events_prev: Vec<Event>, carry: u32, carry_prev: u32, think_mark: u32, changes: Vec<CellChange>,
-    retired: Vec<Thing>, skip: u32,
+    retired: Vec<Thing>, skip: u32, packs: BTreeMap<u32, (BlockPos, Chest)>, signs: BTreeMap<BlockPos, String>,
 }
 
 fn core_of(w: &World) -> Core {
     Core { v: VERSION, profile: w.profile.clone(), player: w.player.clone(), inv: w.inv.clone(), time: w.time.clone(), next_entity: w.ents.next_id,
         forming: w.forming.clone(), forming_serial: w.forming_serial, stamps: w.stamps.clone(), chests: w.chests.clone(), people: w.people.clone(),
         active: w.cols.order.clone(), bases: w.bases.clone(), events: w.events.clone(), events_prev: w.events_prev.clone(), carry: w.carry as u32, carry_prev: w.carry_prev as u32, think_mark: w.think_mark as u32,
-        changes: w.changes.clone(), retired: w.retired.clone(), skip: w.skip }
+        changes: w.changes.clone(), retired: w.retired.clone(), skip: w.skip, packs: w.packs.clone(), signs: w.signs.clone() }
 }
 
 fn enc<T: Serialize>(v: &T) -> Vec<u8> { postcard::to_allocvec(v).unwrap_or_default() }
@@ -95,6 +95,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         if pl.target.is_some_and(|t| !ok_pos(&t.0)) { pl.target = None; }
         if pl.crate_open.is_some_and(|b| !ok_pos(&b)) { pl.crate_open = None; }
         pl.hint = ws_types::text::clean(&pl.hint, limits::LORE_LEN);
+        if !pl.scale.is_finite() || !(0.3..=2.5).contains(&pl.scale) { pl.scale = 1.0; }
         if !pl.eye.is_finite() || !pl.step_acc.is_finite() || !pl.air_peak.is_finite() { pl.eye = crate::player::EYE; pl.step_acc = 0.0; pl.air_peak = pl.pos.y; }
         let i = pl.input; if ![i.dir[0], i.dir[1], i.yaw, i.pitch, i.rise].iter().all(|v| v.is_finite()) { pl.input = MoveInput::default(); }
         pl.spells.truncate(24); pl.spells.retain_mut(|s| { let mut c = Creation::Spell(s.clone()); let ok = validate::creation(&mut c, &reg).is_ok(); if let Creation::Spell(d) = c { *s = d; } ok });
@@ -114,6 +115,11 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         w.profile = c.profile; w.player = c.player; w.inv = c.inv; w.time = c.time; w.ents.next_id = c.next_entity.max(2);
         w.forming = c.forming; w.forming_serial = c.forming_serial; w.stamps = c.stamps; w.chests = c.chests; w.people = c.people; w.must_have = c.active; w.bases = c.bases;
         w.events = c.events; w.events_prev = c.events_prev; w.carry = (c.carry as usize).min(w.events.len()); w.carry_prev = (c.carry_prev as usize).min(w.events_prev.len()); w.think_mark = (c.think_mark as usize).min(w.events.len());
+        c.packs.retain(|_, v| ok_pos(&v.0)); while c.packs.len() > 64 { c.packs.pop_last(); }
+        for (_, ch) in c.packs.values_mut() { ch.slots.resize(crate::inventory::PACK_SLOTS, ItemStack::default()); for s in &mut ch.slots { clean_stack(&reg, s); } }
+        c.signs.retain(|k, _| ok_pos(k)); while c.signs.len() > 4096 { c.signs.pop_last(); }
+        for t in c.signs.values_mut() { *t = ws_types::text::clean(t, 120); }
+        w.packs = c.packs; w.signs = c.signs;
         w.changes = c.changes; w.retired = c.retired; w.skip = c.skip.min(200_000);
     } else {
         // no usable player record: wake at the start with whatever the world remembers

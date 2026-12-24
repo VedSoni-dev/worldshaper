@@ -12,14 +12,14 @@ const ENTITY: u64 = 0xD1;
 
 /// Values for `{actor} {victim} {species} {other} {place} {block} {belief} {count} {ago} {title} {name} {event} {law}`.
 #[derive(Clone, Default, Debug)]
-pub struct Slots { pub actor: String, pub victim: String, pub species: String, pub species_pl: String, pub other: String, pub place: String, pub block: String, pub belief: String, pub count: u32, pub ago: String, pub title: String, pub name: String, pub event: String, pub law: String }
+pub struct Slots { pub actor: String, pub victim: String, pub species: String, pub species_pl: String, pub other: String, pub place: String, pub block: String, pub belief: String, pub count: u32, pub ago: String, pub title: String, pub name: String, pub event: String, pub law: String, /** The power a belief is about, named once per belief. */ pub god: String }
 
 fn slot<'a>(s: &'a Slots, name: &str, num: &'a mut String) -> Option<&'a str> {
     fn or<'a>(v: &'a str, d: &'a str) -> &'a str { if v.is_empty() { d } else { v } }
     Some(match name {
         "actor" => or(&s.actor, "someone"), "victim" => or(&s.victim, "a neighbour"), "species" => or(&s.species, "wild thing"), "other" => or(&s.other, "the others"),
         "place" => or(&s.place, "the valley"), "block" => or(&s.block, "the ground"), "belief" => or(&s.belief, "the old saying"), "ago" => or(&s.ago, "not long ago"),
-        "title" => or(&s.title, "the Newcomer"), "name" => or(&s.name, "it"), "event" => or(&s.event, "what happened"), "law" => or(&s.law, "the way of things"),
+        "title" => or(&s.title, "the Newcomer"), "name" => or(&s.name, "it"), "event" => or(&s.event, "what happened"), "law" => or(&s.law, "the way of things"), "god" => or(&s.god, "the old powers"),
         "count" => { *num = s.count.to_string(); num.as_str() }
         // Plural ending for whatever was counted: "{count} day{s}".
         "s" => if s.count == 1 { "" } else { "s" },
@@ -84,15 +84,28 @@ pub fn word(lib: &Library, symbol: &str, seed: u64, event: u64, tone: Tone, s: &
 /// Fill a literal text (law names and texts).
 pub fn fill_text(lib: &Library, text: &str, seed: u64, event: u32, tone: Tone, s: &Slots) -> String { let mut out = String::new(); fill(lib, text, seed, event as u64, tone, s, 1, &mut out); trim(out, MAX_TEXT) }
 
-/// `<adjective> <feature>` from the region; authored places (prehistory) keep their names.
+/// The nth alternative of a rule as a plain word (no expansion). Tables used this way hold exactly `NAME_TABLE` words.
+fn nth<'a>(lib: &'a Library, symbol: &str, n: usize) -> &'a str { lib.grammar.get(symbol).filter(|a| !a.is_empty()).map(|a| a[n % a.len()].text.as_str()).unwrap_or("") }
+/// Size of the place-name tables. With `x + 6 z` as the index, no two regions within four steps of each other share a word.
+pub const NAME_TABLE: usize = 31;
+/// A region's name: a compound ("Thornwick") or `<adjective> <feature>` ("Low Fen"), endings and features by biome.
+/// Authored places (prehistory) keep their names. Neighbouring regions never share a root or an adjective.
 pub fn place_name(lib: &Library, w: &dyn WorldRead, r: RegionId) -> String {
     for p in &lib.prehistory { if !p.place.is_empty() && RegionId::of(BlockPos::new(p.at.0, 0, p.at.1)) == r { return p.place.clone(); } }
     let (cx, cz) = r.center(); let key = rng::hash_pos(0x9_1ACE, r.x, 0, r.z); let s = Slots::default();
-    let biome = w.biome(cx, cz); let by_biome = format!("place.feature.{biome}");
-    let feature = word(lib, if lib.has(&by_biome) { &by_biome } else { "place.feature" }, w.seed(), key, Tone::Any, &s);
-    let adj = word(lib, "place.adj", w.seed(), key, Tone::Any, &s);
-    if adj.is_empty() || feature.is_empty() { format!("the land at {cx}, {cz}") } else { format!("{} {}", cap(&adj), cap(&feature)) }
+    let i = (r.x as i64 + 6 * r.z as i64 + (rng::hash2(w.seed(), 0x9_1ACE) % NAME_TABLE as u64) as i64).rem_euclid(NAME_TABLE as i64) as usize;
+    let biome = w.biome(cx, cz); let by = |pre: &str| { let b = format!("{pre}.{biome}"); if lib.has(&b) { b } else { pre.to_string() } };
+    if rng::hash2(key, w.seed()) % 5 < 3 {
+        let (root, end) = (nth(lib, "place.root", i), word(lib, &by("place.suffix"), w.seed(), key, Tone::Any, &s));
+        if !root.is_empty() && !end.is_empty() { return format!("{}{end}", cap(root)); }
+    }
+    let (adj, feature) = (nth(lib, "place.adj", i), word(lib, &by("place.feature"), w.seed(), key, Tone::Any, &s));
+    if adj.is_empty() || feature.is_empty() { format!("the land at {cx}, {cz}") } else { format!("{} {}", cap(adj), cap(&feature)) }
 }
+/// A person's full name from the world's syllables; the same key always gives the same person.
+pub fn person_name(lib: &Library, seed: u64, key: u64) -> String { let n = word(lib, "person.name", seed, key, Tone::Any, &Slots::default()); if n.is_empty() { "A stranger".into() } else { n } }
+/// The name of the power behind a belief.
+pub fn god_name(lib: &Library, seed: u64, topic: Sym) -> String { word(lib, "god.name", seed, topic.stable_hash(), Tone::Any, &Slots::default()) }
 /// "today", "yesterday", "4 days ago".
 pub fn ago(now: u64, then: u64, day: u64, bias: u32) -> String {
     let d = (now.saturating_sub(then) + bias as u64) / day.max(1);

@@ -30,7 +30,7 @@ impl Session {
         if let Some(r) = self.m.readout(id) { println!("       → {r}"); }
     }
     fn wait(&mut self, ticks: u64, why: &str) { println!("\n   … {why} …"); self.w.run(&mut self.m, ticks); self.flush(); }
-    fn to_hour(&mut self, h: f32, why: &str) { println!("\n   … {why} …"); while (self.w.hour() - h).abs() > 0.02 { self.w.step(&mut self.m); } self.flush(); }
+    fn until_hour(&mut self, h: f32, why: &str) { println!("\n   … {why} …"); while (self.w.hour() - h).abs() > 0.02 { self.w.step(&mut self.m); } self.flush(); }
     fn ops(&mut self) {
         for op in self.w.ops.drain(..) {
             match op { Op::Record(e) => println!("   [book] {}: {} — {} (cause: {})", e.kind.label(), e.title, e.text, e.cause.line), Op::Toast { title, text, .. } => println!("   [toast] {title} · {text}"), Op::GiveItem { thing, count, .. } => println!("   [given] {count} x {}", thing.key), _ => {} }
@@ -45,7 +45,7 @@ fn main() {
     s.w.run(&mut s.m, 1);
 
     println!("WRENFOLD, day 1. You woke on the knoll at dawn.");
-    s.to_hour(7.0, "an hour passes; you walk down to the bridge");
+    s.until_hour(7.0, "an hour passes; you walk down to the bridge");
     s.go("pip");
     s.say("pip", "hello");
     s.say("pip", "who are you?");
@@ -115,11 +115,11 @@ fn main() {
     s.say("odra", "what do they call me?");
     s.say("odra", "i am a god");
 
-    s.to_hour(12.5, "the noon bell; everyone gathers on the square");
+    s.until_hour(12.5, "the noon bell; everyone gathers on the square");
     s.ops();
 
     // Night: the moon.
-    s.to_hour(21.2, "the day goes by. Night falls and the moon is up");
+    s.until_hour(21.2, "the day goes by. Night falls and the moon is up");
     s.go("tam");
     s.say("tam", "good evening");
     s.say("tam", "the moon is a god");
@@ -130,7 +130,7 @@ fn main() {
     s.w.event(EntityId::PLAYER, BlockPos::new(0, 100, -90), EventKind::BellRung);
     s.w.run(&mut s.m, 400); s.flush(); s.ops();
 
-    s.to_hour(8.0, "the night passes");
+    s.until_hour(8.0, "the night passes");
     s.ops();
     s.go("sela");
     s.say("sela", "morning");
@@ -146,7 +146,7 @@ fn main() {
     s.say("kessa", "goodbye");
 
     println!("\n   … you ring the bell again at noon …");
-    s.to_hour(12.6, "noon");
+    s.until_hour(12.6, "noon");
     s.ops();
     println!("\nBELIEFS IN WRENFOLD");
     for (topic, text, holders, sure) in s.m.beliefs() { if holders >= 2 { println!("  {holders:>2} hold, {sure:>2} sure: {text}   [{topic}]"); } }

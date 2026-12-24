@@ -248,8 +248,12 @@ impl MindState {
         let (opp, opp_id) = self.opposing(v, &c);
         // What they saw with their own eyes is not argued away.
         let seen_otherwise = opp_id != NO_CLAIM && self.people[v as usize].belief(opp_id).is_some_and(|b| b.flags & B_SEEN != 0);
-        let raw = if seen_otherwise { 0 } else { raw };
-        let delta = raw - opp as i32 / 2;
+        // Someone who has dug in against the whole square hears it at half strength and weighs their own view in full.
+        let dug_in = opp_id != NO_CLAIM && self.people[v as usize].belief(opp_id).is_some_and(|b| b.flags & B_DISSENT != 0);
+        let raw = if seen_otherwise { 0 } else if dug_in { raw / 2 } else { raw };
+        let delta = raw - if dug_in { opp as i32 } else { opp as i32 / 2 };
+        // Being told again by people they trust wears the objection down a little each time.
+        if dug_in && delta <= 0 && t >= 70 && let Some(b) = self.people[v as usize].beliefs.iter_mut().find(|b| b.claim == opp_id) { b.conf = b.conf.saturating_sub(4); }
         // Why it fell short, most telling reason first.
         if delta < 25 {
             let grudge = self.people[v as usize].grudge(speaker);
@@ -412,7 +416,8 @@ impl MindState {
             let conf = p.conf(best.1) as u32 * 100 + p.traits[TALKATIVE] as u32;
             match sermons.iter_mut().find(|s| s.0 == best.1) { Some(s) => { if conf > s.2 { s.1 = v; s.2 = conf; } } None => { let _ = sermons.try_push((best.1, v, conf)); } }
         }
-        sermons.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
+        // The newest idea is heard first (and is the one said aloud): fewest holders, then the surest preacher.
+        sermons.sort_by(|a, b| { let h = |c: u16| self.stats.get(c as usize).map(|s| s.holders).unwrap_or(0); h(a.0).cmp(&h(b.0)).then(b.2.cmp(&a.2)).then(a.0.cmp(&b.0)) });
         let mut spoken = 0;
         for (cid, champ, _) in sermons {
             let rec = self.claims[cid as usize];
@@ -437,7 +442,10 @@ impl MindState {
                 let s = Slots { claim: cid, to: NOBODY, ..Default::default() };
                 self.speak(champ, "preach", why, &s, tick, cid as u64, false, ops);
                 if let Some((l, _)) = swayed.iter().copied().filter(|x| x.1 >= 25).max_by_key(|x| x.1) { self.speak(l, "react", "believe", &s, tick, 7 + cid as u64, false, ops); }
-                if let Some((l, _)) = swayed.iter().copied().filter(|x| x.1 < 10).min_by_key(|x| x.1) { let d = self.people[l as usize].beliefs.iter().any(|b| b.claim != cid && b.flags & B_DISSENT != 0); self.speak(l, if d { "bark" } else { "react" }, if d { "dissent" } else { "doubt" }, &s, tick, 9 + cid as u64, false, ops); }
+                if let Some((l, _)) = swayed.iter().copied().filter(|x| x.1 < 10).min_by_key(|x| x.1) {
+                    let d = rec.claim.pred.is_faith() && self.people[l as usize].beliefs.iter().any(|b| b.claim != cid && b.flags & B_DISSENT != 0);
+                    self.speak(l, if d { "bark" } else { "react" }, if d { "dissent" } else if rec.claim.pred.is_faith() { "doubt" } else { "doubt_plain" }, &s, tick, 9 + cid as u64, false, ops);
+                }
             }
         }
         // Stories about what you did travel here too, at half weight.
@@ -467,7 +475,9 @@ impl MindState {
     // ---------- counting heads: rumour, custom, dogma, faded ----------
     pub(crate) fn recount(&mut self, cid: u16) {
         let (mut h, mut s, mut c) = (0u8, 0u8, 0u8);
-        for p in &self.people { let x = p.conf(cid); if x >= 30 { h += 1; } if x >= 60 { s += 1; } if x >= 70 { c += 1; } }
+        for p in &self.people { let x = p.conf(cid); if x >= 30 { h += 1; }
+        if x >= 60 { s += 1; }
+        if x >= 70 { c += 1; } }
         if let Some(st) = self.stats.get_mut(cid as usize) { st.holders = h; st.strong = s; st.convinced = c; }
     }
     /// (topic hash, percent of villagers holding it) for the world signature.
@@ -521,7 +531,8 @@ impl MindState {
         for g in &recs { if !tellers.contains(&g.from) && !tellers.is_full() { tellers.push(g.from); } }
         for t in tellers {
             let mut heard: ArrayVec<Vid, 4> = ArrayVec::new(); let mut more = 0;
-            for g in recs.iter().filter(|g| g.from == t) { if heard.contains(&g.to) { continue; } if heard.is_full() { more += 1; } else { heard.push(g.to); } }
+            for g in recs.iter().filter(|g| g.from == t) { if heard.contains(&g.to) { continue; }
+            if heard.is_full() { more += 1; } else { heard.push(g.to); } }
             let names: Vec<&str> = heard.iter().map(|v| self.first_name(*v)).collect();
             let who = if t == PLAYER { "You".to_string() } else { self.first_name(t).to_string() };
             let list = match names.len() { 0 => continue, 1 => names[0].to_string(), _ => format!("{} and {}", names[..names.len() - 1].join(", "), names[names.len() - 1]) };
@@ -641,8 +652,9 @@ impl MindState {
             let f = &self.factions[fi]; if !f.alive || !matches!(f.kind, FactionKind::Religion | FactionKind::Doubters) { continue; }
             let Some(&cid) = f.tenets.first() else { continue; };
             let (mut sum, mut n) = (0u32, 0u32);
-            for v in 0..self.people.len() { let c = self.people[v].conf(cid); if c >= 70 { self.people[v].faith = fi as u8; } if self.people[v].faith == fi as u8 { if c < 30 { self.people[v].faith = 255; } else { sum += c as u32; n += 1; } } }
-            let fervor = if n == 0 { 0 } else { (sum / n) as u8 };
+            for v in 0..self.people.len() { let c = self.people[v].conf(cid); if c >= 70 { self.people[v].faith = fi as u8; }
+            if self.people[v].faith == fi as u8 { if c < 30 { self.people[v].faith = 255; } else { sum += c as u32; n += 1; } } }
+            let fervor = sum.checked_div(n).unwrap_or(0) as u8;
             // The founder's other devout convictions become tenets.
             let founder = f.founder; let mut add: ArrayVec<u16, 4> = ArrayVec::new();
             if (founder as usize) < self.people.len() { for b in self.people[founder as usize].beliefs.iter().filter(|b| b.conviction() && b.claim != cid) { if let Some(r) = self.claims.get(b.claim as usize) && !r.old && (r.claim.pred.is_faith() || r.claim.pred == Pred::IsForbidden || r.claim.pred == Pred::Causes) { let _ = add.try_push(b.claim); } } }

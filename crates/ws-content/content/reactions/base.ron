@@ -6,10 +6,9 @@
 // ---- opposed pairs ----
 (id: "crack", clash: (Heat, Cold), min: 30, adds: [(Brittle, 30)], adj: "Cracked", pat: Cracks, note: "Heat and cold fought inside it and cracked it: it is brittle now."),
 (id: "smolder", clash: (Wet, Flammable), min: 30, act: Smoke, adj: "Smouldering", tint: 0x6A6660, note: "Too wet to burn, too dry to stay calm: it smoulders."),
-(id: "hover", clash: (Mass, Flying), min: 30, adds: [(Levity, 35)], adj: "Hovering", note: "Too heavy to fly, too light to fall: it hovers just off the ground."),
+(id: "hover", clash: (Mass, Flying), floor: 55, min: 20, adds: [(Levity, 35)], adj: "Hovering", note: "Too heavy to fly, too light to fall: it hovers just off the ground."),
 (id: "twilight", clash: (Glow, Dread), min: 40, adds: [(Stealth, 20), (Magic, 10)], adj: "Twilight", tint: 0x5A4A7A, note: "Light and dread cancel into an uneasy twilight."),
 (id: "unease", clash: (Sacred, Dread), min: 30, adds: [(Magic, 20)], adj: "Uneasy", inst: 8, note: "The holy and the dreadful will not settle: it hums with stray magic."),
-(id: "nerve", clash: (Aggressive, Fearful), min: 30, adds: [(Speed, 15), (Senses, 15)], adj: "Skittish", note: "Rage and fear together make it quick and jumpy."),
 
 // ---- emergent reactions ----
 (id: "steam", needs: [(Heat, 40), (Wet, 40)], adds: [(Levity, 25)], act: Steam, adj: "Steam", weak: Cold, pat: Swirl, tint: 0xD8DCE0, note: "Steam: heat meets water, so it hisses and gives off vapour."),
@@ -27,14 +26,14 @@
 (id: "venom", needs: [(Toxic, 40)], any: [(Edible, 40), (Sharp, 40)], kinds: [Creature, Item], act: Poison, adj: "Bitter", pat: Dots, note: "Bitter: its bite or its taste carries poison."),
 (id: "plague", needs: [(Toxic, 40), (Spread, 20)], kinds: [Block], adds: [(Dread, 15)], adj: "Plague", weak: Heat, pat: Dots, inst: 6, note: "Plague: poison that spreads. Fire stops it."),
 (id: "boom", needs: [(Flammable, 60)], any: [(Charged, 30), (Heat, 60), (Explosive, 20)], act: Explode, adj: "Blast", weak: Wet, inst: 10, note: "Blast: fuel with a spark inside. It goes off."),
-(id: "thump", needs: [(Bouncy, 40), (Mass, 40)], kinds: [Block, Creature], act: Thump, adj: "Thunder", note: "Thunder: heavy and springy, it throws things into the air."),
+(id: "thump", needs: [(Bouncy, 40), (Mass, 60)], kinds: [Block, Creature], act: Thump, adj: "Thunder", note: "Thunder: heavy and springy, it throws things into the air."),
 (id: "spring", needs: [(Bouncy, 40), (Alive, 40)], kinds: [Creature], adds: [(Jump, 40)], adj: "Spring", note: "Spring: a bounce with legs. It leaps."),
 (id: "chime", needs: [(Hard, 40), (Brittle, 40)], any: [(Loud, 20), (Glow, 20), (Value, 40)], kinds: [Block, Item, Creature], adds: [(Loud, 20)], act: Chime, adj: "Bell", note: "Bell: hard and brittle, it rings when struck and startles timid creatures."),
 (id: "cling", needs: [(Sticky, 40)], any: [(Flammable, 40), (Toxic, 40), (Heat, 40)], adds: [(Sticky, 20)], adj: "Tar", weak: Wet, note: "Tar: it clings, and so does whatever it carries."),
 (id: "honey", needs: [(Charm, 40), (Edible, 40)], kinds: [Creature, Block], adds: [(Charm, 20), (Tameable, 20)], act: Befriend, adj: "Honey", note: "Honey: sweet and lovely. Creatures follow it."),
 (id: "wild", needs: [(Magic, 45)], lacks: [(Sacred, 40)], wild: true, adj: "Odd", pat: Runes, note: "Odd: magic bent two of its properties in ways nobody chose."),
 (id: "wake", wake: true, kinds: [Block, Item], adds: [(Alive, 30), (Growth, 10), (Charm, 10)], act: Squeak, adj: "Living", weak: Cold, pat: Weave, note: "Living: something alive went into something that was not. It breathes, and complains when struck."),
-(id: "prism", needs: [(Glow, 40)], lacks: [(Opaque, 45), (Alive, 30)], kinds: [Block], adds: [(Charm, 30)], act: Sparkle, adj: "Prism", pat: Facets, note: "Prism: light through something clear. It throws sparkles."),
+(id: "prism", needs: [(Glow, 40), (Solid, 50), (Hard, 15)], lacks: [(Opaque, 45), (Alive, 30)], kinds: [Block], adds: [(Charm, 30)], act: Sparkle, adj: "Prism", pat: Facets, note: "Prism: light through something clear. It throws sparkles."),
 (id: "jewel", needs: [(Hard, 50), (Value, 50), (Glow, 25)], adds: [(Charm, 25), (Value, 15)], act: Sparkle, adj: "Jewel", pat: Facets, note: "Jewel: hard, precious and bright. It glitters."),
 (id: "quake", needs: [(Mass, 60), (Loud, 40)], kinds: [Block, Creature], act: Thump, adj: "Quake", note: "Quake: so heavy and loud the ground jumps."),
 (id: "blight", needs: [(Decay, 40), (Alive, 30)], kinds: [Block, Creature], act: Wither, adj: "Blight", weak: Heat, pat: Pores, note: "Blight: living rot. Plants near it wither."),

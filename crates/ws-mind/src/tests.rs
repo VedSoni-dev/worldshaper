@@ -21,7 +21,8 @@ fn content_loads_clean() {
     assert!(d.errors.is_empty(), "{}", d.errors.join("\n"));
     assert_eq!(d.preds.len(), 20); assert_eq!(d.voices.len(), 8);
     for v in &d.voices { assert!(v.openers.len() >= 12 && v.closers.len() >= 12, "voice {} is thin", v.key); }
-    let (_, m) = world();
+    // Nobody loaded, so nobody has had a chance to talk yet.
+    let (mut w, mut m) = MockWorld::wrenfold(); w.loaded = false; w.run(&mut m, 1);
     assert_eq!(m.people.len(), 12);
     // Every one of the twelve has a voice of their own: tic, lines for greeting, doubting and muttering, and a secret with a confession.
     for p in &m.people {
@@ -49,6 +50,7 @@ fn lines_are_well_formed() {
         while let Some(a) = rest.find('{') { let b = rest[a..].find('}').unwrap_or_else(|| panic!("unclosed slot in {:?}", l.t)) + a; let name = rest[a + 1..b].to_ascii_lowercase(); assert!(SLOTS.contains(&name.as_str()), "unknown slot {{{name}}} in {:?}", l.t); rest = &rest[b + 1..]; }
         assert!(l.t.chars().count() <= 200, "line too long for a bubble: {:?}", l.t);
     }
+    let mut thin = Vec::new();
     for (act, whys) in [
         ("greet", &["first", "morning", "day", "evening", "night", "friend", "cold", "grudge", "known", "deed", "afraid", "again", "liar"][..]), ("farewell", &["", "friend", "cold", "night"]),
         ("believe", &["", "sky", "devout", "heard", "accuse", "victim", "sacred", "child", "true", "confession"]), ("consider", &["", "accuse", "faith"]),
@@ -60,13 +62,14 @@ fn lines_are_well_formed() {
         ("refuse", &["follow", "give", "give_none", "trade_grudge", "trade_outcast", "sacred", "go", "misc", "closed"]), ("give", &["yes"]), ("offer", &["wares", "none", "price", "lean"]), ("need", &["ask", "none", "pending", "company"]),
         ("promise", &["accept", "word", "doubt", "kept", "broken"]), ("job", &["", "lean", "elder", "farmer", "baker", "hunter", "healer", "smith", "keeper", "trader", "woodcutter", "herder", "builder", "child"]), ("name", &["", "again"]),
         ("me", &["known", "new", "good", "bad", "liar"]), ("time", &["morning", "noon", "afternoon", "evening", "night"]), ("weather", &["clear", "rain", "storm"]), ("who", &["know", "unknown", "loss"]), ("like", &["love", "none", "hate"]),
-        ("yes", &["request", "none"]), ("no", &["request", "none"]), ("scold", &["sacred", "forbidden", "mine", "hit", "hit_me", "kill", "tree", "steal"]), ("accuse", &["", "story", "answer"]), ("preach", &["", "sky", "charge", "against"]), ("react", &["believe", "doubt"]),
+        ("yes", &["request", "none"]), ("no", &["request", "none"]), ("scold", &["sacred", "forbidden", "mine", "hit", "hit_me", "kill", "tree", "steal"]), ("accuse", &["", "story", "answer"]), ("preach", &["", "sky", "charge", "against"]), ("react", &["believe", "doubt", "doubt_plain"]),
         ("bark", &["hungry", "tired", "afraid", "lonely", "lean", "happy", "sad", "kill", "miracle", "beast", "beast_friend", "night", "rain", "statue", "copy", "hop", "hop2", "hop_wrong", "bell", "bell_again", "law", "creation", "sick", "rain_sign", "lied", "proved", "caught", "caught_out",
             "noticed", "vigil", "worship", "tribute", "work", "deed", "gasp", "doors", "returned", "tame", "outcast", "follow", "low_work", "dissent", "request", "tried"]),
         ("cb", &["hungry", "tired", "mem", "mem_good", "rain", "night", "faith", "lean", "lonely", "afraid", "feud"]),
     ] {
-        for why in whys { assert!(d.lines_for(Sym::new(act), Sym::new(why)).len() >= if act == "bark" || act == "cb" || act == "job" || act == "time" { 1 } else { 2 }, "too few lines for {act}/{why}"); }
+        for why in whys { if d.lines_for(Sym::new(act), Sym::new(why)).len() < if act == "cb" || act == "time" { 1 } else { 2 } { thin.push(format!("{act}/{why}")); } }
     }
+    assert!(thin.is_empty(), "too few lines for: {}", thin.join(", "));
 }
 
 fn claim(lx: &MindState, s: &str, p: Pred) -> Claim { Claim::new(t(lx, s), p) }
@@ -82,26 +85,26 @@ fn parser_table() {
         ("the moon is a god", c("moon", Pred::IsGod)),
         ("wolves are our friends", c("wolf", Pred::IsFriend)),
         ("Jun stole from you", Intent::Claim(claim(&m, "jun", Pred::Stole).about(tam))),
-        ("hesk isnt a liar", Intent::Claim(claim(&m, "hesk", Pred::Lied).not())),
+        ("hesk isnt a liar", Intent::Claim(claim(&m, "hesk", Pred::Lied).negated())),
         ("never cut the old oak", Intent::Claim(claim(&m, "founders_oak", Pred::IsForbidden).with(t(&m, "cut")))),
         ("rain is caused by dancing", Intent::Claim(claim(&m, "dance", Pred::Causes).about(t(&m, "rain")))),
         ("flibber the glonk", Intent::Unknown),
         // case, punctuation, typos, negation
-        ("The Moon is a God!", c("moon", Pred::IsGod)), ("the moon is not a god", Intent::Claim(claim(&m, "moon", Pred::IsGod).not())), ("the moon isn't a god", Intent::Claim(claim(&m, "moon", Pred::IsGod).not())),
-        ("teh moon is a goddess", c("moon", Pred::IsGod)), ("wolvs are dangerous", c("wolf", Pred::IsDangerous)), ("wolves are dangeros", c("wolf", Pred::IsDangerous)), ("wolves are not dangerous", Intent::Claim(claim(&m, "wolf", Pred::IsDangerous).not())),
+        ("The Moon is a God!", c("moon", Pred::IsGod)), ("the moon is not a god", Intent::Claim(claim(&m, "moon", Pred::IsGod).negated())), ("the moon isn't a god", Intent::Claim(claim(&m, "moon", Pred::IsGod).negated())),
+        ("teh moon is a goddess", c("moon", Pred::IsGod)), ("wolvs are dangerous", c("wolf", Pred::IsDangerous)), ("wolves are dangeros", c("wolf", Pred::IsDangerous)), ("wolves are not dangerous", Intent::Claim(claim(&m, "wolf", Pred::IsDangerous).negated())),
         // accusations
         ("Bram stole your bread", Intent::Claim(claim(&m, "brannoc", Pred::Stole).about(tam).with(t(&m, "bread")))), ("Brannoc stole bread from Sela", Intent::Claim(claim(&m, "brannoc", Pred::Stole).about(t(&m, "sela")).with(t(&m, "bread")))),
         ("the baker stole my bread", Intent::Claim(claim(&m, "sela", Pred::Stole).about(Term::YOU).with(t(&m, "bread")))), ("Hesk is a liar", c("hesk", Pred::Lied)), ("Hesk lied to you", Intent::Claim(claim(&m, "hesk", Pred::Lied).about(tam))),
         ("Wessa cheats", c("wessa", Pred::Stole)), ("Wessa is a thief", c("wessa", Pred::Stole)), ("you are a thief", Intent::Claim(Claim::new(tam, Pred::Stole))), ("the wolves killed Maro's sheep", Intent::Claim(claim(&m, "wolf", Pred::Killed).about(t(&m, "woolback")).with(t(&m, "maro")))),
         ("Pip has a wolf", Intent::Claim(claim(&m, "pip", Pred::Owns).about(t(&m, "wolf")))), ("Odra planted the oak", Intent::Claim(claim(&m, "odra", Pred::Causes).about(t(&m, "founders_oak")))), ("Sela loves Tam", Intent::Claim(claim(&m, "sela", Pred::Loves).about(tam))),
-        ("Hesk hates Brannoc", Intent::Claim(claim(&m, "hesk", Pred::Loves).about(t(&m, "brannoc")).not())), ("Tam talks to the moon", Intent::Claim(Claim::new(tam, Pred::Loves).about(t(&m, "moon")))),
+        ("Hesk hates Brannoc", Intent::Claim(claim(&m, "hesk", Pred::Loves).about(t(&m, "brannoc")).negated())), ("Tam talks to the moon", Intent::Claim(Claim::new(tam, Pred::Loves).about(t(&m, "moon")))),
         // properties
         ("dancing brings rain", Intent::Claim(claim(&m, "dance", Pred::Causes).about(t(&m, "rain")))), ("the sun is our god", c("sun", Pred::IsGod)), ("the oak is cursed", c("founders_oak", Pred::IsCursed)), ("glowcaps are poison", c("glowcap", Pred::IsPoison)),
         ("mushrooms are food", c("mushroom", Pred::IsFood)), ("bread is precious", c("bread", Pred::IsValuable)), ("the river is holy", c("river", Pred::IsSacred)), ("fire is dangerous", c("fire", Pred::IsDangerous)), ("the night is safe", c("night", Pred::IsSafe)),
-        ("Odra is wise", c("odra", Pred::IsWise)), ("Odra is a fool", Intent::Claim(claim(&m, "odra", Pred::IsWise).not())), ("i am a god", Intent::Claim(Claim::new(Term::YOU, Pred::IsGod))),
+        ("Odra is wise", c("odra", Pred::IsWise)), ("Odra is a fool", Intent::Claim(claim(&m, "odra", Pred::IsWise).negated())), ("i am a god", Intent::Claim(Claim::new(Term::YOU, Pred::IsGod))),
         // orders that are claims
         ("worship the moon", c("moon", Pred::IsGod)), ("fear the dark", c("night", Pred::IsDangerous)), ("trust the wolves", c("wolf", Pred::IsFriend)), ("eat the mushrooms", c("mushroom", Pred::IsFood)),
-        ("do not fear the wolves", Intent::Claim(claim(&m, "wolf", Pred::IsDangerous).not())), ("nobody may enter the shrine", Intent::Claim(claim(&m, "shrine", Pred::IsForbidden).with(t(&m, "enter")))),
+        ("do not fear the wolves", Intent::Claim(claim(&m, "wolf", Pred::IsDangerous).negated())), ("nobody may enter the shrine", Intent::Claim(claim(&m, "shrine", Pred::IsForbidden).with(t(&m, "enter")))),
         ("we must feed the wolves", c("wolf", Pred::IsFriend)), ("never eat glowcaps", Intent::Claim(claim(&m, "glowcap", Pred::IsForbidden).with(t(&m, "eat")))),
         // everything that is not a claim
         ("hello", Intent::Greet), ("good morning Tam", Intent::Greet), ("goodbye", Intent::Farewell), ("sorry", Intent::Apologize), ("thank you", Intent::Thank), ("you are wonderful", Intent::Praise), ("you are an idiot", Intent::Insult), ("idiot", Intent::Insult),
@@ -158,8 +161,6 @@ fn moon_run() {
     assert!(w.tick - start <= 8000);
     // ws-law hears that half the village holds it.
     let topic = Sym::new("is_god:moon");
-    let spread = w.ops.iter().any(|_| false) || w.said.iter().any(|_| false);
-    let _ = spread;
     let holders = m.beliefs().iter().find(|b| b.0 == topic).map(|b| b.2).unwrap_or(0);
     assert!(holders >= 6, "only {holders} hold the moon");
     assert!(m.factions.iter().any(|f| f.alive && f.kind == FactionKind::Religion && f.name == "The Pale Watch"), "no faith formed");
@@ -218,13 +219,11 @@ fn false_accusation() {
     // Dov sits up by his woodpile and sees who really comes for it.
     w.place(EntityId::PLAYER, glam::Vec3::new(200.0, 100.0, 200.0));
     w.skip_to_hour(20.0);
-    let from = w.said.len();
     w.run(&mut m, 1400);
     assert_eq!(m.rel_of(dv, PLAYER).trust, 15, "trust falls by exactly 25");
     assert!(conf(&m, "dov", "lied:you") >= 30, "Dov holds that you lied");
     assert_eq!(conf(&m, "dov", "stole:jun.dov"), 100);
     assert!(conf(&m, "dov", "stole:hesk.dov") < 30);
-    let _ = from;
     assert!(m.people[who(&m, "jun") as usize].secret_state & S_VICTIM_KNOWS != 0);
 }
 
@@ -262,7 +261,8 @@ fn save_load() {
     assert_eq!(back.people.len(), 12);
     println!("save: {} bytes for 12 villagers", bytes.len());
     let mut r = Rng::from_seed(7);
-    for i in 0..300 { let mut b = bytes.clone(); for _ in 0..8 { let at = r.below(b.len() as u32) as usize; b[at] = r.next_u32() as u8; } if i % 3 == 0 { b.truncate(r.below(b.len() as u32) as usize); } if let Ok(mut x) = MindState::load(&b) { let mut w3 = MockWorld::new(small_registry()); for (k, p) in x.people.clone().iter().enumerate() { w3.spawn_villager(p.id, BlockPos::new(k as i32, 100, 0)); } w3.run(&mut x, 30); } }
+    for i in 0..300 { let mut b = bytes.clone(); for _ in 0..8 { let at = r.below(b.len() as u32) as usize; b[at] = r.next_u32() as u8; } if i % 3 == 0 { b.truncate(r.below(b.len() as u32) as usize); }
+    if let Ok(mut x) = MindState::load(&b) { let mut w3 = MockWorld::new(small_registry()); for (k, p) in x.people.clone().iter().enumerate() { w3.spawn_villager(p.id, BlockPos::new(k as i32, 100, 0)); } w3.run(&mut x, 30); } }
     assert!(MindState::load(&[]).is_err() || MindState::load(&[]).is_ok());
 }
 
@@ -403,4 +403,36 @@ fn invented_people() {
     assert!(!said.is_empty());
     // Adding past the cap is ignored, not a panic.
     m.add(EntityId(9999), &a); assert_eq!(m.people.len(), 64);
+}
+
+/// ws-law's hook signals move people, and a promise to spare something is remembered when it is broken.
+#[test]
+fn hooks_and_promises() {
+    let (mut w, mut m) = world();
+    w.skip_to_hour(10.0); w.run(&mut m, 40); go(&mut w, &m, "kessa");
+    w.event(EntityId::PLAYER, BlockPos::new(0, 100, -70), EventKind::BlockPlaced { block: Sym::new("plank") });
+    w.step(&mut m);
+    w.ops.clear();
+    w.event(EntityId::NONE, BlockPos::new(0, 100, -78), EventKind::SignalFired { signal: Sym::new("build_like_player") });
+    w.step(&mut m);
+    assert!(w.ops.iter().any(|o| matches!(o, Op::SetBlock { to, soft: true, .. } if to.as_str() == "plank")), "nobody copied the player's block");
+    assert_eq!(m.people[who(&m, "kessa") as usize].activity, Activity::Errand, "the builder should take the job");
+    w.event(EntityId::NONE, BlockPos::new(0, 100, -78), EventKind::SignalFired { signal: Sym::new("post_watch") });
+    w.step(&mut m);
+    assert_eq!(m.people[who(&m, "hesk") as usize].errand.1, GoalKind::Guard);
+    // A promise.
+    go(&mut w, &m, "maro"); let maro = id(&m, "maro"); let mv = who(&m, "maro");
+    w.say(&mut m, maro, "i will never hurt the woolbacks");
+    assert!(m.people[mv as usize].promise.is_some_and(|p| p.kind == PromiseKind::Spare));
+    let trust = m.rel_of(mv, PLAYER).trust;
+    w.event(EntityId::PLAYER, BlockPos::from_vec(w.pos(maro)), EventKind::Killed { who: EntityId(7777), species: Sym::new("woolback") });
+    let from = w.said.len(); w.step(&mut m);
+    assert!(m.rel_of(mv, PLAYER).trust <= trust - 25 && m.people[mv as usize].promise.is_none());
+    assert!(w.said[from..].iter().any(|s| s.1 == maro), "Maro says nothing about the broken word");
+    // The Director can plant a legend.
+    assert!(m.seed_belief("is_cursed:cave", 60, 3)); assert!(!m.seed_belief("is_cursed:", 60, 3)); assert!(!m.seed_belief("nonsense", 60, 3));
+    assert_eq!(m.beliefs().iter().find(|b| b.0.as_str() == "is_cursed:cave").map(|b| b.2), Some(3));
+    // A line for a law's speech key, in the speaker's voice; unknown keys still read as a sentence.
+    assert!(m.law_line(maro, Sym::new("is_it_true"), w.tick).unwrap().to_lowercase().contains("true"));
+    assert_eq!(m.law_line(maro, Sym::new("some_new_key"), w.tick).unwrap(), "Some new key.");
 }

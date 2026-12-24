@@ -30,7 +30,11 @@ pub(crate) struct Tpl { pub t: LawTemplate, pub parametric: bool, pub feed_sel: 
 /// What a village custom about one predicate does: the law part of content/predicates (the rest of each record is ws-mind's).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
-struct PredLaw { key: Sym, law_name: String, law_text: String, icon: Sym, group: LawGroup, mods: Vec<(Prop, Math, u8)>, dial: Option<(Dial, u32)> }
+struct PredLaw {
+    key: Sym, law_name: String, law_text: String, icon: Sym, group: LawGroup, mods: Vec<(Prop, Math, u8)>, dial: Option<(Dial, u32)>,
+    // ws-mind's half of the record. Named here because the RON reader loses the rest of a record after a field it has to skip.
+    words: Vec<String>, orders: Vec<String>, anti: Vec<String>, verbs: Vec<String>, anti_verbs: Vec<String>, salience: i32, fit: (i32, i32, i32),
+}
 
 /// One built-in template per predicate, affirmed and denied, keyed `custom.<predicate>`, so that a belief half the village holds
 /// always changes something real even when no shipped template is about it. The law for "is_lucky:well" is `custom.is_lucky.well`.
@@ -39,14 +43,14 @@ fn generic_templates(sy: &Syms) -> Vec<LawTemplate> {
     let mut preds: Vec<PredLaw> = ws_content::load_folder("predicates", &mut errs);
     preds.retain(|p| p.key.is_some() && p.key.as_str() != "any");
     preds.truncate(64);
-    preds.push(PredLaw { key: Sym::new("any"), law_name: "{V} Holds: {Q}".into(), law_text: "{V} holds that {claim}. It has been said so often that it has started to be slightly true.".into(), icon: Sym::new("speech"), group: LawGroup::Faith, mods: vec![], dial: Some((Dial::VillagerJoy, 102)) });
+    preds.push(PredLaw { key: Sym::new("any"), law_name: "{V} Holds: {Q}".into(), law_text: "{V} holds that {claim}. It has been said so often that it has started to be slightly true.".into(), icon: Sym::new("speech"), group: LawGroup::Faith, dial: Some((Dial::VillagerJoy, 102)), ..PredLaw::default() });
     let mut out = Vec::new();
     for p in &preds {
         for neg in [false, true] {
             if neg && p.key.as_str() == "any" { continue; }
             let pred = if neg { format!("not_{}", p.key) } else { p.key.to_string() };
             let (Some(key), Some(pred)) = (Sym::try_new(&format!("custom.{pred}")), Sym::try_new(&pred)) else { continue };
-            let name = if neg { "No Such Thing: {Q}".to_string() } else if p.law_name.is_empty() { "{V} Holds: {Q}".into() } else { p.law_name.clone() };
+            let name = if neg { "No Such Thing: {Q}".to_string() } else if p.law_name.is_empty() { "{V} Holds: {Q}".into() } else { p.law_name.replace("{S}", "{s}") };
             let text = if neg { "{V} holds that {claim}, and has stopped behaving as if it were otherwise.".to_string() } else if p.law_text.is_empty() { "{V} holds that {claim}.".into() } else { p.law_text.clone() };
             let mods = if neg { vec![] } else { p.mods.iter().take(4).map(|&(prop, op, v)| PropMod { sel: Sel::key(sy.bind), prop, op, v: v.min(40) }).collect() };
             let (dial, v) = p.dial.unwrap_or((Dial::VillagerJoy, 102));
@@ -159,9 +163,9 @@ impl LawState {
             let Some(&ti) = cp.by_key.get(&r.tpl) else { continue };
             let tp = &cp.tpl[ti as usize];
             if r.pts == 0 && r.held.is_none() { continue; }
-            let pct = self.pct(r, tp.t.tier, g);
+            let pct = if r.held.is_some() { self.pct(r, tp.t.tier, g).min(99) } else { self.pct(r, tp.t.tier, g) };
             let top = r.contrib.iter().max_by_key(|c| c.pts);
-            let done = top.map(|c| { let named = c.what.key.is_some() && c.what == r.bind || c.sub != SUB_NONE && r.bind.key.is_some(); let p = book::phrase(c, &r.names, named, &r.quote, r.of, self.parent_name(r.parent)); if c.sub == SUB_BELIEF { inst::cap_first(&p) } else { format!("{} {p}", if c.who == Who::You { "You have" } else { "The villagers have" }) } }).unwrap_or_default();
+            let done = top.map(|c| { let named = c.what.key.is_some() && c.what == r.bind || c.sub != SUB_NONE && r.bind.key.is_some(); let p = book::phrase(c, &r.names, named, &r.quote, r.of, self.parent_name(r.parent)); if c.sub == SUB_BELIEF { inst::cap_first(&p) } else { format!("{} {p}", if c.who == Who::You { "You" } else { "The villagers" }) } }).unwrap_or_default();
             let omen = inst::omen(&tp.t, &r.names);
             let hint = if let Some(l) = r.held { format!("{done}. Blocked by a locked law: {}. Unlock that first, or leave things as they are.", self.law(l).map(|x| x.name.as_str()).unwrap_or("an older law")) }
                 else { match r.stage {

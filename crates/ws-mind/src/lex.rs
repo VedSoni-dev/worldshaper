@@ -194,7 +194,8 @@ pub fn normalize(text: &str) -> (String, bool) {
         if word.is_empty() || *n >= 24 { word.clear(); return; }
         let w = word.trim_matches('\'');
         if w.is_empty() { word.clear(); return; }
-        let mut push = |s: &str, out: &mut String| { for part in s.split(' ') { if *n >= 24 { break; } if !out.is_empty() { out.push(' '); } out.push_str(part); *n += 1; } };
+        let mut push = |s: &str, out: &mut String| { for part in s.split(' ') { if *n >= 24 { break; }
+        if !out.is_empty() { out.push(' '); } out.push_str(part); *n += 1; } };
         if let Some((_, to)) = CONTRACTIONS.iter().find(|c| c.0 == w) { push(to, out); }
         else if let Some(st) = w.strip_suffix("'s") { if !st.is_empty() { push(st, out); push("'s", out); } }
         else if let Some(st) = w.strip_suffix("s'") { if !st.is_empty() { push(st, out); push("'s", out); } }
@@ -312,7 +313,8 @@ impl<'a> Sentence<'a> {
         if coin && t.unknown() {
             // Up to three unknown words in a row become a name: "the sky whale".
             let mut j = i; let mut name = String::new();
-            while j < self.toks.len() && j < i + 3 && self.toks[j].unknown() { let w = self.raw[self.toks[j].at as usize]; if w.len() < 3 || w.chars().any(|c| c.is_ascii_digit()) { break; } if !name.is_empty() { name.push(' '); } name.push_str(w); j += 1; }
+            while j < self.toks.len() && j < i + 3 && self.toks[j].unknown() { let w = self.raw[self.toks[j].at as usize]; if w.len() < 3 || w.chars().any(|c| c.is_ascii_digit()) { break; }
+            if !name.is_empty() { name.push(' '); } name.push_str(w); j += 1; }
             if name.is_empty() { return None; }
             let key = Sym::slug(&name); if key.is_none() { return None; }
             let term = Term::new(TermKind::Coined, key);
@@ -344,7 +346,7 @@ impl<'a> Sentence<'a> {
                 let j = self.skip(i + 1, |t| t.is(|r| *r == Role::Prep) && t.noun().is_none());
                 return Some(match self.np(j, true) { Some((np, _)) => Claim::new(np.term, Pred::IsForbidden).with(act), None => Claim::new(act, Pred::IsForbidden) });
             }
-            if let Some(p) = t.order() { let j = self.skip(i + 1, |t| t.is(|r| *r == Role::Prep) && t.noun().is_none()); let (np, _) = self.np(j, true)?; return Some(Claim::new(np.term, p).not()); }
+            if let Some(p) = t.order() { let j = self.skip(i + 1, |t| t.is(|r| *r == Role::Prep) && t.noun().is_none()); let (np, _) = self.np(j, true)?; return Some(Claim::new(np.term, p).negated()); }
             return None;
         }
         if t0.is(|r| *r == Role::Urge) { i = self.skip(i + 1, |t| t.is(|r| *r == Role::Aux) && t.order().is_none()); }
@@ -369,7 +371,7 @@ impl<'a> Sentence<'a> {
             if t.cop() {
                 let mut j = i + 1; let mut obj = Term::NONE;
                 loop {
-                    let Some(n) = self.toks.get(j).cloned() else { return None; };
+                    let n = self.toks.get(j).cloned()?;
                     if n.neg() && !n.roles.iter().any(|r| matches!(r, Role::Pred(..))) { neg = !neg; j += 1; continue; }
                     if let Some(p) = n.roles.iter().find_map(|r| if let Role::Poss(p) = r { Some(*p) } else { None }) && self.toks.get(j + 1).is_some_and(|x| x.roles.iter().any(|r| matches!(r, Role::Pred(..)))) { obj = self.pron(p); j += 1; continue; }
                     if n.roles.iter().any(|r| matches!(r, Role::Pred(..))) { break; }
@@ -526,7 +528,8 @@ pub fn parse(lx: &Lexicon, text: &str, ctx: &Ctx) -> Parsed {
             let bare = rest.strip_prefix("a ").or_else(|| rest.strip_prefix("an ")).or_else(|| rest.strip_prefix("the ")).or_else(|| rest.strip_prefix("such a ")).unwrap_or(&rest);
             let hit = |list: &[String]| !rest.is_empty() && list.iter().any(|p| rest == *p || bare == *p || rest.starts_with(&format!("{p} ")) || bare.starts_with(&format!("{p} ")) || rest_det == *p);
             let accuse = sen.toks.get(j).is_some_and(|t| t.roles.iter().any(|r| matches!(r, Role::Pred(Pred::Stole | Pred::Lied | Pred::Killed | Pred::IsGod | Pred::IsCursed | Pred::IsEnemy | Pred::IsDangerous, _))));
-            if !accuse && j < n + 1 { if hit(insult) { done!(if neg { Intent::Praise } else { Intent::Insult }); } if hit(praise) && j > y + 1 { done!(if neg { Intent::Insult } else { Intent::Praise }); } }
+            if !accuse && j < n + 1 { if hit(insult) { done!(if neg { Intent::Praise } else { Intent::Insult }); }
+            if hit(praise) && j > y + 1 { done!(if neg { Intent::Insult } else { Intent::Praise }); } }
         }
         if n <= 3 && you_at.is_none() && sen.toks.iter().all(|t| t.term().is_none()) && insult.iter().any(|p| has_phrase(s, p).is_some()) && !sen.toks.iter().any(|t| t.cop()) { done!(Intent::Insult); }
     }

@@ -137,7 +137,7 @@ impl WorldRead for MockWorld {
     fn near(&self, p: Vec3, r: f32, max: usize, out: &mut Vec<EntityInfo>) {
         let start = out.len();
         for e in &self.ents { if (self.loaded || e.kind == Kinds::PLAYER) && e.pos.distance_squared(p) <= r * r { out.push(*e); } }
-        out[start..].sort_by(|a, b| a.pos.distance_squared(p).total_cmp(&b.pos.distance_squared(p)).then(a.id.cmp(&b.id)));
+        out[start..].sort_unstable_by(|a, b| a.pos.distance_squared(p).total_cmp(&b.pos.distance_squared(p)).then(a.id.cmp(&b.id)));
         out.truncate(start + max);
     }
     fn entity(&self, id: EntityId) -> Option<EntityInfo> { if !self.loaded && id != EntityId::PLAYER { return None; } self.ents.iter().find(|e| e.id == id).copied() }

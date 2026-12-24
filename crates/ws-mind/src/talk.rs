@@ -61,13 +61,13 @@ impl MindState {
         };
         let mut parsed = parse(&lx, &said, &ctx);
         // A name the player just invented becomes a thing people can believe in.
-        if let Some((key, name)) = parsed.coined.take() {
-            if !lx.knows_key(key) {
+        if let Some((key, name)) = parsed.coined.take()
+            && !lx.knows_key(key) {
                 if self.coined.len() < MAX_COINED { self.coined.push(Coined { key, name }); self.build_lexicon(reg); }
                 else { parsed.intent = Intent::Unknown; parsed.word = Some(name); }
             }
-        }
         self.look_around(v, w);
+        self.update_epithet();
         let first_ever = self.player.words == 0;
         let was_met;
         {
@@ -155,10 +155,10 @@ impl MindState {
             Intent::AskJob => {
                 intent_name = "ask job";
                 let job = self.people[v as usize].job;
-                let lean = self.ledger.lean && salt % 2 == 0;
+                let lean = self.ledger.lean && salt.is_multiple_of(2);
                 if !self.reply(v, "job", if lean { "lean" } else { job.as_str() }, &Slots::default(), salt, ops) { self.reply(v, "job", "", &Slots::default(), salt, ops); }
             }
-            Intent::AskName => { intent_name = "ask name"; let again = self.people[v as usize].convo.said > 3 && was_met && salt % 3 == 0; self.reply(v, "name", if again { "again" } else { "" }, &Slots::default(), salt, ops); }
+            Intent::AskName => { intent_name = "ask name"; let again = self.people[v as usize].convo.said > 3 && was_met && salt.is_multiple_of(3); self.reply(v, "name", if again { "again" } else { "" }, &Slots::default(), salt, ops); }
             Intent::AskMe => { intent_name = "ask about self"; self.answer_me(v, salt, ops); }
             Intent::AskNeed => { intent_name = "ask need"; self.answer_need(v, w, salt, ops); }
             Intent::AskTime => { intent_name = "ask time"; let t = self.time_word(); self.reply(v, "time", t, &Slots::default(), salt, ops); }
@@ -175,7 +175,7 @@ impl MindState {
                 let p = &self.people[v as usize];
                 let love = p.rel.iter().filter(|r| r.other < PLAYER && r.affinity >= 30).max_by_key(|r| (r.affinity, std::cmp::Reverse(r.other))).copied();
                 let hate = p.rel.iter().filter(|r| r.other < PLAYER && r.affinity <= -20).min_by_key(|r| (r.affinity, r.other)).copied();
-                if let Some(h) = hate.filter(|_| salt % 3 == 0 || love.is_none()) { let s = Slots { who: self.vid_term(h.other), ..Default::default() }; self.reply(v, "like", "hate", &s, salt, ops); }
+                if let Some(h) = hate.filter(|_| salt.is_multiple_of(3) || love.is_none()) { let s = Slots { who: self.vid_term(h.other), ..Default::default() }; self.reply(v, "like", "hate", &s, salt, ops); }
                 else if let Some(l) = love { let s = Slots { who: self.vid_term(l.other), ..Default::default() }; if !self.reply(v, "like", "love", &s, salt, ops) { self.reply(v, "about", "like", &s, salt, ops); } }
                 else { self.reply(v, "like", "none", &Slots::default(), salt, ops); }
             }
@@ -329,7 +329,7 @@ impl MindState {
         for (i, (thing, price)) in wares.iter().take(4).enumerate() { if i > 0 { list.push_str(if i + 1 == wares.len().min(4) { " and " } else { ", " }); } list.push_str(&format!("{} at {}", self.term_name(Term::of_thing(*thing), false), price)); }
         let extra = [("wares", list)];
         let s = Slots { extra: &extra, ..Default::default() };
-        self.reply(v, "offer", if self.ledger.lean && salt % 2 == 0 { "lean" } else { "wares" }, &s, salt, ops);
+        self.reply(v, "offer", if self.ledger.lean && salt.is_multiple_of(2) { "lean" } else { "wares" }, &s, salt, ops);
         self.people[v as usize].convo.pending = Pending::Trade;
     }
 
@@ -350,7 +350,7 @@ impl MindState {
             // Asked directly, most people can think of something.
             let p = &self.people[v as usize]; let job = self.job_of(v);
             let want = if p.need(HUNGER) < 50 || self.ledger.lean { Some(Thing::item(Sym::new("bread"))) } else if job.buys.is_empty() { None } else { job.buys.get((hash2(self.seed ^ self.day as u64, v as u64) % job.buys.len() as u64) as usize).copied() };
-            if let Some(thing) = want.filter(|t| reg.exists(*t)) && (hash2(self.seed ^ 0x9 ^ self.day as u64, v as u64) % 4 != 0) {
+            if let Some(thing) = want.filter(|t| reg.exists(*t)) && !hash2(self.seed ^ 0x9 ^ self.day as u64, v as u64).is_multiple_of(4) {
                 let qty = 1 + (hash2(self.seed ^ self.day as u64, v as u64 + 99) % 3) as u8;
                 self.people[v as usize].request = Some(Request { thing, qty, expires: now + self.hticks * 36, asked: false });
             }
@@ -437,7 +437,7 @@ impl MindState {
         if let Some(o) = self.vid_of_key(t.key).filter(|_| t.kind == TermKind::Person) {
             let rel = self.rel_of(v, o);
             let mem = p.mem.iter().filter(|m| m.who == t).max_by_key(|m| m.weight).copied();
-            if let Some((b, _)) = held && (salt % 2 == 0 || opinion) { let s = Slots { belief: b.claim, src: b.src, who: t, subj: t, ..Default::default() }; if self.reply(v, "about", if b.src == v || b.src == NOBODY { "belief_own" } else { "belief" }, &s, salt, ops) { return; } }
+            if let Some((b, _)) = held && (salt.is_multiple_of(2) || opinion) { let s = Slots { belief: b.claim, src: b.src, who: t, subj: t, ..Default::default() }; if self.reply(v, "about", if b.src == v || b.src == NOBODY { "belief_own" } else { "belief" }, &s, salt, ops) { return; } }
             let why = if rel.tie.is_some() && rel.flags & (R_KIN | R_SPOUSE) != 0 { "kin" } else if rel.affinity >= 30 { "like" } else if rel.affinity <= -20 { "dislike" } else { "neutral" };
             let s = Slots { who: t, subj: t, mem, ..Default::default() };
             if !self.reply(v, "about", why, &s, salt, ops) { self.reply(v, "about", "neutral", &s, salt, ops); }

@@ -23,7 +23,7 @@ fn dig_ticks(hard: u32, eff: u32, bite: u32) -> (u32, bool) { let t = 3 + hard *
     for k in BLOCKS.split_whitespace() { assert!(r.block_ix.contains_key(&Sym::new(k)), "block {k}"); }
     for k in BIOMES.split_whitespace() { assert!(r.biome_ix.contains_key(&Sym::new(k)), "biome {k}"); }
     for k in TREES.split_whitespace() { assert!(r.tree_ix.contains_key(&Sym::new(k)), "tree {k}"); }
-    assert_eq!(r.biomes.len(), 12); assert!(!r.ores.is_empty());
+    assert!(r.biomes.len() >= 12, "the 12 base biomes are the floor; others add to them"); assert!(!r.ores.is_empty());
 }
 
 #[test] fn every_block_is_complete() {

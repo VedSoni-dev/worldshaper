@@ -26,7 +26,7 @@ plain!(OmenCh { Ambient, Creatures, Villager, Sky, Rumour } default Ambient);
 plain!(Distort { Plain, CountX3, WrongCause, SwapActor, AddOmen } default Plain);
 plain!(
 /// Derived numbers a template may test.
-Fact { DirectorSpecies, GroundItems, RecentLaws, GiftGap, TopTrades, CreationNeglect, Bases, TopPressure, Pending, Villagers, CropShare, Wildness, Robbed, Lost, BuildNearFolk } default Bases);
+Fact { DirectorSpecies, GroundItems, RecentLaws, GiftGap, TopTrades, CreationNeglect, Bases, TopPressure, Pending, Villagers, CropShare, Wildness, Robbed, Lost, BuildNearFolk, Strangers, Day } default Bases);
 
 impl EvKind {
     pub fn entry(self) -> EntryKind { match self { EvKind::Species => EntryKind::Birth, EvKind::Feud => EntryKind::Feud, EvKind::Disaster => EntryKind::Disaster, EvKind::Miracle => EntryKind::Miracle, EvKind::Legend => EntryKind::Legend } }
@@ -72,13 +72,17 @@ pub enum Need {
     /// Something tagged so happened within this many ticks.
     Recent(Sym, u32),
     LawTag(Sym), Belief(u8), Grudge(u8), Fact(Fact, u32),
+    /// The player stands in this biome.
+    Biome(Sym),
+    /// Not before this tick: some things belong to a world that has been lived in.
+    After(u32),
 }
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Forbid { LiveKind(EvKind), /** Tag seen within ticks. */ Recent(Sym, u32), Mode(GameMode), Fact(Fact, u32) }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Selector {
-    RegionMaxPressure(Channel), /** The species the player fed most. */ SpeciesMaxFed, /** Most killed species; the word filters by creature tag, "" = any. */ SpeciesMaxTally(Sym), /** A living species near the player with this tag. */ LocalSpecies(Sym), /** nth species the Director made that still lives. */ DirectorSpecies(u8),
+    RegionMaxPressure(Channel), /** The species the player fed most. */ SpeciesMaxFed, /** Most killed species; the word filters by creature tag, "" = any. */ SpeciesMaxTally(Sym), /** A living species near the player with this tag. */ LocalSpecies(Sym), /** nth species the Director made that still lives. */ DirectorSpecies(u8), /** This very species, if the world has it. */ Species(Sym), /** Counts what the player did (verb, word) as the cause; binds nothing else. */ Tallied(Verb, Sym), /** Any shipped species with this tag, at home in the local biome if one is; which one depends on the place. */ Kind(Sym),
     VillagerMaxGifts, VillagerLeastGifts, VillagerByGrudge, VillagerMaxTrades, VillagerRobbed, /** nth nearest villager to the player. */ VillagerNear(u8),
     BeliefMaxFollowers, /** Latest past event with this tag, "" = any. */ PastEvent(Sym), PendingEvent, NeglectedCreation, DeathSite, /** Adds the top deeds of a channel in the bound place to the cause. */ TopDeeds(Channel, Sym, u8), RecentLaw, /** Latest milestone with this tag. */ Mark(Sym), /** Oldest milestone with this tag. */ OldMark(Sym), /** The channel the player leans on hardest, everywhere. */ TopChannel, Base, Player,
 }
@@ -112,10 +116,19 @@ pub enum EffectDef {
     InvertLaw { ticks: u32 },
     /// Counts as a warning for the pending event.
     Warn { ticks: u16 },
+    /// Someone new walks into the village and stays: `role` picks the job and the texts (`stranger.<role>.bio`).
+    Stranger { role: Sym, #[serde(default)] job: Sym },
+    /// Something put into the player's pack.
+    Gift { item: Sym, #[serde(default = "one")] count: u8 },
 }
-plain!(AvertKind { PlaceTagged, Plant, Quiet, Gift, GiftBoth, Feed, Dig, Lock, Say, TradeBoth, Attend, Tame } default Attend);
+fn one() -> u8 { 1 }
+plain!(AvertKind { PlaceTagged, Plant, Quiet, Gift, GiftBoth, Feed, Dig, Lock, Say, TradeBoth, Attend, Tame, Trade, Steal, Kill } default Attend);
 /// A counter-deed during the omens. `Deed(kind, word, n, slot)`: word is a block tag, crop, or verb where it applies; slot "place" limits it to the bound region.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)] pub enum Avert { Deed(AvertKind, Sym, u32, Sym) }
+
+/// What the player can do about a quarrel once it runs: end it, feed it, or make something out of it.
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)] #[serde(default, deny_unknown_fields)]
+pub struct FeudDef { pub mend: Option<Avert>, pub worsen: Option<Avert>, pub profit: Option<Avert>, /** Run once when the profit deed is done. */ pub reward: Vec<EffectDef> }
 
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)] #[serde(default, deny_unknown_fields)]
 pub struct EventTemplate {
@@ -125,6 +138,8 @@ pub struct EventTemplate {
     pub needs: Vec<Need>, pub forbids: Vec<Forbid>, pub binds: Vec<Slot>, pub omens: Vec<(OmenCh, Sym)>, pub effects: Vec<EffectDef>, pub avert: Option<Avert>, pub aftermath: Vec<EffectDef>,
     /// Ticks the event stays Active.
     pub active: u32, pub tags: Vec<Sym>, pub cause: CauseKind,
+    /// A looser grouping than `kind`, for reports and tuning: festival, stranger, migration, prophecy, mystery, giant...
+    pub family: Sym, pub feud: Option<FeudDef>,
 }
 impl EventTemplate {
     pub fn is_harmful(&self) -> bool { self.harmful.unwrap_or(self.kind == EvKind::Disaster) }
@@ -229,7 +244,8 @@ fn check(lib: &Library, e: &mut Vec<String>) {
         for b in &t.binds { if !slot_ok(b.0) { e.push(format!("{w}: unknown slot {}", b.0)); }
         if let Selector::TopDeeds(_, s, _) = &b.1 && !slot_ok(*s) { e.push(format!("{w}: unknown slot {s}")); } }
         if let Some(Avert::Deed(_, _, n, s)) = &t.avert && (*n == 0 || (s.is_some() && !slot_ok(*s))) { e.push(format!("{w}: bad avert")); }
-        for f in t.effects.iter().chain(&t.aftermath) { match f {
+        if let Some(fd) = &t.feud { if t.kind != EvKind::Feud { e.push(format!("{w}: feud levers on something that is not a feud")); } for part in ["mended.t", "mended.x"] { if fd.mend.is_some() && !lib.has(&format!("{}.{part}", t.id)) { e.push(format!("{w}: grammar symbol {}.{part} is missing", t.id)); } } if fd.worsen.is_some() && !lib.has(&format!("{}.worse.x", t.id)) { e.push(format!("{w}: grammar symbol {}.worse.x is missing", t.id)); } if fd.profit.is_some() && !lib.has(&format!("{}.profit.x", t.id)) { e.push(format!("{w}: grammar symbol {}.profit.x is missing", t.id)); } }
+        for f in t.effects.iter().chain(&t.aftermath).chain(t.feud.iter().flat_map(|f| &f.reward)) { match f {
             EffectDef::TempLaw { law, ticks, .. } => { if lib.law(*law).is_none() { e.push(format!("{w}: unknown law {law}")); }
             if *ticks == 0 { e.push(format!("{w}: temp law without ticks")); } }
             EffectDef::ProposeLaw { law, .. } => if lib.law(*law).is_none() { e.push(format!("{w}: unknown law {law}")); },
@@ -237,6 +253,7 @@ fn check(lib: &Library, e: &mut Vec<String>) {
             EffectDef::Stamp { structure } => if lib.structure(*structure).is_none() { e.push(format!("{w}: unknown stamp {structure}")); },
             EffectDef::SeedBelief { text, .. } => if !lib.has(text.as_str()) { e.push(format!("{w}: belief symbol {text} is missing")); },
             EffectDef::Legend(id) => if !lib.templates.iter().any(|x| x.id == *id && x.kind == EvKind::Legend) { e.push(format!("{w}: unknown legend {id}")); },
+            EffectDef::Stranger { role, .. } => if !lib.has(&format!("stranger.{role}.bio")) { e.push(format!("{w}: grammar symbol stranger.{role}.bio is missing")); },
             EffectDef::SpawnGroup { slot, .. } if !slot_ok(*slot) => e.push(format!("{w}: unknown slot {slot}")),
             _ => {}
         } }

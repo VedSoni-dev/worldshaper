@@ -76,9 +76,16 @@ Speech bubbles are drawn here with their own `ws_ui::Fonts` (atlas 1), under the
 | Icon render | 478 icons in 25 ms (0.05 ms each) |
 | In the real frame (14 entities, bubble, HUD, forming) | shadow 0.12, opaque 0.11, translucent 0.23 ms GPU for the whole stage |
 
+## Round 2
+- **Scale**: every body is measured once (without ears, horns, wings) and fitted so its height equals the sim hit box per metre of scale (`body::sim_height`, mirrors ws-sim `kind_from`); `EntView::scale` then makes Size mean the same to the eye as to physics. People stand 1.75 m at 100 %. A quadruped with `ears >= 4`, `neck_pct <= 60` and no horns is drawn as a hare: short folded legs, haunches, bounding gait.
+- **Light**: `EntView::light` / `glow` per entity; sun shadow cascades are sampled (`part_shadow.wgsl`); player and hand read `entities::light_grid()` (see render-hooks.md). `EntView::look_at` turns the head (±1.2 rad) and tilts it.
+- **Icons**: 118 silhouettes; `items::ICONS` is the exact list of `ItemDef::icon` keys. The test `every_icon_key_in_content_has_a_shape` names any key in content without a shape.
+- **Furniture, signs, cloth** (`items::furniture`, chosen by words in the block key: table, chair, high_seat, shelf, bed, hammock, awning, flower_box, basket, pot, urn, cushion, sack, brazier, sundial, cairn, clock, scales, birdbath, weathervane, signpost, sign, tapestry, curtain, banner, bunting, mirror, trellis, stained pane, rug, chandelier, lantern, bell, chain, scarecrow, statue): icon, hand, dropped and falling pieces only. Placed blocks still use their `Shape`.
+- **Valley UI** (docs/build/ui-materials.md): `Sheet`, `Ink`, `Blot`, `Seal`, `Mark`, `Vignette`, `Transform` are all in the one UI pipeline (128-byte instances, still one draw call plus one per image run). Material maths is in local points with a per-seed offset. Blending is linear-light with thickened dark tints, not sRGB as the contract says; a non-sRGB view of the target would be needed for exact sRGB blending.
+- **Speech**: torn paper scraps (`Bubbles`): edge and ink by mood (anger jagged and shaking once, fear small deckle, sorrow damp with running ink, joy bouncing, awe blue paper with gold ink), words written in line by line, scribble beyond 6 m (all scribble past 14 m), a torn sliver toward the head. Laid out here until `Scribe::speech_scrap` exists; then `hook_list.rs` should call that instead.
+
 ## Known gaps
-- Entities do not sample the shadow map or voxel light: sky light is `1 - 0.9 * in_cave` for all of them (`EntView` has no light). They cast into cascade 0.
+- The first-person hand does not receive sun shadows (it is drawn in view space) and the player has no voxel light unless the light grid is filled.
 - Block items and falling blocks use part patterns, not `material_surface`, so their grain differs slightly from the placed block.
-- Head yaw follows turning speed; there is no `look_at` in `EntView`.
 - Translucent particles are not sorted against each other. Law ripple rings are flat: on steep ground they cut into the slope.
 - More than 625 distinct icons in one frame, or more than 8 person previews, are skipped that frame.

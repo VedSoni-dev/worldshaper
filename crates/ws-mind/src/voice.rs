@@ -125,7 +125,7 @@ impl MindState {
                 if c.what.kind == TermKind::Act { let act = self.term_name(c.what, false); let obj = self.np(c.subj, true, speaker, listener, false).0; format!("{} may {act} {obj}", if neg { "anyone" } else { "nobody" }) }
                 else { format!("{s} {be} {}", if neg { "allowed" } else { "forbidden" }) }
             }
-            (Pred::IsWise, false) => format!("{s} {be} wise"), (Pred::IsWise, true) => format!("{s} {be} {}", if pl { "fools" } else if n == Num::I || n == Num::You { "a fool" } else { "a fool" }),
+            (Pred::IsWise, false) => format!("{s} {be} wise"), (Pred::IsWise, true) => format!("{s} {be} {}", if pl { "fools" } else { "a fool" }),
             (Pred::Causes, neg) => {
                 let verb = if personal { "made" } else { "bring" };
                 if neg { if personal { format!("{s} never made {}", o(false)) } else { format!("{s} {} not bring {}", n.s("do"), o(false)) } }
@@ -204,7 +204,7 @@ impl MindState {
     pub(crate) fn address(&self, v: Vid, salt: u64) -> String {
         let p = &self.people[v as usize]; let aff = p.affinity(PLAYER);
         if p.grudge(PLAYER) { return "you".into(); }
-        if !self.player.epithet.is_empty() && (salt % 3 != 0 || aff >= 40) { return self.player.epithet.clone(); }
+        if !self.player.epithet.is_empty() && (!salt.is_multiple_of(3) || aff >= 40) { return self.player.epithet.clone(); }
         if aff >= 40 { "friend".into() } else { "stranger".into() }
     }
     /// The player deed this villager knows best.

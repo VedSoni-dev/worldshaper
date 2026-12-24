@@ -50,6 +50,20 @@ impl MindState {
         scolded
     }
 
+    /// "I will never hurt the wolves", and then you did: everyone you gave your word to counts it broken.
+    fn broke_word(&mut self, subjects: &[Term], tick: u64, ops: &mut Vec<Op>) {
+        let now = self.now;
+        for v in 0..self.people.len() as Vid {
+            let Some(pr) = self.people[v as usize].promise.filter(|p| p.kind == PromiseKind::Spare && p.what.is_some() && subjects.contains(&p.what)) else { continue; };
+            self.people[v as usize].promise = None;
+            self.remember(v, Memory { tick: now, kind: MemKind::Broke, who: Term::YOU, what: pr.what, weight: 70, valence: -40, src: NOBODY, ..Default::default() });
+            { let r = self.rel_mut(v, PLAYER); r.trust = r.trust.saturating_sub(25); }
+            self.affect(v, PLAYER, -15, 0, 0);
+            let extra = [("what", self.term_name(pr.what, pr.what.kind == TermKind::Creature))];
+            self.exclaim(v, "promise", "broken", &Slots { thing: pr.what, extra: &extra, ..Default::default() }, tick, ops);
+        }
+    }
+
     pub(crate) fn on_event(&mut self, e: &Event, w: &dyn WorldRead, ops: &mut Vec<Op>) {
         let now = self.now; let tick = w.tick(); let reg = w.registry();
         let by_player = e.actor == EntityId::PLAYER;
@@ -92,6 +106,7 @@ impl MindState {
                         self.affect(v, PLAYER, -30 * scale / 100, -20, 30);
                         self.people[v as usize].add_need(SAFETY, -40);
                         self.player.hits = self.player.hits.saturating_add(1); self.hit_name = self.people[v as usize].first.clone();
+                        let hurt = self.vid_term(v); self.broke_word(&[hurt], tick, ops);
                         self.people[v as usize].bark_cd = 0; self.exclaim(v, "scold", "hit_me", &Slots::default(), tick, ops);
                         let me = self.vid_term(v); let first = self.player.hits == 1;
                         let kin: ArrayVec<Vid, 8> = self.people[v as usize].rel.iter().filter(|r| r.flags & (R_KIN | R_SPOUSE) != 0 && r.other < PLAYER).map(|r| r.other).collect();
@@ -117,6 +132,7 @@ impl MindState {
                 } else if by_player && species.is_some() {
                     let kind = Term::new(TermKind::Creature, *species);
                     self.offence(&[kind], "kill", e.pos, tick, ops);
+                    self.broke_word(&[kind], tick, ops);
                 }
             }
             EventKind::Killed { who, species } => {
@@ -144,6 +160,7 @@ impl MindState {
                         match self.player.kills.iter_mut().find(|k| k.0 == *species) { Some(k) => k.1 = k.1.saturating_add(1), None => { let _ = self.player.kills.try_push((*species, 1)); } }
                         let first = self.player.kills.iter().map(|k| k.1 as u32).sum::<u32>() == 1;
                         let scolded = self.offence(&[kind], "kill", e.pos, tick, ops);
+                        self.broke_word(&[kind], tick, ops);
                         let n = self.player.kills.iter().find(|k| k.0 == *species).map(|k| k.1).unwrap_or(1);
                         for &o in &ws {
                             self.remember(o, Memory { tick: now, kind: MemKind::SawKill, who: Term::YOU, what: kind, weight: (30 + n * 4).min(70) as u8, valence: -5, src: NOBODY, n, ..Default::default() });
@@ -183,7 +200,7 @@ impl MindState {
                     for &o in ws.iter().filter(|o| **o != owner) { self.remember(o, Memory { tick: now, kind: MemKind::SawDestroy, who: Term::YOU, what, weight: 35, valence: -15, src: NOBODY, ..Default::default() }); if first { self.affect(o, PLAYER, -8, -3, 0); } }
                 } else if place.is_some() || is_log {
                     self.offence(&[place, what, Term::new(TermKind::Concept, Sym::new("tree"))], if is_log { "cut" } else { "break" }, e.pos, tick, ops);
-                } else if self.player.dug % 16 == 0 {
+                } else if self.player.dug.is_multiple_of(16) {
                     self.witnesses(e.pos, 24, &mut ws);
                     let n = self.player.dug.min(60_000) as u16;
                     self.witness_mem(&ws, Memory { tick: now, kind: MemKind::SawDestroy, who: Term::YOU, what, weight: 25, valence: 0, src: NOBODY, n, ..Default::default() });
@@ -195,10 +212,11 @@ impl MindState {
                 let place = self.place_at(e.pos);
                 let kind = reg.tree(*tree).map(|t| Term::new(TermKind::Block, t.trunk)).unwrap_or(Term::NONE);
                 let scolded = self.offence(&[place, kind, tree_t], "cut", e.pos, tick, ops);
+                self.broke_word(&[place, kind, tree_t], tick, ops);
                 self.witnesses(e.pos, 32, &mut ws);
                 let n = self.player.felled.min(60_000) as u16;
                 self.witness_mem(&ws, Memory { tick: now, kind: MemKind::SawDestroy, who: Term::YOU, what: tree_t, weight: (25 + n).min(60) as u8, valence: -5, src: NOBODY, n, ..Default::default() });
-                if !scolded && n >= 8 && n % 8 == 0 && let Some(&o) = ws.iter().find(|o| self.people[**o as usize].job.as_str() == "woodcutter").or(ws.first()) { self.exclaim(o, "scold", "tree", &Slots::default(), tick, ops); self.affect(o, PLAYER, -4, 0, 0); }
+                if !scolded && n >= 8 && n.is_multiple_of(8) && let Some(&o) = ws.iter().find(|o| self.people[**o as usize].job.as_str() == "woodcutter").or(ws.first()) { self.exclaim(o, "scold", "tree", &Slots::default(), tick, ops); self.affect(o, PLAYER, -4, 0, 0); }
             }
             EventKind::BlockPlaced { block } if by_player => {
                 self.player.placed = self.player.placed.saturating_add(1);
@@ -280,6 +298,28 @@ impl MindState {
                         if !said { let s = Slots { claim: cid, to: NOBODY, ..Default::default() }; said = self.exclaim(v, "bark", "rain_sign", &s, tick, ops); }
                     }
                     if !said && let Some(v) = (0..self.people.len() as Vid).find(|v| self.people[*v as usize].near_player) { self.bark(v, "rain", &Slots::default(), tick, ops); }
+                }
+            }
+            // Hooks raised by laws (content/laws): the village copies you, posts a watch, starts a project of its own.
+            EventKind::SignalFired { signal } => {
+                let (want, goal, ticks, n): (&str, GoalKind, u32, usize) = match signal.as_str() { "build_like_player" => ("builder", GoalKind::Work, 600, 1), "post_watch" => ("hunter", GoalKind::Guard, self.hticks * 6, 1), "village_project" => ("builder", GoalKind::Work, self.hticks * 3, 3), _ => return };
+                let square = self.square;
+                let at = if signal.as_str() == "post_watch" { self.bell_at } else { square.offset(6 + (self.day % 5) as i32, 0, 4 - (self.day % 7) as i32) };
+                // The right trade first, then the boldest who are up.
+                let mut picks: ArrayVec<(u32, Vid), 64> = (0..self.people.len() as Vid).filter(|v| { let p = &self.people[*v as usize]; p.loaded && !p.dead && !p.is_child() && !matches!(p.activity, Activity::Sleep | Activity::Flee | Activity::Hide) })
+                    .map(|v| { let p = &self.people[v as usize]; (if p.job.as_str() == want { 1000 } else { 0 } + p.traits[BOLD] as u32, v) }).collect();
+                picks.sort_unstable_by(|a, b| b.cmp(a));
+                for (i, &(_, v)) in picks.iter().take(n).enumerate() {
+                    let p = &mut self.people[v as usize]; p.activity = Activity::Errand; p.act_until = now + ticks; p.errand = (at.offset(i as i32 * 2, 0, 0), goal);
+                    ops.push(Op::Goal { who: p.id, goal, target: EntityId::NONE, at: p.errand.0, ticks: ticks.min(60_000) as u16, speed_pct: 100 });
+                }
+                if let Some(&(_, v)) = picks.first() {
+                    if signal.as_str() == "build_like_player" && self.player.top_placed.is_some() && reg.block_ix.contains_key(&self.player.top_placed) {
+                        let block = self.player.top_placed;
+                        ops.push(Op::SetBlock { at: at.offset(0, 1, 1), to: block, soft: true });
+                        let extra = [("thing", reg.name(Thing::block(block)).to_lowercase())];
+                        self.exclaim(v, "bark", "copy", &Slots { extra: &extra, ..Default::default() }, tick, ops);
+                    } else { self.bark(v, if signal.as_str() == "post_watch" { "night" } else { "work" }, &Slots::default(), tick, ops); }
                 }
             }
             EventKind::IdleFor { ticks } if *ticks >= 400 && !self.player.idle_poked => {

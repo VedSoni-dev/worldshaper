@@ -86,7 +86,7 @@ impl Record {
 pub struct LawMeta {
     pub id: LawId, pub tpl: Sym, pub bind: Thing, pub names: Names, pub tier: Tier, pub group: LawGroup, pub aspect: Sym, pub parent: Option<LawId>, pub depth: u8,
     /// Strength the rule engine last saw; the version only moves when it drifts by 5.
-    pub applied: u8, pub acc: u32, pub fed_dc: u64, pub ebb_dc: u64, pub win_tick: u64, pub win_pts: u32, pub reverts: u8, pub sealed: bool,
+    pub applied: u8, pub acc: u32, pub fed_dc: u64, pub ebb_dc: u64, pub born_dc: u64, pub win_tick: u64, pub win_pts: u32, pub reverts: u8, pub sealed: bool,
     /// Frozen at enactment.
     pub cause: ArrayVec<Contrib, 4>, pub shares: ArrayVec<u8, 4>,
     /// Keeps counting after enactment (used when the law grows into its `next`).

@@ -27,11 +27,33 @@ pub fn sim_height(d: &BodyDef) -> f32 {
     match d.plan { BodyPlan::Quadruped => 0.55 + 0.3 * pc(d.leg_pct), BodyPlan::Biped | BodyPlan::Giant | BodyPlan::Person => 1.0, BodyPlan::Bird => 0.5, BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug => 0.3,
         BodyPlan::Blob => 0.7, BodyPlan::Ray => 0.15, BodyPlan::Crab => 0.35, BodyPlan::Wisp => 0.8 }
 }
-/// Scale applied to the raw model so that its body is as tall as the hit box.
-pub fn fit(d: &BodyDef) -> f32 { match d.plan { BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug | BodyPlan::Ray | BodyPlan::Crab => 1.0, _ => (sim_height(d) / raw_dims(d).y.max(0.05)).clamp(0.3, 2.0) } }
 fn hare(d: &BodyDef) -> bool { d.plan == BodyPlan::Quadruped && d.ears >= 4 && d.neck_pct <= 60 && d.horns == 0 }
+fn key(d: &BodyDef) -> u128 {
+    let b = [d.plan as u8, d.leg_pct, d.neck_pct, d.tail_pct, d.head_pct, d.girth_pct, d.horns, d.ears, d.eyes, d.wings as u8 | (d.spikes as u8) << 1 | (d.mane as u8) << 2 | (d.shell as u8) << 3 | (d.glow_eyes as u8) << 4];
+    b.iter().fold(0u128, |k, v| (k << 8) | *v as u128)
+}
+static FITS: parking_lot::Mutex<Option<rustc_hash::FxHashMap<u128, (f32, Vec3)>>> = parking_lot::Mutex::new(None);
+/// Builds the body once without ears, horns, wings and other trim, and measures it: (scale that makes the body as tall as the
+/// hit box, fitted width / height / length). Cached per `BodyDef`, so it allocates only the first time a shape is seen.
+fn measured(d: &BodyDef) -> (f32, Vec3) {
+    let k = key(d);
+    if let Some(v) = FITS.lock().as_ref().and_then(|m| m.get(&k).copied()) { return v; }
+    let plain = BodyDef { horns: 0, ears: 0, mane: false, spikes: false, wings: false, ..*d };
+    let mut out = Vec::with_capacity(128); let mut b = Builder::new(&mut out, 512, Xf::ID, 1.0);
+    raw(&mut b, &plain, &Pal::from_look(&Look::default(), &Props::EMPTY), &Pose::still(1, 0.0));
+    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    for p in out.iter().filter(|p| p.flags & 255 == 0 && p.half[0].max(p.half[2]) > 0.03) { let (c, h) = (Vec3::from(p.pos), Vec3::from(p.half)); lo = lo.min(c - h); hi = hi.max(c + h); }
+    let size = if hi.x > lo.x { v3(hi.x - lo.x, hi.y.max(0.05), hi.z - lo.z) } else { raw_dims(d) };
+    // long flat things are sized by their physics width, upright ones by their height
+    let fit = match d.plan { BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug | BodyPlan::Ray | BodyPlan::Crab => 1.0, _ => (sim_height(d) / size.y).clamp(0.3, 2.5) };
+    let v = (fit, size * fit);
+    FITS.lock().get_or_insert_with(Default::default).insert(k, v);
+    v
+}
+/// Scale applied to the raw model so that its body is as tall as the sim's hit box.
+pub fn fit(d: &BodyDef) -> f32 { measured(d).0 }
 /// Bounding size (width, height to the top of the head, length) at scale 1: for the far LOD box, blob shadows and bubble anchors.
-pub fn dims(d: &BodyDef) -> Vec3 { raw_dims(d) * fit(d) }
+pub fn dims(d: &BodyDef) -> Vec3 { measured(d).1 }
 fn raw_dims(d: &BodyDef) -> Vec3 {
     let (lg, nk, hd, g) = (pc(d.leg_pct), pc(d.neck_pct), pc(d.head_pct), pc(d.girth_pct));
     match d.plan {
@@ -41,7 +63,7 @@ fn raw_dims(d: &BodyDef) -> Vec3 {
         BodyPlan::Fish => v3(0.2 * g, 0.3 * g, 0.7),
         BodyPlan::Serpent => v3(0.3 * g, 0.26 * g + 0.2 * hd, 1.6),
         BodyPlan::Bug => v3(0.3 * g, 0.3 * g + 0.1, 0.45),
-        BodyPlan::Blob => v3(0.6 * g, 0.5 * g, 0.6 * g),
+        BodyPlan::Blob => v3(0.6 * g, 0.38 * g, 0.6 * g),
         BodyPlan::Ray => v3(1.6, 0.25, 1.2),
         BodyPlan::Crab => v3(0.7 * g, 0.2 * lg + 0.25, 0.5),
         BodyPlan::Giant => v3(1.1 * g, 0.7 * lg + 1.4 + 0.5 * hd, 0.8),
@@ -50,13 +72,14 @@ fn raw_dims(d: &BodyDef) -> Vec3 {
     }
 }
 
-pub fn creature(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
-    b.at_s(Vec3::ZERO, Quat::IDENTITY, fit(d), |b| match d.plan {
+pub fn creature(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) { b.at_s(Vec3::ZERO, Quat::IDENTITY, fit(d), |b| raw(b, d, pal, p)); }
+fn raw(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
+    match d.plan {
         BodyPlan::Quadruped => quadruped(b, d, pal, p), BodyPlan::Biped => biped(b, d, pal, p), BodyPlan::Bird => bird(b, d, pal, p), BodyPlan::Fish => fish(b, d, pal, p),
         BodyPlan::Serpent => serpent(b, d, pal, p), BodyPlan::Bug => bug(b, d, pal, p), BodyPlan::Blob => blob(b, d, pal, p), BodyPlan::Ray => ray(b, d, pal, p),
         BodyPlan::Crab => crab(b, d, pal, p), BodyPlan::Giant => giant(b, d, pal, p), BodyPlan::Wisp => wisp(b, d, pal, p),
         BodyPlan::Person => { let look = Appearance { skin: pal.body, hair: pal.dark, top: pal.accent, bottom: pal.dark, ..Appearance::default() }; super::person::person(b, &look, p, None, &Registry::default()) }
-    });
+    }
 }
 
 // ---------- shared pieces ----------

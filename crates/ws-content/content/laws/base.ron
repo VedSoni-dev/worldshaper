@@ -923,7 +923,7 @@
       (host: (kinds: 4), rule: (on: DayPhase(Moonrise), do: [Feel(at: Here, mood: Awe, delta: 10), Say(line: "two_moons")], chance: 2500)),
     ],
   ),
-  tier: Epochal, wild: 4, group: Sky, aspect: "moon",
+  tier: Epochal, wild: 2, group: Sky, aspect: "moon",
   feeds: [(src: Deed(Cast)), (src: Deed(Miscast), pts_pct: 150), (src: LawActive("spell_scars"), pts_pct: 150)],
   gates: [(verb: Cast, min: 10)],
   omen: "A pale smudge beside the moon that keeps pace with it.",
@@ -1085,7 +1085,7 @@
       (host: (kinds: 4), rule: (on: Sees(what: (kinds: 8)), do: [Say(line: "prove_it"), Feel(at: Here, mood: Disgust, delta: 4), Goal(who: Me, goal: Guard, toward: Other, dur: 100)], chance: 1500, cooldown: 2400)),
     ],
   ),
-  tier: Minor, wild: 1, group: Folk, aspect: "speech",
+  tier: Minor, wild: 1, group: Folk, aspect: "belief",
   feeds: [(src: Belief("lied"), sel: (id: "you")), (src: Belief("stole"), pts_pct: 60)],
   omen: "'That is not what you told the miller,' says the baker, and waits.",
   omen_rules: [

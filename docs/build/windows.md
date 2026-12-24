@@ -11,7 +11,10 @@ Gatekeeper, and this Mac has no Rosetta). Everything below is "compiles and link
     scripts/windows-build.sh                     # -> dist/Worldshaper-windows-x64.zip
 
 `--release` uses the quicker profile, `--keep` keeps `target/windows-x64` (the build folder is deleted otherwise).
+The icon pictures come from the Mac binary (`worldshaper icon`), which the script builds when it is missing or too old to draw them.
+`WS_SRC=<dir>` builds a copy of the sources instead of this tree.
 The zip holds `Worldshaper.exe` (icon, version info, manifest, no console window) and `README.txt`.
+The main thread gets an 8 MB stack like on macOS (`--stack`; the Windows default is 1 MB).
 The script fails if the .exe needs a DLL Windows does not ship, is not a window program, or has no resources.
 
 To check a crate for Windows while working: `scripts/windows-cargo.sh check --release -p ws-save`. It goes through
@@ -84,6 +87,9 @@ and butt caps, an arc joined to a line).
   on first start and has not been tried with these shaders. Vulkan is tried first for that reason.
 - No thermal reading, so "Ease off when hot" only reacts to frame times. Performance and efficiency cores are not
   told apart; all physical cores count as performance cores.
+- Claude and ChatGPT agents: when the player's `claude` or `codex` is an npm `.cmd` wrapper and not an `.exe`, the
+  adapter may refuse to start it (Node does not spawn `.cmd` files without a shell). `.exe` is looked for first.
+  `ollama serve` has no gentle stop on Windows: its job is ended at once where the Mac sends SIGTERM first.
 - `.world` and `.wscreation` are not registered with Explorer (that needs an installer or registry keys). Dragging
   a file onto the .exe works, as does Import in the game. Icons 2 and 3 in the .exe are the document icons, ready
   for an installer.

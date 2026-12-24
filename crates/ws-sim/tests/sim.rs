@@ -223,12 +223,17 @@ fn building_is_noticed_as_a_base() {
     let s = WorldSettings { mode: GameMode::Creative, ..w.settings().clone() };
     w.advance(&[Command::SetOptions(Box::new(s)), Command::CreativeGive { thing: Thing::block(Sym::new("plank")), count: 64 }, Command::SelectSlot(1)]);
     if w.inv.get(1).is_none() { return; }
-    let yaw = w.player.yaw; let mut found = 0;
-    for t in 0..620u32 {
-        let mv = Command::Move(MoveInput { dir: [0.3, 0.0], yaw: yaw + t as f32 * 0.05, pitch: -0.7, ..Default::default() });
-        w.advance(&[mv, Command::Place]);
+    let yaw = w.player.yaw; let (mut found, mut placed) = (0, 0);
+    // walk a small circle, hopping, laying planks ahead until there are 40; then stand for the next survey
+    for t in 0..3000u32 {
+        let building = placed < 40;
+        let mv = Command::Move(MoveInput { dir: [0.0, if building { 1.0 } else { 0.0 }], yaw: yaw + t as f32 * 0.03, pitch: -0.9, jump: building, ..Default::default() });
+        if building { w.advance(&[mv, Command::Place]); } else { w.advance(&[mv]); }
+        placed += w.events_this_tick().iter().filter(|e| matches!(e.kind, EventKind::BlockPlaced { .. })).count();
         found += w.events_this_tick().iter().filter(|e| matches!(e.kind, EventKind::BaseFound { .. })).count();
+        if !building && found > 0 && t % 200 == 199 { break; }
     }
+    assert!(placed >= 40, "only {placed} blocks went down");
     assert_eq!(found, 1, "one base, announced once");
     assert_eq!(WorldRead::bases(&w).len(), 1);
     let (at, r, n) = WorldRead::bases(&w)[0];
@@ -259,5 +264,76 @@ fn gear_changes_what_the_player_is() {
         w.advance(&[Command::Use]);
         assert_eq!(w.inv.slots[12].count, 4, "one arrow gone");
         assert_eq!(w.ents.list.iter().filter(|e| e.kind == EntKind::Projectile).count(), 1);
+    }
+}
+
+#[test]
+fn shapes_collide_and_are_aimed_at_as_drawn() {
+    use ws_sim::physics;
+    use ws_types::glam::Vec3;
+    let mut w = still_world();
+    let reg = w.registry().clone();
+    let by_shape = |s: Shape| reg.blocks.iter().position(|b| b.shape == s && reg.bprops(BlockId(0)).get(Prop::Solid) == 0 && b.key.is_some()).map(|i| BlockId(i as u16));
+    let solid_shape = |s: Shape| reg.blocks.iter().enumerate().position(|(i, b)| b.shape == s && reg.bprops(BlockId(i as u16)).get(Prop::Solid) >= 50).map(|i| BlockId(i as u16));
+    let plank = reg.block_id(Sym::new("plank"));
+    // a floor in the sky, away from the terrain
+    let o = BlockPos::new(0, 200, 0);
+    for z in -6..=6 { for x in -6..=12 { w.set_cell(o.offset(x, -1, z), Cell::new(plank)); } }
+    let stand = |w: &mut World, x: f32, z: f32| { w.advance(&[Command::Teleport { x, y: 200.0, z }, Command::Move(MoveInput::default())]); for _ in 0..3 { w.advance(&[]); } };
+    let walk = |w: &mut World, yaw: f32, ticks: u32, jump: bool| { let m = Command::Move(MoveInput { dir: [0.0, 1.0], yaw, jump, ..Default::default() }); for _ in 0..ticks { w.advance(std::slice::from_ref(&m)); } w.advance(&[Command::Move(MoveInput { yaw, ..Default::default() })]); };
+    let east = std::f32::consts::FRAC_PI_2; let south = std::f32::consts::PI;
+    stand(&mut w, 0.5, 0.5);
+    assert!((w.player.pos.y - 200.0).abs() < 0.01 && w.player.on_ground, "the floor holds: {:?}", w.player.pos);
+
+    if let Some(slab) = solid_shape(Shape::Slab) {
+        w.set_cell(o.offset(2, 0, 0), Cell::new(slab));
+        walk(&mut w, east, 9, false);
+        assert!((w.player.pos.y - 200.5).abs() < 0.01 && w.player.pos.x > 2.0, "walks up onto a slab without jumping: {:?}", w.player.pos);
+        // an upper slab leaves room underneath
+        w.set_cell(o.offset(2, 0, 0), Cell::with(slab, 1, 0));
+        assert!(physics::box_free(&w, Vec3::new(2.5, 200.0, 0.5), 0.3, 0.45) && !physics::box_free(&w, Vec3::new(2.5, 200.0, 0.5), 0.3, 0.6));
+        w.set_cell(o.offset(2, 0, 0), Cell::AIR);
+    }
+    if let Some(stairs) = solid_shape(Shape::Stairs) {
+        // three steps rising east, walked without a single jump
+        for i in 0..3 { w.set_cell(o.offset(2 + i, i, 2), Cell::with(stairs, 0, 0)); if i > 0 { w.set_cell(o.offset(2 + i, i - 1, 2), Cell::new(plank)); } }
+        // a landing with a wall behind it to stop at
+        w.set_cell(o.offset(5, 2, 2), Cell::new(plank)); for y in 3..=4 { w.set_cell(o.offset(6, y, 2), Cell::new(plank)); }
+        stand(&mut w, 0.5, 2.5);
+        walk(&mut w, east, 30, false);
+        assert!((w.player.pos.y - 203.0).abs() < 0.01 && w.player.pos.x > 4.5, "stairs: {:?}", w.player.pos);
+        // and back down without leaving the ground for more than a step
+        walk(&mut w, -east, 30, false);
+        assert!((w.player.pos.y - 200.0).abs() < 0.01, "down the stairs: {:?}", w.player.pos);
+    }
+    if let Some(fence) = solid_shape(Shape::Fence) {
+        for x in -1..=1 { w.set_cell(o.offset(x, 0, -3), Cell::new(fence)); }
+        stand(&mut w, 0.5, -1.5);
+        walk(&mut w, 0.0, 30, true);
+        assert!(w.player.pos.z > -2.4, "a fence cannot be jumped: {:?}", w.player.pos);
+        // but the gap beside a lone post can be squeezed past: the post is only a quarter wide
+        assert!(physics::box_free(&w, Vec3::new(2.5, 200.0, -2.5), 0.3, 1.8));
+    }
+    if let Some(door) = solid_shape(Shape::Door) {
+        let at = o.offset(-3, 0, 0);
+        w.set_cell(at, Cell::with(door, 0, 0));
+        // closed: the leaf is on the +X side of its cell; open: swung onto the +Z side
+        assert!(!physics::box_free(&w, Vec3::new(-2.1, 200.0, 0.5), 0.05, 1.0) && physics::box_free(&w, Vec3::new(-2.6, 200.0, 0.5), 0.05, 1.0));
+        w.set_cell(at, Cell::with(door, 4, 0));
+        assert!(physics::box_free(&w, Vec3::new(-2.1, 200.0, 0.4), 0.05, 1.0) && !physics::box_free(&w, Vec3::new(-2.5, 200.0, 0.95), 0.05, 1.0));
+    }
+    if let Some(torch) = by_shape(Shape::Torch) {
+        let at = o.offset(0, 0, 5);
+        w.set_cell(at, Cell::new(torch));
+        let hit = physics::raycast(&w, Vec3::new(-2.0, 200.4, 5.5), Vec3::X, 6.0, false).expect("the torch is in the way");
+        assert_eq!(hit.pos, at); assert!((hit.t - (2.0 + 5.0 / 16.0)).abs() < 0.02, "hit at {}", hit.t);
+        let past = physics::raycast(&w, Vec3::new(-2.0, 200.4, 5.05), Vec3::X, 6.0, false);
+        assert!(past.is_none_or(|h| h.pos != at), "a ray past the torch must not pick it");
+        assert!(physics::box_free(&w, Vec3::new(0.5, 200.0, 5.5), 0.3, 1.8), "torches are walked through");
+    }
+    if let Some(carpet) = solid_shape(Shape::Carpet) {
+        w.set_cell(o.offset(5, 0, -1), Cell::new(carpet));
+        stand(&mut w, 5.5, -0.5);
+        assert!((w.player.pos.y - 200.0625).abs() < 0.01 || (w.player.pos.y - 200.0).abs() < 0.01);
     }
 }

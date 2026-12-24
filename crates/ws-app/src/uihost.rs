@@ -23,7 +23,6 @@ pub struct UiHost { ui: Ui, home: HomeUi, game: GameUi, data: HomeData, notes: V
 
 impl Default for UiHost { fn default() -> Self { Self::new() } }
 impl UiHost {
-    pub const HAS_MENUS: bool = true;
     pub fn new() -> UiHost {
         let data = HomeData { version: env!("CARGO_PKG_VERSION").to_string(), ai_in_use: AiProvider::Off, ..Default::default() };
         UiHost { ui: Ui::new(), home: HomeUi::new(), game: GameUi::new(), data, notes: Vec::new(), copy: None, drawn: false, load_shown: 0.0 }

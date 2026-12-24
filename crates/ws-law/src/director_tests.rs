@@ -224,7 +224,7 @@ fn content_parses_and_resolves() {
 fn every_symbol_expands_within_its_limit() {
     let lib = library(); let mut worst = (0usize, String::new());
     // Long but plausible slot values.
-    let s = grammar::Slots { actor: "Brannoc Tull".into(), victim: "Wessa Quill".into(), species: "branchdeer".into(), species_pl: "branchdeer".into(), other: "shorepinchers".into(), place: "Crooked Deepwood".into(), block: "hullgrain".into(), belief: "the moon is a lantern someone forgot to put out".into(), count: 1284, ago: "12 days ago".into(), title: "the Maker of Odd Things".into(), name: "skittish foundling".into(), event: "The winter the branchdeer were eaten".into(), law: "The long frost at Crooked Deepwood".into() };
+    let s = grammar::Slots { actor: "Brannoc Tull".into(), victim: "Wessa Quill".into(), species: "branchdeer".into(), species_pl: "branchdeer".into(), other: "shorepinchers".into(), place: "Crooked Deepwood".into(), block: "hullgrain".into(), belief: "the moon is a lantern someone forgot to put out".into(), count: 1284, ago: "12 days ago".into(), title: "the Maker of Odd Things".into(), name: "skittish foundling".into(), event: "The winter the branchdeer were eaten".into(), law: "The long frost at Crooked Deepwood".into(), god: "Old Ysmer of the Lamps".into() };
     for sym in lib.grammar.keys() {
         for id in 0..1000u32 {
             for tone in [Tone::Any, Tone::Grim, Tone::Warm] {

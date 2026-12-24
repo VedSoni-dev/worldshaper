@@ -16,13 +16,15 @@ impl Canvas {
     fn fill(&mut self, a: (i32, i32, i32), b: (i32, i32, i32), i: u8) { for y in a.1..=b.1 { for z in a.2..=b.2 { for x in a.0..=b.0 { self.set(x, y, z, i); } } } }
     /// Walls of a box, no floor or lid.
     fn shell(&mut self, a: (i32, i32, i32), b: (i32, i32, i32), i: u8) { for y in a.1..=b.1 { for z in a.2..=b.2 { for x in a.0..=b.0 { if x == a.0 || x == b.0 || z == a.2 || z == b.2 { self.set(x, y, z, i); } } } } }
-    fn finish(mut self) -> (StructureDef, u32) {
-        // Trim empty top layers so the size is honest.
-        let mut top = self.y; while top > 1 && (0..self.x * self.z).all(|i| self.v[(i + (top - 1) * self.x * self.z) as usize] == 0) { top -= 1; }
-        self.y = top; let air = Sym::new("air"); let mut n = 0u32;
-        let mut layers = Vec::with_capacity(self.y as usize);
-        for y in 0..self.y { let mut rows = Vec::with_capacity(self.z as usize); for z in 0..self.z { let mut s = String::with_capacity(self.x as usize); for x in 0..self.x { let i = self.get(x, y, z) as usize; if i > 0 && self.pal[i] != air { n += 1; } s.push(match i { 0 => '.', 1..=26 => (b'a' + i as u8 - 1) as char, _ => (b'A' + i as u8 - 27) as char }); } rows.push(s); } layers.push(rows); }
-        (StructureDef { size: (self.x as u8, self.y as u8, self.z as u8), palette: self.pal, layers, ..Default::default() }, n)
+    fn finish(self) -> (StructureDef, u32) {
+        // Crop to what was drawn so the size is honest.
+        let (mut lo, mut hi) = ((self.x, self.y, self.z), (0, 0, 0));
+        for y in 0..self.y { for z in 0..self.z { for x in 0..self.x { if self.get(x, y, z) != 0 { lo = (lo.0.min(x), lo.1.min(y), lo.2.min(z)); hi = (hi.0.max(x), hi.1.max(y), hi.2.max(z)); } } } }
+        if hi.0 < lo.0 { lo = (0, 0, 0); hi = (0, 0, 0); }
+        let air = Sym::new("air"); let mut n = 0u32;
+        let mut layers = Vec::with_capacity((hi.1 - lo.1 + 1) as usize);
+        for y in lo.1..=hi.1 { let mut rows = Vec::new(); for z in lo.2..=hi.2 { let mut s = String::new(); for x in lo.0..=hi.0 { let i = self.get(x, y, z) as usize; if i > 0 && self.pal[i] != air { n += 1; } s.push(match i { 0 => '.', 1..=26 => (b'a' + i as u8 - 1) as char, _ => (b'A' + i as u8 - 27) as char }); } rows.push(s); } layers.push(rows); }
+        (StructureDef { size: ((hi.0 - lo.0 + 1) as u8, (hi.1 - lo.1 + 1) as u8, (hi.2 - lo.2 + 1) as u8), palette: self.pal, layers, ..Default::default() }, n)
     }
 }
 

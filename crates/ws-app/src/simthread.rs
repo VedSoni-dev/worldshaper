@@ -3,7 +3,7 @@
 use crate::alloc::{self, HotScope};
 use crate::colgen::{ColumnSource, Overlay};
 use crate::platform::{self, now_ns, Qos};
-use crate::pool::Pool;
+use crate::pool::{Job, Pool};
 use crate::stats::SharedRing;
 use crate::triple::{self, Reader, Writer};
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TrySendError};
@@ -44,7 +44,9 @@ pub enum SimCtl {
 }
 
 pub enum MainMsg {
-    Started { id: String, name: String, registry: Arc<Registry>, generator: Arc<Generator>, spawn_yaw: f32 },
+    Started { id: String, name: String, registry: Arc<Registry>, generator: Arc<Generator>, source: Arc<ColumnSource>, spawn_yaw: f32 },
+    /// The world got a folder: columns now come with its saved sections.
+    Source(Arc<ColumnSource>),
     Failed(String),
     Voxel(VoxelEvent),
     Render(RenderEvent),
@@ -267,7 +269,7 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
     let (_, spawn_yaw) = generator.spawn();
     let mut source = Arc::new(ColumnSource { generator: generator.clone(), store: store.clone(), overlay: overlay.clone() });
     let mut saver = Saver { store, pending: BTreeMap::new(), overlay, last_tick: 0, retry_at: 0, thumb: None, failed: false, lost: 0 };
-    out.push(MainMsg::Started { id: id.clone(), name: name.clone(), registry: registry.clone(), generator: generator.clone(), spawn_yaw });
+    out.push(MainMsg::Started { id: id.clone(), name: name.clone(), registry: registry.clone(), generator: generator.clone(), source: source.clone(), spawn_yaw });
     saver.report(&mut out);
 
     let (col_tx, col_rx) = bounded::<(ColumnPos, Option<Column>)>(64);
@@ -303,6 +305,7 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
                                 let s = Arc::new(s);
                                 saver.store = Some(s.clone());
                                 source = Arc::new(ColumnSource { generator: generator.clone(), store: Some(s), overlay: saver.overlay.clone() });
+                                out.push(MainMsg::Source(source.clone()));
                                 saver.checkpoint(&mut world, None, &sh, &mut out);
                                 out.push(MainMsg::Persisted { id: id.clone(), name: name.clone() });
                             }
@@ -360,11 +363,7 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
             if in_flight.contains(c) { continue; }
             let near = player_col.is_none_or(|p| (c.x - p.x).abs().max((c.z - p.z).abs()) <= limits::R_BLOCK);
             let pri = if !ready || near { 0 } else { 1 };
-            let (src, reg, tx, pos) = (source.clone(), registry.clone(), col_tx.clone(), *c);
-            let ok = pool.submit(pri, move |_| {
-                let col = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| src.build(pos, &reg))).ok();
-                let _ = tx.send((pos, col));
-            });
+            let ok = pool.submit(pri, Job::Column { src: source.clone(), reg: registry.clone(), pos: *c, tx: col_tx.clone() });
             if !ok { break; }
             in_flight.insert(*c);
         }

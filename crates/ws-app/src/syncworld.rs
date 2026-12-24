@@ -3,7 +3,7 @@
 //! every tick, so the result does not depend on how fast the workers are.
 use crate::colgen::ColumnSource;
 use crate::platform::now_ns;
-use crate::pool::Pool;
+use crate::pool::{Job, Pool};
 use crossbeam_channel::{unbounded, Receiver, Sender};
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -48,8 +48,7 @@ impl SyncWorld {
             for &pos in &self.want {
                 // A full queue only means "later": wait for room. The order results arrive in does not matter.
                 while self.pool.queued(1) >= crate::pool::CAPS[1] - 1 { std::thread::sleep(std::time::Duration::from_micros(200)); }
-                let (src, reg, tx) = (self.source.clone(), self.registry.clone(), self.tx.clone());
-                if self.pool.submit(1, move |_| { let col = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| src.build(pos, &reg))).ok(); let _ = tx.send((pos, col)); }) { sent += 1; }
+                if self.pool.submit(1, Job::Column { src: self.source.clone(), reg: self.registry.clone(), pos, tx: self.tx.clone() }) { sent += 1; }
             }
             for _ in 0..sent { if let Ok((p, c)) = self.rx.recv() { self.got.insert(p, c.unwrap_or_else(|| Column::empty(p))); } }
             for i in 0..self.want.len() { if let Some(c) = self.got.remove(&self.want[i]) { self.world.provide(c); self.columns += 1; } }

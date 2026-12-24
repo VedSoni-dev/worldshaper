@@ -366,13 +366,13 @@ pub fn face(p: &Pose) -> Face {
 }
 
 #[derive(Clone, Copy)]
-struct St { seen: u32, born: f32, phase: f32, w: [f32; ANIMS], blink_at: f32, squash: f32, squash_v: f32, mood_k: f32, vy: f32, turn: f32, hurt: u8, assemble: f32, top: Vec3, sky: f32, blk: f32 }
+struct St { seen: u32, born: f32, phase: f32, w: [f32; ANIMS], blink_at: f32, squash: f32, squash_v: f32, mood_k: f32, vy: f32, turn: f32, hurt: u8, assemble: f32, top: Vec3, sky: f32, blk: f32, head: f32 }
 
 /// What the frame graph passes in each frame.
 pub struct EntityFrame<'a> {
     pub snap: &'a Snapshot, /** 0..1 between prev and pos */ pub alpha: f32, /** camera world position */ pub cam: Vec3, pub time: f32, pub dt: f32,
     pub registry: &'a Registry, pub people: &'a [Appearance],
-    /// World position -> (sky, block) light 0..=15.
+    /// World position -> (sky, block) light 0..=15, for the player and the hand (entities carry their own in `EntView::light`).
     pub light: &'a dyn Fn(Vec3) -> (u8, u8),
     /// World-space sphere test against the frustum and cave culling.
     pub visible: &'a dyn Fn(Vec3, f32) -> bool,
@@ -406,11 +406,12 @@ impl Entities {
             let dist = pos.distance(f.cam) / scale.max(1.0);
             if dist > 256.0 || !(f.visible)(pos + Vec3::Y * rad * 0.5, rad) { continue; }
             let lod = if dist < f.detail.clamp(8.0, 96.0) { 0 } else if dist < 96.0 { 1 } else if dist < 160.0 { 2 } else { 3 };
-            let (sky, blk) = (f.light)(pos + Vec3::Y * 0.6);
+            // the sim samples voxel light where the entity stands; things that glow light themselves a little
+            let (sky, blk) = (e.light >> 4, (e.light & 15).max(e.glow.min(15)));
             let seed = hash(e.id.0);
             let dy = (e.yaw - e.yaw_prev + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
             let yaw = e.yaw_prev + dy * f.alpha;
-            let st = self.st.entry(e.id.0).or_insert_with(|| { let mut w = [0.0; ANIMS]; w[e.anim as usize] = 1.0; St { seen: 0, born: f.time, phase: hash01(seed ^ 9) * std::f32::consts::TAU, w, blink_at: f.time + 1.0 + hash01(seed) * 4.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos, sky: sky as f32 * 17.0, blk: blk as f32 * 17.0 } });
+            let st = self.st.entry(e.id.0).or_insert_with(|| { let mut w = [0.0; ANIMS]; w[e.anim as usize] = 1.0; St { seen: 0, born: f.time, phase: hash01(seed ^ 9) * std::f32::consts::TAU, w, blink_at: f.time + 1.0 + hash01(seed) * 4.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos, sky: sky as f32 * 17.0, blk: blk as f32 * 17.0, head: 0.0 } });
             if st.seen == 0 { for s in &self.sites { if f.time - s.1 < 1.5 && s.0.distance_squared(pos) < 16.0 { st.assemble = f.time; } } }
             st.seen = self.frame;
             // gait
@@ -434,7 +435,12 @@ impl Entities {
             st.turn += (dy * TPS as f32 - st.turn) * k;
             if f.time > st.blink_at + 0.16 { st.blink_at = f.time + 2.0 + hash01(seed ^ (f.time * 10.0) as u32) * 4.0; }
             let blink = if f.time >= st.blink_at { 1.0 } else { 0.0 };
-            let pose = Pose { t: f.time + hash01(seed ^ 5) * 20.0, phase: st.phase, stride, w: st.w, mood: e.mood, mood_k: st.mood_k.min(1.0), blink, head_pitch: e.head_pitch, head_yaw: (st.turn * 0.25).clamp(-0.9, 0.9), seed };
+            let pose = Pose { t: f.time + hash01(seed ^ 5) * 20.0, phase: st.phase, stride, w: st.w, mood: e.mood, mood_k: st.mood_k.min(1.0), blink, head_pitch: e.head_pitch, head_yaw: 0.0, seed };
+            let mut pose = pose;
+            // the head turns to what the sim says it is looking at, else it leads into turns
+            let target = if e.look_at == EntityId::PLAYER { Some(f.snap.player.pos + Vec3::Y * f.snap.player.eye) } else if e.look_at.is_none() { None } else { f.snap.ents.iter().find(|o| o.id == e.look_at).map(|o| o.pos + Vec3::Y * 0.8) };
+            let want = match target { Some(t) if t.distance_squared(pos) > 0.04 => { let d = t - pos; let h = yaw - d.x.atan2(-d.z); let h = (h + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI; pose.head_pitch += (((d.y - 1.0 * scale) / d.length().max(0.5)).clamp(-0.6, 0.6) - pose.head_pitch) * 0.6; h.clamp(-1.2, 1.2) } _ => (st.turn * 0.25).clamp(-0.9, 0.9) };
+            st.head += (want - st.head) * (1.0 - (-f.dt * 7.0).exp()); pose.head_yaw = st.head;
             let st = *st;
             // mood tells at the root (renderer.md 11)
             let (fear, anger, joy) = (pose.m(Mood::Fear), pose.m(Mood::Anger), pose.m(Mood::Joy));
@@ -504,7 +510,7 @@ impl Entities {
         let (sky, blk) = (f.light)(pos + Vec3::Y * 0.9);
         let mut w = [0.0; ANIMS];
         let a = if pv.dead { Anim::Dead } else if pv.in_water { Anim::Swim } else if pv.flying && pv.speed > 1.0 { Anim::Fly } else if pv.speed > 5.0 { Anim::Run } else if pv.speed > 0.3 { Anim::Walk } else if pv.dig > 0.0 { Anim::Work } else { Anim::Idle };
-        let st = self.st.entry(EntityId::PLAYER.0).or_insert(St { seen: 0, born: f.time - 1.0, phase: 0.0, w, blink_at: f.time + 2.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos, sky: sky as f32 * 17.0, blk: blk as f32 * 17.0 });
+        let st = self.st.entry(EntityId::PLAYER.0).or_insert(St { seen: 0, born: f.time - 1.0, phase: 0.0, w, blink_at: f.time + 2.0, squash: 0.0, squash_v: 0.0, mood_k: 0.0, vy: 0.0, turn: 0.0, hurt: 255, assemble: -1.0, top: pos, sky: sky as f32 * 17.0, blk: blk as f32 * 17.0, head: 0.0 });
         let k = 1.0 - (-f.dt * 9.0).exp();
         for (i, x) in st.w.iter_mut().enumerate() { *x += ((i == a as usize) as u8 as f32 - *x) * k; }
         st.phase = (st.phase + pv.speed / 1.5 * f.dt * std::f32::consts::TAU).rem_euclid(std::f32::consts::TAU * 64.0);

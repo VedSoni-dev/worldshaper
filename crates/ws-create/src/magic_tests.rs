@@ -307,3 +307,151 @@ fn step_is_cheap() {
     println!("magic step: mean {mean:.1} us/tick (including the mock world), worst {:.0} us, {} bends, 40 magicians, {} casts", worst.as_secs_f64() * 1e6, m.bends().len(), m.stats.casts);
     assert!(mean < 300.0, "magic must stay under 0.3 ms per tick, was {mean:.0} us");
 }
+
+// ---------- round two: variants, learning, commissions, grudges, magicians out of sight ----------
+fn npc_cast(w: &mut Mock, m: &mut MagicState, id: u32, key: &str, at: BlockPos, target: u32) -> super::CastPlan {
+    let s = w.reg.spell(Sym::new(key)).unwrap().clone(); if let Some(c) = m.casters.get_mut(&id) { c.ready = 0; c.sway = 60; }
+    let p = m.cast(w, EntityId(id), &s, at, EntityId(target)); let ops = p.ops.clone(); w.apply(&ops); p
+}
+#[test]
+fn miscast_variants_occur_inside_their_band() {
+    assert_eq!(miscast::variants().len(), 25, "the grimoire's variants load beside the base table"); assert_eq!(miscast::rows().len(), 13);
+    for sev in [84u8, 88, 92, 96, 98, 120] {
+        let (_, base) = miscast::row(sev); assert_eq!(miscast::variant(sev, 0).1, base, "pick 0 is the base row");
+        let n = miscast::variants().iter().filter(|r| r.kind == base.kind).count(); assert!(n >= 3, "{:?}", base.kind);
+        let mut words = std::collections::BTreeMap::new(); for pick in 0..1000 { let r = miscast::variant(sev, pick).1; assert_eq!(r.kind, base.kind); *words.entry(r.word.clone()).or_insert(0u32) += 1; }
+        assert_eq!(words.len(), n + 1, "{:?}: every variant turns up: {words:?}", base.kind); assert!(words.values().all(|c| *c >= 1000 / (n as u32 + 1) - 1), "{words:?}");
+    }
+    // in play: the same Stick severity gives different laws on different rolls
+    let mut names = std::collections::BTreeSet::new();
+    for seed in 0..40 { let mut w = Mock::new(); w.set.seed = seed; let mut m = player(&w, 0); m.rig = Some((0, 85)); w.cast(&mut m, "lantern_thought", here(), 0); m.rig = None; names.insert(w.laws[0].name.clone()); }
+    assert_eq!(names.len(), 1, "rigged tests keep the base row");
+    for seed in 0..60u64 { let mut w = Mock::new(); w.set.seed = seed; w.set.change_wildness_pct = 400; let mut m = player(&w, 0); m.cells.entry((0, 0)).or_default().strain = 59; let p = w.cast(&mut m, "lantern_thought", here(), 0); if let Some(l) = w.laws.first() { assert!(!p.clean); names.insert(l.name.clone()); } }
+    assert!(names.len() >= 8, "variants show up in law names: {names:?}");
+    // a tear is as wide as its row says, or as the Stick row
+    let mut w = Mock::new(); let mut m = player(&w, 0); m.cells.entry((0, 0)).or_default().strain = 80; m.rig = Some((0, 100)); w.cast(&mut m, "warm_hands", here(), 0);
+    assert_eq!(w.laws[0].scope, LawScope::Sphere { center: BlockPos::new(0, GROUND - 1, 0).up(), r: 32 });
+}
+#[test]
+fn compile_keeps_a_colour_the_data_sets() {
+    let mut d = SpellDef { name: "Plum Dusk".into(), form: SpellForm::Self_, verb: SpellVerb::Raise, subject: Some(Prop::Glow), power: 50, color: 0x6B4E71, ..Default::default() };
+    glyphs::compile(&mut d); assert_eq!(d.color, 0x6B4E71); d.color = 0; glyphs::compile(&mut d); assert_eq!(d.color, glyphs::color(Prop::Glow));
+}
+#[test]
+fn spells_are_learned_not_given() {
+    let mut w = Mock::new(); w.ents.push(ent(10, Kinds::VILLAGER, "pell", 4.5, 2.5, &[(Prop::Magic, 35)])); w.ents.push(ent(20, Kinds::CREATURE, "fenhen", 2.5, 0.5, &[(Prop::Fearful, 70)]));
+    let sapling = w.put(2, GROUND, 2, "paleleaf_sapling"); let mut m = player(&w, 1); m.set_name(EntityId(10), "Pell"); m.rig = Some((99, 1));
+    assert_eq!(m.known(EntityId::PLAYER).len(), 2, "a new player has the two starter spells, not the grimoire");
+    let all = m.hints(&w); assert_eq!(all.len(), w.reg.spells.len()); assert!(all[0].known && all[1].known && !all[2].known); assert!(all.iter().filter(|h| h.name.is_empty()).count() > 100, "most spells are not even names yet");
+    // not yet: the glyph is missing, and the refusal says which
+    let lantern = w.reg.spell(Sym::new("lantern_thought")).unwrap().clone(); let quick = w.reg.spell(Sym::new("quickroot")).unwrap().clone();
+    let p = m.cast(&w, EntityId::PLAYER, &lantern, here(), EntityId::NONE); assert!(p.outcome == Outcome::Refused && p.line.contains("glyph Glow"), "{}", p.line);
+    let h = m.hint(&w, lantern.key).unwrap(); assert_eq!((h.known, h.seen, h.glyphs, h.name.as_str()), (false, 0, [true, true, false], "")); assert!(h.how.contains("1 of its 3 glyphs") || h.how.contains("2 of its 3"), "{}", h.how);
+    // watching: once is a sighting and the glyphs, twice is the spell
+    npc_cast(&mut w, &mut m, 10, "lantern_thought", here(), 0);
+    let h = m.hint(&w, lantern.key).unwrap(); assert_eq!((h.known, h.seen, h.need, h.name.as_str()), (false, 1, 2, "Lantern Thought")); assert!(m.take_learned().is_empty());
+    w.tick += 20; npc_cast(&mut w, &mut m, 10, "lantern_thought", here(), 0);
+    let h = m.hint(&w, lantern.key).unwrap(); assert!(h.known && h.castable && h.how == Source::Witness.label(), "{h:?}"); assert_eq!(m.take_learned().iter().map(|s| s.key).collect::<Vec<_>>(), vec![lantern.key]);
+    assert!(w.toasts.iter().any(|t| t.starts_with("Lantern Thought: Learned by watching")), "{:?}", w.toasts); assert_eq!(m.lore(lantern.key).source, Source::Witness);
+    w.tick += 20; assert!(m.cast(&w, EntityId::PLAYER, &lantern, here(), EntityId::NONE).clean);
+    // one sighting of Quickroot gives the Growth glyph; the player has Touch and Raise, so trying the sentence finds the spell
+    w.tick += 20; npc_cast(&mut w, &mut m, 10, "quickroot", sapling, 0);
+    let h = m.hint(&w, quick.key).unwrap(); assert!(!h.known && h.glyphs == [true; 3] && h.how.contains("Try the sentence: Touch Raise Growth"), "{}", h.how);
+    let sentence = SpellDef { form: SpellForm::Touch, verb: SpellVerb::Raise, subject: Some(Prop::Growth), power: 50, ..Default::default() };
+    refill(&mut m); w.tick += 20; let p = m.cast(&w, EntityId::PLAYER, &sentence, sapling, EntityId::NONE); assert!(p.clean && p.line.contains("That sentence has a name: Quickroot"), "{}", p.line);
+    assert_eq!(m.lore(quick.key).source, Source::Experiment); assert_eq!(m.known(EntityId::PLAYER).iter().filter(|s| s.name == "Quickroot").count(), 1);
+    // a spell seen going wrong teaches the glyph it turned into: Warm Hands reaching for Heat and finding Wet
+    assert_eq!(m.caster(EntityId::PLAYER).unwrap().subjects & 1 << Prop::Wet as u64, 0);
+    m.rig = Some((0, 72)); w.tick += 20; m.casters.get_mut(&10).unwrap().practised.clear(); w.set.change_wildness_pct = 400; let p = npc_cast(&mut w, &mut m, 10, "warm_hands", here(), 20); w.set.change_wildness_pct = 100;
+    assert!(matches!(p.outcome, Outcome::Miscast { kind: MiscastKind::WrongNoun, .. }), "{:?}", p.outcome); assert_ne!(m.caster(EntityId::PLAYER).unwrap().subjects & 1 << Prop::Wet as u64, 0);
+    assert!(w.toasts.iter().any(|t| t.contains("came out as Wet")), "{:?}", w.toasts);
+    // creative: everything is known
+    w.set.mode = GameMode::Creative; assert!(m.hints(&w).iter().all(|h| h.known && h.castable)); m.rig = Some((99, 1)); w.tick += 20;
+    assert!(m.cast(&w, EntityId::PLAYER, &w.reg.spell(Sym::new("rainmaking")).unwrap().clone(), here(), EntityId::NONE).clean);
+    let back = MagicState::load(&m.save()).unwrap(); assert_eq!(back.lore(lantern.key), m.lore(lantern.key));
+}
+#[test]
+fn books_and_lessons() {
+    let mut w = Mock::new(); w.ents.push(ent(11, Kinds::VILLAGER, "osk", 3.5, 0.5, &[(Prop::Magic, 80)])); let mut m = player(&w, 1); m.set_name(EntityId(11), "Mother Osk");
+    // six shelves by the player: some are almanacs, some hold a page, each is read once
+    for i in 0..6 { w.put(-2 + i % 3, GROUND + i / 3, 2, "bookshelf"); }
+    w.run(&mut m, 120); let got = m.take_learned(); assert!(!got.is_empty() && got.len() < 6, "{} pages in 6 shelves", got.len()); assert_eq!(m.shelves.len(), 6);
+    for s in &got { let h = m.hint(&w, s.key).unwrap(); assert!(h.known && Glyphs::of(s).rank() <= 3, "{}", s.name); assert_eq!(m.lore(s.key).source, Source::Book); }
+    assert!(m.log().iter().any(|l| l.contains("You find a page in a bookshelf")) && m.log().iter().any(|l| l.contains("almanacs")), "{:?}", m.log());
+    w.run(&mut m, 200); assert!(m.take_learned().is_empty(), "a shelf is read once"); assert_eq!(m.stats.learned as usize, got.len());
+    // a loremaster teaches what she knows, for essence: one, plus one per rank of the spell
+    assert_eq!(m.caster(EntityId(11)).unwrap().kind, CasterKind::Loremaster);
+    let offers = m.lessons(&w, EntityId(11)); assert!(offers.len() >= 8 && offers.windows(2).all(|x| x[0].price.1 <= x[1].price.1), "{offers:?}");
+    let pick = offers.iter().find(|l| l.ok && l.rank >= 2).expect("something worth paying for").clone(); assert_eq!(pick.price, (Thing::item(Sym::new("essence")), 1 + pick.rank as u16));
+    let h = m.hint(&w, pick.spell).unwrap(); assert!(h.teacher == "Mother Osk" && h.name == pick.name && h.how.contains("pay for a lesson"), "{h:?}");
+    let mut ops = Vec::new(); let e = m.buy_lesson(&w, EntityId(11), pick.spell, 0, &mut ops).unwrap_err(); assert!(e.contains("Mother Osk wants") && e.contains("essence") && ops.is_empty(), "{e}");
+    let s = m.buy_lesson(&w, EntityId(11), pick.spell, 9, &mut ops).unwrap(); w.apply(&ops); assert_eq!(w.items, vec![(false, Sym::new("essence"), pick.price.1)]);
+    let h = m.hint(&w, s.key).unwrap(); assert!(h.known && !h.castable && h.how.contains(&format!("needs rank {}", pick.rank)) || h.castable, "{h:?}"); assert_eq!(m.lore(s.key).source, Source::Lesson);
+    assert!(m.buy_lesson(&w, EntityId(11), pick.spell, 9, &mut ops).is_err(), "not twice"); assert_eq!(m.standing(EntityId::PLAYER, EntityId(11)), 1, "she remembers a paying pupil");
+    assert!(m.lessons(&w, EntityId(12)).is_empty() && m.lessons(&w, EntityId::PLAYER).is_empty());
+}
+#[test]
+fn a_villager_asks_pays_and_remembers() {
+    // Ilsa is hurt and Mother Osk is near: Ilsa asks, Osk casts, Ilsa pays
+    let mut w = Mock::new(); w.ents.push(ent(11, Kinds::VILLAGER, "osk", -5.5, 4.5, &[(Prop::Magic, 80)])); w.ents.push(ent(13, Kinds::VILLAGER, "ilsa", -3.5, -2.5, &[]));
+    let mut m = player(&w, 0); m.set_name(EntityId(11), "Mother Osk"); m.set_name(EntityId(13), "Ilsa"); w.run(&mut m, 120); w.ent_mut(13).hp_pct = 40;
+    assert!(m.casters.get(&11).unwrap().book.iter().any(|s| s.tags.contains(&Sym::new("heal"))), "a loremaster's book has a healing spell");
+    let mut ops = Vec::new(); let mut done = 0;
+    for _ in 0..1200 { w.tick += 1; ops.clear(); m.step(&w, &[], &mut ops); w.apply(&ops); for c in m.take_npc_casts() { if c.plan.rules.iter().any(|r| r.effects.iter().any(|e| matches!(e, Effect::Heal { .. }))) { w.ent_mut(13).hp_pct = 100; done += 1; } } }
+    let d = &m.deals()[0]; assert_eq!((d.client, d.magician, d.want, d.state, d.pay), (EntityId(13), EntityId(11), Sym::new("heal"), DealState::Done, Thing::item(Sym::new("egg")))); assert!(d.price >= 2 && d.words.starts_with("Mother Osk, it hurts"), "{d:?}");
+    assert_eq!((done, m.stats.deals, m.standing(EntityId(13), EntityId(11))), (1, 1, 1)); assert!(m.log().iter().any(|l| l.contains("Ilsa paid Mother Osk") && l.contains("egg")), "{:?}", m.log());
+    assert!(m.log().iter().any(|l| l.contains("Mother Osk: \"As agreed.\"")));
+    // nobody else to ask: Bram asks the player, who knows Mend Flesh
+    let mut w = Mock::new(); w.ents.push(ent(12, Kinds::VILLAGER, "bram", 3.5, -4.5, &[])); let mut m = player(&w, 0); m.set_name(EntityId(12), "Bram");
+    m.learn(&w, EntityId::PLAYER, &w.reg.spell(Sym::new("mend_flesh")).unwrap().clone()); w.ent_mut(12).hp_pct = 30; w.run(&mut m, 400);
+    let d = m.deals()[0].clone(); assert_eq!((d.magician, d.state), (EntityId::PLAYER, DealState::Open)); assert!(d.words.starts_with("You there, it hurts") && w.toasts.iter().any(|t| t.starts_with("Bram asks a favour")), "{d:?}");
+    // botch it first: the spell lands on the caster. Bram is angry, does not pay, and will not ask again
+    m.rig = Some((0, 60)); w.cast(&mut m, "mend_flesh", BlockPos::new(3, GROUND, -5), 12);
+    assert_eq!(m.deals()[0].state, DealState::Botched); assert!(w.items.is_empty()); assert_eq!((m.grudge(EntityId(12), EntityId::PLAYER), m.standing(EntityId(12), EntityId::PLAYER), m.stats.botched), (30, -2, 1));
+    w.run(&mut m, 3000); assert_eq!(m.deals().len(), 1, "once bitten");
+    // a different village, done properly: paid in eggs
+    let mut w = Mock::new(); w.ents.push(ent(12, Kinds::VILLAGER, "bram", 3.5, -4.5, &[])); let mut m = player(&w, 0); m.set_name(EntityId(12), "Bram"); w.ent_mut(12).hp_pct = 30;
+    m.learn(&w, EntityId::PLAYER, &w.reg.spell(Sym::new("mend_flesh")).unwrap().clone()); w.run(&mut m, 400); let price = m.deals()[0].price;
+    m.rig = Some((99, 1)); let p = w.cast(&mut m, "mend_flesh", BlockPos::new(3, GROUND, -5), 12); assert!(p.clean); assert_eq!(w.items, vec![(true, Sym::new("egg"), price)]); assert_eq!(m.deals()[0].state, DealState::Done);
+    assert!(m.caster(EntityId::PLAYER).unwrap().renown >= 2);
+    // a request nobody answers lapses
+    let mut w = Mock::new(); w.ents.push(ent(12, Kinds::VILLAGER, "bram", 3.5, -4.5, &[])); let mut m = player(&w, 0); m.learn(&w, EntityId::PLAYER, &w.reg.spell(Sym::new("mend_flesh")).unwrap().clone()); w.ent_mut(12).hp_pct = 30;
+    w.run(&mut m, tune::DEAL_WAIT + 900); assert_eq!(m.deals()[0].state, DealState::Lapsed);
+}
+#[test]
+fn grudges_become_curses_and_the_player_can_hire() {
+    let mut w = Mock::new(); w.ents.push(ent(10, Kinds::VILLAGER, "pell", 6.5, 2.5, &[(Prop::Magic, 35)])); w.ents.push(ent(12, Kinds::VILLAGER, "bram", 3.5, -4.5, &[])); w.ents.push(ent(21, Kinds::CREATURE, "wolf", 30.5, 30.5, &[]));
+    let mut m = player(&w, 0); m.set_name(EntityId(10), "Pell"); m.set_name(EntityId(12), "Bram"); w.run(&mut m, 120);
+    // magic sees who hurt whom
+    let mut ops = Vec::new(); w.tick += 1; m.step(&w, &[Event { tick: w.tick, pos: here(), actor: EntityId(21), kind: EventKind::Hurt { who: EntityId(12), species: Sym::NONE, amount: 3, kind: DamageKind::Pierce } }], &mut ops);
+    assert_eq!((m.grudge(EntityId(12), EntityId(21)), m.grudge(EntityId(21), EntityId(12))), (25, 0));
+    // Pell holds something against Bram, and knows Wither
+    let mut wither = w.reg.spell(Sym::new("wither")).unwrap().clone(); glyphs::compile(&mut wither); let c = m.casters.get_mut(&10).unwrap(); c.practised.push(Glyphs::of(&wither).hash()); c.practised.sort_unstable(); c.book.push(wither); c.sway = 30;
+    m.set_grudge(EntityId(10), EntityId(12), 80); m.rig = Some((99, 1)); let mut cursed = None;
+    for _ in 0..400 { w.tick += 1; ops.clear(); m.step(&w, &[], &mut ops); w.apply(&ops); for c in m.take_npc_casts() { if c.plan.hits.iter().any(|h| h.who == EntityId(12)) { cursed = Some(c.plan); } } }
+    let plan = cursed.expect("Pell curses Bram"); assert!(matches!(plan.rules[0].effects[0], Effect::ModProp { who: Who::Target, prop: Prop::Decay, op: Math::Add, .. }), "{:?}", plan.rules);
+    assert!(m.log().iter().any(|l| l.contains("Pell: \"I have not forgotten.\""))); assert_eq!(m.grudge(EntityId(10), EntityId(12)), 40, "a curse settles most of it");
+    // hire Pell: paid up front in eggs, done on his next turn
+    let key = m.caster(EntityId(10)).unwrap().book.iter().find(|s| s.form == SpellForm::Self_ || s.form == SpellForm::Touch).map(|s| s.key).unwrap(); m.casters.get_mut(&10).unwrap().sway = 30;
+    let e = m.hire(&w, EntityId(10), key, EntityId(12), 0, &mut ops).unwrap_err(); assert!(e.contains("Pell wants") && e.contains("egg"), "{e}");
+    ops.clear(); let price = m.hire(&w, EntityId(10), key, EntityId(12), 9, &mut ops).unwrap(); w.apply(&ops); assert_eq!(w.items, vec![(false, Sym::new("egg"), price)]);
+    assert!(m.hire(&w, EntityId(10), key, EntityId(12), 9, &mut ops).is_err(), "one job at a time"); w.run(&mut m, 400);
+    let d = m.deals().iter().find(|d| d.client == EntityId::PLAYER).unwrap(); assert_eq!(d.state, DealState::Done, "{:?}", m.log()); assert!(m.log().iter().any(|l| l.contains("did the job you paid")));
+}
+#[test]
+fn magicians_out_of_sight_leave_traces() {
+    let run = |days: u64| {
+        let mut w = Mock::new(); w.ents.push(ent(10, Kinds::VILLAGER, "pell", 6.5, 2.5, &[(Prop::Magic, 35)])); w.ents.push(ent(11, Kinds::VILLAGER, "osk", -5.5, 4.5, &[(Prop::Magic, 80)]));
+        let mut m = MagicState::new(&w.set); m.set_name(EntityId(10), "Pell"); m.set_name(EntityId(11), "Mother Osk"); w.run(&mut m, 120); assert_eq!(m.casters().count(), 2);
+        // the player walks 2 km away; the magicians stay home
+        w.ent_mut(1).pos = Vec3::new(2000.5, GROUND as f32, 0.5); let before = m.stats.casts;
+        let mut peak = 0; let mut ops = Vec::new(); let mut worst = std::time::Duration::ZERO;
+        for _ in 0..days * 24_000 { w.tick += 1; ops.clear(); let t = std::time::Instant::now(); m.step(&w, &[], &mut ops); worst = worst.max(t.elapsed()); w.apply(&ops); assert!(m.take_npc_casts().is_empty(), "no rules run for casts nobody is near"); peak = peak.max(m.strain(BlockPos::new(6, GROUND, 2))); }
+        (m.stats, m.stats.casts - before, peak, w.laws.len(), m.log().to_vec(), m.casters().count(), worst, m.scars().count(), m.save())
+    };
+    let (stats, casts, peak, laws, log, known, worst, _, bytes) = run(3);
+    println!("3 days out of sight: {stats:?}, {laws} laws, home strain peaked at {peak}, worst step {:.0} us", worst.as_secs_f64() * 1e6); for l in log.iter().filter(|l| l.contains("Far off")).take(12) { println!("{l}"); }
+    assert_eq!(known, 2, "magicians are not forgotten when they are out of sight"); assert_eq!(stats.far, casts); assert!((20..=120).contains(&casts), "about one turn in three, every minute each: {casts}");
+    assert!(peak >= 5, "their home air shows they have been at it: {peak}"); assert!(laws >= 1, "held spells and lasting mistakes are real laws"); assert!(log.iter().any(|l| l.starts_with("[day") && l.contains("Far off, ")));
+    assert!(stats.miscasts >= 1 && stats.clean > stats.miscasts, "{stats:?}"); assert_eq!(run(3).8, bytes, "deterministic");
+}

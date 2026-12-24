@@ -1,5 +1,6 @@
 //! Structures: stamping a `StructureDef` (any rotation, across column borders) and pass 5, which places
-//! `Registry::structure_spawns` in the wild.
+//! `Registry::structure_spawns` in the wild. Also answers "which structure is this block part of" (`Generator::structure_at`)
+//! and rolls what a crate of a structure holds (`Generator::crate_loot`), both without generating anything.
 //!
 //! A spawn rule owns a square grid of `spacing` blocks. Each grid cell holds at most one site at a hashed position;
 //! the site (anchor, height, rotation) is a pure function of the cell, so every column the building touches stamps
@@ -72,6 +73,8 @@ pub fn stamp(reg: &Registry, def: &StructureDef, origin: BlockPos, rot: u8, buf:
                 if !cell.is_air() {
                     let shape = reg.block(cell.block()).shape;
                     if matches!(shape, Shape::Ladder | Shape::Door | Shape::Stairs | Shape::Slab) { cell = cell.set_level(facing(shape, lx as i32, ly as i32, lz as i32)); }
+                    // Liquids are stamped as sources (level 15): a pool stays a pool, and a pocket that is opened keeps pouring.
+                    if shape == Shape::Liquid { cell = cell.set_level(15); }
                 }
                 buf.set(x, y, z, cell);
                 if foundation && ly == 0 && !cell.is_air() && reg.bprops(cell.block()).get(Prop::Solid) > 0 {
@@ -155,13 +158,43 @@ fn sites_in(g: &Generator, x0: i32, z0: i32, x1: i32, z1: i32, f: &mut dyn FnMut
     }
 }
 
+/// Leaves are cleared this far outside a footprint, trunks one block outside it.
+const CLEAR: i32 = 4;
+/// A building makes its own clearing: trees rooted on the footprint go, and crowns that reach over it are cut back.
+/// Works per column like everything else, from the site alone.
+fn clear_trees(def: &StructureDef, s: &Site, buf: &mut ColumnBuf, woody: &[u8]) {
+    let (fx, fz) = rot_size(def, s.rot);
+    let (ox, oz) = buf.origin();
+    let (x0, x1) = ((s.origin.x - CLEAR).max(ox), (s.origin.x + fx - 1 + CLEAR).min(ox + 31));
+    let (z0, z1) = ((s.origin.z - CLEAR).max(oz), (s.origin.z + fz - 1 + CLEAR).min(oz + 31));
+    let (y0, y1) = ((s.anchor.y - 3).max(1), (s.anchor.y + 56).min(WORLD_HEIGHT - 1));
+    for z in z0..=z1 { for x in x0..=x1 {
+        let out = (s.origin.x - x).max(x - (s.origin.x + fx - 1)).max(s.origin.z - z).max(z - (s.origin.z + fz - 1)).max(0);
+        for y in y0..=y1 {
+            let c = buf.get(x, y, z);
+            if c.is_air() { continue; }
+            match woody.get(c.block().0 as usize) { Some(1) if out <= 1 => { buf.set(x, y, z, Cell::AIR); } Some(2) => { buf.set(x, y, z, Cell::AIR); } _ => {} }
+        }
+    } }
+}
+
 /// Pass 5: stamp `Registry::structure_spawns`.
 pub fn place(g: &Generator, buf: &mut ColumnBuf) {
     if g.reg.structure_spawns.is_empty() { return; }
     let (ox, oz) = buf.origin();
     let reg = &g.reg;
-    sites_in(g, ox - HALF_MAX, oz - HALF_MAX, ox + 31 + HALF_MAX, oz + 31 + HALF_MAX, &mut |_, s| {
-        stamp(reg, &reg.structures[s.def as usize], s.origin, s.rot, buf, !s.underground);
+    // Tree pass output a structure pushes aside: 1 trunk, 2 leaves and what hangs from them. Built on the first site only.
+    let mut woody: Vec<u8> = Vec::new();
+    sites_in(g, ox - HALF_MAX - CLEAR, oz - HALF_MAX - CLEAR, ox + 31 + HALF_MAX + CLEAR, oz + 31 + HALF_MAX + CLEAR, &mut |_, s| {
+        let def = &reg.structures[s.def as usize];
+        if !s.underground && !def.tags.contains(&sym!("water")) {
+            if woody.is_empty() {
+                let (trunk, leaf, plant) = (sym!("trunk"), sym!("leaf"), sym!("plant"));
+                woody = reg.blocks.iter().map(|b| if b.tags.contains(&trunk) { 1 } else if b.tags.contains(&leaf) || (b.shape == Shape::Hanging && b.tags.contains(&plant)) { 2 } else { 0 }).collect();
+            }
+            clear_trees(def, &s, buf, &woody);
+        }
+        stamp(reg, def, s.origin, s.rot, buf, !s.underground);
     });
 }
 
@@ -173,4 +206,186 @@ pub fn landmarks(g: &Generator, x: i32, z: i32, r: i32, out: &mut Vec<Landmark>)
         out.push(Landmark { key: def.key, name: def.name.clone(), at: s.anchor, r: (def.size.0.max(def.size.2) as u16).div_ceil(2) });
     });
     crate::caves::landmarks(g, x, z, r, out);
+}
+
+/// A block that belongs to a placed structure.
+#[derive(Clone, Copy, Debug)]
+pub struct Hit { pub def: u16, /** Corner of the rotated footprint on layer 0. */ pub origin: BlockPos, pub rot: u8, /** Position in the unrotated layout (x, layer, z). */ pub local: (u8, u8, u8) }
+
+/// Layout position of world `pos` for a structure stamped at `origin` with `rot`; None outside its box. Inverse of `rot_point`.
+pub fn local_of(def: &StructureDef, origin: BlockPos, rot: u8, pos: BlockPos) -> Option<(u8, u8, u8)> {
+    let (fx, fz) = rot_size(def, rot);
+    let (rx, ly, rz) = (pos.x - origin.x, pos.y - origin.y, pos.z - origin.z);
+    if rx < 0 || rz < 0 || ly < 0 || rx >= fx || rz >= fz || ly >= def.size.1 as i32 { return None; }
+    let (sx, sz) = (def.size.0 as i32, def.size.2 as i32);
+    let (lx, lz) = match rot & 3 { 0 => (rx, rz), 1 => (rz, sz - 1 - rx), 2 => (sx - 1 - rx, sz - 1 - rz), _ => (sx - 1 - rz, rx) };
+    Some((lx as u8, ly as u8, lz as u8))
+}
+/// Palette slot the layout writes at a local position; None where it leaves the world alone.
+fn slot(def: &StructureDef, l: (u8, u8, u8)) -> Option<usize> {
+    let ch = *def.layers.get(l.1 as usize)?.get(l.2 as usize)?.as_bytes().get(l.0 as usize)?;
+    validate::palette_index(ch).filter(|i| *i < def.palette.len())
+}
+
+/// The structure that wrote the block at `pos`: valley buildings first, then wild sites. Where two boxes overlap, the one whose
+/// layout really sets this cell wins. Costs a few hashes per spawn rule; no terrain is generated.
+pub fn hit(g: &Generator, pos: BlockPos) -> Option<Hit> {
+    let reg = &g.reg;
+    let mut loose: Option<Hit> = None;
+    if let Some(v) = &g.valley && pos.x.abs() < valley::HALF + valley::BLEND && pos.z.abs() < valley::HALF + valley::BLEND {
+        let dy = g.settings.sea_level as i32 - 96;
+        for &(key, x, y, z, rot) in valley::STAMPS {
+            if (pos.x - x).unsigned_abs() > 64 || (pos.z - z).unsigned_abs() > 64 { continue; }
+            let Some(&di) = reg.structure_ix.get(&Sym::new(key)) else { continue };
+            let def = &reg.structures[di as usize];
+            let origin = BlockPos::new(x, if y == 0 { v.top(x + 1, z + 1) + 1 } else { y + dy }, z);
+            if let Some(local) = local_of(def, origin, rot, pos) {
+                let h = Hit { def: di, origin, rot, local };
+                if slot(def, local).is_some() { return Some(h); }
+                loose.get_or_insert(h);
+            }
+        }
+    }
+    let mut exact: Option<Hit> = None;
+    sites_in(g, pos.x - HALF_MAX, pos.z - HALF_MAX, pos.x + HALF_MAX, pos.z + HALF_MAX, &mut |_, s| {
+        if exact.is_some() { return; }
+        let def = &reg.structures[s.def as usize];
+        if let Some(local) = local_of(def, s.origin, s.rot, pos) {
+            let h = Hit { def: s.def, origin: s.origin, rot: s.rot, local };
+            if slot(def, local).is_some() { exact = Some(h); } else { loose.get_or_insert(h); }
+        }
+    });
+    exact.or(loose)
+}
+
+/// The loot table of a structure: the table named like the structure, else the table named like one of its tags (last tag first,
+/// so `["find", "camp"]` tries `camp` before `find`).
+pub fn table<'a>(reg: &'a Registry, def: &StructureDef) -> Option<&'a LootDef> {
+    let by = |k: Sym| reg.loot.iter().find(|l| l.key == k);
+    by(def.key).or_else(|| def.tags.iter().rev().find_map(|t| by(*t)))
+}
+/// The one crate of a layout that also gets the `<structure>_relic` table: a strongbox if the layout has one, else its lowest crate.
+pub fn chief_crate(reg: &Registry, def: &StructureDef) -> Option<(u8, u8, u8)> {
+    let strong = sym!("strongbox");
+    let mut first = None;
+    for (ly, layer) in def.layers.iter().enumerate().take(def.size.1 as usize) {
+        for (lz, row) in layer.iter().enumerate().take(def.size.2 as usize) {
+            for (lx, ch) in row.bytes().enumerate().take(def.size.0 as usize) {
+                let Some(k) = validate::palette_index(ch).and_then(|i| def.palette.get(i)) else { continue };
+                if *k == strong { return Some((lx as u8, ly as u8, lz as u8)); }
+                if first.is_none() && reg.block_by_key(*k).is_some_and(|b| b.role == BlockRole::Crate) { first = Some((lx as u8, ly as u8, lz as u8)); }
+            }
+        }
+    }
+    first
+}
+fn roll(t: &LootDef, rng: &mut Rng, all: bool, out: &mut Vec<ItemStack>) {
+    let mut add = |p: &LootPick, rng: &mut Rng| {
+        let n = rng.range(p.min.max(1) as i32, p.max.max(p.min).max(1) as i32) as u16;
+        // A spell is a page: one is enough. Everything else stacks.
+        if let Some(s) = out.iter_mut().find(|s| s.thing == p.thing && s.material == p.material) { if p.thing.kind != ThingKind::Spell { s.count = s.count.saturating_add(n); } return; }
+        let mut s = ItemStack::new(p.thing, if p.thing.kind == ThingKind::Spell { 1 } else { n }); s.material = p.material; out.push(s);
+    };
+    if all { for p in &t.picks { add(p, rng); } return; }
+    let w: Vec<u32> = t.picks.iter().map(|p| p.weight as u32).collect();
+    for _ in 0..rng.range(t.rolls_min as i32, t.rolls_max.max(t.rolls_min) as i32) { if let Some(i) = rng.weighted(&w) { add(&t.picks[i], rng); } }
+}
+
+impl Generator {
+    /// Key of the structure that the block at `pos` belongs to (a Wrenfold building or a find of the wild), or None.
+    /// Pure and cheap (microseconds): nothing is generated, so the sim may call it whenever a crate is first opened.
+    pub fn structure_at(&self, pos: BlockPos) -> Option<Sym> { hit(self, pos).map(|h| self.reg.structures[h.def as usize].key) }
+    /// What the crate at `pos` holds the first time it is opened: rolls of the structure's loot table (`structures::table`), plus,
+    /// in the structure's chief crate only, every pick of `<structure>_relic`. Empty outside structures and where no table fits.
+    /// The same world and position always give the same stacks. A stack whose thing is a Spell is a page: learn it, do not store it.
+    pub fn crate_loot(&self, pos: BlockPos) -> Vec<ItemStack> {
+        let mut out = Vec::new();
+        let Some(h) = hit(self, pos) else { return out };
+        let def = &self.reg.structures[h.def as usize];
+        let at = (pos.x as u32 as u64) | (pos.z as u32 as u64) << 32;
+        let mut rng = Rng::new(self.settings.seed, pos.y as u64, at, 0x1007);
+        if let Some(t) = table(&self.reg, def) { roll(t, &mut rng, false, &mut out); }
+        if chief_crate(&self.reg, def) == Some(h.local) {
+            let relic = Sym::try_new(&format!("{}_relic", def.key));
+            if let Some(t) = relic.and_then(|k| self.reg.loot.iter().find(|l| l.key == k)) { roll(t, &mut rng, true, &mut out); }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    fn world() -> Generator { Generator::new(&WorldSettings::default(), Arc::new(ws_content::content().registry.clone())) }
+    #[test]
+    fn local_of_inverts_rot_point() {
+        let g = world();
+        let def = g.reg.structure(Sym::new("wren_longhouse")).expect("longhouse");
+        let o = BlockPos::new(-7, 60, 13);
+        for rot in 0..4u8 { for lz in 0..def.size.2 as i32 { for lx in 0..def.size.0 as i32 {
+            let (rx, rz) = rot_point(def, rot, lx, lz);
+            assert_eq!(local_of(def, o, rot, BlockPos::new(o.x + rx, o.y + 2, o.z + rz)), Some((lx as u8, 2, lz as u8)), "rot {rot}");
+        } } }
+        assert_eq!(local_of(def, o, 0, BlockPos::new(o.x - 1, o.y, o.z)), None);
+    }
+    #[test]
+    fn village_crates_know_their_house_and_hold_something() {
+        let g = world();
+        let v = g.valley.as_ref().expect("valley");
+        let cellar = v.place("bakery_cellar").expect("bakery cellar");
+        assert_eq!(g.structure_at(cellar).map(|k| k.as_str()), Some("wren_bakery"));
+        assert_eq!(g.structure_at(BlockPos::new(0, 109, 0)), None, "the knoll is nobody's house");
+        // Every crate cell of every valley building resolves to that building and gives the same loot twice.
+        let (mut crates, mut filled) = (0, 0);
+        let dy = g.settings.sea_level as i32 - 96;
+        for &(key, x, y, z, rot) in valley::STAMPS {
+            let def = g.reg.structure(Sym::new(key)).expect(key);
+            let origin = BlockPos::new(x, if y == 0 { v.top(x + 1, z + 1) + 1 } else { y + dy }, z);
+            for ly in 0..def.size.1 { for lz in 0..def.size.2 { for lx in 0..def.size.0 {
+                let Some(k) = slot(def, (lx, ly, lz)).map(|i| def.palette[i]) else { continue };
+                if !g.reg.block_by_key(k).is_some_and(|b| b.role == BlockRole::Crate) { continue; }
+                let (rx, rz) = rot_point(def, rot, lx as i32, lz as i32);
+                let p = BlockPos::new(origin.x + rx, origin.y + ly as i32, origin.z + rz);
+                assert_eq!(g.structure_at(p), Some(def.key), "{key} crate at {p:?}");
+                let a = g.crate_loot(p);
+                assert_eq!(a, g.crate_loot(p));
+                crates += 1; if !a.is_empty() { filled += 1; }
+            } } }
+        }
+        assert!(crates >= 10 && filled * 10 >= crates * 8, "{filled} of {crates} village crates hold something");
+    }
+    #[test]
+    fn wild_sites_answer_structure_at_and_liquids_are_sources() {
+        let g = world();
+        let mut out = Vec::new();
+        sites_in(&g, 400, 400, 3400, 3400, &mut |_, s| out.push(s));
+        assert!(out.len() > 20, "{} sites", out.len());
+        let (mut relics, mut with_table, mut liquid) = (0, 0, 0);
+        let mut buf = ColumnBuf::new(ColumnPos::new(0, 0));
+        for s in &out {
+            let def = &g.reg.structures[s.def as usize];
+            if table(&g.reg, def).is_some() { with_table += 1; }
+            // Any cell the layout sets must resolve to this structure.
+            let cell = (0..def.size.1).flat_map(|ly| (0..def.size.2).flat_map(move |lz| (0..def.size.0).map(move |lx| (lx, ly, lz)))).find(|l| slot(def, *l).is_some()).expect("a layout sets something");
+            let (rx, rz) = rot_point(def, s.rot, cell.0 as i32, cell.2 as i32);
+            let p = BlockPos::new(s.origin.x + rx, s.origin.y + cell.1 as i32, s.origin.z + rz);
+            let h = hit(&g, p).expect("hit");
+            assert!(local_of(&g.reg.structures[h.def as usize], h.origin, h.rot, p).is_some());
+            if let Some(c) = chief_crate(&g.reg, def) {
+                let (rx, rz) = rot_point(def, s.rot, c.0 as i32, c.2 as i32);
+                let p = BlockPos::new(s.origin.x + rx, s.origin.y + c.1 as i32, s.origin.z + rz);
+                if g.structure_at(p) == Some(def.key) && g.reg.loot.iter().any(|l| l.key.as_str() == format!("{}_relic", def.key)) { assert!(!g.crate_loot(p).is_empty(), "{} relic crate is empty", def.key); relics += 1; }
+            }
+            // Stamped liquids are sources.
+            if liquid < 3 && def.palette.iter().any(|k| g.reg.block_by_key(*k).is_some_and(|b| b.shape == Shape::Liquid)) {
+                buf.reset(ColumnPos::new(s.anchor.x >> 5, s.anchor.z >> 5));
+                stamp(&g.reg, def, s.origin, s.rot, &mut buf, false);
+                let found = buf.cells.iter().filter(|c| !c.is_air() && g.reg.block(c.block()).shape == Shape::Liquid).inspect(|c| assert_eq!(c.level(), 15)).count();
+                if found > 0 { liquid += 1; }
+            }
+        }
+        assert!(with_table * 10 >= out.len() * 9, "{with_table} of {} sites have a loot table", out.len());
+        assert!(relics > 0 && liquid > 0, "relic crates {relics}, liquid stamps {liquid}");
+    }
 }

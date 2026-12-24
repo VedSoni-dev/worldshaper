@@ -99,9 +99,9 @@ impl Lexicon {
     }
     /// One letter off, for words of five letters or more.
     pub fn fuzzy(&self, w: &str) -> Option<Hit> {
-        if w.len() < 5 || !w.is_ascii() { return None; }
+        if w.len() < 6 || !w.is_ascii() { return None; }
         let mut best: Option<(&str, u32)> = None;
-        for (k, i) in &self.map { if k.len().abs_diff(w.len()) <= 1 && !k.contains(' ') && k.len() >= 4 && within_one(k.as_bytes(), w.as_bytes()) && best.is_none_or(|b| k.as_str() < b.0) { best = Some((k.as_str(), *i)); } }
+        for (k, i) in &self.map { if k.len().abs_diff(w.len()) <= 1 && !k.contains(' ') && k.len() >= 6 && k.as_bytes()[0] == w.as_bytes()[0] && within_one(k.as_bytes(), w.as_bytes()) && best.is_none_or(|b| k.as_str() < b.0) { best = Some((k.as_str(), *i)); } }
         best.map(|b| Hit { ix: b.1, fuzzy: true, ..Hit::default() })
     }
 }

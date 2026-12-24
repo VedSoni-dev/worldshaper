@@ -56,7 +56,7 @@ pub struct Contrib { pub who: Who, pub verb: Verb, pub what: Thing, pub sub: u8,
 
 /// Words for the bound thing: name, plural, and the unit that deeds count ("paleleaf", "paleleaf trees", "paleleaf log", "paleleaf logs").
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Names { pub s: String, pub ss: String, pub u: String, pub uu: String }
+pub struct Names { pub s: String, pub ss: String, pub u: String, pub uu: String, /** what the villagers say, for laws that come from a belief */ pub q: String }
 
 /// A law that may be forming for one (template, bound thing).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -65,6 +65,8 @@ pub struct Record {
     pub contrib: ArrayVec<Contrib, 4>, pub other_pts: u32, pub win_tick: u64, pub win_pts: u32, pub blocked_dc: u64, pub reverts: u8,
     pub sx: i64, pub sy: i64, pub sz: i64, pub sw: u64, pub omen_entry: Option<EntryId>, pub serial: u32, pub forced: bool, pub held: Option<LawId>,
     pub parent: Option<LawId>, pub witness: EntityId, pub murmur_due: bool, pub quote: String, pub of: (u8, u8),
+    /// This record is an existing law growing into its `next`: it shows its omen for a minute, then replaces the law without a slot.
+    pub escalating: bool,
 }
 impl Record {
     pub fn centroid(&self, fallback: BlockPos) -> BlockPos {

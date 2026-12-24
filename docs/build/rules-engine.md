@@ -1,0 +1,115 @@
+# Rule engine and natives (ws-sim: rules.rs, rules/, natives.rs, fluids.rs, fire.rs, growth.rs)
+
+One engine runs every `Rule` (blocks, creatures, villagers, the player, items, spells, laws) and every native
+property behaviour of blocks. Design: `docs/design/properties.md`, `performance.md` section 10.
+
+## Layout
+| File | What |
+|---|---|
+| `rules.rs` | What the rest of ws-sim calls (`rebuild, step, fire, run, on_column`, `RuleState`) and `impl Sim for World` |
+| `rules/engine.rs` | `Sim` trait, state, budgets, counters, sections, event queue, deferred edits, the rule phase |
+| `rules/index.rs` | compile: definitions + laws -> per definition, per trigger rule lists and masks |
+| `rules/eval.rs` | one rule: trigger payload, chance, cooldown, conditions, `Where`, effects |
+| `natives.rs` | random-tick dispatcher, heat, cold, porous, corrosive, loose/floating blocks, charge, explosions |
+| `fire.rs` `fluids.rs` `growth.rs` | fire step, fluid flow, growth/spread/decay/wither/saplings/catch-up |
+| `rules/testworld.rs`, `rules/tests.rs` | a 250-line world implementing `Sim`, and the tests |
+
+The engine only knows the `Sim` trait. `World` implements it at the bottom of `rules.rs`; that adapter is the
+only place that touches lead or creature code.
+
+## What other code must do
+- **Every voxel write goes through `World::set_cell`.** The engine drains `w.changes` (at the start of each of
+  its phases) and that is how it learns of census, neighbour triggers, flag triggers, and what to wake (fluids,
+  loose blocks, fire, charge). Nothing else is needed after an edit.
+- **Raise triggers with `rules::fire`.** They run in the next `rules::step` (the same tick if raised before
+  it). The engine itself raises: `RandomTick`, `Every`, `NeighborChanged`, `FlagSet/FlagCleared`, `LevelMax`,
+  `Signal`, `Counter`, `Placed` and `Broken` for blocks its own effects place or break. From `w.last_events()`
+  it takes only `DayPhase`, `WeatherStarted` (-> `Weather`), `ClaimMade` (-> `Spoken`, to listeners within
+  12 m), and for the player `Hurt` and `PlayerDied` (-> `Hurt`, `Died` on the player host). Everything else
+  must be fired by whoever knows: `Placed`, `Broken{by}` (**before** the block is removed), `Hit`, `Used`,
+  `Eaten`, `Ate`, `Strikes`, `Touched`, `Born`, `Hurt`, `Died`, `Killed`, `Sees`, `Hears` (`Fire::flag` =
+  radius). `Born` and `Died` run at most once per entity however often they are reported.
+- Before raising a frequent trigger, ask `w.rules.wants_block(block, Trigger::X.index())` /
+  `wants_ent(kind, def, ix)`: one mask test, saves the queue.
+- **Fluids: level 0 is a source**, 1..=8 is flow (the mesher's convention). `Cell::new(water)` is a source.
+- Level nibble: fluids = depth, `Growth` blocks = stage, burning blocks = fuel left, charged conductors =
+  range left. Slab, stairs, door and ladder keep their facing: they burn out by chance instead of counting
+  fuel, never grow and never carry a charge range.
+- A fresh `World` at tick 0 is fine; the global bucket starts full on the first charge.
+- Creatures: `w.rules.charge_native(at, cost)` for budgeted natives (Breeds 8, Burrow 2), and
+  `w.rules.0.spawn_room(w, def, at)` is the census test `Effect::Spawn` uses before it pays.
+- `Effect::ModProp` writes `e.props` directly and keeps its own ledger (drift per property, timed changes) in
+  the saved state. After recomputing instance props from scratch call `w.rules.apply_mods(id, &mut props)`.
+  (`creatures::rebuild` keeps deltas already, so it does not need to.)
+
+## Tick
+`rules::step`: sync changes -> expire timed `ModProp` -> scan newly active sections (4 per tick) -> last
+tick's triggers in order (<= 4096) -> `Every` cells due -> world-wide sweeps (4 sections per tick) -> random
+ticks (16 cells in each ticking section of `tick_columns()`; natives first, then `RandomTick` rules) -> entity
+ticks (`RandomTick` 1 tick in 64, `Every`) -> **all voxel edits of the phase at once**, sorted by (section
+Morton key, cell, order); when several rule firings want one cell, the first owns it.
+Then `fluids::step`, `fire::step`, `natives::step` (loose blocks, charge, explosions), `growth::step`
+(matured cells, one section of catch-up). These write directly.
+
+## Budgets (all in operations, never time)
+| Bucket | Size | Refill |
+|---|---|---|
+| per rule | `budget.cap` | `budget.regen` per minute, halved per step of fatigue |
+| per section, rules lane | 48 | fully per 1200 ticks |
+| per section, natives lane | 240 | fully per 1200 ticks |
+| global | 400 | 20 per tick |
+- A cost above a bucket's size needs that bucket full and empties it (so `Explode r=8` or `Weather` can run).
+- Fatigue +1 each time a rule's bucket runs dry (max 4). A refused charge keeps it from fading; 6000 ticks
+  with neither removes a step. Fatigue 4 for 12 000 ticks = runaway: chance / 4 and one history line, once
+  per rule ("The valley pushes back against X").
+- Natives: fire ignition 2, spread 2, corrosion 2 from the natives lane + global. **Explosions of explosive
+  blocks and `Op::Explode` pay the global bucket only (min(r^3, 100))** and go first while they wait: a
+  section lane refills too slowly for something that must go off now. `Effect::Explode` pays r^3 like any effect.
+- Spread crowding: chance x (cap - n)^2 / cap^2 with n = copies in the target section, cap 16 384 (4096 for
+  blocks created in the world, which also stop at 150 000 cells). At a cap it fails before paying.
+- Per tick: 8000 rule evaluations (the event queue stops ~64 short so no trigger is cut half way; random
+  ticks then skip, starting next tick where they stopped), 4096 triggers taken (8192 kept, `NeighborChanged`,
+  `Touched`, `Sees` dropped first), 2048 voxel edits, 40 000 cell reads for `Near`/`Ring`/`RandomNear`/signal
+  scans (past it they find nothing).
+- `w.rules.stats()` has the counters of the last tick and running totals (`denied_*`, `dropped_events`...).
+
+## Semantics worth knowing when writing content
+- `Who::Other` = trigger counterpart, `Who::Target` = what was aimed at (or the host creature's target),
+  `Who::Owner` = owner / holder / caster. A dead `Other` is still described by its species.
+- Cooldowns: entity hosts per entity; cell hosts per visitor when `Other` is an entity, else per section.
+- `Near` counts the host out, stops at 16, and for a selector with `id` asks the palettes first (cheap).
+  Kinds decide the domain: a block key or `kinds: 1` scans cells, living kinds query entities.
+- `Spread { into }`: a solid block replaces neighbour cells matching `into`; a non-solid one takes air cells
+  whose cell below matches `into`. Native `Spread` uses 4 sides x (down, level, up).
+- World-wide triggers on **block** hosts (`DayPhase`, `Weather`, `Counter`) sweep 4 sections per tick and
+  fire on at most 64 hosts per section: use chance and budgets as if "some of them" hear it.
+- `Signal` reaches entities within r and at most 64 listening cells; never the emitter. Chain depth 4, one
+  tick per level. Rules on a signal cycle are dropped at compile time (`RuleIndex::rejected`).
+- Wet = `Flag::Wet` or any `Wet` property. Burning cells beside wet or `Cold >= 30` go out; rain puts out
+  what sees the sky. `Heat` dries a wet cell before it can light it.
+- Charge: a `Charged`-property block feeds conductive neighbours every 10 ticks; range = Conductive / 5
+  cells; a charge with nothing stronger beside it fades after 6 ticks (a one-off charge is a pulse).
+- Laws: compiled from `LawState::engine_laws()` (already scaled). A law `strength` of 0 counts as 100.
+  Region/Sphere laws: rules run only on hosts inside; their PropMods are applied through
+  `World::scoped_mods` wherever natives and conditions read block props.
+
+## Tuning
+Constants at the top of `rules/engine.rs` (`PROBES_PER_TICK`, `SWEEP_SECTIONS_PER_TICK`,
+`HOSTS_PER_DELIVERY`, `FIRE_*`, `WATER_ACTIVE_CAP`), `ws_types::limits`, fire cadence in
+`Engine::fire_delay` (10..30 ticks / FireSpeed dial), water cadence in `Engine::water_delay`
+(12 - Fluid/10, at least 5; doubles while more than 16 384 cells are active), charge in `natives.rs`.
+Growth speed is only ever tuned through properties: a cell gets a random tick about once per 2048 ticks.
+
+## Tests
+`scripts/cargo-lock.sh test --release -p ws-sim rules::` runs the ten tests of properties.md section 10
+(`t01`..`t10`) and one test per native. They print their measured numbers with `-- --nocapture`.
+
+## Known gaps
+- Fluids spread evenly; they do not seek the nearest drop. A source displaced by a sinking block stays a source.
+- Loose blocks move cell by cell (10 m/s), there is no falling-block entity.
+- Per-region fire cap (4096) is checked against the count at the start of the fire step.
+- `Feel` maps to `Op::SetMood`, `Remember` to `EventKind::Recorded` (ws-mind has no direct entry for them).
+- Scoped (Region/Sphere) PropMods reach the ticking block's own natives, flammability and rule conditions,
+  not every neighbour test (melting, freezing, falling read world-wide properties).
+- Wheels and the trigger queue are not saved: after a load, burning, charged and flowing cells are found
+  again by scanning each column as it becomes active; triggers queued in the last tick are lost.

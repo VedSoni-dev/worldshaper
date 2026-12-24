@@ -20,8 +20,6 @@ pub struct TermDef {
     pub words: Vec<String>, pub tags: Vec<Sym>, pub props: Props, pub seen: Seen,
     /// Names a faith around it may take.
     pub faith: Vec<String>,
-    /// What a custom about it does to the world when nothing in the registry carries the key.
-    pub dial: Option<(Dial, u32)>,
     pub at: Option<(i32, i32, i32)>,
     /// Place is wherever the villager with this job works.
     pub work_of: Sym,
@@ -46,10 +44,6 @@ pub struct PredDef {
     pub salience: u8,
     /// Trait that makes a listener take to it, base and sign: F = base + sign * trait.
     pub fit: (u8, i8, u8),
-    pub law_name: String, pub law_text: String, pub icon: Sym, pub group: LawGroup,
-    /// Effect of the custom on the subject when it is a registry thing.
-    pub mods: Vec<(Prop, Math, u8)>,
-    pub dial: Option<(Dial, u32)>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -54,6 +54,10 @@ pub struct Player {
     pub felling: Vec<BlockPos>,
     /// Blocks placed per 16 m cell: (count, sum of x, y, z) for base detection.
     pub placed: BTreeMap<(i32, i32), (u32, [i64; 3])>,
+    /// Blocks ever placed, and that count when the bases were last worked out.
+    pub placed_total: u32, pub bases_total: u32,
+    /// Where landmarks were last looked up.
+    pub marks_at: BlockPos,
     pub populated: bool,
 }
 impl Default for Player {
@@ -63,7 +67,7 @@ impl Default for Player {
             dead: false, bed: None, spawn: Vec3::new(0.5, 100.0, 0.5), spawn_yaw: 0.0, invuln: 0, hurt_at: 0, hurt_flash: 0, input: MoveInput::default(),
             coyote: 0, jump_buf: 0, jump_was: false, air_peak: 0.0, still_ticks: 0, idle_ticks: 0, step_acc: 0.0, digging: false, dig_at: None, dig_progress: 0, dig_need: 0, dig_idle: 0, swing: 0, attack_cd: 0, hold_ticks: 0, use_cd: 0,
             target: None, target_entity: EntityId::NONE, selected: 0, eating: None, sleeping: false, winded: 0, queasy: 0, poison: 0, spells: Vec::new(), spell: 0, spell_cd: 0, cairns: Vec::new(),
-            moved_cm: 0, biome: Sym::NONE, biome_wait: 0, landmarks: Vec::new(), talk: EntityId::NONE, crate_open: None, mounted: EntityId::NONE, hint: String::new(), hint_until: 0, felling: Vec::new(), placed: BTreeMap::new(), populated: false }
+            moved_cm: 0, biome: Sym::NONE, biome_wait: 0, landmarks: Vec::new(), talk: EntityId::NONE, crate_open: None, mounted: EntityId::NONE, hint: String::new(), hint_until: 0, felling: Vec::new(), placed: BTreeMap::new(), placed_total: 0, bases_total: 0, marks_at: BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1), populated: false }
     }
 }
 impl Player {
@@ -449,6 +453,7 @@ pub fn place(w: &mut World, block: Option<Sym>) -> bool {
     w.sound(at.center(), snd, 0.7, 1.0);
     let e = w.player.placed.entry((at.x >> 4, at.z >> 4)).or_insert((0, [0; 3]));
     e.0 += 1; e.1[0] += at.x as i64; e.1[1] += at.y as i64; e.1[2] += at.z as i64;
+    w.player.placed_total = w.player.placed_total.wrapping_add(1);
     w.player.swing = w.player.swing.wrapping_add(1);
     true
 }
@@ -707,11 +712,13 @@ fn surroundings(w: &mut World) {
         let b = w.biome_at(at.x, at.z);
         if b.is_some() && b != w.player.biome { w.player.biome_wait += 1; if w.player.biome_wait >= 4 || w.player.biome.is_none() { w.player.biome = b; w.player.biome_wait = 0; w.emit(at, EntityId::PLAYER, EventKind::BiomeEntered { biome: b }); w.hud_dirty = true; } } else { w.player.biome_wait = 0; }
     }
-    if w.tick % 100 == 7 {
+    // landmarks are looked up only after the player has moved (no work, no allocation while standing still)
+    if w.tick % 100 == 7 && w.player.marks_at.dist2(at) >= 64 {
+        w.player.marks_at = at;
         let marks = w.generator.landmarks(at.x, at.z, 96);
         for m in marks { if m.key.is_some() && m.at.dist2(at) <= (m.r as i64 + 6) * (m.r as i64 + 6) && let Err(i) = w.player.landmarks.binary_search(&m.key) { w.player.landmarks.insert(i, m.key); w.emit(m.at, EntityId::PLAYER, EventKind::Landmark { key: m.key }); } }
     }
-    if w.tick % 200 == 13 { bases(w); }
+    if w.tick % 200 == 13 && w.player.placed_total != w.player.bases_total { w.player.bases_total = w.player.placed_total; bases(w); }
     // closing things that are out of reach
     if w.tick % 10 == 3 {
         if let Some(c) = w.player.crate_open && !inventory::chest_at(w, c) { w.player.crate_open = None; w.hud_dirty = true; }
@@ -722,7 +729,7 @@ fn surroundings(w: &mut World) {
 /// Player-built areas from the placed-block tallies: neighbouring 16 m cells with enough blocks merge.
 fn bases(w: &mut World) {
     let mut out: Vec<(BlockPos, u16, u32)> = Vec::new();
-    let cells: Vec<((i32, i32), (u32, [i64; 3]))> = w.player.placed.iter().filter(|c| c.1.0 >= 12).map(|(k, v)| (*k, *v)).collect();
+    let cells: Vec<((i32, i32), (u32, [i64; 3]))> = w.player.placed.iter().filter(|c| c.1.0 >= 4).map(|(k, v)| (*k, *v)).collect();
     let mut used = vec![false; cells.len()];
     for i in 0..cells.len() {
         if used[i] { continue; } used[i] = true;

@@ -26,6 +26,8 @@ const C1_SNAP: f64 = 16.0;
 const LIGHT_DIST: f32 = 300.0;
 const MAX_PASSES: usize = 24;
 const THUMB: (u32, u32) = (480, 270);
+/// Rows of a texture-to-buffer copy must be a multiple of 256 bytes.
+const THUMB_ROW: u32 = (THUMB.0 * 4).div_ceil(256) * 256;
 
 /// Where the CPU time of the last frame went, milliseconds.
 #[derive(Clone, Copy, Debug, Default)]
@@ -57,7 +59,22 @@ impl GpuTimer {
             state: [Arc::new(AtomicU8::new(0)), Arc::new(AtomicU8::new(0)), Arc::new(AtomicU8::new(0))], names: [[""; MAX_PASSES]; 3], counts: [0; 3], cur: Vec::with_capacity(MAX_PASSES),
             period: gpu.queue.get_timestamp_period(), total_ms: 0.0, passes: Vec::with_capacity(MAX_PASSES) }
     }
-    fn begin(&mut self) { self.cur.clear(); }
+    /// Start a frame. The previous frame's queries are resolved here, at the head of the new command buffer: resolving at the
+    /// tail of their own buffer reads the last passes before their fragment stage has finished (seen on Metal).
+    /// Returns the read-back buffer to map after submit.
+    fn begin(&mut self, enc: &mut wgpu::CommandEncoder) -> Option<usize> {
+        let n = self.cur.len();
+        let mut slot = None;
+        if let Some(set) = self.set.as_ref() && n > 0 && let Some(k) = (0..3).find(|&k| self.state[k].load(Ordering::Acquire) == 0) {
+            enc.resolve_query_set(set, 0..(n * 2) as u32, &self.resolve, 0);
+            enc.copy_buffer_to_buffer(&self.resolve, 0, &self.read[k], 0, Some((n * 16) as u64));
+            self.counts[k] = n;
+            for (i, name) in self.cur.iter().enumerate() { self.names[k][i] = name; }
+            slot = Some(k);
+        }
+        self.cur.clear();
+        slot
+    }
     /// Timestamp slots for the next pass.
     fn pass(&mut self, name: &'static str) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
         let set = self.set.as_ref()?;
@@ -65,18 +82,6 @@ impl GpuTimer {
         let i = self.cur.len() as u32;
         self.cur.push(name);
         Some(wgpu::RenderPassTimestampWrites { query_set: set, beginning_of_pass_write_index: Some(i * 2), end_of_pass_write_index: Some(i * 2 + 1) })
-    }
-    /// Resolve this frame's queries into a free read-back buffer. Returns the buffer index to map after submit.
-    fn resolve(&mut self, enc: &mut wgpu::CommandEncoder) -> Option<usize> {
-        let set = self.set.as_ref()?;
-        let n = self.cur.len();
-        if n == 0 { return None; }
-        let k = (0..3).find(|&k| self.state[k].load(Ordering::Acquire) == 0)?;
-        enc.resolve_query_set(set, 0..(n * 2) as u32, &self.resolve, 0);
-        enc.copy_buffer_to_buffer(&self.resolve, 0, &self.read[k], 0, Some((n * 16) as u64));
-        self.counts[k] = n;
-        for (i, name) in self.cur.iter().enumerate() { self.names[k][i] = name; }
-        Some(k)
     }
     fn map(&mut self, k: usize) {
         self.state[k].store(1, Ordering::Release);
@@ -195,7 +200,7 @@ impl Renderer {
         for p in &mut passes { p.resize(&gpu, &shared, &tv); }
         let timer = GpuTimer::new(&gpu);
         let ttex = gpu.texture("thumb", THUMB.0, THUMB.1, 1, 1, LDR_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
-        let thumb = Thumb { view: ttex.create_view(&Default::default()), tex: ttex, buf: gpu.buffer("thumb read", (THUMB.0 * THUMB.1 * 4) as u64, wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ), requested: false, state: Arc::new(AtomicU8::new(0)), ready: None };
+        let thumb = Thumb { view: ttex.create_view(&Default::default()), tex: ttex, buf: gpu.buffer("thumb read", (THUMB_ROW * THUMB.1) as u64, wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ), requested: false, state: Arc::new(AtomicU8::new(0)), ready: None };
         let mut materials = Vec::with_capacity(material::MAX_MATERIALS);
         material::build(&Registry::default(), &mut materials);
         gpu.queue.write_buffer(&shared.material_buffer, 0, bytemuck::cast_slice(&materials));
@@ -437,6 +442,7 @@ impl Renderer {
         let ctx = FrameCtx { shared: &self.shared, cam, cam_block, view_proj, view, proj, shadow_vp, frustum, time: now, dt: f.dt, frame: self.frame_no, render_size: self.targets.render, out_size: self.out_size, quality: q,
             sky: &f.snap.sky, globals: &self.globals, visible: &self.sections };
         let mut enc = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        let timer_slot = self.timer.begin(&mut enc);
         let mut stage_mask = 0u32;
         let mut want_blur = false;
         let ta = Instant::now();
@@ -444,7 +450,6 @@ impl Renderer {
         split.hooks = ms(ta);
         let ta = Instant::now();
         for p in &self.passes { stage_mask |= p.stages(); want_blur |= p.wants_ui_blur(); }
-        self.timer.begin();
         let pipes = &self.pipes;
         let t = &self.targets;
         let secs = &self.sections;
@@ -545,7 +550,7 @@ impl Renderer {
         }
         if self.thumb.requested && self.thumb.state.load(Ordering::Acquire) == 0 {
             post(&mut enc, &mut self.timer, "thumb", &self.thumb.view, &pipes.copy_ldr, &t.bg_ldr, false, false);
-            enc.copy_texture_to_buffer(self.thumb.tex.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &self.thumb.buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(THUMB.0 * 4), rows_per_image: Some(THUMB.1) } },
+            enc.copy_texture_to_buffer(self.thumb.tex.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &self.thumb.buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(THUMB_ROW), rows_per_image: Some(THUMB.1) } },
                 wgpu::Extent3d { width: THUMB.0, height: THUMB.1, depth_or_array_layers: 1 });
         }
 
@@ -561,7 +566,6 @@ impl Renderer {
             rp.draw(0..3, 0..1);
             if stage_mask & STAGE_UI != 0 { for p in &mut self.passes { if p.stages() & STAGE_UI != 0 { p.draw(Stage::Ui, &mut rp, &ctx); } } }
         }
-        let timer_slot = self.timer.resolve(&mut enc);
         split.encode = ms(ta);
         let ta = Instant::now();
         gpu.queue.submit([enc.finish()]);
@@ -585,7 +589,12 @@ impl Renderer {
 
     fn poll_thumb_map(&mut self) {
         if self.thumb.state.load(Ordering::Acquire) != 2 { return; }
-        if let Ok(v) = self.thumb.buf.get_mapped_range(..) { self.thumb.ready = Some(v.to_vec()); }
+        if let Ok(v) = self.thumb.buf.get_mapped_range(..) {
+            let (w, row) = ((THUMB.0 * 4) as usize, THUMB_ROW as usize);
+            let mut px = Vec::with_capacity(w * THUMB.1 as usize);
+            for y in 0..THUMB.1 as usize { px.extend_from_slice(&v[y * row..y * row + w]); }
+            self.thumb.ready = Some(px);
+        }
         self.thumb.buf.unmap();
         self.thumb.state.store(0, Ordering::Release);
     }

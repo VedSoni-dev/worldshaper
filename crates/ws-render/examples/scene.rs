@@ -113,7 +113,7 @@ fn main() {
     let t2 = Instant::now();
     let mut tiles = 0;
     for dz in -16..=16i32 { for dx in -16..=16i32 {
-        if dx.abs() <= radius - 1 && dz.abs() <= radius - 1 { continue; }
+        if dx.abs() < radius && dz.abs() < radius { continue; }
         r.lod(generator.lod_tile(ColumnPos::new(centre.x + dx, centre.z + dz)));
         tiles += 1;
     } }
@@ -155,7 +155,7 @@ fn main() {
     println!("on the GPU: {} sections, {} LOD tiles, {} of {} quads in the arena", ws.0, ws.1, ws.2, ws.3);
 
     for s in &shots {
-        if let Some(o) = &only { if !s.name.contains(o.as_str()) { continue; } }
+        if let Some(o) = &only && !s.name.contains(o.as_str()) { continue; }
         let st = run(&mut r, &mut snap, s, 40, &mut clock);
         let px = r.capture(w, h);
         let path = out_dir.join(format!("{}.png", s.name));

@@ -1,8 +1,8 @@
 //! Region files: append-only voxel section records, one file per 16x16 columns.
 //! A record is live when its checkpoint number is not above the committed one and it is the newest such record
 //! for its section. Records above the committed number belong to a checkpoint that never finished.
-use crate::{fsx, wsfile::{zstd_bounded, WLOG_RECORD}};
-use std::{collections::{BTreeMap, HashMap}, fs::{self, File, OpenOptions}, io::{self, Write}, os::unix::fs::FileExt, path::{Path, PathBuf}, sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex}};
+use crate::{fsx::{self, FileExt}, wsfile::{zstd_bounded, WLOG_RECORD}};
+use std::{collections::{BTreeMap, HashMap}, fs::{self, File, OpenOptions}, io::{self, Write}, path::{Path, PathBuf}, sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex}};
 use ws_types::SectionPos;
 
 pub const REG_HEAD: u64 = 16; pub const REC_HEAD: usize = 32;
@@ -153,6 +153,8 @@ impl Region {
         out.write_all(&region_header(self.r))?;
         { let f = self.file()?; for k in keep { let mut b = vec![0u8; REC_HEAD + k.head.stored as usize]; f.read_exact_at(&mut b, k.off)?; out.write_all(&b)?; } }
         let f = out.into_inner().map_err(|e| e.into_error())?; fsx::sync(&f, false)?; drop(f);
+        // Windows: close our handle first, an open file is only replaceable on recent versions.
+        #[cfg(windows)] { self.file = None; }
         fs::rename(&tmp, &self.path)?;
         if let Some(d) = self.path.parent() { fsx::sync_dir(d); }
         self.file = None; self.loaded = false; self.load(committed)

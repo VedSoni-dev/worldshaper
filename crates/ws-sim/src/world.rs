@@ -277,7 +277,7 @@ pub struct World {
     pub retired: Vec<Thing>,
     /// Ticks still to run without input (Command::SkipTicks).
     pub skip: u32,
-    pub(crate) stations: Vec<StationKind>, pub(crate) pressures: Vec<Pressure>, pub(crate) pressures_at: u64,
+    pub(crate) stations: Vec<StationKind>, pub(crate) pressures: Vec<Pressure>, pub(crate) pressures_at: u64, pub(crate) pressures_sig: u64,
     pub(crate) settings_ver: u32, pub(crate) settings_arc: Arc<WorldSettings>,
     pub(crate) history_arc: Arc<Vec<HistoryEntry>>, pub(crate) history_len: usize, pub(crate) history_sig: u64,
     pub people: Vec<Appearance>, pub(crate) people_dirty: bool,

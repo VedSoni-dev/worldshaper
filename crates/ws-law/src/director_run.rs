@@ -19,7 +19,10 @@ fn confesses(words: &str) -> bool {
 }
 /// ws-law reads strength 60 as "as authored"; an event at full scale proposes exactly that.
 fn strength(scale: u8) -> u8 { (scale as u32 * 60 / 100).clamp(1, 100) as u8 }
-fn clip(mut s: String, max: usize) -> String { if s.chars().count() > max { let cut = s.char_indices().nth(max).map(|(i, _)| i).unwrap_or(s.len()); s.truncate(cut); } s }
+/// Cut at a word, never leaving a trailing space.
+fn clip(mut s: String, max: usize) -> String { if s.chars().count() > max { let cut = s.char_indices().nth(max).map(|(i, _)| i).unwrap_or(s.len()); s.truncate(cut); if let Some(i) = s.rfind(' ') && i > max / 2 { s.truncate(i); } } while s.ends_with([' ', ',', ':', ';']) { s.pop(); } s }
+/// Titles may run to twice a name's length in the book.
+const TITLE: usize = limits::NAME_LEN * 2;
 
 impl Director {
     // ---------- beat 60: advance every live event ----------
@@ -99,7 +102,7 @@ impl Director {
                 _ => {}
             }
             ops.push(Op::Emit(Box::new(Event { tick, pos: cue, actor: EntityId::NONE, kind: EventKind::Omen { text: line.clone() } })));
-            let title = self.say(w, if words { "t.rumour" } else { "t.omen" }, inst, t, &slots);
+            let title = self.say(w, match how { OmenCh::Villager => "t.said", OmenCh::Rumour if t.is_harmful() => "t.warning", OmenCh::Rumour => "t.rumour", _ => "t.omen" }, inst, t, &slots);
             self.record(ops, inst.id, false, HistoryEntry { tick, kind: if words { EntryKind::Rumor } else { EntryKind::Omen }, title, text: line, cause: inst.cause.clone(), weight: if words { 20 } else { 10 }, ..Default::default() });
             inst.delivered = true;
             if words { inst.words += 1; inst.warned_ticks = inst.warned_ticks.saturating_add(stage_len); inst.last_near = tick; }
@@ -126,14 +129,14 @@ impl Director {
         inst.stage = Stage::Active; inst.stage_start = tick; inst.step = 0; inst.tries = 0; inst.ready = true;
         for e in &t.effects { if !self.effect(inst, t, e, w, ops, tick) { return false; } }
         let slots = self.slots(w, &inst.bind, &inst.name, "");
-        let title = clip(self.say(w, &format!("t.{}", t.id), inst, t, &slots), limits::NAME_LEN); let text = self.say(w, &format!("x.{}", t.id), inst, t, &slots);
+        let title = clip(self.say(w, &format!("t.{}", t.id), inst, t, &slots), TITLE); let text = self.say(w, &format!("x.{}", t.id), inst, t, &slots);
         inst.title = title.clone();
         let weight = if inst.faded { TIER_WEIGHT[t.tier.ix()] / 2 } else { TIER_WEIGHT[t.tier.ix()] };
         self.record(ops, inst.id, true, HistoryEntry { tick, kind: t.kind.entry(), title, text, cause: inst.cause.clone(), believed: inst.believed.take(), weight, ..Default::default() });
         self.boredom = 0; self.last_entry_tick = tick; self.any_story = true;
         if t.needs_peak() { self.peak_event = inst.id; if self.pending == inst.id { self.pending = 0; } }
         if t.tier >= EvTier::T { self.any_turn = true; }
-        self.thread_join(inst.id, &inst.bind, inst.law_key, inst.made, tick);
+        if t.kind != EvKind::Legend { self.thread_join(inst.id, &inst.bind, inst.law_key, inst.made, tick); }
         true
     }
     fn thread_join(&mut self, id: u32, b: &Bindings, law_key: Sym, made: Sym, tick: u64) {
@@ -157,8 +160,10 @@ impl Director {
     /// A counter-deed landed in time. It still goes in the book, and it earns a tale.
     fn averted(&mut self, inst: &mut EventInstance, t: &EventTemplate, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64) {
         let mut slots = self.slots(w, &inst.bind, &inst.name, "");
-        let name = self.say(w, &format!("t.{}", t.id), inst, t, &slots); slots.event = name.clone();
-        let title = clip(self.say(w, "t.averted", inst, t, &slots), limits::NAME_LEN); let text = self.say(w, &format!("av.{}", t.id), inst, t, &slots);
+        // What was turned aside has no new name yet: `ta.<id>` names it, else the event's own title.
+        let named = format!("ta.{}", t.id);
+        let name = self.say(w, &if library().has(&named) { named } else { format!("t.{}", t.id) }, inst, t, &slots); slots.event = name.clone();
+        let title = clip(self.say(w, "t.averted", inst, t, &slots), TITLE); let text = self.say(w, &format!("av.{}", t.id), inst, t, &slots);
         self.record(ops, inst.id, true, HistoryEntry { tick, kind: t.kind.entry(), title, text, cause: inst.cause.clone(), weight: TIER_WEIGHT[t.tier.ix()] / 2 + 10, ..Default::default() });
         ops.push(Op::Fx { at: self.probe.pos.up(), fx: sym!("stars"), color: 0xF0C674, sound: sym!("forming_end") });
         self.deeds.mark(sym!("averted"), t.id, inst.bind.at, 1, tick); if t.kind == EvKind::Disaster { self.deeds.mark(sym!("averted_disaster"), t.id, inst.bind.at, 1, tick); }
@@ -385,8 +390,9 @@ impl Director {
     }
     fn feud_entry(&mut self, f: &Feud, w: &dyn WorldRead, ops: &mut Vec<Op>, tick: u64, stage: &str, weight: u8) -> String {
         let lib = library(); let b = Bindings { a: f.a, b: f.b, species: f.sa, other: f.sb, at: f.at, place: RegionId::of(f.at), has_place: true, ..Default::default() };
-        let mut s = self.slots(w, &b, "", ""); if f.sa.is_some() { s.actor = s.other.clone(); s.victim = s.species_pl.clone(); }
-        let title = clip(grammar::render(lib, &format!("feud.{stage}.t"), w.seed(), f.id, Tone::Any, &s), limits::NAME_LEN); let text = grammar::render(lib, &format!("feud.{stage}.x"), w.seed(), f.id, Tone::Any, &s);
+        let s = self.slots(w, &b, "", "");
+        let pre = if f.sa.is_some() { "war" } else { "feud" };
+        let title = clip(grammar::render(lib, &format!("{pre}.{stage}.t"), w.seed(), f.id, Tone::Any, &s), TITLE); let text = grammar::render(lib, &format!("{pre}.{stage}.x"), w.seed(), f.id, Tone::Any, &s);
         let mut cause = f.cause.clone(); if let Some(e) = f.entry && !cause.from.contains(&e) { cause.from.push(e); }
         self.record(ops, f.id, false, HistoryEntry { tick, kind: EntryKind::Feud, title, text, cause, weight, ..Default::default() });
         self.last_entry_tick = tick;

@@ -17,7 +17,7 @@ impl Director {
             Fact::CreationNeglect => self.deeds.made.iter().map(|m| tick.saturating_sub(m.seen) as u32).max().unwrap_or(0),
             Fact::Bases => w.bases().len() as u32,
             Fact::TopPressure => self.press.iter().enumerate().filter(|(i, _)| *i != Channel::Neglect.ix() && *i != Channel::Roam.ix()).map(|(_, p)| *p as u32).max().unwrap_or(0),
-            Fact::Pending => self.instances.iter().any(|i| i.stage == Stage::Omen && !i.prophesied && library().template(i.template).is_some_and(|t| t.tier >= EvTier::T)) as u32,
+            Fact::Pending => self.instances.iter().any(|i| i.stage == Stage::Omen && !i.prophesied && library().template(i.template).is_some_and(Self::foretold)) as u32,
             Fact::Villagers => self.deeds.people.len() as u32,
             Fact::CropShare => self.deeds.crop_share().0,
             Fact::Wildness => super::wildness(w.settings()),
@@ -25,6 +25,8 @@ impl Director {
             Fact::Lost => self.deeds.lost as u32,
         }
     }
+    /// Prophecies are for what the player should brace for: harm and quarrels on their way.
+    fn foretold(t: &EventTemplate) -> bool { t.tier >= EvTier::T && (t.is_harmful() || matches!(t.kind, EvKind::Feud | EvKind::Disaster)) }
     /// Youngest and oldest age of anything tagged so: milestones and finished events.
     fn hist_age(&self, tag: Sym, tick: u64) -> Option<(u64, u64)> {
         let mut out = self.deeds.mark_age(tag, tick);
@@ -85,7 +87,9 @@ impl Director {
                     let k = best?.1; if second { b.other = k; } else { b.species = k; }
                 }
                 Selector::DirectorSpecies(n) => {
-                    let m = self.made.iter().filter(|m| !m.reverted && reg.species_ix.contains_key(&m.key) && w.count_species(m.key) > 0).nth(*n as usize)?;
+                    // The second of two kinds has to share ground with the first (within a region and a half).
+                    let first = self.made.iter().find(|m| m.key == b.species).map(|m| m.at);
+                    let m = self.made.iter().filter(|m| !m.reverted && m.key != b.species && reg.species_ix.contains_key(&m.key) && w.count_species(m.key) > 0 && (!second || first.is_none_or(|f| flat2(f, m.at) <= 192 * 192))).nth(if second { 0 } else { *n as usize })?;
                     if second { b.other = m.key; } else { b.species = m.key; } place(&mut b, m.at); if b.from.is_none() { b.from = self.past.iter().find(|p| p.id == m.event).and_then(|p| p.entry); } count(&mut b, w.count_species(m.key), m.born);
                 }
                 Selector::VillagerMaxGifts | Selector::VillagerMaxTrades | Selector::VillagerRobbed | Selector::VillagerByGrudge => {
@@ -110,11 +114,13 @@ impl Director {
                     if b.thing.key.is_none() { if reg.block_ix.contains_key(&bl.topic) { b.thing = Thing::block(bl.topic); } else if reg.species_ix.contains_key(&bl.topic) { b.thing = Thing::creature(bl.topic); } }
                 }
                 Selector::PastEvent(tag) => {
-                    let p = self.past.iter().rev().find(|p| p.entry.is_some() && !p.reverted && (tag.is_none() || p.tags.contains(tag)) && (p.kind != EvKind::Legend || p.tags.contains(&sym!("prehistory"))) && { let mut x = b; x.past = p.id; self.inherit(&mut x, &p.bind); !self.is_taboo(x.key(t.id), tick) })?;
+                    // Old stories are only worth retelling until the player has made newer ones.
+                    let real = self.past.iter().any(|p| !p.tags.contains(&sym!("prehistory")) && p.entry.is_some());
+                    let p = self.past.iter().rev().find(|p| p.entry.is_some() && !p.reverted && (tag.is_none() || p.tags.contains(tag)) && (if p.tags.contains(&sym!("prehistory")) { !real } else { p.kind != EvKind::Legend }) && { let mut x = b; x.past = p.id; self.inherit(&mut x, &p.bind); !self.is_taboo(x.key(t.id), tick) })?;
                     b.past = p.id; b.from = p.entry; let pb = p.bind; self.inherit(&mut b, &pb); if b.count == 0 { b.count = p.count; b.when = p.tick; }
                 }
                 Selector::PendingEvent => {
-                    let i = self.instances.iter().find(|i| i.stage == Stage::Omen && !i.prophesied && lib.template(i.template).is_some_and(|x| x.tier >= EvTier::T))?;
+                    let i = self.instances.iter().find(|i| i.stage == Stage::Omen && !i.prophesied && lib.template(i.template).is_some_and(Self::foretold))?;
                     b.past = i.id; b.from = i.entry; let pb = i.bind; self.inherit(&mut b, &pb); if b.count == 0 { b.count = pb.count; b.when = pb.when; }
                 }
                 Selector::NeglectedCreation => {
@@ -148,7 +154,8 @@ impl Director {
         let m = if oldest { self.deeds.marks.iter().filter(|m| m.tag == tag).min_by_key(|m| m.tick as i64 - m.bias as i64) } else { self.deeds.find_mark(tag) }?;
         b.mark = tag; if !b.has_place { b.has_place = true; b.place = RegionId::of(m.at); b.at = m.at; }
         if reg.species_ix.contains_key(&m.what) { if b.species.is_none() { b.species = m.what; } } else if reg.block_ix.contains_key(&m.what) && b.thing.key.is_none() { b.thing = Thing::block(m.what); }
-        if b.count == 0 { b.count = m.n.max(1); b.when = m.tick; } if b.from.is_none() { b.from = m.entry; }
+        if b.count == 0 { b.count = m.n.max(1); b.when = m.tick; }
+        if b.from.is_none() { b.from = m.entry.or_else(|| self.past.iter().find(|p| m.bias > 0 && p.tags.contains(&sym!("prehistory")) && p.tags.contains(&tag) && p.bind.at == m.at).and_then(|p| p.entry)); }
         Some(())
     }
     /// A later event takes over what the earlier one was about, wherever it has nothing of its own.
@@ -179,7 +186,7 @@ impl Director {
         if b.count > 0 { c.counts.push((grammar::word(lib, &pick("n"), w.seed(), event as u64, t.tone, &slots), b.count)); }
         for e in [b.from, b.from2].into_iter().flatten() { if !c.from.contains(&e) { c.from.push(e); } }
         // A thread hands its root down, so chains read as chains in the book.
-        if let Some(i) = self.joins_thread(b) && let Some(r) = self.threads[i].root && !c.from.contains(&r) { c.from.push(r); }
+        if t.kind != EvKind::Legend && let Some(i) = self.thread_of(b) && let Some(r) = self.threads[i].root && !c.from.contains(&r) { c.from.push(r); }
         c
     }
     pub(super) fn person_name(&self, w: &dyn WorldRead, id: EntityId) -> String {

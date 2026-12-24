@@ -37,8 +37,9 @@ fn open(shared: &Arc<Shared>) -> Option<cpal::Stream> {
         cfg.config(),
         move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
             let t0 = Instant::now();
-            if sh.with(|e| e.process_device(data, channels, &sh.stats)).is_none() { data.fill(0.0); return; }
             let frames = (data.len() / channels).max(1) as f32;
+            let prev = load;
+            if sh.with(|e| { e.governor(prev, frames as usize); e.process_device(data, channels, &sh.stats) }).is_none() { data.fill(0.0); return; }
             load += (t0.elapsed().as_secs_f32() / (frames / rate) - load) * 0.05;
             sh.stats.load.store(load.to_bits(), Ordering::Relaxed);
             sh.stats.frames.store(frames as u32, Ordering::Relaxed);

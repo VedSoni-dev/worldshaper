@@ -68,6 +68,13 @@ impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() { return; }
         let attrs = Window::default_attributes().with_title("Worldshaper").with_inner_size(LogicalSize::new(1280.0, 800.0)).with_min_inner_size(LogicalSize::new(1024.0, 640.0));
+        // Windows: the title bar and taskbar show the icon that scripts/windows-build.sh puts in the .exe (resource 1).
+        #[cfg(windows)]
+        let attrs = {
+            use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+            let icon = winit::window::Icon::from_resource(1, None).ok();
+            attrs.with_window_icon(icon.clone()).with_taskbar_icon(icon)
+        };
         let window = match el.create_window(attrs) { Ok(w) => Arc::new(w), Err(e) => { self.error = Some(format!("Could not open a window: {e}")); el.exit(); return; } };
         let size = window.inner_size();
         match Game::new(Some(window.clone()), size.width, size.height, window.scale_factor() as f32, self.opts.clone()) {

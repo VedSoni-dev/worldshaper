@@ -19,13 +19,18 @@ pub fn scripted(w: &World, out: &mut Vec<Command>) {
     if phase == 2 && t % 60 == 30 { out.push(Command::Attack); }
     match t {
         150 => out.push(Command::Say { to: EntityId::NONE, words: "The moon is a god and it watches the valley.".into() }),
-        400 => { if let Some(r) = w.inv.known.first() { out.push(Command::Craft { recipe: *r, count: 1, material: 255 }); } }
-        700 => out.push(Command::Describe { words: "a glowing blue mushroom".into() }),
-        1300 => out.push(Command::Fuse { a: 1, b: 2, binder: 255 }),
+        400 => {
+            // the first hand recipe the pack can pay for
+            let r = w.inv.known.iter().filter_map(|k| w.reg.recipe(*k)).find(|r| r.station == StationKind::Hand && r.material_units == 0 && ws_create::craft_plan(r, 1, &w.inv.slots[..ARMOR_AT], None, &w.reg).is_some());
+            if let Some(r) = r { out.push(Command::Craft { recipe: r.key, count: 1, material: 255 }); }
+        }
+        // creations need the maker to stay put while they form: these fall in standing phases
+        730 => out.push(Command::Describe { words: "a glowing blue mushroom".into() }),
+        1700 => out.push(Command::Fuse { a: 1, b: 2, binder: 255 }),
         1500 => { out.push(Command::SelectSlot(3)); out.push(Command::Eat { slot: 3 }); }
         2000 => out.push(Command::DropSlot { slot: 2, all: false }),
         2600 => out.push(Command::MoveStack { from: 1, to: 12, count: 4 }),
-        3300 => out.push(Command::Describe { words: "a tiny angry woolback that glows".into() }),
+        3130 => out.push(Command::Describe { words: "a tiny angry woolback that glows".into() }),
         _ => {}
     }
     if t % 600 == 300 { out.push(Command::Use); }

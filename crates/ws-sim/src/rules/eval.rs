@@ -58,8 +58,9 @@ pub(crate) fn info<W: Sim>(ix: &RuleIndex, w: &W, s: Subject) -> Option<Info> {
         Subject::Cell(p) => {
             let c = w.cell(p); let b = c.block();
             if b.is_air() || b.0 as u32 >= ix.nb { return None; }
-            let pr = ix.bprops(b);
-            Some(Info { kind: Kinds::BLOCK, key: reg.blocks[b.0 as usize].key, tags: (0, b.0), props: *pr, flags: c.flags() | if pr.has(Prop::Wet) { Flag::Wet as u8 } else { 0 }, level: c.level(), pos: p, hp_pct: 100, holding: Thing::default(), owner: EntityId::NONE })
+            let mut pr = *ix.bprops(b);
+            if w.has_scoped() { w.scoped_props(p, b, &mut pr); }
+            Some(Info { kind: Kinds::BLOCK, key: reg.blocks[b.0 as usize].key, tags: (0, b.0), props: pr, flags: c.flags() | if pr.has(Prop::Wet) { Flag::Wet as u8 } else { 0 }, level: c.level(), pos: p, hp_pct: 100, holding: Thing::default(), owner: EntityId::NONE })
         }
         Subject::Ent(id) => w.ent(id).map(|e| ent_info(&e)),
         Subject::Held { holder, item } => { let d = reg.items.get(item as usize)?; Some(Info { kind: Kinds::ITEM, key: d.key, tags: (2, item), props: reg.eff_items.get(item as usize).copied().unwrap_or(d.props), flags: 0, level: 0, pos: w.ent(holder).map(|e| e.cell()).unwrap_or_default(), hp_pct: 100, holding: Thing::default(), owner: holder }) }
@@ -97,11 +98,6 @@ fn who<W: Sim>(w: &W, cx: &Ctx, who: Who) -> Subject {
 }
 fn pos_of<W: Sim>(w: &W, cx: &Ctx, s: Subject) -> Option<BlockPos> {
     match s { Subject::None => None, Subject::Cell(p) => Some(p), s if s == cx.host => Some(cx.pos), s => w.ent(s.actor()).map(|e| e.cell()) }
-}
-/// Day windows as fractions of a day in 1/1000: 0 = sunrise, 500 = sunset.
-pub(crate) fn phase_now(env: &Env, p: Phase) -> bool {
-    let t = env.day_tick * 1000 / env.day_len;
-    match p { Phase::Dawn => !(40..960).contains(&t), Phase::Day => t < 500, Phase::Noon => (220..280).contains(&t), Phase::Dusk => (460..540).contains(&t), Phase::Night => t >= 500, Phase::Moonrise => (500..580).contains(&t), Phase::Midnight => (720..780).contains(&t) }
 }
 
 fn trig_ok<W: Sim>(ix: &RuleIndex, w: &W, on: &Trigger, trig: &Trig, cx: &Ctx, now: u64) -> bool {
@@ -159,7 +155,7 @@ pub(crate) fn one<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, t
 }
 
 fn subject_prop<W: Sim>(ix: &RuleIndex, w: &W, cx: &Ctx, s: Subject, p: Prop) -> Option<u8> {
-    if s == cx.host { if let Some(m) = &cx.me { return Some(m.props.get(p)); } if let Subject::Cell(_) = s { return Some(ix.bprops(cx.cell.block()).get(p)); } }
+    if s == cx.host { if let Some(m) = &cx.me { return Some(m.props.get(p)); } if let Subject::Cell(_) = s && !w.has_scoped() { return Some(ix.bprops(cx.cell.block()).get(p)); } }
     info_cx(ix, w, cx, s).map(|i| i.props.get(p))
 }
 
@@ -176,7 +172,7 @@ fn cond<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &W, cx: &Ctx, c: &Cond) -> bo
         }
         Cond::Adjacent { what, dirs } => Face::ALL.iter().any(|f| (*dirs == 0 || dirs & 1 << *f as u8 != 0) && sel_cell(ix, what, w.cell(cx.pos.step(*f)))),
         Cond::Light { cmp, v } => { let p = if matches!(cx.host, Subject::Cell(_)) && ix.bprops(cx.cell.block()).get(Prop::Opaque) >= 50 { cx.pos.up() } else { cx.pos }; cmp.test(w.light(p), *v) }
-        Cond::Phase(p) => phase_now(&e.env, *p),
+        Cond::Phase(p) => w.is_phase(*p),
         Cond::Weather(k) => e.env.weather == *k,
         Cond::Biome(b) => w.biome(cx.pos.x, cx.pos.z) == *b,
         Cond::Height { cmp, y } => cmp.test(cx.pos.y, *y as i32),

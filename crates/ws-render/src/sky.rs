@@ -109,7 +109,7 @@ pub fn env(sky: &SkyState) -> Env {
     let phase_light = 0.35 + 0.65 * (0.5 - 0.5 * (sky.moon_phase * std::f32::consts::TAU).cos());
     let moon_col = Vec3::new(0.34, 0.44, 0.78) * 0.34 * phase_light * moon_up * sstep(-0.04, -0.2, e) * sky.moon_size.clamp(0.3, 3.0).sqrt();
     let use_sun = e > -0.045;
-    let (mut key_dir, key_color) = if use_sun { (sun, sun_col * sstep(-0.045, 0.03, e)) } else { (moon, moon_col) };
+    let (mut key_dir, key_color) = if use_sun { (sun, sun_col * sstep(-0.045, 0.10, e)) } else { (moon, moon_col) };
     key_dir = Vec3::new(key_dir.x, key_dir.y.max(0.14), key_dir.z).normalize();
     key_dir = quantize(key_dir);
     sun_col *= 1.0;
@@ -173,14 +173,16 @@ mod tests {
     }
     #[test]
     fn light_has_no_jump_through_the_day() {
-        let mut prev: Option<Env> = None;
-        for t in 0..2000 {
-            let e = env(&SkyState { time: t as f32 / 2000.0, ..SkyState::default() });
-            if let Some(p) = prev {
-                assert!((e.key_color - p.key_color).abs().max_element() < 0.06, "key colour jump at {t}");
-                assert!((e.horizon - p.horizon).abs().max_element() < 0.08, "horizon jump at {t}");
-            }
-            prev = Some(e);
+        // A real discontinuity keeps its size however fine the steps; a steep but continuous dawn shrinks with them.
+        const N: usize = 20_000;
+        let mut prev = env(&SkyState { time: (N - 1) as f32 / N as f32, ..SkyState::default() });
+        for t in 0..N {
+            let e = env(&SkyState { time: t as f32 / N as f32, ..SkyState::default() });
+            assert!((e.key_color - prev.key_color).abs().max_element() < 0.012, "key colour jump at {t}");
+            assert!((e.horizon - prev.horizon).abs().max_element() < 0.012, "horizon jump at {t}");
+            assert!((e.ambient_sky - prev.ambient_sky).abs().max_element() < 0.004, "ambient jump at {t}");
+            assert!((e.exposure - prev.exposure).abs() < 0.004, "exposure jump at {t}");
+            prev = e;
         }
     }
     #[test]

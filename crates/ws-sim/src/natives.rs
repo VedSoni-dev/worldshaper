@@ -19,7 +19,8 @@ impl Engine {
     /// Random tick of one cell: every native that works on random ticks, in a fixed order. Edits are deferred.
     pub(crate) fn native_tick<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W, pos: BlockPos, c: Cell) {
         if c.has(Flag::Burning) { return; } // the fire step owns burning cells
-        let p = *ix.bprops(c.block());
+        let mut p = *ix.bprops(c.block());
+        if w.has_scoped() { w.scoped_props(pos, c.block(), &mut p); }
         let h = roll(self.env.seed, self.env.now, cell_key(pos), 0x9A71);
         use Prop::*;
         if p.has(Growth) && !p.has(Fluid) { self.grow(ix, w, pos, c, &p, mix(h ^ 1)); }
@@ -40,6 +41,13 @@ impl Engine {
         if e.props.has(Prop::Wet) || e.flags & Flag::Wet as u8 != 0 {
             for f in Face::ALL { let q = e.cell().step(f); if w.cell(q).has(Flag::Burning) { self.edit(w, q, EditOp::Flag(Flag::Burning, false), Subject::Ent(e.id)); } }
         }
+    }
+    /// Flammable of the block at `q`, with laws that hold only there.
+    pub(crate) fn flammable<W: Sim>(ix: &RuleIndex, w: &W, q: BlockPos, n: Cell) -> u8 {
+        if !w.has_scoped() { return ix.bprops(n.block()).get(Prop::Flammable); }
+        let mut p = *ix.bprops(n.block());
+        w.scoped_props(q, n.block(), &mut p);
+        p.get(Prop::Flammable)
     }
     fn wet_beside<W: Sim>(&self, ix: &RuleIndex, w: &W, pos: BlockPos) -> bool {
         Face::ALL.iter().any(|f| { let n = w.cell(pos.step(*f)); !n.is_air() && is_wet(n, ix.bprops(n.block())) })
@@ -63,7 +71,7 @@ impl Engine {
             let dried = ix.reg.form(nb, Form::Dried);
             if dried != nb && is_wet(n, np) && (h >> 20) & 1 == 0 { self.edit(w, q, EditOp::Block(dried), Subject::None); continue; }
             if f == lit && self.env.fire_spreads && ignited(ix, n).is_some() {
-                let chance = v as u64 * np.get(Prop::Flammable) as u64; // percent x 100
+                let chance = v as u64 * Self::flammable(ix, w, q, n) as u64; // percent x 100
                 if (h >> 8) % 10_000 < chance && self.can_light(q) && !self.edits_full() && self.charge_native(q, 2) && self.edit(w, q, EditOp::Flag(Flag::Burning, true), Subject::None) {
                     self.stats.ignitions += 1;
                     self.note(w, q, EventKind::Ignited { block: ix.reg.block(nb).key });

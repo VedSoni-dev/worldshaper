@@ -138,11 +138,14 @@ fn migrate(root: &Path, dir: &Path, id: &str, l: &mut Loaded, old: fsx::Lock) ->
     let backups = root.join("backups"); fs::create_dir_all(&backups)?;
     while let Some(b) = find_backup(root, id) { fs::remove_dir_all(&b)?; }
     let backup = backups.join(format!("{id}-c{old_version:08x}"));
+    // Windows refuses to rename a folder while a file inside it is open, and both locks are such files:
+    // let go of them for the swap and lock the folder again under its final name.
+    #[cfg(windows)] { drop(old); drop(new); }
     fs::rename(dir, &backup)?;
     if let Err(e) = fs::rename(&tmp.path, dir) { let _ = fs::rename(&backup, dir); return Err(e.into()); }
     fsx::sync_dir(&worlds_dir(root));
-    drop(old);
-    Ok(new)
+    #[cfg(windows)] { fsx::try_lock(dir)?.ok_or(SaveError::AlreadyOpen) }
+    #[cfg(not(windows))] { drop(old); Ok(new) }
 }
 
 impl Inner {

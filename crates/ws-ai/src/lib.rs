@@ -7,6 +7,8 @@ mod cache;
 mod http;
 mod ollama;
 mod parse;
+#[cfg(windows)]
+mod platform_windows;
 mod prompt;
 mod provider;
 mod secret;
@@ -83,7 +85,7 @@ impl Config {
             key: var(KEY_ENV).and_then(|k| Secret::parse(&k).ok()), store: secret::system_store(),
             daily_cap: var(DAILY_CAP_ENV).and_then(|v| v.trim().parse().ok()).unwrap_or(DEFAULT_DAILY_CAP),
             cache_entries: CACHE_ENTRIES, attempts: 3, backoff_ms: 400, cooloff_ms: 5000, timeout_ms: None, tools: None, agent: None, ram: ollama::ram_bytes(),
-            env: ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "SHELL"].iter().filter_map(|k| Some((k.to_string(), var(k)?))).collect(),
+            env: acp::ENV_KEYS.iter().filter_map(|k| Some((k.to_string(), var(k)?))).collect(),
         }
     }
 }
@@ -289,8 +291,8 @@ impl Drop for Ai {
         let s = &self.shared;
         s.closing.store(true, Relaxed);
         s.sync_store();
-        acp::kill_group(s.agent_pid.swap(0, Relaxed), libc::SIGKILL);
-        match s.ollama_child.try_lock() { Ok(mut child) => provider::stop_child(&mut child, &s.ollama_pid), Err(_) => acp::kill_group(s.ollama_pid.swap(0, Relaxed), libc::SIGTERM) }
+        acp::kill_group(s.agent_pid.swap(0, Relaxed), acp::SIGKILL);
+        match s.ollama_child.try_lock() { Ok(mut child) => provider::stop_child(&mut child, &s.ollama_pid), Err(_) => acp::kill_group(s.ollama_pid.swap(0, Relaxed), acp::SIGTERM) }
         if let Ok(mut cwd) = s.agent_cwd.try_lock() && let Some(dir) = cwd.take() { let _ = std::fs::remove_dir(dir); }
     }
 }

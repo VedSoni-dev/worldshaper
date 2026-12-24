@@ -9,7 +9,7 @@ use ws_types::*;
 
 const HOUR: u64 = 72_000;
 
-struct Row { name: &'static str, mixed: bool, whisper: u64, first_law: u64, laws_1h: usize, laws_5h: usize, active: usize, locked: usize, d_1h: u32, d_5h: u32, comps: [u32; 6], mean_us: f64, max_us: f64, tiers: [usize; 3], escalations: usize }
+struct Row { name: &'static str, mixed: bool, whisper: u64, first_law: u64, laws_1h: usize, laws_5h: usize, active: usize, locked: usize, d_1h: u32, d_5h: u32, comps: [u32; 6], mean_us: f64, max_us: f64, tiers: [usize; 3], grew: usize }
 
 /// Every law this run enacted has a cause that is true: right deeds, right numbers, right order.
 fn check_causes(run: &Run, out: &mut String) {
@@ -92,7 +92,7 @@ fn one(i: usize, style: Style) -> (String, Row) {
     for l in run.law.active() { tiers[run.law.cause_detail(l.id).unwrap().tier as usize] += 1; }
     let ticks = run.w.tick as f64;
     let row = Row { name, mixed: run.style.mixed, whisper, first_law, laws_1h, laws_5h: run.seen.len(), active: run.law.active().count(), locked: run.law.laws.iter().filter(|l| l.status == LawStatus::Locked).count(), d_1h, d_5h: comps.iter().sum(), comps,
-        mean_us: run.ns as f64 / ticks / 1000.0, max_us: run.max_ns as f64 / 1000.0, tiers, escalations: run.law.history.iter().filter(|h| h.title.ends_with("grew up")).count() };
+        mean_us: run.ns as f64 / ticks / 1000.0, max_us: run.max_ns as f64 / 1000.0, tiers, grew: run.law.history.iter().filter(|h| h.title.ends_with("grew up")).count() };
     (out, row)
 }
 
@@ -104,9 +104,9 @@ fn twenty_four_styles_five_hours() {
     let results: Vec<(String, Row)> = std::thread::scope(|sc| { let hs: Vec<_> = all.into_iter().enumerate().map(|(i, st)| sc.spawn(move || one(i, st))).collect(); hs.into_iter().map(|h| h.join().expect("a style failed")).collect() });
     let secs = t0.elapsed().as_secs_f64();
     for (text, _) in &results { print!("{text}"); }
-    println!("\n{:<13} {:>7} {:>9} {:>6} {:>6} {:>6} {:>6} {:>8} {:>6} {:>6}   {:<30} {:>8} {:>8}", "style", "whisper", "first law", "1h", "5h", "active", "locked", "Mi/Ma/Ep", "D 1h", "D 5h", "laws/props/eco/belief/dial/terr", "mean us", "max us");
+    println!("\n{:<13} {:>7} {:>9} {:>6} {:>6} {:>6} {:>6} {:>8} {:>4} {:>6} {:>6}   {:<30} {:>8} {:>8}", "style", "whisper", "first law", "1h", "5h", "active", "locked", "Mi/Ma/Ep", "grew", "D 1h", "D 5h", "laws/props/eco/belief/dial/terr", "mean us", "max us");
     for (_, r) in &results {
-        println!("{:<13} {:>6.1}s {:>9} {:>6} {:>6} {:>6} {:>6} {:>8} {:>6.1} {:>6.1}   {:<30} {:>8.2} {:>8.0}", r.name, r.whisper as f64 / 20.0, at_min(r.first_law), r.laws_1h, r.laws_5h, r.active, r.locked, format!("{}/{}/{}", r.tiers[0], r.tiers[1], r.tiers[2]), r.d_1h as f64 / 100.0, r.d_5h as f64 / 100.0,
+        println!("{:<13} {:>6.1}s {:>9} {:>6} {:>6} {:>6} {:>6} {:>8} {:>4} {:>6.1} {:>6.1}   {:<30} {:>8.2} {:>8.0}", r.name, r.whisper as f64 / 20.0, at_min(r.first_law), r.laws_1h, r.laws_5h, r.active, r.locked, format!("{}/{}/{}", r.tiers[0], r.tiers[1], r.tiers[2]), r.grew, r.d_1h as f64 / 100.0, r.d_5h as f64 / 100.0,
             r.comps.iter().map(|c| format!("{:.0}", *c as f64 / 100.0)).collect::<Vec<_>>().join("/"), r.mean_us, r.max_us);
     }
     let rows: Vec<&Row> = results.iter().map(|r| &r.1).collect();

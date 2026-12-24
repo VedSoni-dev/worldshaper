@@ -31,6 +31,10 @@ pub(crate) struct GpuInit {
 }
 
 pub(crate) fn init(window: Option<Arc<winit::window::Window>>, w: u32, h: u32) -> Result<GpuInit, String> {
+    // Windows has two backends (Vulkan first, then DirectX 12): WGPU_BACKEND=dx12 or =vulkan picks one when a driver misbehaves.
+    #[cfg(windows)]
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    #[cfg(not(windows))]
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let surface = match window {
         Some(w) => Some(instance.create_surface(w).map_err(|e| format!("surface: {e}"))?),

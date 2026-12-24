@@ -1,0 +1,609 @@
+// Geology: rocks, soils, sands, ices, crystals, living and odd minerals, ores and what is built from them.
+// Notes and tuning: docs/build/geology.md. dirs bits: +X 1, -X 2, +Y 4, -Y 8, +Z 16, -Z 32. kinds bits: 1 block, 14 living, 16 item.
+// Hardness tiers: hand 30, chert 50, russet 58, bellmetal 70, harrow 88.
+[
+// ───────────────────────── rocks ─────────────────────────
+(key: "driftstone", name: "Driftstone", lore: "A rock full of old breath. Drop it in the sea and it sets off without you.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 16, Mass: 8, Opaque: 100, Loose: 60, Buoyant: 90, Porous: 20, Loud: 30},
+ tool: Mine, sound: "step_stone", look: (base: 0xB9B4AC, accent: 0x8F8A84, pattern: Pores, contrast: 52)),
+
+(key: "organ_basalt", name: "Organ basalt", lore: "Six-sided columns, packed like a choir. Strike one and the whole row answers.",
+ tags: ["stone", "natural", "deep"],
+ props: {Solid: 100, Hard: 50, Mass: 80, Opaque: 100, Armor: 50, Loud: 70},
+ tool: Mine, sound: "step_stone", look: (base: 0x4B4A52, accent: 0x35343C, pattern: Tiles, contrast: 44),
+ rules: [
+  (on: Hit(by: ()), do: [Fx(fx: "ripple", sound: "bell")], cooldown: 10),
+ ]),
+
+(key: "kilnrock", name: "Kilnrock", lore: "Show it a flame and it remembers for ten minutes. Shepherds take one to bed; carpenters do not.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 42, Mass: 65, Opaque: 100, Armor: 12, Flammable: 4, Fuel: 7, Loud: 16},
+ tool: Mine, sound: "step_stone", look: (base: 0x8A6F66, accent: 0x6B544E, pattern: Veins, contrast: 30),
+ forms: [(Burnt, "kilnrock_hot")]),
+(key: "kilnrock_hot", name: "Warm kilnrock", lore: "Still thinking about the fire. Snow backs away from it and planks ought to.",
+ tags: ["stone", "natural", "light"],
+ props: {Solid: 100, Hard: 42, Mass: 65, Opaque: 100, Armor: 12, Heat: 38, Glow: 30, Loud: 16},
+ tool: Mine, sound: "step_stone", look: (base: 0xA8674F, accent: 0xE39A5C, pattern: Veins, contrast: 58),
+ drops: [(item: (kind: Block, key: "kilnrock"), min: 1, max: 1, chance_pct: 100)],
+ rules: [
+  (on: RandomTick, do: [SetBlock(at: Here, to: Id("kilnrock")), Fx(fx: "smoke", sound: "shiver")], chance: 1500, budget: (cap: 16, regen: 12)),
+  (on: FlagSet(Wet), do: [SetBlock(at: Here, to: Id("kilnrock")), Fx(fx: "steam", sound: "fire")], budget: (cap: 16, regen: 12)),
+ ]),
+
+(key: "soaprock", name: "Soaprock", lore: "Soft as soap and twice as treacherous. Carves with a thumbnail, never melts, never apologises.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 24, Mass: 45, Opaque: 100, Slick: 70, Loud: 6},
+ tool: Mine, sound: "step_stone", look: (base: 0xA9B5A6, accent: 0x8FA08D, pattern: Swirl, contrast: 20)),
+
+(key: "weepstone", name: "Weepstone", lore: "It sweats cold water for no reason anyone has found. Crops nearby do not ask questions.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 38, Mass: 60, Opaque: 100, Wet: 60, Loud: 16},
+ tool: Mine, sound: "step_stone", look: (base: 0x6E7478, accent: 0x4F5A62, pattern: Veins, contrast: 46),
+ rules: [
+  (on: RandomTick, do: [Fx(fx: "splash", sound: "ripple")], chance: 4000),
+ ]),
+
+(key: "gripstone", name: "Gripstone", lore: "Rough as a cat's tongue. Cragbucks walk up it; you can too, with less dignity.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 44, Mass: 60, Opaque: 100, Climbable: 60, Armor: 10, Loud: 20},
+ tool: Mine, sound: "step_stone", look: (base: 0x857E74, accent: 0x5F5A53, pattern: Cracks, contrast: 62)),
+
+(key: "springstone", name: "Springstone", lore: "A rock that gives back what it gets. Fall on it once by accident and twice on purpose.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 36, Mass: 30, Opaque: 100, Bouncy: 85, Loud: 30},
+ tool: Mine, sound: "step_stone", look: (base: 0x9A8F9F, accent: 0x7F7486, pattern: Rings, contrast: 36)),
+
+(key: "stormvein", name: "Stormvein", lore: "A metal thread through the mountain. Lightning has used this road before and remembers the way.",
+ tags: ["stone", "natural", "metal"],
+ props: {Solid: 100, Hard: 46, Mass: 70, Opaque: 100, Conductive: 95, Value: 12, Loud: 20},
+ tool: Mine, sound: "step_stone", look: (base: 0x6B6F7A, accent: 0xA9896A, pattern: Veins, contrast: 62),
+ rules: [
+  (on: FlagSet(Charged), do: [Fx(fx: "spark", sound: "shiver")], cooldown: 20),
+ ]),
+
+(key: "wakestone", name: "Wakestone", lore: "It lights where it is trodden and keeps the footprint a while. Useful, unless you were hoping not to be followed.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 40, Mass: 60, Opaque: 100, Loud: 16},
+ tool: Mine, sound: "step_stone", look: (base: 0x66707A, accent: 0x7FA7A0, pattern: Speckle, contrast: 34),
+ rules: [
+  (on: Touched(by: (kinds: 14)), do: [SetBlock(at: Here, to: Id("wakestone_lit")), Fx(fx: "glow_motes", sound: "shiver")], budget: (cap: 32, regen: 60)),
+ ]),
+(key: "wakestone_lit", name: "Lit wakestone", lore: "Somebody stood here not long ago. It may have been you.",
+ tags: ["stone", "natural", "light"],
+ props: {Solid: 100, Hard: 40, Mass: 60, Opaque: 100, Glow: 50, Loud: 16},
+ tool: Mine, sound: "step_stone", look: (base: 0x7FA7A0, accent: 0xC6EEDF, pattern: Speckle, contrast: 50),
+ drops: [(item: (kind: Block, key: "wakestone"), min: 1, max: 1, chance_pct: 100)],
+ rules: [
+  (on: RandomTick, do: [SetBlock(at: Here, to: Id("wakestone"))], chance: 2500, budget: (cap: 32, regen: 30)),
+ ]),
+
+(key: "lickstone", name: "Lickstone", lore: "Pink salt-rock worn into hollows by a thousand tongues. Put one in a paddock and the herd stops wandering.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 30, Mass: 50, Opaque: 100, Alive: 8, Edible: 15, Charm: 40, Value: 8},
+ tool: Mine, sound: "step_stone", look: (base: 0xD9C7BE, accent: 0xB99F97, pattern: Strata, contrast: 30),
+ forms: [(Withered, "gravel")]),
+
+(key: "bonebed", name: "Bonebed", lore: "A crowd of very old animals, pressed flat and still not speaking to each other.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 36, Mass: 55, Opaque: 100, Brittle: 10, Loud: 20},
+ tool: Mine, sound: "step_stone", look: (base: 0xA39C8C, accent: 0xE0D8C4, pattern: Speckle, contrast: 56),
+ drops: [(item: (kind: Item, key: "bone"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "fang"), min: 1, max: 1, chance_pct: 10), (item: (kind: Item, key: "tusk"), min: 1, max: 1, chance_pct: 6), (item: (kind: Item, key: "claw"), min: 1, max: 1, chance_pct: 4), (item: (kind: Item, key: "jaw_plate"), min: 1, max: 1, chance_pct: 3), (item: (kind: Item, key: "map_shard"), min: 1, max: 1, chance_pct: 3)]),
+
+(key: "sparkpyre", name: "Sparkpyre", lore: "Brassy cubes that spit when struck. Mine it well away from anything you are fond of.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 44, Mass: 70, Opaque: 100, Value: 10, Loud: 30},
+ tool: Mine, sound: "step_stone", look: (base: 0x7B7466, accent: 0xC9B06A, pattern: Facets, contrast: 60),
+ rules: [
+  (on: Hit(by: ()), do: [SetFlag(at: RandomNear(r: 1, sel: (kinds: 1, need: [(Flammable, Ge, 1)])), flag: Burning, on: true), Fx(fx: "spark", sound: "fire")], chance: 3500, cooldown: 10, budget: (cap: 8, regen: 6)),
+ ]),
+
+(key: "mutestone", name: "Mutestone", lore: "Spells said over it come out as ordinary breath. Nobody has heard it make a sound, including when dropped.",
+ tags: ["stone", "natural", "deep", "null", "stable"],
+ props: {Solid: 100, Hard: 66, Mass: 85, Opaque: 100, Armor: 30, Stealth: 40},
+ tool: Mine, sound: "step_soil", look: (base: 0x3E4147, accent: 0x474A51, pattern: Flat, contrast: 8)),
+
+(key: "crispshale", name: "Crispshale", lore: "Rock in name only. It holds a careful walker and takes a jump personally.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 20, Mass: 30, Opaque: 100, Brittle: 75, Loud: 50},
+ tool: Mine, sound: "step_stone", look: (base: 0x7A7672, accent: 0x5E5A57, pattern: Strata, contrast: 52)),
+
+(key: "fatshale", name: "Fatshale", lore: "Greasy black slate that burns like a slow grudge and leaves a floor you should not trust.",
+ tags: ["stone", "natural", "fuel"],
+ props: {Solid: 100, Hard: 34, Mass: 50, Opaque: 100, Flammable: 12, Fuel: 100, Value: 6, Loud: 20},
+ tool: Mine, sound: "step_stone", look: (base: 0x3F3B3A, accent: 0x5A5048, pattern: Strata, contrast: 40),
+ forms: [(Burnt, "crispshale")]),
+
+(key: "cloudmarble", name: "Cloudmarble", lore: "White stone with weather in it. Masons charge extra and villagers stand a little straighter beside it.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 46, Mass: 65, Opaque: 100, Armor: 14, Charm: 14, Value: 10, Loud: 16},
+ tool: Mine, sound: "step_stone", look: (base: 0xE4E0DA, accent: 0xB9B6C2, pattern: Swirl, contrast: 30)),
+
+(key: "bandstone", name: "Bandstone", lore: "A dune that settled down. Soft enough to quarry bare-handed, pretty enough that people do.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 30, Mass: 50, Opaque: 100, Porous: 20, Loud: 14},
+ tool: Mine, sound: "step_stone", look: (base: 0xC99E7C, accent: 0xA8705C, pattern: Strata, contrast: 50)),
+
+(key: "clatter_scree", name: "Clatter scree", lore: "A slope of loose plates that announces you to the whole mountain, then tries to take you with it.",
+ tags: ["stone", "sand", "natural"],
+ props: {Solid: 100, Hard: 14, Mass: 50, Opaque: 100, Loose: 85, Loud: 90},
+ tool: Dig, sound: "step_stone", look: (base: 0x8C8780, accent: 0x5F5B56, pattern: Speckle, contrast: 70)),
+
+(key: "hangrock", name: "Hangrock", lore: "It stays up out of habit. Dig underneath and it remembers it is heavy.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 40, Mass: 85, Opaque: 100, Loose: 90, Loud: 40},
+ tool: Mine, sound: "step_stone", look: (base: 0x7F7B84, accent: 0x4E4A55, pattern: Cracks, contrast: 72)),
+
+(key: "flutestone", name: "Flutestone", lore: "Wind-drilled rock that whistles when rain is on the way. It has never once been early.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 40, Mass: 45, Opaque: 100, Loud: 40},
+ tool: Mine, sound: "step_stone", look: (base: 0xA89E90, accent: 0x6E665C, pattern: Pores, contrast: 62),
+ rules: [
+  (on: RandomTick, when: [(c: Weather(Rain))], do: [Fx(fx: "ripple", sound: "voice_high")], chance: 6000),
+  (on: RandomTick, when: [(c: Weather(Storm))], do: [Fx(fx: "ripple", sound: "howl")], chance: 9000),
+  (on: Hit(by: ()), do: [Fx(fx: "ripple", sound: "voice_high")], cooldown: 10),
+ ]),
+
+(key: "ventstone", name: "Ventstone", lore: "The mountain breathes out through this. Stand on it and you are part of the breath.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 44, Mass: 60, Opaque: 100, Wet: 20, Loud: 50},
+ tool: Mine, sound: "step_stone", look: (base: 0x8D8F8A, accent: 0xD0D4D2, pattern: Pores, contrast: 58),
+ rules: [
+  (on: Touched(by: (kinds: 30)), do: [Push(who: Other, dir: Up, force: 80), Fx(fx: "steam", sound: "wind")], cooldown: 60),
+  (on: RandomTick, do: [Fx(fx: "steam", sound: "wind")], chance: 5000),
+ ]),
+
+(key: "noonstone", name: "Noonstone", lore: "Pale while the sun is up, wherever it is. Miners keep one to know when supper is.",
+ tags: ["stone", "natural", "light"],
+ props: {Solid: 100, Hard: 40, Mass: 55, Opaque: 100, Glow: 25, Value: 15, Loud: 16},
+ tool: Mine, sound: "step_stone", look: (base: 0xE2DAC0, accent: 0xF4EFD8, pattern: Rings, contrast: 34),
+ rules: [
+  (on: DayPhase(Dusk), do: [SetBlock(at: Here, to: Id("noonstone_dim"))], budget: (cap: 48, regen: 40)),
+  (on: RandomTick, when: [(c: Phase(Night))], do: [SetBlock(at: Here, to: Id("noonstone_dim"))], chance: 2500, budget: (cap: 16, regen: 12)),
+ ]),
+(key: "noonstone_dim", name: "Noonstone at night", lore: "Dark as a shut eye. Somewhere overhead the stars are out and it knows.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 40, Mass: 55, Opaque: 100, Value: 15, Loud: 16},
+ tool: Mine, sound: "step_stone", look: (base: 0x55566A, accent: 0x6D6E86, pattern: Rings, contrast: 30),
+ drops: [(item: (kind: Block, key: "noonstone"), min: 1, max: 1, chance_pct: 100)],
+ rules: [
+  (on: DayPhase(Dawn), do: [SetBlock(at: Here, to: Id("noonstone"))], budget: (cap: 48, regen: 40)),
+  (on: RandomTick, when: [(c: Phase(Day))], do: [SetBlock(at: Here, to: Id("noonstone"))], chance: 2500, budget: (cap: 16, regen: 12)),
+ ]),
+
+(key: "rockfleece", name: "Rockfleece", lore: "Stone that grows hair. It spins like wool, will not burn, and itches like a bad conscience.",
+ tags: ["stone", "natural", "cloth"],
+ props: {Solid: 100, Hard: 8, Mass: 8, Opaque: 100, Bouncy: 35, Stealth: 20},
+ tool: Cut, sound: "step_grass", look: (base: 0xCFCBBF, accent: 0xA7A294, pattern: Fur, contrast: 44)),
+
+// ───────────────────────── soils ─────────────────────────
+(key: "marl", name: "Marl", lore: "Pale crumbly earth that farmers cart for miles. Whatever stands next to it grows as if late for something.",
+ tags: ["soil", "natural"],
+ props: {Solid: 100, Hard: 10, Mass: 30, Opaque: 100, Fertile: 80, Porous: 20},
+ tool: Dig, sound: "step_soil", look: (base: 0xB9AE96, accent: 0x9B8F78, pattern: Speckle, contrast: 34),
+ forms: [(Soaked, "mud")]),
+
+(key: "hardpan", name: "Hardpan", lore: "Ground that has given up on plants and resents the ones next door. Nothing has ever needed weeding here.",
+ tags: ["soil", "natural"],
+ props: {Solid: 100, Hard: 26, Mass: 50, Opaque: 100, Toxic: 6, Loud: 12},
+ tool: Dig, sound: "step_stone", look: (base: 0xCFC3AE, accent: 0x9C8F7C, pattern: Cracks, contrast: 58),
+ rules: [
+  (on: RandomTick, do: [Break(at: RandomNear(r: 1, sel: (kinds: 1, tag: "plant")), drop: false), Fx(fx: "crumble", sound: "step_sand")], chance: 2000, budget: (cap: 8, regen: 4)),
+ ]),
+
+(key: "ochre", name: "Ochre", lore: "Yellow earth that gets on your hands and then on everything else. Roast it and it blushes.",
+ tags: ["soil", "natural"],
+ props: {Solid: 100, Hard: 12, Mass: 35, Opaque: 100, Sticky: 10, Value: 6},
+ tool: Dig, sound: "step_soil", look: (base: 0xC9A560, accent: 0xA88450, pattern: Flat, contrast: 26)),
+
+(key: "frostloam", name: "Frostloam", lore: "Soil frozen since before the pines. A spade bounces; a warm rock persuades.",
+ tags: ["soil", "ice", "natural"],
+ props: {Solid: 100, Hard: 35, Mass: 45, Opaque: 100, Cold: 20, Meltable: 62, Loud: 20},
+ tool: Mine, sound: "step_snow", look: (base: 0x7C7670, accent: 0xB4C0C8, pattern: Frost, contrast: 40),
+ forms: [(Melted, "mud")]),
+
+(key: "pitchseep", name: "Pitchseep", lore: "Black ground that keeps boots, bones and the occasional wolf. Burns for an hour and smells like regret.",
+ tags: ["soil", "natural", "fuel"],
+ props: {Solid: 100, Hard: 12, Mass: 45, Opaque: 100, Sticky: 70, Flammable: 45, Fuel: 90},
+ tool: Dig, sound: "step_soil", look: (base: 0x2A2726, accent: 0x4B423C, pattern: Swirl, contrast: 34),
+ forms: [(Burnt, "ash")],
+ drops: [(item: (kind: Item, key: "pitch"), min: 1, max: 2, chance_pct: 100)]),
+
+(key: "white_clay", name: "White clay", lore: "Fine as flour and fussy as a cat. Fire it properly and it rings.",
+ tags: ["soil", "natural"],
+ props: {Solid: 100, Hard: 12, Mass: 40, Opaque: 100, Sticky: 15, Value: 6},
+ tool: Dig, sound: "step_soil", look: (base: 0xE6E2D8, accent: 0xCBC6BA, pattern: Flat, contrast: 18),
+ forms: [(Burnt, "porcelain")]),
+
+(key: "barrow_earth", name: "Barrow earth", lore: "Somebody was put here with care, a long time ago. The mushrooms have been very respectful.",
+ tags: ["soil", "natural"],
+ props: {Solid: 100, Hard: 12, Mass: 30, Opaque: 100, Fertile: 15, Dread: 12, Porous: 20},
+ tool: Dig, sound: "step_soil", look: (base: 0x5C5148, accent: 0x8F8676, pattern: Speckle, contrast: 44),
+ drops: [(item: (kind: Block, key: "loam"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 1, max: 1, chance_pct: 30)]),
+
+(key: "bog_russet", name: "Bog russet", lore: "Rusty muck from the bottom of the fen. Three spadefuls and a hot kiln make one honest bar.",
+ tags: ["soil", "natural", "metal"],
+ props: {Solid: 100, Hard: 14, Mass: 50, Opaque: 100, Sticky: 20, Conductive: 20, Value: 6},
+ tool: Dig, sound: "step_soil", look: (base: 0x7A5B48, accent: 0x9C6C4C, pattern: Dots, contrast: 46)),
+
+// ───────────────────────── sands ─────────────────────────
+(key: "singing_sand", name: "Singing sand", lore: "Every step is a low note. The dustrunners heard you three dunes ago.",
+ tags: ["sand", "natural"],
+ props: {Solid: 100, Hard: 10, Mass: 35, Opaque: 100, Loose: 80, Loud: 80},
+ tool: Dig, sound: "hum", look: (base: 0xE6D6B4, accent: 0xD2BE96, pattern: Ripples, contrast: 34)),
+
+(key: "sinksand", name: "Sinksand", lore: "Looks like the rest of the beach, only smoother. That is the whole trick.",
+ tags: ["sand", "natural"],
+ props: {Solid: 30, Hard: 10, Mass: 40, Opaque: 100, Sticky: 55, Wet: 20},
+ tool: Dig, sound: "step_water", look: (base: 0xD4C29C, accent: 0xC4B28C, pattern: Flat, contrast: 10)),
+
+(key: "ironsand", name: "Ironsand", lore: "Black, heavy beach that sticks to a blade. Sieve it long enough and it pays in harrow, grudgingly.",
+ tags: ["sand", "natural", "metal"],
+ props: {Solid: 100, Hard: 12, Mass: 60, Opaque: 100, Loose: 80, Conductive: 30},
+ tool: Dig, sound: "step_sand", look: (base: 0x3B3A40, accent: 0x5C5B66, pattern: Grain, contrast: 40),
+ drops: [(item: (kind: Block, key: "ironsand"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "harrow_nugget"), min: 1, max: 1, chance_pct: 4)]),
+
+(key: "starsand", name: "Starsand", lore: "The tide leaves it glowing along the waterline, like a path somebody forgot to finish.",
+ tags: ["sand", "natural", "light"],
+ props: {Solid: 100, Hard: 10, Mass: 35, Opaque: 100, Loose: 80, Glow: 20, Charm: 10},
+ tool: Dig, sound: "step_sand", look: (base: 0xCFD8CF, accent: 0x9FE0D6, pattern: Dots, contrast: 42)),
+
+// ───────────────────────── ices ─────────────────────────
+(key: "old_ice", name: "Old ice", lore: "Blue from a thousand winters of being sat on. A hearth does not impress it.",
+ tags: ["ice", "natural"],
+ props: {Solid: 100, Hard: 34, Mass: 55, Opaque: 30, Slick: 95, Cold: 45, Meltable: 15, Loud: 20},
+ tool: Mine, sound: "step_snow", look: (base: 0x8FB4CC, accent: 0xC4DCE8, pattern: Strata, contrast: 30),
+ forms: [(Melted, "water")]),
+
+(key: "candle_ice", name: "Candle ice", lore: "Spring ice, all needles and second thoughts. Walk, do not jump. Preferably do not walk.",
+ tags: ["ice", "natural"],
+ props: {Solid: 100, Hard: 8, Mass: 20, Opaque: 40, Slick: 50, Cold: 25, Meltable: 80, Brittle: 88, Loud: 60},
+ tool: Mine, sound: "step_snow", look: (base: 0xD4DEE2, accent: 0x9DB4BE, pattern: Cracks, contrast: 60),
+ forms: [(Melted, "water")]),
+
+(key: "firn", name: "Firn", lore: "Last year's snow, packed hard enough to saw into blocks. Lands softer than it looks.",
+ tags: ["ice", "natural"],
+ props: {Solid: 100, Hard: 20, Mass: 25, Opaque: 100, Cold: 20, Meltable: 50, Bouncy: 40},
+ tool: Dig, sound: "step_snow", look: (base: 0xE2E7EA, accent: 0xC3D0DA, pattern: Strata, contrast: 20)),
+
+(key: "fogice", name: "Fogice", lore: "Cold enough to smoke. Fires go out near it and it leaves without saying goodbye near anything warm.",
+ tags: ["ice", "natural"],
+ props: {Solid: 100, Hard: 22, Mass: 30, Opaque: 60, Cold: 50, Meltable: 90, Brittle: 30, Loud: 20},
+ tool: Mine, sound: "step_snow", look: (base: 0xE9EEF0, accent: 0xBCC8D2, pattern: Frost, contrast: 46),
+ rules: [
+  (on: RandomTick, do: [Fx(fx: "frost", sound: "shiver")], chance: 5000),
+ ]),
+
+(key: "aurora_ice", name: "Aurora ice", lore: "Ice with a piece of the northern sky shut inside. It melts like any other, which seems a waste.",
+ tags: ["ice", "natural", "light"],
+ props: {Solid: 100, Hard: 18, Mass: 40, Opaque: 20, Slick: 80, Cold: 35, Meltable: 60, Glow: 45, Charm: 20, Value: 15},
+ tool: Mine, sound: "step_snow", look: (base: 0x8FE0C8, accent: 0xB59CF0, pattern: Swirl, contrast: 50),
+ forms: [(Melted, "water")]),
+
+// ───────────────────────── crystals and gems ─────────────────────────
+(key: "moonpearl", name: "Moonpearl", lore: "Cool to the hand at noon. Wrenfold's grandmothers will tell you exactly whose tear it is.",
+ tags: ["crystal", "natural", "light"],
+ props: {Solid: 100, Hard: 40, Mass: 30, Opaque: 60, Glow: 40, Cold: 5, Sacred: 40, Value: 50, Charm: 15},
+ tool: Mine, sound: "step_stone", look: (base: 0xDCE4F2, accent: 0xF6F8FF, pattern: Rings, contrast: 36)),
+
+(key: "larkspar", name: "Larkspar", lore: "A honey-yellow crystal nobody can walk past. Longears sit and stare at it; so, to be fair, do people.",
+ tags: ["crystal", "natural"],
+ props: {Hard: 38, Mass: 25, Opaque: 30, Glow: 10, Charm: 70, Value: 45, Brittle: 20},
+ shape: Crystal, tool: Mine, sound: "chirp", look: (base: 0xF0C860, accent: 0xFFF0B0, pattern: Facets, contrast: 54)),
+
+(key: "gloomeye", name: "Gloomeye", lore: "A dark stone with a paler ring, like something looking up from a well. Animals give it the room.",
+ tags: ["crystal", "natural", "deep"],
+ props: {Solid: 100, Hard: 52, Mass: 50, Opaque: 100, Dread: 60, Value: 40},
+ tool: Mine, sound: "step_stone", look: (base: 0x2B2634, accent: 0x9C7BC8, pattern: Rings, contrast: 66)),
+
+(key: "wellspar", name: "Wellspar", lore: "Sway pools round it the way cold pools in a hollow. Sit beside one and feel yourself fill up.",
+ tags: ["crystal", "natural", "magic", "deep"],
+ props: {Hard: 60, Mass: 40, Opaque: 40, Glow: 30, Magic: 75, Value: 70, Brittle: 20, Loud: 20},
+ shape: Crystal, tool: Mine, sound: "hum", look: (base: 0x6FD0D8, accent: 0xD8FFF6, pattern: Facets, contrast: 60)),
+
+(key: "amber_knot", name: "Amber knot", lore: "Resin from a tree nobody remembers, with something small still inside, minding its own business.",
+ tags: ["crystal", "natural"],
+ props: {Solid: 100, Hard: 16, Mass: 15, Opaque: 40, Flammable: 30, Fuel: 30, Buoyant: 60, Value: 30},
+ tool: Dig, sound: "step_wood", look: (base: 0xE0A040, accent: 0xF6D68A, pattern: Swirl, contrast: 46),
+ drops: [(item: (kind: Item, key: "amber"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "resin"), min: 1, max: 1, chance_pct: 40), (item: (kind: Item, key: "essence"), min: 1, max: 1, chance_pct: 5)]),
+
+(key: "agate_nodule", name: "Agate nodule", lore: "A dull grey potato of a rock. Everyone cracks the first one out of politeness and the rest out of greed.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 40, Mass: 55, Opaque: 100, Value: 12, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0x8F8B86, accent: 0x77736F, pattern: Dots, contrast: 30),
+ drops: [(item: (kind: Item, key: "agate"), min: 1, max: 2, chance_pct: 100), (item: (kind: Block, key: "larkspar"), min: 1, max: 1, chance_pct: 4), (item: (kind: Block, key: "prism_spar"), min: 1, max: 1, chance_pct: 5), (item: (kind: Block, key: "lumen"), min: 1, max: 1, chance_pct: 6)]),
+
+(key: "prism_spar", name: "Prism spar", lore: "It takes one plain sunbeam and gives back seven. Serves no purpose and is always the first thing stolen.",
+ tags: ["crystal", "natural"],
+ props: {Hard: 40, Mass: 25, Opaque: 5, Brittle: 35, Charm: 30, Value: 35, Loud: 30},
+ shape: Crystal, tool: Mine, sound: "step_stone", look: (base: 0xE8F0F6, accent: 0xF0B0D8, pattern: Facets, contrast: 50),
+ rules: [
+  (on: RandomTick, when: [(c: Light(cmp: Ge, v: 12))], do: [Fx(fx: "stars", sound: "shiver")], chance: 6000),
+ ]),
+
+(key: "clearspar", name: "Clearspar", lore: "Rock you can see through. Miners love it and things that live behind walls do not.",
+ tags: ["crystal", "glass", "natural"],
+ props: {Solid: 100, Hard: 50, Mass: 50, Opaque: 4, Armor: 20, Value: 15, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0xDDE8EC, accent: 0xF4FAFB, pattern: Facets, contrast: 22)),
+
+(key: "skyroot", name: "Skyroot", lore: "Where lightning went into the sand and left a glass root behind. The sky tends to come back for it.",
+ tags: ["crystal", "glass", "natural"],
+ props: {Hard: 26, Mass: 15, Opaque: 30, Conductive: 90, Brittle: 60, Value: 20, Loud: 40},
+ shape: Post, tool: Mine, sound: "step_stone", look: (base: 0xCFC6B8, accent: 0xF2ECE0, pattern: Veins, contrast: 50),
+ rules: [
+  (on: RandomTick, when: [(c: Weather(Storm)), (c: Height(cmp: Ge, y: 100))], do: [SetFlag(at: Here, flag: Charged, on: true), Fx(fx: "spark", sound: "thunder")], chance: 1500, cooldown: 100),
+ ]),
+
+(key: "rain_geode", name: "Rain geode", lore: "Shake it and it sloshes. Crack it and the sky takes the hint. Dry-steppe farmers bury one under the doorstep, just in case.",
+ tags: ["crystal", "natural", "magic"],
+ props: {Solid: 100, Hard: 44, Mass: 40, Opaque: 100, Wet: 10, Magic: 30, Value: 60, Loud: 30},
+ tool: Mine, sound: "ripple", look: (base: 0x77848E, accent: 0x9FD6E8, pattern: Rings, contrast: 52),
+ rules: [
+  (on: Used, do: [Weather(kind: Rain, dur: 3000), Fx(fx: "splash", sound: "thunder"), Consume], cooldown: 6000, budget: (cap: 64, regen: 2)),
+  (on: RandomTick, do: [Fx(fx: "splash", sound: "ripple")], chance: 3000),
+ ]),
+
+(key: "stingspar", name: "Stingspar", lore: "A crystal with a storm's bad temper and nowhere to put it. Touch it once.",
+ tags: ["crystal", "natural", "magic", "deep"],
+ props: {Hard: 58, Mass: 30, Opaque: 30, Glow: 25, Charged: 30, Conductive: 60, Brittle: 30, Value: 45, Loud: 30},
+ shape: Crystal, tool: Mine, sound: "shiver", look: (base: 0xC8D0FF, accent: 0xFFFFFF, pattern: Facets, contrast: 66),
+ rules: [
+  (on: RandomTick, do: [Fx(fx: "spark", sound: "shiver")], chance: 5000),
+ ]),
+
+(key: "needlespar", name: "Needlespar", lore: "A bed of glass pins, all pointing at you. Does not burn, does not spread, does not forgive sandals.",
+ tags: ["crystal", "natural"],
+ props: {Solid: 20, Hard: 30, Mass: 15, Opaque: 10, Sharp: 40, Brittle: 30, Loud: 40},
+ shape: Crystal, tool: Mine, sound: "step_stone", look: (base: 0xB9C2C8, accent: 0xE6ECEF, pattern: Facets, contrast: 54),
+ rules: [
+  (on: Touched(by: (kinds: 14)), do: [Damage(who: Other, amount: 3, kind: Pierce), Fx(fx: "dust", sound: "hurt")], cooldown: 10),
+ ]),
+
+// ───────────────────────── living and odd minerals ─────────────────────────
+(key: "brine_bloom", name: "Brine bloom", lore: "Salt that grows like frost wherever stone meets the sea. Scrape it today, scrape it again next week.",
+ tags: ["crystal", "natural"],
+ props: {Hard: 6, Mass: 5, Opaque: 10, Alive: 5, Brittle: 40, Value: 6},
+ shape: Carpet, tool: Dig, sound: "step_sand", look: (base: 0xF2EEE8, accent: 0xD6CEC8, pattern: Frost, contrast: 40),
+ forms: [(Withered, "air")],
+ drops: [(item: (kind: Item, key: "salt_pinch"), min: 1, max: 2, chance_pct: 100)],
+ rules: [
+  (on: RandomTick, when: [(c: Near(what: (kinds: 1, id: "water"), r: 3, cmp: Ge, n: 1)), (c: Near(what: (id: "brine_bloom"), r: 4, cmp: Lt, n: 5))], do: [Spread(to: Me, into: (kinds: 1, tag: "stone"), dirs: 51, count: 1)], chance: 600, cooldown: 20, budget: (cap: 4, regen: 2)),
+  (on: RandomTick, when: [(c: Near(what: (kinds: 1, id: "water"), r: 3, cmp: Ge, n: 1)), (c: Near(what: (id: "brine_bloom"), r: 4, cmp: Lt, n: 5))], do: [Spread(to: Me, into: (kinds: 1, tag: "sand"), dirs: 51, count: 1)], chance: 600, cooldown: 20, budget: (cap: 4, regen: 2)),
+ ]),
+
+(key: "cinder_rose", name: "Cinder rose", lore: "Black petals of glass that open beside emberflow and nowhere else. Pick one and it is still warm on Thursday.",
+ tags: ["crystal", "natural", "light", "deep"],
+ props: {Hard: 20, Mass: 10, Opaque: 20, Glow: 30, Alive: 5, Brittle: 50, Value: 25},
+ shape: Crystal, tool: Mine, sound: "fire", look: (base: 0x3A2A2A, accent: 0xF08A3C, pattern: Facets, contrast: 70),
+ forms: [(Withered, "air")],
+ drops: [(item: (kind: Item, key: "cinder_petal"), min: 1, max: 3, chance_pct: 100)],
+ rules: [
+  (on: RandomTick, when: [(c: Near(what: (kinds: 1, need: [(Heat, Ge, 60)]), r: 3, cmp: Ge, n: 1)), (c: Near(what: (id: "cinder_rose"), r: 4, cmp: Lt, n: 4))], do: [Spread(to: Me, into: (kinds: 1, tag: "stone"), dirs: 51, count: 1), Fx(fx: "spark", sound: "fire")], chance: 500, cooldown: 20, budget: (cap: 4, regen: 2)),
+ ]),
+
+(key: "hoar_bloom", name: "Hoar bloom", lore: "A flower made entirely of cold. It grows on ice in the small hours and dislikes being breathed on.",
+ tags: ["crystal", "ice", "natural"],
+ props: {Hard: 4, Mass: 2, Opaque: 10, Cold: 30, Alive: 5, Meltable: 80, Brittle: 70, Value: 10},
+ shape: Crystal, tool: Cut, sound: "step_snow", look: (base: 0xE6F0F6, accent: 0xA8CCE0, pattern: Frost, contrast: 56),
+ forms: [(Withered, "air")],
+ drops: [(item: (kind: Item, key: "hoar_dust"), min: 1, max: 2, chance_pct: 100)],
+ rules: [
+  (on: RandomTick, when: [(c: Phase(Night)), (c: Near(what: (id: "hoar_bloom"), r: 4, cmp: Lt, n: 4))], do: [Spread(to: Me, into: (kinds: 1, tag: "ice"), dirs: 51, count: 1), Fx(fx: "frost", sound: "shiver")], chance: 600, cooldown: 20, budget: (cap: 4, regen: 2)),
+ ]),
+
+(key: "balmwater", name: "Balmwater", lore: "A warm spring that smells faintly of eggs and mends what sits in it. The tuskers found it first.",
+ tags: ["liquid", "natural"],
+ props: {Hard: 100, Mass: 20, Fluid: 56, Opaque: 20, Wet: 100, Healing: 10, Glow: 6, Value: 20},
+ shape: Liquid, sound: "step_water", no_drop: true, look: (base: 0x7FB5A8, accent: 0xCFE6D8, pattern: Ripples, contrast: 34)),
+
+// ───────────────────────── ores: chert pick ─────────────────────────
+(key: "blastrock", name: "Blastrock", lore: "Grey rock with yellow freckles and one idea. Introduce it to a spark from a long way off.",
+ tags: ["ore", "stone", "natural"],
+ props: {Solid: 100, Hard: 42, Mass: 55, Opaque: 100, Explosive: 72, Flammable: 30, Fuel: 5, Value: 20, Loud: 30},
+ tool: Mine, sound: "step_stone", look: (base: 0x86837C, accent: 0xC9B45E, pattern: Dots, contrast: 60),
+ rules: [
+  (on: Hit(by: ()), do: [Fx(fx: "spark", sound: "fire")], chance: 3000, cooldown: 10),
+ ]),
+
+(key: "wardsalt", name: "Wardsalt", lore: "Grey-violet salt from under old graves. The dark things will not cross a line of it and will not say why.",
+ tags: ["ore", "crystal", "natural"],
+ props: {Solid: 100, Hard: 34, Mass: 40, Opaque: 70, Sacred: 50, Brittle: 20, Value: 30, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0xD8D0E4, accent: 0x9A8CC0, pattern: Facets, contrast: 44),
+ rules: [
+  (on: Touched(by: (kinds: 2, tag: "dark")), do: [Damage(who: Other, amount: 4, kind: Magic), Push(who: Other, dir: Away, force: 60), Goal(who: Other, goal: Flee, toward: Me, dur: 200), Fx(fx: "fizzle", sound: "shiver")], cooldown: 10),
+  (on: Touched(by: (kinds: 2, tag: "undead")), do: [Damage(who: Other, amount: 8, kind: Magic), Push(who: Other, dir: Away, force: 80), Goal(who: Other, goal: Flee, toward: Me, dur: 300), Fx(fx: "fizzle", sound: "shiver")], cooldown: 10),
+ ]),
+
+(key: "rill_ore", name: "Rill ore", lore: "Silver-green ore that hums when water is close. Well-diggers walk about with a lump of it, looking foolish and being right.",
+ tags: ["ore", "stone", "natural", "metal"],
+ props: {Solid: 100, Hard: 46, Mass: 55, Opaque: 100, Conductive: 50, Value: 28, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0x7F8A88, accent: 0xA8D0C4, pattern: Ripples, contrast: 56),
+ rules: [
+  (on: RandomTick, when: [(c: Near(what: (kinds: 1, need: [(Wet, Ge, 50)]), r: 8, cmp: Ge, n: 1))], do: [Fx(fx: "ripple", sound: "hum")], chance: 8000),
+ ]),
+
+(key: "sunsoak", name: "Sunsoak", lore: "A dull amber crystal that spends all day drinking light. Leave it under the sky and it pays you back after dark.",
+ tags: ["ore", "crystal", "natural"],
+ props: {Solid: 100, Hard: 38, Mass: 40, Opaque: 60, Brittle: 20, Value: 35, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0xB89A62, accent: 0xE0C48A, pattern: Facets, contrast: 40),
+ rules: [
+  (on: RandomTick, when: [(c: Light(cmp: Ge, v: 13)), (c: Phase(Day)), (c: Level(who: Me, cmp: Lt, v: 15))], do: [SetLevel(at: Here, delta: 8), Fx(fx: "glow_motes", sound: "shiver")], chance: 2500, budget: (cap: 16, regen: 12)),
+  (on: DayPhase(Dusk), when: [(c: Level(who: Me, cmp: Ge, v: 8))], do: [SetBlock(at: Here, to: Id("sunsoak_lit"))], budget: (cap: 48, regen: 40)),
+  (on: RandomTick, when: [(c: Phase(Night)), (c: Level(who: Me, cmp: Ge, v: 8))], do: [SetBlock(at: Here, to: Id("sunsoak_lit"))], chance: 2500, budget: (cap: 16, regen: 12)),
+ ]),
+(key: "sunsoak_lit", name: "Glowing sunsoak", lore: "Yesterday afternoon, handed back a little at a time. Gone by breakfast.",
+ tags: ["ore", "crystal", "natural", "light"],
+ props: {Solid: 100, Hard: 38, Mass: 40, Opaque: 60, Glow: 85, Brittle: 20, Value: 35, Charm: 15, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0xFFD57A, accent: 0xFFF3C4, pattern: Facets, contrast: 50),
+ drops: [(item: (kind: Block, key: "sunsoak"), min: 1, max: 1, chance_pct: 100)],
+ rules: [
+  (on: DayPhase(Dawn), do: [SetBlock(at: Here, to: Id("sunsoak"))], budget: (cap: 48, regen: 40)),
+  (on: RandomTick, when: [(c: Phase(Day))], do: [SetBlock(at: Here, to: Id("sunsoak"))], chance: 2500, budget: (cap: 16, regen: 12)),
+ ]),
+
+(key: "hush_ore", name: "Hush ore", lore: "A soft grey blot in the rock where your pick stops ringing. Heavier than it has any right to be.",
+ tags: ["ore", "stone", "natural", "metal"],
+ props: {Solid: 100, Hard: 44, Mass: 100, Opaque: 100, Stealth: 40, Value: 22},
+ tool: Mine, sound: "step_soil", look: (base: 0x6A6C72, accent: 0x55575E, pattern: Flat, contrast: 14)),
+
+(key: "bitterspar", name: "Bitterspar", lore: "Green-white crystal that eats what it leans on. The hollow around it is its own doing.",
+ tags: ["ore", "crystal", "natural"],
+ props: {Solid: 100, Hard: 36, Mass: 35, Opaque: 60, Corrosive: 30, Toxic: 20, Value: 18, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0xCFE0B0, accent: 0x8FB060, pattern: Facets, contrast: 50),
+ rules: [
+  (on: RandomTick, do: [Fx(fx: "fizzle", sound: "shiver")], chance: 3000),
+ ]),
+
+(key: "candlerock", name: "Candlerock", lore: "Waxy brown stone that sweats in a warm hand. The fen folk have never bought a candle in their lives.",
+ tags: ["ore", "stone", "natural", "fuel"],
+ props: {Solid: 100, Hard: 30, Mass: 30, Opaque: 100, Flammable: 20, Fuel: 100, Slick: 20, Value: 10},
+ tool: Mine, sound: "step_wood", look: (base: 0x9C8468, accent: 0xC8B48C, pattern: Swirl, contrast: 36)),
+
+(key: "fawngold_ore", name: "Fawngold ore", lore: "Soft yellow flecks, too bendy for a nail and too pretty to leave. Every trader in the valley can smell it on you.",
+ tags: ["ore", "stone", "natural", "metal"],
+ props: {Solid: 100, Hard: 50, Mass: 80, Opaque: 100, Conductive: 60, Value: 70, Charm: 15, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0x8E8880, accent: 0xD8B866, pattern: Speckle, contrast: 64),
+ rules: [
+  (on: RandomTick, when: [(c: Light(cmp: Ge, v: 6))], do: [Fx(fx: "stars", sound: "shiver")], chance: 4000),
+ ]),
+
+(key: "marrow_ore", name: "Marrowstone", lore: "Warm pink rock with a slow pulse. Take the flesh and leave the root, and it will have forgiven you by next week.",
+ tags: ["ore", "stone", "natural"],
+ props: {Solid: 100, Hard: 48, Mass: 50, Opaque: 100, Alive: 20, Healing: 10, Glow: 8, Value: 40, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0xA87878, accent: 0xD8A8A0, pattern: Veins, contrast: 50),
+ drops: [(item: (kind: Item, key: "marrow"), min: 1, max: 2, chance_pct: 100)],
+ rules: [
+  (on: Broken(by: ()), do: [SetBlock(at: Here, to: Id("marrow_root")), Fx(fx: "hearts", sound: "voice_low")], budget: (cap: 16, regen: 8)),
+  (on: RandomTick, do: [Fx(fx: "hearts", sound: "voice_low")], chance: 5000),
+ ]),
+(key: "marrow_root", name: "Marrow root", lore: "What is left when the marrowstone is taken: a pale knuckle, growing back. Break it and that is the end of the matter.",
+ tags: ["stone", "natural"],
+ props: {Solid: 100, Hard: 60, Mass: 50, Opaque: 100, Alive: 10, Growth: 30, Loud: 24},
+ tool: Mine, sound: "step_stone", no_drop: true, look: (base: 0x8F8482, accent: 0xB89690, pattern: Veins, contrast: 30),
+ forms: [(Grown, "marrow_ore")]),
+
+(key: "gall_ore", name: "Gall ore", lore: "Rock that weeps green and has killed the moss for a pace around. Even the bogmaws step over it.",
+ tags: ["ore", "stone", "natural"],
+ props: {Solid: 100, Hard: 40, Mass: 55, Opaque: 100, Toxic: 60, Value: 18, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0x767A70, accent: 0x8FA85E, pattern: Veins, contrast: 60),
+ drops: [(item: (kind: Item, key: "gall"), min: 1, max: 2, chance_pct: 100)],
+ rules: [
+  (on: RandomTick, do: [Fx(fx: "poison", sound: "shiver")], chance: 3000),
+ ]),
+
+(key: "lull_ore", name: "Lull ore", lore: "Lavender-grey stone, usually found with a longear asleep on top of it. Do not sit down for just a moment.",
+ tags: ["ore", "stone", "natural"],
+ props: {Solid: 100, Hard: 40, Mass: 50, Opaque: 100, Charm: 20, Value: 24},
+ tool: Mine, sound: "step_soil", look: (base: 0x9A94A8, accent: 0xC0B4D0, pattern: Swirl, contrast: 40),
+ rules: [
+  (on: Touched(by: (kinds: 2)), do: [Goal(who: Other, goal: Sleep, toward: Me, dur: 600), Fx(fx: "stars", sound: "voice_low")], chance: 2500, cooldown: 200),
+ ]),
+
+(key: "brimstone_crust", name: "Brimstone crust", lore: "Yellow scabs where the mountain's breath comes out. Burns blue, stinks for a mile, and is in every recipe your mother warned you about.",
+ tags: ["ore", "crystal", "natural"],
+ props: {Solid: 100, Hard: 26, Mass: 30, Opaque: 100, Flammable: 60, Fuel: 30, Toxic: 15, Brittle: 20, Value: 12},
+ tool: Mine, sound: "step_sand", look: (base: 0xD8C850, accent: 0xB09830, pattern: Pores, contrast: 46),
+ drops: [(item: (kind: Item, key: "brimstone"), min: 1, max: 3, chance_pct: 100)]),
+
+// ───────────────────────── ores: russet pick ─────────────────────────
+(key: "stormhold", name: "Stormhold", lore: "A crystal that swallows lightning and keeps it. Rap it with a knuckle and it hands a little back, sharply.",
+ tags: ["ore", "crystal", "natural", "magic"],
+ props: {Solid: 100, Hard: 56, Mass: 45, Opaque: 50, Glow: 10, Conductive: 30, Brittle: 20, Value: 60, Loud: 30},
+ tool: Mine, sound: "shiver", look: (base: 0x4A5AA8, accent: 0xC8D8FF, pattern: Facets, contrast: 62),
+ rules: [
+  (on: RandomTick, when: [(c: Weather(Storm)), (c: Height(cmp: Ge, y: 110)), (c: Level(who: Me, cmp: Lt, v: 15))], do: [SetLevel(at: Here, delta: 5), Fx(fx: "shock", sound: "thunder")], chance: 2500, cooldown: 100, budget: (cap: 8, regen: 6)),
+  (on: FlagSet(Charged), when: [(c: Weather(Storm)), (c: Level(who: Me, cmp: Lt, v: 15))], do: [SetLevel(at: Here, delta: 5), Fx(fx: "shock", sound: "shiver")], cooldown: 100, budget: (cap: 8, regen: 6)),
+  (on: Used, when: [(c: Level(who: Me, cmp: Ge, v: 1))], do: [SetLevel(at: Here, delta: -1), SetFlag(at: Ring(r: 1, sel: (kinds: 1, need: [(Conductive, Ge, 40)]), max: 6), flag: Charged, on: true), Fx(fx: "spark", sound: "shiver")], cooldown: 20, budget: (cap: 16, regen: 30)),
+  (on: Used, when: [(c: Level(who: Me, cmp: Lt, v: 1))], do: [Fx(fx: "fizzle", sound: "deny")], cooldown: 20),
+  (on: RandomTick, when: [(c: Level(who: Me, cmp: Ge, v: 1))], do: [Fx(fx: "spark", sound: "shiver")], chance: 4000),
+ ]),
+
+(key: "rime_ore", name: "Rime ore", lore: "Blue-white metal that never got the news about summer. Frost grows on it indoors.",
+ tags: ["ore", "stone", "natural", "metal", "ice"],
+ props: {Solid: 100, Hard: 54, Mass: 65, Opaque: 100, Cold: 50, Conductive: 30, Value: 35, Loud: 24},
+ tool: Mine, sound: "step_snow", look: (base: 0x8A97A6, accent: 0xD0E4F0, pattern: Frost, contrast: 58)),
+
+(key: "drawstone_ore", name: "Drawstone", lore: "Black rock with a pelt of iron filings. It takes hold of your pick and has to be talked into letting go.",
+ tags: ["ore", "stone", "natural", "metal"],
+ props: {Solid: 100, Hard: 57, Mass: 85, Opaque: 100, Conductive: 40, Value: 38, Loud: 30},
+ tool: Mine, sound: "step_stone", look: (base: 0x3C3A40, accent: 0x7A7480, pattern: Fur, contrast: 56),
+ rules: [
+  (on: Hit(by: (kinds: 14)), do: [Push(who: Other, dir: Toward, force: 25), Fx(fx: "spark", sound: "click")], cooldown: 10),
+  (on: Touched(by: (kinds: 16)), do: [Push(who: Other, dir: Toward, force: 40)], cooldown: 20),
+ ]),
+
+(key: "shearglass_seam", name: "Shearglass seam", lore: "A black glass ribbon in the deep rock, with an edge that was sharp before there were hands to cut.",
+ tags: ["ore", "glass", "natural", "deep"],
+ props: {Solid: 100, Hard: 54, Mass: 45, Opaque: 80, Sharp: 30, Brittle: 30, Value: 40, Loud: 40},
+ tool: Mine, sound: "step_stone", look: (base: 0x24222A, accent: 0x6A6478, pattern: Facets, contrast: 58)),
+
+// ───────────────────────── ores: bellmetal pick ─────────────────────────
+(key: "loft_ore", name: "Loft ore", lore: "Pale ore that sits pressed against the roof of its own vein. Dig above it and wave goodbye.",
+ tags: ["ore", "stone", "natural", "metal"],
+ props: {Solid: 100, Hard: 62, Mass: 4, Opaque: 100, Loose: 60, Levity: 70, Value: 55, Loud: 24},
+ tool: Mine, sound: "step_stone", look: (base: 0xC9CED8, accent: 0xEEF2F8, pattern: Strata, contrast: 40),
+ rules: [
+  (on: RandomTick, do: [Fx(fx: "dust", sound: "wind")], chance: 2000),
+ ]),
+
+(key: "starfall_ore", name: "Starfall ore", lore: "It came down hot, a long time ago, and has been sulking in the mountain since. Pitted like a thrown loaf.",
+ tags: ["ore", "stone", "natural", "metal", "magic"],
+ props: {Solid: 100, Hard: 68, Mass: 90, Opaque: 100, Conductive: 50, Armor: 30, Magic: 30, Glow: 8, Value: 65, Loud: 28},
+ tool: Mine, sound: "step_stone", look: (base: 0x4C4850, accent: 0x9CC0D8, pattern: Pores, contrast: 60),
+ rules: [
+  (on: RandomTick, when: [(c: Phase(Night))], do: [Fx(fx: "stars", sound: "shiver")], chance: 4000),
+ ]),
+
+(key: "skip_ore", name: "Skip ore", lore: "Stand on it and you are suddenly standing somewhere else. It will not be told where.",
+ tags: ["ore", "crystal", "natural", "magic", "deep"],
+ props: {Solid: 100, Hard: 64, Mass: 40, Opaque: 80, Glow: 12, Magic: 50, Value: 70, Loud: 30},
+ tool: Mine, sound: "ripple", look: (base: 0x5A3F7A, accent: 0x60E0D0, pattern: Swirl, contrast: 64),
+ rules: [
+  (on: Touched(by: (kinds: 14)), do: [Teleport(who: Other, r: 6), Fx(fx: "ripple", sound: "ripple")], chance: 2500, cooldown: 60),
+ ]),
+
+// ───────────────────────── ores: harrow pick ─────────────────────────
+(key: "murk_ore", name: "Murk ore", lore: "A patch of the dark that turned out to be solid. Torchlight leans away from it, embarrassed.",
+ tags: ["ore", "stone", "natural", "metal", "deep"],
+ props: {Solid: 100, Hard: 74, Mass: 80, Opaque: 100, Stealth: 50, Dread: 16, Armor: 30, Value: 75},
+ tool: Mine, sound: "step_soil", look: (base: 0x17151C, accent: 0x3A2E50, pattern: Veins, contrast: 40),
+ rules: [
+  (on: RandomTick, when: [(c: Light(cmp: Ge, v: 8))], do: [Fx(fx: "smoke", sound: "shiver")], chance: 5000),
+ ]),
+
+// ───────────────────────── made from the above ─────────────────────────
+(key: "porcelain", name: "Porcelain", lore: "White clay that has been through the fire and come out with standards. Tap it and it says so.",
+ tags: ["built"],
+ props: {Solid: 100, Hard: 30, Mass: 40, Opaque: 100, Brittle: 30, Armor: 10, Charm: 12, Value: 14, Loud: 50},
+ tool: Mine, sound: "bell", look: (base: 0xF0EEE8, accent: 0xB8C4D4, pattern: Tiles, contrast: 26)),
+
+(key: "blast_charge", name: "Blast charge", lore: "Blastrock and brimstone, bound in cord. It does not wait for you to step back, so wake it with a long wire. Quarrymen count their fingers before and after.",
+ tags: ["built"],
+ props: {Solid: 100, Hard: 14, Mass: 30, Opaque: 100, Explosive: 84, Flammable: 100, Fuel: 5, Conductive: 40, Value: 30},
+ tool: Mine, sound: "step_wood", look: (base: 0x8A8478, accent: 0xB8A860, pattern: Weave, contrast: 50)),
+
+(key: "wardsalt_line", name: "Wardsalt line", lore: "A thumb-wide line that gloamers pace along all night like dogs at a fence. Rain is on their side.",
+ tags: ["built"],
+ props: {Hard: 1, Mass: 1, Opaque: 5, Sacred: 40, Porous: 60, Value: 6},
+ shape: Carpet, tool: Dig, sound: "step_sand", no_drop: true, look: (base: 0xD8D0E4, accent: 0xA89CC8, pattern: Dots, contrast: 44),
+ forms: [(Soaked, "air")],
+ rules: [
+  (on: Touched(by: (kinds: 2, tag: "dark")), do: [Damage(who: Other, amount: 3, kind: Magic), Push(who: Other, dir: Away, force: 70), Goal(who: Other, goal: Flee, toward: Me, dur: 200), Fx(fx: "fizzle", sound: "shiver")], cooldown: 10),
+  (on: Touched(by: (kinds: 2, tag: "undead")), do: [Damage(who: Other, amount: 6, kind: Magic), Push(who: Other, dir: Away, force: 90), Goal(who: Other, goal: Flee, toward: Me, dur: 300), Fx(fx: "fizzle", sound: "shiver")], cooldown: 10),
+ ]),
+
+(key: "rime_plate", name: "Rime plate", lore: "A slab of rime set in stone. Water that touches it loses its nerve, one block at a time.",
+ tags: ["metal", "ice", "built"],
+ props: {Solid: 100, Hard: 40, Mass: 60, Opaque: 100, Cold: 50, Conductive: 30, Slick: 30, Value: 40},
+ tool: Mine, sound: "step_snow", look: (base: 0x9FB0C0, accent: 0xE0F0F8, pattern: Frost, contrast: 50),
+ rules: [
+  (on: RandomTick, when: [(c: Adjacent(what: (kinds: 1, id: "water"), dirs: 63))], do: [SetBlock(at: RandomNear(r: 1, sel: (kinds: 1, id: "water")), to: Id("ice")), Fx(fx: "frost", sound: "shiver")], chance: 2500, budget: (cap: 8, regen: 6)),
+  (on: Placed, when: [(c: Adjacent(what: (kinds: 1, id: "water"), dirs: 63))], do: [SetBlock(at: RandomNear(r: 1, sel: (kinds: 1, id: "water")), to: Id("ice")), Fx(fx: "frost", sound: "shiver")], budget: (cap: 8, regen: 6)),
+ ]),
+
+(key: "loft_block", name: "Lofting block", lore: "A crate of loftmetal that goes up until something stops it. Tie your lantern to it, or your brother.",
+ tags: ["metal", "built"],
+ props: {Solid: 100, Hard: 30, Mass: 4, Opaque: 100, Loose: 60, Levity: 80, Value: 50},
+ tool: Mine, sound: "step_wood", look: (base: 0xD4D8E0, accent: 0x9B7B54, pattern: Planks, contrast: 40)),
+
+]

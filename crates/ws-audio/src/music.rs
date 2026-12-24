@@ -82,8 +82,10 @@ impl Music {
         let delay = (self.rng.range(0.0, 0.014) * sr) as i32;
         let ratio = if c.strange > 0.45 && self.rng.chance(c.strange) { [1.41, 2.76, 3.52][self.rng.below(3) as usize] } else if glass > 0.5 { 3.0 } else { 1.0 };
         let slot = match self.plucks.iter().position(|p| !p.on) { Some(i) => i, None => { let mut b = 0; for i in 1..self.plucks.len() { if self.plucks[i].env < self.plucks[b].env { b = i; } } b } };
-        let tcs = (0.95 * (440.0 / f).powf(0.4)).clamp(0.3, 2.4) * (1.0 + 0.6 * c.cave + 0.5 * glass) * (1.0 - 0.3 * dark);
-        let g = vel * MUSIC_G * (1.0 - 0.25 * glass);
+        let long = 1.0 + 0.6 * c.cave + 0.5 * glass;
+        let tcs = ((0.95 * (440.0 / f).powf(0.4)).clamp(0.3, 2.4) * long * (1.0 - 0.3 * dark)).min(3.2);
+        // long ringing notes pile up, so they start quieter
+        let g = vel * MUSIC_G * (1.0 - 0.25 * glass) / long.sqrt();
         self.plucks[slot] = Pluck { on: true, delay, ph: 0.0, mph: 0.0, ph2: 0.0, w: f / sr, ratio, idx: (0.9 + 1.1 * vel) * (1.0 - 0.55 * dark) * (0.6 + 0.9 * glass + c.strange * 0.6) / std::f32::consts::TAU,
             idx_k: (-1.0 / ((0.07 + 0.25 * glass) * sr)).exp(), g2: 0.14 * (1.0 - dark), env: 0.0, att: 1.0 / ((if swell { 0.35 } else { 0.004 + 0.004 * dark }) * sr), rising: true,
             k: (-1.0 / (tcs * sr)).exp(), gl: g * (1.0 - 0.7 * pan).sqrt(), gr: g * (1.0 + 0.7 * pan).sqrt(), send: 0.34 + 0.25 * c.cave };
@@ -126,18 +128,19 @@ impl Music {
         let slow = if c.menu { 1.2 } else { 2.2 + 1.5 * c.night };
         let open = c.prof.wide || c.night > 0.6 || c.cave > 0.5;
         let quiet = 1.0 - 0.45 * c.tension;
+        let rel = if c.tension > 0.5 { 2.2 } else { 4.0 };
         let low = if c.cave > 0.5 { -7 } else { 0 };
         let m = [self.midi(d + low), self.midi(d + 4 + low), self.midi(d + if open { 8 } else { 9 }), self.midi(d + if open { 11 } else { 13 }), self.midi(d - 7)];
-        self.pad_on(m[0], 0.5 * quiet, -0.3, slow, 4.0, 0.0);
-        self.pad_on(m[1], 0.36 * quiet, 0.35, slow * 1.2, 4.0, 0.0);
-        self.pad_on(m[2], 0.3 * quiet, -0.55, slow * 1.4, 4.5, 0.0);
+        self.pad_on(m[0], 0.5 * quiet, -0.3, slow, rel, 0.0);
+        self.pad_on(m[1], 0.36 * quiet, 0.35, slow * 1.2, rel, 0.0);
+        self.pad_on(m[2], 0.3 * quiet, -0.55, slow * 1.4, rel * 1.1, 0.0);
         if !c.menu && c.tension < 0.5 && self.hour() > -0.3 { self.pad_on(m[3], 0.16, 0.6, slow * 1.8, 5.0, 0.0); }
-        self.pad_on(m[4].max(31.0), 0.36 + 0.2 * c.cave, 0.0, slow, 4.0, 0.0);
+        self.pad_on(m[4].max(31.0), 0.36 + 0.2 * c.cave, 0.0, slow, rel, 0.0);
         if c.tension > 0.3 && !c.menu {
             let t = smoothstep(0.3, 0.9, c.tension);
             let (a, b) = (self.root + 1.0, self.root + 18.0);
-            self.pad_on(a, 0.5 * t, -0.5, 1.2, 2.5, 0.65);
-            self.pad_on(b, 0.3 * t, 0.5, 1.5, 2.5, 0.75);
+            self.pad_on(a, 0.5 * t, -0.5, 1.2, 2.0, 0.65);
+            self.pad_on(b, 0.3 * t, 0.5, 1.5, 2.0, 0.75);
         }
     }
 

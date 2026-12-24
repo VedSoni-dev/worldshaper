@@ -97,15 +97,16 @@ impl Engine {
         let (trunk, sapling) = (ix.reg.block_id(def.trunk), w.cell(pos).block());
         let mut shape = std::mem::take(&mut self.shape); shape.clear();
         w.tree(tree, pos, &mut shape);
-        // gives way: air, soft plants, its own sapling, leaves of any tree
-        let gives = |c: Cell| c.is_air() || c.block() == sapling || { let p = ix.bprops(c.block()); (p.get(Prop::Solid) < 50 && !p.has(Prop::Fluid)) || p.get(Prop::Hard) <= 10 };
+        // gives way to wood: air, soft plants, its own sapling, leaves; leaves only take air
+        let gives = |c: Cell| c.is_air() || c.block() == sapling || { let p = ix.bprops(c.block()); !p.has(Prop::Fluid) && (p.get(Prop::Solid) < 50 || p.get(Prop::Hard) <= 5) };
+        // it needs the three cells above it and enough of the edit budget to appear in one tick
         let room = !shape.is_empty() && self.stats.edits as usize + shape.len() < l::EDITS_PER_TICK
-            && shape.iter().all(|&(p, b)| b != trunk || (p.in_height() && w.loaded(p) && gives(w.cell(p))));
+            && (1..=3).all(|dy| { let p = pos.offset(0, dy, 0); p.in_height() && w.loaded(p) && gives(w.cell(p)) });
         if room {
             for &(p, b) in &shape {
                 if b.is_air() || !p.in_height() || !w.loaded(p) { continue; }
                 let cur = w.cell(p);
-                if b == trunk || cur.is_air() || (gives(cur) && cur.block() != trunk) { self.write(w, p, Cell::new(b)); }
+                if cur.is_air() || (b == trunk && gives(cur)) { self.write(w, p, Cell::new(b)); }
             }
             self.note(w, pos, EventKind::BlockChanged { from: ix.reg.block(sapling).key, to: def.trunk });
         }

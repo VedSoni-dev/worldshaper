@@ -154,6 +154,7 @@ impl GameUi {
         let who = hud.talk.as_ref().map(|t| t.who).unwrap_or(EntityId::NONE);
         if who != self.talk_seen { self.talk_seen = who; if !who.is_none() && self.overlay == Overlay::None { self.open(Overlay::Talk); }
         if who.is_none() && self.overlay == Overlay::Talk { self.close(); } }
+        if self.overlay == Overlay::Talk && hud.talk.is_none() { self.close(); }
         // Something new was made in this world: show its card on the bench.
         if self.made_seen == usize::MAX { self.made_seen = hud.creations.len(); }
         if hud.creations.len() > self.made_seen { self.made = hud.creations.last().copied(); self.waiting = 0.0; } self.made_seen = hud.creations.len();
@@ -180,12 +181,12 @@ impl GameUi {
         // Crosshair: a dot and four ticks that close in on something within reach.
         if !quiet {
             let c = l.crosshair.center(); let near = snap.player.target.is_some() || !snap.player.target_entity.is_none();
-            let gap = ui.spring("xh", if near { 3.5 } else { 6.0 }, 0.16, 1.0); let dark = rgba(0x000000, 0.45);
+            let gap = ui.spring("xh", if near { 3.5 } else { 6.0 }, 0.16, 1.0); let dark = rgba(0x000000, 0.62);
             for (dx, dy) in [(1.0f32, 0.0f32), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
                 let (x, y) = (c[0] + dx * (gap + 1.5), c[1] + dy * (gap + 1.5)); let r = if dx != 0.0 { Rect::new(x - 1.5, y - 0.75, 3.0, 1.5) } else { Rect::new(x - 0.75, y - 1.5, 1.5, 3.0) };
-                ui.fill(r.inset(-0.75), 1.5, dark); ui.fill(r, 0.75, th.ink1);
+                ui.fill(r.inset(-1.0), 1.75, dark); ui.fill(r, 0.75, th.ink1);
             }
-            ui.fill(Rect::new(c[0] - 1.75, c[1] - 1.75, 3.5, 3.5), 1.75, dark); ui.fill(Rect::new(c[0] - 1.0, c[1] - 1.0, 2.0, 2.0), 1.0, th.ink1);
+            ui.fill(Rect::new(c[0] - 2.0, c[1] - 2.0, 4.0, 4.0), 2.0, dark); ui.fill(Rect::new(c[0] - 1.0, c[1] - 1.0, 2.0, 2.0), 1.0, th.ink1);
             if snap.player.dig > 0.0 { ui.meter(snap.player.dig, th.ink1, Rect::new(c[0] - 14.0, c[1] + 14.0, 28.0, 3.0)); }
             // Target chip.
             if !hud.target_name.is_empty() {

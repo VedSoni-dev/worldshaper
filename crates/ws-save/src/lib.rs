@@ -2,7 +2,7 @@
 //!
 //! Nothing here is ever given the AI key, and no file this crate writes contains a path, a user name or app settings.
 use std::path::{Path, PathBuf}; use serde::{Deserialize, Serialize}; use ws_types::*;
-mod creations; mod fsx; mod model; mod pc; mod region; mod settings; mod share; mod store; mod text; mod wsfile;
+mod creations; mod fsx; #[cfg(windows)] mod platform_windows; mod model; mod pc; mod region; mod settings; mod share; mod store; mod text; mod wsfile;
 #[cfg(test)] mod tests;
 pub use store::Store;
 pub use text::sanitize;

@@ -33,19 +33,44 @@ pub fn names(reg: &Registry, t: Thing) -> Names {
     if t.kind == ThingKind::Block && let Some(tree) = reg.trees.iter().find(|x| x.trunk == t.key) {
         let s = if tree.name.is_empty() { pretty(tree.key) } else { lower(&tree.name) };
         let s = text::clean(&s, limits::NAME_LEN);
-        return Names { ss: format!("{s} trees"), s, u, uu };
+        return Names { ss: format!("{s} trees"), s, u, uu, q: String::new() };
     }
-    Names { s: u.clone(), ss: uu.clone(), u, uu }
+    Names { s: u.clone(), ss: uu.clone(), u, uu, q: String::new() }
+}
+
+/// Words for the subject of a belief. `phrase` (laws made straight from a conviction) reads as a noun phrase on its own:
+/// "wolves", "the moon", "you", "jun". Otherwise it is the plain name, for templates that write "the {s}" themselves.
+pub fn belief_names(reg: &Registry, subject: Thing, quote: &str, phrase: bool) -> Names {
+    const UNIQUE: [&str; 24] = ["moon", "sun", "sky", "well", "river", "bell", "sea", "rain", "wind", "night", "dark", "forest", "mountain", "village", "stars", "storm", "snow", "fog", "dawn", "dusk", "lake", "mill", "shrine", "valley"];
+    let mut n = names(reg, subject);
+    let q = lower_first(quote.trim().trim_end_matches('.'));
+    n.q = text::clean(if q.is_empty() { "it" } else { &q }, 120);
+    if phrase {
+        let s = if subject.kind == ThingKind::Creature { n.ss.clone() } else if UNIQUE.contains(&n.s.as_str()) { format!("the {}", n.s) } else { n.s.clone() };
+        n = Names { s: s.clone(), ss: s.clone(), u: s.clone(), uu: s, q: n.q };
+    }
+    n
 }
 
 /// Replace `{s}` `{ss}` (as written), `{S}` `{Ss}` (capitalised), `{u}` `{uu}` (the counted unit). `title` capitalises every word put in.
 pub fn fill(text: &str, n: &Names, title: bool) -> String {
     if !text.contains('{') { return text.to_string(); }
     let t = |s: &str| if title { text::title_case(s) } else { s.to_string() };
-    text.replace("{Ss}", &cap_first(&t(&n.ss))).replace("{SS}", &cap_first(&t(&n.ss))).replace("{ss}", &t(&n.ss)).replace("{S}", &cap_first(&t(&n.s))).replace("{s}", &t(&n.s)).replace("{uu}", &t(&n.uu)).replace("{u}", &t(&n.u))
+    let out = text.replace("{Ss}", &cap_first(&t(&n.ss))).replace("{SS}", &cap_first(&t(&n.ss))).replace("{ss}", &t(&n.ss)).replace("{S}", &cap_first(&t(&n.s))).replace("{s}", &t(&n.s)).replace("{uu}", &t(&n.uu)).replace("{u}", &t(&n.u))
+        .replace("{Q}", &cap_first(&t(&n.q))).replace("{q}", &t(&n.q)).replace("{claim}", &n.q).replace("{V}", VILLAGE).replace("{n}", "most").replace("{of}", "all");
+    if !title { return out; }
+    // Title case keeps its small words small, except the first.
+    let mut fixed = String::with_capacity(out.len());
+    for (i, w) in out.split(' ').enumerate() {
+        if i > 0 { fixed.push(' '); }
+        if i > 0 && ["The", "Of", "A", "An", "And", "To", "In", "On", "For", "With", "At", "By", "Is", "Are", "From"].contains(&w) && !fixed.trim_end().ends_with(':') { fixed.push_str(&w.to_lowercase()); } else { fixed.push_str(w); }
+    }
+    fixed
 }
+/// SPEC ruling 12.
+pub const VILLAGE: &str = "Wrenfold";
 
-pub fn text_uses_bind(s: &str) -> bool { ["{s}", "{ss}", "{S}", "{Ss}", "{SS}", "{u}", "{uu}"].iter().any(|k| s.contains(k)) }
+pub fn text_uses_bind(s: &str) -> bool { ["{s}", "{ss}", "{S}", "{Ss}", "{SS}", "{u}", "{uu}", "{q}", "{Q}", "{claim}"].iter().any(|k| s.contains(k)) }
 
 /// Visits every content key inside a rule.
 fn rule_syms(r: &mut Rule, f: &mut impl FnMut(&mut Sym)) {
@@ -125,7 +150,10 @@ pub fn scaled(law: &Law, strength: u8, mag: u32) -> Law {
     let mut l = law.clone();
     for r in &mut l.rules {
         r.rule.chance = scale(r.rule.chance as u32, strength, mag).clamp(1, 10_000) as u16;
-        r.rule.budget.cap = scale(r.rule.budget.cap as u32, strength, mag).clamp(1, limits::BUDGET_CAP as u32) as u8;
+        // A weak law fires less often, but a rule must always be able to afford itself once.
+        let cost: u32 = r.rule.effects.iter().map(|e| e.cost()).sum();
+        let floor = cost.min(r.rule.budget.cap as u32).max(1);
+        r.rule.budget.cap = scale(r.rule.budget.cap as u32, strength, mag).clamp(floor, (limits::BUDGET_CAP as u32).max(floor)) as u8;
         r.rule.budget.regen = scale(r.rule.budget.regen as u32, strength, mag).min(limits::BUDGET_REGEN as u32) as u8;
     }
     for m in &mut l.mods { *m = scaled_mod(m, strength, mag); }
@@ -154,9 +182,20 @@ mod tests {
     }
     #[test]
     fn fill_names_and_titles() {
-        let n = Names { s: "paleleaf".into(), ss: "paleleaf trees".into(), u: "paleleaf log".into(), uu: "paleleaf logs".into() };
+        let n = Names { s: "paleleaf".into(), ss: "paleleaf trees".into(), u: "paleleaf log".into(), uu: "paleleaf logs".into(), q: "the moon is a god".into() };
         assert_eq!(fill("The {ss} Fear the Axe", &n, true), "The Paleleaf Trees Fear the Axe");
         assert_eq!(fill("{Ss} flinch. You felled {uu}.", &n, false), "Paleleaf trees flinch. You felled paleleaf logs.");
+        assert_eq!(fill("{V} Holds: {Q}", &n, true), "Wrenfold Holds: The Moon is a God");
+        assert_eq!(fill("The Worship of {S}", &Names { s: "the moon".into(), ..Names::default() }, true), "The Worship of the Moon");
+        assert_eq!(fill("{V} holds that {claim}.", &n, false), "Wrenfold holds that the moon is a god.");
+    }
+    #[test]
+    fn a_weak_law_can_still_afford_its_rules() {
+        let spawn = Rule::new(Trigger::DayPhase(Phase::Dawn), &[], &[Effect::Spawn { what: SpawnRef::Same, count: 2, r: 4, inherit: false }]).budget(16, 1);
+        let law = Law { rules: vec![LawRule { host: Sel::default(), rule: spawn }], ..Law::default() };
+        let weak = scaled(&law, 30, 60);
+        assert_eq!(weak.rules[0].rule.budget.cap, 16, "cost of two spawns is 16; scaling to 4 would have silenced the rule");
+        assert_eq!(scaled(&law, 100, 200).rules[0].rule.budget.cap, 53);
     }
     #[test]
     fn scaling_is_identity_at_sixty() {

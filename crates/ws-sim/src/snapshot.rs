@@ -54,7 +54,8 @@ fn mix(h: u64, v: u64) -> u64 { rng::hash2(h, v) }
 /// Rebuild the HUD when something it shows changed. Cheap signature every tick, allocation only on change.
 pub(crate) fn hud_refresh(w: &mut World) {
     if w.tick.is_multiple_of(10) { let mut st = std::mem::take(&mut w.stations); inventory::stations(w, &mut st); w.stations = st; }
-    if w.tick.is_multiple_of(40) || w.pressures_at == 0 { w.pressures = w.law.pressures(); w.pressures.truncate(12); w.pressures_at = w.tick.max(1); }
+    // the forming page moves slowly: look twice a minute, or at once when a law or a history entry appears
+    if w.tick.is_multiple_of(600) || w.pressures_at == 0 || w.pressures_sig != (w.law_sig ^ w.law.history.len() as u64) { w.pressures = w.law.pressures(); w.pressures.truncate(12); w.pressures_at = w.tick.max(1); w.pressures_sig = w.law_sig ^ w.law.history.len() as u64; }
     let (sway, sway_max) = w.magic.sway(EntityId::PLAYER);
     let p = &w.player;
     let mut h = 0x4D5Du64;

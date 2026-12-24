@@ -124,14 +124,18 @@ pub trait Sim {
     fn toggles(&self) -> RuleToggles;
     /// 100 = unchanged.
     fn dial(&self, d: Dial) -> u32;
-    /// (tick within the day, ticks per day). 0 = sunrise, half = sunset.
-    fn day(&self) -> (u64, u64);
+    /// Is it this phase of the day right now (broad phases and the short ones: Noon, Midnight, Moonrise)?
+    fn is_phase(&self, p: Phase) -> bool;
     fn weather(&self) -> WeatherKind;
     fn biome(&self, x: i32, z: i32) -> Sym;
     /// 0..=15 combined for the time of day.
     fn light(&self, p: BlockPos) -> u8;
     /// Sky in the high nibble, block light in the low nibble, not scaled by the time of day.
     fn light_raw(&self, p: BlockPos) -> u8;
+    /// True while some law changes properties in a place only (`LawScope::Region` / `Sphere`).
+    fn has_scoped(&self) -> bool { false }
+    /// Apply those laws to the effective properties of block `b` standing at `at`.
+    fn scoped_props(&self, _at: BlockPos, _b: BlockId, _props: &mut Props) {}
 
     /// AIR when not loaded.
     fn cell(&self, p: BlockPos) -> Cell;
@@ -238,6 +242,8 @@ pub struct Saved {
     pub runaways: u32,
     /// Entities whose Born / Died triggers already ran.
     pub born: Vec<u32>, pub died: Vec<u32>,
+    /// Tick at which a column was last dropped, for the catch-up when it comes back.
+    pub left: BTreeMap<(i32, i32), u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -294,13 +300,13 @@ struct Sweep { ev: Ev, cursor: usize }
 /// Per-tick copy of the settings the natives read.
 #[derive(Clone, Copy, Debug)]
 pub struct Env {
-    pub now: u64, pub seed: u64, pub day_tick: u64, pub day_len: u64, pub weather: WeatherKind,
+    pub now: u64, pub seed: u64, pub weather: WeatherKind,
     pub fire_spreads: bool, pub water_flows: bool, pub plants_grow: bool, pub creations_spread: bool,
     /// Dials in percent.
     pub growth: u32, pub fire: u32, pub decay: u32, pub reach: u32,
 }
 impl Default for Env {
-    fn default() -> Self { Env { now: 0, seed: 0, day_tick: 0, day_len: 24_000, weather: WeatherKind::Clear, fire_spreads: true, water_flows: true, plants_grow: true, creations_spread: true, growth: 100, fire: 100, decay: 100, reach: 100 } }
+    fn default() -> Self { Env { now: 0, seed: 0, weather: WeatherKind::Clear, fire_spreads: true, water_flows: true, plants_grow: true, creations_spread: true, growth: 100, fire: 100, decay: 100, reach: 100 } }
 }
 
 #[derive(Clone, Default)]
@@ -332,6 +338,8 @@ pub struct Engine {
     pub(crate) matured: Vec<BlockPos>,
     pub(crate) water_slow: bool,
     // per tick
+    /// Take Born, Died and Killed from the world's fact list (off when the creature code raises them itself).
+    pub lifecycle_from_events: bool,
     pub(crate) starved: bool, pub(crate) fizzles: u8, notes: u8,
     /// Copies queued by Spread this tick that the census has not seen yet.
     pub(crate) copies: u32,
@@ -396,10 +404,27 @@ impl Engine {
         sv.runaways = sv.buckets.values().filter(|b| b.runaway).count() as u32;
         sv.born.sort_unstable(); sv.born.dedup(); sv.born.truncate(4 * l::ENTITIES);
         sv.died.sort_unstable(); sv.died.dedup(); sv.died.truncate(4 * l::ENTITIES);
+        while sv.left.len() > 4096 { sv.left.pop_first(); }
     }
 
     // ------------------------------------------------------------ sections
     #[inline] pub(crate) fn sec(&self, s: SectionPos) -> Option<&Sec> { self.sec_ix.get(&s).map(|i| &self.secs[*i as usize]) }
+    /// A column became active or is about to be dropped; remembers when it left so that growth can catch up.
+    pub fn column_event<W: Sim>(&mut self, w: &W, c: ColumnPos, loaded: bool) {
+        let now = w.tick();
+        self.env.now = now; self.env.seed = w.seed();
+        if loaded { let away = self.sv.left.remove(&(c.x, c.z)).map(|t| now.saturating_sub(t)).unwrap_or(0); self.column(w, c, true, away); }
+        else {
+            self.column(w, c, false, 0);
+            if self.sv.left.len() >= 4096 { self.sv.left.pop_first(); }
+            self.sv.left.insert((c.x, c.z), now);
+        }
+    }
+    /// Take over what was queued on another engine value (triggers raised while this one was taken out of the world).
+    pub fn absorb(&mut self, mut other: Engine) {
+        for ev in other.incoming.drain(..) { self.push(ev); }
+        for b in other.booms.drain(..) { self.boom(b); }
+    }
     /// A column became active or is about to be dropped.
     pub fn column<W: Sim>(&mut self, w: &W, c: ColumnPos, loaded: bool, away_ticks: u64) {
         for y in 0..COLUMN_SECTIONS { let s = c.section(y); if loaded { self.section_loaded(w, s, away_ticks); } else { self.section_unloading(w, s); } }
@@ -564,7 +589,7 @@ impl Engine {
         if n >= l::EVENTS_PER_TICK && (matches!(ev.trig, Trig::NeighborChanged | Trig::Touched | Trig::Sees) || n >= 2 * l::EVENTS_PER_TICK) { self.stats.dropped_events += 1; return; }
         match ev.trig { // a thing is born once and dies once, whoever reports it
             Trig::Born => if let Subject::Ent(e) = ev.host { match self.sv.born.binary_search(&e.0) { Ok(_) => return, Err(i) => self.sv.born.insert(i, e.0) } },
-            Trig::Died => if let Subject::Ent(e) = ev.host { match self.sv.died.binary_search(&e.0) { Ok(_) => return, Err(i) => self.sv.died.insert(i, e.0) } },
+            Trig::Died => if let Subject::Ent(e) = ev.host && e != EntityId::PLAYER { match self.sv.died.binary_search(&e.0) { Ok(_) => return, Err(i) => self.sv.died.insert(i, e.0) } },
             _ => {}
         }
         self.incoming.push(ev);
@@ -578,6 +603,10 @@ impl Engine {
             EventKind::DayPhase(p) => self.push(Ev::all(Trig::DayPhase(*p))),
             EventKind::WeatherStarted(k) => self.push(Ev::all(Trig::Weather(*k))),
             EventKind::ClaimMade { topic, .. } => self.push(Ev::area(Trig::Spoken(*topic), e.pos, 12).by(actor)),
+            // the player is nobody's creature: these two always come from the fact list
+            EventKind::Hurt { who, .. } if *who == EntityId::PLAYER => self.push(Ev::on(Trig::Hurt, Subject::Ent(*who), e.pos).by(actor)),
+            EventKind::PlayerDied { .. } => self.push(Ev::on(Trig::Died, Subject::Ent(EntityId::PLAYER), e.pos).by(actor).slot(ix.slot_player())),
+            _ if !self.lifecycle_from_events => {}
             EventKind::Born { who, species } => self.push(Ev::on(Trig::Born, Subject::Ent(*who), e.pos).by(actor).slot(species_slot(*species))),
             EventKind::Killed { who, species } => {
                 self.push(Ev::on(Trig::Died, Subject::Ent(*who), e.pos).by(actor).slot(species_slot(*species)));
@@ -648,7 +677,7 @@ impl Engine {
                 }
                 j += 1;
             }
-            if cur != old { self.write(w, first.pos, cur); }
+            if cur != old && self.write(w, first.pos, cur) && cur.block() != old.block() && ix.mask_block(cur.block()) & (1 << T_PLACED) != 0 { self.push(Ev::cell(Trig::Placed, first.pos).by(first.by)); }
             i = j;
         }
         edits.clear();
@@ -692,7 +721,6 @@ impl Engine {
         }
         if nb.is_air() { return; }
         if block_changed {
-            if nm & (1 << T_PLACED) != 0 { self.push(Ev::cell(Trig::Placed, pos)); }
             if nm & (1 << T_EVERY) != 0 { self.enrol_every(ix, pos, nb); }
             if nm & BIT_SOURCE != 0 { self.src.push(now, 10, pos, 0, WATER_ACTIVE_CAP); }
         }
@@ -759,9 +787,8 @@ impl Engine {
 
     // ------------------------------------------------------------ the rule phase
     fn begin_tick<W: Sim>(&mut self, w: &W) {
-        let (day_tick, day_len) = w.day();
         let t = w.toggles();
-        self.env = Env { now: w.tick(), seed: w.seed(), day_tick, day_len: day_len.max(1), weather: w.weather(), fire_spreads: t.fire_spreads, water_flows: t.water_flows, plants_grow: t.plants_grow, creations_spread: t.creations_spread,
+        self.env = Env { now: w.tick(), seed: w.seed(), weather: w.weather(), fire_spreads: t.fire_spreads, water_flows: t.water_flows, plants_grow: t.plants_grow, creations_spread: t.creations_spread,
             growth: w.dial(Dial::GrowthRate), fire: w.dial(Dial::FireSpeed), decay: w.dial(Dial::DecayRate), reach: w.dial(Dial::WaterReach) };
         let s = &mut self.stats;
         (s.evals, s.fired, s.events, s.edits, s.picks, s.probes, s.water, s.fire, s.falling) = (0, 0, 0, 0, 0, 0, 0, 0, 0);

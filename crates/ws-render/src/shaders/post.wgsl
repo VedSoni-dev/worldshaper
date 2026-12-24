@@ -8,8 +8,8 @@
 fn tap(uv: vec2<f32>) -> vec3<f32> { return textureSampleLevel(src, samp, uv, 0.0).rgb; }
 
 // 13-tap downsample: wide and stable, so small bright things bloom without flicker.
-fn down13(uv: vec2<f32>) -> vec3<f32> {
-    let px = 1.0 / vec2<f32>(textureDimensions(src));
+fn down13(uv: vec2<f32>, spread: f32) -> vec3<f32> {
+    let px = spread / vec2<f32>(textureDimensions(src));
     let a = tap(uv + px * vec2<f32>(-2.0, -2.0)); let b = tap(uv + px * vec2<f32>(0.0, -2.0)); let c = tap(uv + px * vec2<f32>(2.0, -2.0));
     let d = tap(uv + px * vec2<f32>(-2.0, 0.0)); let e = tap(uv); let f = tap(uv + px * vec2<f32>(2.0, 0.0));
     let g = tap(uv + px * vec2<f32>(-2.0, 2.0)); let h = tap(uv + px * vec2<f32>(0.0, 2.0)); let i = tap(uv + px * vec2<f32>(2.0, 2.0));
@@ -18,7 +18,8 @@ fn down13(uv: vec2<f32>) -> vec3<f32> {
     return e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
 }
 @fragment fn fs_bloom_first(v: FsTri) -> @location(0) vec4<f32> {
-    var c = down13(v.uv) * G.post.x;
+    // the first level is a quarter of the scene: taps spread twice as wide to cover it
+    var c = down13(v.uv, 2.0) * G.post.x;
     // soft knee: only what is brighter than paper white feeds the bloom
     let br = max(c.r, max(c.g, c.b));
     let knee = clamp(br - 0.85, 0.0, 0.6);
@@ -26,7 +27,7 @@ fn down13(uv: vec2<f32>) -> vec3<f32> {
     c = min(c * w, vec3<f32>(24.0));
     return vec4<f32>(c, 1.0);
 }
-@fragment fn fs_down(v: FsTri) -> @location(0) vec4<f32> { return vec4<f32>(down13(v.uv), 1.0); }
+@fragment fn fs_down(v: FsTri) -> @location(0) vec4<f32> { return vec4<f32>(down13(v.uv, 1.0), 1.0); }
 // 3x3 tent upsample; blended additively onto the next larger level.
 @fragment fn fs_up(v: FsTri) -> @location(0) vec4<f32> {
     let px = 1.0 / vec2<f32>(textureDimensions(src));

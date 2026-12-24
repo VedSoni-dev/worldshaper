@@ -224,6 +224,8 @@ fn as_text(t: &LawTemplate) -> String { ron::to_string(t).unwrap_or_default() }
         assert!(n.law.replaces.contains(&k), "{k}: {} must list it in replaces", t.next);
         assert!(n.tier >= t.tier && n.wild >= t.wild && n.group == t.group, "{k}: next must not be smaller, tamer or in another group");
         assert!(n.feeds.iter().any(|f| f.src == FeedSrc::LawActive(k)), "{k}: {} is not fed by it", t.next);
+        // ws-law keys a bound law "template.thing", so `replaces` cannot name it: the stages must meet on (thing, aspect) instead.
+        if as_text(t).contains("\"bind") { assert!(n.aspect == t.aspect && as_text(n).contains("\"bind"), "{k}: a bound law and its next stage need the same aspect"); }
         // What the old law changed in the world's numbers, the new one keeps (it replaces it in place). `burnt_land_remembers` is the one deliberate reversal.
         if k != s("burnt_land_remembers") { for m in &t.law.mods { assert!(n.law.mods.iter().any(|x| x.sel == m.sel && x.prop == m.prop && x.op == m.op && x.v >= m.v.min(10)), "{k}: {} drops {:?} on {:?}", t.next, m.prop, m.sel); } }
         let mut depth = 1; let mut cur = n; while cur.next.is_some() { cur = get(cur.next).unwrap(); depth += 1; assert!(depth <= 3, "{k}: chain too long"); }

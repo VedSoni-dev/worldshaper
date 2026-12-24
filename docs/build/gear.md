@@ -1,0 +1,36 @@
+# Gear: `items/gear.ron` (109 items) and `recipes/gear.ron` (109 recipes)
+
+One record per line. Every item has exactly one recipe; nothing depends on the bonus drops. `python3 docs/build/economy_check.py` reports no error for any gear key.
+
+## How gear acts (only rules and props, no engine code)
+| Kind | Trigger | Who is who |
+|---|---|---|
+| Held tool, trinket, instrument, throwable | `Used` | `Owner`/`Other` = you, `Target` = what you aim at (reach up to 6 m). Area effects (`Ring`, `Explode`, `Spawn`) centre on **you**, so throwables are single-target |
+| Weapon, ammo | `Strikes` | `Other` = what was hit |
+| Worn piece, carried staff, coracle, storm jar | `Every` | `Owner` = you. Timed `ModProp` with `op: Max`/`Set` and `dur = ticks - 1`, so it never overlaps itself (overlap would leave the value stuck, see `player::mod_prop`) |
+| Trap, lure | `Touched` on the **dropped** item | `Me` = the item entity, `Other` = who stepped on it. Lies for the normal 6 000 ticks |
+| Blast gourd | `FlagSet(Burning)` on the dropped item | explodes where it lies (r 3, power 60) |
+
+Six templates take a material (`material_units`): dagger 1, harpoon 1, billhook 2, hand_plough 2, scythe 3, threshing_flail 3. Clothing carries its own small `Armor`: wearing it means giving up a metal piece in that slot.
+
+## Tiers (progression.md 15)
+- **10 min, Hand**: resin tap, watering gourd, crook, torch club, dagger, crag staff, vault pole, blowpipe and darts, snowshoes, moss slippers, thatch cloak, fen mask, gourd floats, daisy wreath, pipe, horn, calls, bolas, spore puff, snare, decoy, bait, salt lick, hobble.
+- **1 h, Bench/Kiln/Loom, russet**: prospector's hammer, chisel, rammer, burning glass, sluice pan, bee smoker, fire blanket, drag hook, jaw trap, caltrops, miner's cap, coats and boots, skates, saltglass edge, special arrows, mirror, spirit bottle, lyre, drum, coracle.
+- **5 h, bellmetal/Forge/harrow**: frost brand, pry bar, thaw stone, storm helm + storm pike + storm jar, spring greaves, sabatons, lantern belt, gust bag, storm glider, bell shield, censer, barding, collars, thunder sheet, gloam hood and nail.
+- **20 h, Resonator**: tremor hammer, singing bow, slip pebble, last-breath locket, deep-song harp, spark snare, charged jar by recipe, quicksilt splash.
+
+## Bounds worth knowing
+- Free resources are slow on purpose: resin tap 25 % per 3 s on a budget of 2/min; bee smoker at most one comb per 6 000 ticks; sluice pan 2 % harrow nugget per gravel block washed (about 200 gravel per bar, still needs the Forge).
+- Permanent `ModProp` (comb, mote, collars, barding, daub, censer, harp, salt lick, nail) is capped by the engine at 25 per use and 60 drift per prop; each rule also stops itself with a `Prop ... Lt` condition where it could be repeated.
+- Thunder sheet: once per 36 000 ticks, only under cloud. Fire tools all carry budgets.
+- Signals reused, none added: `herd_panic` (woolbacks), `swarm` (bees), and the law-only `herald`, `look_at_this`.
+
+## Tuning
+Change the number in the rule: `v` is the strength, `dur` the length, `cooldown` the pace, `budget` the long-run rate. Keep `dur` under the `Every` interval on worn rules.
+
+## Known gaps (need the sim, not content)
+1. The sim fires only `Used`, `Strikes` and `Eaten` for items today. Worn and carried `Every` rules and `Touched`/`FlagSet` on dropped items are written to properties.md but will do nothing until the sim fires them. 21 worn or carried items and 8 traps depend on this.
+2. The player reads `Speed`, `Jump`, `Levity`, `Flying`, `Armor`, `Stealth` and `Dread`. `Swimming`, `Buoyant`, `Mass`, `Charged`, `Glow` and `Charm` on the player are not read yet (fen mask, floats, coracle lift, sabatons, storm helm, cap and belt light, wreath).
+3. Bows taking any `Ammo` item, and running the ammo's `Strikes` rules on a hit, is assumed (fire, whistling and marking arrows, darts, salt shot).
+4. New icon keys: rod tap hammer rammer lens bar fork chisel pan scythe plough dagger billhook flail harpoon torch crook pipe dart staff whip cap mask crown wreath hood coat cloak apron floats belt snowshoe skate mirror locket jar nail pouch bottle censer goad collar boat flute horn whistle drum lyre bell harp gong bolas net flask puff snare trap caltrop bomb decoy.
+5. Six gear keys were dropped or renamed because other agents had them: fishing pole, rain rattle, fish trap, featherfall cape (sea.ron has the same ideas); `slipstone` -> `slip_pebble`, `wet_blanket` -> `fire_blanket`.

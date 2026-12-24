@@ -11,11 +11,13 @@ pub struct Light {
     pub(crate) scratch: LightScratch,
     /// Columns waiting for a full relight after a law changed Opaque or Glow, nearest handled first.
     relight: Vec<ColumnPos>,
+    /// Number of block ids the table was built for.
+    known: usize,
     /// Operations done in the last tick (telemetry).
     pub last_nodes: u32,
 }
 impl Light {
-    pub fn new(reg: &Registry) -> Light { Light { engine: LightEngine::new(), table: LightTable::new(reg), scratch: LightScratch::default(), relight: Vec::new(), last_nodes: 0 } }
+    pub fn new(reg: &Registry) -> Light { Light { engine: LightEngine::new(), table: LightTable::new(reg), scratch: LightScratch::default(), relight: Vec::new(), known: reg.blocks.len(), last_nodes: 0 } }
     pub fn backlog(&self) -> usize { self.engine.pending() + self.relight.len() * 4096 }
 }
 
@@ -53,9 +55,10 @@ pub fn step(w: &mut World) {
 /// The registry was rebuilt. If any block now passes or gives light differently, relight what is loaded.
 pub fn registry_changed(w: &mut World) {
     let t = LightTable::new(&w.reg);
-    let n = w.reg.blocks.len() as u16;
-    let same = (0..n).all(|i| t.get(BlockId(i)) == w.lightq.table.get(BlockId(i)));
-    w.lightq.table = t;
+    // only blocks that existed before can be in the world: a brand-new block needs no relight
+    let known = w.lightq.known.min(w.reg.blocks.len());
+    let same = (0..known as u32).all(|i| t.get(BlockId(i as u16)) == w.lightq.table.get(BlockId(i as u16)));
+    w.lightq.table = t; w.lightq.known = w.reg.blocks.len();
     if same { return; }
     let pc = BlockPos::from_vec(w.player.pos).column();
     let mut all = w.cols.order.clone();

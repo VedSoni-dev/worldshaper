@@ -468,9 +468,8 @@ impl MindState {
             if !self.primed || rec.old { self.stats[cid as usize].told_stage = stage; self.stats[cid as usize].told_holders = st.holders; continue; }
             // Tell ws-law when the head count moved.
             if st.holders != st.told_holders && (st.holders >= 2 || st.told_holders >= 2) {
-                self.stats[cid as usize].told_holders = st.holders;
+                self.emit_spread(cid, w, ops);
                 let text = self.claim_text(&rec.claim, NOBODY, NOBODY);
-                ops.push(Op::Emit(Box::new(Event { tick: w.tick(), pos: self.square, actor: EntityId::NONE, kind: EventKind::ConvictionSpread { topic: rec.topic, text: cap(&text), holders: st.holders, of: n.min(255) as u8 } })));
                 if st.told_stage == Stage::None && st.holders >= 2 && rec.origin == PLAYER {
                     self.stats[cid as usize].told_stage = Stage::Rumor;
                     let chain = self.chain_text(cid);
@@ -479,15 +478,10 @@ impl MindState {
             }
             if stage >= Stage::Custom && st.told_stage < Stage::Custom { self.stats[cid as usize].told_stage = Stage::Custom; self.propose(cid, 60, w, ops); }
             if stage == Stage::Dogma && st.told_stage < Stage::Dogma { self.stats[cid as usize].told_stage = Stage::Dogma; self.propose(cid, 100, w, ops); }
-            if st.told_stage >= Stage::Custom && st.fade_days >= 2 {
-                self.stats[cid as usize].told_stage = Stage::Rumor;
-                let key = Self::law_key(&rec);
-                if let Some(l) = w.laws().iter().find(|l| l.key == key && l.status == LawStatus::Active) { ops.push(Op::SetLaw { law: l.id, status: LawStatus::Expired, why: format!("Fewer than a quarter of {} still believe it.", self.village) }); }
-            }
+            if st.told_stage >= Stage::Custom && st.fade_days >= 2 { self.stats[cid as usize].told_stage = Stage::Rumor; }
         }
         self.primed = true;
     }
-    fn law_key(rec: &ClaimRec) -> Sym { let s = format!("custom.{}", rec.topic.as_str().replace(':', ".")); Sym::try_new(&s).unwrap_or_else(|| Sym::new(&format!("custom.h{:x}", rec.topic.stable_hash() & 0xFFFF_FFFF))) }
     /// Who told whom, oldest first: "You told Tam. Tam told Sela and Jun."
     pub(crate) fn chain_text(&self, cid: u16) -> String {
         let mut recs: Vec<&GossipRec> = self.gossip.iter().filter(|g| (g.claim == cid || self.claims.get(g.claim as usize).is_some_and(|r| r.parent == cid)) && g.delta >= 10).collect();
@@ -515,36 +509,29 @@ impl MindState {
         if let Some(p) = self.claims.get(rec.parent as usize) { line = format!("It began as \"{}\" and changed in the telling. {line}", self.claim_text(&p.claim, NOBODY, NOBODY)); }
         Cause { kind: if by_player { CauseKind::Words } else { CauseKind::Belief }, actor, actor_id: if by_player { EntityId::PLAYER } else { self.people.get(rec.origin as usize).map(|p| p.id).unwrap_or(EntityId::NONE) }, line: ws_types::text::clean(&line, limits::LORE_LEN), at: self.square, from: vec![], counts: vec![("believers".into(), st.holders as u32), ("tellings".into(), tellings)], thing: rec.claim.subj.thing().filter(|t| w.registry().exists(*t)) }
     }
-    /// Half the village holds it: a custom. Send it to ws-law as a proposed law and write it in the book.
+    /// Half the village holds it: a custom. It goes in the book; ws-law hears the head count and decides what the world does about it.
     fn propose(&mut self, cid: u16, strength: u8, w: &dyn WorldRead, ops: &mut Vec<Op>) {
-        let rec = self.claims[cid as usize]; let st = self.stats[cid as usize]; let pd = data().pred(rec.claim.pred);
+        let rec = self.claims[cid as usize]; let st = self.stats[cid as usize];
         let n = self.population();
         let text = self.claim_text(&rec.claim, NOBODY, NOBODY);
-        let subj_name = self.term_name(rec.claim.subj, rec.claim.subj.kind == TermKind::Creature);
-        let faith = self.factions.iter().find(|f| f.alive && f.kind == FactionKind::Religion && f.tenets.contains(&cid)).map(|f| f.name.clone());
-        let fill = |t: &str| t.replace("{V}", &self.village).replace("{S}", &ws_types::text::title_case(subj_name.trim_start_matches("the "))).replace("{s}", &subj_name).replace("{claim}", &text).replace("{n}", &st.holders.to_string()).replace("{of}", &n.to_string());
-        let mut name = if rec.claim.neg { format!("No Such Thing: {}", cap(&text)) } else { fill(&pd.law_name) };
-        if let Some(f) = &faith { name = f.clone(); }
-        if strength >= 100 { name = format!("{name} (dogma)"); }
         let chain = self.chain_text(cid);
         let cause = self.cause_for(cid, &chain, w);
-        let reg = w.registry();
-        let mut mods = Vec::new(); let mut dials = Vec::new();
-        let thing = rec.claim.subj.thing().filter(|t| reg.exists(*t));
-        if !rec.claim.neg {
-            if let Some(t) = thing { for (prop, op, v) in &pd.mods { mods.push(PropMod { sel: Sel { kinds: match t.kind { ThingKind::Block => Kinds::BLOCK, ThingKind::Item => Kinds::ITEM, _ => Kinds::CREATURE }, id: t.key, ..Default::default() }, prop: *prop, op: *op, v: *v }); } }
-            if mods.is_empty() && let Some((d, v)) = self.cache.lex.info(rec.claim.subj).and_then(|i| i.def).and_then(|d| data().terms[d as usize].dial) && rec.claim.pred.is_faith() { dials.push(DialMod { dial: d, v }); }
-        }
-        if mods.is_empty() && dials.is_empty() && let Some((d, v)) = pd.dial { dials.push(DialMod { dial: d, v: if rec.claim.neg { 200u32.saturating_sub(v) } else { v } }); }
-        if mods.is_empty() && dials.is_empty() { dials.push(DialMod { dial: Dial::VillagerJoy, v: 101 }); }
-        let key = Self::law_key(&rec);
-        let law = Law {
-            id: LawId(0), key, name: ws_types::text::clean(&name, limits::NAME_LEN), text: ws_types::text::clean(&fill(&pd.law_text), limits::LORE_LEN), icon: pd.icon, tags: vec![Sym::new("belief"), Sym::new(rec.claim.pred.key()), rec.topic],
-            rules: vec![], mods, dials, scope: LawScope::World, status: LawStatus::Active, cause: cause.clone(), born: w.tick(), expires: None, strength, replaces: vec![], entry: EntryId(0),
-        };
-        if crate::PROPOSE_LAWS { ops.push(Op::ProposeLaw(Box::new(law))); }
-        ops.push(Op::Record(Box::new(HistoryEntry { tick: w.tick(), kind: if rec.claim.pred.is_faith() { EntryKind::Faith } else { EntryKind::Rumor }, title: format!("{} takes it as custom: {}", self.village, cap(&text)), text: format!("{} of {} hold it. {}", st.strong, n, chain), cause, believed: None, weight: if strength >= 100 { 70 } else { 50 }, ..Default::default() })));
-        ops.push(Op::Emit(Box::new(Event { tick: w.tick(), pos: self.square, actor: EntityId::NONE, kind: EventKind::ConvictionSpread { topic: rec.topic, text: cap(&text), holders: st.holders, of: n.min(255) as u8 } })));
+        let title = if strength >= 100 { format!("{} will hear no doubt of it: {}", self.village, cap(&text)) } else { format!("{} takes it as custom: {}", self.village, cap(&text)) };
+        ops.push(Op::Record(Box::new(HistoryEntry { tick: w.tick(), kind: if rec.claim.pred.is_faith() { EntryKind::Faith } else { EntryKind::Rumor }, title, text: ws_types::text::clean(&format!("{} of {} hold it. {}", st.strong, n, chain), 400), cause, believed: None, weight: if strength >= 100 { 70 } else { 50 }, ..Default::default() })));
+        self.emit_spread(cid, w, ops);
+    }
+    /// The head count of a claim, for ws-law. Denials are not reported: nobody holding "the moon is no god" feeds a moon faith.
+    pub(crate) fn emit_spread(&mut self, cid: u16, w: &dyn WorldRead, ops: &mut Vec<Op>) {
+        let rec = self.claims[cid as usize]; let st = self.stats[cid as usize];
+        self.stats[cid as usize].told_holders = st.holders;
+        if rec.claim.neg { return; }
+        let text = self.claim_text(&rec.claim, NOBODY, NOBODY);
+        ops.push(Op::Emit(Box::new(Event { tick: w.tick(), pos: self.square, actor: EntityId::NONE, kind: EventKind::ConvictionSpread { topic: Self::wire_topic(&rec.claim), text: cap(&text), holders: st.holders, of: self.population().min(255) as u8 } })));
+    }
+    /// The topic ws-law reads: `predicate:subject` and nothing else ("is_god:moon", "is_wise:you", "stole:jun"). Its `split_topic` takes it apart.
+    pub fn wire_topic(c: &Claim) -> Sym {
+        let s = format!("{}:{}", c.pred.key(), term_key(c.subj));
+        Sym::try_new(&s).unwrap_or_else(|| Sym::new(c.pred.key()))
     }
 
     // ---------- factions ----------

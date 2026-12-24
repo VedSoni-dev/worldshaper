@@ -18,13 +18,13 @@ pub fn base_pts(v: Verb) -> u32 {
 #[derive(Clone, Copy)]
 pub struct Syms {
     pub villager: Sym, pub trunk: Sym, pub crop: Sym, pub sapling: Sym, pub seed: Sym, pub ore: Sym, pub crystal: Sym, pub plant: Sym, pub flower: Sym, pub fungus: Sym, pub leaf: Sym,
-    pub built: Sym, pub station: Sym, pub light: Sym, pub bird: Sym, pub bind: Sym, pub bind_leaf: Sym, pub bind_sapling: Sym, pub bind_fruit: Sym, pub bind_trunk: Sym, pub nothing: Sym,
+    pub built: Sym, pub station: Sym, pub light: Sym, pub bird: Sym, pub bind: Sym, pub bind_leaf: Sym, pub bind_sapling: Sym, pub bind_fruit: Sym, pub bind_trunk: Sym, pub nothing: Sym, pub you: Sym, pub creed: Sym,
 }
 impl Default for Syms {
     fn default() -> Self {
         let s = Sym::new;
         Syms { villager: s("villager"), trunk: s("trunk"), crop: s("crop"), sapling: s("sapling"), seed: s("seed"), ore: s("ore"), crystal: s("crystal"), plant: s("plant"), flower: s("flower"), fungus: s("fungus"), leaf: s("leaf"),
-            built: s("built"), station: s("station"), light: s("light"), bird: s("bird"), bind: s(BIND), bind_leaf: s("bind.leaf"), bind_sapling: s("bind.sapling"), bind_fruit: s("bind.fruit"), bind_trunk: s("bind.trunk"), nothing: s("no.such.thing") }
+            built: s("built"), station: s("station"), light: s("light"), bird: s("bird"), bind: s(BIND), bind_leaf: s("bind.leaf"), bind_sapling: s("bind.sapling"), bind_fruit: s("bind.fruit"), bind_trunk: s("bind.trunk"), nothing: s("no.such.thing"), you: s("you"), creed: s("creed") }
     }
 }
 
@@ -35,7 +35,7 @@ pub fn thing_of(reg: &Registry, key: Sym) -> Thing {
 }
 /// Host kind, tags and effective properties of a thing, for `Sel::matches`.
 pub fn facts<'a>(reg: &'a Registry, t: Thing, sy: &Syms) -> (Kinds, &'a [Sym], Props) {
-    let kind = match t.kind { ThingKind::Block => Kinds::BLOCK, ThingKind::Item => Kinds::ITEM, ThingKind::Creature => if t.key == sy.villager { Kinds::VILLAGER } else { Kinds::CREATURE }, ThingKind::Spell => Kinds::SPELL, ThingKind::Building => Kinds::ANY };
+    let kind = match t.kind { ThingKind::Block => Kinds::BLOCK, ThingKind::Item => Kinds::ITEM, ThingKind::Creature => if t.key == sy.villager { Kinds::VILLAGER } else { Kinds::CREATURE }, ThingKind::Spell => Kinds::SPELL, ThingKind::Building => if t.key == sy.you { Kinds::PLAYER } else { Kinds::ANY } };
     if t.key.is_none() || !reg.exists(t) { return (kind, &[], Props::EMPTY); }
     (kind, reg.tags(t), reg.props(t))
 }
@@ -103,8 +103,11 @@ pub fn classify(e: &Event, cx: &Ctx, led: &mut Ledger) -> Option<Deed> {
         }
         IdleFor { ticks } => {
             if who != Who::You { return None; }
+            // A shorter streak than last time means you moved in between: count from zero again.
+            if *ticks <= led.idle_ticks { led.idle_seen = 0; }
+            led.idle_ticks = *ticks;
             let units = ticks / 600;
-            if units <= led.idle_seen { led.idle_seen = units; return None; }
+            if units <= led.idle_seen { return None; }
             d.n = units - led.idle_seen; led.idle_seen = units; d.verb = Verb::Idle;
         }
         Landmark { key } | BiomeEntered { biome: key } => {
@@ -112,7 +115,7 @@ pub fn classify(e: &Event, cx: &Ctx, led: &mut Ledger) -> Option<Deed> {
             if led.cell(who, Verb::Discover, d.what).total > 0 { return None; }
         }
         Said { to, .. } => { d.verb = Verb::Talk; d.other = *to; }
-        ClaimMade { topic, believed, .. } => { d.verb = Verb::Claim; d.what = thing_of(reg, split_topic(*topic).0); if *believed >= 50 { d.extra = 150; } }
+        ClaimMade { topic, believed, .. } => { d.verb = Verb::Claim; d.what = thing_of(reg, split_topic(*topic).subject); if *believed >= 50 { d.extra = 150; } }
         Gave { to, thing, .. } => { d.verb = Verb::Give; d.what = *thing; d.other = *to; }
         Traded { with, thing } => { d.verb = Verb::Trade; d.what = *thing; d.other = *with; }
         Stole { from, thing } => { d.verb = Verb::Steal; d.what = *thing; d.other = *from; }

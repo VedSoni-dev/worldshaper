@@ -14,6 +14,11 @@ mod input;
 mod meshing;
 mod offscreen;
 mod persona;
+#[cfg(not(windows))]
+mod platform;
+// Windows: the same functions over Win32 (docs/build/windows.md).
+#[cfg(windows)]
+#[path = "platform_windows.rs"]
 mod platform;
 mod pool;
 mod shelf;

@@ -1,7 +1,7 @@
 //! The WSFILE container used by `state.bin`, `thumb.bin`, `.world` and `.wscreation`. One parser, one validator.
 //! Layout: 32 B header, 40 B per section table entry, payloads back to back, 32 B BLAKE3 trailer.
-use crate::{bad, SaveError};
-use std::{fs::File, io::{self, Read, Write}, os::unix::fs::FileExt, path::Path};
+use crate::{bad, fsx::FileExt, SaveError};
+use std::{fs::File, io::{self, Read, Write}, path::Path};
 
 pub const MAGIC: [u8; 8] = *b"WSFILE\x1A\n";
 pub const FORMAT: u16 = 1;

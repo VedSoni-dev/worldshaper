@@ -7,6 +7,9 @@ use ws_types::AiProvider;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Tools { pub npx: Option<PathBuf>, pub node: Option<PathBuf>, pub claude: Option<PathBuf>, pub codex: Option<PathBuf>, pub ollama: Option<PathBuf> }
 
+#[cfg(windows)]
+pub(crate) use crate::platform_windows::{find, search_dirs};
+#[cfg(not(windows))]
 pub(crate) fn search_dirs(var: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = var("PATH").unwrap_or_default().split(':').filter(|d| d.starts_with('/')).map(PathBuf::from).collect();
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
@@ -22,10 +25,12 @@ pub(crate) fn search_dirs(var: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> 
     dirs
 }
 
+#[cfg(not(windows))]
 fn is_program(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
 }
+#[cfg(not(windows))]
 pub(crate) fn find(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> { dirs.iter().map(|d| d.join(name)).find(|p| is_program(p)) }
 
 pub(crate) fn discover(dirs: &[PathBuf]) -> Tools {
@@ -67,6 +72,8 @@ pub(crate) fn agent_spec(provider: AiProvider, tools: &Tools, wanted_model: &str
 use crate::{acp::{self, Acp}, api_model, http::Fail, lock, ollama::best_qwen, KeySource, Route, Shared};
 use std::{process::{Child, Command, Stdio}, sync::atomic::{AtomicI32, Ordering::Relaxed}, time::{Duration, Instant}};
 
+/// What the player's computer is called in the provider rows.
+const MACHINE: &str = if cfg!(windows) { "PC" } else { "Mac" };
 const PROBE: Duration = Duration::from_millis(600);
 const OLLAMA_START: Duration = Duration::from_secs(20);
 const RETRY_AFTER_FAILED_START: Duration = Duration::from_secs(60);
@@ -75,7 +82,7 @@ fn tools_of(s: &Shared) -> Tools { s.tools.clone().unwrap_or_else(|| discover(&s
 
 fn key_row(s: &Shared) -> (bool, String) {
     match (s.key(), s.source()) {
-        (Some(k), KeySource::Env) => (true, format!("Key {} from GAME_AI_KEY", k.hint())), (Some(k), _) => (true, format!("Key {} from the Keychain", k.hint())),
+        (Some(k), KeySource::Env) => (true, format!("Key {} from GAME_AI_KEY", k.hint())), (Some(k), _) => (true, format!("Key {} from {}", k.hint(), if cfg!(windows) { "Credential Manager" } else { "the Keychain" })),
         (None, _) => (false, "No key yet".to_owned()),
     }
 }
@@ -87,7 +94,7 @@ fn agent_row(s: &Shared, tools: &Tools, p: AiProvider) -> (bool, String) {
     (true, format!("Uses your {label} sign-in and subscription"))
 }
 fn auto_row(route: &Route) -> (bool, String) {
-    (true, match route { Route::Local { model } => format!("Using {model} on this Mac"), Route::ApiKey { .. } => "Using your API key".to_owned(), _ => "Nothing is set up, so the game imagines by itself".to_owned() })
+    (true, match route { Route::Local { model } => format!("Using {model} on this {}", MACHINE), Route::ApiKey { .. } => "Using your API key".to_owned(), _ => "Nothing is set up, so the game imagines by itself".to_owned() })
 }
 fn rows(auto: (bool, String), local: (bool, String), claude: (bool, String), chatgpt: (bool, String), key: (bool, String)) -> Vec<(AiProvider, bool, String)> {
     vec![(AiProvider::Auto, auto.0, auto.1), (AiProvider::Local, local.0, local.1), (AiProvider::Claude, claude.0, claude.1), (AiProvider::ChatGpt, chatgpt.0, chatgpt.1),
@@ -97,7 +104,7 @@ fn rows(auto: (bool, String), local: (bool, String), claude: (bool, String), cha
 /// What can be said before anything has been asked of the network: which programs exist and whether there is a key.
 pub(crate) fn first_look(s: &Shared) -> Vec<(AiProvider, bool, String)> {
     let tools = tools_of(s);
-    let local = if tools.ollama.is_some() { (true, "Looking for Ollama\u{2026}".to_owned()) } else { (false, "Install Ollama to imagine on this Mac".to_owned()) };
+    let local = if tools.ollama.is_some() { (true, "Looking for Ollama\u{2026}".to_owned()) } else { (false, format!("Install Ollama to imagine on this {MACHINE}")) };
     rows(auto_row(&s.route()), local, agent_row(s, &tools, AiProvider::Claude), agent_row(s, &tools, AiProvider::ChatGpt), key_row(s))
 }
 
@@ -105,24 +112,32 @@ pub(crate) fn first_look(s: &Shared) -> Vec<(AiProvider, bool, String)> {
 pub(crate) fn stop_child(child: &mut Option<Child>, pid: &AtomicI32) {
     let Some(mut c) = child.take() else { return };
     pid.store(0, Relaxed);
-    acp::kill_group(c.id() as i32, libc::SIGTERM);
+    acp::kill_group(c.id() as i32, acp::SIGTERM);
     let t = Instant::now();
     while t.elapsed() < Duration::from_secs(2) { if matches!(c.try_wait(), Ok(Some(_))) { return; } std::thread::sleep(Duration::from_millis(20)); }
-    acp::kill_group(c.id() as i32, libc::SIGKILL);
+    acp::kill_group(c.id() as i32, acp::SIGKILL);
     let _ = c.kill();
     let _ = c.wait();
 }
 
 /// `ollama serve` as a child we own, listening where the game looks for it. Only ever for an explicit `Local`.
 fn start_ollama(s: &Shared, bin: &Path) -> bool {
+    #[cfg(unix)]
     use std::os::unix::process::CommandExt;
     if lock(&s.retry_ollama_at).is_some_and(|t| Instant::now() < t) || s.closing.load(Relaxed) { return false; }
     let mut child = lock(&s.ollama_child);
     if child.is_some() { return true; }
     let dirs: Vec<PathBuf> = bin.parent().map(Path::to_path_buf).into_iter().collect();
     let host = s.ollama.base.trim_start_matches("http://").to_owned();
-    let spawned = Command::new(bin).arg("serve").env_clear().envs(acp::clean_env(&dirs, &|k| s.var(k))).env("OLLAMA_HOST", host)
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn();
+    let mut cmd = Command::new(bin);
+    cmd.arg("serve").env_clear().envs(acp::clean_env(&dirs, &|k| s.var(k))).env("OLLAMA_HOST", host).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(windows)]
+    crate::platform_windows::detach(&mut cmd);
+    let spawned = cmd.spawn();
+    #[cfg(windows)]
+    if let Ok(c) = &spawned { crate::platform_windows::adopt(c); }
     match spawned { Ok(c) => { s.ollama_pid.store(c.id() as i32, Relaxed); *child = Some(c); true } Err(_) => false }
 }
 
@@ -188,7 +203,7 @@ pub(crate) fn refresh(s: &Shared) {
     let running = models.is_some();
     let local_model = models.as_deref().and_then(|m| best_qwen(m, &wanted, s.ram));
     let local = match (tools.ollama.is_some() || running, running, &local_model) {
-        (false, ..) => (false, "Install Ollama to imagine on this Mac".to_owned()),
+        (false, ..) => (false, format!("Install Ollama to imagine on this {MACHINE}")),
         (_, false, _) => match note { Some(n) => (false, n.to_owned()), None => (true, "Ollama is installed but not running; the game starts it when you pick this".to_owned()) },
         (_, true, None) => (false, "Ollama has no Qwen model. In Terminal: ollama pull qwen2.5:7b".to_owned()),
         (_, true, Some(m)) => (true, format!("{m} is ready")),

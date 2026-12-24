@@ -43,9 +43,9 @@ pub(crate) trait KeyStore: Send {
     fn delete(&mut self) -> bool;
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) struct NoStore;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 impl KeyStore for NoStore {
     fn load(&mut self) -> Option<Secret> { None }
     fn save(&mut self, _: &Secret) -> bool { false }
@@ -82,7 +82,9 @@ impl KeyStore for Keychain {
 pub(crate) fn system_store() -> Box<dyn KeyStore> {
     #[cfg(target_os = "macos")]
     { Box::new(Keychain) }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    { Box::new(crate::platform_windows::CredentialStore) }
+    #[cfg(not(any(target_os = "macos", windows)))]
     { Box::new(NoStore) }
 }
 

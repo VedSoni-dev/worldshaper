@@ -233,7 +233,11 @@ fn main() {
     bench("quiet day, no music", &mut |o, i| { if i == 0 { o.music(false); o.scene(scene("home_valley", 0.25, 0.0)); } });
     bench("storm ambience only", &mut |o, i| { if i == 0 { o.music(false); o.scene(Scene { rain: 1.0, wind: 1.0, water_near: 1.0, ..scene("fen", 0.75, 1.0) }); } });
     bench("danger music only", &mut |o, i| { if i == 0 { o.ambience(false); o.scene(Scene { tension: 0.9, ..scene("fen", 0.75, 1.0) }); o.music_now(); } });
-    bench("16 voices only", &mut |o, i| { if i == 0 { o.ambience(false); o.music(false); } if i % 6 == 0 { o.play(Some(Vec3::new((i % 7) as f32 - 3.0, 0.0, -2.0)), Sym::new(["hit", "growl", "hurt", "step_mud", "break_wood", "splash"][i / 6 % 6]), 1.0, 1.0); } if i % 90 == 0 { o.play(None, Sym::new("thunder"), 1.0, 1.0); } });
+    bench("16 voices only", &mut |o, i| {
+        if i == 0 { o.ambience(false); o.music(false); }
+        if i % 6 == 0 { o.play(Some(Vec3::new((i % 7) as f32 - 3.0, 0.0, -2.0)), Sym::new(["hit", "growl", "hurt", "step_mud", "break_wood", "splash"][i / 6 % 6]), 1.0, 1.0); }
+        if i % 90 == 0 { o.play(None, Sym::new("thunder"), 1.0, 1.0); }
+    });
     bench("typical play (dig, steps, music)", &mut |o, i| {
         if i == 0 { o.scene(Scene { water_near: 0.4, ..scene("paleleaf_wood", 0.05, 0.0) }); o.music_now(); }
         if i % 28 == 0 { o.play(Some(Vec3::new(1.0, 0.0, -1.0)), Sym::new("step_grass"), 1.0, 1.0); }
@@ -265,13 +269,13 @@ fn main() {
             let t = Instant::now(); let mut i = 0usize; let (mut cpu, mut voices, mut n) = (0f32, 0u32, 0u32);
             while t.elapsed().as_secs_f32() < 8.0 {
                 std::thread::sleep(std::time::Duration::from_millis(16)); i += 1;
-                if heavy == 2 && i % 4 == 0 { a.play(Some(Vec3::new((i % 7) as f32 - 3.0, 0.0, -2.0)), Sym::new(["hit", "growl", "hurt", "step_mud", "break_wood", "splash"][i / 4 % 6]), 1.0, 1.0); }
-                if heavy == 2 && i % 120 == 0 { a.play(None, Sym::new("thunder"), 1.0, 1.0); }
-                if heavy == 1 && i % 18 == 0 { a.play(Some(Vec3::new(1.0, 0.0, -1.0)), Sym::new(if i % 36 == 0 { "step_grass" } else { "dig_stone" }), 1.0, 1.0); }
+                if heavy == 2 && i.is_multiple_of(4) { a.play(Some(Vec3::new((i % 7) as f32 - 3.0, 0.0, -2.0)), Sym::new(["hit", "growl", "hurt", "step_mud", "break_wood", "splash"][i / 4 % 6]), 1.0, 1.0); }
+                if heavy == 2 && i.is_multiple_of(120) { a.play(None, Sym::new("thunder"), 1.0, 1.0); }
+                if heavy == 1 && i.is_multiple_of(18) { a.play(Some(Vec3::new(1.0, 0.0, -1.0)), Sym::new(if i.is_multiple_of(36) { "step_grass" } else { "dig_stone" }), 1.0, 1.0); }
                 if t.elapsed().as_secs_f32() > 3.0 { let s = a.stats(); cpu += s.cpu; voices = voices.max(s.voices); n += 1; }
             }
             let s = a.stats();
-            println!("live {name:24} device {} at {} Hz, {} frames per callback, {:.2}% of one core avg, peak voices {voices}", s.device, s.sample_rate, s.buffer, cpu / n.max(1) as f32 * 100.0);
+            println!("live {name:24} device {} at {} Hz, {} frames per callback, {:.2}% of one core avg, peak voices {voices}, voice cap now {}", s.device, s.sample_rate, s.buffer, cpu / n.max(1) as f32 * 100.0, s.voice_cap);
         }
     }
     println!("== problems: {}", problems.len());

@@ -89,7 +89,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         pl.selected = pl.selected.min(HOTBAR as u8 - 1); pl.props.sanitize(); pl.timed.truncate(8); pl.cairns.truncate(8); pl.felling.truncate(32); pl.landmarks.truncate(4096); pl.landmarks.sort(); pl.landmarks.dedup();
         while pl.placed.len() > 4096 { pl.placed.pop_last(); }
         pl.placed.retain(|k, v| k.0.unsigned_abs() < (WORLD_LIMIT >> 4) as u32 && k.1.unsigned_abs() < (WORLD_LIMIT >> 4) as u32 && v.0 > 0 && v.0 < 10_000_000);
-        pl.cairns.retain(ok_pos); pl.felling.retain(ok_pos);
+        pl.cairns.retain(ok_pos); pl.felling.retain(ok_pos); if !ok_pos(&pl.marks_at) { pl.marks_at = BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1); }
         if pl.bed.is_some_and(|b| !ok_pos(&b)) { pl.bed = None; }
         if pl.dig_at.is_some_and(|b| !ok_pos(&b)) { pl.dig_at = None; pl.dig_progress = 0; }
         if pl.target.is_some_and(|t| !ok_pos(&t.0)) { pl.target = None; }

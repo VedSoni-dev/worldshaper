@@ -20,7 +20,7 @@ use engine::{Cmd, Engine, SceneCmd};
 pub struct Caption { pub text: &'static str, pub sound: Sym, pub dir: Option<f32>, pub dist: f32 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Stats { pub voices: u32, /** Share of one core used by the callback, 0..1 (wall time inside the callback / time it renders). */ pub cpu: f32, pub peak: f32, pub sample_rate: u32, /** Frames per callback. */ pub buffer: u32, pub device: bool }
+pub struct Stats { pub voices: u32, /** Voices allowed right now; drops below 16 while the callback is over its CPU budget. */ pub voice_cap: u32, /** Share of one core used by the callback, 0..1 (wall time inside the callback / time it renders). */ pub cpu: f32, pub peak: f32, pub sample_rate: u32, /** Frames per callback. */ pub buffer: u32, pub device: bool }
 
 fn clean(x: f32, lo: f32, hi: f32) -> f32 { if x.is_finite() { x.clamp(lo, hi) } else { lo } }
 fn vec_ok(v: glam::Vec3) -> Option<[f32; 3]> { v.is_finite().then_some([v.x, v.y, v.z]) }
@@ -189,7 +189,7 @@ impl Audio {
     pub fn stats(&self) -> Stats {
         use std::sync::atomic::Ordering::Relaxed;
         let s = &self.shared.stats;
-        Stats { voices: s.voices.load(Relaxed), cpu: f32::from_bits(s.load.load(Relaxed)), peak: f32::from_bits(s.peak.load(Relaxed)), sample_rate: s.rate.load(Relaxed), buffer: s.frames.load(Relaxed), device: s.running.load(Relaxed) }
+        Stats { voices: s.voices.load(Relaxed), voice_cap: s.cap.load(Relaxed), cpu: f32::from_bits(s.load.load(Relaxed)), peak: f32::from_bits(s.peak.load(Relaxed)), sample_rate: s.rate.load(Relaxed), buffer: s.frames.load(Relaxed), device: s.running.load(Relaxed) }
     }
 }
 impl Drop for Audio {

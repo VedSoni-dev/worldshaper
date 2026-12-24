@@ -157,7 +157,7 @@ pub struct LawSeen { pub id: LawId, pub tick: u64, pub name: String, pub line: S
 
 pub struct Run {
     pub law: LawState, pub w: Mock, pub style: Style, pub seed: u64, pub truth: Vec<Truth>, pub timeline: Vec<(u64, String)>, pub seen: Vec<LawSeen>, pub ops: Vec<Op>, pub events: Vec<Event>,
-    pub idle: u32, pub version: u32, pub believers: BTreeMap<Sym, u8>, pub next_ent: u32, pub biome_n: u32, pub special_done: u8, pub max_active: usize, pub max_looming: usize, pub quiet: bool,
+    pub idle: u32, pub idle_units: u32, pub version: u32, pub believers: BTreeMap<Sym, u8>, pub next_ent: u32, pub biome_n: u32, pub special_done: u8, pub max_active: usize, pub max_looming: usize, pub quiet: bool,
     pub felled: BTreeMap<Sym, u32>, pub whisper_tick: Option<u64>, pub ns: u128, pub max_ns: u128, pub time_it: bool, pub rule_hash: Vec<u64>,
 }
 pub fn at_min(tick: u64) -> String { format!("{:3}:{:02}", tick / 1200, tick % 1200 / 20) }
@@ -165,7 +165,7 @@ pub fn at_min(tick: u64) -> String { format!("{:3}:{:02}", tick / 1200, tick % 1
 impl Run {
     pub fn new(style: Style, settings: WorldSettings, seed: u64) -> Run {
         let law = LawState::with_templates(&settings, templates());
-        Run { law, w: Mock::new(settings), style, seed, truth: vec![], timeline: vec![], seen: vec![], ops: vec![], events: vec![], idle: 0, version: 0, believers: BTreeMap::new(), next_ent: 5000, biome_n: 0, special_done: 0, max_active: 0, max_looming: 0, quiet: false, felled: BTreeMap::new(), whisper_tick: None, ns: 0, max_ns: 0, time_it: false, rule_hash: vec![] }
+        Run { law, w: Mock::new(settings), style, seed, truth: vec![], timeline: vec![], seen: vec![], ops: vec![], events: vec![], idle: 0, idle_units: 0, version: 0, believers: BTreeMap::new(), next_ent: 5000, biome_n: 0, special_done: 0, max_active: 0, max_looming: 0, quiet: false, felled: BTreeMap::new(), whisper_tick: None, ns: 0, max_ns: 0, time_it: false, rule_hash: vec![] }
     }
     fn place(&self, p: Spot, r: &mut Rng) -> Vec3 {
         match p { Spot::Village => VILLAGE, Spot::Home => HOME, Spot::Woods => WOODS, Spot::Mine => MINE, Spot::Pen => PEN, Spot::Far => FAR, Spot::Roam => Vec3::new(r.range(-1500, 1500) as f32, 100.0, r.range(-1500, 1500) as f32) }
@@ -276,7 +276,7 @@ impl Run {
             acted |= !matches!(hb.act, Act::FolkFell(_));
         }
         if self.style.sleeps && tick % day == day / 2 + 200 { self.w.player = HOME; if self.truth.iter().all(|t| t.verb != Verb::Sleep) { self.ev(EventKind::BlockPlaced { block: s("bedroll") }); self.did(Verb::Place, Thing::block(s("bedroll")), 1); } self.ev(EventKind::Slept); self.did(Verb::Sleep, Thing::default(), 1); acted = true; }
-        if acted { self.idle = 0; } else { self.idle += 1; if self.idle >= 600 && self.idle % 100 == 0 { let t = self.idle; self.ev(EventKind::IdleFor { ticks: t }); } }
+        if acted { self.idle = 0; self.idle_units = 0; } else { self.idle += 1; if self.idle >= 600 && self.idle % 100 == 0 { let t = self.idle; self.ev(EventKind::IdleFor { ticks: t }); if t / 600 > self.idle_units { let n = t / 600 - self.idle_units; self.idle_units = t / 600; self.did(Verb::Idle, Thing::default(), n); } } }
         // The crude stand-in for what laws do to a world: bound species drift, and living laws change the ground.
         if tick % 1200 == 0 { self.drift(); }
 

@@ -91,5 +91,8 @@ pub(crate) fn ram_bytes() -> u64 {
         let rc = unsafe { libc::sysctlbyname(c"hw.memsize".as_ptr(), (&mut v as *mut u64).cast(), &mut len, std::ptr::null_mut(), 0) };
         if rc == 0 && v > 0 { return v; }
     }
-    8 << 30
+    #[cfg(windows)]
+    { crate::platform_windows::ram_bytes() }
+    #[cfg(not(windows))]
+    { 8 << 30 }
 }

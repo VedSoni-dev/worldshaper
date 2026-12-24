@@ -7,6 +7,8 @@
 //   {s} / {ss} in texts are its name / plural. A law without "bind" is about the whole world.
 //   feeds: pts_pct is percent of the deed's base points (divergence.md section 3). gates: recent deeds needed before it can ripen.
 //   A law's `next` is what it grows into at full strength; the successor repeats what it keeps and lists the old key in `replaces`.
+//   A bound law and its successors share one aspect, so the later stage also wins when it ripens on its own.
+//   "bind.leaf" / "bind.sapling" are the leaves and sapling of a bound tree trunk (selectors only). {S} / {Ss} start a sentence.
 //   Numbers are written for strength 60. kinds: 1 block, 2 creature, 4 villager, 8 player, 16 item, 32 spell, 14 living.
 //   dirs: +X 1, -X 2, +Y 4, -Y 8, +Z 16, -Z 32 (51 = the four sides).
 // Rules for adding one: every rule that makes, moves or removes something needs a limiter besides its budget (a player-paced trigger,
@@ -83,7 +85,7 @@
       (host: (kinds: 2, id: "bind"), rule: (on: Sees(what: (kinds: 8)), when: [(c: Light(cmp: Le, v: 7)), (c: Near(what: (kinds: 2, id: "bind"), r: 8, cmp: Ge, n: 2))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 400), Fx(fx: "anger", sound: "growl")], cooldown: 200)),
     ],
   ),
-  tier: Major, wild: 2, group: Fauna, aspect: "social",
+  tier: Major, wild: 2, group: Fauna, aspect: "activity",
   feeds: [(src: LawActive("hunted_go_nocturnal")), (src: Deed(Kill), sel: (kinds: 2, need: [(Aggressive, Ge, 40)]), pts_pct: 60)],
   gates: [(verb: Kill, sel: (id: "bind"), min: 6)],
   omen: "One {s} has followed you since morning, always the same distance behind.",
@@ -157,7 +159,7 @@
       (host: (kinds: 2, id: "bind"), rule: (on: Signal("herd_alarm"), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 600), ModProp(who: Me, prop: Speed, op: Add, v: 25, dur: 600)])),
     ],
   ),
-  tier: Major, wild: 2, group: Fauna, aspect: "social",
+  tier: Major, wild: 2, group: Fauna, aspect: "temperament",
   feeds: [(src: LawActive("prey_grows_wary")), (src: Deed(Kill), sel: (kinds: 2, need: [(Fearful, Ge, 40)]), pts_pct: 60)],
   gates: [(verb: Kill, sel: (id: "bind"), min: 8)],
   omen: "One {s} in every herd has stopped grazing. It just stands and looks at you.",
@@ -410,7 +412,7 @@
       (host: (kinds: 1, id: "bind.leaf"), rule: (on: Signal("tree_alarm"), do: [Break(at: Here, drop: true)], chance: 1200, cooldown: 20, budget: (cap: 16, regen: 12))),
     ],
   ),
-  tier: Major, wild: 3, group: Flora, aspect: "mobility",
+  tier: Major, wild: 3, group: Flora, aspect: "temperament",
   feeds: [(src: LawActive("trees_fear_axe")), (src: Deed(Fell), sel: (kinds: 1, tag: "trunk"), pts_pct: 60)],
   gates: [(verb: Fell, sel: (id: "bind"), min: 30)],
   omen: "At dawn a {s} sapling stands one block from where you planted it.",
@@ -1540,7 +1542,7 @@
       (host: (kinds: 2, id: "bind"), rule: (on: DayPhase(Dawn), when: [(c: Near(what: (kinds: 2, id: "bind"), r: 8, cmp: Lt, n: 5))], do: [Spawn(what: Same, count: 1, r: 4, inherit: true), Fx(fx: "glow_motes", sound: "squeak")], chance: 1200, cooldown: 200, budget: (cap: 16, regen: 1))),
     ],
   ),
-  tier: Major, wild: 3, group: Craft, aspect: "nature",
+  tier: Major, wild: 3, group: Craft, aspect: "habitat",
   feeds: [(src: Neglect("creation")), (src: LawActive("finds_a_niche"), pts_pct: 60)],
   omen: "One {s} looks slightly wrong. Longer in the leg. It is watching you back.",
   omen_rules: [

@@ -7,13 +7,10 @@ pub const BLOOM_LEVELS: usize = 5;
 
 pub(crate) struct Targets {
     pub render: (u32, u32),
-    pub out: (u32, u32),
     pub hdr_view: wgpu::TextureView,
     pub depth_view: wgpu::TextureView,
-    pub ldr_tex: wgpu::Texture,
     pub ldr_view: wgpu::TextureView,
     /// Offscreen mode only: the final image.
-    pub final_tex: Option<wgpu::Texture>,
     pub final_view: Option<wgpu::TextureView>,
     pub bloom_views: Vec<wgpu::TextureView>,
     pub blur_a: wgpu::TextureView,
@@ -61,7 +58,7 @@ impl Targets {
         bytes += (render.0 * render.1) as u64 * (hdr_bpp + 4 + 4);
         let (hdr_view, depth_view, ldr_view) = (view(&hdr), view(&depth), view(&ldr_tex));
         let mut bloom_views = Vec::with_capacity(BLOOM_LEVELS);
-        let (mut bw, mut bh) = (render.0 / 2, render.1 / 2);
+        let (mut bw, mut bh) = (render.0 / 4, render.1 / 4);
         for i in 0..BLOOM_LEVELS {
             let t = gpu.texture(["bloom0", "bloom1", "bloom2", "bloom3", "bloom4"][i], bw, bh, 1, 1, gpu.hdr_format, rt);
             bytes += (bw.max(1) * bh.max(1)) as u64 * hdr_bpp;
@@ -73,12 +70,11 @@ impl Targets {
         let blur_b = view(&gpu.texture("blur b", (qw / 2).max(1), (qh / 2).max(1), 1, 1, LDR_FORMAT, rt));
         let ui_blur = view(&gpu.texture("ui blur", qw, qh, 1, 1, LDR_FORMAT, rt));
         bytes += (qw * qh) as u64 * 10;
-        let (final_tex, final_view) = if offscreen {
+        let final_view = if offscreen {
             let t = gpu.texture("final", out.0, out.1, 1, 1, gpu.out_format, rt | wgpu::TextureUsages::COPY_SRC);
             bytes += (out.0 * out.1) as u64 * 4;
-            let v = view(&t);
-            (Some(t), Some(v))
-        } else { (None, None) };
+            Some(view(&t))
+        } else { None };
         let s = &shared.linear_clamp;
         let mut bg_bloom_down = Vec::with_capacity(BLOOM_LEVELS);
         for i in 0..BLOOM_LEVELS { let src = if i == 0 { &hdr_view } else { &bloom_views[i - 1] }; bg_bloom_down.push(lay.group(gpu, src, src, s)); }
@@ -90,7 +86,7 @@ impl Targets {
         let bg_blur_b = lay.group(gpu, &blur_b, &blur_b, s);
         let bg_final = final_view.as_ref().map(|v| lay.group(gpu, v, v, s));
         let bg_depth = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("scene depth"), layout: &lay.depth, entries: &[bind_tex(0, &depth_view)] });
-        Targets { render, out, hdr_view, depth_view, ldr_tex, ldr_view, final_tex, final_view, bloom_views, blur_a, blur_b, ui_blur, bg_bloom_down, bg_bloom_up, bg_tonemap, bg_ldr, bg_blur_a, bg_blur_b, bg_final, bg_depth, bytes }
+        Targets { render, hdr_view, depth_view, ldr_view, final_view, bloom_views, blur_a, blur_b, ui_blur, bg_bloom_down, bg_bloom_up, bg_tonemap, bg_ldr, bg_blur_a, bg_blur_b, bg_final, bg_depth, bytes }
     }
 }
 

@@ -9,6 +9,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 /// Physical voice slots; `MAX_VOICES` may sound at once, the rest absorb fade-outs of stolen voices.
 pub const SLOTS: usize = 22;
 pub const MAX_VOICES: usize = 16;
+/// Never shed below this many voices, however slow the machine.
+pub const MIN_VOICES: usize = 6;
+/// Share of one core the callback may use before it starts dropping the least important voices.
+pub const CPU_BUDGET: f32 = 0.03;
 
 #[derive(Clone, Copy)]
 pub struct SceneCmd { pub amb: AmbCtl, pub mus: MusicCtl, pub paused: bool, pub menu: bool }
@@ -27,13 +31,13 @@ pub enum Cmd {
 }
 
 #[derive(Default)]
-pub struct SharedStats { pub voices: AtomicU32, pub load: AtomicU32, pub peak: AtomicU32, pub rate: AtomicU32, pub frames: AtomicU32, pub running: AtomicBool }
+pub struct SharedStats { pub voices: AtomicU32, pub cap: AtomicU32, pub load: AtomicU32, pub peak: AtomicU32, pub rate: AtomicU32, pub frames: AtomicU32, pub running: AtomicBool }
 
 pub struct Engine {
     pub sr: f32, voices: [Voice; SLOTS], pub amb: Ambience, pub music: Music, rv_world: Reverb, rv_music: Reverb, lim: Limiter,
     lpos: [f32; 3], lfwd: [f32; 2], vol: [f32; 5], paused: bool, menu: bool,
     g_world: f32, g_voice: f32, g_music: f32, g_ui: f32, g_master: f32, uw_lp: [f32; 2],
-    pub amb_on: bool, pub music_on: bool, rx: Option<Consumer<Cmd>>, peak: f32, active: u32,
+    pub amb_on: bool, pub music_on: bool, rx: Option<Consumer<Cmd>>, peak: f32, active: u32, cap: usize, cap_wait: u32,
 }
 
 impl Engine {
@@ -41,7 +45,7 @@ impl Engine {
         Box::new(Engine {
             sr, voices: [Voice::idle(); SLOTS], amb: Ambience::new(sr, seed), music: Music::new(sr, seed), rv_world: Reverb::new(sr, 0.8), rv_music: Reverb::new(sr, 3.0), lim: Limiter::new(sr),
             lpos: [0.0; 3], lfwd: [0.0, -1.0], vol: [0.8, 0.6, 0.9, 0.8, 0.6], paused: false, menu: false,
-            g_world: 0.0, g_voice: 0.0, g_music: 0.0, g_ui: 0.0, g_master: 0.0, uw_lp: [0.0; 2], amb_on: true, music_on: true, rx, peak: 0.0, active: 0,
+            g_world: 0.0, g_voice: 0.0, g_music: 0.0, g_ui: 0.0, g_master: 0.0, uw_lp: [0.0; 2], amb_on: true, music_on: true, rx, peak: 0.0, active: 0, cap: MAX_VOICES, cap_wait: 0,
         })
     }
     /// Rebuild the rate-dependent parts for a new device. Allocates: call it outside the callback.
@@ -92,7 +96,7 @@ impl Engine {
         let sr = self.sr;
         self.voices[slot].start(patch, at, gain.min(4.0), seed, sr);
         let live = self.voices.iter().filter(|v| v.active && !v.killing).count();
-        if live > MAX_VOICES {
+        if live > self.cap {
             let mut worst = usize::MAX; let mut ws = f32::MAX;
             for (i, v) in self.voices.iter().enumerate() { if v.active && !v.killing && i != slot { let s = self.score(v); if s < ws { ws = s; worst = i; } } }
             if worst != usize::MAX { if ws <= self.score(&self.voices[slot]) { self.voices[worst].killing = true; } else { self.voices[slot].active = false; } }
@@ -226,9 +230,23 @@ impl Engine {
             }
         }
         stats.voices.store(self.active, Ordering::Relaxed);
+        stats.cap.store(self.voice_cap() as u32, Ordering::Relaxed);
         stats.peak.store(self.peak.to_bits(), Ordering::Relaxed);
         self.peak *= 0.97;
     }
+    /// Tell the engine how much of a core the callback is using; it trims or restores the voice cap a step at a time.
+    pub fn governor(&mut self, load: f32, frames: usize) {
+        self.cap_wait = self.cap_wait.saturating_add(frames as u32);
+        if (self.cap_wait as f32) < self.sr * 0.15 { return; }
+        self.cap_wait = 0;
+        if load > CPU_BUDGET && self.cap > MIN_VOICES {
+            self.cap -= 1;
+            let mut worst = usize::MAX; let mut ws = f32::MAX; let mut live = 0;
+            for (i, v) in self.voices.iter().enumerate() { if v.active && !v.killing { live += 1; let s = self.score(v); if s < ws { ws = s; worst = i; } } }
+            if live > self.cap && worst != usize::MAX { self.voices[worst].killing = true; }
+        } else if load < CPU_BUDGET * 0.6 && self.cap < MAX_VOICES { self.cap += 1; }
+    }
+    pub fn voice_cap(&self) -> usize { self.cap }
     pub fn active_voices(&self) -> u32 { self.active }
     pub fn limiter_reduction(&mut self) -> f32 { let r = self.lim.reduction; self.lim.reduction = 1.0; r }
 }

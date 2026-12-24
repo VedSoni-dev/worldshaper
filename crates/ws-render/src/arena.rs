@@ -14,8 +14,8 @@ impl Arena {
     pub fn new(cap: u32) -> Self { let cap = cap / GRAIN * GRAIN; let mut free = Vec::with_capacity(1024); free.push((0, cap)); Arena { cap, free, used: 0 } }
     pub fn capacity(&self) -> u32 { self.cap }
     pub fn used(&self) -> u32 { self.used }
-    pub fn free_total(&self) -> u32 { self.cap - self.used }
-    pub fn largest_free(&self) -> u32 { self.free.iter().map(|f| f.1).max().unwrap_or(0) }
+    #[cfg(test)] pub fn free_total(&self) -> u32 { self.cap - self.used }
+    #[cfg(test)] pub fn largest_free(&self) -> u32 { self.free.iter().map(|f| f.1).max().unwrap_or(0) }
     #[inline] pub fn round(n: u32) -> u32 { n.div_ceil(GRAIN) * GRAIN }
 
     /// Offset of a range holding `n` elements, or None when no hole is large enough.
@@ -67,7 +67,7 @@ mod tests {
         let mut r = Lcg(7);
         let mut live: Vec<(u32, u32)> = Vec::new();
         for step in 0..100_000 {
-            if live.len() < 400 && (r.next() % 3 != 0 || live.is_empty()) {
+            if live.len() < 400 && (!r.next().is_multiple_of(3) || live.is_empty()) {
                 let n = 1 + r.next() % 6000;
                 if let Some(off) = a.alloc(n) {
                     assert_eq!(off % GRAIN, 0);

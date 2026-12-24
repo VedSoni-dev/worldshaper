@@ -120,6 +120,7 @@ impl LawState {
             }
         }
         if !cp.by_law.is_empty() {
+            let mut fed: Vec<(Sym, Thing)> = Vec::new();
             for i in 0..self.laws.len() {
                 if !is_on(self.laws[i].status) { continue; }
                 let Some(m) = self.core.meta.get(i) else { continue };
@@ -131,7 +132,10 @@ impl LawState {
                     if *p != ptpl || tp.t.wild > wild || (tp.parametric && pbind.key.is_none()) { continue; }
                     let bind = if tp.parametric { pbind } else { Thing::default() };
                     let pts = tp.t.feeds[fi as usize].pts_pct as u32 / 6;
-                    self.feed(cp, ti, bind, Contrib { who: Who::You, verb: Verb::Neglect, what: bind, sub: SUB_CHAIN, pts, count: ticks }, at, w, Some(pid));
+                    // Several laws may feed one child; the time lived under them is still counted once.
+                    let again = fed.contains(&(tp.t.law.key, bind));
+                    if !again { fed.push((tp.t.law.key, bind)); }
+                    self.feed(cp, ti, bind, Contrib { who: Who::You, verb: Verb::Neglect, what: bind, sub: SUB_CHAIN, pts, count: if again { 0 } else { ticks } }, at, w, Some(pid));
                 }
             }
         }
@@ -176,30 +180,39 @@ impl LawState {
         if bump { self.core.version = self.core.version.wrapping_add(1); }
         let g = &self.core.gov;
         if !self.core.approved.is_empty() || (g.last_escalation_dc != 0 && dc.saturating_sub(g.last_escalation_dc) < 10 * DC_MIN) { return; }
-        let wild = self.wild();
+        // A law at full strength grows into its `next`: first the omen, a minute later the law, in place and without a slot.
+        let (wild, tick) = (self.wild(), w.tick());
         for i in 0..self.laws.len() {
-            if self.laws[i].status != LawStatus::Active || self.laws[i].strength < 100 { continue; }
+            if self.laws[i].status != LawStatus::Active || self.laws[i].strength < 90 { continue; }
             let Some(m) = self.core.meta.get(i) else { continue };
             let Some(tp) = cp.by_key.get(&m.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
             let Some(nt) = cp.by_key.get(&tp.t.next).map(|t| &cp.tpl[*t as usize]) else { continue };
             if nt.t.wild > wild || nt.t.tier > max_tier(wild) || TIER_UNLOCK[nt.t.tier as usize] > self.core.gov.used + 1 { continue; }
-            if self.escalate(i, nt, w, ops) { self.core.gov.last_escalation_dc = dc; return; }
+            let (old, nkey, bind) = (m.id, nt.t.law.key, if nt.parametric { m.bind } else { Thing::default() });
+            if (nt.parametric && bind.key.is_none()) || self.core.sealed.contains(&(nkey, bind)) { continue; }
+            let ikey = inst::instance_key(nkey, bind);
+            if self.laws.iter().any(|l| is_on(l.status) && l.key == ikey) { continue; }
+            let found = self.record_ix(nkey, bind);
+            if let Ok(ri) = found && self.core.records[ri].escalating {
+                let r = &self.core.records[ri];
+                if r.parent == Some(old) && r.stage == Stage::Looming && tick.saturating_sub(r.stage_tick) >= 1200 && r.blocked_dc <= dc && self.propose_record(cp, nkey, bind, 999, How::Escalation, START_STRENGTH, w, ops) { self.core.gov.last_escalation_dc = dc; return; }
+                continue;
+            }
+            if self.laws[i].strength < 100 { continue; }
+            let (names, contrib, first, quote, of, at) = (m.names.clone(), m.contrib.clone(), m.first_tick, m.quote.clone(), m.of, self.laws[i].cause.at);
+            let ri = match found {
+                Ok(ri) => ri,
+                Err(pos) => { if self.core.records.len() >= RECORD_CAP { continue; } let serial = self.core.next_serial & 0x0FFF_FFFF; self.core.next_serial = serial + 1; self.core.records.insert(pos, Record { tpl: nkey, bind, names, serial, ..Record::default() }); pos }
+            };
+            let theta = self.theta(nt.t.tier, 0, 100).min(1 << 24) as u32;
+            let r = &mut self.core.records[ri];
+            if r.blocked_dc > dc || r.stage == Stage::Proposed || r.held.is_some() { continue; }
+            r.contrib = contrib; r.first_tick = first; r.parent = Some(old); r.escalating = true; r.forced = true; r.pts = r.pts.max(theta); r.fed_dc = dc; r.quote = quote; r.of = of;
+            if r.sw == 0 { r.sx = at.x as i64; r.sy = at.y as i64; r.sz = at.z as i64; r.sw = 1; }
+            if r.stage == Stage::Ready { r.stage = Stage::Looming; }
+            if !r.stage.shows_omen() { self.omen_begin(ri, nt, w, ops); }
+            return;
         }
-    }
-    fn escalate(&mut self, i: usize, nt: &Tpl, w: &dyn WorldRead, ops: &mut Vec<Op>) -> bool {
-        let (m, old) = (&self.core.meta[i], &self.laws[i]);
-        let bind = if nt.parametric { m.bind } else { Thing::default() };
-        if nt.parametric && bind.key.is_none() { return false; }
-        let Some(mut law) = inst::instantiate(&nt.t, bind, &m.names, w.registry(), &self.rt.cp.sy) else { return false };
-        if !law.replaces.contains(&old.key) { law.replaces.push(old.key); }
-        let cand = Cand { key: law.key, aspect: nt.t.aspect, bind, tier: nt.t.tier, group: nt.t.group, rules: law.rules.len(), replaces: law.replaces.clone() };
-        let Ok((supersede, retire)) = self.admit(&cand, 999) else { return false };
-        let mut contrib = m.contrib.clone(); contrib.sort_by(|a, b| b.pts.cmp(&a.pts));
-        let (cause, _) = book::cause(book::CauseIn { contrib: &contrib, names: &m.names, bind: m.bind, at: old.cause.at, quote: &m.quote, of: m.of, parent: self.parent_name(m.parent), parent_kind: Some(old.cause.kind), from: vec![old.entry], witnessed: false });
-        law.cause = cause; law.strength = START_STRENGTH;
-        self.core.approved.push(Approved { key: law.key, tpl: nt.t.law.key, bind, supersede, retire, slot: false, how: How::Escalation, tick: w.tick(), from: Some(old.id), tier: nt.t.tier, group: nt.t.group, aspect: nt.t.aspect });
-        ops.push(Op::ProposeLaw(Box::new(law)));
-        true
     }
 
     fn account_slots(&mut self) {
@@ -269,10 +282,12 @@ impl LawState {
         for i in 0..self.core.records.len() {
             let Some(tp) = cp.by_key.get(&self.core.records[i].tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
             let held_gone = self.core.records[i].held.is_some_and(|h| self.law(h).is_none_or(|l| l.status != LawStatus::Locked));
+            let orphan = self.core.records[i].escalating && self.core.records[i].parent.and_then(|p| self.law(p)).is_none_or(|l| l.status != LawStatus::Active);
             let r = &mut self.core.records[i];
             if held_gone { r.held = None; }
+            if orphan { r.escalating = false; r.forced = false; }
             if dc.saturating_sub(r.fed_dc) >= DC_STEP { r.pts = (r.pts as u64 * 9943 / 10_000) as u32; }
-            let (stage, forced, since, held, bind, blocked) = (r.stage, r.forced, r.stage_tick, r.held.is_some(), r.bind, r.blocked_dc > dc);
+            let (stage, forced, since, held, bind, blocked) = (r.stage, r.forced, r.stage_tick, r.held.is_some() || r.escalating, r.bind, r.blocked_dc > dc);
             let pct = self.pct(&self.core.records[i], tp.t.tier, g);
             match stage {
                 Stage::Dormant => if pct >= 30 && !blocked && stirring < STIRRING_CAP {
@@ -325,10 +340,12 @@ impl LawState {
         let (Ok(i), Some(tp)) = (self.record_ix(key, bind), cp.by_key.get(&key).map(|t| &cp.tpl[*t as usize])) else { return false };
         let (wild, dc) = (self.wild(), self.core.dc);
         if tp.t.tier > max_tier(wild) || TIER_UNLOCK[tp.t.tier as usize] > self.core.gov.used + 1 { return false; }
-        let depth = self.core.records[i].parent.and_then(|p| self.core.meta.iter().find(|m| m.id == p)).map(|m| m.depth + 1).unwrap_or(0);
+        let parent = self.core.records[i].parent;
+        let depth = parent.and_then(|p| self.core.meta.iter().find(|m| m.id == p)).map(|m| m.depth + (how != How::Escalation) as u8).unwrap_or(0);
         if depth > wild { return false; }
         if self.laws.len() >= limits::ACTIVE_LAWS && !self.prune_one() { return false; }
         let Some(mut law) = inst::instantiate(&tp.t, bind, &self.core.records[i].names, w.registry(), &cp.sy) else { self.core.records[i].blocked_dc = dc + 30 * DC_MIN; return false };
+        if how == How::Escalation && let Some(old) = parent.and_then(|p| self.law(p)) && !law.replaces.contains(&old.key) { law.replaces.push(old.key); }
         let cand = Cand { key: law.key, aspect: tp.t.aspect, bind, tier: tp.t.tier, group: tp.t.group, rules: law.rules.len(), replaces: law.replaces.clone() };
         match self.admit(&cand, pct) {
             Err(Hold::Locked(id)) => {
@@ -343,7 +360,7 @@ impl LawState {
                 let mut from: Vec<EntryId> = r.omen_entry.into_iter().collect();
                 if let Some(p) = r.parent.and_then(|p| self.law(p)) { from.push(p.entry); }
                 law.cause = self.cause_of_record(i, at, from); law.strength = strength;
-                self.core.approved.push(Approved { key: law.key, tpl: key, bind, supersede, retire, slot: how != How::Escalation, how, tick: w.tick(), from: None, tier: tp.t.tier, group: tp.t.group, aspect: tp.t.aspect });
+                self.core.approved.push(Approved { key: law.key, tpl: key, bind, supersede, retire, slot: how != How::Escalation, how, tick: w.tick(), from: if how == How::Escalation { parent } else { None }, tier: tp.t.tier, group: tp.t.group, aspect: tp.t.aspect });
                 self.core.records[i].stage = Stage::Proposed;
                 ops.push(Op::ProposeLaw(Box::new(law)));
                 true
@@ -380,7 +397,7 @@ impl LawState {
         if early && (avail < 0 || gov.hold || (dc as u128) * 10 < (self.slot_dc(gov.seen as u64 + 1) as u128) * 8) { return; }
         // Ready records by pressure; queued proposals from mind, magic and the Director count as 110 %.
         let mut cands: Vec<(u32, Sym, Thing, usize)> = Vec::new();
-        for r in self.core.records.iter().filter(|r| r.stage == Stage::Ready && r.blocked_dc <= dc) {
+        for r in self.core.records.iter().filter(|r| r.stage == Stage::Ready && r.blocked_dc <= dc && !r.escalating) {
             let Some(tp) = cp.by_key.get(&r.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
             cands.push((self.pct(r, tp.t.tier, g), r.tpl, r.bind, usize::MAX));
         }
@@ -395,13 +412,13 @@ impl LawState {
         let since = self.core.gov.open_since_dc;
         let (win, el) = (self.catchup_window(since), dc.saturating_sub(since));
         if el * 2 < win { return; }
-        let mut forced = self.core.records.iter().position(|r| r.forced && r.stage.shows_omen());
+        let mut forced = self.core.records.iter().position(|r| r.forced && !r.escalating && r.stage.shows_omen());
         if forced.is_none() {
             let wild = self.wild();
             let mut best: Option<(u32, usize)> = None;
             for (i, r) in self.core.records.iter().enumerate() {
                 let Some(tp) = cp.by_key.get(&r.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
-                if r.pts == 0 || r.blocked_dc > dc || r.held.is_some() || r.stage == Stage::Proposed || tp.t.wild > wild || tp.t.tier > max_tier(wild) || TIER_UNLOCK[tp.t.tier as usize] > self.core.gov.used + 1 || !self.gates_ok(tp, r.bind, g, w.registry()) { continue; }
+                if r.pts == 0 || r.blocked_dc > dc || r.held.is_some() || r.escalating || r.stage == Stage::Proposed || tp.t.wild > wild || tp.t.tier > max_tier(wild) || TIER_UNLOCK[tp.t.tier as usize] > self.core.gov.used + 1 || !self.gates_ok(tp, r.bind, g, w.registry()) { continue; }
                 let pct = self.pct(r, tp.t.tier, g);
                 if best.is_none_or(|b| pct > b.0) { best = Some((pct, i)); }
             }
@@ -464,7 +481,7 @@ impl LawState {
         let mut v: Vec<(u8, u32, Sym, Thing)> = Vec::new();
         for r in &self.core.records {
             let Some(tp) = cp.by_key.get(&r.tpl).map(|t| &cp.tpl[*t as usize]) else { continue };
-            if r.pts == 0 || r.blocked_dc > dc || r.held.is_some() || tp.t.tier != Tier::Minor || tp.t.wild > wild { continue; }
+            if r.pts == 0 || r.blocked_dc > dc || r.held.is_some() || r.escalating || tp.t.tier != Tier::Minor || tp.t.wild > wild { continue; }
             let pct = self.pct(r, tp.t.tier, 100);
             let class = if pct >= 40 && self.gates_ok(tp, r.bind, 100, w.registry()) { 0 } else if tp.quiet { 1 } else { 2 };
             v.push((class, pct, r.tpl, r.bind));
@@ -519,12 +536,9 @@ impl LawState {
         if law.strength == 0 { law.strength = START_STRENGTH; }
         let mut m = LawMeta { id, tpl: ap.tpl, bind: ap.bind, tier: ap.tier, group: ap.group, aspect: ap.aspect, applied: law.strength, ebb_dc: dc, enact_tick: tick, first_tick: tick, slot: ap.slot, ..LawMeta::default() };
         let freeze = |m: &mut LawMeta, mut contrib: ArrayVec<Contrib, 4>| { contrib.sort_by(|a, b| b.pts.cmp(&a.pts)); m.shares = book::shares(&contrib); m.cause = contrib.clone(); m.contrib = contrib; };
-        if ap.how == How::Escalation && let Some(o) = ap.from.and_then(|f| self.core.meta.iter().find(|x| x.id == f)).cloned() {
-            m.names = o.names; m.first_tick = o.first_tick; m.parent = ap.from; m.depth = o.depth; m.quote = o.quote; m.of = o.of; m.omen_entry = o.omen_entry;
-            freeze(&mut m, o.contrib);
-        } else if ap.tpl.is_some() && let Ok(ri) = self.record_ix(ap.tpl, ap.bind) {
+        if ap.tpl.is_some() && let Ok(ri) = self.record_ix(ap.tpl, ap.bind) {
             let r = self.core.records.remove(ri);
-            m.depth = r.parent.and_then(|p| self.core.meta.iter().find(|x| x.id == p)).map(|x| x.depth + 1).unwrap_or(0);
+            m.depth = r.parent.and_then(|p| self.core.meta.iter().find(|x| x.id == p)).map(|x| x.depth + (ap.how != How::Escalation) as u8).unwrap_or(0);
             m.names = r.names; m.first_tick = r.first_tick; m.parent = r.parent; m.quote = r.quote; m.of = r.of; m.omen_entry = r.omen_entry; m.reverts = r.reverts;
             freeze(&mut m, r.contrib);
         }

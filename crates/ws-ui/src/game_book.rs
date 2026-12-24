@@ -82,6 +82,12 @@ impl GameUi {
         if old_tab != self.book_tab { ui.sound("page"); }
         let foot = { let (a, l, rv) = hud.laws.iter().fold((0, 0, 0), |c, x| match x.status { LawStatus::Active => (c.0 + 1, c.1, c.2), LawStatus::Locked => (c.0, c.1 + 1, c.2), LawStatus::Reverted => (c.0, c.1, c.2 + 1), _ => c }); tmp!("Laws: {a} active \u{00B7} {l} locked \u{00B7} {rv} reverted") };
         ui.text(lp.x, lp.bottom() - 16.0, &foot, TextStyle::BookCaption, th.ink2);
+        // Export: the whole history as plain text on the clipboard.
+        if ui.put(Rect::new(lp.right() - 26.0, lp.bottom() - 22.0, 26.0, 26.0)).icon_button(Icon::Copy, "Copy the history as text").clicked {
+            let mut out = String::new();
+            for e in hud.history.iter() { let _ = writeln!(out, "Day {} \u{2014} {} ({}). {} {}", day_of(e.tick, &hud.settings), e.title, e.cause.kind.label(), e.text, e.cause.line); }
+            ui.copy_text(&out); ui.toast("History copied as text", ToastKind::Good);
+        }
         let list = Rect::new(lp.x - 8.0, lp.y + 84.0, lp.w + 16.0, lp.h - 84.0 - 26.0);
         if self.book_tab == 2 { self.forming_pages(ui, list, rp, hud); return; }
         // Search and cause filters.

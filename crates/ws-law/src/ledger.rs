@@ -22,7 +22,7 @@ impl Cell { pub fn recent(&self) -> u32 { self.recent_q8 >> 8 } }
 pub struct Neg { pub exists: bool, pub since_dc: u64, pub touch_dc: u64 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Belief { pub pred: Sym, pub subject: Sym, pub holders: u8, pub of: u8, pub text: String, pub first_tick: u64, pub yours: bool }
+pub struct Belief { pub pred: Sym, pub subject: Sym, pub rest: Sym, pub holders: u8, pub of: u8, pub text: String, pub first_tick: u64, pub yours: bool }
 impl Belief { pub fn adoption(&self) -> u32 { if self.of == 0 { 0 } else { (self.holders as u32 * 100 / self.of as u32).min(100) } } }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -42,7 +42,7 @@ pub struct Ledger {
     pub bed: Option<BlockPos>, pub region: Option<RegionId>,
     /// Every point ever credited. The Director reads the difference between two looks.
     pub magnitude: u64,
-    pub walked: u32, pub idle_seen: u32, pub folk_near: u8, pub night_out: u32, pub night_of: u64, pub was_night: bool,
+    pub walked: u32, pub idle_seen: u32, pub idle_ticks: u32, pub folk_near: u8, pub night_out: u32, pub night_of: u64, pub was_night: bool,
     /// Logs broken by hand that a later `TreeFelled` must not count again.
     pub fell_credit: BTreeMap<(Who, Sym), u32>,
 }
@@ -103,11 +103,14 @@ fn evict<K: Ord + Copy>(m: &mut BTreeMap<K, Cell>) {
     if let Some(k) = m.iter().min_by_key(|(_, c)| (c.recent_q8, c.last_tick)).map(|(k, _)| *k) { m.remove(&k); }
 }
 
-/// "moon:is_god", "is_god.moon" or just "is_god" -> (subject, predicate).
-pub fn split_topic(topic: Sym) -> (Sym, Sym) {
+/// The parts of a belief topic as ws-mind names them: "is_god:moon", "not_is_friend:wolf", "stole:jun.dov", "is_forbidden:founders_oak.cut".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Topic { /** with its "not_" when denied */ pub pred: Sym, pub subject: Sym, /** everything after the colon; equals `subject` for one-term claims */ pub rest: Sym }
+pub fn is_pred(x: &str) -> bool { let x = x.strip_prefix("not_").unwrap_or(x); x.starts_with("is_") || matches!(x, "causes" | "stole" | "killed" | "lied" | "helped" | "owns" | "loves") }
+/// Also accepts the subject first ("moon:is_god") and a bare predicate or subject.
+pub fn split_topic(topic: Sym) -> Topic {
     let s = topic.as_str();
-    let Some(i) = s.find([':', '.']) else { return if s.starts_with("is_") { (Sym::NONE, topic) } else { (topic, Sym::NONE) } };
-    let (a, b) = (&s[..i], &s[i + 1..]);
-    let pred = |x: &str| x.starts_with("is_") || matches!(x, "causes" | "stole" | "killed" | "lied" | "helped" | "owns" | "loves");
-    if pred(a) { (Sym::new(b), Sym::new(a)) } else { (Sym::new(a), Sym::new(b)) }
+    let Some((a, b)) = s.split_once(':') else { return if is_pred(s) { Topic { pred: topic, subject: Sym::NONE, rest: Sym::NONE } } else { Topic { pred: Sym::NONE, subject: topic, rest: topic } } };
+    let (pred, rest) = if is_pred(a) || !is_pred(b) { (a, b) } else { (b, a) };
+    Topic { pred: Sym::new(pred), subject: Sym::new(rest.split('.').next().unwrap_or(rest)), rest: Sym::new(rest) }
 }

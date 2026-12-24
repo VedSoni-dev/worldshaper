@@ -21,6 +21,10 @@ arrayvec.workspace = true
 objc2.workspace = true
 objc2-foundation.workspace = true
 
+[features]
+# Use the Windows text path (fontdue, software icons) on the Mac, to look at it: docs/build/windows.md.
+portable-text = []
+
 [dev-dependencies]
 png.workspace = true
 

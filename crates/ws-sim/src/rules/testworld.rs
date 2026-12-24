@@ -42,6 +42,7 @@ impl TestWorld {
     pub fn new(reg: Registry) -> TestWorld {
         let reg = Arc::new(reg);
         let mut engine = Engine::new();
+        engine.lifecycle_from_events = true;
         engine.compile(reg.clone(), &[]);
         TestWorld { engine, reg, laws: vec![], tick: 0, seed: 0xC0FFEE, toggles: RuleToggles::default(), weather: WeatherKind::Clear, day_len: 24_000, sky: 15, dark_below: i32::MIN,
             secs: FxHashMap::default(), cols: vec![], changes: vec![], record: false, recorded: vec![], ents: vec![], next_id: 2, events: vec![], fired: vec![],
@@ -125,7 +126,10 @@ impl Sim for TestWorld {
     fn seed(&self) -> u64 { self.seed }
     fn toggles(&self) -> RuleToggles { self.toggles.clone() }
     fn dial(&self, _d: Dial) -> u32 { 100 }
-    fn day(&self) -> (u64, u64) { (self.tick % self.day_len, self.day_len) }
+    fn is_phase(&self, p: Phase) -> bool {
+        let t = self.tick % self.day_len * 1000 / self.day_len;
+        match p { Phase::Dawn => !(50..970).contains(&t), Phase::Day => (50..450).contains(&t), Phase::Noon => (250..280).contains(&t), Phase::Dusk => (450..550).contains(&t), Phase::Night => (550..970).contains(&t), Phase::Moonrise => (580..610).contains(&t), Phase::Midnight => (750..780).contains(&t) }
+    }
     fn weather(&self) -> WeatherKind { self.weather }
     fn biome(&self, _x: i32, _z: i32) -> Sym { Sym::new("home_valley") }
     fn light(&self, p: BlockPos) -> u8 { let r = self.light_raw(p); let day = self.tick % self.day_len < self.day_len / 2; ((r >> 4) * if day { 15 } else { 4 } / 15).max(r & 15) }

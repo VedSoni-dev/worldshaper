@@ -53,7 +53,7 @@ impl Engine {
             let r = mix(h ^ (k as u64 + 1));
             match ignited(ix, n) {
                 Some(burning) if self.env.fire_spreads => {
-                    if r % 100 >= np.get(Prop::Flammable) as u64 || self.burning + *lit >= FIRE_ACTIVE_CAP || !self.can_light(q) || self.edits_full() || !self.charge_native(q, 2) { continue; }
+                    if r % 100 >= Self::flammable(ix, w, q, n) as u64 || self.burning + *lit >= FIRE_ACTIVE_CAP || !self.can_light(q) || self.edits_full() || !self.charge_native(q, 2) { continue; }
                     if self.write(w, q, burning) { self.stats.ignitions += 1; *lit += 1; }
                 }
                 _ => {

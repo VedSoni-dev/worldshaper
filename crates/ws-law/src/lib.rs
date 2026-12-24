@@ -416,8 +416,8 @@ impl LawState {
         let led = &mut self.core.ledger;
         if !led.beliefs.contains_key(&topic) {
             if led.beliefs.len() >= ledger::BELIEF_CAP { let Some(k) = led.beliefs.iter().min_by_key(|(_, b)| (b.adoption(), b.first_tick)).map(|(k, _)| *k) else { return }; led.beliefs.remove(&k); }
-            let (subject, pred) = ledger::split_topic(topic);
-            led.beliefs.insert(topic, ledger::Belief { pred, subject, holders: 0, of: 0, text: text::clean(text, 120), first_tick: e.tick, yours: false });
+            let t = ledger::split_topic(topic);
+            led.beliefs.insert(topic, ledger::Belief { pred: t.pred, subject: t.subject, rest: t.rest, holders: 0, of: 0, text: text::clean(text, 120), first_tick: e.tick, yours: false });
         }
         if let Some(b) = led.beliefs.get_mut(&topic) {
             if of > 0 { b.holders = holders.min(of); b.of = of; }
@@ -568,7 +568,7 @@ impl LawState {
         if tick.saturating_sub(r.win_tick) >= 1200 { r.win_tick = tick; r.win_pts = 0; }
         let add = c.pts.min(cap.saturating_sub(r.win_pts)).min(((theta * 2).max(1) as u32).saturating_sub(r.pts));
         r.win_pts += add; r.pts += add; r.fed_dc = dc;
-        if parent.is_some() { r.parent = parent; }
+        if r.parent.is_none() { r.parent = parent; }
         merge_contrib(&mut r.contrib, &mut r.other_pts, Contrib { pts: add, ..c });
         if add > 0 { let wgt = add as i64; r.sx += pos.x as i64 * wgt; r.sy += pos.y as i64 * wgt; r.sz += pos.z as i64 * wgt; r.sw += add as u64; }
     }

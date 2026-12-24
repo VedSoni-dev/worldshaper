@@ -80,9 +80,12 @@ fn every_overlay_is_reachable_by_keys_and_escape_leads_out() {
         let all: Vec<Id> = r.ui.focusables().iter().map(|f| f.0).collect(); assert!(!all.is_empty(), "{o:?} has nothing to focus");
         let mut seen = std::collections::HashSet::new(); let mut seed = 12345u32;
         // A bot with only the four direction keys: sweeps, then wanders.
-        for step in 0..2400 {
+        // Sweeps as long as the longest list on the screen, then a wander.
+        let sweep = all.len() + 20; let plan = [(UiKey::Down, sweep), (UiKey::Right, 8), (UiKey::Down, sweep), (UiKey::Up, sweep), (UiKey::Left, 8), (UiKey::Up, sweep), (UiKey::Right, 8), (UiKey::Down, sweep)];
+        let script: Vec<UiKey> = plan.iter().flat_map(|(k, n)| std::iter::repeat_n(*k, *n)).collect();
+        for step in 0..script.len() + 800 {
             if r.ui.typing() { r.key(UiKey::Tab); }
-            let k = if step < 1200 { [UiKey::Down, UiKey::Right, UiKey::Down, UiKey::Up, UiKey::Left, UiKey::Up][(step / 200) % 6] } else { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); [UiKey::Down, UiKey::Right, UiKey::Up, UiKey::Left][(seed >> 24) as usize % 4] };
+            let k = if step < script.len() { script[step] } else { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); [UiKey::Down, UiKey::Right, UiKey::Up, UiKey::Left][(seed >> 24) as usize % 4] };
             r.key(k); seen.insert(r.ui.focused());
         }
         let now: Vec<Id> = r.ui.focusables().iter().map(|f| f.0).collect();

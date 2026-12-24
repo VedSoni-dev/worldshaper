@@ -10,8 +10,11 @@
 //! Known gaps against the Mac: no ligatures or complex-script shaping (pair kerning only), glyphs sit on whole
 //! pixels instead of quarter pixels, no colour emoji. `TextStyle::spec` is a copy of the one in `text.rs`;
 //! the test `styles_match_the_mac_module` fails on the Mac when they drift. Notes: docs/build/windows.md.
+// On the Mac this file is normally compiled only for its own tests, beside `text.rs`: `icons::paint` then takes the
+// CoreGraphics painter, so the icon half is not called.
+#![cfg_attr(all(target_os = "macos", not(feature = "portable-text")), allow(dead_code))]
 use crate::draw::{Rect, ATLAS};
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(not(target_os = "macos"), feature = "portable-text"))]
 use crate::icons;
 use crate::icons::Icon;
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
@@ -274,8 +277,7 @@ impl Fonts {
         let key = 0xFFFFu64 << 32 | (icon as u64) << 16 | side as u64;
         let slot = match self.slots.get(&key) { Some(s) => *s, None => {
             let mut p = Painter::new(side);
-            // On the Mac this file is only compiled for its own tests, where `icons::paint` takes the CoreGraphics painter.
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(any(not(target_os = "macos"), feature = "portable-text"))]
             icons::paint(icon, &mut p);
             let slot = self.store(&p.finish(), side, side);
             self.slots.insert(key, slot); slot
@@ -477,7 +479,7 @@ mod tests {
         assert!(b[24 * 48 + 12] > 200 && b[16 * 48 + 32] > 200 && b[31 * 48 + 32] == 0);
     }
     /// `TextStyle::spec` lives in two files. This runs on the Mac, where both are compiled.
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(feature = "portable-text")))]
     #[test]
     fn styles_match_the_mac_module() {
         assert_eq!(TextStyle::ALL.len(), crate::text::TextStyle::ALL.len());

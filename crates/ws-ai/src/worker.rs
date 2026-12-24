@@ -13,7 +13,9 @@ fn lower_priority() {
     // SAFETY: sets the scheduling class of the calling thread only; no pointers are involved.
     unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0); }
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+use crate::platform_windows::lower_priority;
+#[cfg(not(any(target_os = "macos", windows)))]
 fn lower_priority() {}
 
 fn look(shared: &Shared) {

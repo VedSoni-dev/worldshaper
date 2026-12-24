@@ -58,7 +58,7 @@ impl Theme {
             ink1: rgb(ink), ink2: rgba(ink, if hc { 1.0 } else { 0.68 }), ink3: rgba(ink, if hc { 0.8 } else { 0.44 }), ink_off: rgba(ink, if hc { 0.5 } else { 0.28 }),
             fill0: rgba(0xFFFFFF, if hc { 0.14 } else { 0.08 }), fill_hover: rgba(0xFFFFFF, if hc { 0.2 } else { 0.12 }), fill_press: rgba(0xFFFFFF, if hc { 0.26 } else { 0.16 }), hairline: rgba(0xFFFFFF, if hc { 0.3 } else { 0.1 }),
             accent: rgb(0xF0B45C), on_accent: rgb(0x1A1408), good: rgb(good), warn: rgb(warn), bad: rgb(bad), info: rgb(info),
-            paper: rgb(0xEDE6D6), paper_ink: rgb(0x2A2620), paper_ink2: rgba(0x2A2620, if hc { 0.9 } else { 0.62 }), paper_rule: rgba(0x2A2620, if hc { 0.4 } else { 0.14 }), solid: rgb(0x1B1D22), well: rgba(0x000000, if hc { 0.5 } else { 0.24 }),
+            paper: rgb(0xEDE6D6), paper_ink: rgb(0x2A2620), paper_ink2: rgba(0x2A2620, if hc { 0.9 } else { 0.7 }), paper_rule: rgba(0x2A2620, if hc { 0.4 } else { 0.14 }), solid: rgb(0x1B1D22), well: rgba(0x000000, if hc { 0.5 } else { 0.24 }),
             glass_thin: rgba(0x14161A, 0.55), glass_regular: rgba(0x14161A, 0.72), glass_thick: rgba(0x14161A, 0.88), solid_glass: a.reduce_transparency || hc, high_contrast: hc, color_vision: a.color_vision,
         }
     }
@@ -612,6 +612,28 @@ mod tests {
         for (w, h) in [(1024.0, 640.0), (1100.0, 700.0), (1440.0, 900.0), (3840.0, 2160.0), (1024.0, 2000.0)] { for u in [0.8, 1.0, 1.25, 1.5] {
             let s = ui_scale_for([w, h], u); assert!(w / s >= 1023.9 && h / s >= 575.9, "{w}x{h} at {u} -> {s}");
         } }
+    }
+    /// ui.md test 6: `ink1` and `ink2` keep 4.5:1 on every material over a white and a black world, also in High Contrast.
+    /// The backdrop is what ws-render hands the glass: blurred and held to an sRGB-encoded luma of 0.45 at most.
+    #[test]
+    fn text_keeps_its_contrast_on_every_material() {
+        let lin = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        let lum = |c: [f32; 3]| 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+        let over = |under: [f32; 3], c: Color| { let a = c[3] as f32 / 255.0; [under[0] + (c[0] as f32 / 255.0 - under[0]) * a, under[1] + (c[1] as f32 / 255.0 - under[1]) * a, under[2] + (c[2] as f32 / 255.0 - under[2]) * a] };
+        let ratio = |a: [f32; 3], b: [f32; 3]| { let (x, y) = (lum(a), lum(b)); (x.max(y) + 0.05) / (x.min(y) + 0.05) };
+        for hc in [false, true] {
+            let th = Theme::new(&A11y { high_contrast: hc, reduce_transparency: hc, ..Default::default() });
+            for world in [[1.0f32; 3], [0.0; 3]] {
+                let backdrop = [world[0].min(0.45), world[1].min(0.45), world[2].min(0.45)];
+                for (name, tint) in [("thin", th.glass_thin), ("regular", th.glass_regular), ("thick", th.glass_thick)] {
+                    let bg = if th.solid_glass { over(world, fade(th.solid, if hc { 1.0 } else { 0.92 })) } else { over(backdrop, tint) };
+                    for (ink_name, ink) in [("ink1", th.ink1), ("ink2", th.ink2)] { let r = ratio(over(bg, ink), bg); assert!(r >= 4.5, "{ink_name} on {name} over {world:?} (high contrast {hc}): {r:.2}"); }
+                }
+            }
+            let paper = over([0.0; 3], th.paper); let p = th.on_paper();
+            for (ink_name, ink) in [("paper ink", p.ink1), ("paper ink 2", p.ink2)] { let r = ratio(over(paper, ink), paper); assert!(r >= 4.5, "{ink_name}: {r:.2}"); }
+            for k in [CauseKind::Deed, CauseKind::Words, CauseKind::Creation, CauseKind::Neglect, CauseKind::Belief, CauseKind::Magic, CauseKind::Director, CauseKind::Setting, CauseKind::Origin] { let r = ratio(over(paper, th.cause_paper(k).1), paper); assert!(r >= 3.0, "cause mark {k:?} on paper: {r:.2}"); }
+        }
     }
     #[test]
     fn sheet_matches_the_design_table() {

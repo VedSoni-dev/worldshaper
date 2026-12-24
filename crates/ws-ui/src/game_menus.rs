@@ -192,7 +192,7 @@ impl GameUi {
 
     // ---------- Death ----------
     pub(crate) fn death(&mut self, ui: &mut Ui, snap: &Snapshot, hud: &HudView) {
-        let open = self.overlay == Overlay::Death; let c = ui.canvas(); let r = c.centered(440.0, 236.0); let mut act = 0;
+        let open = self.overlay == Overlay::Death; let c = ui.canvas(); let r = c.centered(440.0, 252.0); let mut act = 0;
         let resp = ui.overlay("death", r, Material::Thick, open, 0.5, |ui, r| {
             let th = ui.th; let inner = r.inset(28.0); let _ = snap;
             ui.text_in(Rect::new(inner.x, inner.y, inner.w, 34.0), "You died", TextStyle::Title1, th.ink1, Align::Center);
@@ -200,8 +200,8 @@ impl GameUi {
             let cause = hud.history.iter().rev().take(12).find(|e| e.kind == EntryKind::Death && (e.cause.actor_id == EntityId::PLAYER || e.title.to_lowercase().contains("you"))).map(|e| if e.cause.line.is_empty() { e.title.as_str() } else { e.cause.line.as_str() }).unwrap_or(if self.death_line.is_empty() { "The valley goes on without you, for a moment." } else { &self.death_line });
             let h = ui.measure_wrap(cause, TextStyle::Body, inner.w); let lines = (h / ui.line_h(TextStyle::Body)).round();
             if lines <= 1.0 { ui.text_in(Rect::new(inner.x, inner.y + 44.0, inner.w, 20.0), cause, TextStyle::Body, th.ink2, Align::Center); } else { ui.text_wrap(Rect::new(inner.x, inner.y + 44.0, inner.w, 0.0), cause, TextStyle::Body, th.ink2, 2); }
-            let note = if hud.settings.rules.keep_inventory { "You keep everything you carried." } else { "Your pack waits in a cairn where you fell. Hotbar and armour stay with you." };
-            ui.text_in(Rect::new(inner.x, inner.y + 92.0, inner.w, 16.0), note, TextStyle::Caption, th.ink3, Align::Center);
+            let note = if hud.settings.rules.keep_inventory { ["You keep everything you carried.", ""] } else { ["Your pack waits in a cairn where you fell.", "Hotbar and armour stay with you."] };
+            ui.text_in(Rect::new(inner.x, inner.y + 92.0, inner.w, 16.0), note[0], TextStyle::Caption, th.ink3, Align::Center); ui.text_in(Rect::new(inner.x, inner.y + 108.0, inner.w, 16.0), note[1], TextStyle::Caption, th.ink3, Align::Center);
             ui.push_id("death", |ui| { ui.focus_default(ui.id("Respawn"));
                 if ui.put(Rect::new(inner.x, inner.bottom() - 36.0, inner.w * 0.5 - 4.0, 36.0)).button("Open History", ButtonKind::Normal).clicked { act = 2; }
                 if ui.put(Rect::new(inner.x + inner.w * 0.5 + 4.0, inner.bottom() - 36.0, inner.w * 0.5 - 4.0, 36.0)).button("Respawn", ButtonKind::Primary).clicked { act = 1; } });

@@ -143,7 +143,7 @@ pub(crate) fn spawn_villager(w: &mut World, v: &AuthoredVillager) -> Option<Enti
     let row = w.people.len() as u16;
     w.people.push(v.look.clone());
     match crate::villager_body::spawn_villager(w, v, row) {
-        Some(id) => { w.mind.add(id, v); w.people_dirty = true; Some(id) }
+        Some(id) => { w.mind.add(id, v); if !v.name.is_empty() { w.magic.set_name(id, &v.name); } w.people_dirty = true; Some(id) }
         None => { w.people.truncate(row as usize); None }
     }
 }
@@ -391,7 +391,7 @@ pub(crate) fn stamp_step(w: &mut World) {
             let id = if *key == sym!("air") { BlockId::AIR } else { reg.block_id(*key) };
             if *key != sym!("air") && id.is_air() { continue; }
             if w.chests.contains_key(&p) { inventory::spill(w, p); }
-            if w.set_cell(p, Cell::new(id)).is_some() { placed += 1; budget -= 1; if j.by == EntityId::PLAYER && !id.is_air() { let e = w.player.placed.entry((p.x >> 4, p.z >> 4)).or_insert((0, [0; 3])); e.0 += 1; e.1[0] += p.x as i64; e.1[1] += p.y as i64; e.1[2] += p.z as i64; } }
+            if w.set_cell(p, Cell::new(id)).is_some() { placed += 1; budget -= 1; if j.by == EntityId::PLAYER && !id.is_air() { let e = w.player.placed.entry((p.x >> 4, p.z >> 4)).or_insert((0, [0; 3])); e.0 += 1; e.1[0] += p.x as i64; e.1[1] += p.y as i64; e.1[2] += p.z as i64; w.player.placed_total = w.player.placed_total.wrapping_add(1); } }
         }
         if placed > 0 && w.tick.is_multiple_of(4) { let c = j.at.center(); w.sound(c, sym!("place_wood"), 0.5, 1.0); }
         if next >= total { w.stamps.remove(i); if j.by == EntityId::PLAYER { w.emit(j.at, EntityId::PLAYER, EventKind::BlockPlaced { block: d.palette.get(1).copied().unwrap_or(Sym::NONE) }); } } else { w.stamps[i].next = next; i += 1; }
@@ -410,7 +410,10 @@ pub(crate) fn cast(w: &mut World, key: Sym) {
     let ent = physics::ray_entity(w, eye, dir, hit.map(|h| h.t).unwrap_or(range), w.player.mounted);
     let at = match hit { Some(h) => h.pos, None => BlockPos::from_vec(eye + dir * range) };
     let target = ent.map(|e| e.0).unwrap_or(EntityId::NONE);
+    // a focus in the hand steadies the cast
+    let focus = w.inv.get(w.player.selected).filter(|s| s.thing.kind == ThingKind::Item && w.reg.item(s.thing.key).is_some_and(|d| d.role == ItemRole::Focus)).map(|s| (w.reg.props(s.thing).get(Prop::Magic) as u32 * 15 / 100) as u8).unwrap_or(0);
     let mut magic = std::mem::take(&mut w.magic);
+    magic.set_focus(&*w, EntityId::PLAYER, focus);
     let plan = magic.cast(&*w, EntityId::PLAYER, &def, at, target);
     w.magic = magic;
     let me = BlockPos::from_vec(w.player.pos);

@@ -10,9 +10,15 @@ static ALLOCS: AtomicUsize = AtomicUsize::new(0);
 struct Counting;
 // Safety: defers to the system allocator; only counts.
 unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, l: Layout) -> *mut u8 { if WATCH.with(|w| w.get()) { ALLOCS.fetch_add(1, Ordering::Relaxed); } unsafe { System.alloc(l) } }
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        if WATCH.with(|w| w.get()) { ALLOCS.fetch_add(1, Ordering::Relaxed); }
+        unsafe { System.alloc(l) }
+    }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { System.dealloc(p, l) } }
-    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 { if WATCH.with(|w| w.get()) { ALLOCS.fetch_add(1, Ordering::Relaxed); } unsafe { System.realloc(p, l, n) } }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        if WATCH.with(|w| w.get()) { ALLOCS.fetch_add(1, Ordering::Relaxed); }
+        unsafe { System.realloc(p, l, n) }
+    }
 }
 #[global_allocator] static A: Counting = Counting;
 

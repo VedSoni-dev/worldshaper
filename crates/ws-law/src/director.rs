@@ -21,6 +21,8 @@ const TABOO_REPEAT: u64 = 24_000;
 const TABOO_REVERT: u64 = 72_000;
 const TABOO_TOLD: u64 = 480_000;
 const DP_CAP: u32 = 20_000;
+/// Quarrels the village can carry at once.
+const MAX_FEUDS: usize = 2;
 
 plain!(DPhase { Calm, Build, Peak, Release } default Calm);
 plain!(Stage { Seeded, Omen, Active, Aftermath } default Seeded);
@@ -41,6 +43,8 @@ impl Bindings {
     pub fn has_cause(&self) -> bool { self.count > 0 || self.from.is_some() || self.law.is_some() }
     pub fn key(&self, template: Sym) -> u64 {
         let mut h = template.stable_hash();
+        // A tale about one event is the same tale whoever tells it.
+        if self.past != 0 { return rng::hash2(h, self.past as u64); }
         for v in [if self.has_place { rng::hash_pos(1, self.place.x, 0, self.place.z) } else { 0 }, self.species.stable_hash(), self.other.stable_hash(), self.a.0 as u64, self.b.0 as u64, self.belief.stable_hash(), self.past as u64, self.law_key.stable_hash(), self.thing.key.stable_hash(), self.mark.stable_hash()] { h = rng::hash2(h, v); }
         h
     }
@@ -70,7 +74,7 @@ pub struct Feud { pub id: u32, pub template: Sym, pub a: EntityId, pub b: Entity
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Thread { pub root: Option<EntryId>, pub events: ArrayVec<u32, 6>, pub heat: u8, pub last_tick: u64, pub species: Sym, pub place: RegionId, pub has_place: bool, pub a: EntityId, pub law_key: Sym }
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub struct TStat { pub id: Sym, pub last: u64, pub total: u16, pub recent: ArrayVec<u64, 4> }
+pub struct TStat { pub id: Sym, pub last: u64, pub total: u16, pub recent: ArrayVec<u64, 4>, /** A failed appetite roll: do not ask again before this tick. */ pub sleep: u64, /** Binding and count of the last firing: the same cause must have grown before it fires again. */ pub last_key: u64, pub last_count: u32 }
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Made { pub key: Sym, pub parent: Sym, pub law_key: Sym, pub law: Option<LawId>, pub born: u64, pub reverted: bool, pub at: BlockPos, pub event: u32 }
 /// What the Director sensed about the player this beat.
@@ -218,7 +222,9 @@ impl Director {
         self.entry_cursor = top;
     }
     /// Queue an entry for the book and remember to pick up its id.
-    pub(crate) fn record(&mut self, ops: &mut Vec<Op>, event: u32, main: bool, e: HistoryEntry) {
+    pub(crate) fn record(&mut self, ops: &mut Vec<Op>, event: u32, main: bool, mut e: HistoryEntry) {
+        // Cleaned here the way the book cleans it, so the entry can be recognised when it comes back with an id.
+        e.title = text::clean(&e.title, limits::NAME_LEN * 2); e.text = text::clean(&e.text, limits::LORE_LEN * 2);
         if self.awaiting.is_full() { self.awaiting.remove(0); }
         self.awaiting.push(Await { event, hash: entry_hash(&e.title, &e.text, e.tick), main, tick: e.tick });
         ops.push(Op::Record(Box::new(e)));
@@ -293,17 +299,23 @@ impl Director {
     }
     fn live_tier(&self, tier: EvTier) -> usize { let lib = library(); self.instances.iter().filter(|i| lib.template(i.template).is_some_and(|t| t.tier == tier)).count() }
     fn fired_recently(&self, i: usize, tick: u64) -> u32 { self.stats.get(i).map(|s| s.recent.iter().filter(|t| tick.saturating_sub(**t) < NOVELTY_WINDOW).count() as u32).unwrap_or(0) }
+    /// A thread that is about the same kind, villager, law or earlier event (not merely the same place).
+    fn thread_of(&self, b: &Bindings) -> Option<usize> {
+        self.threads.iter().position(|t| (b.species.is_some() && (t.species == b.species || t.species == b.other)) || (!b.a.is_none() && (t.a == b.a || t.a == b.b)) || (b.law_key.is_some() && t.law_key == b.law_key) || (b.past != 0 && t.events.contains(&b.past)))
+    }
     fn joins_thread(&self, b: &Bindings) -> Option<usize> {
         self.threads.iter().position(|t| (b.species.is_some() && (t.species == b.species || t.species == b.other)) || (b.has_place && t.has_place && t.place == b.place) || (!b.a.is_none() && (t.a == b.a || t.a == b.b)) || (b.law_key.is_some() && t.law_key == b.law_key) || (b.past != 0 && t.events.contains(&b.past)))
     }
 
     /// score = weight x kind% x tone% x relevance% x novelty% x thread% x veto%. Top six, one drawn by score.
-    fn pick(&self, w: &dyn WorldRead, mode: Pick) -> Option<(usize, Bindings)> {
+    /// A storyteller's appetite for a template (kind% x tone% x veto%) also sets how often it may come at all:
+    /// cooldown and world cap scale with it, and below 100 % every opportunity is a dice roll that sleeps on a miss.
+    fn pick(&mut self, w: &dyn WorldRead, mode: Pick) -> Option<(usize, Bindings)> {
         let lib = library(); let tick = w.tick(); let s = w.settings(); let p = persona(self.personality); let speed = speed_pct(s); let wild = wildness(s);
         if self.instances.is_full() || !self.probe.ok || self.stats.len() != lib.templates.len() { return None; }
         let mut live = [0usize; 4]; for i in &self.instances { if let Some(t) = lib.template(i.template) { live[t.tier.ix()] += 1; } }
         let ctx = self.ctx(w, EvKind::Species, EvTier::T, false, 0, false, false);
-        let mut top: ArrayVec<(u64, usize, Bindings), 6> = ArrayVec::new();
+        let mut top: ArrayVec<(u64, usize, Bindings), 6> = ArrayVec::new(); let mut asleep: ArrayVec<(usize, u64), 8> = ArrayVec::new();
         for (i, t) in lib.templates.iter().enumerate() {
             let tier = t.tier.ix(); let kw = p.kind[t.kind.ix()];
             if kw == 0 || live[tier] >= TIER_LIVE[tier] || (t.tier == EvTier::U && wild < 30) { continue; }
@@ -316,32 +328,39 @@ impl Director {
                 }
             }
             if t.needs_peak() && self.pending != 0 { continue; }
-            let st = &self.stats[i];
-            if (t.max_per_world > 0 && st.total >= t.max_per_world as u16) || (st.total > 0 && tick.saturating_sub(st.last) < t.cooldown as u64) { continue; }
+            let veto = (100 - self.veto[t.kind.ix()] as u32).max(25);
+            let appetite = (kw * p.tone_pct(t.tone) / 100 * veto / 100).clamp(5, 300);
+            let st = &self.stats[i]; let cool = t.cooldown as u64 * 100 / appetite.max(10) as u64; let cap = (t.max_per_world as u32 * appetite.min(200)).div_ceil(100).max(1);
+            if (t.max_per_world > 0 && st.total as u32 >= cap) || (st.total > 0 && tick.saturating_sub(st.last) < cool) || (mode == Pick::Regular && st.sleep > tick) { continue; }
             if self.instances.iter().any(|x| x.template == t.id) { continue; }
-            let recent = self.fired_recently(i, tick); if recent >= 3 { continue; }
+            // Novelty: a template that already came twice this hour sits out (three times for anything but tales).
+            let recent = self.fired_recently(i, tick); if recent >= if t.kind == EvKind::Legend { 2 } else { 3 } { continue; }
             if t.is_harmful() {
                 if (tick + omen_need(t, &p) as u64) < rails::GRACE_START || (t.tier == EvTier::S && self.tension >= p.peak.saturating_add(15)) { continue; }
                 if t.tier <= EvTier::S && rails::grace(&ctx) { continue; }
             }
             if t.kind == EvKind::Disaster && (s.mode == GameMode::Peaceful || !s.rules.disasters) { continue; }
             if t.kind == EvKind::Species && (!rails::allow(&rails::Intent::Species, &ctx).ok() || !s.rules.laws_enabled) { continue; }
-            if t.kind == EvKind::Feud && self.feuds.is_full() { continue; }
+            if t.kind == EvKind::Feud && self.feuds.iter().filter(|f| f.stage != FeudStage::Settled).count() >= MAX_FEUDS { continue; }
             if !self.forbids_ok(w, t) || !self.needs_ok(w, t) { continue; }
             let Some(b) = self.bind(w, t) else { continue };
-            if !b.has_cause() || self.is_taboo(b.key(t.id), tick) { continue; }
+            let key = b.key(t.id);
+            if !b.has_cause() || self.is_taboo(key, tick) { continue; }
+            // No new cause, no repeat: the same binding must have half again as many deeds behind it.
+            if st.total > 0 && st.last_key == key && t.kind != EvKind::Legend && b.count < st.last_count + st.last_count / 2 + 1 { continue; }
+            if mode == Pick::Regular && appetite < 100 && Rng::new(w.seed(), tick, ENTITY, t.id.stable_hash()).below(100) >= appetite { let _ = asleep.try_push((i, tick + (cool / 4).max(2400))); continue; }
             let mut rel = 0i32; let mut n = 0;
             for need in &t.needs { if let Need::Pressure(ch, th) = need { rel += self.press[ch.ix()] as i32 - *th as i32; n += 1; } }
             let relevance = if n == 0 { 100 } else { (50 + rel / n).clamp(50, 150) as u64 };
             let thread = if self.joins_thread(&b).is_some() { 150 } else { 100 };
-            let veto = (100 - self.veto[t.kind.ix()] as u64).max(25);
             let mut score = t.weight as u64 * 1000;
-            for f in [kw as u64, p.tone_pct(t.tone) as u64, relevance, 100 / (1 + recent as u64), thread, veto] { score = score * f / 100; }
+            for f in [kw as u64, p.tone_pct(t.tone) as u64, relevance, 100 / (1 + recent as u64), thread, veto as u64] { score = score * f / 100; }
             if score == 0 { continue; }
             // Ties keep the lower template index.
             let at = top.iter().position(|x| x.0 < score).unwrap_or(top.len());
             if at < 6 { if top.is_full() { top.pop(); } top.insert(at, (score, i, b)); }
         }
+        for (i, until) in asleep { self.stats[i].sleep = until; }
         if top.is_empty() { return None; }
         let chosen = match mode {
             Pick::Whisper => 0,
@@ -356,7 +375,7 @@ impl Director {
         if !b.has_place && b.at == BlockPos::default() { b.at = self.probe.pos; b.place = RegionId::of(b.at); }
         let key = b.key(t.id); let cause = self.cause(w, t, &b, id);
         self.instances.push(EventInstance { id, template: t.id, stage: Stage::Seeded, stage_start: tick, bind: b, cause, scale: 100, seeded: tick, last_near: tick, quiet_from: tick, persona: self.personality, bind_key: key, ..Default::default() });
-        if let Some(st) = self.stats.get_mut(i) { st.last = tick; st.total = st.total.saturating_add(1); if st.recent.is_full() { st.recent.remove(0); } st.recent.push(tick); }
+        if let Some(st) = self.stats.get_mut(i) { st.last = tick; st.total = st.total.saturating_add(1); if st.recent.is_full() { st.recent.remove(0); } st.recent.push(tick); st.last_key = key; st.last_count = b.count; }
         self.tier_last[t.tier.ix()] = tick; self.tier_any[t.tier.ix()] = true;
         if !free { self.dp = self.dp.saturating_sub(TIER_COST[t.tier.ix()] * 100); }
         if t.needs_peak() { self.pending = id; }

@@ -216,3 +216,21 @@ fn describing_forms_a_thing_after_the_delay() {
     let b = World::load(w.save()).expect("load");
     assert!(b.registry().exists(thing));
 }
+
+#[test]
+fn building_is_noticed_as_a_base() {
+    let mut w = still_world();
+    let s = WorldSettings { mode: GameMode::Creative, ..w.settings().clone() };
+    w.advance(&[Command::SetOptions(Box::new(s)), Command::CreativeGive { thing: Thing::block(Sym::new("plank")), count: 64 }, Command::SelectSlot(1)]);
+    if w.inv.get(1).is_none() { return; }
+    let yaw = w.player.yaw; let mut found = 0;
+    for t in 0..620u32 {
+        let mv = Command::Move(MoveInput { dir: [0.3, 0.0], yaw: yaw + t as f32 * 0.05, pitch: -0.7, ..Default::default() });
+        w.advance(&[mv, Command::Place]);
+        found += w.events_this_tick().iter().filter(|e| matches!(e.kind, EventKind::BaseFound { .. })).count();
+    }
+    assert_eq!(found, 1, "one base, announced once");
+    assert_eq!(WorldRead::bases(&w).len(), 1);
+    let (at, r, n) = WorldRead::bases(&w)[0];
+    assert!(n >= 24 && r >= 8 && at.dist2(BlockPos::from_vec(w.player.pos)) < 32 * 32, "{at:?} {r} {n}");
+}

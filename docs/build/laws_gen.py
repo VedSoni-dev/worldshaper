@@ -216,7 +216,7 @@ law("hunted_go_nocturnal", "The {ss} Work Nights Now",
 
 law("pack_remembers", "The {ss} Keep a List",
     "{ss} remember who thinned the pack. Kill one and the rest come to the spot, one howl at night brings them all to you, and by day a single {s} tails you, taking notes.",
-    "Fauna", "Major", 2, "social", "paw", ["hunter"],
+    "Fauna", "Major", 2, "activity", "paw", ["hunter"],
     feeds=[active("hunted_go_nocturnal"), deed("Kill", PRED, 60)], gates=[G("Kill", BANY, 6)],
     mods=[M(B, "Nocturnal", "Add", 60), M(B, "Aggressive", "Add", 25), M(B, "Stealth", "Add", 25), M(B, "Smart", "Add", 40), M(B, "Social", "Add", 20), M(B, "Senses", "Add", 15)],
     rules=[
@@ -264,7 +264,7 @@ law("prey_grows_wary", "{ss} Watch Your Hands",
 
 law("herd_posts_sentries", "The {ss} Post a Lookout",
     "The {ss} keep watch in shifts. One always has its head up, it sees you long before you see it, and its alarm empties the meadow. Hunting them now takes crawling or patience.",
-    "Fauna", "Major", 2, "social", "eye", ["hunter"],
+    "Fauna", "Major", 2, "temperament", "eye", ["hunter"],
     feeds=[active("prey_grows_wary"), deed("Kill", PREY, 60)], gates=[G("Kill", BANY, 8)],
     mods=[M(B, "Fearful", "Add", 40), M(B, "Social", "Add", 40), M(B, "Senses", "Add", 40), M(B, "Smart", "Add", 25), M(B, "Speed", "Add", 10)],
     rules=[
@@ -427,7 +427,7 @@ law("trees_fear_axe", "The {ss} Fear the Axe",
 
 law("forest_walks", "The {ss} Walk at Night",
     "The young {ss} shuffle a step at a time after dark and hop aside when you tread on them, so by dawn none is where you left it. Trunks still shove back. Fence your orchard or go looking for it.",
-    "Flora", "Major", 3, "mobility", "leaf", ["lumberjack"],
+    "Flora", "Major", 3, "temperament", "leaf", ["lumberjack"],
     feeds=[active("trees_fear_axe"), deed("Fell", TRUNK, 60)], gates=[G("Fell", BANY, 30)],
     mods=[M(TRUNKB, "Hard", "Add", 20), M(LEAFB, "Loud", "Add", 20), M(SAPB, "Growth", "Add", 15)],
     rules=[
@@ -1179,7 +1179,7 @@ law("finds_a_niche", "{s} Finds Its Place",
 
 law("goes_feral", "{s} Went Feral Without You",
     "You made {s} and then forgot about it. Left to itself it has grown bigger, meaner and faster, it bites what touches it, it will not be tamed, and no two are alike any more.",
-    "Craft", "Major", 3, "nature", "hourglass", ["wizard", "tinkerer", "idler"],
+    "Craft", "Major", 3, "habitat", "hourglass", ["wizard", "tinkerer", "idler"],
     feeds=[neglect("creation"), active("finds_a_niche", 60)],
     mods=[M(B, "Aggressive", "Add", 25), M(B, "Tameable", "Sub", 30), M(B, "Breeds", "Add", 15), M(BB, "Sharp", "Add", 20), M(BB, "Alive", "Add", 20), M(BANY, "Dread", "Add", 20), M(BANY, "Charm", "Add", 10), M(BANY, "Edible", "Add", 20)],
     rules=[
@@ -1336,6 +1336,8 @@ HEADER = """\
 //   {s} / {ss} in texts are its name / plural. A law without "bind" is about the whole world.
 //   feeds: pts_pct is percent of the deed's base points (divergence.md section 3). gates: recent deeds needed before it can ripen.
 //   A law's `next` is what it grows into at full strength; the successor repeats what it keeps and lists the old key in `replaces`.
+//   A bound law and its successors share one aspect, so the later stage also wins when it ripens on its own.
+//   "bind.leaf" / "bind.sapling" are the leaves and sapling of a bound tree trunk (selectors only). {S} / {Ss} start a sentence.
 //   Numbers are written for strength 60. kinds: 1 block, 2 creature, 4 villager, 8 player, 16 item, 32 spell, 14 living.
 //   dirs: +X 1, -X 2, +Y 4, -Y 8, +Z 16, -Z 32 (51 = the four sides).
 // Rules for adding one: every rule that makes, moves or removes something needs a limiter besides its budget (a player-paced trigger,

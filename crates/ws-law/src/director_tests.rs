@@ -50,7 +50,7 @@ impl WorldRead for Mock {
 
 /// One event going Active, with what the rails must have seen.
 #[derive(Clone, Debug)]
-struct Fired { tick: u64, template: Sym, kind: EvKind, tier: EvTier, harmful: bool, warned: u32, need: u32, faded: bool, scale: u8, hp: u8, since_death: Option<u64>, persona: DirectorKind, key: u64 }
+struct Fired { tick: u64, template: Sym, kind: EvKind, tier: EvTier, harmful: bool, warned: u32, need: u32, faded: bool, scale: u8, hp: u8, since_death: Option<u64>, key: u64 }
 #[derive(Default)]
 struct Log { blocks: Vec<(u64, BlockPos, Sym, bool)>, spawned: u32, speeches: Vec<(u64, String)>, proposals: Vec<Law>, stamps: Vec<(Sym, BlockPos)>, fired: Vec<Fired>, max_temp: usize, max_inst: usize, refused: u32 }
 
@@ -80,7 +80,7 @@ impl Sim {
         if self.time { let t = std::time::Instant::now(); self.dir.step(&self.w, &self.law, &events, &mut ops); self.nanos.push(t.elapsed().as_nanos().min(u32::MAX as u128) as u32); } else { self.dir.step(&self.w, &self.law, &events, &mut ops); }
         let lib = library();
         for i in &self.dir.instances { if i.stage == Stage::Active && i.stage_start == tick && let Some(t) = lib.template(i.template) {
-            self.log.fired.push(Fired { tick, template: t.id, kind: t.kind, tier: t.tier, harmful: t.is_harmful(), warned: i.warned_ticks, need: omen_need(t, &persona(i.persona)), faded: i.faded, scale: i.scale, hp: self.w.ents[0].hp_pct, since_death: self.dir.deeds.last_death.map(|d| tick - d), persona: i.persona, key: i.bind_key }); } }
+            self.log.fired.push(Fired { tick, template: t.id, kind: t.kind, tier: t.tier, harmful: t.is_harmful(), warned: i.warned_ticks, need: omen_need(t, &persona(i.persona)), faded: i.faded, scale: i.scale, hp: self.w.ents[0].hp_pct, since_death: self.dir.deeds.last_death.map(|d| tick - d), key: i.bind_key }); } }
         self.log.max_inst = self.log.max_inst.max(self.dir.instances.len());
         for op in ops { self.apply(op); }
         self.log.max_temp = self.log.max_temp.max(self.w.laws.iter().filter(|l| l.status == LawStatus::Active && l.expires.is_some() && l.tags.contains(&sym!("director"))).count());
@@ -128,13 +128,15 @@ impl Sim {
     fn print_story(&self, title: &str) -> String {
         let day = self.w.s.ticks_per_day(); let mut out = format!("\n================ {title} ================\n");
         for e in self.story() {
-            let (d, t) = (e.tick / day + 1, (e.tick % day) * 24 * 60 / day); let clock = (t + 6 * 60) % (24 * 60);
+            let (d, t) = ((e.tick + day / 4) / day + 1, (e.tick % day) * 24 * 60 / day); let clock = (t + 6 * 60) % (24 * 60);
             out += &format!("[day {d} {:02}:{:02}] {:<9} {}\n      {}\n", clock / 60, clock % 60, e.kind.label(), e.title, e.text);
             if let Some(b) = &e.believed { out += &format!("      they say: {b}\n"); }
             if !matches!(e.kind, EntryKind::Omen | EntryKind::Rumor) { out += &format!("      because: {} {:?} from {:?}\n", e.cause.line, e.cause.counts, e.cause.from.iter().map(|x| x.0).collect::<Vec<_>>()); }
         }
         let f = &self.log.fired; let n = |k| f.iter().filter(|x| x.kind == k).count();
         out += &format!("-- {} events: {} species, {} feuds, {} disasters, {} miracles, {} legends; {} faded; title: {:?}; species made {}; laws proposed {}\n", f.len(), n(EvKind::Species), n(EvKind::Feud), n(EvKind::Disaster), n(EvKind::Miracle), n(EvKind::Legend), f.iter().filter(|x| x.faded).count(), self.dir.title, self.dir.species_made, self.log.proposals.len());
+        let mut by: BTreeMap<&str, usize> = BTreeMap::new(); for x in f { *by.entry(x.template.as_str()).or_default() += 1; }
+        out += &format!("-- by template: {by:?}\n");
         out
     }
 }
@@ -200,8 +202,8 @@ fn content_parses_and_resolves() {
     assert_eq!(lib.templates.len(), 40);
     let n = |k| lib.templates.iter().filter(|t| t.kind == k).count();
     assert_eq!((n(EvKind::Species), n(EvKind::Feud), n(EvKind::Disaster), n(EvKind::Miracle), n(EvKind::Legend)), (10, 8, 10, 7, 5));
-    for s in ["t.omen", "t.rumour", "t.averted", "x.missed", "warn.base", "add.omen", "wrong.cause", "lore.species", "law.storm.name", "law.storm.text", "c.any", "n.any", "place.adj", "place.feature", "epithet.any", "syllable"] { assert!(lib.has(s), "grammar symbol {s} is missing"); }
-    for st in ["cold", "open", "reckoning", "settled", "mended"] { for part in ["t", "x", "say"] { assert!(lib.has(&format!("feud.{st}.{part}")), "feud.{st}.{part}"); } }
+    for s in ["t.omen", "t.rumour", "t.warning", "t.said", "t.averted", "x.missed", "warn.base", "add.omen", "wrong.cause", "lore.species", "law.storm.name", "law.storm.text", "c.any", "n.any", "place.adj", "place.feature", "epithet.any", "syllable"] { assert!(lib.has(s), "grammar symbol {s} is missing"); }
+    for pre in ["feud", "war"] { for st in ["cold", "open", "reckoning", "settled", "mended"] { for part in ["t", "x", "say"] { assert!(lib.has(&format!("{pre}.{st}.{part}")), "{pre}.{st}.{part}"); } } }
     for ch in Channel::ALL { let c = ch.name().to_ascii_lowercase(); for pre in ["c", "n", "title"] { assert!(lib.has(&format!("{pre}.{c}")), "{pre}.{c}"); } }
     assert_eq!(lib.grammar.get("syllable").map(|a| a.len()), Some(24));
     // Every law body survives validation against the shipped registry once bound.
@@ -370,7 +372,7 @@ fn personalities_differ_the_way_they_should() {
 // ---------- veto (8) ----------
 #[test]
 fn the_director_learns_what_the_player_throws_back() {
-    let run = |revert: bool| { let mut s = Sim::new(21, DirectorKind::Naturalist, Profile::Life); if revert { s.bot.revert = Some(EvKind::Species); } s.run(5 * HOUR); s };
+    let run = |revert: bool| { let mut s = Sim::new(21, DirectorKind::Balanced, Profile::Life); if revert { s.bot.revert = Some(EvKind::Species); } s.run(5 * HOUR); s };
     let (plain, vetoed) = (run(false), run(true));
     assert_eq!(vetoed.bot.reverted, 3, "the bot found only {} species laws to revert", vetoed.bot.reverted);
     let third = vetoed.dir.past.iter().filter(|p| p.reverted).map(|p| p.tick).max().unwrap_or(0); let _ = third;
@@ -378,9 +380,11 @@ fn the_director_learns_what_the_player_throws_back() {
     let cut = vetoed.log.fired.iter().filter(|f| f.kind == EvKind::Species).nth(2).map(|f| f.tick).unwrap();
     let share = |s: &Sim| { let next: Vec<_> = s.log.fired.iter().filter(|f| f.tick > cut && f.kind != EvKind::Legend).take(20).collect(); (next.iter().filter(|f| f.kind == EvKind::Species).count(), next.len()) };
     let (a, b) = (share(&plain), share(&vetoed));
+    println!("veto: untouched {}/{}, after three reverts {}/{}", a.0, a.1, b.0, b.1);
     assert!(b.0 * a.1 * 2 <= a.0 * b.1.max(1) && a.0 > 0, "species share after three reverts: {}/{} against {}/{} untouched", b.0, b.1, a.0, a.1);
     // A reverted (template, binding) pair stays away for 72000 ticks.
     for (i, f) in vetoed.log.fired.iter().enumerate() { if let Some(p) = vetoed.dir.past.iter().find(|p| p.reverted && p.bind_key == f.key && p.template == f.template) { for g in &vetoed.log.fired[i + 1..] { assert!(!(g.template == f.template && g.key == f.key && g.tick < p.tick + 72_000), "{} came back {} ticks after it was thrown back", g.template, g.tick - p.tick); } } }
+    println!("veto state after 5 h: {:?}, reverted pasts {}", vetoed.dir.veto, vetoed.dir.past.iter().filter(|p| p.reverted).count());
     println!("veto: species were {}/{} of the next 20 non-legend events untouched, {}/{} after three reverts", a.0, a.1, b.0, b.1);
 }
 
@@ -411,7 +415,7 @@ fn a_counter_deed_averts_and_earns_a_stone() {
     assert!(s.log.fired.iter().all(|f| f.template.as_str() != "di_sinkhole"), "the sinkhole still happened");
     assert!(s.law.history.iter().any(|e| e.kind == EntryKind::Disaster && (e.title.starts_with("Turned aside") || e.title.starts_with("It did not happen"))), "the averted event is not in the book");
     assert!(s.dir.past.iter().any(|p| p.outcome == Outcome::Averted) && s.log.proposals.iter().all(|l| !l.tags.contains(&sym!("hazard"))));
-    s.bot.profile = Profile::Idle; s.bot.stay = Some(MINE); assert!(s.force("mi_guardian_stone"), "the stone is not eligible after an averted disaster"); s.run(4000);
+    s.bot.profile = Profile::Idle; s.bot.stay = Some(MINE); assert!(s.force("mi_guardian_stone"), "the stone is not eligible after an averted disaster: {:?}", s.dir.past.iter().map(|p| (p.template, p.outcome, p.entry, p.tags.clone())).collect::<Vec<_>>()); s.run(4000);
     assert!(s.log.stamps.iter().any(|x| x.0 == sym!("guardian_stone")) && s.log.proposals.iter().any(|l| l.key.as_str().starts_with("guardian_ward")), "no stone, no ward");
 }
 #[test]

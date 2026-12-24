@@ -21,6 +21,8 @@ fn slot<'a>(s: &'a Slots, name: &str, num: &'a mut String) -> Option<&'a str> {
         "place" => or(&s.place, "the valley"), "block" => or(&s.block, "the ground"), "belief" => or(&s.belief, "the old saying"), "ago" => or(&s.ago, "not long ago"),
         "title" => or(&s.title, "the Newcomer"), "name" => or(&s.name, "it"), "event" => or(&s.event, "what happened"), "law" => or(&s.law, "the way of things"),
         "count" => { *num = s.count.to_string(); num.as_str() }
+        // Plural ending for whatever was counted: "{count} day{s}".
+        "s" => if s.count == 1 { "" } else { "s" },
         _ => return None,
     })
 }

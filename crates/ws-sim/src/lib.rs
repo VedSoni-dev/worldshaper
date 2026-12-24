@@ -38,7 +38,7 @@ impl World {
             rules: Default::default(), creatures: Default::default(),
             dials: [100; Dial::ALL.len()], laws_view: Vec::new(), law_sig: 0, has_scoped: false, bases: Vec::new(),
             forming: Vec::new(), forming_serial: 0, stamps: Vec::new(), chests: BTreeMap::new(), retired: Vec::new(), skip: 0,
-            stations: vec![StationKind::Hand], pressures: Vec::new(), pressures_at: 0, settings_ver: 1, settings_arc: Arc::new(settings.clone()),
+            stations: vec![StationKind::Hand], pressures: Vec::new(), pressures_at: 0, pressures_sig: 0, settings_ver: 1, settings_arc: Arc::new(settings.clone()),
             history_arc: Arc::new(Vec::new()), history_len: 0, history_sig: 0,
             people: Vec::new(), people_dirty: true, hud: Arc::new(HudView::default()), hud_dirty: true, hud_sig: 0, registry_dirty: false, paused: false,
             scratch_cols: Vec::new(),

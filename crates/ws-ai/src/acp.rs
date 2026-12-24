@@ -25,13 +25,22 @@ pub(crate) struct AcpSpec { pub provider: AiProvider, pub program: PathBuf, pub 
 
 /// The whole environment an agent gets: where to find its programs and the player's sign-in, and nothing else.
 /// In particular GAME_AI_KEY and every other key in the game's environment stay behind.
+#[cfg(not(windows))]
 pub(crate) fn clean_env(path_dirs: &[PathBuf], var: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
     let mut dirs: Vec<String> = path_dirs.iter().filter_map(|d| d.to_str().map(str::to_owned)).collect();
     for d in ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] { if !dirs.iter().any(|x| x == d) { dirs.push(d.to_owned()); } }
     let mut env = vec![("PATH".to_owned(), dirs.join(":"))];
-    for k in ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "SHELL"] { if let Some(v) = var(k) { env.push((k.to_owned(), v)); } }
+    for k in ENV_KEYS.iter().skip(1) { if let Some(v) = var(k) { env.push(((*k).to_owned(), v)); } }
     env
 }
+/// What the game remembers of its own environment for its children; PATH first.
+#[cfg(not(windows))]
+pub(crate) const ENV_KEYS: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "SHELL"];
+#[cfg(unix)]
+pub(crate) use libc::{SIGKILL, SIGTERM};
+// Windows: the same names from platform_windows.rs (job objects, Windows folders and environment).
+#[cfg(windows)]
+pub(crate) use crate::platform_windows::{clean_env, empty_cwd, ENV_KEYS, SIGKILL, SIGTERM};
 
 pub(crate) struct Acp { child: Child, stdin: ChildStdin, rx: Receiver<Value>, next_id: u64, session: Option<String>, used: u32, cwd: PathBuf, spec: AcpSpec, dead: bool }
 
@@ -41,17 +50,26 @@ pub(crate) fn kill_group(pid: i32, signal: i32) {
     // SAFETY: plain syscall on a process group id we created; a stale id fails with ESRCH and is ignored.
     #[cfg(unix)]
     unsafe { libc::killpg(pid, signal); }
+    #[cfg(windows)]
+    crate::platform_windows::kill_group(pid, signal);
 }
 
 impl Acp {
     /// Starts the agent in `cwd` (an empty directory we made), performs the handshake and opens the first session.
     pub fn start(spec: AcpSpec, cwd: &Path, timeout: Duration) -> Result<Acp, Fail> {
+        #[cfg(unix)]
         use std::os::unix::process::CommandExt;
         let mut cmd = Command::new(&spec.program);
         cmd.args(&spec.args).env_clear().envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str()))).current_dir(cwd)
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0);
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        #[cfg(unix)]
+        cmd.process_group(0);
+        #[cfg(windows)]
+        crate::platform_windows::detach(&mut cmd);
         let mut child = cmd.spawn().map_err(|_| Fail::NotReady)?;
-        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else { kill_group(child.id() as i32, libc::SIGKILL); return Err(Fail::NotReady) };
+        #[cfg(windows)]
+        crate::platform_windows::adopt(&child);
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else { kill_group(child.id() as i32, SIGKILL); return Err(Fail::NotReady) };
         let (tx, rx) = bounded::<Value>(256);
         let reader = std::thread::Builder::new().name("ws-ai-acp".into()).spawn(move || {
             let mut out = BufReader::new(stdout);
@@ -82,7 +100,7 @@ impl Acp {
 
     fn kill(&mut self) {
         self.dead = true;
-        kill_group(self.child.id() as i32, libc::SIGKILL);
+        kill_group(self.child.id() as i32, SIGKILL);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -182,6 +200,7 @@ impl Drop for Acp {
 }
 
 /// A directory only we can read, with nothing in it, used as the agent's working directory.
+#[cfg(not(windows))]
 pub(crate) fn empty_cwd() -> Option<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);

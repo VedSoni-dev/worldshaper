@@ -105,6 +105,8 @@ pub fn site(g: &Generator, si: usize, gx: i32, gz: i32) -> Option<Site> {
     let s = site_alone(g, si, gx, gz)?;
     let (fx, fz) = rot_size(&g.reg.structures[s.def as usize], s.rot);
     let (x0, z0, x1, z1) = (s.origin.x - GAP, s.origin.z - GAP, s.origin.x + fx - 1 + GAP, s.origin.z + fz - 1 + GAP);
+    // The one-of-a-kind places were chosen first and keep theirs.
+    if uniques(g).iter().any(|u| u.site.underground == s.underground && { let (ufx, ufz) = rot_size(&g.reg.structures[u.site.def as usize], u.site.rot); u.site.origin.x <= x1 + 6 && u.site.origin.x + ufx > x0 - 6 && u.site.origin.z <= z1 + 6 && u.site.origin.z + ufz > z0 - 6 }) { return None; }
     // Villages keep their ground; what lies deep under them is nobody's business.
     if !s.underground && crate::settlements::claims(g, x0, z0, x1, z1) { return None; }
     for (sj, sp) in g.reg.structure_spawns.iter().enumerate().take(si) {
@@ -127,6 +129,7 @@ pub fn site(g: &Generator, si: usize, gx: i32, gz: i32) -> Option<Site> {
 /// `site` without the neighbour test.
 fn site_alone(g: &Generator, si: usize, gx: i32, gz: i32) -> Option<Site> {
     let sp = g.reg.structure_spawns.get(si)?;
+    if sp.spacing == 0 { return None; }
     let di = *g.reg.structure_ix.get(&sp.structure)?;
     let def = &g.reg.structures[di as usize];
     let spacing = (sp.spacing as i32).max(48);
@@ -170,9 +173,75 @@ fn site_alone(g: &Generator, si: usize, gx: i32, gz: i32) -> Option<Site> {
     Some(Site { def: di, anchor: BlockPos::new(ax, y0 + sink, az), origin: BlockPos::new(ax - fx / 2, y0, az - fz / 2), rot, underground: sp.underground })
 }
 
+/// A place the world has exactly one of: a spawn rule with `spacing: 0`. `chance_pct` is then its distance from the origin in
+/// hundreds of blocks; the direction comes from the structure's key. Story sites, clue spots and boss arenas are placed this way.
+#[derive(Clone, Copy, Debug)]
+pub struct Unique { pub rule: u16, pub site: Site }
+
+/// The unique places of this world, in rule order. Found once per generator (a search over real ground, some tens of milliseconds)
+/// and then shared by every thread.
+pub fn uniques(g: &Generator) -> &[Unique] { g.story.get_or_init(|| uniques_new(g)) }
+
+fn uniques_new(g: &Generator) -> Vec<Unique> {
+    let mut out: Vec<Unique> = Vec::new();
+    let lim = g.settings.size.half_extent().min(WORLD_LIMIT) - 96;
+    for (si, sp) in g.reg.structure_spawns.iter().enumerate() {
+        if sp.spacing != 0 { continue; }
+        let Some(&di) = g.reg.structure_ix.get(&sp.structure) else { continue };
+        let def = &g.reg.structures[di as usize];
+        let h = hash2(seed32(g.settings.seed, 0x0E1F), (rng::hash_str(def.key.as_str()) & 0x7FFF_FFFF) as i32, 7);
+        let a0 = (h % 6283) as f32 / 1000.0;
+        let dist = (sp.chance_pct as f32 * 100.0).min(lim as f32 - 200.0).max(420.0);
+        let (tx, tz) = (a0.cos() * dist, a0.sin() * dist);
+        let rot = (h >> 20 & 3) as u8;
+        let (fx, fz) = rot_size(def, rot);
+        let (sink, sy) = (def.sink as i32, def.size.1 as i32);
+        let wet = def.tags.contains(&sym!("water"));
+        let slack = if def.tags.contains(&sym!("arena")) { 5 } else { 3 };
+        // Outward from the wished-for spot in rings 56 blocks apart; first the right biome, then anywhere that will hold it.
+        let mut found = None;
+        'search: for any_biome in [false, true] { for k in 0..=20 {
+            let m = (k * 6).max(1);
+            for j in 0..m {
+                let a = a0 * 1.7 + j as f32 * std::f32::consts::TAU / m as f32;
+                let (ax, az) = ((tx + a.cos() * k as f32 * 56.0) as i32, (tz + a.sin() * k as f32 * 56.0) as i32);
+                if ax.abs() > lim || az.abs() > lim { continue; }
+                if g.valley.is_some() && ax.abs() < valley::HALF + valley::BLEND + HALF_MAX && az.abs() < valley::HALF + valley::BLEND + HALF_MAX { continue; }
+                let gr = g.ground(ax, az);
+                if !any_biome && !sp.biomes.is_empty() && !g.reg.biomes.get(gr.biome as usize).is_some_and(|b| sp.biomes.contains(&b.key)) { continue; }
+                let y0 = if sp.underground {
+                    let (lo, hi) = (sp.y_min.max(6) as i32, (sp.y_max as i32).max(sp.y_min as i32 + 1).max(7));
+                    let floor = lo + (h >> 8) as i32 % (hi - lo + 1);
+                    if floor + sy - sink > gr.y - 6 || gr.water > gr.y { continue; }
+                    floor - sink
+                } else {
+                    if wet != (gr.water > gr.y) || (wet && gr.water - gr.y < 3) { continue; }
+                    if !wet && sp.y_min > 0 && gr.y < sp.y_min as i32 { continue; }
+                    let (hx, hz) = (fx / 2, fz / 2);
+                    let mut ok = true;
+                    for (dx, dz) in [(-hx, -hz), (hx, -hz), (-hx, hz), (hx, hz), (0, -hz), (0, hz), (-hx, 0), (hx, 0)] { let c = g.ground(ax + dx, az + dz); if (c.y - gr.y).abs() > slack || (c.water > c.y) != wet { ok = false; break; } }
+                    if !ok { continue; }
+                    gr.y + if wet { 1 } else { 0 } - sink
+                };
+                if y0 < 2 || y0 + sy >= WORLD_HEIGHT { continue; }
+                let origin = BlockPos::new(ax - fx / 2, y0, az - fz / 2);
+                let (x0, z0, x1, z1) = (origin.x - 12, origin.z - 12, origin.x + fx + 11, origin.z + fz + 11);
+                if !sp.underground && crate::settlements::claims(g, x0, z0, x1, z1) { continue; }
+                if out.iter().any(|u| u.site.underground == sp.underground && { let (ufx, ufz) = rot_size(&g.reg.structures[u.site.def as usize], u.site.rot); u.site.origin.x <= x1 && u.site.origin.x + ufx > x0 && u.site.origin.z <= z1 && u.site.origin.z + ufz > z0 }) { continue; }
+                found = Some(Site { def: di, anchor: BlockPos::new(ax, y0 + sink, az), origin, rot, underground: sp.underground });
+                break 'search;
+            }
+        } }
+        if let Some(site) = found { out.push(Unique { rule: si as u16, site }); }
+    }
+    out
+}
+
 /// Calls `f` for every site whose anchor lies in the box (inclusive).
 fn sites_in(g: &Generator, x0: i32, z0: i32, x1: i32, z1: i32, f: &mut dyn FnMut(usize, Site)) {
+    for u in uniques(g) { if u.site.anchor.x >= x0 && u.site.anchor.x <= x1 && u.site.anchor.z >= z0 && u.site.anchor.z <= z1 { f(u.rule as usize, u.site); } }
     for (si, sp) in g.reg.structure_spawns.iter().enumerate() {
+        if sp.spacing == 0 { continue; }
         let spacing = (sp.spacing as i32).max(48);
         for gz in z0.div_euclid(spacing)..=z1.div_euclid(spacing) { for gx in x0.div_euclid(spacing)..=x1.div_euclid(spacing) {
             // Cheap reject before any terrain is sampled: the anchor must fall inside the box.
@@ -343,6 +412,21 @@ fn roll(t: &LootDef, rng: &mut Rng, all: bool, out: &mut Vec<ItemStack>) {
 }
 
 impl Generator {
+    /// Every one-of-a-kind place of this world: (structure key, centre of its footprint on the floor layer). Story sites (`leaf_*`,
+    /// `the_struck_page`), clue spots (`clue_*`) and boss arenas (`arena_*`). The same world always gives the same list.
+    pub fn story_places(&self) -> Vec<(Sym, BlockPos)> { uniques(self).iter().map(|u| (self.reg.structures[u.site.def as usize].key, u.site.anchor)).collect() }
+    /// Where one of them is.
+    pub fn story_place(&self, key: Sym) -> Option<BlockPos> { uniques(self).iter().find(|u| self.reg.structures[u.site.def as usize].key == key).map(|u| u.site.anchor) }
+    /// World position of a marked block of a unique place: the first cell of its layout that holds `block` (the strongbox of a Leaf
+    /// site, the altar of an arena, the bell to ring). None if the place or the block is not there.
+    pub fn story_block(&self, key: Sym, block: Sym) -> Option<BlockPos> {
+        let u = uniques(self).iter().find(|u| self.reg.structures[u.site.def as usize].key == key)?;
+        let def = &self.reg.structures[u.site.def as usize];
+        for ly in 0..def.size.1 { for lz in 0..def.size.2 { for lx in 0..def.size.0 {
+            if slot(def, (lx, ly, lz)).is_some_and(|i| def.palette[i] == block) { let (rx, rz) = rot_point(def, u.site.rot, lx as i32, lz as i32); return Some(BlockPos::new(u.site.origin.x + rx, u.site.origin.y + ly as i32, u.site.origin.z + rz)); }
+        } } }
+        None
+    }
     /// Key of the structure that the block at `pos` belongs to (a Wrenfold building or a find of the wild), or None.
     /// Pure and cheap (microseconds): nothing is generated, so the sim may call it whenever a crate is first opened.
     pub fn structure_at(&self, pos: BlockPos) -> Option<Sym> { hit(self, pos).map(|h| self.reg.structures[h.def as usize].key) }

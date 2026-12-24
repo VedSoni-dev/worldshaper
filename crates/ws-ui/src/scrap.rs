@@ -31,7 +31,8 @@ impl Scribe {
         let clip = Rect::new(0.0, 0.0, canvas[0], canvas[1]); let alpha = s.alpha.clamp(0.0, 1.0); if alpha <= 0.01 || s.text.is_empty() { return Rect::ZERO; }
         let far = ((s.distance - 6.0) / 8.0).clamp(0.0, 1.0); let k = (1.12 - s.distance / 45.0).clamp(0.62, 1.0);
         let (face, mut size) = match s.kind { ScrapKind::Child => (Typeface::Hand, 20.0), ScrapKind::Overheard => (Typeface::Hand, 14.5), _ => (Typeface::Hand, 17.5) };
-        if s.mood == Mood::Fear { size *= 0.84; } if s.mood == Mood::Anger { size *= 1.08; } size *= k;
+        if s.mood == Mood::Fear { size *= 0.84; }
+        if s.mood == Mood::Anger { size *= 1.08; } size *= k;
         let lh = size * 1.32; let max_w = (if s.kind == ScrapKind::Overheard { 170.0 } else { 230.0 }) * k;
         // Break into at most five lines.
         let mut lines = [(0usize, 0usize); 5]; let mut n = 0; let b = s.text.as_bytes(); let space = self.measure(" ", face, size); let (mut start, mut end, mut pen, mut i, mut widest) = (0, 0, 0.0f32, 0, 0.0f32);
@@ -43,7 +44,8 @@ impl Scribe {
         let side = if h01(s.seed, 1, 3) > 0.5 { 1.0 } else { -1.0 }; let cx = (mouth[0] + side * w * 0.32).clamp(w * 0.5 + 6.0, (canvas[0] - w * 0.5 - 6.0).max(w * 0.5 + 6.0)); let top = (mouth[1] - 20.0 * k - h).clamp(6.0, (canvas[1] - h - 6.0).max(6.0));
         let r = Rect::new((cx - w * 0.5).round(), top.round(), w, h); let c = r.center();
         // The whole scrap tilts a little; anger shakes it once.
-        let mut rot = (h01(s.seed, 2, 3) - 0.5) * 0.07; if s.mood == Mood::Anger && s.age < 0.5 { rot += (s.age * 42.0).sin() * 0.07 * (1.0 - s.age / 0.5); } if s.mood == Mood::Curiosity { rot -= 0.03; }
+        let mut rot = (h01(s.seed, 2, 3) - 0.5) * 0.07; if s.mood == Mood::Anger && s.age < 0.5 { rot += (s.age * 42.0).sin() * 0.07 * (1.0 - s.age / 0.5); }
+        if s.mood == Mood::Curiosity { rot -= 0.03; }
         sink(Draw::Transform { m: rot_about(rot, c) });
         let awe = s.mood == Mood::Awe; let a8 = |v: f32| (v * alpha).clamp(0.0, 255.0) as u8;
         let (edge, sides) = match (s.kind, s.mood) { (ScrapKind::Overheard, _) => (Edge::Dotted, SIDES_ALL), (_, Mood::Anger) => (Edge::Jagged, SIDES_ALL), (_, Mood::Fear) => (Edge::Torn, SIDES_ALL), _ => (Edge::Torn, SIDE_LEFT | SIDE_RIGHT) };
@@ -60,7 +62,7 @@ impl Scribe {
         for (li, (a, b2)) in lines[..n].iter().enumerate() {
             let base = r.y + pad_y + li as f32 * lh + (lh - (m.ascent + m.descent)) * 0.5 + m.ascent; let mut x = r.x + pad_x;
             for word in s.text[*a..*b2].split(' ') {
-                if word.is_empty() { continue; } let ww = self.measure(word, face, size); wi += 1;
+                if word.is_empty() { continue; } let room = (r.right() - pad_x - x + 1.0).max(0.0); let ww = self.measure(word, face, size).min(room); wi += 1; if room < size * 0.5 { break; }
                 let scribbled = far > 0.0 && h01(wi, 5, s.seed) < far * 1.15;
                 if scribbled {
                     // Too far to read: the word is only the shape of handwriting.
@@ -69,7 +71,7 @@ impl Scribe {
                         path_curves(&pen, &pts[..steps + 1], false, true, clip, 1.0, budget, sink); }
                     gi += word.chars().count();
                 } else {
-                    self.quads.clear(); self.emit(word, face, size, x, base, f32::MAX); let quads = std::mem::take(&mut self.quads);
+                    self.quads.clear(); self.emit(word, face, size, x, base, room); let quads = std::mem::take(&mut self.quads);
                     for q in &quads { if gi >= shown { break; } let i = gi as u32; gi += 1; let (mut dx, mut dy, mut gr) = (0.0, (h01(i, 1, s.seed) - 0.5) * 0.07 * size, (h01(i, 2, s.seed) - 0.5) * 0.08);
                         match s.mood { Mood::Joy => dy += (i as f32 * 0.9 + s.age * 6.0).sin() * 0.11 * size, Mood::Fear => { dy += (i as f32 * 1.7).sin() * 0.06 * size; gr += (i as f32 * 2.3).sin() * 0.06; } Mood::Anger => gr += (h01(i, 6, s.seed) - 0.5) * 0.1, _ => {} }
                         if s.kind == ScrapKind::Spell { dx += (h01(i, 7, s.seed) - 0.5) * 26.0 * (1.0 - settle); dy += (h01(i, 8, s.seed) - 0.5) * 10.0 * (1.0 - settle); gr += (h01(i, 9, s.seed) - 0.5) * 1.2 * (1.0 - settle); }

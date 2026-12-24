@@ -186,13 +186,21 @@ impl MindState {
             if self.ledger.take_food() { self.people[v as usize].add_need(HUNGER, 40); }
             else if self.people[v as usize].near_player { self.bark(v, "hungry", &Slots::default(), tick, ops); }
         }
+        // Anyone who has to go out takes the bar off their own door first.
+        if !self.works.bars.is_empty() && !matches!(act, Activity::Sleep | Activity::Hide | Activity::Eat) { self.unbar(v); }
         // Mood.
         let old_mood = self.people[v as usize].mood;
         self.update_mood(v, w);
         let mood = self.people[v as usize].mood;
         if mood != old_mood { let p = &self.people[v as usize]; if p.loaded { ops.push(Op::SetMood { who: p.id, mood: mood.face(), strength: p.mood_val.unsigned_abs().min(100) }); } }
         // The thing they do when nobody is looking.
-        if act == Activity::Secret && self.people[v as usize].secret_day != self.day + 1 { self.do_secret(v, tick, ops); }
+        if act == Activity::Secret {
+            // The deed is done once they are there (or, if the way is blocked, by the middle of their hour).
+            let spot = self.secret_spot(v);
+            let (there, half) = { let p = &self.people[v as usize]; (!p.loaded || dist2(p.pos, spot) <= 36, self.secret_of(p).is_some_and(|s| !in_window(h, s.0.from, (s.0.from + s.0.to) / 2.0))) };
+            if (there || half) && self.people[v as usize].secret_day != self.day + 1 { self.do_secret(v, tick, ops); }
+            if there { self.secret_seen(v, ops); }
+        }
         self.people[v as usize].activity = act;
         if info.is_none() { let pos = self.schedule_pos(v, act); self.people[v as usize].pos = pos; }
         // Tell the body where to go.
@@ -261,7 +269,9 @@ impl MindState {
             Activity::Work | Activity::Trade => (GoalKind::Work, p.work), Activity::Haul => (GoalKind::Seek, self.meeting_place()), Activity::Gather => (GoalKind::Gather, self.gather_spot(v)),
             Activity::Socialize => {
                 // Nearest friend who is up and about, else the square.
-                let friend = p.rel.iter().filter(|r| r.other < PLAYER && r.affinity >= 20 && self.people[r.other as usize].loaded && self.people[r.other as usize].activity.can_talk() && dist2(self.people[r.other as usize].pos, p.pos) <= 40 * 40 && dist2(self.people[r.other as usize].pos, self.square) <= 50 * 50).max_by_key(|r| (r.affinity, std::cmp::Reverse(r.other))).map(|r| r.other);
+                let friend = p.rel.iter().filter(|r| r.other < PLAYER && r.affinity >= 20 && self.people[r.other as usize].loaded && self.people[r.other as usize].activity.can_talk() && dist2(self.people[r.other as usize].pos, p.pos) <= 40 * 40 && dist2(self.people[r.other as usize].pos, self.square) <= 50 * 50
+                    // Nobody follows a friend down a cellar or up onto a roof.
+                    && (self.people[r.other as usize].pos.y - self.square.y).abs() <= 2).max_by_key(|r| (r.affinity, std::cmp::Reverse(r.other))).map(|r| r.other);
                 match friend { Some(f) => { target = self.people[f as usize].id; (GoalKind::Talk, self.people[f as usize].pos) } None => (GoalKind::Wander, self.gather_spot(v)) }
             }
             Activity::Worship => (GoalKind::Worship, self.factions.get(p.faith as usize).filter(|f| f.alive).map(|f| f.shrine).unwrap_or(p.home)),
@@ -433,13 +443,15 @@ impl MindState {
         // Caught by whoever is lying in wait.
         let watchers: ArrayVec<Vid, 8> = (0..self.people.len() as Vid).filter(|o| self.people[*o as usize].watch == v && self.people[*o as usize].activity == Activity::Watch).collect();
         for o in watchers { self.catch(v, o, tick, ops); }
-        // Or by you.
+    }
+    /// You walk in on someone at the thing they hide.
+    fn secret_seen(&mut self, v: Vid, ops: &mut Vec<Op>) {
         let p = &self.people[v as usize];
-        if p.loaded && self.player.seen && dist2(p.pos, self.player.pos) <= 100 && p.secret_state & S_PLAYER_KNOWS == 0 {
-            self.people[v as usize].secret_state |= S_PLAYER_KNOWS;
-            if !s.caught.is_empty() { self.people[v as usize].bark_cd = 0; self.utter(v, tidy(&s.caught), false, ops); self.bark_tick = now; }
-            self.people[v as usize].add_need(SAFETY, -20);
-        }
+        if !(p.loaded && self.player.seen && dist2(p.pos, self.player.pos) <= 100 && (p.pos.y - self.player.pos.y).abs() <= 6 && p.secret_state & S_PLAYER_KNOWS == 0) { return; }
+        let Some((s, _)) = self.secret_of(p) else { return; };
+        self.people[v as usize].secret_state |= S_PLAYER_KNOWS;
+        if !s.caught.is_empty() { self.people[v as usize].bark_cd = 0; self.utter(v, tidy(&s.caught), false, ops); self.bark_tick = self.now; }
+        self.people[v as usize].add_need(SAFETY, -20);
     }
     /// The standing facts of a secret ("jun stole from dov") exist while it goes on.
     pub(crate) fn refresh_facts(&mut self, v: Vid) {

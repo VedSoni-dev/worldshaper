@@ -376,6 +376,7 @@ fn real_local_qwen() {
                 AiReply::Flavor { title, text, .. } => eprintln!("  {name}: {title:?} / {text:?}"),
                 AiReply::World { settings: s, truth, .. } => eprintln!("  {name}: sea {} gravity {} {:?} {:?} {:?} truth {truth:?}", s.sea_level, s.gravity_pct, s.terrain, s.biomes, s.size),
                 AiReply::Failed { .. } => eprintln!("  {name}: failed ({:?})", ai.last_error()),
+                other => eprintln!("  {name}: {other:?}"),
             }
         }
         times.sort();

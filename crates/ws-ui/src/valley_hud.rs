@@ -12,12 +12,11 @@ use crate::widgets::*;
 use std::fmt::Write;
 use ws_types::*;
 
-const HEMP: u32 = 0x8B7355;
-fn mood_of(word: &str) -> Mood { let w = word.to_lowercase(); if w.contains("ang") || w.contains("furious") { Mood::Anger } else if w.contains("fear") || w.contains("afraid") || w.contains("scared") { Mood::Fear } else if w.contains("sad") || w.contains("sorrow") || w.contains("grie") { Mood::Sorrow } else if w.contains("joy") || w.contains("happy") || w.contains("glad") { Mood::Joy } else if w.contains("awe") || w.contains("devout") || w.contains("rever") { Mood::Awe } else if w.contains("curious") { Mood::Curiosity } else if w.contains("disgust") { Mood::Disgust } else { Mood::Content } }
+fn mood_of(word: &str) -> Mood { struct W<'a>(&'a str); impl W<'_> { fn contains(&self, n: &str) -> bool { crate::sketch::find_ci(self.0, n).is_some() } } let w = W(word); if w.contains("ang") || w.contains("furious") { Mood::Anger } else if w.contains("fear") || w.contains("afraid") || w.contains("scared") { Mood::Fear } else if w.contains("sad") || w.contains("sorrow") || w.contains("grie") { Mood::Sorrow } else if w.contains("joy") || w.contains("happy") || w.contains("glad") { Mood::Joy } else if w.contains("awe") || w.contains("devout") || w.contains("rever") { Mood::Awe } else if w.contains("curious") { Mood::Curiosity } else if w.contains("disgust") { Mood::Disgust } else { Mood::Content } }
 
 impl GameUi {
     /// Cream words written straight onto the world, with a soft shadow so they read on anything.
-    fn over_world(ui: &mut Ui, x: f32, y: f32, s: &str, face: Typeface, size: f32, alpha: f32) -> f32 { let mut w = 0.0; ui.with_alpha(alpha, |ui| ui.with_text_shadow(|ui| { w = ui.write(x, y, s, face, size, rgb(CREAM)); })); w }
+    fn over_world(ui: &mut Ui, x: f32, y: f32, s: &str, face: Typeface, size: f32, alpha: f32) -> f32 { let mut w = 0.0; ui.with_alpha(alpha, |ui| ui.with_text_shadow(|ui| { let room = (ui.canvas().w - x - 12.0).clamp(40.0, 700.0); w = ui.write_max(x, y, s, face, size, rgb(CREAM), room); })); w }
 
     pub(crate) fn v_hud(&mut self, ui: &mut Ui, snap: &Snapshot, hud: &HudView, app: &AppSettings) {
         let l = layout::hud(ui.canvas()); let quiet = self.overlay != Overlay::None; let reg = self.reg.clone(); let cream = rgb(CREAM);
@@ -55,7 +54,7 @@ impl GameUi {
         // Something forming: a pencil drawing that keeps starting over, and a line in a hand.
         if !matches!(self.overlay, Overlay::Death) {
             let mut y = l.forming.y;
-            if let Some((what, p)) = hud.crafting { let name = reg.recipe(what).map(|r| reg.name(r.output.0)).unwrap_or("something"); let s = tmp!("Making {}", name.to_lowercase()); let w = ui.face_measure(&s, Typeface::Hand, 17.0); let x = l.forming.right() - w;
+            if let Some((what, p)) = hud.crafting { let name = reg.recipe(what).map(|r| reg.name(r.output.0)).unwrap_or("something"); let mut s = tmp!("Making "); for ch in name.chars().take(40) { for l in ch.to_lowercase() { let _ = s.try_push(l); } } let w = ui.face_measure(&s, Typeface::Hand, 17.0); let x = l.forming.right() - w;
                 Self::over_world(ui, x, y, &s, Typeface::Hand, 17.0, 1.0); ui.stroke_line(&Pen::new(InkKind::Ink, 1.6, cream).progress(p.clamp(0.02, 1.0)).wobble(0.4), [x, y + 25.0], [x + w, y + 25.0]); y += 36.0; }
             for (i, f) in self.forming.iter().enumerate().take(3) {
                 let a = (f.left / 0.4).min(1.0); let w = ui.face_measure(&f.label, Typeface::Hand, 17.0); let x = l.forming.right() - w; Self::over_world(ui, x, y, &f.label, Typeface::Hand, 17.0, a);
@@ -191,7 +190,7 @@ impl GameUi {
             let trust = if t.trust > 70 { "and takes your word" } else if t.trust > 35 { "and half believes you" } else { "and doubts what you say" };
             let mut need = 0.0; for ch in t.chips.iter().take(4) { need += (ui.face_measure(ch, Typeface::Text, 15.5) + 48.0).min(210.0) + 10.0; } let up = if need > strip.w - 2.0 { 36.0 } else { 0.0 };
             let x = Self::over_world(ui, strip.x + 4.0, strip.y - 104.0 - up, &t.name, Typeface::Fell, 24.0, 1.0);
-            Self::over_world(ui, strip.x + 14.0 + x, strip.y - 98.0 - up, &tmp!("{}, {} {}", t.job.to_lowercase(), word, trust), Typeface::TextItalic, 16.0, 0.95);
+            Self::over_world(ui, strip.x + 14.0 + x, strip.y - 98.0 - up, &{ let mut s = crate::game::Tmp::new(); for ch in t.job.chars().take(40) { for l in ch.to_lowercase() { let _ = s.try_push(l); } } let _ = write!(s, ", {word} {trust}"); s }, Typeface::TextItalic, 16.0, 0.95);
             // What they took from your words: a drawing that fills with ink the more they believe it.
             if let Some((claim, pct)) = t.beliefs.last() {
                 let b = Rect::new(strip.right() - 196.0, strip.y - 150.0 - up, 196.0, 62.0); let p = (*pct as f32 / 100.0).clamp(0.0, 1.0);

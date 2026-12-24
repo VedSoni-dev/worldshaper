@@ -203,7 +203,7 @@ impl GiftState {
             EventKind::Exploded { .. } if near => f(self, "exploded", at),
             EventKind::Hurt { who, species, kind, .. } => {
                 if *who == EntityId::PLAYER { f(self, "hurt_by", here.about(k(damage_name(*kind)))); if *kind == DamageKind::Shock && self.weather == WeatherKind::Storm { f(self, "struck", here); } }
-                else if mine && reg.tags(Thing::creature(*species)).contains(&k("giant")) && !self.mercy.iter().any(|m| m.who == *who) && self.mercy.len() < 4 { self.mercy.push(Mercy { who: *who, species: *species, since: ev.tick, low: false }); }
+                else if mine && { let t = reg.tags(Thing::creature(*species)); t.contains(&k("giant")) || t.contains(&k("predator")) } && !self.mercy.iter().any(|m| m.who == *who) && self.mercy.len() < 4 { self.mercy.push(Mercy { who: *who, species: *species, since: ev.tick, low: false }); }
             }
             EventKind::Killed { who, species } => { self.mercy.retain(|m| m.who != *who); if mine { f(self, "killed", at.thing(Thing::creature(*species))); } }
             EventKind::Tamed { species, .. } if mine => { self.meet(Thing::creature(*species), ev.pos, reg, d, pct); f(self, "tamed", at.thing(Thing::creature(*species))); }

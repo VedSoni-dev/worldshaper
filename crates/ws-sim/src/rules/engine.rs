@@ -240,8 +240,6 @@ pub struct Mods { /** (prop index, total drift) of permanent changes */ pub perm
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Saved {
     pub buckets: BTreeMap<u64, Bucket>,
-    /// (cooldown owner, rule uid) -> first tick it may run again.
-    pub cool: BTreeMap<(u64, u64), u64>,
     /// (scope, scope key, id) -> value.
     pub counters: BTreeMap<(u8, i64, Sym), i32>,
     /// Rules taught to an entity, by rule name.
@@ -333,6 +331,8 @@ pub struct Queues {
     pub secs: Vec<SecSave>, pub stale: bool, pub rescan: bool,
     /// Signals rules emitted this tick: they are also world facts, and must not come back in as triggers.
     pub emitted: Vec<(Sym, BlockPos)>,
+    /// Running cooldowns, sorted: ((cooldown owner, rule uid), first tick it may run again).
+    pub cool: Vec<((u64, u64), u64)>,
 }
 
 /// Effective properties of a block where it stands: the registry's, or a local copy changed by laws that hold there.
@@ -377,6 +377,8 @@ pub struct Engine {
     every: Vec<Vec<(BlockPos, u64)>>, every_set: FxHashSet<BlockPos>,
     pub(crate) booms: Vec<Boom>,
     pub(crate) emitted: Vec<(Sym, BlockPos)>,
+    /// (cooldown owner, rule uid) -> first tick it may run again. Looked up only, never walked in order.
+    pub(crate) cool: FxHashMap<(u64, u64), u64>,
     pub(crate) boom_waiting: bool,
     pub(crate) matured: Vec<BlockPos>,
     pub(crate) water_slow: bool,
@@ -452,7 +454,6 @@ impl Engine {
         let sv = &mut self.sv;
         for b in sv.buckets.values_mut() { b.fatigue = b.fatigue.min(4); b.acc = b.acc.min(l::BUDGET_CAP as u32 * TOKEN); }
         while sv.buckets.len() > 8192 { sv.buckets.pop_last(); }
-        while sv.cool.len() > COOLDOWNS { sv.cool.pop_last(); }
         while sv.counters.len() > 8192 { sv.counters.pop_last(); }
         while sv.learned.len() > l::ENTITIES { sv.learned.pop_last(); }
         for v in sv.learned.values_mut() { v.truncate(4); }
@@ -476,6 +477,7 @@ impl Engine {
             every: self.every.clone(), booms: self.booms.clone(), boom_waiting: self.boom_waiting, matured: self.matured.clone(), water_slow: self.water_slow,
             scan_q: self.scan_q.iter().copied().collect(), catch_q: self.catch_q.iter().copied().collect(), rt_cursor: self.rt_cursor as u32,
             secs, stale: self.stale, rescan: self.rescan, emitted: self.emitted.clone(),
+            cool: { let mut v: Vec<_> = self.cool.iter().map(|(k, r)| (*k, *r)).collect(); v.sort_unstable(); v },
         }
     }
     /// An engine that continues from saved state. Sizes are clamped: the bytes may be hostile.
@@ -500,6 +502,8 @@ impl Engine {
         (e.stale, e.rescan) = (q.stale, q.rescan);
         q.emitted.truncate(64);
         e.emitted = q.emitted;
+        q.cool.truncate(COOLDOWNS);
+        e.cool = q.cool.into_iter().collect();
         e.sanitize();
         e
     }
@@ -1191,7 +1195,7 @@ impl Engine {
             let name = name_of(&ix.reg, cr.owner);
             w.history("The valley pushes back".into(), format!("The valley pushes back against {name}: it tried to multiply faster than the land allows, and the land has stopped listening."), BlockPos::default(), cr.owner);
         }
-        if now & 63 == 0 { self.sv.cool.retain(|_, ready| *ready > now); }
+        if now & 63 == 0 { self.cool.retain(|_, ready| *ready > now); }
         if now & 255 == 0 {
             if self.burning == 0 { self.burning_in.clear(); }
         }

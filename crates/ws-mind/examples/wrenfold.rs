@@ -89,7 +89,7 @@ fn main() {
                 let Some(e) = w.ents.get(p.id) else { continue; };
                 let t = tally.entry(p.id.0).or_default();
                 let (home_d, work_d, sq_d) = (flat(e.pos, p.home), flat(e.pos, p.work), flat(e.pos, square));
-                let whereabouts = if home_d < 2.5 { "home".to_string() } else if work_d < 4.0 { "work".to_string() } else if sq_d < 9.0 { "square".to_string() } else { format!("{:.0},{:.0}", e.pos.x, e.pos.z) };
+                let whereabouts = if home_d < 2.5 { "home".to_string() } else if work_d < 4.0 { "work".to_string() } else if sq_d < 9.0 { "square".to_string() } else { format!("{:.0},{:.0},{:.0}", e.pos.x, e.pos.y, e.pos.z) };
                 match p.activity {
                     Activity::Sleep => { t.sleep_hours += 1; if home_d < 1.6 && e.anim == Anim::Sleep { t.in_bed += 1; } }
                     Activity::Work | Activity::Trade => { t.work_hours += 1; if work_d < 4.0 { t.at_work += 1; } }

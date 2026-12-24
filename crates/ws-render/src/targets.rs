@@ -140,6 +140,7 @@ pub(crate) fn make_shared(gpu: &Gpu) -> Shared {
     let nview = ntex.create_view(&wgpu::TextureViewDescriptor::default());
 
     let material_buffer = gpu.buffer("materials", (material::MAX_MATERIALS * std::mem::size_of::<material::MaterialGpu>()) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
+    let lights_buf = gpu.buffer("moving lights", crate::lights::LightSink::GPU_BYTES, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
     let scene_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("scene"), entries: &[
         tex_entry(0, fs, wgpu::TextureViewDimension::D2Array, wgpu::TextureSampleType::Depth),
         samp_entry(1, fs, wgpu::SamplerBindingType::Comparison),
@@ -147,12 +148,13 @@ pub(crate) fn make_shared(gpu: &Gpu) -> Shared {
         samp_entry(3, fs, wgpu::SamplerBindingType::Filtering),
         tex_entry(4, fs, wgpu::TextureViewDimension::D2, FLOAT_TEX),
         storage_entry(5, all),
+        storage_entry(6, fs),
     ] });
     let scene = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("scene"), layout: &scene_layout, entries: &[
-        bind_tex(0, &shadow_view), bind_samp(1, &shadow_sampler), bind_tex(2, &pview), bind_samp(3, &linear_repeat), bind_tex(4, &nview), bind_buf(5, &material_buffer)] });
+        bind_tex(0, &shadow_view), bind_samp(1, &shadow_sampler), bind_tex(2, &pview), bind_samp(3, &linear_repeat), bind_tex(4, &nview), bind_buf(5, &material_buffer), bind_buf(6, &lights_buf)] });
     let mat_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("materials"), entries: &[storage_entry(5, all)] });
     let mat_bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("materials"), layout: &mat_layout, entries: &[bind_buf(5, &material_buffer)] });
-    Shared { globals_layout, globals_main, globals_shadow, scene_layout, scene, linear_clamp, linear_repeat, nearest_clamp, shadow_sampler, shadow_view, material_buffer, globals_buf, globals_rain, rain_view, rain_layout, rain_bind, mat_layout, mat_bind,
+    Shared { globals_layout, globals_main, globals_shadow, scene_layout, scene, linear_clamp, linear_repeat, nearest_clamp, shadow_sampler, shadow_view, material_buffer, globals_buf, globals_rain, rain_view, rain_layout, rain_bind, mat_layout, mat_bind, lights_buf,
         shadow_layers: [layer_view(&shadow_tex, 0), layer_view(&shadow_tex, 1)] }
 }
 

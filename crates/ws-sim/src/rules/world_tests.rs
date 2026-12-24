@@ -121,3 +121,92 @@ fn real_world_fire_water_and_growth() {
     assert!(n > 10 && w.block(at.up()) == log, "a tree with a crown, {n} leaves");
     println!("real world: {} of 4 logs burnt ({ignitions} ignitions) and the fire ended, water flowed and drained, a sapling grew a tree with {n} leaves", 4 - left);
 }
+
+/// Fire, flowing water and a column of sand in flight, a few cells from the player. The same in every world.
+fn busy_site(w: &mut World) -> BlockPos {
+    let reg = w.reg.clone();
+    let id = |k: &str| { let b = reg.block_id(Sym::new(k)); assert!(!b.is_air(), "content has no {k}"); b };
+    let (px, pz) = (w.player.pos.x as i32, w.player.pos.z as i32);
+    let o = BlockPos::new(px + 6, w.stand_y(px + 6, pz + 6).unwrap() + 12, pz + 6);
+    for dy in -2..30 { for dx in -2..14 { for dz in -2..14 { w.set_cell(o.offset(dx, dy, dz), Cell::AIR); } } }
+    for dx in 0..12 { for dz in 0..12 { w.set_cell(o.offset(dx, 0, dz), Cell::new(id("stone"))); } }
+    for dx in 0..6 { for dy in 1..4 { w.set_cell(o.offset(dx, dy, 1), Cell::new(id("paleleaf_log"))); } }
+    w.set_cell(o.offset(9, 1, 9), Cell::new(id("water")));
+    for dy in 8..20 { w.set_cell(o.offset(3, dy, 8), Cell::new(id("sand"))); w.set_cell(o.offset(8, dy, 3), Cell::new(id("sand"))); }
+    assert!(crate::natives::ignite(w, o.offset(0, 1, 1), EntityId::PLAYER));
+    o
+}
+fn voxel_hash(w: &World, o: BlockPos) -> u64 {
+    let mut h = 0u64;
+    for dy in -14..32 { for dx in -8..20 { for dz in -8..20 { let c = w.get_cell(o.offset(dx, dy, dz)); if !c.is_air() { h = rng::hash2(h, (c.0 as u64) << 24 ^ ((dx + 8) as u64) << 16 ^ ((dy + 14) as u64) << 8 ^ (dz + 8) as u64); } } } }
+    h
+}
+
+/// Proof for "a loaded world goes on exactly as if it had never been saved": one world runs straight
+/// through, its twin is saved and loaded four times while logs burn, water runs off a slab and sand is in
+/// the air. Every saved blob, every voxel around the site and every entity must come out the same.
+#[test]
+fn real_world_load_equals_never_having_saved() {
+    let run = |w: &mut World, n: u64| for _ in 0..n { settle(w); w.advance(&[]); };
+    let (mut a, mut b) = (quiet_world(), quiet_world());
+    let (oa, ob) = (busy_site(&mut a), busy_site(&mut b));
+    assert_eq!(oa, ob);
+    let mut seen = (false, false, false, false);
+    for (k, gap) in [3u64, 9, 30, 120].into_iter().enumerate() {
+        run(&mut a, gap); run(&mut b, gap);
+        let q = b.rules.0.queues();
+        seen.0 |= q.wheels[1].iter().any(|s| !s.is_empty());
+        seen.1 |= q.wheels[0].iter().any(|s| !s.is_empty());
+        seen.2 |= b.ents.list.iter().any(|e| e.alive && e.kind == EntKind::FallingBlock);
+        seen.3 |= !q.events.is_empty();
+        let parts = b.save();
+        let sections = b.take_dirty();
+        let mut c = World::load(parts).expect("load");
+        c.restore_sections(sections);
+        settle(&mut c);
+        assert_eq!(a.tick, c.tick);
+        assert_eq!(voxel_hash(&a, oa), voxel_hash(&c, oa), "voxels differ right after load {k}");
+        b = c;
+    }
+    assert!(seen.0 && seen.1 && seen.2, "the saves should have caught fire, water and sand under way: {seen:?}");
+    run(&mut a, 600); run(&mut b, 600);
+    assert_eq!(voxel_hash(&a, oa), voxel_hash(&b, oa), "the voxels around the site");
+    let (pa, pb) = (a.state_hash_parts(), b.state_hash_parts());
+    for (x, y) in pa.iter().zip(&pb) { assert_eq!(x, y, "saved blob {} differs", x.0); }
+    assert_eq!(a.state_hash(), b.state_hash());
+    assert_eq!(a.rules.0.queues(), b.rules.0.queues());
+    let sand = a.reg.block_id(Sym::new("sand"));
+    let mut landed = 0;
+    for dy in -14..32 { for dx in -8..20 { for dz in -8..20 { if a.block(oa.offset(dx, dy, dz)) == sand { landed += 1; } } } }
+    println!("real world save: 4 saves with fire {}, water {}, sand in flight {}, triggers queued {}; all blobs and voxels equal after 762 ticks; {landed} of 24 sand blocks came down around the site, {} burning", seen.0, seen.1, seen.2, seen.3, a.rules.stats().burning);
+    assert!(landed >= 20 && a.ents.list.iter().all(|e| !e.alive || e.kind != EntKind::FallingBlock), "the sand should all have come down: {landed}");
+}
+
+/// A loose block that starts to fall near the player becomes a body in flight and a block again where it lands.
+#[test]
+fn real_world_sand_falls_as_bodies() {
+    let mut w = quiet_world();
+    let sand = w.reg.block_id(Sym::new("sand"));
+    let (px, pz) = (w.player.pos.x as i32, w.player.pos.z as i32);
+    let ground = w.stand_y(px + 4, pz).unwrap();
+    for dy in 0..40 { w.set_cell(BlockPos::new(px + 4, ground + dy, pz), Cell::AIR); }
+    let top = BlockPos::new(px + 4, ground + 20, pz);
+    w.set_cell(top, Cell::new(sand));
+    let mut flight = 0;
+    for _ in 0..80 {
+        settle(&mut w); w.advance(&[]);
+        let bodies: Vec<_> = w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::FallingBlock && e.block_pos().x == px + 4 && e.block_pos().z == pz).collect();
+        if let Some(e) = bodies.first() { flight += 1; assert!(e.pos.y <= top.y as f32 + 0.01 && e.pos.y >= ground as f32 - 0.01 && e.stack.thing == Thing::block(Sym::new("sand"))); assert!(w.get_cell(top).is_air()); }
+    }
+    assert_eq!(w.block(BlockPos::new(px + 4, ground, pz)), sand, "the sand lies on the ground");
+    // 20 m under gravity is about 2 s: it was seen in the air for most of that, and it did not teleport
+    assert!((20..70).contains(&flight), "in flight for {flight} ticks");
+    // far from the player the same block still falls, cell by cell, without a body
+    let far = BlockPos::new(px + 80, w.stand_y(px + 80, pz).unwrap() + 15, pz);
+    w.set_cell(far, Cell::new(sand));
+    let mut bodies = 0;
+    for _ in 0..80 { settle(&mut w); w.advance(&[]); bodies += w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::FallingBlock && e.block_pos().x == px + 80).count(); }
+    assert_eq!(bodies, 0);
+    assert!(w.get_cell(far).is_air() && w.block(BlockPos::new(px + 80, w.stand_y(px + 80, pz).unwrap() - 1, pz)) == sand);
+    println!("real world: sand was a body in flight for {flight} ticks over 20 m, and fell cell by cell 80 m away");
+}

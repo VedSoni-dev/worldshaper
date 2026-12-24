@@ -42,6 +42,13 @@ impl MindState {
         self.works.shun.iter().copied().find(|t| self.place_of(*t).is_some_and(|p| { let (x, z) = (p.x - at.x, p.z - at.z); x * x + z * z <= r * r }))
     }
 
+    /// Take the bar off this person's door (they are going out).
+    pub(crate) fn unbar(&mut self, v: Vid) {
+        let Some((x, y, z)) = crate::data::data().personas.get(self.people[v as usize].persona as usize).and_then(|p| p.door) else { return; };
+        let at = BlockPos::new(x, y, z);
+        if let Some(i) = self.works.bars.iter().position(|b| *b == at) { self.works.bars.swap_remove(i); self.works.queue.retain(|q| q.1 != at); let now = self.now; self.queue_block(now, at, Sym::new("unbar"), false); }
+    }
+
     /// Set down what is due. Called every tick; cheap when the queue is empty.
     pub(crate) fn works_step(&mut self, w: &dyn WorldRead, ops: &mut Vec<Op>) {
         if self.works.queue.is_empty() { return; }
@@ -52,6 +59,8 @@ impl MindState {
             self.works.queue.swap_remove(i);
             if at.y == 0 { let Some(y) = w.surface_y(at.x, at.z) else { continue; }; at.y = y; }
             if !w.loaded(at) { continue; }
+            // Taking a bar down: only if it is still our fence post standing there.
+            if matches!(block.as_str(), "unbar") { let fence = has(w.registry(), "fence").map(|k| w.registry().block_id(k)); if fence.is_some_and(|b| w.cell(at).block() == b) { ops.push(Op::SetBlock { at, to: Sym::new("air"), soft: false }); } continue; }
             ops.push(Op::SetBlock { at, to: block, soft });
             if block.as_str() != "air" { ops.push(Op::Fx { at, fx: Sym::new("dust"), color: 0, sound: Sym::new("place_wood") }); }
         }
@@ -180,20 +189,22 @@ impl MindState {
         }
         // Night: bar the doors after a fright. Before the baker gets up: take the bars down.
         let afraid_of_you = self.player.outcast || self.people.iter().filter(|p| !p.dead && p.rel(PLAYER).is_some_and(|r| r.fear >= 40 || r.flags & R_GRUDGE != 0)).count() * 2 >= self.people.len().max(1);
-        if h == 21 && self.works.bars.is_empty() && (self.works.alarm_day == self.day + 1 || afraid_of_you) && let Some(bar) = has(reg, "fence") {
+        if matches!(h, 21..=23) && (self.works.alarm_day == self.day + 1 || afraid_of_you) && let Some(bar) = has(reg, "fence") {
             let d = crate::data::data(); let mut said = false;
             for v in 0..self.people.len() as Vid {
                 let p = &self.people[v as usize]; if p.dead { continue; }
                 let Some((x, y, z)) = d.personas.get(p.persona as usize).and_then(|x| x.door) else { continue; };
                 let at = BlockPos::new(x, y, z);
                 if d.personas.get(p.persona as usize).is_some_and(|x| x.pool) || self.works.bars.contains(&at) || self.works.bars.is_full() { continue; }
+                // Only once everyone who lives behind that door is in for the night.
+                let all_in = self.people.iter().all(|o| o.dead || d.personas.get(o.persona as usize).and_then(|x| x.door) != Some((x, y, z)) || (matches!(o.activity, Activity::Sleep | Activity::Hide) && o.pos.dist2(o.home) <= 5 * 5));
+                if !all_in { continue; }
                 self.works.bars.push(at); self.queue_block(now + 200 + v as u32 * 15, at, bar, true);
                 if !said { said = self.bark(v, "bar", &Slots::default(), tick, ops); }
             }
         }
         if h == 3 && !self.works.bars.is_empty() {
-            let bar = has(reg, "fence").map(|k| reg.block_id(k));
-            for at in std::mem::take(&mut self.works.bars) { if bar.is_some_and(|b| w.cell(at).block() == b) || !w.loaded(at) { self.queue_block(now + 1, at, Sym::new("air"), false); } }
+            for at in std::mem::take(&mut self.works.bars) { self.queue_block(now + 1, at, Sym::new("unbar"), false); }
         }
     }
 }

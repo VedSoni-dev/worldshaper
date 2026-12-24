@@ -101,7 +101,7 @@ fn wait(ai: &Ai) -> AiReply {
     let t = Instant::now();
     loop { if let Some(r) = ai.poll() { return r; } assert!(t.elapsed() < Duration::from_secs(20), "no reply"); std::thread::sleep(Duration::from_millis(2)); }
 }
-fn until(what: &str, f: impl Fn() -> bool) { let t = Instant::now(); while !f() { assert!(t.elapsed() < Duration::from_secs(10), "never: {what}"); std::thread::sleep(Duration::from_millis(2)); } }
+fn until(what: &str, mut f: impl FnMut() -> bool) { let t = Instant::now(); while !f() { assert!(t.elapsed() < Duration::from_secs(10), "never: {what}"); std::thread::sleep(Duration::from_millis(2)); } }
 fn failed(r: &AiReply) -> bool { matches!(r, AiReply::Failed { .. }) }
 fn files(dir: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();

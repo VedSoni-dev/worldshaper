@@ -272,11 +272,11 @@ fn music_machine_plays_eight_notes_in_time() {
 #[test]
 fn lightning_battery_fills_in_a_storm_and_lights_a_lamp() {
     let mut l = Lab::with(WeatherMode::Calm);
-    // six spires in a row on top, wire down to the funnel, four crocks, a bus wire, a lamp at the far end
-    l.line((0, 19, 0), (5, 19, 0), "storm_spire"); l.wire((2, 7, 0), (2, 18, 0)); l.put((2, 6, 0), "storm_funnel");
-    l.line((1, 5, 0), (4, 5, 0), "strike_crock");
-    l.wire((1, 5, 1), (8, 5, 1)); l.put((9, 5, 1), "twitch_spring"); l.put((9, 6, 1), "glim_lamp");
-    let full = |l: &Lab| (1..5).filter(|x| l.is((*x, 5, 0), "strike_crock_full")).count();
+    // six spires in a row on top, the funnel straight under the row, four crocks under that, a bus wire, a lamp at the far end
+    l.line((0, 19, 0), (5, 19, 0), "storm_spire"); l.put((2, 18, 0), "storm_funnel");
+    l.line((1, 17, 0), (4, 17, 0), "strike_crock");
+    l.wire((1, 17, 1), (8, 17, 1)); l.put((9, 17, 1), "twitch_spring"); l.put((9, 18, 1), "glim_lamp");
+    let full = |l: &Lab| (1..5).filter(|x| l.is((*x, 17, 0), "strike_crock_full")).count();
     // a spark in clear weather only makes the funnel cough
     l.prod((2, 19, 0)); l.run(60);
     assert_eq!(full(&l), 0, "clear weather fills nothing");
@@ -287,15 +287,15 @@ fn lightning_battery_fills_in_a_storm_and_lights_a_lamp() {
     l.weather(WeatherKind::Clear, 40_000);
     l.run(40);
     // uncork the crock farthest from the lamp
-    l.use_block((1, 5, 0));
+    l.use_block((1, 17, 0));
     let t = l.now();
-    let lit = l.until(60, "lamp lit", |l| l.is((9, 6, 1), "glim_lamp_lit"));
+    let lit = l.until(60, "lamp lit", |l| l.is((9, 18, 1), "glim_lamp_lit"));
     let mut handovers = Vec::new(); let mut live = 1;
     loop {
         l.tick();
-        let now_live = (1..5).position(|x| l.is((x, 5, 0), "strike_crock_live")).map(|i| i + 1);
+        let now_live = (1..5).position(|x| l.is((x, 17, 0), "strike_crock_live")).map(|i| i + 1);
         if let Some(k) = now_live && k != live { handovers.push(l.now() - t); live = k; }
-        if !l.is((9, 6, 1), "glim_lamp_lit") { break; }
+        if !l.is((9, 18, 1), "glim_lamp_lit") { break; }
         assert!(l.now() - t < 20_000, "lamp never went out");
     }
     let dark = l.now() - t;
@@ -303,7 +303,7 @@ fn lightning_battery_fills_in_a_storm_and_lights_a_lamp() {
     println!("battery: crocks filled at storm ticks {fills:?}; lamp lit {lit} ticks after uncorking, handovers at {handovers:?}, dark at {dark}; refused {refused}");
     assert_eq!(handovers.len(), 3, "each crock hands over to the next");
     assert!(dark > 12_000, "four crocks must light the lamp for over ten minutes without a gap, got {dark}");
-    assert!((1..5).all(|x| l.is((x, 5, 0), "strike_crock")), "all four end empty");
+    assert!((1..5).all(|x| l.is((x, 17, 0), "strike_crock")), "all four end empty");
     assert_eq!(refused, 0, "the machine must stay inside its budgets");
 }
 

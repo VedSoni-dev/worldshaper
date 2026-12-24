@@ -164,6 +164,7 @@ pub struct Renderer {
     /// When the current flash began (`FrameInput::time`).
     flash_t0: f32,
     hook_error: Option<String>,
+    lights: crate::lights::LightSink,
 }
 
 fn quality_of(s: &AppSettings, step: u8) -> QualityState {
@@ -213,6 +214,9 @@ fn report_hook_failure(when: &str, e: &str) {
 }
 
 impl Renderer {
+    /// Cast a moving light at world position `pos`: linear `color` (about 1.0 = a torch), reaching `radius` metres, fading
+    /// out over `ttl` seconds (`ttl <= 0`: this frame only). The 32 strongest near the camera light terrain, water and foliage.
+    pub fn add_light(&mut self, pos: Vec3, color: [f32; 3], radius: f32, ttl: f32) { self.lights.add(pos, color, radius, ttl); }
     /// Why the entity, particle and UI passes are missing, when they failed to build. The world still renders.
     pub fn hook_error(&self) -> Option<&str> { self.hook_error.as_deref() }
     /// `window` None = offscreen (bots, bench, thumbnails).
@@ -251,7 +255,7 @@ impl Renderer {
         Ok(Renderer { gpu, surface: init.surface, config: init.config, shared, lay, pipes, targets, sections, lod, passes, settings: s.clone(), q_step: 0, quality, registry: None, materials,
             globals: bytemuck::Zeroable::zeroed(), frame_no: 0, out_size, c1_center: DVec3::ZERO, c1_light: Vec3::Y, c1_valid: false, c1_age: 0, light_prev: Vec3::Y, shake: 0.0, ripple: None, cloud_off: [0.0; 2],
             last: None, timer, thumb, stats: FrameStats::default(), split: CpuSplit::default(), needs_configure: false,
-            rain_center: DVec3::ZERO, rain_valid: false, rain_age: 0, bolt: [0.0, -1.0, 0.0], bolt_prev: 0.0, flash_t0: -1.0e9, hook_error })
+            rain_center: DVec3::ZERO, rain_valid: false, rain_age: 0, bolt: [0.0, -1.0, 0.0], bolt_prev: 0.0, flash_t0: -1.0e9, hook_error, lights: crate::lights::LightSink::new() })
     }
 
     fn rebuild_targets(&mut self) {
@@ -307,7 +311,7 @@ impl Renderer {
         self.lod.insert(t, c);
     }
     pub fn clear_world(&mut self) {
-        self.sections.clear(); self.lod.clear(); self.c1_valid = false; self.ripple = None; self.shake = 0.0;
+        self.sections.clear(); self.lod.clear(); self.c1_valid = false; self.ripple = None; self.shake = 0.0; self.lights.clear();
         for p in &mut self.passes { p.clear_world(); }
     }
     /// Fx, Forming, Ripple, Shake, Bubble.
@@ -541,9 +545,20 @@ impl Renderer {
             if frame_view.is_none() { self.stats.cpu_ms = t0.elapsed().as_secs_f32() * 1000.0; return self.stats; }
         }
 
+        // moving lights: whatever was asked for since the last frame (passes add theirs in `prepare`, so those show one
+        // frame later), plus everything in the snapshot that glows
+        for e in &f.snap.ents {
+            if e.glow == 0 { continue; }
+            let at = e.prev.lerp(e.pos, f.alpha.clamp(0.0, 1.0)) + Vec3::new(0.0, 0.6 * e.scale.clamp(0.2, 4.0), 0.0);
+            let k = e.glow.min(15) as f32 / 15.0;
+            let c = if e.tint & 0xFF_FFFF != 0 { let t = material::srgb_to_linear(e.tint); let m = t[0].max(t[1]).max(t[2]).max(0.05); [t[0] / m, t[1] / m, t[2] / m] } else { [1.0, 0.72, 0.42] };
+            self.lights.add(at, c.map(|v| v * (0.4 + 1.1 * k)), 2.0 + 9.0 * k, 0.0);
+        }
+        let light_bytes = self.lights.build(cam.pos, f.dt);
+        self.gpu.queue.write_buffer(&self.shared.lights_buf, 0, light_bytes);
         let gpu = &self.gpu;
         let ctx = FrameCtx { shared: &self.shared, cam, cam_block, view_proj, view, proj, shadow_vp, frustum, time: now, dt: f.dt, frame: self.frame_no, render_size: self.targets.render, out_size: self.out_size, quality: q,
-            sky: &f.snap.sky, globals: &self.globals, visible: &self.sections };
+            sky: &f.snap.sky, globals: &self.globals, lights: &self.lights, visible: &self.sections };
         let mut enc = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         let timer_slot = self.timer.begin(&mut enc);
         let mut stage_mask = 0u32;
@@ -744,7 +759,7 @@ impl Renderer {
             let view = tex.create_view(&Default::default());
             {
                 let ctx = FrameCtx { shared: &self.shared, cam: last.cam, cam_block: last.cam_block, view_proj: last.view_proj, view: last.view, proj: last.proj, shadow_vp: last.shadow_vp, frustum: Frustum::from_view_proj(&last.view_proj),
-                    time: last.time, dt: last.dt, frame: self.frame_no, render_size: self.targets.render, out_size: self.out_size, quality: self.quality, sky: &last.sky, globals: &self.globals, visible: &self.sections };
+                    time: last.time, dt: last.dt, frame: self.frame_no, render_size: self.targets.render, out_size: self.out_size, quality: self.quality, sky: &last.sky, globals: &self.globals, lights: &self.lights, visible: &self.sections };
                 let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("capture replay"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })],
                     depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None });

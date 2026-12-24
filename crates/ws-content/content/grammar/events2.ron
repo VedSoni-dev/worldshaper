@@ -245,6 +245,8 @@
   "n.gi_bones_stir": [(1, Any, "times you came to the bones")],
   "t.gi_mistmother": [(1, Any, "The Mistmother rises"), (1, Any, "Fog with something in it")],
   "x.gi_mistmother": [(1, Any, "You moved the water at {place} {count} times, and made a place for mist to pool. The Mistmother came up out of it at dawn, as tall as weather. Rain follows her, and the fields are glad of it.")],
+  "c.gi_mistmother": [(1, Any, "You moved water {count} time{s} at {place}.")],
+  "n.gi_mistmother": [(1, Any, "times water was moved")],
   "o.gi_mistmother.1": [(1, Any, "Fog over {place} that does not burn off by noon."), (1, Any, "The mist at {place} stands in a column, turning slowly.")],
   "o.gi_mistmother.2": [(1, Any, "Dew on everything at {place}, at midday."), (1, Any, "The reeds at {place} bow one after another, as if something passed.")],
   "t.gi_strawking": [(1, Any, "The Straw King rises"), (1, Any, "The Straw King in your fields")],

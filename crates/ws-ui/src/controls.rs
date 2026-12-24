@@ -53,7 +53,8 @@ impl Ui {
         let w = (tw + 32.0 + if icon.is_some() { 22.0 } else { 0.0 }).max(if label.is_empty() { 36.0 } else { 72.0 }).ceil();
         let r = self.alloc(w, 36.0); let resp = self.interact(id, r);
         let (hv, ps) = (self.hover_t(id, resp.hovered), self.press_t(id, resp.held)); let (bg, fg) = self.button_colors(kind, hv, ps);
-        if self.valley() { self.vp_tag(r, label, icon, kind, hv, ps, seed_of(id)); if resp.hovered { self.cursor = Cursor::Pointer; } if resp.clicked { self.sound("click"); } self.describe(id, "Button", label, ""); return resp; }
+        if self.valley() { self.vp_tag(r, label, icon, kind, hv, ps, seed_of(id)); if resp.hovered { self.cursor = Cursor::Pointer; }
+        if resp.clicked { self.sound("click"); } self.describe(id, "Button", label, ""); return resp; }
         let hc = self.th.high_contrast && kind != ButtonKind::Primary; let (hair, hw) = (self.th.hairline, self.hair() * 2.0);
         self.with_scale(1.0 - 0.03 * ps, r.center(), |ui| {
             ui.boxed(r, 8.0, bg, if hc { hair } else { CLEAR }, hw);
@@ -94,7 +95,8 @@ impl Ui {
     pub fn menu_row(&mut self, label: &str) -> Response {
         let id = self.id(label); let r = self.alloc(0.0, 44.0); let resp = self.interact_r(id, r, -1.0);
         let on = resp.hovered || (resp.focused && self.input_kind() != InputKind::Mouse); let t = self.hover_t(id, on);
-        if self.valley() { self.vp_board(r, label, t, seed_of(id)); if resp.hovered { self.cursor = Cursor::Pointer; } if resp.clicked { self.sound("click"); } self.describe(id, "Menu item", label, ""); return resp; }
+        if self.valley() { self.vp_board(r, label, t, seed_of(id)); if resp.hovered { self.cursor = Cursor::Pointer; }
+        if resp.clicked { self.sound("click"); } self.describe(id, "Menu item", label, ""); return resp; }
         let (accent, c) = (self.th.accent, mix(self.th.ink2, self.th.ink1, t));
         if t > 0.01 { self.fill(Rect::new(r.x - 16.0, r.y + 10.0, 3.0, r.h - 20.0), 1.5, fade(accent, t)); }
         self.text_in(Rect::new(r.x + 4.0 * t, r.y, r.w - 4.0, r.h), label, TextStyle::Title2, c, Align::Left);
@@ -234,7 +236,8 @@ impl Ui {
     fn chip_at(&mut self, id: Id, r: Rect, label: &str, icon: Option<Icon>, selected: bool) -> Response {
         let resp = self.interact_r(id, r, 14.0); let (hv, ps) = (self.hover_t(id, resp.hovered), self.press_t(id, resp.held));
         let (bg, fg) = if selected { (fade(self.th.accent, 0.2 + 0.06 * hv), self.th.accent) } else { (mix(self.th.fill0, self.th.fill_hover, hv), mix(self.th.ink2, self.th.ink1, hv)) };
-        if self.valley() { self.vp_slip(r, label, icon, selected, hv, ps, seed_of(id)); if resp.hovered { self.cursor = Cursor::Pointer; } if resp.clicked { self.sound("click"); } self.describe(id, "Chip", label, if selected { "on" } else { "off" }); return resp; }
+        if self.valley() { self.vp_slip(r, label, icon, selected, hv, ps, seed_of(id)); if resp.hovered { self.cursor = Cursor::Pointer; }
+        if resp.clicked { self.sound("click"); } self.describe(id, "Chip", label, if selected { "on" } else { "off" }); return resp; }
         let (hc, hair, hw) = (self.th.high_contrast, if selected { self.th.accent } else { self.th.hairline }, self.hair() * 2.0);
         self.with_scale(1.0 - 0.03 * ps.clamp(0.0, 1.0), r.center(), |ui| {
             ui.boxed(r, 14.0, bg, if hc { hair } else { CLEAR }, hw); let mut x = r.x + 12.0;

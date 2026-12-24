@@ -202,7 +202,7 @@ fn breed(w: &mut World, e: &mut Entity, rng: &mut Rng) {
     w.ents.for_near(e.pos, 4.0, |i, o| { if mate.is_none() && o.kind == EntKind::Creature && o.def == def && o.id != me && !o.brain.has(bit::BABY) && o.brain.food >= fed && now >= o.brain.breed_at && o.brain.state != State::Dead { mate = Some(i); } });
     let Some(m) = mate else { return };
     // territory: a herd or pack only grows to the size its kind keeps; beyond that the land is taken
-    let room = w.reg.species.get(def as usize).map(|d| d.habitat.group_max.max(d.habitat.group_min).max(2) as u32 + 2).unwrap_or(6);
+    let room = if e.brain.pack != 0 { w.creatures.packs.get(e.brain.pack as usize - 1).map(|p| p.want as u32).unwrap_or(6) } else { w.reg.species.get(def as usize).map(|d| d.habitat.group_max.max(d.habitat.group_min).max(2) as u32 + 2).unwrap_or(6) };
     let mut kin = 1u32; w.ents.for_near(e.pos, if hunter { 56.0 } else { 26.0 }, |_, o| { if o.kind == EntKind::Creature && o.def == def && o.brain.state != State::Dead { kin += 1; } });
     if kin >= room { e.brain.breed_at = now + 600; return; }
     let at = (e.pos + w.ents.list[m].pos) * 0.5;
@@ -395,10 +395,17 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
         e.brain.go(State::Idle); e.brain.cd = 100;
     }
     let cur = p.get(Prop::Curious) as u32;
-    if cur > 0 && p_seen && pd > 4.0 && e.brain.cd == 0 && fear as u32 <= cur && rng.below(400) < cur { e.brain.go(State::Follow); e.brain.set(bit::CURIO, true); e.target = EntityId::PLAYER; return; }
+    let in_village = w.creatures.village_r > 0.0 && hdist(pl.pos, Vec3::from(w.creatures.village)) < w.creatures.village_r + 20.0;
+    if cur > 0 && p_seen && pd > 4.0 && e.brain.cd == 0 && fear as u32 <= cur && !(hunter && in_village) && rng.below(400) < cur { e.brain.go(State::Follow); e.brain.set(bit::CURIO, true); e.target = EntityId::PLAYER; return; }
     let vr = w.creatures.village_r; let village = Vec3::from(w.creatures.village);
     let pack = e.brain.pack as usize;
     let range = if pack != 0 { w.creatures.packs.get(pack - 1).map(|p| p.r as f32).unwrap_or(40.0) } else { 40.0 };
+    // wild hunters keep clear of where people live
+    if hunter && vr > 0.0 && owner.is_none() && !enraged && hdist(village, pos) < vr + 20.0 && st0 != State::Return {
+        let away = (Vec3::new(pos.x - village.x, 0.0, pos.z - village.z)).normalize_or_zero();
+        let h = e.brain.home.center(); let d = if hdist(h, village) > vr + 30.0 { h } else { pos + away * 30.0 };
+        e.brain.go(State::Return); e.brain.set_dest(d); return;
+    }
     // a pack shows itself at the edge of its wood at dusk, on the side the people are on
     if pack != 0 && w.time.phase == Phase::Dusk && matches!(st0, State::Idle | State::Wander | State::Herd) && let Some(pk) = w.creatures.packs.get(pack - 1) {
         let c = pk.center.center(); let toward = if vr > 0.0 { village } else { pl.pos };
@@ -413,12 +420,6 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     if social > 0 && s.herd_n > 0 && st0 != State::Herd {
         let c = s.herd_c / s.herd_n as f32;
         if hdist(c, pos) > 16.0 - social as f32 / 10.0 { e.brain.go(State::Herd); e.brain.set_dest(c); return; }
-    }
-    // wild hunters keep clear of where people live
-    if hunter && vr > 0.0 && owner.is_none() && !enraged && hdist(village, pos) < vr + 20.0 && st0 != State::Return {
-        let away = (Vec3::new(pos.x - village.x, 0.0, pos.z - village.z)).normalize_or_zero();
-        let h = e.brain.home.center(); let d = if hdist(h, village) > vr + 30.0 { h } else { pos + away * 30.0 };
-        e.brain.go(State::Return); e.brain.set_dest(d); return;
     }
     // 12. home range
     let home = e.brain.home.center();
@@ -503,6 +504,8 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, sc: &mut Scratch, pl: &Pl, dt: u
         State::Act => { anim = match e.goal { GoalKind::Worship => Anim::Worship, GoalKind::Work => Anim::Work, GoalKind::Sleep => Anim::Sleep, GoalKind::Graze => Anim::Eat, _ => Anim::Idle }; }
         State::Wander | State::Herd | State::Return | State::Seek => {
             let d = e.brain.dest(); let frac = if st == State::Seek || st == State::Return && e.brain.has(bit::FORCED) { 0.7 } else { 0.4 };
+            // blocked on the way (a den mouth, a fence): find a way round before giving up
+            if e.brain.stuck > 8 && e.brain.route.is_empty() && w.tick >= e.brain.repath_at && e.half_w < 0.8 { unstick(w, e, sc, d, 0); }
             if hdist(d, e.pos) < 0.9 || e.brain.t > 600 || (e.brain.stuck > 30 && st != State::Seek) { e.brain.go(if st == State::Seek && e.brain.has(bit::FORCED) { State::Act } else { State::Idle }); e.brain.stuck = 0; }
             else { go = Some((d, frac, 0.0)); }
         }
@@ -700,7 +703,7 @@ fn unstick(w: &mut World, e: &mut Entity, sc: &mut Scratch, to: Vec3, dt: u32) {
         }
     }
     // giants do not thread through doorways and lanes: no route, they go round or stay out
-    if e.brain.route.is_empty() && w.tick >= e.brain.repath_at && dt == 1 && e.half_w < 0.8 {
+    if e.brain.route.is_empty() && w.tick >= e.brain.repath_at && dt <= 1 && e.half_w < 0.8 {
         e.brain.repath_at = w.tick + 40;
         let caps = Caps { height: (e.height.ceil() as u8).clamp(1, 3), jump: jump_blocks(&e.props).floor().max(1.0) as u8, swim: true, ..Caps::BEAST };
         let mut r = std::mem::take(&mut e.brain.route);
@@ -732,7 +735,9 @@ pub(crate) fn steer(w: &World, e: &mut Entity, k: &Kind, dest: Vec3, flee: bool,
     let mut target = dest;
     while let Some(wp) = e.brain.route.first().copied() {
         let c = Vec3::new(wp.x as f32 + 0.5, wp.y as f32, wp.z as f32 + 0.5);
-        if hdist(c, e.pos) < 0.45 && (c.y - e.pos.y).abs() < 1.3 { e.brain.route.remove(0); continue; }
+        // the sparse tiers take long strides: a waypoint counts as passed from farther off
+        let near = match dt { 0 | 1 => 0.45, 2..=4 => 1.2, _ => 2.6 };
+        if hdist(c, e.pos) < near && (c.y - e.pos.y).abs() < 1.3 + near { e.brain.route.remove(0); continue; }
         target = c; break;
     }
     let mut d = target - e.pos; let vy = d.y; d.y = 0.0;
@@ -789,6 +794,17 @@ pub(crate) fn locomote(w: &mut World, e: &mut Entity, k: &Kind, dir: Vec3, speed
 /// cliffs and water still stop it; no collision sweep.
 pub(crate) fn snap_move(w: &World, e: &mut Entity, k: &Kind, dir: Vec3, speed: f32, dt: u32, airborne: bool) {
     let span = TICK_DT * dt as f32;
+    // with a route in hand the sparse tiers simply walk it, waypoint to waypoint: it was searched cell by cell
+    if !airborne && speed > 0.05 && !e.brain.route.is_empty() {
+        let mut left = speed * span; let mut p = e.pos; let mut wet = false;
+        while left > 0.0 && let Some(wp) = e.brain.route.first().copied() {
+            let c = Vec3::new(wp.x as f32 + 0.5, wp.y as f32, wp.z as f32 + 0.5); let d = c - p; let len = d.length();
+            if len <= left { p = c; left -= len; wet = w.flags(wp) & P_FLUID != 0; e.brain.route.remove(0); } else { p += d / len * left; left = 0.0; }
+        }
+        let step = (p - e.pos) / dt as f32;
+        if step.is_finite() { e.brain.coast = step.into(); e.pos += step; e.vel = step * TPS as f32; e.on_ground = !wet; e.in_water = wet; e.brain.depth = if wet { 80 } else { 0 }; e.brain.stuck = e.brain.stuck.saturating_sub(2); }
+        return;
+    }
     let total = speed * span; let flat = Vec3::new(dir.x, 0.0, dir.z);
     let mut np = e.pos; let mut wet = e.in_water; let mut blocked = false;
     if airborne {
@@ -1208,7 +1224,7 @@ pub(crate) mod tests {
             w.player.yaw = 0.7;
             let mut seen = std::collections::BTreeSet::new(); let (mut hostile, mut total) = (0, 0);
             for _ in 0..5000 {
-                tick(&mut w); w.time.clock = if w.tick < 2500 { 3000 } else { w.time.day_half + 3000 }; w.time.day = 5;
+                tick(&mut w); w.time.clock = if w.tick < 2500 { 3000 } else { w.time.day_half + 3000 }; w.time.sky_light = if w.tick < 2500 { 15 } else { 2 }; w.time.day = 5;
                 let eye = w.player.eye_pos(); let look = w.player.look();
                 for e in &w.ents.list {
                     if e.kind != EntKind::Creature || !seen.insert(e.id) || e.brain.has(bit::BABY) || e.brain.pack != 0 || w.tick < 20 { continue; }
@@ -1222,6 +1238,7 @@ pub(crate) mod tests {
                     }
                 }
             }
+            if hostile == 0 { let mut rows: Vec<(String, u8, u8)> = Vec::new(); for p in w.creatures.pops.values() { for r in &p.rows { if w.reg.species_ix.get(&r.species).is_some_and(|d| w.creatures.kinds[*d as usize].cat != CAT_GRAZER) { rows.push((r.species.as_str().into(), r.n, r.cap)); } } } println!("dangerous rows in {biome}: {rows:?}"); }
             println!("fair spawns in {biome}: {total} appeared, {hostile} of them dangerous");
             assert!(total >= 8 && (hostile >= 1 || biome != "paleleaf_wood"), "{biome}: {total} spawned, {hostile} dangerous");
         }

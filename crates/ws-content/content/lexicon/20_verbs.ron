@@ -12,7 +12,7 @@
 (w: "into the air|skyward|sky high|upwards|up into the sky|into the sky|high into the air|off their feet", c: Verb, act: Launch, s: "fling"),
 (w: "soaks up|soak up|absorb|absorbs|drinks up|sucks up|swallows up|mops up|drinks in|drains away|dries up", c: Verb, act: Absorb, s: "soak"),
 (w: "push|pushes|knock|knocks|knocked|shove|shoves|knock back|knocks back|repel|repels|blow away|blows away|knock over|knocks over|bowls over|headbutt|headbutts|ram|rams|butt|butts|charge at|charges at|tackles|bumps|knocks down|shoves away|pushes away|pushes back", c: Verb, act: Push, s: "ram"),
-(w: "launch|launches|throw|throws|toss|tosses|fling|flings|catapult|catapults|hurl|hurls|flip|flips|yeet|yeets|throws into the air|sends flying|tosses up|bounces away", c: Verb, act: Launch, s: "fling"),
+(w: "launch|launches|breathes|breathe|breathing|spits|spews|throw|throws|toss|tosses|fling|flings|catapult|catapults|hurl|hurls|flip|flips|yeet|yeets|throws into the air|sends flying|tosses up|bounces away", c: Verb, act: Launch, s: "fling"),
 (w: "pull|pulls|attract|attracts|lure|lures|draws in|draw in|magnetic|magnetize|magnetizes|sucks in|suck in|drags|drag|reels in|beckons|beckon|tempts|entices|pulls in|draws near", c: Verb, act: Pull, s: "lode"),
 (w: "teleport|teleports|teleporting|blink|blinks|warp|warps|jaunt|jaunts|phase|phases|blinks away|pops away|zips away|flickers away|translocate|displaces", c: Verb, act: Teleport, s: "blink"),
 (w: "sing|sings|sang|singing|hum|hums|humming|chirp|chirps|whistle|whistles|chant|chants|plays music|makes music|musical|melodic|croon|croons|warble|warbles|serenade|serenades|tweets|trills|carols|plays a tune", c: Verb, act: Sing, s: "song"),

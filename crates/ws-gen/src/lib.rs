@@ -112,6 +112,8 @@ impl ColumnBuf {
 pub struct Ids { pub stone: BlockId, pub deepstone: BlockId, pub water: BlockId, pub sand: BlockId, pub gravel: BlockId, pub clay: BlockId, pub silt: BlockId, pub mud: BlockId, pub loam: BlockId, pub turf: BlockId, pub snow: BlockId, pub ice: BlockId, pub chalk: BlockId, pub rootstone: BlockId, pub peat: BlockId }
 
 pub struct Generator {
+    /// The places a world has exactly one of (story sites, clue spots, boss arenas), found on first use.
+    pub(crate) story: std::sync::OnceLock<Vec<structures::Unique>>,
     pub settings: WorldSettings,
     pub reg: Arc<Registry>,
     pub ids: Ids,
@@ -132,7 +134,7 @@ impl Generator {
         let biomes = biome::Biomes::new(&settings, &reg, &ids);
         let terrain = terrain::Terrain::new(&settings);
         let valley = valley::Valley::new(&settings, &reg);
-        Generator { settings, reg, ids, terrain, biomes, valley }
+        Generator { story: std::sync::OnceLock::new(), settings, reg, ids, terrain, biomes, valley }
     }
     /// y of the top sea water cell. The sea surface plane is at `sea_level`.
     #[inline] pub fn sea_y(&self) -> i32 { self.settings.sea_level as i32 - 1 }

@@ -1,282 +1,302 @@
 # Contraptions: charge, springs and parts
 
-Files: `crates/ws-content/content/blocks/machines.ron` (66 blocks), `items/machines.ron` (3 items), `recipes/machines.ron` (48 recipes).
-Proof: `python3 docs/build/machines_check.py` steps every machine below tick by tick against the shipped RON and exits 1 if one misbehaves. Last run: `ALL MACHINES WORK`. `scripts/cargo-lock.sh test --release -p ws-content`: 18 of 18 pass, no content errors.
+Files: `crates/ws-content/content/blocks/machines.ron` (72 blocks), `items/machines.ron` (4 items), `recipes/machines.ron` (53 recipes).
 
-**What the proof is and is not.** The check script is my own 300-line model of `natives.rs::step_charge`, `engine.rs::on_change / apply_edits / charge` and `eval.rs::cond / effect`, written from the source as it stood on 2026-12-23. It parses the real block files, so the rules it runs are the shipped ones. It is not the engine: nothing here has run inside `ws-sim` (I may not add tests there). Section 9 asks the rule-engine owner to port three scenarios.
+Two proofs, both pass today:
+- **In the real engine:** `scripts/cargo-lock.sh test --release -p ws-sim --test machines -- --nocapture`. 16 tests build every machine of sections 6 and 7 that can be built with cell edits inside the real `World` (generated Classic valley, shipped content, real rule engine) and step it. Numbers marked *engine* below are what they print.
+- **In a model:** `python3 docs/build/machines_check.py` is my own model of the charge, edit and budget code, run against the shipped RON. It is faster to read, counts budget units exactly and covers the two machines the engine tests do not (knock-knock door, truth seat). It reports `ALL MACHINES WORK`.
+
+`scripts/cargo-lock.sh test --release -p ws-content`: no content errors from these files (one law test fails for a missing `is_poison` law, not mine). `economy_check.py`: 0 errors and nothing unreachable in machines; it exits 1 only for the 22 relics of `items/relics.ron`.
 
 There is no machine code anywhere. Every block is properties plus rules; the engine does not know what a lever is.
 
 ## 1. The engine facts everything rests on
 
-Tick rate: 20 ticks = 1 s. Each tick runs the rule phase (last tick's events, `Every`, then all edits at once), then the charge natives.
+20 ticks = 1 s. Each tick: the rule phase (last tick's triggers, `Every`, then all edits at once), then the charge natives.
 
 | # | Fact | Where |
 |---|---|---|
-| F1 | A cell takes the Charged flag three ways. `SetFlag(Charged)` from a rule (cost 1): range = Conductive/5, at most 15. A hop from a charged neighbour whose range is 2 or more: range = min(neighbour - 1, own Conductive/5). A neighbour with the `Charged` property, every 10 ticks, only if the cell has Conductive >= 5: range = min(15, Conductive/5). | `apply_op`, `step_charge` |
-| F2 | Charge hops one cell per tick. A cell with range 1 or 0 is charged but passes nothing on. | `step_charge` hop |
-| F3 | Support check 10 ticks after charging, then every 6. The cell stays charged if a neighbour has the `Charged` property (whatever the cell's own Conductive) or a charged neighbour has a strictly greater range. Otherwise the flag and the range clear. | `step_charge` chk |
-| F4 | So a charge with nothing behind it is a pulse exactly 10 ticks wide that walks down the wire; a charge with a source behind it is a level. | F2 + F3 |
-| F5 | A charged cell never hops a second time. Charge moves only on a rising edge. | `on_change`: `hop.push` only on gaining the flag |
-| F6 | `FlagSet` / `FlagCleared` reach the cell's rules one tick after the flag changes. `NeighborChanged` fires only when a neighbour becomes a different block, and carries that neighbour as `Other`. | `on_change`, `deliver` |
-| F7 | Changing a block clears its flags and level (`Cell::new`). State that must last is block identity. | `apply_op` |
-| F8 | Conditions can read their own cell's flag and level, and a neighbour's block, tags and properties, never a neighbour's flag. | `cond` |
-| F9 | Standing in or on a charged cell hurts: 4 HP per second for creatures, 2 for the player. A block with `Charged` >= 10 hurts the same way and pathfinding walks round it. | `physics::contact`, `entity.rs` |
-| F10 | `Touched` on a cell is raised only for the player. Creatures must be polled with `Every` + `Near`. | `player.rs` |
-| F11 | Costed effects draw on the rule's own bucket (one per rule, shared by every cell of that block in the loaded world), on 48 units per 32^3 section per minute, and on a global bucket. A refused effect is lost, not queued. | `Engine::charge` |
-| F12 | A cooldown on a cell rule with no creature involved is shared by every cell in the section. `Every{t}` fires when `(tick + cell_key % t) % t == 0`, so the period is exact and the phase depends on where the block stands. | `eval::one`, `run_every` |
+| F1 | A cell takes the Charged flag three ways. `SetFlag(Charged)` from a rule (1 unit): range = Conductive/5, at most 15. A hop from a charged neighbour of range 2 or more: range = min(neighbour - 1, own Conductive/5). A neighbour with the `Charged` property, every 10 ticks, only if the cell has Conductive >= 5: range = min(15, Conductive/5). | `apply_op`, `step_charge` |
+| F2 | Charge hops one cell per tick. A cell of range 1 or 0 is charged but passes nothing on. | `step_charge` |
+| F3 | Support check 6 ticks after charging and every 6 after. The cell stays if a neighbour has the `Charged` property or a charged neighbour has a strictly greater range. Otherwise flag and range clear. | `step_charge` |
+| F4 | So a charge with nothing behind it is a pulse 6 ticks wide walking down the wire; a charge with a source behind it is a level. | F2 + F3 |
+| F5 | A supported cell of range 2 or more that finds an uncharged conductor beside it at its check hops again. Wire laid against a live wire goes live within 6 ticks, and two sources may share a wire. | `step_charge`, `can_feed` |
+| F6 | `FlagSet` / `FlagCleared` reach a cell's rules the tick after the flag changes. `NeighborChanged` fires only when a neighbour becomes a different block, and carries it as `Other`. | `on_change` |
+| F7 | Changing a block clears its flags and level. State that must last is block identity. | `apply_op` |
+| F8 | Conditions read their own cell's flag and level and a neighbour's block, tags and properties, never a neighbour's flag. | `eval::cond` |
+| F9 | Standing in or on a charged cell hurts (4 HP/s creatures, 2 the player). A block with `Charged` >= 10 hurts too and pathfinding walks round it. | `physics::contact` |
+| F10 | `Touched` on a cell is raised for the player, creatures and villagers every 4 ticks. Not for dropped items. | `rules.rs`, `player.rs` |
+| F11 | Costed effects draw on the rule's own bucket (one per rule for the whole loaded world), on 48 units per 32^3 section per minute, and on a global bucket. A refused effect is lost, not queued. | `Engine::charge` |
+| F12 | A cooldown on a cell rule with no creature involved is shared by the section. `Every{t}` fires when `(tick + cell_key % t) % t == 0`: exact period, phase by position. | `eval::one`, `run_every` |
+| F13 | `Push` gives `0.12 * force / (1 + Mass/25)` m/s; gravity is 28 m/s2. The player has Mass 0 today, a villager 30. | `rules.rs` |
 
-Free: hops, source feeding, support checks, `Fx` (so every sound), `Push`, conditions. Costed: `SetBlock` 1, `SetFlag` 1 (Burning 2), `SetLevel` 1, `Emit` 1, `Break` 2, `Spread` 2 per cell, `Spawn` 8, `Weather` 50.
-**Charge is free, change is dear.** A good machine moves charge a lot and edits blocks rarely.
+Free: hops, feeding, checks, `Fx` (every sound), `Push`, conditions. Costed: `SetBlock` 1, `SetFlag` 1 (Burning 2), `SetLevel` 1, `Emit` 1, `Break` 2, `Spread` 2 per cell, `Spawn` 8, `Weather` 50.
+**Charge is free, change is dear.**
 
 ## 2. The grammar
 
-1. **Conductors and terminals.** `spark_wire` (Conductive 100) and anything else with Conductive >= 5 (saltglass, the base bell, ores) carry charge on. Every spring and doer has Conductive 4: a live conductor beside it charges it at range 0, nothing leaves it, and sources do not feed it directly. So: a source wakes wire, wire wakes springs. One wire cell between them is enough.
-2. **Sources** are blocks with the `Charged` property. Every sensor is a pair: a resting block that polls a condition and swaps itself for an awake block that carries `Charged: 5` and polls for the condition to end. Cost: 1 unit per change of state, nothing while steady.
-3. **Springs and parts.** A part is a pair of blocks tagged `slack` and `taut`; the slack one's `Grown` form is the taut one, the taut one's `Withered` form is the slack one. A spring holds the charge and does `SetBlock(Above, Form(Grown))` or `Form(Withered)` on the part above it. A part copies the part it stands on, so one spring drives a whole column (1 unit per part, one tick per part).
-4. **Seats.** Several blocks read the tags of the block they stand on (`Adjacent(tag, dirs: 8)`): one tone pipe plays eight sounds, one fork has three channels, one drill sows three crops.
-5. **Valves.** A beat post, spark riser or echo coil does nothing while a slack part touches its side. A bar grate on a twitch spring beside a clock is the clock's stop lever.
+1. **Conductors and terminals.** `spark_wire` (Conductive 100) and anything with Conductive >= 5 carry charge on. Every spring and doer has Conductive 4: a live conductor beside it charges it at range 0, nothing leaves it, and sources do not feed it. A source wakes wire, wire wakes springs.
+2. **Sources** carry the `Charged` property. Every sensor is a pair: a resting block that polls and swaps itself for an awake block with `Charged: 5`. 1 unit per change, nothing while steady.
+3. **Springs and parts.** A part is a pair tagged `slack` and `taut` (the slack one's `Grown` form is the taut one, and back through `Withered`). A spring does `SetBlock(Above, Form(Grown))` or `Form(Withered)`. A part copies the part it stands on, so one spring drives a column (1 unit and one tick per part).
+4. **Seats.** Several blocks read the tags of the block under them: one tone pipe plays eight sounds, one fork has three channels, one drill sows three crops, one drum calls two weathers.
+5. **Valves.** A beat post, spark riser, toss coil or echo coil does nothing while a slack part touches its side.
 
 ## 3. The blocks
 
-Pairs are shown as rest / awake. "Unit" = one unit of rule budget.
+Pairs are rest / awake. "Unit" = one unit of rule budget.
 
 | Carriers | |
 |---|---|
 | `spark_wire` | Conductive 100. A pulse started on it reaches 14 more cells; a source feeds 15. Non-solid, Hard 4: water washes it away. |
-| `pulse_riser` | Terminal. On a rising edge it charges the block above (1 unit): repeater, one-way valve, and level-to-pulse converter. |
-| `echo_coil` | Terminal. On the falling edge it charges the block two above (1 unit). A pulse leaves 12 ticks after it arrived; a level gives one pulse when it drops. Refuses to fire through a conductor directly above. |
-| `fuse_cord` | Flammable 100, Fuel 8. Fire runs along it at about one cell a second. The slow, one-shot carrier. |
+| `pulse_riser` | On a rising edge charges the block above (1 unit): repeater, one-way valve, level-to-pulse. |
+| `echo_coil` | On the falling edge charges the block two above (1 unit). A pulse leaves 8 ticks after it arrived; a level gives one pulse when it drops. |
+| `toss_coil` | A riser that fires half the time (`chance: 5000`). The only dice in the box. *Engine: 48 of 100.* |
+| `fuse_cord` | Flammable 100, Fuel 8. Fire runs along it: *engine 24.8 ticks a cell.* One-shot. |
 
 | Sources | Wakes when | Cost |
 |---|---|---|
 | `hand_lever` / `_on` | used | 1 per throw |
-| `tread_plate` / `_down` | anything living within 1 m (player at once through `Touched`, others within 20 ticks) | 1 per change |
-| `trip_cord` | touched or stood in. Conductive 80: the cord is its own wire and the whole run pulses | 1 per trip, at most one per 100 ticks per section |
-| `knock_stone` | used (a push button), or it gains the Hexed or Wet flag (a spell, a splash) | 1 to 2 |
-| `light_eye` / `_open` | light >= 10 at its cell; sleeps again at <= 7 | 1 per change |
-| `day_stone` / `_awake` | by day on a plain seat; glass seat: noon; wood: dusk; metal: midnight (polls `Phase` every 200 ticks) | 2 per day |
+| `tread_plate` / `_down` | anything living on it | 1 per change |
+| `trip_cord` | touched. Conductive 80: the cord is its own wire and the whole run pulses | 1, at most one per 100 ticks per section |
+| `knock_stone` | used (a push button), or gains the Hexed or Wet flag | 1 to 2 |
+| `light_eye` / `_open` | light >= 10 at its cell; sleeps at <= 7 | 1 per change |
+| `day_stone` / `_awake` | by day on a plain seat; glass: noon; wood: dusk; metal: midnight | 2 per day |
 | `rain_cup` / `_full` | weather is Rain or Storm | 2 per shower |
 | `fang_ward` / `_roused` | a creature with Aggressive >= 50 within 8 m (polled every 20 ticks) | 1 per change |
 | `folk_knocker` / `_up` | a villager or the player within 3 m | 1 per change |
 | `tally_tray` / `_laden` | a dropped item of the taught kind lies in it. The block beside it teaches: soil = food, wood = fuel, metal = metal, cloth = fiber, sand = seed, glass = treasure | 1 per change |
-| `listening_shell` | hears `bell_rung` or `chime`; on a soil seat also `herd_panic`, `deer_bolt`, `crag_alarm`, `ox_ring` | 1 per sound |
-| `keening_fork` | sparked: emits a signal 16 m. Hears the same signal: pulses. Channel by seat: stone, wood, glass | 1 to send, 1 per receiver |
-| `beat_post` | every 100 ticks; metal seat 40, wood seat 200, glass seat 600 | 1 per beat |
+| `listening_shell` | hears `bell_rung` or `chime`; on soil also `herd_panic`, `deer_bolt`, `crag_alarm`, `ox_ring` | 1 per sound |
+| `keening_fork` | sparked: signal 16 m. Hears it: pulses. Channel by seat: stone, wood, glass | 1 to send, 1 per receiver |
+| `beat_post` | every 100 ticks; metal seat 40, wood 200, glass 600 | 1 per beat |
 
 | Power | Wakes when | Cost |
 |---|---|---|
-| `storm_spire` | storm, y >= 100, nothing above it: one chance in ten every 100 ticks (about one strike per 1000 ticks per spire, at most one per 100 ticks per section) | 1 per strike |
-| `mill_wheel` / `_turning` | water (Fluid >= 50) on a side and nothing solid below | 1 per change |
+| `storm_spire` | storm, y >= 100, nothing above: one chance in ten every 100 ticks, one strike per 100 ticks per section at most | 1 per strike |
+| `mill_wheel` / `_turning` | water on a side, nothing solid below | 1 per change |
 | `tread_wheel` / `_turning` | a creature with Mass >= 20 within 2 m | 1 per change |
-| `heat_vane` / `_spinning` | a block with Heat >= 40 beside it (emberflow, a lit ember pan) | 1 per change |
-| `storm_funnel` | charged during a storm: turns one empty crock within 2 cells into a full one | 1 per strike |
-| `strike_crock` / `_full` / `_live` | full keeps for ever. Uncorked (used, or a neighbour becomes an empty crock or a closed spark gap) it is a source for 3000 to 3200 ticks, counting its level down from 15 every 200 ticks, then it is empty | 18 per crock |
+| `heat_vane` / `_spinning` | Heat >= 40 beside it | 1 per change |
+| `storm_funnel` | charged in a storm: fills one empty crock within 2 cells | 1 per strike |
+| `strike_crock` / `_full` / `_live` | full keeps for ever; uncorked it is a source for about 3200 ticks, then empty | 18 per crock |
 
-There is no power bookkeeping: a source is a source. "Power" means where charge comes from without a hand on a lever.
-
-| Springs (all terminals) | On a rising edge | On a falling edge |
+| Springs (terminals) | Rising edge | Falling edge |
 |---|---|---|
-| `twitch_spring` | wakes the part above | rests it. Re-checks every 100 ticks that an unpowered spring's part is at rest |
-| `sulk_spring` | rests the part above | wakes it. Re-checks both ways every 100 ticks. NOT |
-| `flip_spring` | toggles the part above | nothing. Divide by two |
-| `latch_pin` | wakes the part above it and rests the part below it | nothing |
-| `dawdle_spring` | wakes the part above | rests it 100 to 200 ticks later (counts its own level 2, 1, 0 on its `Every{100}`) |
+| `twitch_spring` | wakes the part above | rests it; re-checks every 100 ticks |
+| `sulk_spring` | rests the part above | wakes it; re-checks both ways. NOT. An idle sulk spring is also the cheapest "always on" |
+| `flip_spring` | toggles the part above | nothing |
+| `latch_pin` | wakes the part above it, rests the part below it | nothing |
+| `dawdle_spring` | wakes the part above | rests it 100 to 200 ticks later |
 
 | Parts (slack / taut) | Taut it is |
 |---|---|
-| `spark_gap` / `_closed` | a source (`Charged: 5`). With a spring this is the relay, the inverter and the memory cell |
+| `spark_gap` / `_closed` | a source. Relay, inverter, memory |
 | `glim_lamp` / `_lit` | Glow 100 |
-| `bar_grate` / `_drawn` | not solid. Slack it is Solid 100, Hard 50: gate, hatch, dropper, valve |
-| `ember_pan` / `_lit` | Heat 60: thaws snow and ice, dries mud, turns a heat vane, burns what is dropped on it. It lights one neighbouring plank in about an hour (one face in six per random tick, then 15 %), a plank box round it in about 11 minutes |
-| `frost_coil` / `_cold` | Cold 50: puts out fires beside it, slows feet, and every 200 ticks freezes whatever freezable block rests on it (water to ice, emberflow to glasstone; 1 unit) |
-| `well_spout` / `_running` | puts a water source on its own top if water stands beside it and the cell above is empty. Slack, it removes the water on its top |
-| `kick_plate` / `_cocked` | Bouncy 80, and `Touched -> Push Up 100` |
-| `gust_vent` / `_blowing` | walk-through; `Touched -> Push Away 70` hands you back out |
+| `bar_grate` / `_drawn` | not solid (slack: Solid 100, Hard 50). Gate, hatch, valve |
+| `ember_pan` / `_lit` | Heat 60: thaws, dries, turns a heat vane, burns what is dropped on it |
+| `frost_coil` / `_cold` | Cold 50: puts out fires beside it and freezes what rests on it every 200 ticks |
+| `well_spout` / `_running` | a water source on its own top while water stands beside it |
+| `mist_head` / `_wet` | Wet 60: waters thirsty soil within 4 cells, puts out fires beside it, and never floods |
+| `hot_bed` / `_warm` | Fertile 100 (tilled soil is 60): crops beside it grow 36 % faster. Alive 4 so turf leaves it alone |
+| `kick_plate` / `_cocked` | `Touched -> Push Up`: *engine: the player goes 3.1 m up*, no fall damage, again every second |
+| `gust_vent` / `_blowing` | walk-in updraft, `Touched -> Push Up` every 4 ticks. Stack them: a lift |
 
-| Doers (terminals, act on a rising edge) | Does | Cost |
+| Doers (terminals, rising edge) | Does | Cost |
 |---|---|---|
-| `clapper_bell` | `Emit bell_rung` 16 m and the bell sound; also rings when hit | 1 |
+| `clapper_bell` | `Emit bell_rung` 16 m and the bell sound | 1 |
 | `tone_pipe` | one sound by seat: stone `voice_low`, wood `voice_mid`, glass `voice_high`, metal `bell`, cloth `thunk`, soil `pop`, sand `drip`, crystal `chirp` | 0 |
-| `drover_horn` | `Emit herd_panic` 12 m: every creature with that rule flees from the horn | 1 |
-| `seed_drill` | sows up to 4 side cells that are air over tilled soil. Soil seat: hullgrain; sand: knobroot; wood: gourd. One chance in four per spark | 2 per crop |
-| `reaper_arm` | breaks up to 4 blocks tagged `ripe` with Solid < 10 within 2 cells, with drops | 2 per crop |
-| `bait_stake` | half the time spawns one creature within 6 m: grass seat longear, sand shorepincher, stone in the dark lanternmoth. One per 600 ticks per section, census caps apply | 8 |
-| `rain_drum` | calls rain for 6000 ticks; on a metal seat a storm for 3600. Once per 6000 ticks | 50 (empties the section's lane) |
-| `flint_snapper` | sets the block above burning if it can burn | 2 |
-| `thunder_keg` | no rule: `Explosive 72` goes off natively when it gains Burning or Charged (radius 6, power 72: stone to 2 cells, soil to 5) | native lane 216 |
+| `drover_horn` | `Emit herd_panic` 12 m. *Engine: a woolback 4 m away ran to 19 m* | 1 |
+| `seed_drill` | sows up to 4 side cells of air over tilled soil. Soil seat: hullgrain; sand: knobroot; wood: gourd. One chance in four | 2 per crop |
+| `reaper_arm` | breaks up to 4 `ripe` blocks with Solid < 10 within 2 cells, with drops | 2 per crop |
+| `fling_arm` | calls `fling_call` 2 m; each `siege_loaf` that answers is pushed up and directly away from the arm. *Engine: 19.2 m, apex 2.3 m* | 2 |
+| `bait_stake` | half the time spawns one creature within 6 m by seat (grass longear, sand shorepincher, dark stone lanternmoth) | 8 |
+| `rain_drum` | rain for 6000 ticks; on metal a storm for 3600. Once per 6000 ticks. *Engine: storm 4 ticks after the spark* | 50, empties the section's lane |
+| `flint_snapper` | sets the block above burning | 2 |
+| `thunder_keg` | `Explosive 72`, no rule: goes off on Burning or Charged (radius 6: stone to 2 cells, soil to 5) | global bucket 100 |
 
-Items: `wen_spring` (the component in most recipes), `spark_prod` (`Used -> SetFlag Target Charged`: a pulse by hand, for testing), `wind_key` (`Used` wakes or rests the part you aim at).
+Items: `wen_spring` (the component), `spark_prod` (a pulse by hand), `wind_key` (wakes or rests a part by hand), `siege_loaf` (Hearth: flatbread + salt -> 2. Edible 25, Hard 60; answers the fling arm; 2 damage to whoever treads on one).
 
-## 4. Budgets
+## 4. Budgets and pacing
 
-Limits: 48 units per section per minute (burst 48), plus each rule's bucket. Spring rules have cap 64 and regen 60 a minute, part-copy rules 32 / 30, sensors 16 / 12.
+48 units per section per minute, plus each rule's bucket (springs 64 / 60 a minute, part-copy rules 32 / 30, sensors 16 / 12). Every engine test ends by running the same world again without the machine and subtracting what the valley itself was refused: all report **refused 0** and no tired bucket.
 
-| Machine below | Steady | Busiest minute | Limit |
-|---|---|---|---|
-| Clock, beat post on stone | 12 | 12 | 48 |
-| Clock with a divide-by-two | 36 | 38 | 48 |
-| Memory cell | 0 | 1 per write | 48 |
-| Farm (twelve crops) | 2 | 14 | 48 |
-| Gate (two columns of two bars) | 0 | 7 per change | 48 |
-| Music (eight notes every 5 s) | 24 | 24 | 48 |
-| Battery (per live crock) | 6.9 | 6.9 | 48 |
+| Machine | Steady | Busiest minute |
+|---|---|---|
+| Clock on stone | 12 | 12 |
+| Clock with divide-by-two | 36 | 38 |
+| Memory cell | 0 | 1 per write |
+| Farm, twelve crops | 2 | 14 |
+| Gate, two columns of two bars | 0 | 7 per change |
+| Music, eight notes every 5 s | 24 | 24 |
+| Battery, per live crock | 6.9 | 6.9 |
 
-Put two busy machines in different sections and each gets its own 48. The rule buckets are shared across the loaded world: all twitch springs together can wake 60 parts a minute.
+**When you can make them.** Bench, first hour: sparkwire, lever, tread plate, twitch spring, glim lamp, knock stone, wen spring, spark prod, slow match, bait stake: enough to light a room from the door. Forge, about five hours: the other 40 recipes. Resonator, about twenty: keening fork and rain drum. `economy_check.py` pacing with this split: 34 / 39 / 21 / 6 %.
 
-## 5. Worked machines
+## 5. Rules for building
 
-Coordinates are (x, y, z), y up. Tick numbers come from the check script.
+1. **A closed gap feeds every conductor that touches it,** including the wire you meant as its input. Keep a spring's inputs off its own gap.
+2. **A gap straight on a twitch spring is a memory cell.** On a flip or dawdle spring it is a mistake (the spring holds itself and never sees another edge): put any part between.
+3. **Mind your ankles (F9).** No live wire through or directly under where feet go. A live spring under a walkway counts.
+4. **Water washes away** the soft non-solid pieces: sparkwire, slow match, lever, tread plate, trip cord, bait stake.
+5. **A refused edit is a lost edge.** Followers heal themselves (their 100 and 200 tick re-checks). A flip spring that is refused has missed a count.
+6. **One busy machine per section.** A rain drum takes the whole lane for a minute.
+7. **Seats are tags.** Sparkwire and springs are `metal`; gravel is `sand` and `stone` and plays two notes.
 
-### 5.1 Clock
+## 6. The six proofs
 
-**Build:** a `beat_post` on any plain block, sparkwire leading away.
+Coordinates are (x, y, z), y up, relative to any corner you like.
 
-**Why it ticks:** the post's rule is `on Every{100} -> SetFlag(Here, Charged)`. `run_every` fires it at tick N whenever `(N + key % 100) % 100 == 0` (F12). `apply_op` gives the post range 100/5 capped at 15 (F1). On tick N+1 `step_charge` hops to the first wire cell at range 14, and so on, one cell a tick. At N+10 the post's first support check finds no source and no stronger neighbour and clears it (F3); wire cell k was charged at N+k and clears at N+k+10.
-
+### 6.1 Clock
+**Build:** `beat_post` on a plain block, sparkwire leading off.
+**Why:** `on Every{100} -> SetFlag(Here, Charged)` gives the post range 15 (F1). It hops a cell a tick (F2) and each cell clears 6 ticks after it lit (F3):
 ```
-N+ 1  ##...............      # = charged; column 0 is the post
-N+ 9  ##########.......
-N+10  .##########......      the post has gone out, the pulse walks on
-N+14  .....##########..      cell 14 has range 1: charged, hops no further
-N+21  ............###..
+N+ 1  ##...............     column 0 is the post
+N+ 9  ....######.......     six cells wide, walking
+N+14  .........######..     cell 14 has range 1 and hops no further
 ```
-A terminal beside wire cell k is charged at N+k+1 and its rule runs at N+k+2, for k = 0 to 13. Cost: 1 unit per beat. On metal the post beats every 40 ticks (30 units a minute), on wood every 200 (6), on glass every 600 (2).
+A terminal beside wire cell k runs its rule at N+k+2, k = 0..13.
+**Stop lever:** a `bar_grate` on a `twitch_spring` beside the post, a lever wired to the spring (valve rule).
+**Slower:** post, wire, `flip_spring`, `glim_lamp`, `spark_gap` stacked: the gap closes on every other beat.
+*Engine:* no beat in 300 ticks with the lever up; period exactly 100; pulse width 6; divided output rises 200 apart; silent again after the lever goes up; refused 0.
+**Do not build** a sulk spring whose gap's wire runs back to it: 2 units every 10 ticks, the section's lane is empty in 15 s and everything in it starves.
 
-**Stop lever:** put a `bar_grate` on a `twitch_spring` beside the post and run a lever's wire to the spring. Lever up: grate slack, the post's `not Adjacent(slack, sides)` condition fails, no beats. Lever down: grate drawn, beats at 500, 600, 700. Checked.
-
-**Slower clocks:** post, wire, `flip_spring`, `glim_lamp`, `spark_gap` stacked. Each beat toggles the lamp (flip spring, 1 unit); the gap copies the lamp one tick later (1 unit); the gap feeds its wire 10 ticks after closing. Output goes live at 515, 715, 915: period 200. Each further stage doubles it and costs 2 units per input edge.
-
-**The loop nobody should build:** a `sulk_spring` with a `spark_gap` on it and a wire from the gap back to the spring oscillates with a 23-tick period at 2 units a cycle, about 104 units a minute. It runs for 50 seconds on the section's burst, then is refused and limps at the refill rate, and every other machine in that section starves with it (the engine then adds fatigue and the "valley pushes back" line). Use the post.
-
-### 5.2 Memory cell
-
-**Build:** `twitch_spring` (0,0,0), `spark_gap` on it (0,1,0), `latch_pin` on that (0,2,0). Set wire to the spring at y = 0, reset wire to the pin at y = 2, output wire from the gap at y = 1. The three wires must not touch.
-
-**Set** (a pulse lands on the set wire at S):
+### 6.2 Memory cell
+**Build:** `twitch_spring` (0,0,0), `spark_gap` (0,1,0), `latch_pin` (0,2,0). Set wire to the spring, reset wire to the pin, output wire from the gap; the three must not touch.
 ```
-S+ 1  set wire live beside the spring
-S+ 2  spring charged at range 0 (hop, F2)
-S+ 3  FlagSet rule ran (F6): Adjacent(slack above) holds, SetBlock(Above, Form(Grown)). Gap closed. 1 unit.
-S+11  set pulse has passed. The spring's check at S+12: the gap above has the Charged property, so it stays charged (F3).
-S+13  the gap's first feed (10 ticks after it appeared) charges the output wire
+S+ 2  set pulse charges the spring (range 0)
+S+ 3  its FlagSet rule closes the gap: 1 unit
+S+ 8  the spring's first check: the gap above has the Charged property, so it stays (F3). The cell is now holding itself.
+S+13  the gap's first feed lights the output wire
+R+ 3  a pulse on the pin: SetBlock(Below, Form(Withered)) opens the gap: 1 unit
+R+ 4..9  the spring's next check finds nothing feeding it and clears; output dead
 ```
-The spring is now held by the very gap it closed. Nothing else is evaluated; a minute later the gap is still closed, the output still live, total cost 1.
+The pin is not fed by the gap under it because sources skip Conductive 4 (F1).
+*Engine:* gap closed 4 ticks after the prod, output live 12 later, held 1200 ticks; reset in 4; held 0 for 1200; sets again; refused 0.
+**Same blocks, one part apart:** twitch, lamp, gap is a relay (*engine: on 26 ticks after the lever, off 12*, no latch). `sulk_spring` + gap is NOT (*engine: stays on for 300 ticks with its input low*). `flip_spring` + part + gap is a toggle. OR is two wires on one spring; AND is three sulk springs.
 
-**Reset** (a pulse lands on the reset wire at R):
+### 6.3 Automatic farm
+**Build:** 5 x 5 tilled soil with water within 4 cells. One level up: `seed_drill` at (1,1), (3,1), (1,3), (3,3); `reaper_arm` at (2,2); `beat_post` at (2,0) on clearpane (a beat every 30 s). Sparkwire one level higher over the post, the reaper and each drill, joined in an H. The four side cells of each drill are the twelve crop cells.
+**Why:** each beat the reaper does `Break(Ring r 2, tag ripe, Solid < 10, max 4, drop)` and one drill wins the section's cooldown and does `Spread(hullgrain_crop into tilled_soil, sides, 4)`.
+*Engine:* bare plot fully sown in 5332 ticks; twelve ripe heads cut in three beats with 35 hullgrain on the ground; re-sown 4802 ticks later; refused 0. Steady cost: the clock's 2 units a minute.
+
+### 6.4 Wolf-proof gate
+Bars drawn if and only if a person is at the gate and no predator is near; shut whenever anything fails.
 ```
-R+ 2  pin charged
-R+ 3  pin's rule: Adjacent(taut below) holds, SetBlock(Below, Form(Withered)). Gap open. 1 unit.
-R+ 8  the spring's next check (at most 6 ticks later) finds no source: cleared. Its FlagCleared rule asks for a taut part above, finds a slack one, does nothing.
-R+ 9  output wire dead
+folk_knocker (0,2,0) - wire (1..2,2,0) - sulk_spring A (3,2,0), spark_gap A (3,3,0)       gap A = NOT folk
+gap A's wire (4,3,0) (4,3,1) (4,2,1) (4,2,2)                     to the west face of spring B
+fang_ward (2,2,4) - wire (3..5,2,4) (5,2,3)                      to the north face of spring B
+sulk_spring B (5,2,2), spark_gap B (5,3,2)                       gap B = NOT (NOT folk OR wolf)
+gap B's wire (6..8,3,2); twitch_spring at (7,4,2) and (8,4,2) with two bar_grates on each
 ```
-Setting twice is harmless (no rising edge on an already charged spring). The pin is not fed by the closed gap under it because sources skip Conductive 4 (F1). Set and reset in the same tick: set wins, because both rules read the world before either edit lands.
+*Engine,* with the player as folk and a caged wolf 4 m from the ward, ten arrivals and departures in every order: the bars always settle on folk AND NOT wolf and hold it for 160 ticks; slowest opening 50 ticks, **slowest shutting 44 ticks**; refused 0. A wolf at a dead run covers 14 m in 44 ticks, so stand the ward 8 m out (it sees 16 m).
 
-**The same blocks, one part apart:** twitch spring, `glim_lamp`, spark gap is a relay: the gap no longer touches the spring, so the output follows the input (on 25 ticks after the lever, off 11 ticks after) and gets a fresh range of 15. `sulk_spring` + gap is NOT. `flip_spring` + any part + gap is a toggle cell. OR is two wires arriving at two different faces of one spring. AND is NOT(NOT a OR NOT b): three sulk springs. All checked.
+### 6.5 Music machine
+**Build:** `beat_post` on stone at (0,1,0), wire x = 1..13. `tone_pipe`s beside wire cells 0, 4, 8, 12 on stone, plank, clearpane, plank; two more on wool beside cells 0 and 8. A `pulse_riser` beside cell 13, a second wire starting on its head, pipes beside its cells 1, 5, 9, 13 on stone, clearpane, clearpane, any metal block.
+**Why:** pipe beside cell k sounds at N+k+2. The riser fires at N+15 and starts a fresh pulse, so the second row sounds at N+17+k'.
+*Engine,* ticks after the post nods: `2 low + thump, 6 mid, 10 high + thump, 14 mid, 18 low, 22 high, 26 high, 30 bell`. Eight notes four ticks apart for 2 units; refused 0.
 
-### 5.3 Automatic farm
+### 6.6 Lightning battery
+**Build:** a row of `storm_spire`s on a hill (y >= 100, open sky), a `storm_funnel` straight under the row, four `strike_crock`s within 2 cells of the funnel, a bus wire beside the crocks running on to the load. Keep the funnel close: a strike is a pulse of range 15, and a funnel more than 13 conductor cells from the struck spire never hears it.
+**Why:** a strike is a pulse into the funnel, which in a storm turns one empty crock full (2 units a strike). Rap the first crock: `SetBlock(Here, strike_crock_live)` + `SetLevel(+15)`; its `Every{200}` counts down and the 16th beat empties it; the next full crock sees `NeighborChanged` with `Is(Other, tag uncorks)` and uncorks. The bus never drops: the cell beside the next crock checks after that crock is already live.
+*Engine,* six spires: crocks filled at storm ticks 123, 323, 519, 919, never two per strike, none in clear weather. Lamp lit 20 ticks after uncorking, handovers at 3168, 6367, 9566, **dark at 12 770**: ten minutes thirty-eight seconds from four strikes; refused 0. (With the funnel 12 wire cells below the spires only the three middle spires reached it and the same four fills took 4333 ticks.)
 
-**Build:** a 5 x 5 square of tilled soil at y = 0 with water within 4 cells (a `well_spout` on a `sulk_spring` runs unpowered). At y = 1: `seed_drill` at (1,1), (3,1), (1,3), (3,3); `reaper_arm` at (2,2); `beat_post` at (2,0) on a clearpane seat (600-tick beat). Sparkwire at y = 2 over the post, the reaper and each drill, joined in an H. Twelve cells stay free for crops: the four side neighbours of each drill.
+## 7. The book of contraptions
 
-**One beat.** The pulse leaves the post at N and reaches every terminal within 6 ticks at range 10 or more.
-- Reaper: `Break(Ring{r 2, tag ripe, Solid < 10, max 4}, drop: true)`. `targets` scans the 5 x 5 x 5 cube from a random start and takes the first four matches; each costs 2 units, `apply_edits` calls `drop_loot` and the grain, seed and fibre fall where the plant stood.
-- Drills: `Spread(to: hullgrain_crop, into: tilled_soil, dirs: sides, count 4)` with chance 2500 and cooldown 20. The cooldown is per section (F12), so one drill wins each beat; the chance roll is per cell, so they take turns. A non-solid spreader takes an air cell resting on a block the `into` selector matches. 2 units per crop.
+Ten more, written so the in-game book can show them: what it is, what you need, how to build it, what to expect. "Engine" means the real-engine test measured it; "model" means only the check script did.
 
-Checked: a bare plot is fully sown after six beats (0, 4, 8, 10, 10, 12). With all twelve ripe: three beats cut them (8, 4, 0 left), three more re-sow. That episode costs 56 units in four minutes, 14 a minute. Between harvests the farm costs the clock's 2 units a minute. Hullgrain ripens in 3.1 days, so the machine idles 99 % of the time.
+### 7.1 The bread catapult
+*Wrenfold was never besieged. The loaves had to go somewhere.*
+**Needs:** 1 fling arm, 2 sparkwire, 1 knock stone, siege loaves (flatbread and salt at the hearth).
+**Build:** 1. Stand the fling arm where you want to throw from. 2. Two cells of sparkwire to a knock stone. 3. Drop a siege loaf in the cell beside the arm, on the side you want it to fly towards. 4. Rap the stone.
+**Expect:** the loaf leaves directly away from the arm. *Engine: 19.2 m, 2.3 m high, 0.8 s in the air, dead straight.* A whole stack flies as one. Grazers eat siege loaves, so this feeds a flock across a fence; anyone who treads on a landed loaf takes 2 damage. 2 units a shot.
+**Why it works:** the arm emits `fling_call`; the loaf's own rule answers `loaf_here`; the arm's rule on that signal does `Push(Other, Up)` and `Push(Other, Away)` twice, and `Other` is the loaf.
 
-Seats: the drill on tilled soil sows hullgrain, on sand knobroot, on a plank gourds. The reaper leaves bushes and gourds alone (Solid 30); those regrow from their own `Used` rule.
+### 7.2 The wolf doorbell
+*So you know who is calling before you open.*
+**Needs:** 1 fang ward, 5 sparkwire, 1 clapper bell, 2 tone pipes, 1 clearpane, 1 stone.
+**Build:** 1. Fang ward 8 m outside the door. 2. Five cells of wire from it. 3. Clapper bell on top of the first wire cell. 4. A tone pipe on clearpane beside the second cell and one on stone beside the fifth.
+**Expect:** a wolf within 8 m: one bell stroke, then ding, dong. *Engine: exactly one ring per wolf arrival, none when it leaves.* 3 units a wolf. Put a folk knocker on a second wire with different seats and guests get their own tune.
+**To toll until it leaves:** a beat post beside a bar grate on a twitch spring fed by the ward; wire the post to the bell.
 
-### 5.4 Wolf-proof gate
+### 7.3 The self-tending garden
+*Waters itself, warms itself, cuts itself, sows itself and tells the tuskers to go away.*
+**Needs:** the farm of 6.3, plus 1 mist head, 5 sulk springs, 4 hot beds, 4 tread plates, 1 drover horn, sparkwire.
+**Build:** 1. Build the farm. 2. Swap each corner's soil for a sulk spring and stand a hot bed on it. 3. Somewhere within 4 cells of every soil cell, a sulk spring with a mist head on it. 4. Tread plates on the paths in, wired to a drover horn beside the plot.
+**Expect:** idle sulk springs wake their parts by themselves, so the mist and the beds need no wire. Thirsty soil within 4 cells of the mist never dries; the eight crops beside a hot bed ripen in 2.2 days instead of 3.1 (Fertile 100 against 60). Anything that steps on a plate sets off the horn, and every grazer in 12 m leaves (*engine: a woolback ran from 4 m to 19 m*). Steady cost 2 units a minute for the clock.
+**Not engine-tested:** the watering and the growth gain rest on the native `Wet` and `Fertile` properties, not on a test of mine.
 
-Beasts cannot open doors, so a plain door already keeps wolves out. The problem is the pen gate that must open by itself. Target: bars drawn if and only if a person is at the gate and no predator is near, and shut whenever anything fails.
+### 7.4 The lift
+*Wrenfold's first way up that is not a ladder, and its best way to lose a hat.*
+**Needs:** 1 sulk spring, 1 gust vent per metre, and to stop it 1 lever and 2 sparkwire.
+**Build:** 1. Sulk spring at the foot of the shaft. 2. Stack gust vents on it up to the floor you want. Within ten seconds they start blowing, bottom first. 3. Step in. 4. Walk off at the top. 5. Optional: lever and wire to the spring; lever down stops the lift.
+**Expect:** *engine: eight vents carry the player 8 m in 1.5 s, leaving the top at 8 m/s (you bob a metre above the last vent), no damage.* Villagers get a second, stronger rule (Mass 20 and over); that one is not engine-tested. One unit per vent each time it starts or stops; riding is free.
+**Why a sulk spring:** a twitch spring would be live while the lift runs, and you would be standing on it (rule 3).
 
+### 7.5 The truth seat
+*Wrenfold's lie detector. It does not detect lies. It is right about half the time, which the elder calls a fair hearing.*
+**Needs:** 1 folk knocker, 2 sparkwire, 1 toss coil, 1 dawdle spring, 1 kick plate, 1 clapper bell.
+**Build:** 1. Toss coil at (2,0,0), a wire beside it at (2,0,1), the folk knocker at (3,0,1). 2. A wire on the coil's head (2,1,0). 3. Dawdle spring at (3,1,0) with the kick plate on it (3,2,0): that is the seat. 4. Clapper bell at (2,2,0).
+**Expect:** as someone walks up, the coil tosses. Heads: nothing. Tails: the bell rings, the seat cocks for 7 to 11 seconds and throws whoever sits on it 3 m up, once a second. *Model: 20 of 40 sitters condemned, one ring each, 5.5 units a sitter.*
+**Why it cannot be honest:** nothing a block rule can read says a villager lied (see 9).
+
+### 7.6 The storm harvester
+*Calls the storm at midnight, bottles it, and runs the village on it all next day.*
+**Needs:** the battery of 6.6 with 6 spires and 8 crocks; 1 rain drum on any metal block; 1 day stone on a metal block; sparkwire.
+**Build:** 1. The battery on a hill. 2. Well away, in ground of its own (another section: 32 m is always enough), the day stone on a metal seat wired to the rain drum on a metal seat. 3. In the morning rap the first crock, or let a second day stone on a plain seat close a spark gap against it.
+**Expect:** at midnight the drum calls a 3-minute storm (*engine: storm 4 ticks after the spark; a second drum in the same section is refused*). Six spires over the funnel catch a strike about every 230 ticks (*engine: four crocks in 919 ticks*), so one storm fills eight crocks with time to spare, and eight crocks give 25 600 ticks: more than a whole day. 50 units a night for the drum, 2 per strike, 7 a minute while draining.
+
+### 7.7 The knock-knock door
+*Two stones, in the right order. The third stone is for people who guess.*
+**Needs:** 3 knock stones, 4 twitch springs, 2 spark gaps, 2 latch pins, 1 pulse riser, 3 bar grates, 20 sparkwire.
 **Build:**
 ```
-folk_knocker (0,2,0) - wire (1..2,2,0) - sulk_spring A (3,2,0) with spark_gap A on it (3,3,0)        gap A = NOT folk
-gap A's wire: (4,3,0) (4,3,1) (4,2,1) (4,2,2)                                   arrives at the west face of spring B
-fang_ward (2,2,4) - wire (3..5,2,4) (5,2,3)                                    arrives at the north face of spring B
-sulk_spring B (5,2,2) with spark_gap B on it (5,3,2)                           gap B = NOT (NOT folk OR wolf)
-gap B's wire (6..8,3,2); twitch_spring at (7,4,2) and (8,4,2), two bar_grates on each
+stone A (0,0,0) - wire (1,0,0) - twitch (2,0,0), gap (2,1,0), pin (2,2,0)        cell 1: "A was knocked"
+gap 1's wire (3,1,0) (4,1,0) - twitch (5,1,0) with a bar grate on it (5,2,0)     the valve
+pulse riser (5,2,1) beside the grate - wire (6,2,1) - stone B (7,2,1)
+riser's wire (5,3,1) (5,3,2) (5,3,3) - twitch (5,3,4), gap (5,4,4), pin (5,5,4)  cell 2: the door
+gap 2's wire (6,4,4) (7,4,4) - twitch (8,4,4) with two bar grates on it          the door itself
+stone D (0,2,2) - wire (1,2,0..4) (1,3..5,4) (2..4,5,4)                          touches both pins
 ```
-Spring B is charged when either wire beside it is live (F2, F3: a terminal is supported by any charged neighbour of greater range), so it computes the OR without the two wires ever touching. Its gap is closed only when neither is live: folk AND NOT wolf. The bars are slack, so solid, whenever the last wire is dead: a cut wire, a starved budget or a broken ward all leave the gate shut.
+**Expect:** A then B opens. B alone does nothing: its riser is shut by the slack grate. D forgets everything and shuts the door. *Model, ten knock orders:* AB open, B shut, BA shut, BAB open, ADB shut, ABD shut, ABDB shut, ABDAB open. Wait a second and a half between knocks. About 8 units to open. Each further stone in the code is one more cell, valve and riser.
 
-Checked through ten arrivals and departures in every order, including a wolf arriving while the gate is open and a person arriving while a wolf waits:
+### 7.8 The shepherd's bedtime
+*Every dusk the horn says the one thing a woolback fears and the pen happens to be the other way.*
+**Needs:** 1 day stone on a plank, 2 keening forks on stone, 1 drover horn, 1 beat post on a plank, 2 twitch springs, bar grates for the pen gate and 1 for a valve, sparkwire.
+**Build:** 1. Day stone on wood by the pen: it wakes for dusk, about a minute and a half. 2. Its wire to a twitch spring under the gate's bars: the gate stands open through dusk. 3. The same wire to a second twitch spring with a bar grate beside a beat post on wood. 4. The post's wire to a keening fork on stone. 5. On the far side of the pasture, a second fork on stone with a wire to the drover horn.
+**Expect:** through dusk the post beats every 10 s, the forks carry each beat up to 16 m, the horn sounds, and every woolback within 12 m runs from it for 6 s (*engine: 4 m to 19 m in one blast*). When dusk ends the gate shuts on whoever is inside. About 4 units a blast, 36 an evening.
+**Not engine-tested as a whole:** how many of the flock end up inside depends on where they were standing. Most nights, most of them.
 
-| folk | wolf | bars | settles after |
-|---|---|---|---|
-| 1 | 0 | open | 39 to 59 ticks |
-| 1 | 1 | shut | 33 ticks |
-| 0 | 1 | shut | already shut |
-| 0 | 0 | shut | 43 to 47 ticks |
+### 7.9 The short shift
+*One lever, three kegs, three bangs a few seconds apart, and the quarry is a room.*
+**Needs:** 1 lever, 2 sparkwire, 1 flint snapper, slow match, thunder kegs.
+**Build:** 1. Lever, wire, flint snapper. 2. Lay slow match from the top of the snapper to each keg: a cell of match is about 1.2 s. 3. Kegs 4 cells apart in the rock. 4. Throw the lever and walk away: 8 m is enough.
+**Expect:** *engine: match alight 15 ticks after the lever, a keg ten cells away went 248 ticks later and cleared all 58 blocks of loam round it.* Each keg opens stone to 2 cells and soil to 5; a quarter of what it breaks drops.
 
-Worst case from a wolf crossing the ward's 8 m radius to all four bars shut, over every polling phase: **43 ticks** (20 poll, 10 source feed, wire hops, two spring events, one tick per stacked bar). A wolf at a dead run (Speed 81, 6.5 m/s) covers 14 m in that time. So stand the ward 8 m outside the gate (it then sees 16 m out) and the bars close with the wolf 2 m short. For a wider margin add a second ward 16 m out on its own wire to a third face of spring B; a `pulse_riser` will not do for the long run because it turns the level into a pulse, use a relay (twitch, lamp, gap). Cost: about 7 units per change of state, nothing while steady.
+### 7.10 The pantry alarm
+*Rings once when the pie goes. It cannot say who.*
+**Needs:** 1 tally tray, 1 block of loam, 4 sparkwire, 1 sulk spring, 1 spark gap, 1 clapper bell.
+**Build:** 1. Tally tray on the shelf with loam beside it (soil teaches it food). 2. Two cells of wire to a sulk spring with a spark gap on it. 3. Two cells of wire from the gap to the clapper bell. 4. Put the pie in the tray.
+**Expect:** while food lies in the tray the wire is live, the sulk spring holds its gap open and the bell is quiet. Take the food and the gap closes. *Engine: bell 42 ticks after the bread went, one ring.* It also rings once when you first build it, to show willing. Change the block beside the tray to guard fuel, metal, cloth, seed or treasure instead.
 
-### 5.5 Music machine
+## 8. After 100 hours
 
-**Build:** `beat_post` on stone at (0,1,0); sparkwire x = 1 to 13 (the comb). `tone_pipe`s beside comb cells 0, 4, 8, 12 on stone, plank, clearpane, plank (low, mid, high, mid). Two more pipes on wool beside cells 0 and 8 on the other side (thump). A `pulse_riser` beside cell 13; a second comb starts on its head, with pipes beside its cells 1, 5, 9, 13 seated on stone, clearpane, clearpane and any metal block (low, high, high, bell).
+- Nothing here spreads or breeds. Crops obey ordinary crowding and the drill's 0.05 per tick ceiling; bait creatures cost 8 units with a 600-tick section cooldown and the census.
+- Every loop a player can close is edge-driven and costed: the worst machine possible costs its section 48 units a minute and then stalls.
+- No counters are used, so nothing leaks into the counter table when a machine is dug up.
+- 1 000 parts on the `Every` wheel cost about 10 evaluations a tick out of 8 000.
+- No rule that listens for a signal emits one, except the siege loaf (`fling_call` -> `loaf_here`), which ends there: the signal graph has no cycle.
+- `ember_pan_lit` (Heat 60) is deliberately not tagged `built` so that it passes `nothing_runs_away`; `frost_coil_cold` is Cold 50, under the 55 that would freeze water natively; `hot_bed_warm` carries Alive 4 so turf cannot take it.
 
-**Why it plays in time:** a pipe beside comb cell k sounds at N + k + 2 (5.1). The riser beside cell 13 is charged at N+14, its rule runs at N+15 and charges the wire on its head with a fresh range of 15: the second comb is a new pulse that started at N+15, so its pipe beside cell k' sounds at N + 17 + k'. Cells 1, 5, 9, 13 continue the four-tick step exactly.
+## 9. Known gaps and requests (also in docs/INTEGRATION.md)
 
-Checked, ticks after the post nods: `2 low + thump, 6 mid, 10 high + thump, 14 mid, 18 low, 22 high, 26 high, 30 bell`. Eight notes at five a second for **2 units** (the beat and the riser); the notes themselves are `Fx`, which is free. Every 5 s that is 24 units a minute. Each further comb adds 14 slots, 0.75 s and 1 unit; a stop lever (5.1) silences it. Pipes at the same distance sound together, so chords cost nothing.
+1. **An untouched valley tires its own plants.** Not machines, found by the control runs: 30 000 quiet ticks give 2727 refused effects and 5 runaways (`tall_grass`, `fern`, `glowcap`, `bramble`). Test `background_refusals_of_a_quiet_valley` prints it.
+2. **The player has Mass 0** (F13), so kick plate and gust vent carry two rules split at Mass 20.
+3. **`Touched` on cells for dropped items** would let kick plates, vents and a real conveyor move items; today only the fling arm can, and only siege loaves.
+4. **Pitch on `Fx`** would give the music machine a scale.
+5. **Cooldowns of cell rules per cell** would let seed drills drop their one-in-four chance.
+6. **A per-section refused counter** would spare the tests their second world.
+7. **Lies:** ws-mind keeps `lied` as a belief; no flag, property or signal reaches block rules. A `Hexed` flag on a villager for a few seconds after an insincere claim would make 7.5 honest with one rule changed.
+8. The seed drill names the three base field crops; a new crop needs a rule here.
+9. Villagers do not know these blocks exist. The clapper bell does emit the village's own `bell_rung`.
 
-Limits, honestly: `Fx` carries no pitch, so the instrument has eight timbres, three of them one voice at three pitches. A real scale needs request 3 in section 9.
+## 10. Tuning
 
-### 5.6 Lightning battery
-
-**Build:** a `storm_spire` on a hill (y >= 100, open sky), sparkwire down to a `storm_funnel`, four `strike_crock`s in a row within 2 cells of the funnel. A bus wire runs beside the row and on to the load. The load end must be the end of the row that empties last.
-
-**Filling.** In a storm the spire's rule (`Every{100}`, chance 1000) sets itself Charged; the pulse runs down the wire into the funnel. The funnel's rule needs `Weather(Storm)`, so a lever's spark fills nothing; it does `SetBlock(RandomNear{r 2, id strike_crock}, strike_crock_full)`: one crock per strike, 2 units per strike with the spire's. A full crock has no rules that fire by themselves and keeps for ever.
-
-**Draining.** Use the crock farthest from the load (or close a spark gap against it).
-```
-T+    0  crock 1: SetBlock(Here, strike_crock_live) then SetLevel(Here, +15): both edits of one firing land on the cell in order. 2 units.
-T+   17  the live crock's first feed has charged the bus; the wave runs down it once, ranges 15, 14, 13, ...
-T+   19  a lamp on a twitch spring at the far end is lit
-T+ 3192  crock 1's Every{200} has counted 15 down to 0 (1 unit each) and the 16th beat turns it into an empty strike_crock
-T+ 3193  crock 2's NeighborChanged rule sees Is(Other, tag uncorks): the empty crock beside it. It uncorks.
-T+ 6393, T+ 9593  crocks 3 and 4 follow
-T+12792  crock 4 is empty.  T+12801  bus dead.  T+12803  lamp dark.
-```
-**Why the lamp never flickers at a handover:** the bus cell beside crock 2 was charged by crock 1's wave at range 14. When crock 1 dies, the cell beside it (range 15) fails its check; the cell beside crock 2 checks one tick later (it was charged one tick later, F3), and by then crock 2 has been live for a tick, so it has a neighbour with the Charged property and stays. Every cell further along has a stronger neighbour behind it and stays too. Starting from the wrong end breaks this: the stronger cells would be on the dying side.
-
-Four strikes give 12 800 ticks, 10 minutes 40 seconds of steady charge, for 74 units: 6.9 a minute. A `rain_drum` on a metal seat, fired from the battery, calls the next storm: once per 6000 ticks, 50 units, and it empties its section's lane, so stand it in a section of its own.
-
-## 6. Rules for building, learned the hard way
-
-1. **Rising edges only (F5).** Wire laid against a live wire stays dead until the source next comes on.
-2. **One source per wire.** If source A takes over a wire that source B charged, A's end stays live but the far end goes dead and stays dead (the pen gate did exactly this in my first layout). Bring each source to its own face of the spring instead.
-3. **A closed gap feeds every conductor that touches it**, including the wire you meant as its input. Keep a spring's inputs off its gap. This is also how the bare loop in 5.1 happens by accident.
-4. **A gap straight on a twitch spring is a memory cell.** On a flip or dawdle spring it is a mistake: the spring holds itself charged and never sees another edge. Put a part between.
-5. **Mind your ankles (F9).** Do not run live wire through or directly under where feet go. The farm's overhead wire is head height: mind that too.
-6. **Water washes away** the soft non-solid pieces: sparkwire, slow match, lever, tread plate, trip cord, bait stake.
-7. **A refused edit is a lost edge (F11).** Followers heal themselves (the 100 and 200 tick re-checks); a flip spring that is refused has simply missed a count.
-8. **Seats are tags.** Sparkwire and every spring are tagged `metal`; gravel is both `sand` and `stone` and plays two notes.
-9. Slab, stairs, door and ladder shapes keep their orientation in the level nibble and never hold a charge range. None of these blocks uses those shapes.
-
-## 7. After 100 hours
-
-- Nothing here spreads or breeds. The only things that multiply are crops (ordinary crowding and the drill's 0.05 per tick ceiling) and bait creatures (8 units, 600-tick section cooldown, regen 2 a minute, species and section census).
-- Every loop a player can close is edge-driven and costed, so the worst machine possible costs its section 48 units a minute and then stalls.
-- No counters are used, so nothing leaks into the 8192-entry counter table when a machine is dug up.
-- Each part and sensor cell sits on the `Every` wheel: 1 000 parts cost about 10 evaluations a tick out of 8 000.
-- The signal graph has no cycle: no rule that listens for a signal emits one.
-- Hot and cold: `ember_pan_lit` (Heat 60) is deliberately not tagged `built`, which is what lets it pass `nothing_runs_away`; `frost_coil_cold` is Cold 50, under the 55 that would freeze water natively.
-
-## 8. Tuning
-
-- Beat periods: the four `Every` rules on `beat_post`. Wolf reaction: `fang_ward` polls every 20 ticks; the other 23 ticks of the gate's worst case are engine time.
-- Crock life: `Every{200}` x 16 on `strike_crock_live`. Dawdle hold: `Every{100}` and the `+2` on `dawdle_spring`.
-- Strike rate: `chance` and `cooldown` on `storm_spire`. Explosion: `Explosive` on `thunder_keg` (radius = v/12, cost radius^3 from the native lane of 240).
-- After any change: `python3 docs/build/machines_check.py`, then the ws-content test.
-
-## 9. Known gaps and requests
-
-1. **ws-sim rule engine: re-hop.** When a supported cell passes its check and has an uncharged conductive neighbour, queue a hop. That removes building rules 1 and 2 and makes switches possible. Nothing here breaks if it lands.
-2. **ws-sim creatures or lead: `Touched` on cells for creatures and dropped items.** Until then `kick_plate` and `gust_vent` move only the player, and there is no way to carry a dropped item sideways: the tally tray can sense items and the grate can drop them, but a real sorter needs a conveyor.
-3. **ws-audio or ws-types: pitch on `Fx`** (for example a `sound` key suffix in semitones). The music machine would get a scale.
-4. **ws-types: a `Where` on `Push`** for a fan that works at a distance.
-5. **ws-sim rule engine: cooldowns of cell rules per cell, not per section.** The seed drill's one-in-four chance exists only to let drills take turns.
-6. **ws-sim rule engine: please port three scenarios as engine tests**: the memory cell (5.2), the inverter, and the battery handover (5.6). The script prints the expected ticks.
-7. Villagers do not know these blocks exist. The clapper bell does emit the village's own `bell_rung`.
-8. The seed drill names the three base field crops. A crop added later needs a rule added here.
-9. A rule-set charge on a door (a riser under it) rewrites nothing now that door shapes are exempt, but it still stings whoever stands in the doorway.
+Beat periods: the four `Every` rules on `beat_post`. Crock life: `Every{200}` x 16. Dawdle hold: `Every{100}` and the `+2`. Strike rate: `chance` and `cooldown` on `storm_spire`. Throws: force is `Push` effects added up; with F13, 116 for a massless player is 3.1 m. After any change run the model, the ws-content test and the engine tests named at the top.

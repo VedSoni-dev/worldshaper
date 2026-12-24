@@ -7,6 +7,9 @@ use ws_types::AiProvider;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Tools { pub npx: Option<PathBuf>, pub node: Option<PathBuf>, pub claude: Option<PathBuf>, pub codex: Option<PathBuf>, pub ollama: Option<PathBuf>, /** Every place programs are looked for. */ pub dirs: Vec<PathBuf> }
 
+#[cfg(windows)]
+pub(crate) use crate::platform_windows::{find, search_dirs};
+#[cfg(not(windows))]
 pub(crate) fn search_dirs(var: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = var("PATH").unwrap_or_default().split(':').filter(|d| d.starts_with('/')).map(PathBuf::from).collect();
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
@@ -23,10 +26,14 @@ pub(crate) fn search_dirs(var: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> 
     dirs
 }
 
+#[cfg(windows)]
+fn is_program(p: &Path) -> bool { std::fs::metadata(p).map(|m| m.is_file()).unwrap_or(false) }
+#[cfg(not(windows))]
 fn is_program(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
 }
+#[cfg(not(windows))]
 pub(crate) fn find(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> { dirs.iter().map(|d| d.join(name)).find(|p| is_program(p)) }
 
 pub(crate) fn discover(dirs: &[PathBuf]) -> Tools {
@@ -123,7 +130,7 @@ pub(crate) fn command_spec(target: &str, tools: &Tools, wanted_model: &str, var:
         else if first.contains('/') { Some(PathBuf::from(first)).filter(|p| p.is_absolute() && is_program(p)) }
         else { find(first, &tools.dirs) };
     let short = Path::new(first).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| first.clone());
-    let Some(program) = program else { return Err(format!("{short} was not found on this Mac")) };
+    let Some(program) = program else { return Err(format!("{short} was not found on this {MACHINE}")) };
     // Scripts that start with `#!/usr/bin/env node` need Node on their path, wherever it was installed.
     let mut dirs: Vec<PathBuf> = [Some(&program), tools.node.as_ref(), tools.npx.as_ref()].into_iter().flatten().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
@@ -191,6 +198,8 @@ pub(crate) fn detect(tools: &Tools) -> Vec<DetectedAgent> {
 
 // ---------- the Ollama server we start ----------
 
+/// What the player's computer is called in the provider rows.
+const MACHINE: &str = if cfg!(windows) { "PC" } else { "Mac" };
 const PROBE: Duration = Duration::from_millis(600);
 const SERVER_PROBE: Duration = Duration::from_secs(4);
 const OLLAMA_START: Duration = Duration::from_secs(20);
@@ -210,7 +219,11 @@ pub(crate) fn started_at(pid: i32) -> Option<u64> {
     let _ = pid;
     None
 }
+#[cfg(unix)]
 fn alive(pid: i32) -> bool { pid > 1 && unsafe { libc::kill(pid, 0) == 0 } }
+/// Windows keeps no record of a server it started (its job object ends it with the game), so this is never asked about a live one.
+#[cfg(windows)]
+fn alive(_pid: i32) -> bool { false }
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -226,10 +239,10 @@ pub(crate) fn reap_stale_ollama(s: &Shared) {
     if started_at(rec.owner).is_some_and(|t| t <= rec.started) && rec.owner != std::process::id() as i32 { return; }
     if rec.pid > 1 && started_at(rec.pid) == Some(rec.started) {
         log::warn!("ai: stopping an Ollama server left behind by an earlier run");
-        acp::kill_group(rec.pid, libc::SIGTERM);
+        acp::kill_group(rec.pid, acp::SIGTERM);
         let t = Instant::now();
         while alive(rec.pid) && t.elapsed() < Duration::from_secs(2) { std::thread::sleep(Duration::from_millis(20)); }
-        if alive(rec.pid) && started_at(rec.pid) == Some(rec.started) { acp::kill_group(rec.pid, libc::SIGKILL); }
+        if alive(rec.pid) && started_at(rec.pid) == Some(rec.started) { acp::kill_group(rec.pid, acp::SIGKILL); }
     }
     let _ = std::fs::remove_file(&path);
 }
@@ -237,25 +250,32 @@ pub(crate) fn reap_stale_ollama(s: &Shared) {
 pub(crate) fn stop_child(child: &mut Option<Child>, pid: &AtomicI32, dir: &Path) {
     let Some(mut c) = child.take() else { return };
     pid.store(0, Relaxed);
-    acp::kill_group(c.id() as i32, libc::SIGTERM);
+    acp::kill_group(c.id() as i32, acp::SIGTERM);
     let t = Instant::now();
     let mut gone = false;
     while !gone && t.elapsed() < Duration::from_secs(2) { gone = matches!(c.try_wait(), Ok(Some(_))); if !gone { std::thread::sleep(Duration::from_millis(20)); } }
-    if !gone { acp::kill_group(c.id() as i32, libc::SIGKILL); let _ = c.kill(); let _ = c.wait(); }
+    if !gone { acp::kill_group(c.id() as i32, acp::SIGKILL); let _ = c.kill(); let _ = c.wait(); }
     let _ = std::fs::remove_file(dir.join(CHILD_FILE));
 }
 
 /// `ollama serve` as a child we own, listening where the game looks for it. Only ever for an explicit `Local`.
 fn start_ollama(s: &Shared, bin: &Path) -> bool {
+    #[cfg(unix)]
     use std::os::unix::process::CommandExt;
     if lock(&s.retry_ollama_at).is_some_and(|t| Instant::now() < t) || s.closing.load(Relaxed) { return false; }
     let mut child = lock(&s.ollama_child);
     if child.is_some() { return true; }
     let dirs: Vec<PathBuf> = bin.parent().map(Path::to_path_buf).into_iter().collect();
     let host = s.ollama.base.trim_start_matches("http://").to_owned();
-    let spawned = Command::new(bin).arg("serve").env_clear().envs(clean_env(&dirs, &|k| s.var(k))).env("OLLAMA_HOST", host)
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn();
-    let Ok(c) = spawned else { return false };
+    let mut cmd = Command::new(bin);
+    cmd.arg("serve").env_clear().envs(clean_env(&dirs, &|k| s.var(k))).env("OLLAMA_HOST", host).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(windows)]
+    crate::platform_windows::detach(&mut cmd);
+    let Ok(c) = cmd.spawn() else { return false };
+    #[cfg(windows)]
+    crate::platform_windows::adopt(&c);
     let pid = c.id() as i32;
     // Written before anything else can go wrong, so even a crash in the next instant leaves a trace of what to stop.
     if let Some(started) = started_at(pid) && std::fs::create_dir_all(&s.dir).is_ok() && let Ok(b) = serde_json::to_vec(&ChildRecord { pid, started, owner: std::process::id() as i32 }) { let _ = std::fs::write(s.dir.join(CHILD_FILE), b); }
@@ -270,7 +290,7 @@ fn tools_of(s: &Shared) -> Tools { s.tools.clone().unwrap_or_else(|| discover(&s
 
 fn key_row(s: &Shared) -> (bool, String) {
     match (s.key(), s.source()) {
-        (Some(k), KeySource::Env) => (true, format!("Key {} from GAME_AI_KEY", k.hint())), (Some(k), _) => (true, format!("Key {} from the Keychain", k.hint())),
+        (Some(k), KeySource::Env) => (true, format!("Key {} from GAME_AI_KEY", k.hint())), (Some(k), _) => (true, format!("Key {} from {}", k.hint(), if cfg!(windows) { "Credential Manager" } else { "the Keychain" })),
         (None, _) => (false, "No key yet".to_owned()),
     }
 }
@@ -288,10 +308,10 @@ fn command_row(s: &Shared, tools: &Tools, target: &str) -> (bool, String) {
 }
 fn server_row(target: &str) -> (bool, String) {
     if target.trim().is_empty() { return (false, "Type the address of a server, for example http://localhost:1234/v1".to_owned()); }
-    match Server::new(target) { Some(sv) => (true, format!("Will ask {}", sv.host)), None => (false, "A server address starts with https://, or with http://localhost for one on this Mac".to_owned()) }
+    match Server::new(target) { Some(sv) => (true, format!("Will ask {}", sv.host)), None => (false, format!("A server address starts with https://, or with http://localhost for one on this {MACHINE}")) }
 }
 fn auto_row(route: &Route) -> (bool, String) {
-    (true, match route { Route::Local { model } => format!("Using {model} on this Mac"), Route::ApiKey { .. } => "Using your API key".to_owned(), _ => "Nothing is set up, so the game imagines by itself".to_owned() })
+    (true, match route { Route::Local { model } => format!("Using {model} on this {MACHINE}"), Route::ApiKey { .. } => "Using your API key".to_owned(), _ => "Nothing is set up, so the game imagines by itself".to_owned() })
 }
 struct Rows { auto: (bool, String), local: (bool, String), claude: (bool, String), chatgpt: (bool, String), agent: (bool, String), server: (bool, String), key: (bool, String) }
 impl Rows {
@@ -306,7 +326,7 @@ impl Rows {
 pub(crate) fn first_look(s: &Shared) -> Vec<(AiProvider, bool, String)> {
     let tools = tools_of(s);
     let target = lock(&s.chosen).2.clone();
-    let local = if tools.ollama.is_some() { (true, "Looking for Ollama\u{2026}".to_owned()) } else { (false, "Install Ollama to imagine on this Mac".to_owned()) };
+    let local = if tools.ollama.is_some() { (true, "Looking for Ollama\u{2026}".to_owned()) } else { (false, format!("Install Ollama to imagine on this {MACHINE}")) };
     *lock(&s.detected) = detect(&tools);
     Rows { auto: auto_row(&s.route()), local, claude: agent_row(s, &tools, AiProvider::Claude), chatgpt: agent_row(s, &tools, AiProvider::ChatGpt), agent: command_row(s, &tools, &target), server: server_row(&target), key: key_row(s) }.list()
 }
@@ -397,7 +417,7 @@ pub(crate) fn refresh(s: &Shared) {
     let running = models.is_some();
     let local_model = models.as_deref().and_then(|m| best_qwen(m, &wanted, s.ram));
     let local = match (tools.ollama.is_some() || running, running, &local_model) {
-        (false, ..) => (false, "Install Ollama to imagine on this Mac".to_owned()),
+        (false, ..) => (false, format!("Install Ollama to imagine on this {MACHINE}")),
         (_, false, _) => match note { Some(n) => (false, n.to_owned()), None => (true, "Ollama is installed but not running; the game starts it when you pick this".to_owned()) },
         (_, true, None) => (false, "Ollama has no Qwen model. In Terminal: ollama pull qwen2.5:7b".to_owned()),
         (_, true, Some(m)) => (true, format!("{m} is ready")),

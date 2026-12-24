@@ -18,9 +18,11 @@ const HEAVY: &[&str] = &["kill myself", "killing myself", "suicide", "suicidal",
 const PEOPLE: &[&str] = &["donald trump", "trump", "joe biden", "biden", "obama", "putin", "stalin", "elon musk", "elon", "taylor swift", "kanye", "messi", "ronaldo", "mrbeast", "mr beast", "pewdiepie", "kim jong un", "bill gates", "zuckerberg", "jeff bezos", "bezos", "modi", "xi jinping", "netanyahu", "zelensky", "kardashian", "beyonce", "drake", "bin laden", "osama"];
 /// Words that ask for something without saying what.
 const FILLER: &[&str] = &["please", "pls", "plz", "make", "makes", "me", "a", "an", "the", "i", "want", "wanna", "can", "could", "you", "u", "create", "give", "us", "some", "just", "lol", "lmao", "haha", "hehe", "hello", "hi", "hey", "hiya", "howdy", "yo", "sup", "um", "uh", "ok", "okay", "hmm", "thing", "things", "something", "anything", "whatever", "stuff", "cool", "neat", "nice", "fun", "funny", "awesome", "epic", "random", "surprise", "idk", "dunno", "dont", "know", "do", "not", "help", "what", "test", "testing", "thanks", "thank", "tell", "show", "joke", "jokes", "knock", "to", "for", "of", "it", "is", "this", "that", "new", "now", "go", "try", "see", "be", "one", "up", "with", "and", "or", "good", "best", "any", "your", "my", "like", "would", "should", "think", "choose", "pick", "decide", "invent", "imagine", "dream", "else", "more", "another", "again", "there", "here", "who", "s", "whos", "bored", "im", "am"];
-const SURPRISES: &[&str] = &["a tiny moss turtle that sings at dawn", "a glass frog that glows in the dark", "a lantern flower that follows the sun", "a copper beetle that sparks when touched", "a honey slime that heals when eaten", "a cloud sheep that floats", "a striped stone that hums in the rain", "a shy mushroom that hides by day", "a frost fox with a long tail", "an amber lamp that scares monsters",
+/// Little words of other languages, read only when the sentence has other words from them.
+const FOREIGN: &[(&str, &str)] = &[("un", "a"), ("de|di|da|du|des|del|von|ka|ki|ke", "of"), ("y|e|et|aur|und|ya", "and"), ("les|der|das|den|dem|il|lo|gli|al|au|aux|en|im|auf|es|est|ist|hai", "")];
+const SURPRISES: &[&str] = &["a tiny moss turtle that sings at dawn", "a glass frog that glows in the dark", "a lantern flower that follows the sun", "a copper beetle that shocks when touched", "a honey slime that heals when eaten", "a cloud sheep that floats", "a striped stone that hums in the rain", "a pale mushroom that hides by day", "a frost fox with a long tail", "an amber lantern that scares monsters",
     "a moon moth that leaves a trail of light", "a bouncy pumpkin that laughs when hit", "a coral crab with a golden shell", "a sleepy owl that puts enemies to sleep", "a river stone that sings when wet", "a spotted goat that climbs and eats stone", "a tiny dragon that guards flowers", "a salt crystal that keeps ghosts away", "a blue fire that is cold", "a wooden bird that chimes in the wind",
-    "a velvet moss that heals when touched", "a brass snail that leaves a trail of sparks", "a storm jar that makes lightning when broken", "a plum tree that grows glowing plums"];
+    "a velvet moss that heals when touched", "a copper snail that leaves a trail of flowers", "a storm jar that makes lightning when broken", "a plum tree that grows glowing plums"];
 const JOKES: &[&str] = &["a rubber chicken that squeaks when hit", "a pig with wings", "a snail that is extremely fast", "a ghost that is scared of the dark", "a fish with legs that fears water", "a block of cheese that glows at night", "a banana sword", "a brick that bounces", "a tiny dragon that fears fire", "a heavy feather", "a cactus that follows you", "a cow with a tiny hat that sings at the moon"];
 const TWISTS_BEAST: &[&str] = &["moss", "ember", "frost", "dusk", "gilded", "storm", "spotted", "striped", "pale", "tiny", "giant", "glowing", "shy", "brave", "mud", "moon", "amber", "ash", "coral", "copper"];
 const TWISTS_THING: &[&str] = &["glowing", "mossy", "frozen", "gilded", "ember", "striped", "pale", "humming", "bouncy", "lucky", "storm", "moon", "amber", "coral", "copper", "dusk"];
@@ -29,21 +31,35 @@ fn phrase_at(toks: &[String], i: usize, list: &[&str]) -> Option<usize> {
     (1..=4.min(toks.len() - i)).rev().find(|n| !toks[i..i + n].iter().any(|t| t == ",") && list.contains(&toks[i..i + n].join(" ").as_str()))
 }
 fn entry_at<'a>(toks: &[String], i: usize, lx: &'a Lexicon) -> Option<(usize, &'a Lex)> {
-    for n in (2..=lx.max_words.min(toks.len() - i)).rev() { if toks[i..i + n].iter().any(|t| t == ",") { continue; } if let Some(e) = lx.exact(&toks[i..i + n].join(" ")) { return Some((n, e)); } }
+    for n in (2..=lx.max_words.min(toks.len() - i)).rev() {
+        if toks[i..i + n].iter().any(|t| t == ",") { continue; }
+        let ph = toks[i..i + n].join(" ");
+        if let Some(e) = lx.exact(&ph).or_else(|| ph.strip_suffix('s').and_then(|x| lx.exact(x)).filter(|e| matches!(e.c, Class::Echo | Class::Alias))) { return Some((n, e)); }
+    }
     lx.find(&toks[i]).map(|h| (1, lx.get(h.ix)))
 }
 fn list(v: &[String]) -> String { match v { [] => String::new(), [a] => a.clone(), [rest @ .., last] => format!("{} and {last}", rest.join(", ")) } }
 
 /// One pass before the describer. `salt` separates one shrug from the next in the same world.
-pub fn hear(typed: &str, salt: &dyn Fn() -> u64) -> Heard {
+pub fn hear(typed: &str, taken: &dyn Fn(&str) -> bool) -> Heard {
     let lx = lexicon();
     let clean = text::clean(typed, limits::DESCRIBE_LEN);
     let (read, lost) = read_signs(&clean);
     let mut h = Heard::default();
+    // "Elsa's castle": the 's is kept as a mark, so a borrowed name that owns something can be dropped whole.
+    let read = { let c: Vec<char> = read.chars().collect(); let mut o = String::with_capacity(read.len() + 8); let mut i = 0; while i < c.len() { if matches!(c[i], '\'' | '’') && i > 0 && c[i - 1].is_alphanumeric() && c.get(i + 1).is_some_and(|x| *x == 's' || *x == 'S') && !c.get(i + 2).is_some_and(|x| x.is_alphanumeric()) { o.push_str(" zzposs "); i += 2; } else { o.push(c[i]); i += 1; } } o };
     let mut toks = tokens(&read, 57);
+    // Pictures alone: say each once, and let the creature be the thing ("dragon fire fire fire" is a fire dragon).
+    if !clean.chars().any(|c| c.is_ascii_alphanumeric()) {
+        toks.dedup();
+        let kind = |t: &String| lx.find(t).map(|h| lx.get(h.ix)).filter(|e| e.c == Class::Noun).map(|e| lx.kind_of(e));
+        if toks.iter().all(|t| kind(t).is_some()) && toks.last().is_some_and(|t| kind(t) != Some(ThingKind::Creature)) && let Some(i) = toks.iter().position(|t| kind(t) == Some(ThingKind::Creature)) { let c = toks.remove(i); toks.push(c); }
+    }
+    // "ice instead of fire": what was ruled out is not part of the thing.
+    let mut i = 0; while i + 1 < toks.len() { if (toks[i] == "instead" && toks[i + 1] == "of") || (toks[i] == "rather" && toks[i + 1] == "than") { let mut j = i + 2; while j < toks.len() && j < i + 5 && !matches!(toks[j].as_str(), "," | "and" | "but" | "that" | "which") { j += 1; } toks.drain(i..j); } else { i += 1; } }
     if clean.trim().is_empty() { h.blank = true; return h; }
     if toks.len() > 56 { toks.truncate(56); while toks.last().is_some_and(|t| t == ",") { toks.pop(); } h.notes.push("That was a lot of words: I read the first 56.".into()); }
-    let seed = rng::hash_str(&toks.join(" "));
+    let seed = rng::hash2(rng::hash_str(&toks.join(" ")), 0x5eed);
     let set_piece = |h: &mut Heard, sentence: &str, name: Option<&str>, note: String| { h.words = tokens(sentence, 48); h.name = name.map(String::from); h.notes.push(note); };
 
     // Someone hurting is answered first, and gently.
@@ -57,6 +73,7 @@ pub fn hear(typed: &str, salt: &dyn Fn() -> u64) -> Heard {
         if let Some(n) = phrase_at(&toks, i, UNKIND) { rude = true; i += n; continue; }
         if let Some(n) = phrase_at(&toks, i, PEOPLE) { people = true; if out.last().is_some_and(|l| lx.exact(l).is_some_and(|e| e.link == Some(crate::lexicon::LinkKind::Called))) { out.pop(); } i += n; continue; }
         let t = &toks[i];
+        if t == "zzposs" && out.is_empty() { i += 1; continue; }
         if RUDE.contains(&t.as_str()) || (!naming::clean_word(t) && lx.find(t).is_none()) { rude = true; i += 1; continue; }
         out.push(t.clone()); i += 1;
     }
@@ -65,8 +82,14 @@ pub fn hear(typed: &str, salt: &dyn Fn() -> u64) -> Heard {
     if lost { h.notes.push("I can only read plain letters and a few pictures; the rest was left out.".into()); }
 
     // Other languages and borrowed names.
-    let toks = out; let mut out: Vec<String> = Vec::with_capacity(toks.len()); let mut read_as: Vec<String> = Vec::new(); let mut echoes: Vec<String> = Vec::new(); let mut i = 0;
+    let mut toks = out; let mut out: Vec<String> = Vec::with_capacity(toks.len()); let mut read_as: Vec<String> = Vec::new(); let mut echoes: Vec<String> = Vec::new(); let mut i = 0;
+    // In a sentence from another language, its little words are read too ("un perro de fuego").
+    if (0..toks.len()).any(|i| entry_at(&toks, i, lx).is_some_and(|(_, e)| e.c == Class::Alias)) {
+        for t in toks.iter_mut() { if let Some((_, to)) = FOREIGN.iter().find(|(from, _)| from.split('|').any(|f| f == t.as_str())) { *t = to.to_string(); } }
+        toks.retain(|t| !t.is_empty());
+    }
     while i < toks.len() {
+        if toks[i] == "zzposs" { i += 1; continue; }
         match entry_at(&toks, i, lx) {
             Some((n, e)) if matches!(e.c, Class::Alias | Class::Echo) => {
                 let typed = toks[i..i + n].join(" ");
@@ -74,6 +97,8 @@ pub fn hear(typed: &str, salt: &dyn Fn() -> u64) -> Heard {
                     // Never a name: "a mouse called ..." loses the "called".
                     if out.last().is_some_and(|l| lx.exact(l).is_some_and(|x| x.link == Some(crate::lexicon::LinkKind::Called))) { out.pop(); }
                     if !echoes.contains(&typed) { echoes.push(typed); }
+                    // "Elsa's ice castle" is an ice castle: the owner stays in their own story.
+                    if toks.get(i + n).is_some_and(|t| t == "zzposs") && i + n + 1 < toks.len() { i += n + 1; continue; }
                 } else if !e.like.split(' ').all(|w| lx.exact(w).is_some_and(|x| matches!(x.c, Class::Glue | Class::Link))) { let s = format!("\"{typed}\" as {}", e.like); if !read_as.contains(&s) && read_as.len() < 6 { read_as.push(s); } }
                 out.extend(e.like.split(' ').map(String::from)); i += n;
             }
@@ -86,12 +111,16 @@ pub fn hear(typed: &str, salt: &dyn Fn() -> u64) -> Heard {
 
     // Nothing left to make: a kind answer, a joke, or a surprise.
     let content = out.iter().filter(|t| t.as_str() != "," && !FILLER.contains(&t.as_str())).count();
-    if content == 0 {
-        let n = seed ^ salt().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let joined = out.join(" ");
+    let pick = |pool: &[&'static str]| -> &'static str { let n = pool.len() as u64; (0..n).map(|i| pool[((seed.wrapping_add(i)) % n) as usize]).find(|s| !taken(s)).unwrap_or(pool[(seed % n) as usize]) };
+    if joined.contains("chicken cross the road") { set_piece(&mut h, "a brave chicken that runs away fast", Some("Other Side"), "To get to the other side. Here is the chicken.".into()); return h; }
+    if !rude && (joined == "your mom" || joined == "ur mom" || joined == "yo mama" || joined == "your mum" || joined == "your mother") { set_piece(&mut h, "a huge friendly bear that follows you and heals you", Some("Mama Bear"), "She is lovely. Here is someone else who looks after you.".into()); return h; }
+    if joined.contains("walks into a bar") { let s = pick(JOKES); set_piece(&mut h, s, None, format!("...and the bartender says: {s}.")); return h; }
+    if content == 0 || (rude && content <= 1 && !out.iter().any(|t| lx.find(t).is_some_and(|x| lx.get(x.ix).c == Class::Noun))) {
         if rude || people { set_piece(&mut h, "a small pink flower that cheers creatures", Some("Kindbloom"), "Nothing was left to make, so here is a flower that cheers whoever comes near. Say what you would like to see and I will make that.".into()); }
-        else if out.iter().any(|t| matches!(t.as_str(), "joke" | "jokes" | "funny" | "lol" | "lmao" | "haha" | "hehe")) { let s = JOKES[(n % JOKES.len() as u64) as usize]; set_piece(&mut h, s, None, format!("A joke, then: {s}.")); }
-        else if out.windows(2).any(|w| w[0] == "knock" && w[1] == "knock") { set_piece(&mut h, "a small wooden door that sings when touched", Some("Whos There"), "Who's there? A door that answers back.".into()); }
-        else { let s = SURPRISES[(n % SURPRISES.len() as u64) as usize]; set_piece(&mut h, s, None, format!("You left it to me, so: {s}.")); }
+        else if out.iter().any(|t| matches!(t.as_str(), "joke" | "jokes" | "funny" | "lol" | "lmao" | "haha" | "hehe")) { let s = pick(JOKES); set_piece(&mut h, s, None, format!("A joke, then: {s}.")); }
+        else if out.windows(2).any(|w| w[0] == "knock" && w[1] == "knock") { set_piece(&mut h, "a wooden crate that sings when hit", Some("Knock Knock"), "Who's there? A box that answers back.".into()); }
+        else { let s = pick(SURPRISES); set_piece(&mut h, s, None, format!("You left it to me, so: {s}.")); }
         return h;
     }
     h.words = out; h

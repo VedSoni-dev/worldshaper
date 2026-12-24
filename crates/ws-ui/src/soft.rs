@@ -125,7 +125,7 @@ fn sheet(fb: &mut Canvas, scale: f32, m: &M, r: Rect, rot: f32, radius: f32, stu
                 let st = |q: [f32; 2]| -> (f32, f32) { let (_, u, inside) = side_of(q, h); let t = (inside - 4.5) / 0.65; let dash = (u / 7.0).rem_euclid(1.0); (sat((1.0 - t.abs()) * 0.65 * k + 0.5) * sat((0.5 - (dash - 2.0 / 7.0).abs() * 7.0 / 4.0) * 4.0 * k / 2.0 + 0.5).min(1.0) * if dash < 4.0 / 7.0 { 1.0 } else { 0.0 }, t) };
                 let (cov, t) = st(q); let (sh, _) = st([q[0] - 0.4, q[1] - 0.7]);
                 if sh > cov { col = mul3(col, 1.0 - 0.3 * (sh - cov)); }
-                if cov > 0.0 { let thread = if light_stuff { hex(0x6B5238) } else { hex(0xE9DFC8) }; let (side, _, _) = side_of(q, h); let nrm = match side { SIDE_TOP => [0.0, -1.0], SIDE_BOTTOM => [0.0, 1.0], SIDE_LEFT => [-1.0, 0.0], _ => [1.0, 0.0] }; let lit = -t * (nrm[0] * LIGHT[0] + nrm[1] * LIGHT[1]) * -1.0; col = mix3(col, mul3(thread, 1.0 + 0.22 * lit), cov); }
+                if cov > 0.0 { let thread = if light_stuff { hex(0x6B5238) } else { hex(0xE9DFC8) }; let (side, _, _) = side_of(q, h); let nrm = match side { SIDE_TOP => [0.0, -1.0], SIDE_BOTTOM => [0.0, 1.0], SIDE_LEFT => [-1.0, 0.0], _ => [1.0, 0.0] }; let lit = t * (nrm[0] * LIGHT[0] + nrm[1] * LIGHT[1]); col = mix3(col, mul3(thread, 1.0 + 0.22 * lit), cov); }
             }
             over(&mut acc, col, a);
         }
@@ -153,7 +153,8 @@ fn ink(fb: &mut Canvas, scale: f32, m: &M, a: [f32; 2], c: [f32; 2], b: [f32; 2]
         let from_start = if ends & 1 != 0 { t * len } else { f32::MAX }; let from_end = if ends & 2 != 0 { (1.0 - t) * len } else { f32::MAX }; let near_end = from_start.min(from_end) < 1.5 * width;
         let mut alpha = ca; let mut rgb = col;
         match kind {
-            InkKind::Ink | InkKind::Wet | InkKind::Gold => { alpha *= 0.86 + 0.14 * vnoise(s * 0.5 + sf, 1.5, seed); if near_end { wmul *= 1.15; alpha = (alpha * 1.1).min(1.0); } if kind == InkKind::Gold { let f = sat((vnoise(s * 0.9 + sf, 2.5, seed) - 0.6) / 0.4); rgb = mix3(rgb, [1.0, 0.97, 0.82], 0.45 * f); } }
+            InkKind::Ink | InkKind::Wet | InkKind::Gold => { alpha *= 0.86 + 0.14 * vnoise(s * 0.5 + sf, 1.5, seed); if near_end { wmul *= 1.15; alpha = (alpha * 1.1).min(1.0); }
+            if kind == InkKind::Gold { let f = sat((vnoise(s * 0.9 + sf, 2.5, seed) - 0.6) / 0.4); rgb = mix3(rgb, [1.0, 0.97, 0.82], 0.45 * f); } }
             InkKind::Pencil => { wmul *= 0.8; alpha *= 0.55; }
             _ => {}
         }
@@ -224,7 +225,7 @@ fn thing_icon(fb: &mut Canvas, scale: f32, m: &M, r: Rect, thing: Thing, dim: bo
     paint(fb, scale, m, clip, r, |p, k| {
         let (u, v) = ((p[0] - r.x) / r.w * 2.0 - 1.0, (p[1] - r.y) / r.h * 2.0 - 1.0); let aa = 2.0 / (r.w * k).max(1.0);
         let (col, cov) = match thing.kind {
-            ThingKind::Block => { let ax = u.abs(); let inside = v > -0.92 + ax * 0.5 && v < 0.92 - ax * 0.5 && ax < 0.84; let c = if v < -0.02 - ax * 0.5 + 0.44 * 0.0 && v < 0.0 - ax * 0.5 + 0.0 { top } else if v < -ax * 0.5 + 0.0 { top } else if u < 0.0 { base } else { mix3(base, acc, 0.55) };
+            ThingKind::Block => { let ax = u.abs(); let inside = v > -0.92 + ax * 0.5 && v < 0.92 - ax * 0.5 && ax < 0.84; let c = if v < -ax * 0.5 { top } else if u < 0.0 { base } else { mix3(base, acc, 0.55) };
                 let n = (hash2((u * 6.0).floor() as i32, (v * 6.0).floor() as i32, 3) - 0.5) * 0.05 * look.contrast as f32 / 50.0; ([c[0] + n, c[1] + n, c[2] + n], if inside { 1.0 } else { 0.0 }) }
             ThingKind::Creature => { let body = ((u / 0.78).powi(2) + ((v - 0.2) / 0.5).powi(2)).sqrt(); let head = ((u + 0.45) / 0.36).hypot((v + 0.3) / 0.36); let eye = (u + 0.56).hypot(v + 0.36) < 0.07; (if eye { [0.08; 3] } else if head < 1.0 { mix3(base, acc, 0.3) } else { base }, sat((1.0 - body.min(head)) / aa)) }
             ThingKind::Spell => { let d = (u.abs().powf(0.6) + v.abs().powf(0.6)).powf(1.0 / 0.6); (base, sat((0.85 - d) / aa)) }

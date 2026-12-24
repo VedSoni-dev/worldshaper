@@ -24,7 +24,8 @@ impl Ui {
             for x in [r.x + 22.0, r.right() - 22.0] { ui.blot(Rect::new(x - 3.0, r.y + 5.0, 6.0, 6.0), rgba(0x1A120A, 0.8), 0.3, seed); }
             let w = ui.face_measure(label, Typeface::Fell, size); ui.carve(r.center()[0] - w * 0.5, r.y + (r.h - size * 1.2) * 0.5, label, Typeface::Fell, size, mix(rgb(0x4A3524), rgb(0x24170C), t), rgba(0xFFF3D6, 0.5));
         });
-        if resp.hovered { self.cursor = Cursor::Pointer; } if resp.clicked { self.sound("click"); }
+        if resp.hovered { self.cursor = Cursor::Pointer; }
+        if resp.clicked { self.sound("click"); }
         self.describe(id, "Menu item", label, ""); resp
     }
 }
@@ -144,7 +145,8 @@ impl GameUi {
             for (d, i) in near.iter() { let e = &hud.history[*i]; let row = Rect::new(side.x - 4.0, y, side.w, 26.0); let id = ui.id(&tmp!("near{}", e.id.0)); let resp = ui.interact_r(id, row, 3.0); let hv = ui.hover_t(id, resp.hovered);
                 ui.write_max(row.x + 4.0, row.y + 2.0, &e.title, Typeface::Text, 16.5, ink, row.w - 84.0); ui.write_in(Rect::new(row.right() - 76.0, row.y + 1.0, 72.0, 22.0), &tmp!("{} paces", *d as u32), Typeface::Note, 18.0, fade(ink, 0.85), Align::Right);
                 if hv > 0.02 { ui.stroke_line(&Pen::ink(1.0).color(fade(ink, hv)).wobble(0.4).seed(*i as u32), [row.x + 4.0, row.bottom() - 2.0], [row.right() - 4.0, row.bottom() - 2.0]); }
-                if resp.hovered { ui.cursor = Cursor::Pointer; } if resp.clicked { go = Some(e.id); } y += 28.0; }
+                if resp.hovered { ui.cursor = Cursor::Pointer; }
+                if resp.clicked { go = Some(e.id); } y += 28.0; }
             ui.th = old;
             if let Some(id) = go { self.book_sel = id; self.book_law = LawId(0); self.book_tab = 0; self.overlay = Overlay::History; }
         }));
@@ -181,6 +183,6 @@ impl GameUi {
             let nw = ui.face_measure(note, Typeface::Note, 26.0); ui.with_rot(-0.015, [cx, cy + 160.0], |ui| { ui.write_wrap(Rect::new(cx - nw * 0.5, cy + 146.0, nw + 8.0, 0.0), note, Typeface::Note, 26.0, 30.0, rgba(NOTE_LIGHT, 0.92), 1, last); });
             if age > 2.6 { ui.write_in(Rect::new(cx - 200.0, c.h - 54.0, 400.0, 20.0), "any key", Typeface::FellSc, 13.0, rgba(CREAM, 0.4), Align::Center); }
         }));
-        if skip { if let Some(b) = &mut self.bloom && b.2 < 5.0 { b.2 = 5.0; } }
+        if skip && let Some(b) = &mut self.bloom && b.2 < 5.0 { b.2 = 5.0; }
     }
 }

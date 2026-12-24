@@ -201,9 +201,9 @@
     (a: "rumor", w: "none", t: "I know LOADS of secrets. I'm not allowed to say any. Ask me which ones I'm not allowed to say."),
     (a: "insulted", t: "YOU are. And I'm telling Gran."),
   ],
-  secret: (from: 5.4, to: 5.9, at: (20, 97, -57), facts: ["owns:pip.wolf", "owns:pip.pup", "stole:pip.sela"], victim: "sela", notice: 0, knows: false, supports: "is_friend:wolf",
+  secret: (from: 5.4, to: 5.9, at: (20, 0, -51), facts: ["owns:pip.wolf", "owns:pip.pup", "stole:pip.sela"], victim: "sela", notice: 0, knows: false, supports: "is_friend:wolf",
     confess: "You can't guess. I've got a WOLF. A little one. In the root cellar. His name is Biscuit and he's never bitten anyone except me.",
-    hint: "There's a noise in the root cellar behind the bakery. Pip says it's rats. Rats don't whine for bread.",
+    hint: "There's a noise under the cellar hatch behind the bakery. Pip says it's rats. Rats don't whine for bread.",
     caught: "It's NOT a wolf. It's a long dog. Don't tell Gran.",
     loss: "I'm a loaf short every morning before I've sold one")),
 

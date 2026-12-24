@@ -13,7 +13,7 @@ pub const MAX_VOICES: usize = 16;
 /// Never shed below this many voices, however slow the machine.
 pub const MIN_VOICES: usize = 6;
 /// Share of one core the callback may use before it starts dropping the least important voices.
-pub const CPU_BUDGET: f32 = 0.03;
+pub const CPU_BUDGET: f32 = 0.045;
 /// How many voices of one family (footsteps, digs, one creature's call) may overlap.
 pub const SAME_FAMILY: usize = 3;
 

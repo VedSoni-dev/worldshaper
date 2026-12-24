@@ -271,7 +271,7 @@ struct Style {
     /// new kinds of block and item met in the first hour (falls off as the world gets familiar), new creature kinds likewise
     kinds: f32, creatures: f32, biomes: f32, places: f32, ruins: f32, recipes: f32,
     village_blocks: f32, ruin_blocks: f32, /** hours to finish a house of 150 blocks; the first of 600 */ house_h: f32, great_h: f32,
-    tames: f32, feeds: f32, giants: f32, spares: f32, sky_kill_h: f32, skyray_feed_h: f32, skyray_tame_h: f32, dawns: f32, falls: f32,
+    tames: f32, feeds: f32, giants: f32, spares: f32, /** beaten predators let go, per hour */ mercy: f32, sky_kill_h: f32, skyray_feed_h: f32, skyray_tame_h: f32, dawns: f32, falls: f32,
     /** share of storms stood through outdoors */ storms: f32, heart_h: [f32; 2],
     casts_seen: f32, magic_got_h: f32, magic_given: f32, casts: f32, miscasts: f32,
     spread: f32, crowd: f32, village: f32, belief_laws: f32, helped: f32, laws_mine: f32, law_changes: f32,
@@ -282,25 +282,27 @@ const LAWS_PER_HOUR: f32 = 1.4;
 fn styles() -> [Style; 8] {
     let base = Style { kinds: 40.0, creatures: 5.0, biomes: 0.3, places: 1.0, recipes: 6.0, falls: 0.3, storms: 0.3, helped: 0.3, laws_mine: 0.25, law_changes: 0.15, fusions: 1.5, imaginings: 1.0, ..Default::default() };
     [
+        // The valley puts three wonders within two minutes' walk of the waking knoll: the Founder's Oak, The Count and the magician's hut.
+        // Whoever reads the hints in the book tries one of them on the first or second night (minute 15 to 50).
         Style { name: "explorer", kinds: 70.0, creatures: 9.0, biomes: 0.9, places: 3.0, ruins: 0.45, ruin_blocks: 14.0, giants: 0.25, dawns: 0.2, falls: 0.8, storms: 0.5, count_min: 35.0, count_every_h: 9.0, oak_min: 55.0, ..base },
-        Style { name: "builder", recipes: 12.0, village_blocks: 130.0, house_h: 2.5, great_h: 14.0, helped: 0.8, laws_mine: 0.5, oak_min: 50.0, ..base },
+        Style { name: "builder", recipes: 12.0, village_blocks: 130.0, house_h: 2.5, great_h: 14.0, helped: 0.8, laws_mine: 0.7, law_changes: 0.25, oak_min: 50.0, ..base },
         Style { name: "farmer", creatures: 7.0, tames: 1.6, feeds: 6.0, skyray_feed_h: 4.0, skyray_tame_h: 9.0, dawns: 0.12, helped: 0.6, village_blocks: 12.0, oak_min: 30.0, ..base },
-        Style { name: "fighter", creatures: 9.0, giants: 0.5, spares: 0.22, sky_kill_h: 16.0, heart_h: [5.0, 19.0], falls: 1.0, storms: 0.45, tames: 0.25, biomes: 0.5, places: 1.6, ..base },
-        Style { name: "mage", casts_seen: 5.0, magic_got_h: 3.5, magic_given: 0.5, casts: 26.0, miscasts: 0.4, fusions: 3.0, imaginings: 2.5, count_min: 75.0, count_every_h: 6.0, ..base },
-        Style { name: "talker", spread: 0.9, crowd: 0.35, village: 0.12, belief_laws: 0.22, helped: 2.2, magic_given: 0.7, casts_seen: 1.6, laws_mine: 0.6, law_changes: 0.6, village_blocks: 8.0, ..base },
-        Style { name: "miner", kinds: 55.0, recipes: 16.0, falls: 3.5, storms: 0.05, house_h: 6.0, fusions: 2.5, imaginings: 1.5, helped: 0.5, magic_got_h: 7.0, oak_min: 190.0, ..base },
-        Style { name: "stormwalker", storms: 0.95, biomes: 0.6, places: 2.0, dawns: 0.3, falls: 0.6, creatures: 6.0, spread: 0.2, count_min: 95.0, count_every_h: 12.0, ..base },
+        Style { name: "fighter", creatures: 9.0, mercy: 6.0, giants: 0.5, spares: 0.22, sky_kill_h: 16.0, heart_h: [5.0, 19.0], falls: 1.2, storms: 0.45, tames: 0.25, biomes: 0.5, places: 1.6, ..base },
+        Style { name: "mage", casts_seen: 5.0, magic_got_h: 3.5, magic_given: 0.5, casts: 26.0, miscasts: 0.4, fusions: 3.0, imaginings: 2.5, count_min: 75.0, count_every_h: 6.0, oak_min: 270.0, ..base },
+        Style { name: "talker", spread: 0.9, crowd: 0.35, village: 0.12, belief_laws: 0.22, helped: 2.2, magic_given: 0.7, casts_seen: 5.0, laws_mine: 0.6, law_changes: 0.6, village_blocks: 8.0, ..base },
+        Style { name: "miner", kinds: 55.0, recipes: 16.0, falls: 3.5, storms: 0.05, house_h: 6.0, fusions: 2.5, imaginings: 1.5, helped: 0.5, magic_got_h: 7.0, oak_min: 32.0, ..base },
+        Style { name: "stormwalker", storms: 0.95, biomes: 0.6, places: 2.0, dawns: 0.3, falls: 0.6, creatures: 6.0, spread: 0.2, count_min: 35.0, count_every_h: 12.0, ..base },
     ]
 }
-struct Run { g: GiftState, acc: [f32; 40], blocks: Vec<Thing>, creatures: Vec<Sym>, giants: Vec<Sym>, sky: Sym, biomes: Vec<Sym>, ruins: Vec<Sym>, recipes: Vec<Thing>, next: [usize; 8], arrived: Vec<(Gift, u8, u32)> }
+struct Run { g: GiftState, acc: [f32; 44], blocks: Vec<Thing>, creatures: Vec<Sym>, giants: Vec<Sym>, sky: Sym, biomes: Vec<Sym>, ruins: Vec<Sym>, recipes: Vec<Thing>, next: [usize; 8], arrived: Vec<(Gift, u8, u32)> }
 impl Run {
     fn new() -> Run {
         let r = reg(); let g = k("giant");
         let blocks: Vec<Thing> = r.blocks.iter().skip(1).filter(|d| d.key.is_some()).map(|d| Thing::block(d.key)).chain(r.items.iter().map(|d| Thing::item(d.key))).collect();
         let mut seen = std::collections::BTreeSet::new();
-        Run { g: GiftState::default(), acc: [0.0; 40], blocks, creatures: r.species.iter().filter(|s| !s.tags.contains(&g)).map(|s| s.key).collect(), giants: r.species.iter().filter(|s| s.tags.contains(&g)).map(|s| s.key).collect(),
+        Run { g: GiftState::default(), acc: [0.0; 44], blocks, creatures: r.species.iter().filter(|s| !s.tags.contains(&g)).map(|s| s.key).collect(), giants: r.species.iter().filter(|s| s.tags.contains(&g)).map(|s| s.key).collect(),
             sky: r.species.iter().find(|s| s.tags.contains(&k("sky")) && s.tags.contains(&g)).map(|s| s.key).unwrap_or(Sym::NONE), biomes: r.biomes.iter().map(|b| b.key).collect(),
-            ruins: r.structures.iter().filter(|s| s.tags.contains(&k("ruin")) || s.tags.contains(&k("dungeon"))).map(|s| s.key).collect(), recipes: r.recipes.iter().map(|x| x.output.0).filter(|t| seen.insert(*t)).collect(), next: [0; 8], arrived: vec![] }
+            ruins: { let mut v: Vec<&StructureDef> = r.structures.iter().filter(|s| s.tags.contains(&k("ruin")) || s.tags.contains(&k("dungeon"))).collect(); v.sort_by_key(|s| !s.tags.contains(&k("ruin"))); v.iter().map(|s| s.key).collect() }, recipes: r.recipes.iter().map(|x| x.output.0).filter(|t| seen.insert(*t)).collect(), next: [0; 8], arrived: vec![] }
     }
     fn fact(&mut self, key: &str, f: Fact) { self.g.fact(Fact { key: k(key), ..f }, reg(), data(), 100); }
     /// How many whole times something with `per_hour` happens this minute.
@@ -324,6 +326,7 @@ impl Run {
         for _ in 0..self.times(11, s.feeds) { self.fact("fed", Fact::new(Sym::NONE, here).thing(Thing::creature(k("fenhen")))); }
         for _ in 0..self.times(12, s.giants) { if let Some(c) = self.giants.get(self.next[7]).copied() { self.next[7] += 1; self.g.meet(Thing::creature(c), here, r, d, 100); } }
         for _ in 0..self.times(13, s.spares) { if let Some(c) = self.giants.get(self.next[7].saturating_sub(1)).copied() { self.fact("spared", Fact::new(Sym::NONE, here).thing(Thing::creature(c))); } }
+        for _ in 0..self.times(40, s.mercy / (1.0 + h)) { self.g.meet(Thing::creature(k("wolf")), here, r, d, 100); self.fact("spared", Fact::new(Sym::NONE, here).thing(Thing::creature(k("wolf")))); }
         if s.sky_kill_h > 0.0 && self.once(14, h >= s.sky_kill_h) { let c = self.sky; self.fact("killed", Fact::new(Sym::NONE, here).thing(Thing::creature(c))); }
         if s.skyray_feed_h > 0.0 && h >= s.skyray_feed_h { for _ in 0..self.times(15, 1.0) { self.g.meet(Thing::creature(k("skyray")), here, r, d, 100); self.fact("fed", Fact::new(Sym::NONE, here).thing(Thing::creature(k("skyray")))); } }
         if s.skyray_tame_h > 0.0 && self.once(16, h >= s.skyray_tame_h) { self.fact("tamed", Fact::new(Sym::NONE, here).thing(Thing::creature(k("skyray")))); }

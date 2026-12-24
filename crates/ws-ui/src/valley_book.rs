@@ -77,9 +77,9 @@ impl GameUi {
             let law = if self.book_law.0 != 0 { hud.laws.iter().find(|x| x.id == self.book_law) } else { entry.and_then(|e| e.law).and_then(|id| hud.laws.iter().find(|x| x.id == id)) }; (entry, law) };
         let (cur_entry, cur_law) = (entry.map(|e| e.id).unwrap_or(EntryId(0)), law.map(|x| x.id).unwrap_or(LawId(0)));
         if total == 0 { ui.write_wrap(Rect::new(l.x, l.y + 84.0, l.w, 0.0), if hud.history.is_empty() { "Nothing has been written yet. The world is as it began." } else { "Nothing by that name." }, Typeface::TextItalic, 17.0, 23.0, ink2, 3, 1.0); }
-        let mut last_day = u64::MAX; let mut shown = 0usize;
-        ui.with_alpha(turn, |ui| for (kind, ix) in rows.iter().filter(|x| x.0 != HEADER).skip(self.book_page * PER).take(PER) {
-            let row = Rect::new(l.x - 6.0, l.y + 66.0 + shown as f32 * 53.0, l.w + 12.0, 51.0); shown += 1;
+        let mut last_day = u64::MAX;
+        ui.with_alpha(turn, |ui| for (shown, (kind, ix)) in rows.iter().filter(|x| x.0 != HEADER).skip(self.book_page * PER).take(PER).enumerate() {
+            let row = Rect::new(l.x - 6.0, l.y + 66.0 + shown as f32 * 53.0, l.w + 12.0, 51.0);
             let (title, sub, cause, status, sel, tick) = if *kind == 1 { let x = &hud.laws[*ix as usize]; (x.name.as_str(), x.text.as_str(), &x.cause, Some(x.status), cur_law == x.id, x.born) }
                 else { let e = &hud.history[*ix as usize]; (e.title.as_str(), if e.cause.line.is_empty() { e.text.as_str() } else { e.cause.line.as_str() }, &e.cause, e.law.and_then(|id| hud.laws.iter().find(|x| x.id == id)).map(|x| x.status), cur_entry == e.id, e.tick) };
             let id = ui.id(&tmp!("row{kind}-{ix}")); let resp = ui.interact_r(id, row, 3.0); let hv = ui.hover_t(id, resp.hovered); let seed = ix.wrapping_mul(13) + 7;
@@ -145,7 +145,8 @@ impl GameUi {
             ui.write(rr.x, y - 26.0, &tmp!("{}, at {}, {}", cap(if cause.actor.is_empty() { "the world" } else { cause.actor.as_str() }), cause.at.x, cause.at.z), Typeface::TextItalic, 13.5, rgba(INK, 0.5));
         }
         let mut jump = None;
-        for from in cause.from.iter().take(2) { if y > limit - 26.0 { break; } if let Some(e) = hud.history.iter().rev().find(|e| e.id == *from) {
+        for from in cause.from.iter().take(2) { if y > limit - 26.0 { break; }
+        if let Some(e) = hud.history.iter().rev().find(|e| e.id == *from) {
             let row = Rect::new(rr.x, y, rr.w, 22.0); let id = ui.id(&tmp!("from{}", from.0)); let resp = ui.interact_r(id, row, 3.0);
             ui.icon(Rect::new(row.x, row.y + 3.0, 14.0, 14.0), Icon::Undo, ink2); let w = ui.write_max(row.x + 20.0, row.y, &e.title, Typeface::TextItalic, 15.5, ink, row.w - 22.0);
             if resp.hovered { ui.cursor = Cursor::Pointer; ui.stroke_line(&Pen::pencil(1.0), [row.x + 20.0, row.bottom() - 2.0], [row.x + 20.0 + w, row.bottom() - 2.5]); }

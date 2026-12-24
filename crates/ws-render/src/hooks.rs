@@ -124,6 +124,8 @@ pub struct FrameCtx<'a> {
     pub sky: &'a SkyState,
     /// Everything the shaders see; copy and patch `view_proj` to render your own view (icons, previews).
     pub globals: &'a GlobalsData,
+    /// Moving lights: `lights.add(pos, color, radius, ttl)` to cast one, `lights.at(pos)` for the light reaching a point.
+    pub lights: &'a crate::lights::LightSink,
     pub(crate) visible: &'a crate::sections::Sections,
 }
 impl FrameCtx<'_> {
@@ -162,6 +164,7 @@ pub struct Shared {
     /// Group 1 with only the material table, for depth-only passes that must tell leaves from glass.
     pub(crate) mat_layout: wgpu::BindGroupLayout,
     pub(crate) mat_bind: wgpu::BindGroup,
+    pub(crate) lights_buf: wgpu::Buffer,
     pub(crate) shadow_layers: [wgpu::TextureView; 2],
 }
 impl Shared {

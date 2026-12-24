@@ -36,13 +36,13 @@ fn rng(seed: u64, i: u64) -> u64 { rng::hash2(seed, i) }
 /// The solid block whose colour is closest.
 pub fn nearest_by_colour(c: u32, reg: &Registry) -> Option<Sym> {
     let mut best: Option<(f32, Sym)> = None;
-    for (i, d) in reg.blocks.iter().enumerate().skip(1) { let p = reg.bprops(BlockId(i as u16)); if d.key.is_none() || p.get(Prop::Solid) < 50 || p.get(Prop::Opaque) < 50 || p.get(Prop::Loose) > 0 || d.role != BlockRole::None || d.shape != Shape::Cube { continue; } let dist = color::dist(c, d.look.base); if best.is_none_or(|b| dist < b.0 || (dist == b.0 && d.key < b.1)) { best = Some((dist, d.key)); } }
+    for (i, d) in reg.blocks.iter().enumerate().skip(1) { let p = reg.bprops(BlockId(i as u16)); if d.key.is_none() || d.origin != Origin::Core || p.get(Prop::Solid) < 50 || p.get(Prop::Opaque) < 50 || p.get(Prop::Loose) > 0 || d.role != BlockRole::None || d.shape != Shape::Cube { continue; } let dist = color::dist(c, d.look.base); if best.is_none_or(|b| dist < b.0 || (dist == b.0 && d.key < b.1)) { best = Some((dist, d.key)); } }
     best.map(|b| b.1)
 }
 /// The block most like some other thing, for "a house made of cheese" in a world without cheese.
 pub fn nearest_block(props: &Props, look: Look, reg: &Registry) -> Option<Sym> {
     let mut best: Option<(f32, Sym)> = None;
-    for (i, d) in reg.blocks.iter().enumerate().skip(1) { let p = reg.bprops(BlockId(i as u16)); if d.key.is_none() || p.get(Prop::Solid) < 50 || d.role != BlockRole::None || d.shape != Shape::Cube { continue; } let dist = p.distance(props) as f32 / 400.0 + color::dist(look.base, d.look.base) * 3.0; if best.is_none_or(|b| dist < b.0 || (dist == b.0 && d.key < b.1)) { best = Some((dist, d.key)); } }
+    for (i, d) in reg.blocks.iter().enumerate().skip(1) { let p = reg.bprops(BlockId(i as u16)); if d.key.is_none() || d.origin != Origin::Core || p.get(Prop::Solid) < 50 || d.role != BlockRole::None || d.shape != Shape::Cube { continue; } let dist = p.distance(props) as f32 / 400.0 + color::dist(look.base, d.look.base) * 3.0; if best.is_none_or(|b| dist < b.0 || (dist == b.0 && d.key < b.1)) { best = Some((dist, d.key)); } }
     best.map(|b| b.1)
 }
 

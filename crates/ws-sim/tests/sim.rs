@@ -3,7 +3,7 @@ use ws_sim::{script, World};
 use ws_types::*;
 
 /// Survival with every power given, so that the scripted player's describing, fusing and casting really happen.
-fn new_world() -> World { let mut w = World::new(WorldSettings { powers: Powers::Given, ..Default::default() }, &PlayerProfile::default()); ws_sim::gifts::refund(&mut w, 500); w }
+fn new_world() -> World { let mut w = World::new(WorldSettings { powers: Powers::Given, ..Default::default() }, &PlayerProfile::default()); w.gifts.wonder = 500; w }
 fn settle(w: &mut World) { while !w.ready() { w.pump_sync(); } }
 fn run(w: &mut World, ticks: u64) { let mut c = Vec::new(); for _ in 0..ticks { settle(w); script::scripted(w, &mut c); w.advance(&c); } }
 /// A quiet world with the player standing still, for exact number checks.
@@ -205,7 +205,7 @@ fn describing_forms_a_thing_after_the_delay() {
     let mut w = still_world();
     let given = WorldSettings { powers: Powers::Given, ..w.settings().clone() };
     w.advance(&[Command::SetOptions(Box::new(given))]);
-    ws_sim::gifts::refund(&mut w, 500); // a full jar: nothing comes from nothing
+    w.gifts.wonder = 500; // a full jar: nothing comes from nothing
     if ws_create::describe("a glowing blue mushroom", w.registry()).is_err() { return; }
     w.advance(&[Command::Describe { words: "a glowing blue mushroom".into() }]);
     assert_eq!(w.forming.len(), 1);

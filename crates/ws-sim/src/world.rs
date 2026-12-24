@@ -321,6 +321,8 @@ pub struct World {
     pub(crate) registry_dirty: bool,
     pub paused: bool,
     pub(crate) scratch_cols: Vec<ColumnPos>,
+    /// Per-phase microseconds of the last tick when profiling is on (telemetry, not simulation state).
+    pub(crate) phase_us: Option<Vec<(&'static str, u32)>>,
 }
 
 impl World {

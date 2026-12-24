@@ -23,7 +23,24 @@ pub mod ws_save_parts { /// Same shape as ws_save::WorldParts without depending 
 /// Section changed: remesh it. Lossless.
 pub enum VoxelEvent { Section { pos: SectionPos, blocks: Arc<Section>, light: Arc<LightSection>, version: u32, /** edited by hand nearby: remesh first */ urgent: bool }, ColumnGone(ColumnPos) }
 
+/// Optional per-phase timing of a tick: telemetry only, never read by the simulation.
+struct Prof { on: bool, last: std::time::Instant }
+impl Prof {
+    fn start(w: &mut World) -> Prof { let on = w.phase_us.is_some(); if let Some(v) = &mut w.phase_us { v.clear(); } Prof { on, last: std::time::Instant::now() } }
+    #[inline] fn mark(&mut self, w: &mut World, name: &'static str) {
+        if !self.on { return; }
+        let now = std::time::Instant::now();
+        if let Some(v) = &mut w.phase_us { v.push((name, (now - self.last).as_micros() as u32)); }
+        self.last = now;
+    }
+}
+
 impl World {
+    /// Turn per-phase timing of ticks on or off (benches and soak runs). Off by default: then no clock is read.
+    pub fn set_profile(&mut self, on: bool) { self.phase_us = if on { Some(Vec::with_capacity(24)) } else { None }; }
+    /// Microseconds each phase of the last tick took, in tick order. Empty unless `set_profile(true)`.
+    pub fn phase_times(&self) -> &[(&'static str, u32)] { self.phase_us.as_deref().unwrap_or(&[]) }
+
     /// A world with shipped content only, the player at the start, nothing loaded yet.
     pub(crate) fn fresh(mut settings: WorldSettings, profile: &PlayerProfile) -> World {
         settings.sanitize();
@@ -46,7 +63,7 @@ impl World {
             stations: vec![StationKind::Hand], pressures: Vec::new(), pressures_at: 0, pressures_sig: 0, settings_ver: 1, settings_arc: Arc::new(settings.clone()),
             history_arc: Arc::new(Vec::new()), history_len: 0, history_sig: 0,
             people: Vec::new(), people_dirty: true, hud: Arc::new(HudView::default()), hud_dirty: true, hud_sig: 0, registry_dirty: false, paused: false,
-            scratch_cols: Vec::new(),
+            scratch_cols: Vec::new(), phase_us: None,
             reg, settings,
         };
         for d in [Dial::SkyTint, Dial::GrassTint, Dial::WaterTint] { w.dials[d as usize] = 0; }
@@ -83,7 +100,9 @@ impl World {
 
     fn step(&mut self, cmds: &[Command]) {
         self.tick += 1;
+        let mut prof = Prof::start(self);
         stream::step(self);
+        prof.mark(self, "stream");
         // facts: last tick's events go to the rule engine; what the thinkers have not seen yet stays in front
         std::mem::swap(&mut self.events, &mut self.events_prev);
         self.carry_prev = self.carry;
@@ -96,27 +115,43 @@ impl World {
         if !self.player.populated { ops::populate(self); }
 
         commands::run(self, cmds);
+        prof.mark(self, "commands");
         if self.is_loaded(BlockPos::from_vec(self.player.pos)) { player::step(self); } else { self.player.prev = self.player.pos; }
+        prof.mark(self, "player");
         self.ents.rebuild_grid(self.player.pos);
         creatures::step(self);
+        prof.mark(self, "creatures");
         ops::items_step(self);
+        prof.mark(self, "items");
         rules::step(self);
+        prof.mark(self, "rules");
         if self.settings.rules.water_flows { fluids::step(self); }
+        prof.mark(self, "fluids");
         fire::step(self);
+        prof.mark(self, "fire");
         natives::step(self);
+        prof.mark(self, "natives");
         if self.settings.rules.plants_grow { growth::step(self); }
+        prof.mark(self, "growth");
         light::step(self);
+        prof.mark(self, "light");
         gifts::step(self);
+        prof.mark(self, "gifts");
         inventory::step(self);
         ops::forming_step(self);
         ops::stamp_step(self);
+        prof.mark(self, "craft+forming");
 
         // the thinking crates read the world and ask for changes
         let mut ops = std::mem::take(&mut self.ops);
         { let mut m = std::mem::take(&mut self.mind); m.step(&*self, &self.events, &mut ops); self.mind = m; }
+        prof.mark(self, "mind");
         { let mut m = std::mem::take(&mut self.magic); m.step(&*self, &self.events, &mut ops); self.magic = m; }
+        prof.mark(self, "magic");
         if self.settings.rules.laws_enabled { let mut l = std::mem::take(&mut self.law); l.step(&*self, &self.events, &mut ops); self.law = l; }
+        prof.mark(self, "law");
         { let mut d = std::mem::take(&mut self.director); d.step(&*self, &self.law, &self.events, &mut ops); self.director = d; }
+        prof.mark(self, "director");
         self.think_mark = self.events.len();
         // anything queued while they ran keeps its place behind theirs
         if !self.ops.is_empty() { ops.append(&mut self.ops); }
@@ -126,8 +161,10 @@ impl World {
         for sp in self.magic.take_learned() { ops::learn_spell(self, sp); }
         ops::apply_ops(self);
         ops::refresh_laws(self, false);
+        prof.mark(self, "ops");
 
         spawn::step(self);
+        prof.mark(self, "spawn");
         self.ents.sweep();
         ops::settle_step(self);
         if self.tick.is_multiple_of(1200) && !self.villager_keys.is_empty() { let (ents, settled) = (&self.ents, &self.settled); self.villager_keys.retain(|id, _| ents.get(EntityId(*id)).is_some() || settled.values().any(|s| s.stored.iter().any(|e| e.id.0 == *id))); }
@@ -135,6 +172,7 @@ impl World {
         if self.render.len() > 8192 { let cut = self.render.len() - 4096; self.render.drain(..cut); }
         time::step(self);
         snapshot::hud_refresh(self);
+        prof.mark(self, "settle+time+hud");
         // moved more than a column in one tick: hand the heavy part of the move to the gap between ticks
         let col_now = self.player_column();
         if (col_now.x - col_before.x).abs().max((col_now.z - col_before.z).abs()) > 1 { stream::jumped(self); }

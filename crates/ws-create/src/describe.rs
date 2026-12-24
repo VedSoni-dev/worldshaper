@@ -230,7 +230,8 @@ fn apply_adj(d: &mut Draft, u: &AdjUse, strength: f32) -> bool {
         return any;
     }
     for (p, v) in &e.set { let v = if *v == 0 { 0.0 } else if *v < 50 { (*v as f32 / m.max(0.3)).max(1.0) } else { 100.0 - (100.0 - *v as f32) / m.max(0.3) }; d.set(*p, if v == 0.0 { 0 } else { v.clamp(1.0, 100.0) as u8 }); any |= make::legal(kind, *p); weight = weight.max(60); }
-    for (p, v) in &e.d { let dv = (*v as f32 * m).round() as i16; d.add(*p, dv); any |= make::legal(kind, *p); weight = weight.max(dv.unsigned_abs() as u32); }
+    let sized = e.set.iter().any(|x| x.0 == P::Size) && kind == ThingKind::Creature;
+    for (p, v) in &e.d { if sized && *p == P::Mass && *v > 0 { continue; } let dv = (*v as f32 * m).round() as i16; d.add(*p, dv); any |= make::legal(kind, *p); weight = weight.max(dv.unsigned_abs() as u32); }
     if let Some(pt) = e.pat { d.pattern = Some(pt); any = true; }
     if let (Some(part), Creation::Species(s)) = (e.part, &mut d.c) { make::apply_part(&mut s.body, part, 4, 1.0); if part == PartKind::Legs && matches!(s.body.plan, BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Blob | BodyPlan::Wisp) { s.body.plan = BodyPlan::Quadruped; s.body.leg_pct = 60; d.notes.push("It grew legs.".into()); } any = true; }
     if e.x > 0 && e.d.is_empty() && e.set.is_empty() && e.pat.is_none() { d.scale *= 1.0 + (e.x as f32 / 100.0 - 1.0) * m; any = true; }
@@ -248,7 +249,8 @@ fn curio(text: &str, toks: &[Tok], reg: &Registry) -> Result<Made, String> {
     let mut r = Rng::from_seed(seed); let mut got = vec![];
     while got.len() < 3 { let k = POOL[r.below(10) as usize]; if !got.contains(&k) { got.push(k); d.add(k, r.range(20, 50) as i16); } }
     let n: String = naming::letters(&word).chars().take(14).collect();
-    d.name = Some(if n.len() >= 3 { naming::title(&n) } else { "Curio".into() }); d.words = text.to_string(); d.react = false;
+    let number = toks.iter().find_map(|t| t.num);
+    d.name = Some(if n.len() >= 3 && word != "curio" { naming::title(&n) } else if let Some(k) = number { format!("Number {k}") } else { "Curio".into() }); d.words = text.to_string(); d.react = false;
     d.notes.push("I could not make sense of that, so here is a curio named after it. Try naming a thing and saying what it does.".into());
     let mut m = make::finish(d, reg)?; m.words = toks.iter().filter(|t| !t.comma).map(|t| (t.text.clone(), false)).collect(); Ok(m)
 }
@@ -267,7 +269,7 @@ fn made_words(reg: &Registry) -> Vec<&str> {
     reg.blocks.iter().filter_map(|d| w(&d.origin)).chain(reg.items.iter().filter_map(|d| w(&d.origin))).chain(reg.species.iter().filter_map(|d| w(&d.origin))).collect()
 }
 fn run(words: &str, reg0: &Registry, deep: bool, known: Option<&Known>) -> Result<(Made, Vec<Made>), String> {
-    let mut h = hear::hear(words, &|| made_words(reg0).len() as u64);
+    let mut h = hear::hear(words, &|s| made_words(reg0).contains(&s));
     if h.blank { return Err("Say what it is, in a few words.".into()); }
     if let Some(k) = known { let (w, mut n) = hear::hear_known(&h.words, reg0, k); h.words = w; h.notes.append(&mut n); }
     let (mut m, parts) = run_clean(&h.words, h.name.take(), reg0, deep, true)?;
@@ -352,7 +354,9 @@ fn run_clean(w: &[String], name: Option<String>, reg0: &Registry, deep: bool, to
     if let Some((h, surf)) = &head { d.plain = naming::title(&typed(h, surf, lx).unwrap_or_else(|| h.word().to_string())); d.young = if h.young.is_empty() { lx.root(h).young.clone() } else { h.young.clone() }; }
     else {
         d.plain = match kind { ThingKind::Creature => "Creature", ThingKind::Item => "Thing", ThingKind::Spell => "Spell", _ => "Block" }.into(); d.inherited.clear();
-        if p.name.is_none() && let Some(u) = p.head.unknown.last().filter(|u| naming::clean_word(u) && u.len() >= 3) { d.name = Some(naming::title(&naming::letters(u))); }
+        if p.name.is_none() && w.len() <= 8 && let Some(u) = p.head.unknown.last().filter(|u| naming::clean_word(u) && u.len() >= 3) { d.name = Some(naming::title(&naming::letters(u))); }
+        // "blue" alone is a blue stone, named for its colour.
+        if d.name.is_none() && let Some(t) = p.toks.iter().find(|t| t.lex.is_some_and(|e| e.c == Class::Colour)) { d.mods.push((3, 25, Stem::one(t.text.split(' ').next_back().unwrap_or("")))); }
     }
     if let Creation::Spell(s) = &mut d.c {
         if let Some(f) = p.kind.and_then(|k| k.form) { s.form = f; }

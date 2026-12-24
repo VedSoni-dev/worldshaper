@@ -13,6 +13,13 @@ struct Material {
 @group(1) @binding(3) var repeat_samp: sampler;
 @group(1) @binding(4) var noise_tex: texture_2d<f32>;
 @group(1) @binding(5) var<storage, read> materials: array<Material>;
+struct DynLight { pos: vec4<f32>, color: vec4<f32> };   // xyz render space, w reach; rgb radiance at the source
+struct LightGrid {
+    origin: vec4<f32>,                 // xy = render-space xz of the grid corner, z = cell size in metres, w = light count
+    lights: array<DynLight, 32>,
+    cells: array<u32, 1024>,           // 32 x 32 cells around the camera, one bit per light that reaches the cell
+};
+@group(1) @binding(6) var<storage, read> LG: LightGrid;
 
 const SURF_MATTE: u32 = 0u; const SURF_METAL: u32 = 1u; const SURF_CRYSTAL: u32 = 2u; const SURF_FUR: u32 = 3u; const SURF_LIQUID: u32 = 4u;
 const SURF_GLOW: u32 = 5u; const SURF_GOO: u32 = 6u; const SURF_LEAFY: u32 = 7u; const SURF_EMBER: u32 = 8u; const SURF_ICE: u32 = 9u;
@@ -196,6 +203,29 @@ fn held_light(rel: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let t = G.cam_frac.w;
     let fl = 0.93 + 0.07 * sin(t * 9.0) * sin(t * 5.3 + 1.0);
     return G.block_light.rgb * (a * a * facing * fl * 1.3);
+}
+
+// Moving lights (glowing creatures, spells, fire, blasts): what reaches a surface at `rel` with normal `n`.
+// Multiply by albedo and add. One word read; the loop runs once per light that actually reaches this cell.
+fn dynamic_light(rel: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if (LG.origin.w < 0.5) { return vec3<f32>(0.0); }
+    let g = (rel.xz - LG.origin.xy) / LG.origin.z;
+    if (g.x < 0.0 || g.y < 0.0 || g.x >= 32.0 || g.y >= 32.0) { return vec3<f32>(0.0); }
+    var mask = LG.cells[u32(g.x) + u32(g.y) * 32u];
+    var sum = vec3<f32>(0.0);
+    while (mask != 0u) {
+        let i = countTrailingZeros(mask);
+        mask &= mask - 1u;
+        let l = LG.lights[i];
+        let to = l.pos.xyz - rel;
+        let d2 = dot(to, to);
+        if (d2 < l.pos.w * l.pos.w) {
+            let d = sqrt(d2);
+            let a = 1.0 - d / l.pos.w;
+            sum += l.color.rgb * (a * a * (0.3 + 0.7 * max(dot(n, to / max(d, 1e-3)), 0.0)));
+        }
+    }
+    return sum;
 }
 
 // Expanding ring of a law taking hold: adds its colour where the wave front passes.

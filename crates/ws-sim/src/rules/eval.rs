@@ -154,10 +154,10 @@ pub(crate) fn one<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, t
     let cd = cr.rule.cooldown as u64;
     // a cell's rule cools down per visitor (one prick per walk through the brambles), else per cell
     let ck = (match (cx.host, cx.other) { (Subject::Cell(_), Subject::Ent(o)) => o.0 as u64 | 1 << 62, _ => cx.key }, cr.uid);
-    if cd > 0 && e.sv.cool.get(&ck).is_some_and(|ready| now < *ready) { return true; }
+    if cd > 0 && e.cool.get(&ck).is_some_and(|ready| now < *ready) { return true; }
     e.scan_cut = false;
     for c in &cr.rule.conds { if cond(e, ix, w, cx, &c.c) == c.not || e.scan_cut { return true; } }
-    if cd > 0 && (e.sv.cool.len() < COOLDOWNS || e.sv.cool.contains_key(&ck)) { e.sv.cool.insert(ck, now + cd); }
+    if cd > 0 && (e.cool.len() < COOLDOWNS || e.cool.contains_key(&ck)) { e.cool.insert(ck, now + cd); }
     e.stats.fired += 1;
     if e.audit { e.hits.entry(cr.uid).or_default()[1] += 1; }
     let mut denied = false;

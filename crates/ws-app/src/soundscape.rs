@@ -5,7 +5,7 @@
 //!
 //! Hook-up (see docs/build/audio.md): `frame` once per frame, `event` for every `RenderEvent`, `ui` for
 //! `UiAction::Sound`, `reset` when a world opens or closes. Nothing here allocates per frame once warm.
-use ws_audio::{Audio, Call, Cue, Emitter, EmitterKind, Scene, SpellStage, Sting, Surround};
+use ws_audio::{Audio, Call, Cue, Emitter, EmitterKind, Scene, SpellStage as Stage, Sting, Surround};
 use ws_types::glam::Vec3;
 use ws_types::*;
 
@@ -32,7 +32,12 @@ struct Flying { id: EntityId, seen: u32, pos: Vec3 }
 #[derive(Clone, Copy, Default)]
 struct Cluster { key: u32, kind: u8, n: u16, sum: Vec3 }
 
+/// What the soundscape has done so far, for tests and the debug overlay.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Counts { pub steps: u32, pub landings: u32, pub creature_calls: u32, pub speech: u32, pub spells: u32, pub revoiced: u32 }
+
 pub struct Soundscape {
+    pub counts: Counts,
     t: f32, frame: u32, rng: Rng,
     step_keys: [[Sym; 16]; 4], // step, land, slide, hit
     // player
@@ -44,6 +49,8 @@ pub struct Soundscape {
     // others
     /// Effects waiting a frame to see whether the sim also sent a sound for them, and where sounds were just heard.
     fx: Vec<(Vec3, Sym, f32)>, sounded: [(Vec3, f32); 12], sounded_i: usize,
+    /// The sim reports spell stages itself (newer builds): then the guesses from `cast` sounds and flying lights are switched off.
+    spell_events: bool,
     heard: Vec<Heard>, flying: Vec<Flying>, last_spell: Option<(SpellVerb, SpellForm, Option<Prop>, f32)>, echo_t: f32, gust_t: f32, song_t: f32, boss_t: f32, tension: f32,
 }
 
@@ -53,13 +60,16 @@ impl Soundscape {
     pub fn new() -> Soundscape {
         let key = |p: &str, m: &str| Sym::new(&format!("{p}_{m}"));
         Soundscape {
+            counts: Counts::default(),
             t: 0.0, frame: 0, rng: Rng::from_seed(0x50FD), step_keys: [std::array::from_fn(|i| key("step", MATS[i])), std::array::from_fn(|i| key("land", MATS[i])), std::array::from_fn(|i| key("slide", MATS[i])), std::array::from_fn(|i| key("hit", MATS[i]))],
             foot_t: 0.0, left_foot: false, was_ground: true, air_top: 0.0, was_in_water: false, was_under: false, sprint_t: 0.0, breath_t: 0.0, heart_t: 0.0, swing: 0, selected: 0, last_pos: Vec3::ZERO, tick: 0,
             hp: 0, laws: 0, gifts: 0, wonder: 0, crate_open: false, low_breath: false, last_law_sound: -100.0, leaves_t: 0.0,
             ray: 0, ray_hit: [RAY_LEN as f32; 14], around: Surround::default(), scan_y: -4, clusters: [Cluster::default(); 32], building: [Cluster::default(); 32], emitters: Vec::with_capacity(32), occ_i: 0,
-            lut: Vec::new(), lut_for: 0, fx: Vec::with_capacity(16), sounded: [(Vec3::ZERO, -10.0); 12], sounded_i: 0, heard: Vec::with_capacity(64), flying: Vec::with_capacity(16), last_spell: None, echo_t: 20.0, gust_t: 15.0, song_t: 30.0, boss_t: 0.0, tension: 0.0,
+            lut: Vec::new(), lut_for: 0, fx: Vec::with_capacity(16), sounded: [(Vec3::ZERO, -10.0); 12], sounded_i: 0, spell_events: false, heard: Vec::with_capacity(64), flying: Vec::with_capacity(16), last_spell: None, echo_t: 20.0, gust_t: 15.0, song_t: 30.0, boss_t: 0.0, tension: 0.0,
         }
     }
+    /// The room as last measured, and how many steady sources are in earshot.
+    pub fn surroundings(&self) -> (Surround, usize) { (self.around, self.emitters.len()) }
     /// A world opened or closed: forget who was near and what was heard.
     pub fn reset(&mut self) { let keys = self.step_keys; *self = Soundscape::new(); self.step_keys = keys; }
 
@@ -246,6 +256,7 @@ impl Soundscape {
                 self.left_foot = !self.left_foot;
                 let gain = (0.35 + 0.07 * speed).min(0.9);
                 audio.play(Some(pl.pos), self.step_keys[0][mat], gain, if self.left_foot { 0.97 } else { 1.04 });
+                self.counts.steps += 1;
                 if armoured && self.left_foot { audio.play(Some(pl.pos), sym!("armor"), 0.5, 1.0); }
             }
         } else if pl.in_water && !pl.on_ground && speed > 0.5 {
@@ -262,7 +273,7 @@ impl Soundscape {
         if !pl.on_ground && !pl.in_water { self.air_top = if self.was_ground { pl.pos.y } else { self.air_top.max(pl.pos.y) }; }
         if pl.on_ground && !self.was_ground && !pl.flying {
             let fall = self.air_top - pl.pos.y;
-            if fall > 0.5 { audio.play(Some(pl.pos), self.step_keys[1][mat], (0.35 + 0.14 * fall).min(1.4), (1.05 - 0.02 * fall).max(0.8)); }
+            if fall > 0.5 { audio.play(Some(pl.pos), self.step_keys[1][mat], (0.35 + 0.14 * fall).min(1.4), (1.05 - 0.02 * fall).max(0.8)); self.counts.landings += 1; }
         }
         self.was_ground = pl.on_ground;
         // water: going in, going under, coming up short of breath
@@ -299,7 +310,7 @@ impl Soundscape {
                         Some(x) => { x.seen = frame; x.pos = e.pos; }
                         None => if self.flying.len() < self.flying.capacity() {
                             self.flying.push(Flying { id: e.id, seen: frame, pos: e.pos });
-                            if e.kind == EntKind::Orb && let Some((verb, form, subject, power)) = self.last_spell { audio.spell(Some(e.pos), verb, form, subject, SpellStage::Travel, power); }
+                            if e.kind == EntKind::Orb && !self.spell_events && let Some((verb, form, subject, power)) = self.last_spell { audio.spell(Some(e.pos), verb, form, subject, Stage::Travel, power); }
                             else if e.kind == EntKind::Projectile { audio.play(Some(e.pos), sym!("throw"), 0.5, 1.0); }
                         }
                     }
@@ -343,6 +354,7 @@ impl Soundscape {
                             h.last_call = self.t;
                             audio.set_occlusion(Self::occlusion(reg, cells, head, mouth));
                             audio.creature_voice(Some(mouth), sp.body.plan, size, sp.voice, call, gain);
+                            self.counts.creature_calls += 1;
                         }
                         if e.anim == Anim::Fly && sp.body.wings && self.t >= h.work_next && d < 24.0 { h.work_next = self.t + self.rng.frange(1.4, 3.5); audio.play(Some(e.pos), sym!("flap"), 0.5, (1.3 / size.max(0.3)).clamp(0.6, 1.8)); }
                     }
@@ -354,8 +366,8 @@ impl Soundscape {
         }
         audio.set_occlusion(0.0);
         // spells land where their light went out
-        let last_spell = self.last_spell;
-        self.flying.retain(|x| { if x.seen == frame { return true; } if let Some((verb, form, subject, power)) = last_spell { audio.spell(Some(x.pos), verb, form, subject, SpellStage::Impact, power); } false });
+        let last_spell = if self.spell_events { None } else { self.last_spell };
+        self.flying.retain(|x| { if x.seen == frame { return true; } if let Some((verb, form, subject, power)) = last_spell { audio.spell(Some(x.pos), verb, form, subject, Stage::Impact, power); } false });
         if frame.is_multiple_of(64) { self.heard.retain(|h| frame.wrapping_sub(h.seen) < 240); }
     }
 
@@ -386,11 +398,13 @@ impl Soundscape {
                         out = [sym!("craft_hand"), sym!("craft_bench"), sym!("craft_hearth"), sym!("craft_kiln"), sym!("craft_forge"), sym!("craft_loom"), sym!("craft_resonator")][st as usize % 7]; }
                     "eat" if near_player => { if let Some(i) = hud.slots.get(hud.selected as usize).and_then(|s| reg.item(s.thing.key)) { let k = i.key.as_str(); let has = |t: &str| i.tags.iter().any(|x| x.as_str() == t);
                         out = if has("meat") || k.contains("fish") { sym!("eat_meat") } else if k.contains("bucket") || k.contains("stew") || k.contains("milk") || k.contains("brew") { sym!("drink") } else if k.contains("berry") || k.contains("honey") || k.contains("gourd") { sym!("eat_soft") } else { sym!("eat_crunch") }; } }
+                    "cast" | "miscast" if self.spell_events => { if key == "cast" { return; } }
                     "cast" | "miscast" => {
                         if let Some(s) = hud.spells.get(hud.spell as usize).filter(|_| near_player) {
                             let power = s.power as f32 / 100.0;
                             self.last_spell = Some((s.verb, s.form, s.subject, power));
-                            if key == "cast" { audio.spell(Some(*at), s.verb, s.form, s.subject, SpellStage::Cast, power); if matches!(s.form, SpellForm::Touch | SpellForm::Self_ | SpellForm::Aura | SpellForm::Burst | SpellForm::Wall | SpellForm::Kind) { audio.spell(Some(*at), s.verb, s.form, s.subject, SpellStage::Impact, power); } return; }
+                            self.counts.spells += 1;
+                            if key == "cast" { audio.spell(Some(*at), s.verb, s.form, s.subject, Stage::Cast, power); if matches!(s.form, SpellForm::Touch | SpellForm::Self_ | SpellForm::Aura | SpellForm::Burst | SpellForm::Wall | SpellForm::Kind) { audio.spell(Some(*at), s.verb, s.form, s.subject, Stage::Impact, power); } return; }
                         }
                     }
                     "law" => self.last_law_sound = self.t,
@@ -406,6 +420,7 @@ impl Soundscape {
                     audio.set_occlusion(0.0);
                     return;
                 }
+                if out != *sound { self.counts.revoiced += 1; }
                 if own { g *= 0.9; audio.set_occlusion(0.0); audio.play(Some(*at), out, g, p); }
                 else { audio.set_occlusion(Self::occlusion(reg, cells, head, *at)); audio.play(Some(*at), out, g, p); audio.set_occlusion(0.0); }
             }
@@ -416,8 +431,49 @@ impl Soundscape {
                     let voice = match self.heard.iter_mut().find(|h| h.id == *who) { Some(h) => { if h.voice.is_none() { h.voice = Sym::new(&format!("villager_{}", who.0)); } h.voice } None => sym!("voice_mid") };
                     if let Some(reg) = reg { audio.set_occlusion(Self::occlusion(reg, cells, head, en.pos + Vec3::Y * 1.5)); }
                     audio.say(Some(en.pos + Vec3::Y * 1.5), voice, text, *mood);
+                    self.counts.speech += 1;
                     audio.set_occlusion(0.0);
                 }
+            }
+            RenderEvent::Spell { spell, form, verb, from, to, stage, power, .. } => {
+                // charge and release at the caster, the flight between, the landing where it ends
+                self.spell_events = true; self.counts.spells += 1;
+                let subject = reg.and_then(|r| r.spell(*spell)).and_then(|d| d.subject);
+                let pw = *power as f32 / 100.0;
+                let (at, st) = match stage { ws_types::SpellStage::Charge => (*from, None), ws_types::SpellStage::Release => (*from, Some(Stage::Cast)), ws_types::SpellStage::Travel => (from.lerp(*to, 0.3), Some(Stage::Travel)), ws_types::SpellStage::Impact => (*to, Some(Stage::Impact)), ws_types::SpellStage::Fizzle => (*to, None) };
+                if let Some(reg) = reg { audio.set_occlusion(Self::occlusion(reg, cells, head, at)); }
+                match (st, stage) { (Some(st), _) => audio.spell(Some(at), *verb, *form, subject, st, pw), (None, ws_types::SpellStage::Charge) => audio.play(Some(at), sym!("forming_start"), 0.35, 1.6), _ => audio.play(Some(at), sym!("miscast"), 0.8, 1.0) }
+                audio.set_occlusion(0.0);
+            }
+            RenderEvent::Impact { at, power, kill, by, .. } => {
+                // weight of the blow: light hits are quick and high, heavy ones low and long, with the ground joining in
+                let pw = (*power as f32 / 100.0).clamp(0.0, 1.0);
+                if let Some(reg) = reg { audio.set_occlusion(if *by == EntityId::PLAYER { 0.0 } else { Self::occlusion(reg, cells, head, *at) }); }
+                audio.play(Some(*at), sym!("hit"), 0.5 + 0.7 * pw, 1.25 - 0.5 * pw);
+                if pw >= 0.7 || *kill { audio.play(Some(*at), sym!("land_soil"), 0.5 + 0.6 * pw, 0.85); }
+                audio.set_occlusion(0.0);
+            }
+            RenderEvent::Slash { by, weapon, step, .. } => {
+                let k = weapon.as_str(); let heavy = k.contains("maul") || k.contains("axe") || k.contains("hammer");
+                let at = if *by == EntityId::PLAYER { None } else { snap.ents.iter().find(|x| x.id == *by).map(|x| x.pos + Vec3::Y) };
+                if at.is_some() || *by == EntityId::PLAYER { self.swing = pl.swing; audio.play(at, if heavy { sym!("swing_heavy") } else { sym!("swing") }, 0.6, 1.0 + 0.07 * (*step).min(4) as f32); }
+            }
+            RenderEvent::Telegraph { by, at, .. } => {
+                // a body tell is heard as well as seen: the warning call, and the air drawing in where it will land
+                if let (Some(reg), Some(en)) = (reg, snap.ents.iter().find(|x| x.id == *by)) && let Some(sp) = reg.species.get(en.def as usize) && en.kind == EntKind::Creature {
+                    let size = (en.scale * sp.body.girth_pct as f32 / 100.0).clamp(0.2, 8.0) * if sp.body.plan == BodyPlan::Giant { 1.6 } else { 1.0 };
+                    audio.creature_voice(Some(en.pos + Vec3::Y * 0.5 * en.scale), sp.body.plan, size, sp.voice, Call::Alert, 1.0); self.counts.creature_calls += 1;
+                    if let Some(h) = self.heard.iter_mut().find(|h| h.id == *by) { h.last_call = self.t; }
+                }
+                audio.play(Some(*at), sym!("gust"), 0.5, 1.5);
+            }
+            RenderEvent::Title { style, .. } => { if style.as_str().contains("boss") { audio.play(None, sym!("omen"), 1.0, 0.8); audio.music_cue(Cue::Boss, 45.0); } else if !style.as_str().contains("law") { audio.play(None, sym!("book_open"), 0.8, 1.0); audio.moment(Sting::Discovery); } }
+            RenderEvent::Topple { at, height, .. } => {
+                // the creak, then the crash and the leaves, bigger for a taller tree
+                let big = (*height as f32 / 12.0).clamp(0.4, 1.5);
+                if let Some(reg) = reg { audio.set_occlusion(Self::occlusion(reg, cells, head, *at)); }
+                audio.play(Some(*at), sym!("door_open"), 0.9, 0.55); audio.play(Some(*at), sym!("break_wood"), 0.8 + 0.4 * big, 0.75); audio.play(Some(*at), sym!("leaves"), 1.0, 0.8); audio.play(Some(*at), sym!("land_soil"), 0.7 * big, 0.8);
+                audio.set_occlusion(0.0);
             }
             RenderEvent::Forming { at, .. } => { if let Some(reg) = reg { audio.set_occlusion(Self::occlusion(reg, cells, head, *at)); } audio.play(Some(*at), sym!("omen"), 0.4, 1.3); audio.set_occlusion(0.0); }
             RenderEvent::Ripple { at, .. } => audio.play(Some(*at), sym!("ripple"), 1.0, 1.0),
@@ -431,4 +487,83 @@ impl Soundscape {
 
     /// Interface sounds. The book UI asks for paper, quill, wax and wood by name; older screens still say click, open, close.
     pub fn ui(&mut self, audio: &mut Audio, key: Sym) { audio.play(None, key, 1.0, 1.0); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    fn reg() -> &'static Registry { &ws_content::content().registry }
+    fn muted() -> Audio { Audio::start(&AppSettings { vol_master: 0, ..Default::default() }) }
+    fn id(k: &str) -> Cell { let b = reg().block_id(Sym::new(k)); assert!(!b.is_air(), "{k} missing"); Cell::new(b) }
+    fn snap_at(pos: Vec3, on_ground: bool) -> Snapshot { let mut s = Snapshot { publish_ns: 1, tick: 1, ..Default::default() }; s.player.pos = pos; s.player.eye = 1.6; s.player.on_ground = on_ground; s.hud = Arc::new(HudView { hp: 20, hp_max: 20, ..Default::default() }); s }
+
+    #[test] fn every_steady_block_is_classified() {
+        let mut s = Soundscape::new(); s.build_lut(reg());
+        let kind = |k: &str| s.lut[reg().block_id(Sym::new(k)).0 as usize];
+        assert_eq!(kind("water"), 100); assert_eq!(kind("emberflow"), EmitterKind::Lava as u8 + 1);
+        assert_eq!(kind("forge"), EmitterKind::Forge as u8 + 1); assert_eq!(kind("hearth"), EmitterKind::Fire as u8 + 1); assert_eq!(kind("kiln"), EmitterKind::Fire as u8 + 1);
+        assert_eq!(kind("hive"), EmitterKind::Hive as u8 + 1); assert_eq!(kind("stone"), 0); assert_eq!(kind("meadow_turf"), 0);
+        let (mut machines, mut running, mut voiced) = (0, 0, 0);
+        for (i, d) in reg().blocks.iter().enumerate() {
+            if !d.tags.iter().any(|t| t.as_str() == "machine") { continue; }
+            machines += 1;
+            let k = d.key.as_str();
+            if ["_turning", "_spinning", "_running", "_live", "_blowing", "_lit"].iter().any(|x| k.ends_with(x)) { running += 1; assert_ne!(s.lut[i], 0, "{k} runs silently"); }
+            if s.lut[i] != 0 { voiced += 1; }
+        }
+        assert!(machines >= 40 && running >= 6 && voiced >= running, "{machines} machines, {running} running, {voiced} with a steady sound");
+    }
+    #[test] fn every_block_has_a_surface() {
+        let s = Soundscape::new(); let mut by = [0usize; 16];
+        for (i, d) in reg().blocks.iter().enumerate() { if d.key.is_none() { continue; } let m = s.material(reg(), Cell::new(BlockId(i as u16))); by[m] += 1; if let Some((_, suffix)) = d.sound.as_str().split_once('_') && let Some(want) = MATS.iter().position(|x| *x == suffix) { assert_eq!(m, want, "{}", d.key); } }
+        assert!(by.iter().filter(|n| **n > 0).count() >= 9, "surfaces in use: {by:?}");
+    }
+    #[test] fn a_walk_a_fall_a_room_and_a_stream() {
+        let (turf, stone, water) = (id("meadow_turf"), id("stone"), id("water"));
+        // a meadow at y 100 with a stone hut around x 20..26 and a weir at x -6
+        let world = move |p: BlockPos| -> Option<Cell> {
+            let hut = (19..=27).contains(&p.x) && (-4..=4).contains(&p.z) && (101..=105).contains(&p.y) && (p.x == 19 || p.x == 27 || p.z == -4 || p.z == 4 || p.y == 105);
+            Some(if p.y < 100 { turf } else if hut { stone } else if p.y == 100 && p.x == -6 && (-2..=2).contains(&p.z) { water } else { Cell::AIR })
+        };
+        let mut audio = muted(); let mut s = Soundscape::new();
+        let run = |s: &mut Soundscape, audio: &mut Audio, from: Vec3, to: Vec3, secs: f32, ground: bool| { let n = (secs * 60.0) as usize; for i in 0..n { let pos = from.lerp(to, i as f32 / n as f32); let snap = snap_at(pos, ground);
+            s.frame(audio, &FrameIn { snap: &snap, reg: Some(reg()), cam_pos: pos + Vec3::Y * 1.6, cam_forward: Vec3::NEG_Z, dt: 1.0 / 60.0, menu: false, paused: false, mood: 100.0, biome: Sym::new("home_valley") }, &world); } };
+        run(&mut s, &mut audio, Vec3::new(0.0, 100.0, 0.5), Vec3::new(0.0, 100.0, 0.5), 1.0, true);
+        assert_eq!(s.counts.steps, 0, "standing still is silent");
+        run(&mut s, &mut audio, Vec3::new(0.0, 100.0, 0.5), Vec3::new(8.6, 100.0, 0.5), 2.0, true);
+        assert!((4..=8).contains(&s.counts.steps), "{} steps in two seconds at walking pace", s.counts.steps);
+        let (around, sources) = s.surroundings();
+        assert!(around.enclosed < 0.2, "open meadow: {around:?}"); assert!(sources >= 1, "the weir should be heard");
+        run(&mut s, &mut audio, Vec3::new(8.6, 104.0, 0.5), Vec3::new(8.6, 100.2, 0.5), 0.5, false);
+        run(&mut s, &mut audio, Vec3::new(8.6, 100.0, 0.5), Vec3::new(8.6, 100.0, 0.5), 0.1, true);
+        assert_eq!(s.counts.landings, 1);
+        run(&mut s, &mut audio, Vec3::new(23.0, 100.0, 0.5), Vec3::new(23.0, 100.0, 0.5), 1.0, true);
+        let (around, sources) = s.surroundings();
+        assert!(around.enclosed > 0.8 && around.room_size < 8.0, "inside the hut: {around:?}"); assert_eq!(sources, 0, "the weir is out of earshot");
+    }
+    #[test] fn events_are_revoiced_for_what_and_where_they_are() {
+        let turf = id("meadow_turf");
+        let world = move |p: BlockPos| -> Option<Cell> { Some(if p.y < 100 { turf } else { Cell::AIR }) };
+        let mut audio = muted(); let mut s = Soundscape::new();
+        let mut snap = snap_at(Vec3::new(0.0, 100.0, 0.0), true);
+        let wolf = reg().species.iter().position(|x| x.key.as_str() == "wolf").unwrap();
+        snap.ents.push(EntView { id: EntityId(9), def: wolf as u16, kind: EntKind::Creature, pos: Vec3::new(6.0, 100.0, 0.0), scale: 1.0, anim: Anim::Attack, hurt: 255, ..Default::default() });
+        snap.ents.push(EntView { id: EntityId(12), kind: EntKind::Villager, pos: Vec3::new(-3.0, 100.0, 2.0), scale: 1.0, hurt: 255, ..Default::default() });
+        let f = FrameIn { snap: &snap, reg: Some(reg()), cam_pos: Vec3::new(0.0, 101.6, 0.0), cam_forward: Vec3::NEG_Z, dt: 1.0 / 60.0, menu: false, paused: false, mood: 100.0, biome: Sym::NONE };
+        s.frame(&mut audio, &f, &world);
+        // the sim's own footstep for the player is dropped (the soundscape walks for it); a machine's click far off is a machine
+        s.event(&mut audio, &RenderEvent::Sound { at: Vec3::new(0.0, 100.0, 0.0), sound: Sym::new("step_grass"), gain: 0.35, pitch: 1.0 }, &snap, Some(reg()), &world);
+        s.event(&mut audio, &RenderEvent::Sound { at: Vec3::new(9.0, 100.0, 3.0), sound: Sym::new("click"), gain: 0.8, pitch: 1.0 }, &snap, Some(reg()), &world);
+        assert_eq!(s.counts.revoiced, 1);
+        // a wolf's growl at the wolf becomes that wolf's own voice; a speech scrap is spoken
+        let before = s.counts.creature_calls;
+        s.event(&mut audio, &RenderEvent::Sound { at: Vec3::new(6.0, 100.0, 0.0), sound: Sym::new("growl"), gain: 0.8, pitch: 1.0 }, &snap, Some(reg()), &world);
+        s.event(&mut audio, &RenderEvent::Bubble { who: EntityId(12), text: "Mind the wolf!".into(), mood: Mood::Fear }, &snap, Some(reg()), &world);
+        assert_eq!(s.counts.speech, 1);
+        for _ in 0..2400 { s.frame(&mut audio, &f, &world); }
+        assert!(s.counts.creature_calls > before, "a creature nearby should be heard within forty seconds");
+        s.event(&mut audio, &RenderEvent::Died, &snap, Some(reg()), &world);
+        s.reset(); assert_eq!(s.counts, Counts::default());
+    }
 }

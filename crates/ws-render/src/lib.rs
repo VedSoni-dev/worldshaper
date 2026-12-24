@@ -1,6 +1,6 @@
 //! wgpu renderer. Design: docs/design/renderer.md.
 pub mod entities; pub mod forming; pub mod gpu; pub mod hooks; pub mod icons; mod hook_list; mod sections;
-mod arena; mod lod; pub mod material; pub mod patterns; mod pipes; mod renderer; pub mod sky; mod targets; pub mod particles; pub mod ui_pass;
+mod arena; pub mod lights; mod lod; pub mod material; pub mod patterns; mod pipes; mod renderer; pub mod sky; mod targets; pub mod particles; pub mod ui_pass;
 pub use gpu::{Gpu, DEPTH_FORMAT, LDR_FORMAT, SHADOW_FORMAT, SHADOW_RES};
 pub use hooks::*;
 pub use renderer::{CpuSplit, PassStat, Renderer};

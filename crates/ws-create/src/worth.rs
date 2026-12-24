@@ -28,7 +28,7 @@ pub const TIERS: [(u32, &str, &str); 4] = [(75, "thin", "Thin"), (50, "glass", "
 pub struct Worth { /** motes, everything counted */ pub total: u32, /** motes of trade value inside `total` */ pub value: u32, /** hardness 0..=100 */ pub hard: u32 }
 impl Worth {
     /// Putting things together: worth and value add, hardness is the hardest.
-    pub fn add(self, o: Worth) -> Worth { Worth { total: self.total.saturating_add(o.total), value: self.value.saturating_add(o.value), hard: self.hard.max(o.hard) } }
+    pub fn plus(self, o: Worth) -> Worth { Worth { total: self.total.saturating_add(o.total), value: self.value.saturating_add(o.value), hard: self.hard.max(o.hard) } }
     pub fn times(self, n: u32) -> Worth { Worth { total: self.total.saturating_mul(n), value: self.value.saturating_mul(n), hard: self.hard } }
     /// True when `self` needs nothing that `have` does not hold.
     pub fn within(self, have: Worth) -> bool { self.total <= have.total && self.value <= have.value && self.hard <= have.hard.max(FREE_HARD) }
@@ -97,7 +97,7 @@ fn rule_worth(r: &Rule, reg: &Registry, depth: u8) -> Worth {
     Worth { total: scale(w.total).max(1), value: scale(w.value), hard: w.hard }
 }
 fn view_worth(v: &View, reg: &Registry, depth: u8) -> Worth {
-    if let Some(d) = v.building { return bill(d, reg).iter().fold(Worth { total: base(ThingKind::Building), ..Default::default() }, |a, (t, n)| a.add(thing_at(*t, reg, depth.saturating_sub(1)).times(*n))); }
+    if let Some(d) = v.building { return bill(d, reg).iter().fold(Worth { total: base(ThingKind::Building), ..Default::default() }, |a, (t, n)| a.plus(thing_at(*t, reg, depth.saturating_sub(1)).times(*n))); }
     let p = v.props; let hard = p.get(P::Hard) as u32;
     let mut w = Worth { value: p.get(P::Value) as u32 * VALUE_MOTES, hard, total: 0 };
     w.total = base(v.kind) + w.value + hard * hard / 40 + potency(p);
@@ -118,7 +118,7 @@ pub fn of_thing(t: Thing, reg: &Registry) -> Worth { thing_at(t, reg, 2) }
 /// Worth of one of a draft.
 pub fn of_creation(c: &Creation, reg: &Registry) -> Worth { view_worth(&View::of(c), reg, 2) }
 /// What a pile of things is worth as an offering.
-pub fn of_pile(things: &[(Thing, u16)], reg: &Registry) -> Worth { things.iter().fold(Worth::default(), |a, (t, n)| if *n == 0 { a } else { a.add(of_thing(*t, reg).times(*n as u32)) }) }
+pub fn of_pile(things: &[(Thing, u16)], reg: &Registry) -> Worth { things.iter().fold(Worth::default(), |a, (t, n)| if *n == 0 { a } else { a.plus(of_thing(*t, reg).times(*n as u32)) }) }
 /// The trade channel: villagers credit and charge by Value alone (ws-mind/trade.rs).
 pub fn trade_value(t: Thing, reg: &Registry) -> u32 { of_thing(t, reg).value / VALUE_MOTES }
 /// Blocks a building is raised from, most used first. The materials are the whole price of raising it.
@@ -186,8 +186,12 @@ pub fn shrunk(c: &Creation, pct: u32) -> Creation {
     }
     let scale = |v: u32| (v * pct / 100).max(1);
     match &mut c {
-        Creation::Block(d) => { if pct <= 50 { d.props.set(P::Brittle, d.props.get(P::Brittle).max(60)); } if pct == 0 { d.rules.clear(); d.drops.clear(); d.no_drop = false; } }
-        Creation::Item(d) => { if pct <= 50 { d.props.set(P::Brittle, d.props.get(P::Brittle).max(60)); } d.damage_pct = scale(d.damage_pct as u32) as u16; if pct == 0 { d.rules.clear(); d.places = Sym::NONE; d.workable = false; } }
+        Creation::Block(d) => {
+            if pct <= 50 { d.props.set(P::Brittle, d.props.get(P::Brittle).max(60)); }
+            if pct == 0 { d.rules.clear(); d.drops.clear(); d.no_drop = false; }
+        }
+        Creation::Item(d) => { if pct <= 50 { d.props.set(P::Brittle, d.props.get(P::Brittle).max(60)); }
+            d.damage_pct = scale(d.damage_pct as u32) as u16; if pct == 0 { d.rules.clear(); d.places = Sym::NONE; d.workable = false; } }
         Creation::Species(d) => { d.hp = if d.hp == 0 { 0 } else { scale(d.hp as u32) as u16 }; d.damage = (d.damage as u32 * pct / 100) as u8; if pct == 0 { d.rules.clear(); d.drops.clear(); } }
         Creation::Spell(d) => { d.power = scale(d.power as u32) as u8; d.radius = scale(d.radius as u32) as u8; if pct == 0 { d.rules.clear(); } }
         Creation::Building(_) => return c,
@@ -238,7 +242,7 @@ pub fn settle(c: &mut Creation, o: &Offer, reg: &Registry) -> Result<Quote, Stri
     }
     if o.wonder < fee { return Err(format!("Even a small new thing costs {fee} Wonder to begin, and your jar holds {}. Wonder comes from firsts: go somewhere, meet something, survive something.", o.wonder)); }
     let unit = of_creation(c, reg);
-    let afford = |u: Worth| { let mut n = o.max_count.max(1) as u32; if u.total > 0 { n = n.min(have.total / u.total); } if u.value > 0 { n = n.min(have.value / u.value); } n.max(1) };
+    let afford = |u: Worth| (o.max_count.max(1) as u32).min(have.total.checked_div(u.total).unwrap_or(u32::MAX)).min(have.value.checked_div(u.value).unwrap_or(u32::MAX)).max(1);
     let count = afford(unit); let need = unit.times(count);
     let full = fee as u32 + wonder_gap(need, have);
     if full <= o.wonder as u32 { return Ok(Quote { count: count as u16, wonder: full as u16, pct: 100, need, have, notes }); }
@@ -293,7 +297,7 @@ pub fn dismantle(t: Thing, reg: &Registry) -> Vec<(Thing, u16)> {
         let w = of_thing(p, reg); if p == t || w.total == 0 || w.hard > budget.hard.max(FREE_HARD) { continue; }
         let mut n = hundredths / 100;
         while n > 0 && !(got.total + w.total * n <= budget.total && got.value + w.value * n <= budget.value) { n -= 1; }
-        if n > 0 { got = got.add(w.times(n)); out.push((p, n.min(u16::MAX as u32) as u16)); }
+        if n > 0 { got = got.plus(w.times(n)); out.push((p, n.min(u16::MAX as u32) as u16)); }
     }
     out
 }
@@ -372,7 +376,8 @@ mod tests {
             let pile = [(a, 1), (b, 1)]; let have = of_pile(&pile, &r);
             for wonder in [0u16, 5, 40] {
                 let mut c = m.creation.clone();
-                let Ok(q) = settle(&mut c, &Offer { things: &pile, wonder, fused: true, known: false, max_count: 4 }, &r) else { assert!(wonder < 40, "{a:?}+{b:?} refused with a full jar"); continue };
+                // with an empty jar the fee is waived, so that what is tested is matter alone
+                let Ok(q) = settle(&mut c, &Offer { things: &pile, wonder, fused: true, known: wonder == 0, max_count: 4 }, &r) else { assert!(wonder < 40, "{a:?}+{b:?} refused with a full jar"); continue };
                 let out = of_creation(&c, &r).times(q.count as u32);
                 let paid = Worth { total: have.total + q.wonder as u32 * MOTES_PER_WONDER, value: have.value + q.wonder as u32 * MOTES_PER_WONDER, hard: have.hard.max(FREE_HARD) + q.wonder as u32 * HARD_PER_WONDER };
                 assert!(out.within(paid) && q.wonder <= wonder, "{a:?} + {b:?} with {wonder} Wonder: out {out:?} x{} > paid {paid:?}", q.count);
@@ -389,7 +394,7 @@ mod tests {
             for (i, &a) in gen2.iter().enumerate() { for &b in gen2[i..].iter().step_by(3 + round) {
                 let Ok(m) = crate::fuse(a, b, None, &r) else { continue };
                 let pile = [(a, 1), (b, 1)]; let have = of_pile(&pile, &r); let mut c = m.creation.clone();
-                let Ok(q) = settle(&mut c, &Offer { things: &pile, wonder: 0, fused: true, known: false, max_count: 4 }, &r) else { continue };
+                let Ok(q) = settle(&mut c, &Offer { things: &pile, wonder: 0, fused: true, known: true, max_count: 4 }, &r) else { continue };
                 assert!(of_creation(&c, &r).times(q.count as u32).within(have), "deep fusion {a:?} + {b:?} made worth");
                 deep += 1; if next.len() < 12 { next.push((c, vec![a, b])); }
             } }
@@ -446,7 +451,7 @@ mod tests {
         let market = [item("stick"), block("stone"), item("russet"), item("bellmetal"), item("harrow"), item("salt_pinch"), item("hide"), block("plank"), block("clearpane"), item("lumen_dust")];
         let words = ["a diamond sword", "a golden apple", "a glowing stone"];
         let start: Vec<Vec<Thing>> = vec![vec![item("stick"), item("stick"), block("stone")], vec![item("russet"), item("russet"), item("hide")], vec![item("harrow"), block("plank"), item("salt_pinch")], vec![block("stone"), block("stone"), block("stone"), block("stone")]];
-        let pot = |bag: &[Thing], r: &Registry| bag.iter().fold(Worth::default(), |a, t| a.add(of_thing(*t, r)));
+        let pot = |bag: &[Thing], r: &Registry| bag.iter().fold(Worth::default(), |a, t| a.plus(of_thing(*t, r)));
         let (mut states, mut steps) = (0u32, 0u32);
         for s0 in start {
             let limit = pot(&s0, &r); let limit = Worth { hard: limit.hard.max(FREE_HARD), ..limit };

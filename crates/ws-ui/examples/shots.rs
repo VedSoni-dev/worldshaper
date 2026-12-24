@@ -161,7 +161,7 @@ fn materials(ui: &mut Ui, reg: &Registry) {
         let r = Rect::new(650.0 + (i % 4) as f32 * 152.0, 24.0 + (i / 4) as f32 * 118.0, if *e == Edge::Notched { 30.0 } else { 130.0 }, 92.0);
         let st = match e { Edge::Stitched => Stuff::Leather, Edge::Chipped => Stuff::Stone, Edge::Notched => Stuff::Cloth, _ => Stuff::Paper };
         ui.stuff(r, st).edge(*e).lift(3.0).seed(i as u32 * 5 + 1).tint(if st == Stuff::Cloth { rgb(0x8E2F2A) } else { [255; 4] }).rot(if *e == Edge::Torn { -0.04 } else { 0.0 }).draw();
-        ui.write(r.x + if *e == Edge::Notched { 40.0 } else { 12.0 }, r.y + 30.0, name, Typeface::TextItalic, 15.0, if matches!(st, Stuff::Leather | Stuff::Stone) { rgb(0xF3ECDB) } else if *e == Edge::Notched { rgb(0xF3ECDB) } else { ink });
+        ui.write(r.x + if *e == Edge::Notched { 40.0 } else { 12.0 }, r.y + 30.0, name, Typeface::TextItalic, 15.0, if matches!(st, Stuff::Leather | Stuff::Stone) || *e == Edge::Notched { rgb(0xF3ECDB) } else { ink });
     }
     // A page with type, ink and drawings.
     let page = Rect::new(30.0, 270.0, 600.0, 420.0); ui.stuff(page, Stuff::Paper).edge(Edge::Deckle).lift(5.0).thick(6.0).curl(0.6).seed(11).draw();
@@ -178,7 +178,6 @@ fn materials(ui: &mut Ui, reg: &Registry) {
         ui.stroke_path(&pen, &[[page.x + 30.0, y], [page.x + 80.0, y - 8.0], [page.x + 130.0, y + 6.0], [page.x + 180.0, y - 4.0], [page.x + 230.0, y]]); ui.write(page.x + 244.0, y - 12.0, name, Typeface::TextItalic, 14.0, rgba(0x2B2520, 0.7));
     }
     let wolf = Thing::creature(Sym::new("wolf")); let subjects = [Sketch::of_thing(wolf, reg), Sketch::Tree(TreeShape::Round), Sketch::Moon, Sketch::Block(Shape::Cube), Sketch::of_thing(Thing::creature(Sym::new("fenhen")), reg), Sketch::Flame, Sketch::House, Sketch::of_thing(Thing::item(Sym::new("pick")), reg), Sketch::Tree(TreeShape::Cone), Sketch::Bread];
-    for (i, sk) in subjects.iter().enumerate() { let r = Rect::new(page.x + 26.0 + (i % 5) as f32 * 112.0, page.y + 366.0 - 150.0 + (i / 5) as f32 * 0.0 + if i >= 5 { 100.0 } else { 0.0 } - if i < 5 { -0.0 } else { 0.0 } + 0.0, 96.0, 96.0).offset(0.0, if i < 5 { 148.0 - 150.0 + 150.0 - 148.0 } else { 0.0 }); let _ = r; }
     for (i, sk) in subjects.iter().enumerate() { let r = Rect::new(page.x + 300.0 + (i % 5) as f32 * 58.0, page.y + 222.0 + (i / 5) as f32 * 92.0, 56.0, 80.0); ui.sketch(r, sk, &Pen::ink(1.2).seed(i as u32 + 2)); }
     ui.sketch(Rect::new(page.x + 40.0, page.y + 356.0 - 0.0 - 0.0 - 0.0, 60.0, 56.0), &Sketch::of_thing(wolf, reg), &Pen::pencil(1.3).progress(0.6));
     // Wax, ribbon, stains, light.

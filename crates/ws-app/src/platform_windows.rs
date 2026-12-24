@@ -96,8 +96,8 @@ pub fn spawn<F: FnOnce() + Send + 'static>(name: &str, qos: Qos, f: F) -> std::t
 }
 
 // ---------- power, heat, memory ----------
-#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
-pub enum Thermal { Nominal, Fair, Serious, Critical }
+#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord, Default)]
+pub enum Thermal { #[default] Nominal, Fair, Serious, Critical }
 impl Thermal { pub fn label(self) -> &'static str { match self { Thermal::Nominal => "nominal", Thermal::Fair => "fair", Thermal::Serious => "serious", Thermal::Critical => "critical" } } }
 /// Windows does not tell applications how hot the machine is, so the governor works from frame times alone here.
 pub fn thermal_state() -> Thermal { Thermal::Nominal }
@@ -121,14 +121,12 @@ pub fn footprint_bytes() -> u64 {
 
 fn cpu_brand() -> String {
     use std::arch::x86_64::__cpuid;
-    // SAFETY: CPUID exists on every x86-64 processor; the extended leaves are checked before they are read.
-    unsafe {
-        if __cpuid(0x8000_0000).eax < 0x8000_0004 { return String::new(); }
-        let mut b = Vec::with_capacity(48);
-        for leaf in 0x8000_0002u32..=0x8000_0004 { let r = __cpuid(leaf); for v in [r.eax, r.ebx, r.ecx, r.edx] { b.extend_from_slice(&v.to_le_bytes()); } }
-        b.retain(|c| *c != 0);
-        String::from_utf8_lossy(&b).split_whitespace().collect::<Vec<_>>().join(" ")
-    }
+    // CPUID exists on every x86-64 processor; the extended leaves are checked before they are read.
+    if __cpuid(0x8000_0000).eax < 0x8000_0004 { return String::new(); }
+    let mut b = Vec::with_capacity(48);
+    for leaf in 0x8000_0002u32..=0x8000_0004 { let r = __cpuid(leaf); for v in [r.eax, r.ebx, r.ecx, r.edx] { b.extend_from_slice(&v.to_le_bytes()); } }
+    b.retain(|c| *c != 0);
+    String::from_utf8_lossy(&b).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 fn physical_cores() -> u32 {
     let mut info = [ProcessorInfo { mask: 0, relationship: 0, detail: [0; 2] }; 512];

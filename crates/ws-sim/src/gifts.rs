@@ -134,7 +134,7 @@ fn law_ready(w: &World) -> Result<(), String> {
 pub fn write_law(w: &mut World) -> Result<(), String> {
     if free(w) { return Ok(()); }
     if level(w, Gift::Lawspeaking) < 3 { return Err(hint(w, Gift::Lawspeaking, 3)); }
-    law_ready(w)?; spend(w, LAW_WONDER); w.gifts.law_written = w.tick; Ok(())
+    law_ready(w)?; spend(w, LAW_WONDER); w.gifts.law_written = w.tick.max(1); Ok(())
 }
 /// Wonder a cast costs on top of its sway (strong spells only). Err when the gift or the Wonder is missing.
 pub fn cast_price(w: &World, s: &SpellDef) -> Result<u16, String> {

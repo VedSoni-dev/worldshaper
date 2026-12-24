@@ -649,6 +649,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
 
     // 10. notes and lore.
     let mut notes = std::mem::take(&mut d.notes);
+    { let mut seen: Vec<String> = Vec::new(); d.does.retain(|s| if seen.contains(s) { false } else { seen.push(s.clone()); true }); }
     for s in &d.does { notes.insert(0, format!("It {s}.")); }
     let mut gained: Vec<(i32, String)> = p.iter().filter(|(k, v)| *v as i32 - d.base_props.get(*k) as i32 >= 15).map(|(k, v)| (v as i32 - d.base_props.get(k) as i32, format!("{} {v} ({})", k.name(), prop_gloss(k)))).collect();
     gained.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));

@@ -349,7 +349,7 @@ impl Music {
             3 if st.is_multiple_of(2) => {
                 let pat = [0, 4, 7, 9, 7, 4][(st / 2) as usize % 6];
                 let m = self.midi(self.degree + 7 + pat);
-                self.pluck(m, 0.18 + 0.06 * (1.0 - (st as f32 / p.bar as f32 - 0.5).abs() * 2.0), if st % 4 == 0 { -0.35 } else { 0.35 }, 0.4, p.glass, false);
+                self.pluck(m, 0.18 + 0.06 * (1.0 - (st as f32 / p.bar as f32 - 0.5).abs() * 2.0), if st.is_multiple_of(4) { -0.35 } else { 0.35 }, 0.4, p.glass, false);
             }
             4 if st.is_multiple_of(2) => {
                 let d = [0, 0, 1, 0, 4, 0, 1, 0][(st / 2) as usize % 8];
@@ -363,7 +363,8 @@ impl Music {
             _ => {}
         }
         match p.perc {
-            1 => { if st % 4 == 2 && round % 4 != 3 { let pan = if st == 2 || st == 10 { -0.3 } else { 0.3 }; self.tick(0.1, 0.02, pan); } if st == 0 && bar.is_multiple_of(2) { self.thump(0.35, 120.0, 70.0); } }
+            1 => { if st % 4 == 2 && round % 4 != 3 { let pan = if st == 2 || st == 10 { -0.3 } else { 0.3 }; self.tick(0.1, 0.02, pan); }
+                if st == 0 && bar.is_multiple_of(2) { self.thump(0.35, 120.0, 70.0); } }
             3 => {
                 if matches!(st, 0 | 6 | 8) { self.thump(if st == 0 { 1.1 } else { 0.8 }, 130.0, 52.0); }
                 if matches!(st, 4 | 12) { self.tick(0.55, 0.05, 0.0); }

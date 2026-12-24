@@ -129,6 +129,12 @@ impl Ui {
     pub fn set_style(&mut self, s: UiStyle) { if s != self.style { self.style = s; self.mark_style_changed(); } }
     /// Bounds on the canvas of a rect given in the current (possibly turned) space.
     pub fn to_canvas(&self, r: Rect) -> Rect { if self.m == IDENTITY { r } else { mat_box(&self.m, r) } }
+    /// Where a widget sits on the canvas for moving focus: its own size about its turned centre, so rows in a tilted list
+    /// do not overlap the way their bounding boxes would. Quarter turns swap width and height.
+    pub(crate) fn nav_rect(&self, r: Rect) -> Rect {
+        if self.m == IDENTITY { return r; } let m = &self.m; let bb = mat_box(m, r); let (sx, sy) = (m[0].hypot(m[1]), m[2].hypot(m[3])); let sin = if sx > 0.0 { (m[1] / sx).abs() } else { 0.0 };
+        let (w, h) = if sin < 0.5 { (r.w * sx, r.h * sy) } else if sin > 0.866 { (r.h * sy, r.w * sx) } else { (bb.w, bb.h) }; let c = bb.center(); Rect::new(c[0] - w * 0.5, c[1] - h * 0.5, w, h)
+    }
     /// Draw and hit-test everything inside under an affine transform (see `Draw::Transform`). Nests.
     pub fn with_transform(&mut self, m: [f32; 6], f: impl FnOnce(&mut Ui)) {
         let (old_m, old_mouse, old_clip) = (self.m, self.mouse, self.clip_r); let inv = mat_inv(&m);
@@ -224,7 +230,8 @@ impl Ui {
     pub fn write_wrap(&mut self, r: Rect, s: &str, face: Typeface, size: f32, line: f32, color: Color, max_lines: u32, progress: f32) -> f32 {
         if s.is_empty() { return 0.0; } self.face_lines(s, face, size, r.w); let lines = std::mem::take(&mut self.lines); let n = lines.len().min(max_lines.max(1) as usize);
         let shown = (s.len() as f32 * progress.clamp(0.0, 1.0)) as usize;
-        for (i, (a, b)) in lines.iter().take(n).enumerate() { let (a, mut b) = (*a as usize, *b as usize); if a >= shown && progress < 1.0 { break; } if progress < 1.0 && b > shown { b = shown; while b > a && !s.is_char_boundary(b) { b -= 1; } } self.write_max(r.x, r.y + i as f32 * line, &s[a..b], face, size, color, r.w + 1.0); }
+        for (i, (a, b)) in lines.iter().take(n).enumerate() { let (a, mut b) = (*a as usize, *b as usize); if a >= shown && progress < 1.0 { break; }
+        if progress < 1.0 && b > shown { b = shown; while b > a && !s.is_char_boundary(b) { b -= 1; } } self.write_max(r.x, r.y + i as f32 * line, &s[a..b], face, size, color, r.w + 1.0); }
         self.lines = lines; n as f32 * line
     }
     pub fn face_wrap_height(&mut self, s: &str, face: Typeface, size: f32, line: f32, w: f32) -> f32 { if s.is_empty() { return 0.0; } self.face_lines(s, face, size, w); self.lines.len() as f32 * line }
@@ -236,5 +243,5 @@ impl Ui {
         self.scribe.quads = quads; self.scribe.quads.clear(); w
     }
     /// Text cut into stone or wood: the letters dark, with a lit lower edge.
-    pub fn carve(&mut self, x: f32, y: f32, s: &str, face: Typeface, size: f32, dark: Color, lit: Color) -> f32 { self.write(x + 0.6, y + 0.9, s, face, size, lit); self.write(x, y, s, face, size, dark) }
+    pub fn carve(&mut self, x: f32, y: f32, s: &str, face: Typeface, size: f32, dark: Color, lit: Color) -> f32 { let room = (self.canvas().w * 1.2 - x).clamp(40.0, 900.0); self.write_max(x + 0.6, y + 0.9, s, face, size, lit, room); self.write_max(x, y, s, face, size, dark, room) }
 }

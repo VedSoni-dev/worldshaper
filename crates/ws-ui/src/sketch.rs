@@ -26,12 +26,18 @@ impl<'a> Sketch<'a> {
     }
     /// The subject of a sentence: a species or thing it names, else the first familiar word.
     pub fn of_words(s: &str, reg: &'a Registry) -> Sketch<'a> {
-        let low = s.to_lowercase();
-        for d in &reg.species { if !d.name.is_empty() && (low.contains(&d.name.to_lowercase()) || (!d.plural.is_empty() && low.contains(&d.plural.to_lowercase()))) { return Sketch::Body(&d.body); } }
+        let low = &s[..s.char_indices().nth(240).map(|c| c.0).unwrap_or(s.len())];
+        for d in &reg.species { if !d.name.is_empty() && (find_ci(low, &d.name).is_some() || (!d.plural.is_empty() && find_ci(low, &d.plural).is_some())) { return Sketch::Body(&d.body); } }
         // People are the last resort: almost every sentence has a "you" in it.
-        let mut best: Option<(usize, u8)> = None; for (w, k) in WORDS { if let Some(at) = low.find(w) { let at = if *k == 7 { at + 10_000 } else { at }; if best.is_none_or(|b| at < b.0) { best = Some((at, *k)); } } }
+        let mut best: Option<(usize, u8)> = None; for (w, k) in WORDS { if let Some(at) = find_ci(low, w) { let at = if *k == 7 { at + 10_000 } else { at }; if best.is_none_or(|b| at < b.0) { best = Some((at, *k)); } } }
         match best.map(|b| b.1) { Some(0) => Sketch::Moon, Some(1) => Sketch::Sun, Some(2) => Sketch::Star, Some(3) => Sketch::Flame, Some(4) => Sketch::Water, Some(5) => Sketch::Eye, Some(6) => Sketch::House, Some(7) => Sketch::Person, Some(8) => Sketch::Bread, Some(9) => Sketch::Book, Some(10) => Sketch::Bell, Some(11) => Sketch::Stone, Some(12) => Sketch::Spell, Some(13) => Sketch::Tree(TreeShape::Round), _ => Sketch::Unknown }
     }
+}
+
+/// Where `needle` first appears in `hay`, ignoring ASCII case. No allocation: this runs for HUD pages every frame.
+pub(crate) fn find_ci(hay: &str, needle: &str) -> Option<usize> {
+    let (h, n) = (hay.as_bytes(), needle.as_bytes()); if n.is_empty() || n.len() > h.len() { return None; }
+    (0..=h.len() - n.len()).find(|&i| h[i..i + n.len()].eq_ignore_ascii_case(n))
 }
 
 struct Sk<'a> { ui: &'a mut Ui, c: [f32; 2], k: f32, pen: Pen, n: u32, total: u32, dry: bool }

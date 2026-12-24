@@ -83,7 +83,8 @@ impl SyncWorld {
                 RenderEvent::Registry(r) => self.registry = r,
                 // No AI in headless runs: every request is refused at once, so runs are repeatable.
                 RenderEvent::Ai(req) => { self.ai_requests += 1; let id = match *req { AiRequest::Enrich { id, .. } | AiRequest::Dialogue { id, .. } | AiRequest::Flavor { id, .. } | AiRequest::WorldFromWords { id, .. } => id }; self.replies.push(Command::Ai(Box::new(AiReply::Failed { id }))); }
-                RenderEvent::People(_) | RenderEvent::Saved => {}
+                // Everything else is presentation (combat flourishes, titles, spell stages).
+                _ => {}
             }
         }
         if tick.is_multiple_of(600) { let _ = self.world.take_dirty(); }

@@ -3,6 +3,8 @@
 [
 // ---- glue: understood, carries no meaning ----
 (w: "a|an|the|some|this|that thing|it|its|they|them|their|he|she|his|her|him|to|for|in|on|at|by|as|be|been|will|would|can|could|should|may|might|do|does|did|just|also|too|then|there|here|from|up|down|out|off|over|when|whenever|if|while|whose|kind|sort|type|one|such|own|each|every|any|about|through|across|onto|upon|my|your|our|only|even|ever|want|wants|i|we|get|gets|got|become|goes|go|way|shape|shaped|looking|looks|look|seems|around it|of it|so that|able|able to", c: Glue),
+// chatter: said around a description, not part of it
+(w: "ok|okay|basically|actually|maybe|perhaps|lol|haha|um|uh|anyway|you know|i think|i guess|i mean|says|said|there was|there is|theres|where|somebody|someone else|bit|a little bit|wait|no wait|hmm|yeah|yes|btw|etc|pls|around|inside|back|coming|close|really want|would like|id like|need|needs|dream i had|my little brother|my friend|my sister|my brother|my mom|my dad|should be|supposed to|lives|living in|once|know|dont know", c: Glue),
 // ---- links ----
 (w: "that|which|who|what", c: Link, link: That),
 (w: "with|having|wearing|carrying|covered in|covered with|full of|and has|and its|bearing|sporting|plus", c: Link, link: With),
@@ -40,6 +42,7 @@
 (w: "ten|dozen|twelve|many|lots of|dozens of|countless|several|hundred|thousand|a hundred|a thousand|numerous|a lot of|tons of", c: Num, x: 8),
 
 // ---- colours ----
+(w: "pale|pallid|wan|bleached|bone white|chalky", c: Colour, col: 0xE4E0D8),
 (w: "red|ruddy", c: Colour, col: 0xB0413E),
 (w: "crimson|scarlet|dark red|blood red|deep red|vermilion", c: Colour, col: 0x9E2B33),
 (w: "orange|tangerine", c: Colour, col: 0xD4803A),

@@ -91,3 +91,52 @@ What is weak:
 - `mi_lost_item` gives one copy of the last tool the player crafted (the Events do not say what was lost); the cairn keeps the original.
 - `sp_scrap_gleaner` counts items within 32 m of the player (>= 12), since dropped items produce no Event.
 - `fe_mage_duel` binds the two nearest villagers; it cannot tell who is a magician.
+
+# Round two: content, variety, the real World
+
+Where this differs from the text above, this section is current.
+
+## What changed
+- **119 templates** (was 40), in `content/events/`: `festivals.ron` 7, `strangers.ron` 10, `migrations.ron` 8, `prophecies.ron` 6, `mysteries.ron` 13, `giants.ron` 8, `more.ron` 27. `family` on a template is a looser grouping than `kind` for reports. 59 law bodies, 16 species recipes, 6 stamps.
+- **New data vocabulary.** Needs `Biome(key)`, `After(tick)`, facts `Strangers`, `Day`, `BuildNearFolk`, `Lost`. Selectors `Kind(tag)` (a shipped species with that tag, of the local biome if one lives there), `Species(key)`, `Tallied(verb, word)`, `SpeciesMaxFed`, `OldMark(tag)`, `TopChannel`. Effects `Stranger(role, job)`, `Gift(item, count)`, `Clear(tag)`. Counter-deeds `Trade`, `Steal`, `Kill`.
+- **Tag tallies.** Every deed is also counted against the watched tags of its target (`WATCH` in `director_deeds.rs`: `Tally(Kill, "bird", 8)`, `Tally(Place, "machine", 6)`, `Tally(Cast, "curse", 5)`...). A discovered structure leaves marks `found_<tag>` (`found_bones`, `found_tomb`...).
+- **Mysteries** are two templates: the first leaves a mark, the second needs `Hist(mark, 24000..36000)` and binds `PastEvent(tag)`, so the book links the answer to the question.
+- **Strangers** arrive through `Op::SpawnVillager` with a name from the grammar and a bio from `stranger.<role>.bio`; at most 8 per world.
+- **Feuds.** All 14 feud templates have `feud: (mend, worsen, profit, reward)` and their own texts `<id>.<stage>.<t|x|say>`, `<id>.mended.*`, `<id>.worse.x`, `<id>.profit.*` (`grammar/feuds.ron`). Mend settles it and leaves `feud_settled`; worsen brings the next stage at once (at Reckoning it only lasts longer); profit runs `reward` once and leaves the mark `profiteer`.
+- **Legends** are three templates (`le_tall_tale`, `le_ghost_story`, `le_false_cause`); titles and prophecies are now Miracle-kind Whispers. At most one event in eight may be a tale (`LEGEND_SHARE`), each event is told once, only events with a count of 10 or more are worth a tall tale, and the telling is chosen by subject: `b.le_tall_tale.<template>`, else `.<kind>` (`grammar/tales.ron`).
+- **Names.** Places: a compound (`place.root` + `place.suffix[.<biome>]`, "Thornwick") or adjective + feature; `place.root` and `place.adj` hold exactly 31 words and are indexed by `x + 6z`, so no two regions within four steps share one. People: `person.name` from syllables in the key of the authored villagers. Gods: `{god}`, one per belief. Storms: `{storm.name}`, one per event. Slots added: `{god}`, `{s}` (plural ending of `{count}`).
+- **Authored villagers are named by birth order** (`first_villager`): ws-sim gives every villager the species `villager`. The example checks this against each villager's home.
+- **New kinds carry their own breeding and habits** in the species definition (the parts of their law that are about themselves). The law is still proposed as the handle History can revert; a revert sends `Op::Retire`.
+- **Lasting, harmless laws also get a passing copy** (6000 ticks) when the event happens, because the lasting one has to wait for a slot.
+- Pacing: Whisper gap 3000, Stir gap 2400; veto forgiveness 5 points per 36 000 ticks (was 12 000), kind rest 12 000.
+
+## Against the real World
+`scripts/cargo-lock.sh run --release -p ws-sim --example director_story -- [settler|delver|sage|all] [hours] [--kind Gentle] [--seed N] [--quiet]` plays a scripted style through Commands (Teleport for travel, the pack refilled like a kit, `powers: Given`) and prints the book. `-- --laws` enacts every Director law body in a real World and compares the rule engine's counters with and without it.
+
+Measured, Storyteller, 5 simulated hours each (360 000 ticks in 51 to 91 s):
+| style | Director events | species / feuds / disasters / miracles / legends | legends | distinct templates |
+|---|---|---|---|---|
+| Settler | 69 | 8 / 9 / 6 / 38 / 8 | 11 % | 38 |
+| Delver | 75 | 8 / 5 / 21 / 32 / 9 | 12 % | 39 |
+| Sage | 73 | 6 / 15 / 5 / 38 / 9 | 12 % | 39 |
+Villager names by birth order matched 11 of 11, 12 of 12 and 11 of 11.
+
+Law bodies in the real rule engine (`--laws`, 1200 ticks with a night and rain): all 59 enacted. 21 changed the engine's firing or edit counters (collapse 260 -> 662 firings, wildfire 395 -> 7386 edits, stampede 260 -> 1188, giant tread, healing spring, lantern night, blood scent, bad air, drought, ashfall...). 18 are dials or property changes only. **20 showed no firing in that world**: mostly rules triggered by `Sees` on a block or another kind (swarm, insect plague, most `kind_*` habits), `DayPhase` on villagers, and blight, which needs a planted field. They are unproven, not known broken.
+
+## Found by reading the real stories, and fixed
+- The script's player died 65 to 91 times in five hours (arriving on tree canopies, mining into water); the story was mostly about that. Fixed in the script; deaths are now 22 to 28, from creatures.
+- Haunting and the wake spoke of "someone who died" when it was the player. Those now need a villager's death.
+- Refugees and blame bound to harmless "disasters" (scavengers gathering). They now need an event tagged `ruin`.
+- One theft or one favourite produced the same feud again and again with a new neighbour. The repeat rule now ignores who is involved.
+- "You killed 1 of the things that eat woolbacks": the count came from a mark, not the tally.
+- Generic cause lines ("It grew out of what happened at...") where a template bound through a tally.
+- A feud's "you made it worse" text repeated at every stage. It is said once.
+- 33 Director events in the first hour. Gaps raised.
+
+## Still weak
+1. **Lasting Director laws do not land.** ws-law queues outside proposals at a fixed 110 % and ready divergence records took every slot in all three runs (0 lasting Director laws live after five hours). Kinds, titles and stamps survive without them; springs, wards and answered beliefs are felt only through the 6000-tick copy. Request: a lane for Director laws, or no pacing for laws tagged `species`.
+2. **Every law-bearing event is in the book three times**: ws-law's Law entry, the Director's entry, and "wore off". Request: no separate entries for laws tagged `director`.
+3. 20 rule bodies unproven (above). If `Sees` is not raised for blocks, those habits need rewriting as `Every` + `Near`.
+4. The scripted player never mends a feud; the levers are covered by mock tests only.
+5. The Sage run fills ws-law's 256 laws from miscasts (793 LawBorn); the Director's part of that book is small.
+6. `fe_mage_duel` and `st_magician` cannot tell who is a magician.

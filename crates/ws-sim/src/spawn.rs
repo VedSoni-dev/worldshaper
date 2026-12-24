@@ -280,7 +280,7 @@ fn find_village(w: &mut World) {
     if n < 3 { w.creatures.village_r = 0.0; return; }
     let c = sum / n as f32; let mut r = 0.0f32;
     for e in &w.ents.list { if e.alive && e.kind == EntKind::Villager { r = r.max(crate::entity::hdist(e.brain.home.center(), c)); } }
-    w.creatures.village = c.into(); w.creatures.village_r = r.clamp(12.0, 80.0);
+    w.creatures.village = c.into(); w.creatures.village_r = r.clamp(12.0, 60.0);
 }
 
 fn ground_at(w: &World, x: i32, z: i32) -> Option<Vec3> {

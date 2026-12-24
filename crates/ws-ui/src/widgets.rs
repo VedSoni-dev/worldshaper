@@ -359,7 +359,7 @@ impl Ui {
         let inside = r.contains(self.mouse) && self.clip_r.contains(self.mouse);
         if self.disabled > 0 { if inside && !self.disabled_reason.is_empty() { self.tip.clear(); let t = std::mem::take(&mut self.disabled_reason); self.tip.push_str(&t); self.disabled_reason = t; self.tip_at = self.to_canvas(r); self.hover = (id, 1.0); } self.last = resp; self.last_id = id; return resp; }
         if self.layer < self.prev_block { self.last = resp; self.last_id = id; return resp; }
-        let nav = self.to_canvas(r); self.focusables.push(Focusable { id, rect: r, nav, m: self.m, radius, layer: self.layer as u8, scroll: self.cur_scroll });
+        let nav = self.nav_rect(r); self.focusables.push(Focusable { id, rect: r, nav, m: self.m, radius, layer: self.layer as u8, scroll: self.cur_scroll });
         let l = self.layer.min(4);
         resp.hovered = inside && (self.active.0 == 0 || self.active == id);
         if resp.hovered { self.hot = id; self.hit_any = true; }
@@ -457,7 +457,7 @@ impl Ui {
         let d = Draw::Box { r: self.xr(r), radius: (radius).min(r.w * 0.5).min(r.h * 0.5), fill: self.ca(top), fill2: self.ca(bottom), border: CLEAR, border_w: 0.0, clip: self.xclip() };
         self.push(d);
     }
-    pub fn shadow(&mut self, r: Rect, radius: f32, blur: f32, color: Color) { if !self.vis(r.inset(-blur * 2.0)) { return; } let d = Draw::Shadow { r: self.xr(r), radius: radius, blur: blur, color: self.ca(color), clip: self.xclip() }; self.push(d); }
+    pub fn shadow(&mut self, r: Rect, radius: f32, blur: f32, color: Color) { if !self.vis(r.inset(-blur * 2.0)) { return; } let d = Draw::Shadow { r: self.xr(r), radius, blur, color: self.ca(color), clip: self.xclip() }; self.push(d); }
     pub fn hline(&mut self, x: f32, y: f32, w: f32, color: Color) { let h = self.hair(); self.fill(Rect::new(x, y, w, h), 0.0, color) }
     pub fn vline(&mut self, x: f32, y: f32, h: f32, color: Color) { let w = self.hair(); self.fill(Rect::new(x, y, w, h), 0.0, color) }
     pub fn icon(&mut self, r: Rect, icon: Icon, color: Color) {
@@ -482,7 +482,7 @@ impl Ui {
                 let tint = match m { Material::Thin => self.th.glass_thin, Material::Regular => self.th.glass_regular, _ => self.th.glass_thick };
                 if m != Material::Thin { self.shadow(r.offset(0.0, 6.0), radius, 12.0, rgba(0x000000, 0.25)); }
                 if self.th.solid_glass { let s = fade(self.th.solid, if self.th.high_contrast { 1.0 } else { 0.92 }); self.boxed(r, radius, s, hair, hw); }
-                else { let d = Draw::Glass { r: self.xr(r), radius: radius, tint: self.ca(tint), clip: self.xclip() }; self.push(d); self.stroke(r, radius, hair, hw); }
+                else { let d = Draw::Glass { r: self.xr(r), radius, tint: self.ca(tint), clip: self.xclip() }; self.push(d); self.stroke(r, radius, hair, hw); }
             }
         }
     }

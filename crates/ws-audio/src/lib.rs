@@ -304,7 +304,10 @@ impl Offline {
     pub fn dry(seed: u32) -> Offline { let mut o = Offline::new(seed); o.engine.amb_on = false; o.engine.music_on = false; o }
     pub fn ambience(&mut self, on: bool) -> &mut Self { self.engine.amb_on = on; self }
     pub fn music(&mut self, on: bool) -> &mut Self { self.engine.music_on = on; self }
-    fn put(&mut self, c: Option<Cmd>) { if let Some(c) = c { self.engine.apply(c); } if let Some(s) = self.front.sting.take() { self.engine.apply(Cmd::Sting(s)); } }
+    fn put(&mut self, c: Option<Cmd>) {
+        if let Some(c) = c { self.engine.apply(c); }
+        if let Some(s) = self.front.sting.take() { self.engine.apply(Cmd::Sting(s)); }
+    }
     pub fn settings(&mut self, s: &AppSettings) { let c = self.front.volumes(s); self.engine.apply(c); self.engine.apply(Cmd::Snap); }
     pub fn listener(&mut self, pos: glam::Vec3, yaw: f32) { if let Some(c) = self.front.listener(pos, yaw_dir(yaw)) { self.engine.apply(c); } }
     pub fn play(&mut self, at: Option<glam::Vec3>, sound: Sym, gain: f32, pitch: f32) { let c = self.front.play(at, sound, gain, pitch); self.put(c); }

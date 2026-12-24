@@ -98,7 +98,7 @@ pub struct Game {
     opens: VecDeque<PathBuf>, import_file: Option<PathBuf>, pub export_override: Option<PathBuf>,
     /// Bots: movement decided elsewhere replaces the held keys.
     pub auto_move: Option<MoveInput>,
-    quit: bool, debug: String, next_slow: f64, shed: u8, next_shed: f64, pub footprint_mb: f32, ai_info_at: f64,
+    ai_test_on: AiProvider, quit: bool, debug: String, next_slow: f64, shed: u8, next_shed: f64, pub footprint_mb: f32, ai_info_at: f64,
 }
 
 pub fn thumb_id(world: &str) -> u64 { rng::hash_str(world) | 1 }
@@ -113,7 +113,7 @@ impl Game {
         let pool = Arc::new(Pool::new(hot, cold));
         pool.set_delay_ms(opts.job_delay_ms);
         // Bots, benchmarks and soak runs never start an AI provider (no child process, no network).
-        let ai = if opts.automation { None } else { Some(Ai::start_with(settings.ai_provider, &settings.ai_model, ws_save::home().join("cache").join("ai"))) };
+        let ai = if opts.automation { None } else { Some(Ai::start_with_target(settings.ai_provider, &settings.ai_model, &settings.ai_target, ws_save::home().join("cache").join("ai"))) };
         let mut governor = Governor::new();
         governor.locked = opts.lock_quality;
         let bindings = Bindings::from_settings(&settings);
@@ -129,7 +129,7 @@ impl Game {
             idle_snap: Snapshot::default(), time: 0.0, last_frame_ns: now_ns(), frames: 0, frame_ms: Ring::new(4096), hot_allocs: 0, last_stats: FrameStats::default(),
             thumbs_have: Vec::new(), next_thumb_at: f64::MAX, thumb_pending: false, last_thumb: None, was_paused: true,
             opens: VecDeque::new(), import_file: None, export_override: None,
-            auto_move: None, quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
+            auto_move: None, ai_test_on: AiProvider::Off, quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
         };
         g.meshes.radius_m = g.settings.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0;
         g.ui.set_bindings(&g.bindings, None);
@@ -501,7 +501,10 @@ impl Game {
         let info = match &self.ai {
             Some(ai) => {
                 let env = ai.key_source() == ws_ai::KeySource::Env;
-                AiInfo { providers: ai.available(), in_use: ai.provider_in_use(), key_tail: if env { String::new() } else { ai.key_hint().unwrap_or_default() }, key_from_env: env }
+                let test = match ai.test_result() { ws_ai::ProviderTest::Idle => None, ws_ai::ProviderTest::Running => Some((true, false, 0, String::new())), ws_ai::ProviderTest::Done { ok, millis, sample, note } => Some((false, ok, millis, if ok && !sample.is_empty() { sample } else { note })) };
+                if test.is_none() { self.ai_test_on = self.settings.ai_provider; }
+                AiInfo { providers: ai.available(), in_use: ai.provider_in_use(), key_tail: if self.settings.ai_provider == AiProvider::Server { ai.server_key_hint().unwrap_or_default() } else if env { String::new() } else { ai.key_hint().unwrap_or_default() }, key_from_env: env && self.settings.ai_provider != AiProvider::Server,
+                    agents: ai.detect_agents().into_iter().map(|a| (a.name, a.command, a.ready, a.note)).collect(), test, test_on: self.ai_test_on }
             }
             None => AiInfo::default(),
         };
@@ -738,8 +741,14 @@ impl Game {
             }
             UiAction::RevealWorlds => if !self.opts.automation { platform::reveal(&ws_save::home().join("worlds")) },
             UiAction::Settings(s) => { self.settings = *s; self.settings_changed(); }
-            UiAction::SetAiKey(k) => { if let Some(ai) = &self.ai { match ai.set_key(k.trim()) { Ok(()) => self.ui.notify(ws_ui::os_str!("Key saved in your Keychain", "Key saved in Credential Manager"), true), Err(e) => self.ui.notify(&e, false) } } self.push_ai_info(); }
-            UiAction::ClearAiKey => { if let Some(ai) = &self.ai { ai.clear_key(); } self.push_ai_info(); }
+            UiAction::SetAiKey(k) => {
+                // The key belongs to whichever provider is chosen: an OpenAI-compatible server keeps its own.
+                let server = self.settings.ai_provider == AiProvider::Server;
+                if let Some(ai) = &self.ai { match if server { ai.set_server_key(k.trim()) } else { ai.set_key(k.trim()) } { Ok(()) => self.ui.notify(ws_ui::os_str!("Key saved in your Keychain", "Key saved in Credential Manager"), true), Err(e) => self.ui.notify(&e, false) } }
+                self.push_ai_info();
+            }
+            UiAction::ClearAiKey => { if let Some(ai) = &self.ai { if self.settings.ai_provider == AiProvider::Server { ai.clear_server_key() } else { ai.clear_key() } } self.push_ai_info(); }
+            UiAction::TestAi => { if let Some(ai) = &self.ai { self.ai_test_on = self.settings.ai_provider; ai.test_provider(); } self.ai_info_at = 0.0; self.push_ai_info(); }
             UiAction::SaveCreation(t) => match self.registry().and_then(|r| shelf::creation_in(r, t)) { Some(c) => self.shelf.save_creation(c), None => self.ui.notify("That cannot be saved.", false) },
             UiAction::DeleteCreation(t) => self.shelf.delete_creation(t),
             UiAction::ExportCreation(t) => {
@@ -794,7 +803,7 @@ impl Game {
         self.audio.settings(new);
         if new.view_chunks != old.view_chunks { self.meshes.radius_m = new.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0; }
         if new.profile != old.profile && let Some(s) = &mut self.session && s.started { s.sim.send(Command::SetLook(Box::new(new.profile.clone()))); }
-        if new.ai_provider != old.ai_provider || new.ai_model != old.ai_model { if let Some(ai) = &self.ai { ai.set_provider(new.ai_provider, &new.ai_model); } self.ai_info_at = 0.0; }
+        if new.ai_provider != old.ai_provider || new.ai_model != old.ai_model || new.ai_target != old.ai_target { if let Some(ai) = &self.ai { ai.set_provider_target(new.ai_provider, &new.ai_model, &new.ai_target); } self.ai_info_at = 0.0; }
         self.applied = self.settings.clone();
         self.save_settings_at = Some(now_s());
     }

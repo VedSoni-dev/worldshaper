@@ -383,7 +383,7 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     }
     let vdir = -v.rel / max(dist, 1e-4);
     var c = light_surface(s, n, vdir, li);
-    c += s.albedo * held_light(v.rel, n) * mix(AO_TINT, vec3<f32>(1.0), li.ao);
+    c += s.albedo * (held_light(v.rel, n) + dynamic_light(v.rel, n)) * mix(AO_TINT, vec3<f32>(1.0), li.ao);
     c += law_ripple(v.rel);
     out.color = apply_fog(c, v.rel);
     out.alpha = s.alpha;
@@ -425,7 +425,7 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     // leaves tilt every way: light them as if half turned to the sky
     let n = normalize(v.n + vec3<f32>(0.0, 0.7, 0.0));
     var c = light_surface(s, n, vdir, li);
-    c += s.albedo * held_light(v.rel, n);
+    c += s.albedo * (held_light(v.rel, n) + dynamic_light(v.rel, n));
     c += law_ripple(v.rel);
     return vec4<f32>(apply_fog(c, v.rel), 1.0);
 }
@@ -470,7 +470,8 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     let vdepth = thick * max(abs(vdir.y), 0.12);
     let depth_k = 1.0 - exp(-thick * 0.16);
     let amb = (G.ambient_sky.rgb * 1.1 + G.key_color.rgb * 0.22 * G.key_dir.w) * sky_l + G.block_light.rgb * pow(v.light.y, 2.0) * 0.6 + vec3<f32>(0.5, 0.65, 1.0) * G.ambient_ground.w;
-    var body = mix(shallow, deep, depth_k) * (amb + held_light(v.rel, vec3<f32>(0.0, 1.0, 0.0)) * 0.5);
+    let moving = dynamic_light(v.rel, vec3<f32>(0.0, 1.0, 0.0));
+    var body = mix(shallow, deep, depth_k) * (amb + (held_light(v.rel, vec3<f32>(0.0, 1.0, 0.0)) + moving) * 0.5);
     var alpha = clamp(1.0 - exp(-thick * 0.42), 0.0, 1.0) * 0.93 + 0.06;
     var col = body;
     if (facing) {

@@ -208,7 +208,7 @@
  effects: [SeedBelief(text: "b.le_ghost_story", distort: AddOmen), ProposeLaw(law: "shunned_ground", site: Sphere("place", 24))], tags: ["death", "tale"]),
 
 (id: "le_false_cause", kind: Legend, tier: W, tone: Wry, weight: 8, cooldown: 4800,
- needs: [Hist("recorded", 0)], binds: [Slot("event", PastEvent("")), Slot("actor", VillagerNear(0))],
+ needs: [Hist("big", 0)], binds: [Slot("event", PastEvent("big")), Slot("actor", VillagerNear(0))],
  effects: [SeedBelief(text: "b.le_false_cause", distort: WrongCause)], tags: ["tale"]),
 
 (id: "le_prophecy", kind: Miracle, tier: W, tone: Grim, family: "prophecy", weight: 12, cooldown: 12000, max_per_world: 6,

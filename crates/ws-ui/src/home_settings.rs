@@ -88,7 +88,7 @@ pub(super) fn tab_body(ui: &mut Ui, ed: &mut SettingsEd, data: &HomeData, app: &
     let mut go_player = false;
             match ed.tab {
                 0 => {
-                    pick(ui, "Quality", &mut app.quality, Quality::ALL, &["Auto", "Low", "Medium", "High", "Ultra"], crate::os_str!("Auto picks for this Mac and eases off when it runs hot", "Auto picks for this PC and eases off when frames run slow"));
+                    pick(ui, "Quality", &mut app.quality, Quality::ALL, &["Auto", "Low", "Mid", "High", "Ultra"], crate::os_str!("Auto picks for this Mac and eases off when it runs hot", "Auto picks for this PC and eases off when frames run slow"));
                     u8s(ui, "View distance", &mut app.view_chunks, 4, 16, 1, Fmt::Int, "Chunks of 16 blocks drawn in full detail. Far land continues beyond.");
                     u8s(ui, "Render scale", &mut app.render_scale_pct, 50, 100, 5, Fmt::Pct, "Lower is faster and softer");
                     u8s(ui, "Field of view", &mut app.fov, 60, 110, 1, Fmt::Deg, "");

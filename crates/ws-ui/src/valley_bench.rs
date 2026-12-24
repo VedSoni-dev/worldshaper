@@ -25,7 +25,9 @@ impl GameUi {
         let creative = hud.mode == GameMode::Creative; let law = creative || self.gift(hud, Gift::Lawspeaking) >= 3;
         let mut tabs: arrayvec::ArrayVec<(&str, Overlay), 8> = arrayvec::ArrayVec::new();
         tabs.push(("Pack", Overlay::Pack)); if creative { tabs.push(("Everything", Overlay::Catalogue)); } tabs.push(("Craft", Overlay::Craft)); tabs.push(("Fuse", Overlay::Fuse)); tabs.push(("Describe", Overlay::Describe));
-        if !hud.spells.is_empty() || hud.settings.magic_pct > 0 { tabs.push(("Spells", Overlay::Spells)); } if creative { tabs.push(("Sky", Overlay::Sky)); } if law { tabs.push(("Law", Overlay::WriteLaw)); }
+        if !hud.spells.is_empty() || hud.settings.magic_pct > 0 { tabs.push(("Spells", Overlay::Spells)); }
+        if creative { tabs.push(("Sky", Overlay::Sky)); }
+        if law { tabs.push(("Law", Overlay::WriteLaw)); }
         let names: arrayvec::ArrayVec<&str, 8> = tabs.iter().map(|t| t.0).collect(); let mut t = tabs.iter().position(|x| x.1 == self.overlay).unwrap_or(0);
         let sw = (names.len() as f32 * 92.0).min(r.w); let strip = Rect::new(r.center()[0] - sw * 0.5, r.y - 36.0, sw, 40.0);
         ui.with_rot(-0.004, strip.center(), |ui| ui.stuff(strip, Stuff::Paper).edge(Edge::Torn).sides(SIDE_LEFT | SIDE_RIGHT).lift(4.0).seed(71).draw());
@@ -100,9 +102,11 @@ impl GameUi {
         // The cards pinned to the bench.
         let needle = self.craft_search.to_lowercase(); let mut list: arrayvec::ArrayVec<(usize, bool, u32, bool), 512> = arrayvec::ArrayVec::new();
         for (i, r) in reg.recipes.iter().enumerate() { let known = self.knows(r, hud); let (n, station) = self.can_make(r, hud); let has_any = r.inputs.iter().any(|(ing, _)| self.have(ing, hud) > 0); if !known && !has_any { continue; }
-            if !needle.is_empty() && (!known || !reg.name(r.output.0).to_lowercase().contains(&needle)) { continue; } if self.craft_can && (n == 0 || !station || !known) { continue; } if list.try_push((i, known, n, station)).is_err() { break; } }
+            if !needle.is_empty() && (!known || !reg.name(r.output.0).to_lowercase().contains(&needle)) { continue; }
+            if self.craft_can && (n == 0 || !station || !known) { continue; }
+            if list.try_push((i, known, n, station)).is_err() { break; } }
         const PER: usize = 12; let pages = list.len().div_ceil(PER).max(1); self.cat_page = self.cat_page.min(pages - 1);
-        if self.craft_sel.is_none() || reg.recipe(self.craft_sel).is_none() { if let Some(f) = list.first() { self.craft_sel = reg.recipes[f.0].key; } }
+        if (self.craft_sel.is_none() || reg.recipe(self.craft_sel).is_none()) && let Some(f) = list.first() { self.craft_sel = reg.recipes[f.0].key; }
         if list.is_empty() { ui.carve(b.x + 24.0, b.y + 90.0, "Nothing to make from what you carry.", Typeface::TextItalic, 17.0, rgb(0x3A2A1C), rgba(0xFFF3D6, 0.4)); }
         for (k, (i, known, n, station)) in list.iter().skip(self.cat_page * PER).take(PER).enumerate() {
             let r = &reg.recipes[*i]; let c = Rect::new(b.x + 22.0 + (k % 4) as f32 * 104.0, b.y + 66.0 + (k / 4) as f32 * 122.0, 94.0, 110.0); let id = ui.id(r.key.as_str()); let resp = ui.interact_r(id, c, 3.0); let hv = ui.hover_t(id, resp.hovered); let on = self.craft_sel == r.key; let ready = *known && *n > 0 && *station;
@@ -278,7 +282,7 @@ impl GameUi {
             ui.with_rot(a.cos() * 0.08, p, |ui| {
                 ui.stuff(st.offset(0.0, -2.0 * hv), Stuff::Stone).edge(Edge::Chipped).radius(14.0).lift(5.0 + 3.0 * hv).thick(5.0).seed(i as u32 * 5 + 3).tint(if on { rgb(0xFFFFFF) } else { rgb(0xD8DCE0) }).draw();
                 if compose { ui.icon(st.centered(20.0, 20.0).offset(0.0, -2.0 * hv), Icon::Plus, rgba(0xE4EAEE, 0.8)); }
-                else { let s = &hud.spells[i]; let name = &s.name; ui.face_lines(name, Typeface::Fell, 14.5, 80.0); let lines = ui.lines.len().min(2); for k in 0..lines { let (x0, x1) = ui.lines[k]; let seg = &name[x0 as usize..x1 as usize]; let w = ui.face_measure(seg, Typeface::Fell, 14.5); ui.carve(p[0] - w * 0.5, st.y + 10.0 + k as f32 * 17.0 + if lines == 1 { 8.0 } else { 0.0 } - 2.0 * hv, seg, Typeface::Fell, 14.5, rgb(0x23272B), rgba(0xE4EAEE, 0.5)); } }
+                else { let s = &hud.spells[i]; let name = &s.name; ui.face_lines(name, Typeface::Fell, 14.5, 80.0); let lines = ui.lines.len().min(2); for k in 0..lines { let (x0, x1) = ui.lines[k]; let seg = &name[x0 as usize..x1 as usize]; let seg = &seg[..seg.char_indices().nth(13).map(|c| c.0).unwrap_or(seg.len())]; let w = ui.face_measure(seg, Typeface::Fell, 14.5); ui.carve(p[0] - w * 0.5, st.y + 10.0 + k as f32 * 17.0 + if lines == 1 { 8.0 } else { 0.0 } - 2.0 * hv, seg, Typeface::Fell, 14.5, rgb(0x23272B), rgba(0xE4EAEE, 0.5)); } }
             });
             if resp.hovered { ui.cursor = Cursor::Pointer; }
             if resp.clicked { if compose { self.spell_tab = 1; } else { self.spell_tab = 0; self.spell_sel = i; } ui.sound("page"); }

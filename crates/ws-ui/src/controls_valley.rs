@@ -4,7 +4,6 @@
 use crate::draw::*;
 use crate::icons::Icon;
 use crate::scribe::Typeface;
-use crate::text::TextStyle;
 use crate::valley::*;
 use crate::widgets::*;
 
@@ -127,5 +126,4 @@ impl Ui {
         let w = self.write(r.x, r.y + 1.0, &low, Typeface::FellSc, 14.0, self.th.ink2); let c = self.th.hairline;
         self.stroke_line(&Pen::new(InkKind::Ink, 0.8, c).wobble(0.0), [r.x + w + 8.0, r.y + 10.0], [(r.x + w + 70.0).min(r.right()), r.y + 10.0]);
     }
-    pub(crate) fn vp_text_style(&self) -> TextStyle { TextStyle::Body }
 }

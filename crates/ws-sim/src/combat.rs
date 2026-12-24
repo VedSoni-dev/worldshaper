@@ -112,11 +112,11 @@ pub(crate) fn die(w: &mut World, e: &mut Entity, by: EntityId, kind: DamageKind)
 fn mourn(w: &mut World, dead: &Entity) {
     if dead.props.get(Prop::Social) < 50 { return; }
     let (def, pos, now, day) = (dead.def, dead.pos, w.tick, w.settings.ticks_per_day());
-    let mut losses = 1u16;
+    let mut losses = 1u16; let pack = dead.brain.pack;
     if dead.brain.pack != 0 && let Some(p) = w.creatures.packs.get_mut(dead.brain.pack as usize - 1) { p.losses = p.losses.saturating_add(1); losses = p.losses; p.next_birth = now + day * (1 + p.losses.min(6) as u64); }
     let mut any = false;
     for o in w.ents.list.iter_mut() {
-        if !o.alive || o.kind != EntKind::Creature || o.def != def || o.brain.state == State::Dead || o.owner.0 != 0 || o.pos.distance_squared(pos) > 56.0 * 56.0 { continue; }
+        if !o.alive || o.kind != EntKind::Creature || o.def != def || o.brain.state == State::Dead || o.owner.0 != 0 || !((pack != 0 && o.brain.pack == pack) || o.pos.distance_squared(pos) <= 56.0 * 56.0) { continue; }
         any = true;
         let aggr = o.props.get(Prop::Aggressive);
         // wary: from the second loss on they run from people instead of standing their ground

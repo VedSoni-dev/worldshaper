@@ -5,7 +5,7 @@ use crate::input::{self, Bindings};
 use std::sync::Arc;
 use ws_save::WorldMeta;
 use ws_types::*;
-use ws_ui::home::{CreationCard, HomeData, HomeUi, ImportView, StepState, WorldCard};
+use ws_ui::home::{AgentChoice, AiTest, CreationCard, HomeData, HomeUi, ImportView, StepState, TestState, WorldCard};
 use ws_ui::game::GameUi;
 use ws_ui::{rgba, A11y, Align, Cursor, DrawList, Rect, TextStyle, ToastKind, Ui, UiAction, UiInput};
 
@@ -15,7 +15,7 @@ pub struct UiView<'a> { pub mode: UiMode<'a>, pub snap: &'a Snapshot, pub yaw: f
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UiFrameOut { pub wants_pointer: bool, pub wants_keys: bool, pub pause: bool, pub text_cursor: bool, pub hud_hidden: bool }
 #[derive(Clone, Debug, Default)]
-pub struct AiInfo { pub providers: Vec<(AiProvider, bool, String)>, pub in_use: AiProvider, pub key_tail: String, pub key_from_env: bool }
+pub struct AiInfo { pub providers: Vec<(AiProvider, bool, String)>, pub in_use: AiProvider, pub key_tail: String, pub key_from_env: bool, /** (name, command, ready, status) */ pub agents: Vec<(String, String, bool, String)>, /** None = never run; Some((running, ok, millis, line)) */ pub test: Option<(bool, bool, u32, String)>, pub test_on: AiProvider }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ImportStage { Reading, Checking, Done, FailedRead, FailedCheck }
 
@@ -119,6 +119,15 @@ impl UiHost {
         self.data.ai_in_use = a.in_use;
         if self.data.key_tail != a.key_tail { self.data.key_tail = a.key_tail.clone(); }
         self.data.key_from_env = a.key_from_env;
+        if self.data.agents.len() != a.agents.len() || self.data.agents.iter().zip(&a.agents).any(|(d, n)| d.command != n.1 || d.ready != n.2 || d.status != n.3) {
+            self.data.agents = a.agents.iter().map(|(name, command, ready, status)| AgentChoice { name: name.clone(), command: command.clone(), ready: *ready, status: status.clone() }).collect();
+        }
+        let test = match &a.test {
+            None => AiTest::default(),
+            Some((true, _, _, _)) => AiTest { state: TestState::Running, provider: a.test_on, millis: 0, line: String::new() },
+            Some((false, ok, millis, line)) => AiTest { state: if *ok { TestState::Passed } else { TestState::Failed }, provider: a.test_on, millis: *millis, line: line.clone() },
+        };
+        if self.data.ai_test != test { self.data.ai_test = test; }
     }
     pub fn set_import(&mut self, file: &str, stage: ImportStage, reason: &str, world: &str) {
         let name = std::path::Path::new(file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| file.to_string());

@@ -70,6 +70,23 @@ Entity light: `EntView` has no light value, so entities cannot know the voxel li
 ## If a pass fails to build
 `Renderer::new` wraps `hook_list::install` and the first `resize` in a wgpu error scope and `catch_unwind`. A shader that does not compile or a panic in a constructor is logged (`ws-render: building the entity/particle/UI passes failed ...`), every hook pass is dropped, and the world renders without them; `Renderer::hook_error()` returns the message. Use `gpu.shader(...)` so the message names the WGSL line.
 
+## Moving lights (for VFX: impacts, spells, fire, explosions)
+Up to 32 point lights at a time light terrain, water, foliage shells and (through you) characters. No shadows.
+```rust
+// from a Pass (prepare or event), through the frame context:
+ctx.lights.add(world_pos, [r, g, b], radius_m, ttl_s);
+// from outside the renderer (ws-app):
+renderer.add_light(world_pos, [r, g, b], radius_m, ttl_s);
+```
+- `color` is linear radiance next to the source: `[1.0, 0.72, 0.42]` is a torch, 3 to 6 a spell burst, 10+ an explosion flash (it blooms). Clamped to 64.
+- `radius` is where the light reaches zero (falloff `(1 - d/r)^2`), at most 48 m. A flash wants a big radius and a short life.
+- `ttl > 0`: the renderer keeps it and fades it out quadratically over `ttl` seconds: add it **once** (an impact flash: `ttl 0.12`; an explosion: `0.5`). `ttl <= 0`: this frame only: add it **every frame** while the thing exists (a held spell, a moving projectile, a fire).
+- Lights added in `prepare` show from the next frame (one frame late); lights added in `event` or by the app show the same frame.
+- More than 32 near the camera: the strongest for their distance win (`power * radius^2 / distance^2`), the rest are dropped that frame. Lights further than 72 m + radius are ignored. Up to 256 may be queued or alive.
+- The lead already adds one light per entity with `EntView::glow > 0` (colour from `tint`, warm when 0) and the player's held light: do not add those again.
+- **Lighting your own geometry**: on the CPU, `ctx.lights.at(world_pos) -> Vec3` is the moving light reaching a point (already faded, direction-less); add it to a part's or particle's light. In a shader with `SCENE_WGSL`: `dynamic_light(rel, n)` (multiply by albedo and add). `ctx.lights.count()` says how many are on.
+- Cost measured with 32 lights on screen: see docs/build/renderer.md.
+
 ## Light you can share
 `held_light(rel, n)` in `SCENE_WGSL`: the light the player carries (`PlayerView.glow`), multiply by albedo and add; `G.held_light` = (position in render space, reach). `G.weather.w` is the lightning flash envelope (0 when `reduce_flashes`), `G.bolt.xy` the ground direction to the bolt: `light_surface` already adds the rim light. `G.rain` and the rain map are the lead's; particles that should stop under roofs can ask for them.
 

@@ -560,7 +560,7 @@ law("dark_thickens", "The Dark Got Thicker",
 
 law("stars_come_out", "The Stars Came Out to Watch",
     "You walk so far that the sky pays attention. The stars have doubled, the moon sits a little larger, and the haze has thinned, so you can see a long way and steer by it.",
-    "Sky", "Minor", 1, "light", "star", ["explorer"],
+    "Sky", "Minor", 1, "stars", "star", ["explorer"],
     feeds=[deed("Walk", None, 150), deed("Swim"), deed("Discover", None, 150)], gates=[G("Walk", None, 15)],
     dials=[D("StarDensity", 200), D("MoonSize", 110), D("FogDensity", 75)],
     rules=[R(P, dayphase("Moonrise"), [fx("stars", "hum")])],

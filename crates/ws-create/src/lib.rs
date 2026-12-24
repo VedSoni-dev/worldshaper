@@ -5,6 +5,7 @@ pub mod building;
 pub mod color;
 pub mod describe;
 pub mod fusion;
+pub mod hear;
 pub mod lexicon;
 pub mod magic;
 pub mod make;
@@ -25,6 +26,12 @@ pub fn describe(words: &str, reg: &Registry) -> Result<Made, String> { describe:
 /// Register the parts first, then the main creation, or its rule about them is dropped by validation.
 pub fn describe_parts(words: &str, reg: &Registry) -> Result<(Made, Vec<Made>), String> { describe::describe_parts(words, reg) }
 /// "a frozen world of giant spiders with two moons" -> settings, plus a truth to become the first law.
+/// `describe` for a maker who has only met part of the world. Words for things never met are heard as their closest
+/// known cousin, with a note for each ("You have never seen keening. The world guesses: glass."). `known` is asked
+/// about shipped and made things alike; shapes ("sword", "house") are always understood.
+pub fn describe_known(words: &str, reg: &Registry, known: &dyn Fn(Thing) -> bool) -> Result<Made, String> { describe::describe_heard(words, reg, &hear::Known { thing: known, act: &|_| true }, false).map(|x| x.0) }
+/// The same with behaviours too, and the parts a sentence invents (see `describe_parts`).
+pub fn describe_heard(words: &str, reg: &Registry, known: &hear::Known, deep: bool) -> Result<(Made, Vec<Made>), String> { describe::describe_heard(words, reg, known, deep) }
 pub fn world_from_words(words: &str) -> (WorldSettings, String) { world::world_from_words(words) }
 /// A sentence -> law with real effects ("nothing dies here", "trees hate fire"). None when nothing in it can be made true.
 pub fn truth_to_law(words: &str, reg: &Registry) -> Option<Law> { truth::truth_to_law(words, reg) }

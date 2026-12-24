@@ -6,6 +6,7 @@
 (w: "granite|basalt|slate|flint|limestone|sandstone|shale|gneiss", m: Stone, base: "deepstone", s: "granite", col: 0x6E6C70, p: {Hard: 55, Mass: 70}),
 (w: "marble|alabaster|quartzite|travertine", m: Stone, base: "chalk", s: "marble", col: 0xE0DCD2, acc: 0xB8B4AC, pat: Veins, p: {Hard: 45, Value: 30, Charm: 20}),
 (w: "obsidian|volcanic glass|onyx|jet stone", m: Stone, s: "obsidian", col: 0x2A2630, acc: 0x5A4A6A, pat: Facets, p: {Hard: 75, Brittle: 40, Sharp: 40, Value: 30}),
+(w: "dung|manure|droppings|guano|dung heap|cow pie|cowpat|poo", m: Soil, s: "dung", col: 0x5E4A30, p: {Fertile: 90, Growth: 20, Flammable: 30, Fuel: 20, Decay: 20, Hard: 4}),
 (w: "dirt|soil|earth|loam|topsoil|ground|humus|compost", m: Soil, base: "loam", s: "loam", col: 0x7A5E44, sel: (kinds: 1, tag: "soil")),
 (w: "grass|turf|lawn|meadow|sod|grassland", m: Soil, base: "meadow_turf", s: "grass", col: 0x7E9A5B, acc: 0x5F7F49, pat: Moss, p: {Alive: 40, Spread: 30, Sunfed: 40, Flammable: 15}, tags: ["grass"], sel: (kinds: 1, tag: "grass")),
 (w: "mud|muck|mire|sludge|swamp mud|bog|quagmire|silt", m: Soil, base: "mud", s: "mud", col: 0x5E4A3A, p: {Wet: 50, Sticky: 50, Hard: 5}),

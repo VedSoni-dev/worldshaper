@@ -337,7 +337,7 @@ fn ensure_agent(s: &Shared, provider: AiProvider, tools: &Tools, wanted: &str, t
     let Some(cwd) = cwd else { return Err(format!("{} did not start", spec.name)) };
     s.warming.store(true, Relaxed);
     let id = spec.id.clone();
-    match Acp::start(spec, &cwd, acp::START_TIMEOUT) {
+    match Acp::start(spec, &cwd, s.agent_start) {
         Ok(a) if !s.closing.load(Relaxed) => { let name = a.name.clone(); s.agent_pid.store(a.pid(), Relaxed); *agent = Some(a); s.agent_ready.store(true, Relaxed); Ok(name) }
         Ok(a) => Err(format!("{} did not start", a.name)),
         Err((f, name)) => {

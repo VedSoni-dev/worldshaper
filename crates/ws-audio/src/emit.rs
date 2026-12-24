@@ -17,7 +17,7 @@ impl EmitterKind {
 pub struct EmitSlot { pub on: bool, pub kind: EmitterKind, pub pos: [f32; 3], pub gain: f32, pub occ: f32 }
 
 #[derive(Clone, Copy, Default)]
-struct State { kind: EmitterKind, live: bool, level: f32, f1: Svf, f2: Svf, ph: [f32; 3], lfo: f32, drift: f32, pop: f32, gl: f32, gr: f32, lp: [f32; 2] }
+struct State { kind: EmitterKind, live: bool, pos: [f32; 3], occ: f32, level: f32, f1: Svf, f2: Svf, ph: [f32; 3], lfo: f32, drift: f32, pop: f32, gl: f32, gr: f32, lp: [f32; 2] }
 
 pub struct Emitters { sr: f32, rng: Xs, pub slots: [EmitSlot; EMITTERS], st: [State; EMITTERS] }
 
@@ -33,12 +33,13 @@ impl Emitters {
             let slot = self.slots[i]; let s = &mut self.st[i];
             // a slot changes kind only while silent, so a new source never jumps in mid-sound
             if slot.on && (!s.live || (s.kind != slot.kind && s.level < 1e-3)) { s.kind = slot.kind; s.live = true; s.f1 = Svf::new(800.0, 1.0, sr); s.f2 = Svf::new(2000.0, 1.0, sr); }
+            if slot.on && s.kind == slot.kind { s.pos = slot.pos; s.occ = slot.occ; }
             let want = if slot.on && s.kind == slot.kind { slot.gain.clamp(0.0, 2.0) } else { 0.0 };
             let before = s.level;
             s.level += (want - s.level) * (1.0 - (-dt / 0.35).exp());
             if !s.live { continue; }
             if want == 0.0 && s.level < 1e-4 { s.live = false; s.level = 0.0; continue; }
-            let (tl, tr, al, ar, send) = place(slot.pos, s.kind.radius(), slot.occ);
+            let (tl, tr, al, ar, send) = place(s.pos, s.kind.radius(), s.occ);
             if tl + tr < 1e-5 && s.gl + s.gr < 1e-5 { s.gl = tl; s.gr = tr; continue; }
             s.lfo += dt; s.drift += (self.rng.bi() - s.drift) * 0.04;
             let (dl, dr) = ((tl - s.gl) / n as f32, (tr - s.gr) / n as f32);
@@ -55,7 +56,7 @@ impl Emitters {
                     let falls = s.kind == EmitterKind::Falls;
                     s.f1.set(if falls { 500.0 } else { 800.0 + 300.0 * s.drift }, if falls { 0.6 } else { 2.2 }, sr);
                     s.f2.set(if falls { 2600.0 } else { 2100.0 + 700.0 * fsin(s.lfo * 0.37) }, if falls { 0.6 } else { 2.5 }, sr);
-                    let (ga, gb) = if falls { (0.32, 0.16) } else { (0.22, 0.14) };
+                    let (ga, gb) = if falls { (0.38, 0.2) } else { (0.42, 0.27) };
                     for i in 0..n { let w = rng.white(); let x = if falls { s.f1.lp(w) * ga + s.f2.hp(w) * gb * 0.4 + s.f2.bp(w) * gb } else { s.f1.bp(w) * ga + s.f2.bp(rng.white()) * gb }; out!(i, x); }
                 }
                 EmitterKind::Fire | EmitterKind::Forge => {
@@ -65,7 +66,7 @@ impl Emitters {
                     let p_pop = (if forge { 5.0 } else { 9.0 }) * isr;
                     for i in 0..n {
                         if rng.f() < p_pop { s.pop = rng.range(0.4, 1.0); }
-                        let x = s.f1.lp(rng.white()) * 0.3 * breathe * if forge { 1.5 } else { 1.0 } + s.f2.bp(s.pop * rng.white()) * 0.5;
+                        let x = s.f1.lp(rng.white()) * 0.5 * breathe * if forge { 1.8 } else { 1.0 } + s.f2.bp(s.pop * rng.white()) * 0.8;
                         s.pop *= 0.997;
                         out!(i, x);
                     }
@@ -78,9 +79,9 @@ impl Emitters {
                     let tick_w = 3.7 * isr;
                     for i in 0..n {
                         s.ph[0] += w0; if s.ph[0] >= 1.0 { s.ph[0] -= 1.0; } s.ph[1] += w1; if s.ph[1] >= 1.0 { s.ph[1] -= 1.0; }
-                        let mut x = s.f1.lp(saw(s.ph[0], w0) + 0.6 * saw(s.ph[1], w1)) * if hive { 0.12 } else { 0.16 };
+                        let mut x = s.f1.lp(saw(s.ph[0], w0) + 0.6 * saw(s.ph[1], w1)) * if hive { 0.075 } else { 0.05 };
                         if hive { x *= 0.75 + 0.25 * fsin(s.lfo * 23.0 + i as f32 * isr * 23.0); }
-                        else { s.ph[2] += tick_w; let imp = if s.ph[2] >= 1.0 { s.ph[2] -= 1.0; 1.0 } else { 0.0 }; x += s.f2.bp(imp) * 0.8; }
+                        else { s.ph[2] += tick_w; let imp = if s.ph[2] >= 1.0 { s.ph[2] -= 1.0; 1.0 } else { 0.0 }; x += s.f2.bp(imp) * 0.3; }
                         out!(i, x);
                     }
                 }
@@ -90,7 +91,7 @@ impl Emitters {
                     for i in 0..n {
                         if rng.f() < p_pop { s.pop = 1.0; s.ph[1] = rng.range(90.0, 240.0) * isr; }
                         s.ph[0] += s.ph[1] * (1.0 + 2.0 * (1.0 - s.pop)); if s.ph[0] >= 1.0 { s.ph[0] -= 1.0; }
-                        let x = s.f1.lp(rng.white()) * 0.7 * (0.8 + 0.2 * fsin(s.lfo * 0.2)) + fsin(s.ph[0]) * s.pop * (1.0 - s.pop) * 1.2;
+                        let x = s.f1.lp(rng.white()) * 0.45 * (0.8 + 0.2 * fsin(s.lfo * 0.2)) + fsin(s.ph[0]) * s.pop * (1.0 - s.pop) * 0.75;
                         s.pop *= 0.9996;
                         out!(i, x);
                     }
@@ -100,13 +101,13 @@ impl Emitters {
                     let shimmer = 0.6 + 0.4 * fsin(s.lfo * 0.31);
                     for i in 0..n {
                         s.ph[0] += w0; if s.ph[0] >= 1.0 { s.ph[0] -= 1.0; } s.ph[1] += w1; if s.ph[1] >= 1.0 { s.ph[1] -= 1.0; } s.ph[2] += w2; if s.ph[2] >= 1.0 { s.ph[2] -= 1.0; }
-                        out!(i, (fsin(s.ph[0]) * 0.05 + fsin(s.ph[1]) * 0.04 * shimmer + fsin(s.ph[2]) * 0.02 * (1.6 - shimmer)));
+                        out!(i, fsin(s.ph[0]) * 0.03 + fsin(s.ph[1]) * 0.024 * shimmer + fsin(s.ph[2]) * 0.012 * (1.6 - shimmer));
                     }
                 }
                 EmitterKind::Draught => {
                     s.f1.set(430.0 + 160.0 * s.drift + 60.0 * fsin(s.lfo * 0.23), 9.0, sr); s.f2.set(300.0, 0.9, sr);
                     let g = 0.5 + 0.5 * fsin(s.lfo * 0.17);
-                    for i in 0..n { let w = rng.white(); out!(i, s.f1.bp(w) * 0.3 * g + s.f2.lp(w) * 0.12); }
+                    for i in 0..n { let w = rng.white(); out!(i, s.f1.bp(w) * 0.75 * g + s.f2.lp(w) * 0.3); }
                 }
             }
         }

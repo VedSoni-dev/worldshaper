@@ -198,13 +198,13 @@ pub struct Draft {
     /// What went in, for reactions that know their ingredients; the look and body of the first thing mixed in.
     pub stock: Vec<Stock>, pub mod_look: Option<Look>, pub mod_body: Option<BodyDef>, pub mod_soft: bool,
     /// -2 tiny .. 3 giant, from the words; the young of the head ("lamb"), for names.
-    pub size: i8, pub young: String,
+    pub size: i8, pub young: String, /** the describing word that mattered most, for two-word names */ pub epithet: Option<(u32, String)>,
 }
 impl Draft {
     pub fn start(c: Creation, head: Stem, seed: u64) -> Draft {
         let p = props(&c); let l = look(&c);
         let inherited = rules(&c).to_vec(); let plain = c.name().to_string(); let stock = vec![Stock::of(&c)];
-        Draft { stock, mod_look: None, mod_body: None, mod_soft: false, size: 0, young: String::new(), c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0, ops: vec![] }
+        Draft { stock, mod_look: None, mod_body: None, mod_soft: false, size: 0, young: String::new(), epithet: None, c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0, ops: vec![] }
     }
     pub fn kind(&self) -> ThingKind { self.c.thing().kind }
     pub fn add(&mut self, p: Prop, d: i16) { let v = (self.raw.get(p) as i16 + d).clamp(0, 100) as u8; self.raw.set(p, v); if d > 0 { self.negated.retain(|x| *x != p); }
@@ -632,12 +632,15 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
         (None, true, Some(m)) => { let tail = d.mods.iter().skip(1).find(|x| x.0 < 9).map(|x| x.2.clone()).unwrap_or_else(|| Stem::one(match kind { ThingKind::Creature => "ling", ThingKind::Item => "thing", ThingKind::Spell => "spell", _ => "stone" })); naming::coin(&m.2, &Stem::new(&tail.back, &tail.back), &adj, "") }
         (None, true, None) => if adj.is_empty() { "Curio".into() } else { naming::title(&format!("{adj} Curio")) },
     };
+    // A strong describing word rides in front of a name coined from what it does: "Golden Boomsheep".
+    if coined && !name.contains(' ') && name.len() <= 11 && d.mods.first().is_some_and(|m| m.0 < 3) && let Some((w, e)) = &d.epithet && *w >= 30 && d.mods.len() >= 2 && !name.to_lowercase().contains(&e[..e.len().min(4)]) { name = format!("{} {name}", naming::title(e)); }
     if coined && d.size != 0 && !head.is_empty() {
         let bare = d.mods.is_empty();
         name = match (d.size, bare, kind) {
-            (3, true, ThingKind::Creature) => naming::coin(&Stem::one("king"), &head, "", &plain), (2, true, _) => format!("Mammoth {plain}"), (s, true, _) if s > 0 => format!("Great {plain}"),
+            (3, true, ThingKind::Creature) => naming::coin(&Stem::one("king"), &head, "", &plain), (3, true, _) => format!("Giant {plain}"), (2, true, _) => format!("Mammoth {plain}"), (1, true, _) => format!("Great {plain}"),
             (s, false, _) if s >= 2 && !name.contains(' ') => format!("Great {name}"),
-            (s, true, k) if s < 0 && k != ThingKind::Creature => format!("Little {plain}"),
+            (-2, true, ThingKind::Creature) => format!("Wee {plain}"), (-1, true, ThingKind::Creature) if !d.young.is_empty() => format!("Little {plain}"),
+            (-2, true, ThingKind::Item) => format!("Pocket {plain}"), (s, true, k) if s < 0 && k != ThingKind::Creature => format!("Little {plain}"),
             _ => name,
         };
     }

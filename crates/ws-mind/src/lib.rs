@@ -204,7 +204,8 @@ impl MindState {
         self.now = tick.min(u32::MAX as u64 - 1) as u32;
         self.hticks = (w.settings().ticks_per_day() / 24).max(1) as u32;
         let t = w.time_of_day(); self.hour = if t.is_finite() { (6.0 + 24.0 * t).rem_euclid(24.0) } else { 12.0 };
-        if !self.started { self.weather = w.weather(); self.start(w); } else { self.ensure_lexicon(w.registry()); }
+        self.weather = w.weather();
+        if !self.started { self.start(w); } else { self.ensure_lexicon(w.registry()); }
         match w.entity(EntityId::PLAYER) {
             Some(p) => {
                 self.player.pos = BlockPos::from_vec(p.pos); self.player.seen = true;

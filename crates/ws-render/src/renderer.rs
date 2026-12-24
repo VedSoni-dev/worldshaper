@@ -517,7 +517,9 @@ impl Renderer {
             let ndc = Vec3::new(sc.x / sc.w, sc.y / sc.w, 0.0);
             let low = { let e = env.sun_dir.y; let up = ((e + 0.06) / 0.09).clamp(0.0, 1.0); let dn = 1.0 - ((e - 0.12) / 0.30).clamp(0.0, 1.0); up * dn };
             let on = 1.0 - ((ndc.x.abs().max(ndc.y.abs()) - 1.0) / 0.8).clamp(0.0, 1.0);
-            self.globals.sun_screen = [0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y, 0.9 * low * on * env.key_vis, 0.0];
+            // thick air already glows on its own: shafts are for clear low sun
+            let clear = (1.0 - env.overcast) * (1.0 - ((env.fog_density - 0.0022) / 0.006).clamp(0.0, 1.0));
+            self.globals.sun_screen = [0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y, 0.5 * low * on * env.key_vis * clear, 0.0];
         }
         self.gpu.queue.write_buffer(&self.shared.globals_buf[0], 0, bytemuck::bytes_of(&self.globals));
         if let Some(vp) = rain_vp { let mut g = self.globals; g.view_proj = vp.to_cols_array_2d(); self.gpu.queue.write_buffer(&self.shared.globals_buf[3], 0, bytemuck::bytes_of(&g)); }

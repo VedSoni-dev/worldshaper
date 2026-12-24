@@ -11,6 +11,7 @@ fn main() {
     let ticks = minutes * 60 * TPS as u64;
     let t0 = Instant::now();
     let mut w = World::new(WorldSettings { powers: Powers::Given, ..Default::default() }, &PlayerProfile::default());
+    ws_sim::gifts::refund(&mut w, 500); // a full jar of Wonder, so that the script's making is paid for
     let mut cmds = Vec::new(); let mut vox = Vec::new(); let mut ren = Vec::new(); let mut want = Vec::new(); let mut snap = Snapshot::default();
     let mut times: Vec<u32> = Vec::with_capacity(ticks as usize);
     let (mut gen_ns, mut columns, mut sections, mut effects) = (0u128, 0usize, 0usize, 0usize);

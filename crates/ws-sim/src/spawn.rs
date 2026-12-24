@@ -38,6 +38,8 @@ pub fn cat_cap(w: &World, cat: u8) -> u32 {
     let c = CELL_CAPS[cat.min(2) as usize] * w.settings.creature_pct as u32 * w.dial(Dial::CreatureRate) / 10_000;
     match cat { CAT_PREDATOR => c * w.dial(Dial::PredatorRate) / 100, CAT_DARK => c * w.dial(Dial::DarkRate) / 100, _ => c }
 }
+/// Room for births in a cell: the spawn cap, or the 100 % cap where natural spawning is turned off.
+fn breed_cap(w: &World, cat: u8) -> u32 { if w.settings.creature_pct == 0 { CELL_CAPS[cat.min(2) as usize] } else { cat_cap(w, cat).max(2) } }
 /// Loaded creatures of every species.
 pub fn creature_total(w: &World) -> u32 { let n = w.creatures.kinds.len(); w.ents.census.iter().take(n).sum() }
 
@@ -59,7 +61,7 @@ pub(crate) fn make(w: &mut World, def: u16, at: Vec3, baby: bool, bred: bool) ->
     }
     // births stop when the land is full: the same caps that limit spawning limit breeding
     if bred && w.ents.census.get(def as usize).copied().unwrap_or(0) >= if k.cat == CAT_PREDATOR { BRED_PER_SPECIES / 3 } else { BRED_PER_SPECIES } { return None; }
-    if in_sec >= PER_SECTION || (bred && (in_cell >= BRED_PER_CELL || cat_in_cell >= cat_cap(w, k.cat).max(2))) { return None; }
+    if in_sec >= PER_SECTION || (bred && (in_cell >= BRED_PER_CELL || cat_in_cell >= breed_cap(w, k.cat))) { return None; }
     let reg = w.reg.clone(); let d = reg.species.get(def as usize)?;
     let mut rng = w.rng(w.ents.next_id as u64, 0x6d6b);
     let mut e = Entity::new(EntKind::Creature, at);

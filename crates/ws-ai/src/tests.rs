@@ -66,12 +66,18 @@ fn mock(f: impl Fn(usize, &Seen) -> Resp + Send + Sync + 'static) -> Mock {
 
 // ---------- helpers ----------
 
+/// Stands in for the Keychain: one value per account.
 #[derive(Clone, Default)]
-struct MemStore(Arc<Mutex<Option<String>>>);
+struct MemStore(Arc<Mutex<std::collections::BTreeMap<String, String>>>);
+impl MemStore {
+    fn get(&self, account: &str) -> Option<String> { self.0.lock().unwrap().get(account).cloned() }
+    fn main(&self) -> Option<String> { self.get(crate::KEYCHAIN_ACCOUNT) }
+    fn put(&self, account: &str, key: &str) { self.0.lock().unwrap().insert(account.to_owned(), key.to_owned()); }
+}
 impl KeyStore for MemStore {
-    fn load(&mut self) -> Option<Secret> { self.0.lock().unwrap().as_deref().and_then(|k| Secret::parse(k).ok()) }
-    fn save(&mut self, key: &Secret) -> bool { *self.0.lock().unwrap() = Some(key.expose().to_owned()); true }
-    fn delete(&mut self) -> bool { *self.0.lock().unwrap() = None; true }
+    fn load(&mut self, account: &str) -> Option<Secret> { self.get(account).and_then(|k| Secret::parse(&k).ok()) }
+    fn save(&mut self, account: &str, key: &Secret) -> bool { self.put(account, key.expose()); true }
+    fn delete(&mut self, account: &str) -> bool { self.0.lock().unwrap().remove(account); true }
 }
 
 /// A scratch directory that is removed again when the test ends.
@@ -85,7 +91,7 @@ fn tmp(name: &str) -> Tmp {
 }
 fn cfg(url: &str, dir: &std::path::Path, key: Option<&str>) -> Config {
     // Nothing listens on the Ollama address and no program is "installed", unless a test says so.
-    Config { provider: AiProvider::ApiKey, model: String::new(), cache_dir: dir.to_path_buf(), base_url: url.into(), ollama_url: dead_url(), key: key.map(|k| Secret::parse(k).unwrap()), store: Box::new(MemStore::default()),
+    Config { provider: AiProvider::ApiKey, model: String::new(), target: String::new(), server_key: None, agent_start: Duration::from_secs(20), cache_dir: dir.to_path_buf(), base_url: url.into(), ollama_url: dead_url(), key: key.map(|k| Secret::parse(k).unwrap()), store: Box::new(MemStore::default()),
         daily_cap: 500, cache_entries: 2000, attempts: 3, backoff_ms: 10, cooloff_ms: 0, timeout_ms: Some(3000), tools: Some(provider::Tools::default()), agent: None, ram: 16 << 30, env: Vec::new() }
 }
 /// An address on this machine where nothing listens.
@@ -127,6 +133,7 @@ const SAY_OK: &str = r#"{"say":"Two loaves, and not a crumb more."}"#;
 const FLAVOR_OK: &str = r#"{"title":"The Thinning River","text":"34 trees fell by the river, and the water took offence."}"#;
 
 mod providers;
+mod anything;
 
 // ---------- no key ----------
 
@@ -226,9 +233,15 @@ fn hostile_enrich_replies_change_nothing_they_should_not() {
     let p = |v: Value| parse::parse(&req, &enrich_text(v));
     let same = |r: Option<AiReply>| matches!(r, Some(AiReply::Enriched { creation, .. }) if creation == wolf());
     // Not the expected object: refused whole.
-    for bad in ["", "not json", "[]", "null", "{}", r#"{"v":1}"#, &format!("{} {}", prompt::ENRICH_EXAMPLE_2, prompt::ENRICH_EXAMPLE_2), &format!("Here you go: {}", prompt::ENRICH_EXAMPLE_2)] {
+    for bad in ["", "not json", "[]", "null", "{}", r#"{"v":1}"#, "Here you go: {\"v\":1,", "{ \"a\": \"}\" "] {
         assert!(parse::parse(&req, bad).is_none(), "{bad}");
     }
+    // Talk around the object is thrown away (agents and plain chat servers do this); the object itself gets no leniency.
+    for around in [format!("Here you go: {}", prompt::ENRICH_EXAMPLE_2), format!("```json\n{}\n```", prompt::ENRICH_EXAMPLE_2), format!("<think>{{ maybe }}</think>\n{} Hope that helps! {{\"v\":9}}", prompt::ENRICH_EXAMPLE_2).replace("{ maybe }", "hm")] {
+        assert!(parse::parse(&req, &around).is_some(), "{around}");
+    }
+    assert!(parse::parse(&req, &format!("{} {}", "x".repeat(70_000), prompt::ENRICH_EXAMPLE_2)).is_none(), "but not an ocean of it");
+    assert_eq!(parse::first_object(r#"say {"a":"}{\"","b":{"c":1}} and {"d":2}"#), Some(r#"{"a":"}{\"","b":{"c":1}}"#));
     assert!(p(json!({ "v": 2 })).is_none());
     assert!(p(json!({ "key": "stone" })).is_none(), "unknown fields are refused");
     assert!(p(json!({ "kind": "Block" })).is_none());
@@ -565,7 +578,7 @@ fn the_key_is_set_cleared_and_never_repeated() {
     }
     ai.set_key(&format!("  {TEST_KEY}\n")).unwrap();
     assert_eq!((ai.status(), ai.key_source(), ai.key_hint().as_deref()), (AiStatus::Ready, KeySource::Keychain, Some("\u{2026}zz99")));
-    until("the key is saved", || store.0.lock().unwrap().as_deref() == Some(TEST_KEY));
+    until("the key is saved", || store.main().as_deref() == Some(TEST_KEY));
     ai.request(say_req(1, "hi"));
     assert!(!failed(&wait(&ai)));
     assert_eq!(m.seen(0).header("x-api-key").as_deref(), Some(TEST_KEY));
@@ -573,15 +586,15 @@ fn the_key_is_set_cleared_and_never_repeated() {
     assert_eq!((ai.status(), ai.key_source(), ai.key_hint()), (AiStatus::NoKey, KeySource::None, None));
     ai.request(say_req(2, "hi again"));
     assert!(failed(&wait(&ai)));
-    until("the key is removed", || store.0.lock().unwrap().is_none());
+    until("the key is removed", || store.main().is_none());
     // Set then cleared before any thread got to it: the store ends cleared. Set and dropped at once: the key is kept.
     ai.set_key(TEST_KEY).unwrap(); ai.clear_key();
     drop(ai);
-    assert!(store.0.lock().unwrap().is_none());
+    assert!(store.main().is_none());
     let ai = Ai::start_cfg(Config { store: Box::new(store.clone()), ..cfg(&m.url, &d, None) });
     ai.set_key(TEST_KEY).unwrap();
     drop(ai);
-    assert_eq!(store.0.lock().unwrap().as_deref(), Some(TEST_KEY));
+    assert_eq!(store.main().as_deref(), Some(TEST_KEY));
     // Next run: no environment key, so the stored one is found on an AI thread.
     let ai = Ai::start_cfg(Config { store: Box::new(store.clone()), ..cfg(&m.url, &d, None) });
     until("the stored key is loaded", || ai.status() == AiStatus::Ready);
@@ -593,16 +606,16 @@ fn the_key_is_set_cleared_and_never_repeated() {
 #[test]
 fn the_environment_gives_the_key_the_endpoint_and_the_cap() {
     let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|p| p.0 == k).map(|p| p.1.to_owned());
-    let c = Config::from_env(AiProvider::Auto, "", PathBuf::from("x"), &env(&[]));
+    let c = Config::from_env(AiProvider::Auto, "", "", PathBuf::from("x"), &env(&[]));
     assert_eq!((crate::api_model(&c.model).as_str(), c.base_url.as_str(), c.ollama_url.as_str(), c.daily_cap, c.key.is_none()), ("claude-haiku-5-5", "https://api.anthropic.com", "http://127.0.0.1:11434", 500, true));
-    let c = Config::from_env(AiProvider::ApiKey, " claude-sonnet-5-5 ", PathBuf::from("x"), &env(&[("GAME_AI_KEY", " test-key-from-env-0000 "), ("GAME_AI_BASE_URL", "http://127.0.0.1:4010/"), ("GAME_AI_DAILY_CAP", "40")]));
+    let c = Config::from_env(AiProvider::ApiKey, " claude-sonnet-5-5 ", "", PathBuf::from("x"), &env(&[("GAME_AI_KEY", " test-key-from-env-0000 "), ("GAME_AI_BASE_URL", "http://127.0.0.1:4010/"), ("GAME_AI_DAILY_CAP", "40")]));
     assert_eq!((crate::api_model(&c.model).as_str(), c.base_url.as_str(), c.daily_cap, c.key.as_ref().map(|k| k.expose())), ("claude-sonnet-5-5", "http://127.0.0.1:4010", 40, Some("test-key-from-env-0000")));
-    let c = Config::from_env(AiProvider::ApiKey, "bad model\nname", PathBuf::from("x"), &env(&[("GAME_AI_KEY", "   "), ("GAME_AI_BASE_URL", "http://evil.example"), ("GAME_AI_DAILY_CAP", "lots")]));
+    let c = Config::from_env(AiProvider::ApiKey, "bad model\nname", "", PathBuf::from("x"), &env(&[("GAME_AI_KEY", "   "), ("GAME_AI_BASE_URL", "http://evil.example"), ("GAME_AI_DAILY_CAP", "lots")]));
     assert_eq!((crate::api_model(&c.model).as_str(), c.base_url.as_str(), c.ollama_url.as_str(), c.daily_cap, c.key.is_none()), ("claude-haiku-5-5", "https://api.anthropic.com", "http://127.0.0.1:11434", 500, true));
     // An environment key wins over the stored one and reports its source.
     let m = mock(|_, _| message(SAY_OK));
     let store = MemStore::default();
-    *store.0.lock().unwrap() = Some("stored-key-0000-not-real".into());
+    store.put(crate::KEYCHAIN_ACCOUNT, "stored-key-0000-not-real");
     let d = tmp("env");
     let ai = Ai::start_cfg(Config { store: Box::new(store), ..cfg(&m.url, &d, Some(TEST_KEY)) });
     ai.request(say_req(1, "hi"));

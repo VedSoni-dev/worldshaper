@@ -440,7 +440,7 @@ fn shade(v: VOut, facing: bool) -> Shaded {
     // a lit room behind the pane: windows glow warm once the daylight goes
     let lamp = pow(v.light.y, 1.5) * (1.0 - 0.8 * G.ambient_sky.w) * (1.0 - fog_amount(v.rel));
     a = max(a, lamp * 0.85 * s.cover);
-    return vec4<f32>(s.color * a + G.block_light.rgb * lamp * 1.6 * s.cover, a);
+    return vec4<f32>(s.color * a + vec3<f32>(1.0, 0.60, 0.28) * lamp * 1.15 * s.cover, a);
 }
 
 @fragment fn fs_water(v: VOut, @builtin(front_facing) facing: bool) -> @location(0) vec4<f32> {

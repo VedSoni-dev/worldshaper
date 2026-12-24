@@ -134,6 +134,7 @@ fn check(r: &Report) {
             let ws = wolves(&w); min_pack = min_pack.min(ws.len()); max_pack = max_pack.max(ws.len());
             let v = Vec3::from(w.creatures.village);
             for (_, p) in &ws { if w.creatures.village_r > 0.0 { min_village = min_village.min((Vec3::new(p.x, 0.0, p.z) - Vec3::new(v.x, 0.0, v.z)).length() - w.creatures.village_r); } }
+            if w.time.phase == Phase::Dusk && t % 400 == 0 && t < per_day { println!("dusk t {t}: village {:?} r {:.0}; wolves {:?}", w.creatures.village, w.creatures.village_r, w.ents.list.iter().filter(|e| e.brain.pack == 1).map(|e| (e.brain.state, e.pos.x as i32, e.pos.z as i32, e.brain.dest[0] as i32, e.brain.dest[2] as i32, e.tier, e.brain.food / 100)).collect::<Vec<_>>()); }
             if w.time.phase == Phase::Dusk { let toward = (Vec3::new(v.x, 0.0, v.z) - c).normalize_or_zero(); dusk_edge = dusk_edge.max(ws.iter().filter(|(_, p)| { let d = Vec3::new(p.x, 0.0, p.z) - c; d.length() > pack.r as f32 * 0.55 && d.normalize_or_zero().dot(toward) > 0.5 }).count()); }
         }
         if t % per_day == per_day - 1 { let prey = w.ents.list.iter().filter(|e| e.kind == EntKind::Creature && e.props.get(Prop::Edible) >= 30 && (Vec3::new(e.pos.x, 0.0, e.pos.z) - c).length() < pack.r as f32).count(); println!("day {}: pack {} loaded (+{} away), prey in the wood {}, kills by animals so far {}", t / per_day + 1, wolves(&w).len(), w.creatures.packs[0].virt, prey, w.creatures.kills_by_creatures); }

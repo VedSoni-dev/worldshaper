@@ -56,9 +56,9 @@ const P_SNOW: Piece = Piece { id: PieceId::Snow, scale: 0, root: 0.0, bpm: 52.0,
     motif: &[(0, 0, 4, 4), (0, 4, 8, 4), (0, 8, 7, 8), (1, 0, 4, 4), (1, 4, 9, 4), (1, 8, 8, 8), (2, 0, 7, 4), (2, 4, 4, 4), (2, 8, 2, 8), (3, 0, 4, 14)] };
 const P_SEA: Piece = Piece { id: PieceId::Sea, scale: 2, root: 0.0, bpm: 60.0, bar: 12, chords: &[0, 6, 3, 0], lead: Lead::Flute, oct: 14, arp: 3, perc: 0, pad: 1.1, bass: 0.9, dens: 0.7, rests: true, leit: 1, glass: 0.25,
     motif: &[(0, 0, 0, 3), (0, 3, 2, 3), (0, 6, 4, 6), (1, 0, 5, 3), (1, 3, 4, 3), (1, 6, 2, 6), (2, 0, 3, 3), (2, 3, 4, 3), (2, 6, 6, 6), (3, 0, 4, 11)] };
-const P_DANGER: Piece = Piece { id: PieceId::Danger, scale: 5, root: 0.0, bpm: 92.0, bar: 16, chords: &[0, 1, 0, 6], lead: Lead::Bowed, oct: 7, arp: 4, perc: 2, pad: 0.55, bass: 0.9, dens: 0.3, rests: false, leit: 3, glass: 0.0,
+const P_DANGER: Piece = Piece { id: PieceId::Danger, scale: 5, root: 0.0, bpm: 92.0, bar: 16, chords: &[0, 1, 0, 6], lead: Lead::Bowed, oct: 7, arp: 4, perc: 2, pad: 0.45, bass: 0.7, dens: 0.3, rests: false, leit: 3, glass: 0.0,
     motif: &[(0, 0, 0, 2), (0, 2, 1, 2), (0, 4, 0, 4), (0, 12, 4, 4), (1, 0, 3, 2), (1, 2, 1, 2), (1, 4, 0, 8), (2, 0, 0, 2), (2, 2, 1, 2), (2, 4, 3, 4), (2, 12, 5, 4), (3, 0, 4, 2), (3, 2, 3, 2), (3, 4, 1, 4), (3, 8, 0, 8)] };
-const P_BOSS: Piece = Piece { id: PieceId::Boss, scale: 7, root: -2.0, bpm: 118.0, bar: 16, chords: &[0, 0, 5, 4], lead: Lead::Bowed, oct: 7, arp: 4, perc: 3, pad: 0.7, bass: 1.2, dens: 0.5, rests: false, leit: 4, glass: 0.0,
+const P_BOSS: Piece = Piece { id: PieceId::Boss, scale: 7, root: -2.0, bpm: 118.0, bar: 16, chords: &[0, 0, 5, 4], lead: Lead::Bowed, oct: 7, arp: 4, perc: 3, pad: 0.55, bass: 0.9, dens: 0.5, rests: false, leit: 4, glass: 0.0,
     motif: &[(0, 0, 0, 3), (0, 3, 0, 3), (0, 6, 2, 2), (0, 8, 4, 6), (0, 14, 3, 2), (1, 0, 2, 3), (1, 3, 1, 3), (1, 6, 0, 10), (2, 0, 5, 3), (2, 3, 5, 3), (2, 6, 7, 2), (2, 8, 9, 6), (2, 14, 8, 2), (3, 0, 7, 4), (3, 4, 6, 4), (3, 8, 4, 8)] };
 const P_WONDER: Piece = Piece { id: PieceId::Wonder, scale: 0, root: 0.0, bpm: 60.0, bar: 16, chords: &[0, 1, 5, 3], lead: Lead::Flute, oct: 14, arp: 5, perc: 0, pad: 1.1, bass: 0.7, dens: 0.8, rests: false, leit: 1, glass: 0.9,
     motif: &[(0, 0, 0, 2), (0, 2, 4, 2), (0, 4, 7, 2), (0, 6, 8, 2), (0, 8, 11, 8), (1, 0, 9, 4), (1, 4, 8, 4), (1, 8, 7, 8), (2, 0, 5, 2), (2, 2, 7, 2), (2, 4, 9, 2), (2, 6, 11, 2), (2, 8, 12, 8), (3, 0, 11, 4), (3, 4, 9, 4), (3, 8, 7, 8)] };
@@ -194,7 +194,7 @@ impl Music {
         let d = self.degree;
         let slow = match p.id { PieceId::Menu => 1.2, PieceId::Danger | PieceId::Boss => 0.5, _ => 2.2 + 1.2 * c.night };
         let open = c.prof.wide || matches!(p.id, PieceId::Night | PieceId::Caves | PieceId::Snow | PieceId::Danger);
-        let rel = if matches!(p.id, PieceId::Danger | PieceId::Boss) { 1.6 } else { 4.0 };
+        let rel = if matches!(p.id, PieceId::Danger | PieceId::Boss) { 1.2 } else { 2.8 };
         let low = if p.id == PieceId::Caves { -7 } else { 0 };
         let m = [self.midi(d + low), self.midi(d + 4 + low), self.midi(d + if open { 8 } else { 9 }), self.midi(d + if open { 11 } else { 13 }), self.midi(d - 7)];
         let bright = 0.1 + 0.25 * p.glass.max(c.prof.glass * 0.6);
@@ -365,7 +365,7 @@ impl Music {
         match p.perc {
             1 => { if st % 4 == 2 && round % 4 != 3 { let pan = if st == 2 || st == 10 { -0.3 } else { 0.3 }; self.tick(0.1, 0.02, pan); } if st == 0 && bar.is_multiple_of(2) { self.thump(0.35, 120.0, 70.0); } }
             3 => {
-                if matches!(st, 0 | 6 | 8) { self.thump(if st == 0 { 1.5 } else { 1.1 }, 130.0, 52.0); }
+                if matches!(st, 0 | 6 | 8) { self.thump(if st == 0 { 1.1 } else { 0.8 }, 130.0, 52.0); }
                 if matches!(st, 4 | 12) { self.tick(0.55, 0.05, 0.0); }
                 if st % 2 == 1 { self.tick(0.12, 0.012, if st % 4 == 1 { -0.5 } else { 0.5 }); }
             }
@@ -412,10 +412,10 @@ impl Music {
             if d < n as i32 {
                 self.stings[i].0 = -1;
                 match inst {
-                    0 => self.pluck(m, v * 1.5, 0.0, 0.0, 0.85, true),
-                    1 => self.hold(m, v * 1.4, 0.0, 0.12, 0.6, 0.0, 0.6, 0.1, 0.85, 0.005, true),
-                    2 => self.hold(m, v * 1.3, 0.1, 0.06, 0.5, 0.0, 0.7, 0.12, 0.2, 0.004, true),
-                    _ => self.hold(m, v * 1.3, 0.0, 0.5, 2.5, 0.0, 2.2, 0.15, 0.0, 0.001, true),
+                    0 => self.pluck(m, v * 0.95, 0.0, 0.0, 0.85, true),
+                    1 => self.hold(m, v * 0.9, 0.0, 0.12, 0.6, 0.0, 0.6, 0.1, 0.85, 0.005, true),
+                    2 => self.hold(m, v * 0.85, 0.1, 0.06, 0.5, 0.0, 0.7, 0.12, 0.2, 0.004, true),
+                    _ => self.hold(m, v * 0.8, 0.0, 0.5, 2.5, 0.0, 2.2, 0.15, 0.0, 0.001, true),
                 }
             } else { self.stings[i].0 = d - n as i32; left += 1; }
         }
@@ -471,15 +471,31 @@ impl Music {
             let coef = if p.gate { p.att } else { p.rel };
             let tgt = if p.gate { 1.0 } else { 0.0 };
             let g = p.gain * if p.sting { 1.0 } else { lvl }; let br = p.bright; let fb = p.fb * 0.16; let send = p.send;
-            for i in 0..n {
-                p.env += (tgt - p.env) * coef;
-                let mut e = p.env * g;
-                if p.td > 0.0 { p.tph += p.tw; if p.tph >= 1.0 { p.tph -= 1.0; } e *= 1.0 - p.td * (0.5 + 0.5 * fsin(p.tph)); }
-                let sa = fsin(p.pa + fb * p.last); p.last = sa;
-                let sb = fsin(p.pb); let sc = fsin(p.pc) * br;
-                p.pa += wa; p.pb += wb; p.pc += wc;
-                let xl = (sa * 0.75 + sb * 0.25 + sc) * e * p.gl; let xr = (sa * 0.25 + sb * 0.75 + sc) * e * p.gr;
-                l[i] += xl; r[i] += xr; sl[i] += xl * send; sr_[i] += xr * send;
+            // the envelope moves slowly: one step per block, ramped
+            let e0 = p.env * g;
+            p.env += (tgt - p.env) * (1.0 - (1.0 - coef).powi(n as i32));
+            let de = (p.env * g - e0) / n as f32;
+            let (gl, gr) = (p.gl, p.gr);
+            if p.td > 0.0 || fb > 0.0 {
+                for i in 0..n {
+                    let mut e = e0 + de * i as f32;
+                    if p.td > 0.0 { p.tph += p.tw; if p.tph >= 1.0 { p.tph -= 1.0; } e *= 1.0 - p.td * (0.5 + 0.5 * fsin(p.tph)); }
+                    let sa = fsin(p.pa + fb * p.last); p.last = sa;
+                    let sb = fsin(p.pb);
+                    p.pa += wa; p.pb += wb;
+                    let xl = (sa * 0.75 + sb * 0.25) * e * gl; let xr = (sa * 0.25 + sb * 0.75) * e * gr;
+                    l[i] += xl; r[i] += xr; sl[i] += xl * send; sr_[i] += xr * send;
+                }
+            } else {
+                let (mut pa, mut pb, mut pc) = (p.pa, p.pb, p.pc);
+                for i in 0..n {
+                    let e = e0 + de * i as f32;
+                    let sa = fsin(pa); let sb = fsin(pb); let sc = fsin(pc) * br;
+                    pa += wa; pb += wb; pc += wc;
+                    let xl = (sa * 0.75 + sb * 0.25 + sc) * e * gl; let xr = (sa * 0.25 + sb * 0.75 + sc) * e * gr;
+                    l[i] += xl; r[i] += xr; sl[i] += xl * send; sr_[i] += xr * send;
+                }
+                p.pa = pa; p.pb = pb; p.pc = pc;
             }
             p.pa -= p.pa.floor(); p.pb -= p.pb.floor(); p.pc -= p.pc.floor();
             if !p.gate && p.env < 2e-4 { p.on = false; p.env = 0.0; }

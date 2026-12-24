@@ -67,6 +67,12 @@ Entity light: `EntView` has no light value, so entities cannot know the voxel li
 `Draw::Glass`: sample `TargetViews::ui_blur` (tonemapped scene, quarter res, blurred, linear) with `shared.linear_clamp`, uv = pixel / `out_size`; return true from `wants_ui_blur()` that frame.
 `Renderer::capture` in a window replays the Ui stage into an offscreen copy, so `draw(Stage::Ui)` must not consume its buffers.
 
+## If a pass fails to build
+`Renderer::new` wraps `hook_list::install` and the first `resize` in a wgpu error scope and `catch_unwind`. A shader that does not compile or a panic in a constructor is logged (`ws-render: building the entity/particle/UI passes failed ...`), every hook pass is dropped, and the world renders without them; `Renderer::hook_error()` returns the message. Use `gpu.shader(...)` so the message names the WGSL line.
+
+## Light you can share
+`held_light(rel, n)` in `SCENE_WGSL`: the light the player carries (`PlayerView.glow`), multiply by albedo and add; `G.held_light` = (position in render space, reach). `G.weather.w` is the lightning flash envelope (0 when `reduce_flashes`), `G.bolt.xy` the ground direction to the bolt: `light_surface` already adds the rim light. `G.rain` and the rain map are the lead's; particles that should stop under roofs can ask for them.
+
 ## Shaders
 `gpu.shader(label, &[parts])` panics with the WGSL line and message when a module does not compile, so mistakes show at start-up, not as a silent black pass.
 `class` is a reserved word in WGSL. Noise and pattern lookups anchored to the world should use scales that divide 256 m (render-space xz + `G.cam_wrap.xz` wraps there).

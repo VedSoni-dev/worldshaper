@@ -61,7 +61,7 @@ fn sub_share(x: &[f32]) -> f32 {
         let name = f.strip_prefix(root()).unwrap().to_string_lossy().to_string();
         for line in text.lines() {
             if line.contains(".sound(") && !name.contains("ws-ui") { let mut ks = Vec::new(); for part in line.split(".sound(").skip(1) { let part = &part[..part.find(");").unwrap_or(part.len())]; keys_after(part, "sym!(", &mut ks); } for k in ks { sim_keys += 1; note(&k, &name, &[], &mut problems); } }
-            if name.contains("ws-ui") { let mut ks = Vec::new(); keys_after(line, ".sound(", &mut ks); for k in ks { ui_keys += 1; note(&k, &name, &["interface", "spell"], &mut problems); } }
+            if name.contains("ws-ui") { let mut ks = Vec::new(); keys_after(line, ".sound(", &mut ks); for k in ks { ui_keys += 1; note(&k, &name, &[], &mut problems); } }
         }
     }
     assert!(sim_keys > 30 && ui_keys > 10, "source scan found {sim_keys} sim and {ui_keys} interface sounds");

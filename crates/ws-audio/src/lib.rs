@@ -89,7 +89,11 @@ impl Front {
         Some(Cmd::Play { patch, at, gain, seed: self.rng.next(), occ: if at.is_some() && patch.bus != patch::Bus::Ui { self.occ } else { 0.0 }, tag })
     }
     fn play(&mut self, at: Option<glam::Vec3>, sound: Sym, gain: f32, pitch: f32) -> Option<Cmd> {
-        let s = self.snd(sound);
+        let mut s = self.snd(sound);
+        // content often names an interface sound for something out in the world (a machine that clicks, a gate that refuses)
+        if let Some(p) = at && (p.x - self.lpos[0]).powi(2) + (p.y - self.lpos[1]).powi(2) + (p.z - self.lpos[2]).powi(2) > 9.0 {
+            s = match s { sounds::Snd::Click | sounds::Snd::Hover => sounds::Snd::MachineClick, sounds::Snd::Deny => sounds::Snd::MachineThunk, sounds::Snd::Open => sounds::Snd::DoorOpen, sounds::Snd::Close => sounds::Snd::DoorClose, sounds::Snd::Page => sounds::Snd::Paper, other => other };
+        }
         let v = self.variation(s);
         let patch = sounds::build(s, v, &mut self.rng, clean(pitch, 0.25, 4.0));
         let c = self.emit(patch, at, gain, s, sound);

@@ -75,7 +75,7 @@ pub(crate) struct Config {
     pub provider: AiProvider, /** As given; each provider uses it only if it is one of its own models. */ pub model: String, /** `AppSettings::ai_target`. */ pub target: String, pub server_key: Option<Secret>,
     pub cache_dir: PathBuf, pub base_url: String, pub ollama_url: String, pub key: Option<Secret>, pub store: Box<dyn KeyStore>,
     pub daily_cap: u32, pub cache_entries: usize, pub attempts: u32, pub backoff_ms: u64, /** First pause after an outage; doubles up to two minutes. */ pub cooloff_ms: u64,
-    /** Test override of the per-kind timeouts. */ pub timeout_ms: Option<u64>,
+    /** Test override of the per-kind timeouts. */ pub timeout_ms: Option<u64>, /** How long an agent may take to start. */ pub agent_start: Duration,
     /** Test overrides: the programs found, and the agent to start. */ pub tools: Option<provider::Tools>, pub agent: Option<acp::AcpSpec>,
     pub ram: u64, /** PATH, HOME and the few other variables a child process is given. */ pub env: Vec<(String, String)>,
 }
@@ -97,7 +97,7 @@ impl Config {
             provider, model: model.trim().to_owned(), target: target.trim().to_owned(), server_key: var(SERVER_KEY_ENV).and_then(|k| Secret::parse(&k).ok()), cache_dir, base_url, ollama_url,
             key: var(KEY_ENV).and_then(|k| Secret::parse(&k).ok()), store: secret::system_store(),
             daily_cap: var(DAILY_CAP_ENV).and_then(|v| v.trim().parse().ok()).unwrap_or(DEFAULT_DAILY_CAP),
-            cache_entries: CACHE_ENTRIES, attempts: 3, backoff_ms: 400, cooloff_ms: 5000, timeout_ms: None, tools: None, agent: None, ram: ollama::ram_bytes(),
+            cache_entries: CACHE_ENTRIES, attempts: 3, backoff_ms: 400, cooloff_ms: 5000, timeout_ms: None, agent_start: acp::START_TIMEOUT, tools: None, agent: None, ram: ollama::ram_bytes(),
             env: acp::ENV_KEYS.iter().filter_map(|k| Some((k.to_string(), var(k)?))).collect(),
         }
     }
@@ -111,7 +111,7 @@ pub(crate) fn api_model(wanted: &str) -> String {
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 pub(crate) struct Shared {
-    pub attempts: u32, pub backoff_ms: u64, pub cooloff_ms: u64, pub timeout_ms: Option<u64>,
+    pub attempts: u32, pub backoff_ms: u64, pub cooloff_ms: u64, pub timeout_ms: Option<u64>, pub agent_start: Duration,
     pub http: http::Http, pub ollama: ollama::Ollama,
     key: RwLock<Option<SharedSecret>>, key_source: AtomicU8, server_key: RwLock<Option<SharedSecret>>, pub server_key_dirty: AtomicBool, pub server_key_loaded: AtomicBool,
     /// The Keychain is only touched on the AI threads (or at shutdown): `store_dirty` asks for the stored key to be made equal to the one in memory.
@@ -214,7 +214,7 @@ impl Ai {
         let usage = cache::Usage::load(cfg.cache_dir.clone());
         let source = if cfg.key.is_some() { KeySource::Env } else { KeySource::None };
         let shared = Arc::new(Shared {
-            http: http::Http::new(&cfg.base_url), ollama: ollama::Ollama::new(&cfg.ollama_url), attempts: cfg.attempts.max(1), backoff_ms: cfg.backoff_ms, cooloff_ms: cfg.cooloff_ms, timeout_ms: cfg.timeout_ms,
+            http: http::Http::new(&cfg.base_url), ollama: ollama::Ollama::new(&cfg.ollama_url), attempts: cfg.attempts.max(1), backoff_ms: cfg.backoff_ms, cooloff_ms: cfg.cooloff_ms, timeout_ms: cfg.timeout_ms, agent_start: cfg.agent_start,
             key: RwLock::new(cfg.key.map(Arc::new)), key_source: AtomicU8::new(source as u8), store: Mutex::new(cfg.store), store_dirty: AtomicBool::new(false),
             server_key_loaded: AtomicBool::new(cfg.server_key.is_some()), server_key: RwLock::new(cfg.server_key.map(Arc::new)), server_key_dirty: AtomicBool::new(false),
             dir: cfg.cache_dir.clone(), detected: Mutex::new(Vec::new()), server: Mutex::new(None), reaped: AtomicBool::new(false), test: Mutex::new(ProviderTest::Idle),

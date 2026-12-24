@@ -173,6 +173,56 @@ pub(crate) fn populate(w: &mut World) {
     w.hud_dirty = true;
 }
 
+/// People the settlements of the wild (docs/build/settlements.md). Each is peopled once, when the player first
+/// comes near with its square loaded; its people are put by when the player is far and come back the same.
+pub(crate) fn settle_step(w: &mut World) {
+    if !w.tick.is_multiple_of(200) || !w.player.populated { return; }
+    let at = BlockPos::from_vec(w.player.pos);
+    let far2 = |c: BlockPos, r: i64| { let (dx, dz) = ((c.x - at.x) as i64, (c.z - at.z) as i64); dx * dx + dz * dz > r * r };
+    // put by the people of places left far behind; bring back those of places approached again
+    let ids: Vec<u64> = w.settled.keys().copied().collect();
+    for id in ids {
+        let Some(s) = w.settled.get(&id) else { continue };
+        let center = s.center;
+        if !s.out.is_empty() && far2(center, 480) {
+            let out = std::mem::take(&mut w.settled.get_mut(&id).expect("settled").out);
+            let mut stored = Vec::new();
+            for e in out { if let Some(body) = w.ents.take_out(e) { stored.push(body); } }
+            if let Some(s) = w.settled.get_mut(&id) { s.stored = stored; }
+        } else if !s.stored.is_empty() && !far2(center, 400) && w.is_loaded(center) {
+            let stored = std::mem::take(&mut w.settled.get_mut(&id).expect("settled").stored);
+            let mut out = Vec::new(); let mut alive = w.ents.list.iter().filter(|e| e.kind == EntKind::Villager && e.alive).count();
+            let mut kept = Vec::new();
+            for body in stored { let eid = body.id; if alive < limits::VILLAGERS && w.ents.restore(body.clone()) { out.push(eid); alive += 1; } else { kept.push(body); } }
+            if let Some(s) = w.settled.get_mut(&id) { s.out = out; s.stored = kept; }
+        } else if !s.out.is_empty() {
+            // the dead are not replaced
+            let ents = &w.ents; if let Some(s) = w.settled.get_mut(&id) { s.out.retain(|e| ents.get(*e).is_some()); }
+        }
+    }
+    // new places: asked for only after the player has moved (no work while standing still)
+    if w.settings.villager_count == 0 || w.settled_at.dist2(at) < 48 * 48 || w.settled.len() >= 256 { return; }
+    w.settled_at = at;
+    for s in w.generator.settlements_near(at.x, at.z, 320) {
+        if s.abandoned || w.settled.contains_key(&s.id) || !w.is_loaded(s.center) || s.homes.is_empty() || s.works.is_empty() { continue; }
+        let alive = w.ents.list.iter().filter(|e| e.kind == EntKind::Villager && e.alive).count();
+        let n = s.homes.len().min((w.settings.villager_count as usize / 2).max(3)).min(limits::VILLAGERS.saturating_sub(alive));
+        let mut out = Vec::new();
+        for i in 0..n {
+            let (bed, door) = s.homes[i]; let (job, work) = s.works[i % s.works.len()];
+            let mut v = ws_mind::MindState::invent(rng::hash2(w.seed, s.id), i as u32, bed);
+            v.job = job; v.work = (work.x, work.y, work.z);
+            if v.key.is_none() || w.villager_keys.values().any(|k| *k == v.key) { v.key = Sym::new(&format!("settler_{:x}_{i}", s.id & 0xFFFF_FFFF)); }
+            if !w.is_loaded(door) { continue; }
+            if let Some(id) = spawn_villager(w, &v) {
+                if let Some(e) = w.ents.get_mut(id) { e.pos = Vec3::new(door.x as f32 + 0.5, door.y as f32, door.z as f32 + 0.5); e.prev = e.pos; e.persist = true; }
+                out.push(id);
+            }
+        }
+        w.settled.insert(s.id, crate::world::Settled { center: s.center, out, stored: Vec::new() });
+    }
+}
+
 // ------------------------------------------------------------------ ops
 
 pub(crate) fn apply_ops(w: &mut World) {
@@ -249,8 +299,28 @@ fn apply(w: &mut World, op: Op) {
 // ------------------------------------------------------------------ creations
 
 /// Fusion or description accepted: the thing forms in front of the player for a few seconds (fusion.md 8).
-pub(crate) fn begin_forming(w: &mut World, made: ws_create::Made, how: Verb, words: String, inputs: Vec<ItemStack>, parents: Vec<Thing>, parts: Vec<Creation>) {
-    if w.forming.len() >= 4 { for s in inputs { w.give_stack(s); } inventory::deny(w, "Too many things are forming already."); return; }
+/// The one door for fusing and describing: the gifts this kind of thing needs, then the offering against its
+/// worth (which may shrink the draft and takes Wonder and, for a description, what is held), then it forms.
+pub(crate) fn make(w: &mut World, mut made: ws_create::Made, how: Verb, words: String, mut inputs: Vec<ItemStack>, parents: Vec<Thing>, parts: Vec<Creation>) {
+    let fused = how == Verb::Fuse;
+    let give_back = |w: &mut World, inputs: Vec<ItemStack>| for s in inputs { w.give_stack(s); };
+    if w.settings.mode != GameMode::Creative {
+        for (g, need) in making_needs(&made.creation, fused) { if need > 0 && crate::gifts::level(w, g) < need { give_back(w, inputs); refuse(w, g, need); return; } }
+    }
+    let (jar, sel) = (crate::gifts::wonder(w), w.player.selected);
+    let held = w.inv.get(sel).cloned();
+    let count = match crate::gifts::settle(w, &mut made, fused, &inputs) {
+        Ok(n) => n,
+        Err(line) => { give_back(w, inputs); refuse_line(w, if fused { Gift::Joining.label() } else { Gift::Imagining.label() }, line); return; }
+    };
+    // what the settling took from the hand and the jar comes back if the forming is cancelled
+    if let Some(h) = held { let left = w.inv.get(sel).map(|s| s.count).unwrap_or(0); if left < h.count && inputs.len() < 4 { inputs.push(ItemStack { count: h.count - left, ..h }); } }
+    let wonder = jar.saturating_sub(crate::gifts::wonder(w));
+    begin_forming(w, made, how, words, inputs, parents, parts, count, wonder);
+}
+
+pub(crate) fn begin_forming(w: &mut World, made: ws_create::Made, how: Verb, words: String, inputs: Vec<ItemStack>, parents: Vec<Thing>, parts: Vec<Creation>, count: u16, wonder: u16) {
+    if w.forming.len() >= 4 { for s in inputs { w.give_stack(s); } crate::gifts::refund(w, wonder); inventory::deny(w, "Too many things are forming already."); return; }
     let mut c = made.creation;
     set_origin(&mut c, Origin::Player { parents, words: words.clone() });
     let thing = c.thing();
@@ -262,24 +332,26 @@ pub(crate) fn begin_forming(w: &mut World, made: ws_create::Made, how: Verb, wor
     let ai = !known && !creative && w.settings.ai_enabled;
     w.forming_serial = w.forming_serial.wrapping_add(1);
     let id = w.forming_serial;
-    let count = match thing.kind { ThingKind::Block => 4, _ => 1 };
     w.render.push(RenderEvent::Forming { at: at.center(), size: 1.0, kind: thing.kind, ticks: ticks as u16, color: made.color });
     w.sound(at.center(), sym!("forming_start"), 0.9, 1.0);
     if ai { w.render.push(RenderEvent::Ai(Box::new(AiRequest::Enrich { id, words: words.clone(), draft: Box::new(c.clone()) }))); }
-    w.forming.push(FormingJob { id, creation: c, at, done_at: w.tick + ticks, deadline: w.tick + 8 + 120 + 27, how, words, color: made.color, instability: made.instability, waiting_ai: ai, count, inputs, from: w.player.pos, started: w.tick, known, parts });
+    w.forming.push(FormingJob { id, creation: c, at, done_at: w.tick + ticks, deadline: w.tick + 8 + 120 + 27, how, words, color: made.color, instability: made.instability, waiting_ai: ai, count, inputs, from: w.player.pos, started: w.tick, known, parts, wonder });
     w.hud_dirty = true;
 }
 
 /// An AI answer for a forming thing. It may only refine the draft: same kind, same key.
 pub(crate) fn enrich_forming(w: &mut World, id: u32, reply: Option<Creation>) {
     let tick = w.tick; let reg = w.reg.clone();
+    let mut capped: Option<(Creation, Creation)> = None;
     let Some(j) = w.forming.iter_mut().find(|j| j.id == id && j.waiting_ai) else { return };
     j.waiting_ai = false;
     if let Some(mut c) = reply && std::mem::discriminant(&c) == std::mem::discriminant(&j.creation) {
         match (&mut c, &j.creation) { (Creation::Block(d), Creation::Block(o)) => { d.key = o.key; d.origin = o.origin.clone(); } (Creation::Item(d), Creation::Item(o)) => { d.key = o.key; d.origin = o.origin.clone(); } (Creation::Species(d), Creation::Species(o)) => { d.key = o.key; d.origin = o.origin.clone(); } (Creation::Spell(d), Creation::Spell(o)) => { d.key = o.key; d.origin = o.origin.clone(); } (Creation::Building(d), Creation::Building(o)) => { d.key = o.key; d.origin = o.origin.clone(); } _ => {} }
-        if validate::creation(&mut c, &reg).is_ok() { j.creation = c; }
+        // an answer may restyle what was paid for, never enrich it
+        if validate::creation(&mut c, &reg).is_ok() { let paid = j.creation.clone(); capped = Some((paid, c)); }
     }
     j.done_at = j.done_at.max(tick + 27);
+    if let Some((paid, mut c)) = capped { crate::gifts::enrich_cap(w, &paid, &mut c); if let Some(j) = w.forming.iter_mut().find(|j| j.id == id) { j.creation = c; } }
 }
 
 pub(crate) fn forming_step(w: &mut World) {
@@ -292,6 +364,7 @@ pub(crate) fn forming_step(w: &mut World) {
         if early && (w.player.pos.distance(j.from) > 4.0 || w.player.hurt_at > j.started || w.player.dead) {
             let j = w.forming.remove(i);
             for s in j.inputs { w.give_stack(s); }
+            crate::gifts::refund(w, j.wonder);
             w.fx(j.at.center(), sym!("fizzle"), j.color, 10); w.sound(j.at.center(), sym!("deny"), 0.6, 0.8);
             w.hud_dirty = true; continue;
         }
@@ -308,7 +381,7 @@ fn finish_forming(w: &mut World, j: FormingJob) {
     // what the sentence invented on the way goes in first, or the rule that names it would be dropped
     if !j.known { for part in j.parts { if !w.reg.exists(part.thing()) { register(w, part, origin.clone()); } } }
     let thing = if j.known { Some(draft_thing) } else { register(w, j.creation, origin) };
-    let Some(thing) = thing else { for s in j.inputs { w.give_stack(s); } inventory::deny(w, "It would not hold together."); w.fx(j.at.center(), sym!("fizzle"), j.color, 10); return };
+    let Some(thing) = thing else { for s in j.inputs { w.give_stack(s); } crate::gifts::refund(w, j.wonder); inventory::deny(w, "It would not hold together."); w.fx(j.at.center(), sym!("fizzle"), j.color, 10); return };
     match thing.kind {
         ThingKind::Block | ThingKind::Item => { // the registry is rebuilt later this tick; hand it over now
             let st = ItemStack::new(thing, j.count); let left = { let reg = w.reg.clone(); w.inv.add(&reg, st.clone()) };
@@ -360,12 +433,9 @@ pub(crate) fn place_building(w: &mut World, key: Sym, at: BlockPos, turn: u8) {
     let reg = w.reg.clone();
     let Some(d) = reg.structure(key) else { return };
     if at.center().distance(w.player.pos) > 64.0 || !w.is_loaded(at) || w.stamps.len() >= 16 { return; }
-    if w.settings.mode != GameMode::Creative {
-        let mut need: Vec<(Sym, u32)> = Vec::new();
-        for lay in &d.layers { for row in lay { for b in row.bytes() { if let Some(i) = validate::palette_index(b) && let Some(k) = d.palette.get(i) && *k != sym!("air") { match need.iter_mut().find(|n| n.0 == *k) { Some(n) => n.1 += 1, None => need.push((*k, 1)) } } } } }
-        for (k, n) in &need { let have = w.inv.count(Thing::block(*k)); if have < *n { let msg = format!("You need {} more {}.", n - have, reg.name(Thing::block(*k))); inventory::deny(w, &msg); return; } }
-        for (k, n) in &need { w.inv.take(Thing::block(*k), *n); }
-    }
+    // Raising: the gift, its size limit and every block of the bill from the pack (nothing in Creative)
+    if let Err(line) = crate::gifts::raise(w, key) { refuse_line(w, Gift::Raising.label(), line); return; }
+    let _ = d;
     w.stamps.push(StampJob { structure: key, at, turn: turn & 3, rate: 48, next: 0, by: EntityId::PLAYER });
 }
 
@@ -417,19 +487,19 @@ pub(crate) fn making_needs(c: &Creation, fused: bool) -> [(Gift, u8); 2] {
         Creation::Building(_) => [(first, 1), (Gift::Raising, 1)],
     }
 }
-/// Gate a creation in Survival: the gifts it needs, then the offering (worth and Wonder). True = go ahead.
-pub(crate) fn may_make(w: &mut World, c: &Creation, fused: bool, offered: &[ItemStack]) -> bool {
-    if w.settings.mode == GameMode::Creative { return true; }
-    for (g, need) in making_needs(c, fused) { if need > 0 && crate::gifts::level(w, g) < need { refuse(w, g, need); return false; } }
-    match crate::gifts::offer(w, c, offered) { Ok(()) => true, Err(line) => { inventory::deny(w, &line); w.render.push(RenderEvent::Toast { title: "Not enough".into(), text: line, icon: sym!("stars"), entry: EntryId(0) }); false } }
+/// A refusal in the gifts agent's own words.
+pub(crate) fn refuse_line(w: &mut World, title: &str, line: String) {
+    inventory::deny(w, &line);
+    if w.player.refused_at == 0 || w.tick >= w.player.refused_at + 100 { w.player.refused_at = w.tick.max(1); w.render.push(RenderEvent::Toast { title: title.to_string(), text: line, icon: sym!("stars"), entry: EntryId(0) }); }
 }
 
 // ------------------------------------------------------------------ casting
 
 pub(crate) fn cast(w: &mut World, key: Sym) {
     if w.player.dead || w.player.spell_cd > 0 { return; }
-    if crate::gifts::level(w, Gift::Spellcraft) < 1 { refuse(w, Gift::Spellcraft, 1); return; }
     let Some(def) = w.player.spells.iter().find(|s| s.key == key).cloned().or_else(|| w.reg.spell(key).cloned().map(|mut s| { ws_create::magic::compile(&mut s); s })) else { return };
+    // strong spells cost Wonder on top of sway
+    let wonder = match crate::gifts::cast_price(w, &def) { Ok(n) => n, Err(line) => { refuse_line(w, Gift::Spellcraft.label(), line); return; } };
     let (eye, dir) = (w.player.eye_pos(), w.player.look());
     let range = (def.range as f32).max(4.0);
     let hit = physics::raycast(w, eye, dir, range, false);
@@ -444,6 +514,7 @@ pub(crate) fn cast(w: &mut World, key: Sym) {
     w.magic = magic;
     let me = BlockPos::from_vec(w.player.pos);
     if plan.outcome == ws_create::magic::Outcome::Refused { inventory::deny(w, &plan.line); return; }
+    crate::gifts::spend(w, wonder);
     for h in &plan.hits { rules::run(w, &plan.rules, Fire::new(&Trigger::Used, Host::Spell { caster: EntityId::PLAYER, spell: key }, me).by(EntityId::PLAYER).aim(h.who, h.at), plan.power); }
     w.ops.extend(plan.ops);
     w.player.spell_cd = def.cooldown.max(10); w.player.swing = w.player.swing.wrapping_add(1);

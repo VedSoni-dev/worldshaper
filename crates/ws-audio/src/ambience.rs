@@ -154,7 +154,7 @@ impl Ambience {
                 l[i] += a + 0.3 * b + ra; r[i] += b + 0.3 * a + rb;
             }
         }
-        let wh = WHISTLE_G * ((c.prof.whistle + 0.6 * c.height).min(1.2) * open * c.wind + c.cave * 0.35 * c.wind.max(0.3) + c.indoor * 0.25 * c.wind) * dry * g * g * g;
+        let wh = WHISTLE_G * ((c.prof.whistle + 0.6 * c.height).min(1.2) * open * c.wind + c.cave * 0.35 * c.wind.max(0.3) + c.indoor * 0.25 * c.wind) * dry * g * g * g * (1.0 - 0.35 * c.night);
         if wh > 1e-4 {
             let fc = lerp(1250.0, 420.0, c.cave) * (1.0 + 0.22 * fsin(self.slow * 9.0) + 0.1 * g) * warp;
             self.whistle.set(fc, 14.0, sr);

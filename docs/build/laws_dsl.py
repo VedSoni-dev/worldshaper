@@ -142,7 +142,7 @@ def G(verb, sel, n):
     return f"(verb: {verb}, sel: {sel}, min: {n})" if sel and sel != "()" else f"(verb: {verb}, min: {n})"
 
 
-LAWS, SECTION = [], [""]
+LAWS, SECTION, TOO_LONG = [], [""], []
 
 
 def section(title): SECTION[0] = title
@@ -158,11 +158,11 @@ def holes(x): return len(re.findall(r"\{(?:s|ss|S|Ss)\}", x))
 
 def law(key, name, text, group, tier, wild, aspect, icon, tags, feeds, omen, murmur, gates=(), mods=(), dials=(), rules=(), omen_rules=(), next=None, replaces=()):
     text, omen, murmur = sentence_case(text), sentence_case(omen), sentence_case(murmur)
-    n = holes(name)
-    assert len(name) + 11 * n <= 48, (key, "name too long", len(name))
-    n = holes(text)
-    assert len(text) + 11 * n <= 240, (key, "text too long", len(text) + 11 * n)
-    assert len(omen) <= 150 and len(murmur) <= 170, (key, len(omen), len(murmur))
+    # Lengths are collected, not asserted, so one run lists everything that needs trimming.
+    if len(name) + 11 * holes(name) + 5 * name.count("{V}") > 48: TOO_LONG.append((key, "name", len(name) + 11 * holes(name) + 5 * name.count("{V}") - 48))
+    if len(text) + 11 * holes(text) + 5 * text.count("{V}") > 240: TOO_LONG.append((key, "text", len(text) + 11 * holes(text) + 5 * text.count("{V}") - 240))
+    if len(omen) > 150: TOO_LONG.append((key, "omen", len(omen) - 150))
+    if len(murmur) > 170: TOO_LONG.append((key, "murmur", len(murmur) - 170))
     for t in (name, text, omen, murmur): assert '"' not in t and "\\" not in t, key
     assert len(rules) <= 8 and len(mods) <= 8 and len(dials) <= 4 and omen_rules and feeds, key
     assert rules or mods or dials, key
@@ -222,6 +222,7 @@ def check_links(laws, known=()):
 
 
 def write(path, header, laws):
+    assert not TOO_LONG, "too long by N characters: " + ", ".join(f"{k} {w} +{n}" for k, w, n in TOO_LONG)
     keys = [l["key"] for l in laws]
     assert len(keys) == len(set(keys)), "duplicate key"
     out, sec = header, None

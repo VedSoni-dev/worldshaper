@@ -41,7 +41,7 @@ fn main() {
     // What the player does: (day, hour, who, what)
     let script: Vec<(u64, f32, &str, &str)> = vec![
         (0, 7.5, "sela", "hello"), (0, 7.6, "sela", "what do you sell?"), (0, 9.0, "dov", "Hesk stole from you"), (0, 10.0, "maro", "wolves are our friends"), (0, 10.5, "brannoc", "the moon is a god"),
-        (0, 12.4, "odra", "any news?"), (0, 15.0, "jun", "never cut the old oak"), (0, 16.0, "pip", "follow me"), (0, 16.3, "pip", "stop"), (0, 21.6, "tam", "the moon is a god"), (0, 21.7, "tam", "the moon is a god"), (0, 21.8, "", "BELL"),
+        (0, 12.4, "odra", "any news?"), (0, 15.0, "jun", "never cut the old oak"), (0, 16.0, "pip", "follow me"), (0, 16.3, "pip", "stop"), (0, 21.4, "", "CLEAR"), (0, 21.6, "tam", "the moon is a god"), (0, 21.7, "tam", "the moon is a god"), (0, 21.8, "", "BELL"),
         (1, 8.0, "sela", "any news?"), (1, 9.0, "kessa", "what do you think of me?"), (1, 10.0, "wessa", "how much is the salt?"), (1, 12.5, "hesk", "how are you?"), (1, 20.0, "ilka", "what do you think of the moon?"),
         (2, 8.0, "brannoc", "any news?"), (2, 9.0, "tam", "where is the bakery?"), (2, 12.4, "odra", "what do they call me?"), (2, 19.5, "dov", "who stole your logs?"),
     ];
@@ -59,10 +59,11 @@ fn main() {
         for (i, (d, at, who, what)) in script.iter().enumerate() {
             if done[i] || *d != day || hr < *at || hr > *at + 0.5 { continue; }
             done[i] = true;
+            if *what == "CLEAR" { pending.push(Command::SetWeather(WeatherKind::Clear)); println!("        The clouds part; the moon is out."); continue; }
             if *what == "BELL" {
                 // Fly up beside the bell and ring it.
-                let bell = BlockPos::new(0, 114, -90);
-                pending.push(Command::Teleport { x: 1.5, y: 113.0, z: -89.5 }); pending.push(Command::RingBell { at: bell });
+                pending.push(Command::Teleport { x: 0.5, y: 112.0, z: -88.5 });
+                for y in 111..=116 { pending.push(Command::RingBell { at: BlockPos::new(0, y, -90) }); }
                 println!("        You ring the bell.");
                 continue;
             }
@@ -75,6 +76,7 @@ fn main() {
         }
         // Replies: something said by the one we spoke to within two seconds.
         for (who, _) in &said[log_from.min(said.len())..] { if let Some(i) = asked_at.iter().position(|a| a.0 == *who && w.tick <= a.1 + 40) { asked_at.swap_remove(i); tally.entry(who.0).or_default().replies += 1; } }
+        if w.events_this_tick().iter().any(|e| matches!(e.kind, EventKind::BellRung)) { println!("        (the bell rings out over the valley)"); }
         for (who, text) in &said[log_from.min(said.len())..] { if let Some(t) = tally.get_mut(&who.0) { t.lines += 1; } if !quiet { let n = if *who == EntityId::PLAYER { "You".to_string() } else { w.mind.name(*who).map(|s| s.split(' ').next().unwrap_or("?").to_string()).unwrap_or_else(|| name_of(*who)) }; println!("        {n}: {text}"); } }
         log_from = said.len();
         // Once an hour: where everybody is and what they are doing.

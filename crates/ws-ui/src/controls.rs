@@ -49,7 +49,7 @@ impl Ui {
         }
     }
     fn button_full(&mut self, label: &str, icon: Option<Icon>, kind: ButtonKind) -> Response {
-        let id = self.id(label); let tw = self.measure(label, TextStyle::CalloutEm);
+        let id = self.id(label); let tw = if self.valley() { self.face_measure(label, crate::scribe::Typeface::Fell, 18.0) + 4.0 } else { self.measure(label, TextStyle::CalloutEm) };
         let w = (tw + 32.0 + if icon.is_some() { 22.0 } else { 0.0 }).max(if label.is_empty() { 36.0 } else { 72.0 }).ceil();
         let r = self.alloc(w, 36.0); let resp = self.interact(id, r);
         let (hv, ps) = (self.hover_t(id, resp.hovered), self.press_t(id, resp.held)); let (bg, fg) = self.button_colors(kind, hv, ps);
@@ -121,7 +121,7 @@ impl Ui {
         let sw = Rect::new(c.right() - 42.0, c.y + 6.0, 42.0, 24.0); let mut resp = self.interact_r(id, if label.is_empty() { sw } else { row }, if label.is_empty() { 12.0 } else { 8.0 });
         if resp.clicked { *v = !*v; resp.changed = true; self.sound("click"); }
         let t = self.spring_id(id.0 ^ 0x70, if *v { 1.0 } else { 0.0 }, if *v { 1.0 } else { 0.0 }, 0.22, 0.85); let hv = self.hover_t(id, resp.hovered);
-        if self.valley() { self.vp_peg(sw, t, hv, seed_of(id)); } else {
+        if self.valley() { self.vp_peg(sw.offset(-8.0, 0.0), t, hv, seed_of(id)); } else {
         let track = mix(mix(self.th.fill_press, self.th.fill_hover, hv), self.th.accent, t.clamp(0.0, 1.0));
         self.fill(sw, 12.0, track); if self.th.high_contrast { let (h, w) = (self.th.hairline, self.hair() * 2.0); self.stroke(sw, 12.0, h, w); }
         let kx = sw.x + 2.0 + (sw.w - 24.0) * t.clamp(-0.05, 1.05); let stretch = if resp.held { 4.0 } else { 0.0 };
@@ -401,7 +401,7 @@ impl Ui {
         let r = self.alloc(w, ih + 56.0); let resp = self.interact_r(id, r, 12.0); let (hv, ps) = (self.hover_t(id, resp.hovered), self.press_t(id, resp.held));
         let (bg, acc, ink1, ink2, hair) = (mix(self.th.fill0, self.th.fill_hover, hv), self.th.accent, self.th.ink1, self.th.ink2, self.th.hairline); let hw = self.hair();
         self.with_scale(1.0 - 0.02 * ps.clamp(0.0, 1.0), r.center(), |ui| {
-            if ui.valley() { ui.stuff(r, Stuff::Paper).edge(Edge::Deckle).radius(2.0).lift(2.5 + 2.5 * hv).curl(0.3).seed(seed_of(id)).draw(); if selected { ui.vp_choice_ring(r.inset(-4.0), seed_of(id)); } } else { ui.boxed(r, 12.0, bg, if selected { acc } else { hair }, if selected { 2.0 } else { hw }); }
+            if ui.valley() { ui.stuff(r, Stuff::Paper).edge(Edge::Deckle).radius(2.0).lift(2.5 + 2.5 * hv).curl(0.3).seed(seed_of(id)).draw(); if selected { ui.stroke_rect(&crate::valley::Pen::new(InkKind::Ink, 1.5, rgb(crate::valley::RED_INK)).seed(seed_of(id)).wobble(0.5), r.inset(4.0)); } } else { ui.boxed(r, 12.0, bg, if selected { acc } else { hair }, if selected { 2.0 } else { hw }); }
             let ir = if ui.valley() { Rect::new(r.x + 9.0, r.y + 9.0, r.w - 18.0, r.h - 68.0) } else { Rect::new(r.x + 4.0, r.y + 4.0, r.w - 8.0, r.h - 60.0) };
             match image { Some(i) => ui.image(ir, i, 9.0), None => { ui.fill(ir, 9.0, rgba(0x000000, 0.22)); ui.icon(ir.centered(28.0, 28.0), Icon::Globe, fade(ink2, 0.5)); } }
             ui.text_in(Rect::new(r.x + 12.0, r.bottom() - 50.0, r.w - 24.0, 22.0), title, TextStyle::Headline, ink1, Align::Left);

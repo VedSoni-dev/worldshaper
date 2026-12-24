@@ -42,7 +42,7 @@ pub mod layout {
 
 /// What the world asks for a thing about to be made, from `ws_create`: its worth, what is offered so far, the wonder it takes,
 /// and the lines the page shows (a refusal, a substitution: "You have never seen keening. The world guesses: glass.").
-#[derive(Clone, Debug, Default, PartialEq)] pub struct Offer { pub worth: u32, pub offered: u32, pub wonder: u16, pub lines: Vec<String> }
+#[derive(Clone, Debug, Default, PartialEq)] pub struct Offer { pub worth: u32, pub offered: u32, pub wonder: u16, /** What the world says: a refusal, a substitution, what it would take. */ pub lines: Vec<String>, /** The real things it would take from the pack, laid on the page. */ pub things: Vec<(Thing, u16)> }
 pub(crate) struct Banner { pub title: String, pub line: String, pub kind: CauseKind, pub age: f32, pub hold: f32 }
 pub(crate) struct Whisper { pub text: String, pub kind: Option<CauseKind>, pub age: f32 }
 pub(crate) struct Caption { pub text: String, pub age: f32, /** radians from straight ahead; None = speech */ pub dir: Option<f32> }

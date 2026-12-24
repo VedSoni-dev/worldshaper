@@ -140,7 +140,7 @@ fn agent_cfg(mode: &str, dir: &std::path::Path) -> Config {
     let home = |k: &str| match k { "HOME" => Some("/Users/nobody".to_owned()), "GAME_AI_KEY" | "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" => Some(TEST_KEY.to_owned()), _ => None };
     let mut env = acp::clean_env(&[], &home);
     env.extend([("FAKE_MODE".to_owned(), mode.to_owned()), ("FAKE_LOG".to_owned(), dir.join("agent.log").to_string_lossy().into_owned())]);
-    let agent = AcpSpec { provider: AiProvider::Claude, program: PYTHON.into(), args: vec![script("fake_acp_agent.py").to_string_lossy().into_owned()], env, model: String::new() };
+    let agent = AcpSpec { provider: AiProvider::Claude, name: "Claude".into(), program: PYTHON.into(), args: vec![script("fake_acp_agent.py").to_string_lossy().into_owned()], env, model: String::new(), id: String::new() };
     Config { provider: AiProvider::Claude, agent: Some(agent), ..cfg("http://127.0.0.1:9", dir, None) }
 }
 fn agent(mode: &str, name: &str) -> (Ai, Tmp) { let d = tmp(name); (Ai::start_cfg(agent_cfg(mode, &d)), d) }
@@ -235,9 +235,9 @@ fn agent_output_goes_through_the_same_strict_parser() {
     let (ai, d) = agent("chatty", "acp-chatty");
     until("the agent is ready", || ai.status() == AiStatus::Ready);
     ai.request(say_req(1, "hi"));
-    assert!(failed(&wait(&ai)), "anything else around the object is refused");
-    assert_eq!(ai.last_error(), AiError::BadReply);
-    assert!(files(&d).iter().all(|f| !f.to_string_lossy().contains("entries")), "and not cached");
+    assert!(!failed(&wait(&ai)), "talk around the one object is thrown away");
+    let cached: Vec<String> = files(&d).iter().filter(|f| f.to_string_lossy().contains("entries")).map(|f| std::fs::read_to_string(f).unwrap()).collect();
+    assert!(cached.len() == 1 && cached[0].contains("Two loaves"));
 }
 
 #[test]
@@ -261,7 +261,7 @@ fn a_slow_dead_or_signed_out_agent_fails_cleanly() {
 
     let (ai, _d) = agent("auth", "acp-auth");
     until("the sign-in problem is noticed", || !row(&ai, AiProvider::Claude).0);
-    assert_eq!(row(&ai, AiProvider::Claude).1, "Claude is not signed in. Sign in with its command in Terminal first");
+    assert_eq!(row(&ai, AiProvider::Claude).1, "Sign in to Claude first, then try again");
     assert_eq!((ai.provider_in_use(), ai.status()), (AiProvider::Off, AiStatus::NoKey));
     ai.request(say_req(1, "hi"));
     assert_eq!(ai.poll(), Some(AiReply::Failed { id: 1 }));
@@ -352,7 +352,7 @@ fn real_env(k: &str) -> Option<String> { if k == crate::KEY_ENV { None } else { 
 #[ignore]
 fn real_local_qwen() {
     let d = tmp("real-local");
-    let ai = Ai::start_cfg(Config { store: Box::new(MemStore::default()), cache_dir: d.to_path_buf(), ..Config::from_env(AiProvider::Local, "", d.to_path_buf(), &real_env) });
+    let ai = Ai::start_cfg(Config { store: Box::new(MemStore::default()), cache_dir: d.to_path_buf(), ..Config::from_env(AiProvider::Local, "", "", d.to_path_buf(), &real_env) });
     let t = Instant::now();
     let mut waited = Instant::now();
     while ai.status() != AiStatus::Ready { assert!(waited.elapsed() < Duration::from_secs(150), "{:?} {:?}", ai.status(), ai.available()); std::thread::sleep(Duration::from_millis(50)); if false { waited = Instant::now(); } }
@@ -400,7 +400,7 @@ fn real_local_qwen() {
 #[ignore]
 fn real_claude_smoke() {
     let d = tmp("real-claude");
-    let ai = Ai::start_cfg(Config { store: Box::new(MemStore::default()), ..Config::from_env(AiProvider::Claude, "", d.to_path_buf(), &real_env) });
+    let ai = Ai::start_cfg(Config { store: Box::new(MemStore::default()), ..Config::from_env(AiProvider::Claude, "", "", d.to_path_buf(), &real_env) });
     let t = Instant::now();
     while ai.status() != AiStatus::Ready { assert!(t.elapsed() < Duration::from_secs(240) && row(&ai, AiProvider::Claude).0, "{:?} {:?}", ai.status(), row(&ai, AiProvider::Claude)); std::thread::sleep(Duration::from_millis(100)); }
     eprintln!("measured: Claude agent ready in {:?}, model {:?}", t.elapsed(), ai.model_in_use());
@@ -417,7 +417,7 @@ fn real_claude_smoke() {
 #[ignore]
 fn raw_local_output() {
     let d = tmp("real-raw");
-    let ai = Ai::start_cfg(Config { store: Box::new(MemStore::default()), ..Config::from_env(AiProvider::Local, "", d.to_path_buf(), &real_env) });
+    let ai = Ai::start_cfg(Config { store: Box::new(MemStore::default()), ..Config::from_env(AiProvider::Local, "", "", d.to_path_buf(), &real_env) });
     until("ready", || ai.status() == AiStatus::Ready);
     let model = ai.model_in_use();
     for req in [flavor_req(1, "You felled 34 trees by the river in 2 days."), flavor_req(2, "12 wolves were seen near Wrenfold after the storm."), say_req(3, "Can you spare some bread?"), world_req(4), AiRequest::WorldFromWords { id: 5, words: "a frozen world of giant spiders with two moons".into() }] {

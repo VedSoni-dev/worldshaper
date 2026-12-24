@@ -107,6 +107,20 @@ impl Bot {
             "scroll" => { self.off.game.input(InputEvent::Scroll { dx: 0.0, dy: num(c, 1)? }); self.off.frame(); }
             "text" => { self.off.game.input(InputEvent::Text(rest(c, 1))); self.off.frame(); }
             "cmd" => { let cmd = self.command(c)?; self.off.game.command(cmd); self.off.frame(); }
+            // Stand a few metres from the nearest creature or villager and face it (for close-up shots).
+            "near" => {
+                let want = match a1 { "villager" => EntKind::Villager, "item" => EntKind::Item, _ => EntKind::Creature };
+                let dist: f32 = opt(c, 2, 4.0);
+                let snap = self.off.game.snapshot();
+                let p = snap.player.pos;
+                let e = snap.ents.iter().filter(|e| e.kind == want).min_by(|a, b| (a.pos - p).length_squared().total_cmp(&(b.pos - p).length_squared())).copied().ok_or_else(|| format!("no {a1} in the snapshot"))?;
+                let from = e.pos + glam::Vec3::new(dist, 0.5, 0.0);
+                let (yaw, pitch) = crate::camera::aim(from + glam::Vec3::new(0.0, 1.6, 0.0), e.pos + glam::Vec3::new(0.0, 0.8 * e.scale.max(0.5), 0.0));
+                self.off.game.command(Command::SetFly(true));
+                self.off.game.command(Command::Teleport { x: from.x, y: from.y, z: from.z });
+                self.off.game.look.yaw = yaw; self.off.game.look.pitch = pitch;
+                self.off.frames(8);
+            }
             "ui" => self.ui(c)?,
             "shot" => {
                 if a1.is_empty() || !a1.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-') { return Err("shot needs a plain name".into()); }

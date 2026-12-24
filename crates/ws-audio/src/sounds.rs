@@ -409,7 +409,7 @@ pub fn build(s: Snd, var: u32, r: &mut Xs, pitch: f32) -> Patch {
             let st = [1.0, 0.8, 1.15, 0.9][v];
             p.add(Layer::tone(f * 0.5, 1.4, 0.26).a(0.01)); p.add(Layer::tone(f, 1.2, 0.42).a(0.003)); p.add(Layer::tone(f * 1.0035, 1.15, 0.2).a(0.003)); p.add(Layer::tone(f * 1.2, 0.85, 0.3 * st).a(0.002));
             p.add(Layer::tone(f * 1.5, 0.65, 0.18).a(0.002)); p.add(Layer::tone(f * 2.0, 0.5, 0.32 * st).a(0.0015)); p.add(Layer::tone(f * 2.62, 0.3, 0.13 * st).a(0.001)); p.add(Layer::noise(Bp, 2600.0, 1.2, 0.016, 0.3 * st)); p }
-        Snd::Law => { let mut p = Patch::new(Bus::Ui, 255, 0.32); p.send(0.5); let f = 98.0;
+        Snd::Law => { let mut p = Patch::new(Bus::Ui, 255, 0.26); p.send(0.5); let f = 98.0;
             p.add(Layer::tone(f * 0.5, 3.2, 0.5).env(0.35, 0.3, 0.9)); p.add(Layer::tone(f, 1.3, 0.5).a(0.004)); p.add(Layer::tone(f * 1.2, 0.9, 0.3).a(0.003)); p.add(Layer::tone(f * 2.0, 0.7, 0.3).a(0.002)); p.add(Layer::tone(f * 3.0, 0.45, 0.14).a(0.002));
             p.add(Layer::noise(Bp, 700.0, 3.0, 1.0, 0.1).env(0.9, 0.2, 0.6).sweep(6000.0, 1.2)); p.add(Layer::tone(1174.7, 1.4, 0.1).fm(3.01, 1.0, 0.5).env(0.5, 0.1, 0.6).at(0.35).vib(5.0, 0.004)); p.add(Layer::tone(1760.0, 1.2, 0.07).env(0.6, 0.1, 0.5).at(0.6)); p }
         Snd::Ripple => { let mut p = world(200, 0.26); p.radius(120.0).send(0.3); p.add(Layer::noise(Bp, 600.0, 4.0, 0.5, 0.8).env(0.15, 0.1, 0.45).sweep(4200.0 * vp, 0.45)); p.add(Layer::tone(440.0 * vp, 0.45, 0.4).to(880.0 * vp, 0.5).vib(9.0, 0.02).env(0.1, 0.1, 0.45));

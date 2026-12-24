@@ -18,6 +18,7 @@ fn main() {
     let saving = !args.iter().any(|a| a == "--no-save");
     let ticks = (hours * 3600.0 * TPS as f64) as u64; let window = log_min * 60 * TPS as u64;
     let mut w = World::new(WorldSettings { powers: Powers::Given, ..Default::default() }, &PlayerProfile::default());
+    ws_sim::gifts::refund(&mut w, 500); // a full jar of Wonder, so that the script's making is paid for
     let mut me = script::Wanderer::default();
     let (mut cmds, mut vox, mut ren, mut want) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut snap = Snapshot::default();

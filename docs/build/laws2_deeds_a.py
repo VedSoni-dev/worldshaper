@@ -75,7 +75,7 @@ law("giants_come_down", "The Big Ones Came Down to Look",
 
 law("seeds_from_elsewhere", "Seeds Blew In From Elsewhere",
     "Flowers nobody planted come up wherever you linger: chimeblooms that ring in a breeze, starwort that glows after dark, honeywort the bees fight over. The bees approve. The villagers are less sure.",
-    "Flora", "Minor", 1, "wildflowers", "leaf", ["anyone"],
+    "Flora", "Minor", 2, "wildflowers", "leaf", ["anyone"],
     feeds=[neglect("far", None, 150), active("edges_go_strange", 100)],
     mods=[M(FLOWER, "Charm", "Add", 15)],
     rules=[bloom("chimebloom", 200, 4000, 2), bloom("starwort", 300, 3000, 2, [phase("Night")]), bloom("honeywort", 400, 2500, 2)],
@@ -88,7 +88,7 @@ law("village_moves_on", "{V} Is Its Own Country Now",
     "Folk", "Epochal", 2, "nation", "people", ["anyone"],
     feeds=[active("village_forgets_you", 300), neglect("folk", None, 200)],
     mods=[M(BUILT, "Value", "Add", 15), M(BUILT, "Hard", "Add", 8), M(BUILT, "Charm", "Add", 10), M(S(BL, tag="banner"), "Charm", "Add", 20)],
-    dials=[D("TradePrice", 180), D("VillagerJoy", 135), D("GossipSpeed", 180), D("BuildCopy", 40)],
+    dials=[D("TradePrice", 180), D("VillagerJoy", 135), D("GossipSpeed", 180), D("BuildCopy", 50)],
     rules=[
         set_down("banner_gold", "c_banners", 12, "Noon", 3000, "place_wood"),
         set_down("bunting", "c_bunting", 8, "Dawn", 2500, "place_wood"),
@@ -195,7 +195,7 @@ law("moss_takes_you", "You Are Part of the Furniture",
     murmur="Mind if I hang my coat on you? Only you've been there since the thaw.")
 
 law("valley_dreams_you", "The Valley Grew Around You",
-    "You have stood so still for so long that the valley counts you as a hill. Nothing wild runs from you or bites you, the grass has gone a deep summer green and mends whoever lies in it, and everything that grows does so at three times the pace.",
+    "You have stood so still for so long that the valley counts you as a hill. Nothing wild runs from you or bites you, the grass has gone a deep summer green and mends whoever lies in it, and everything grows at three times the pace.",
     "Self_", "Epochal", 1, "dreaming", "leaf", ["idler"],
     feeds=[active("moss_takes_you", 300), deed("Idle", None, 200)], gates=[G("Idle", None, 5)],
     mods=[M(ANYC, "Fearful", "Sub", 25), M(ANYC, "Aggressive", "Sub", 20), M(ANYC, "Curious", "Add", 20), M(PLANT, "Healing", "Add", 6), M(PLANT, "Charm", "Add", 15), M(NATURAL, "Fertile", "Add", 15)],
@@ -238,7 +238,7 @@ law("offerings_to_the_still_one", "They Leave Things at Your Feet",
     murmur="I tell you things because you don't interrupt. Don't spoil it.")
 
 law("saint_of_standing_still", "The Saint of Standing Still",
-    "It is official: you are holy, on the grounds that you never do anything. They have carved a statue of you that is hard to tell from the original, they bow as they pass, quarrels are settled by your silence, and the whole village is calmer and cheaper for it.",
+    "It is official: you are holy, on the grounds that you never do anything. They carved a statue of you that is hard to tell from the original, they bow as they pass, quarrels are settled by your silence, and the village is calmer for it.",
     "Faith", "Major", 2, "stillsaint", "temple", ["idler"],
     feeds=[active("offerings_to_the_still_one", 250), deed("Idle", None, 100)], gates=[G("Idle", None, 5)],
     mods=[M(blk("statue"), "Sacred", "Add", 40), M(blk("statue"), "Charm", "Add", 20)],
@@ -287,7 +287,7 @@ law("the_wild_goes_quiet", "You Will Not See a {s} Again",
     murmur="Hesk hasn't brought a {s} home in a month. He says they've gone. I say they've gone from you.")
 
 law("pen_stands_empty", "No {s} Will Stand in Your Pen",
-    "Tame {ss} have decided that fences are how it starts. They jump them at night and knock a rail out for the others, will not breed where they can be counted, and bolt for the hills at the sight of you, taking the neighbours' animals along.",
+    "Tame {ss} have decided that fences are how it starts. They jump them at night and knock a rail out for the others, will not breed where they can be counted, and bolt at the sight of you, taking the neighbours' animals along.",
     "Fauna", "Major", 2, "livestock", "paw", ["hunter"],
     feeds=[active("butchers_shadow", 250), deed("Kill", TAME, 60)],
     mods=[M(B, "Tameable", "Sub", 30), M(B, "Jump", "Add", 30), M(B, "Speed", "Add", 15), M(B, "Breeds", "Sub", 15)],
@@ -301,7 +301,7 @@ law("pen_stands_empty", "No {s} Will Stand in Your Pen",
     murmur="Your {ss} went over my wall last night and took two of mine with them. Like a jailbreak.")
 
 law("crows_keep_score", "Something Follows Your Kills",
-    "You kill so often that the scavengers have made you their calendar. Storks wheel over you wherever you go, every carcass is picked clean before you can turn round, meat spoils faster, and predators are thicker on the ground than they have ever been.",
+    "You kill so often that the scavengers made you their calendar. Storks wheel over you wherever you go, every carcass is picked clean before you turn round, meat spoils faster, and predators are thicker on the ground than ever.",
     "Fauna", "Major", 2, "scavengers", "eye", ["hunter"],
     feeds=[active("carrion_calls", 250), deed("Kill", ANYC, 50)], gates=[G("Kill", ANYC, 2)],
     mods=[M(SCAVENGER, "Curious", "Add", 30), M(SCAVENGER, "Senses", "Add", 30), M(SCAVENGER, "Fearful", "Sub", 20), M(S(IT, tag="meat"), "Decay", "Add", 15)],
@@ -331,7 +331,7 @@ law("valley_flinches", "The Valley Flinches When You Pass",
     murmur="It goes quiet when you come. Not us. Everything.")
 
 law("peaceable_kingdom", "The {ss} Are Your People",
-    "The {ss} have adopted you outright. Wild ones walk up to be named, a herd forms around you wherever you stop, they stand between you and anything with teeth, they multiply where you live, and the village has given up pretending this is normal.",
+    "The {ss} have adopted you outright. Wild ones walk up to be named, a herd forms wherever you stop, they stand between you and anything with teeth, they multiply where you live, and the village has stopped calling this normal.",
     "Fauna", "Epochal", 2, "kinship", "heart", ["tamer"],
     feeds=[active("you_have_a_following", 300), deed("Feed", ANYC, 100), deed("Tame", ANYC, 60)],
     mods=[M(B, "Tameable", "Add", 40), M(B, "Breeds", "Add", 25), M(B, "Strength", "Add", 15), M(B, "Armor", "Add", 10), M(B, "Aging", "Sub", 20)],
@@ -361,7 +361,7 @@ law("born_in_the_saddle", "Anything With a Back Will Carry You",
     murmur="My plodder watched you ride by and has been sulking since. He wants to know what you've got that I haven't.")
 
 law("giant_killer", "The {ss} Remember Who Felled One",
-    "You brought down a {s}, and nothing that size forgets. The rest keep to the high ground and watch you from ridgelines, lesser beasts scatter at your smell, the village drinks to you nightly, and a bone of the thing is worth a house.",
+    "You brought down a {s}, and nothing that size forgets. The rest keep to high ground and watch you from ridgelines, lesser beasts scatter at your smell, the village drinks to you nightly, and a bone of the thing is worth a house.",
     "Fauna", "Major", 2, "giantsbane", "shield", ["hunter"],
     feeds=[deed("Kill", GIANT, 400)],
     mods=[M(B, "Fearful", "Add", 40), M(B, "Senses", "Add", 30), M(MEEK, "Fearful", "Add", 10), M(S(IT, id="bone"), "Value", "Add", 30)],
@@ -376,7 +376,7 @@ law("giant_killer", "The {ss} Remember Who Felled One",
     murmur="That's the one who killed the {s}. No, don't wave. Just let them eat in peace.")
 
 law("the_sea_withholds", "The {ss} Told the Whole Sea",
-    "Word of your nets has gone down the coast. {Ss} school a mile out and deeper than a line reaches, everything else with fins has learned from them, the big things that eat them have come inshore hungry, and the fisher has taken up carpentry.",
+    "Word of your nets has gone down the coast. {Ss} school a mile out and deeper than a line reaches, everything with fins has learned from them, the big things that eat them come inshore hungry, and the fisher took up carpentry.",
     "Fauna", "Major", 1, "depths", "drop", ["hunter", "explorer"],
     feeds=[active("waters_empty", 250), deed("Kill", FISH, 80)], gates=[G("Kill", BANY, 3)],
     mods=[M(B, "Stealth", "Add", 30), M(B, "Speed", "Add", 15), M(FISH, "Fearful", "Add", 20), M(S(CR, tag="fish", need=[("Aggressive", "Ge", 30)]), "Aggressive", "Add", 15), M(S(IT, id="raw_fish"), "Value", "Add", 30)],

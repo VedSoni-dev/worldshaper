@@ -381,16 +381,60 @@ type Span = (f32, f32, i32, i32);
 /// A road between two settlements and where it needs bridges.
 #[derive(Clone)] struct Way { road: Road, spans: Arc<Vec<Span>> }
 #[derive(Clone)] struct CellInfo { east: Option<Way>, south: Option<Way> }
-fn spans(g: &Generator, r: &Road) -> Vec<Span> {
+/// A way out of the authored valley: a trail of straight legs over valley ground, then a road to the nearest settlement that can be reached.
+struct Link { trail: Vec<Road>, way: Way, cell: (i32, i32) }
+/// North through The Gap from the end of the village path; east past Glasswater and down the stream to the Sink.
+const TRAILS: [&[(i32, i32)]; 2] = [
+    &[(10, -232), (10, -300), (13, -414)],
+    &[(84, 26), (99, 8), (124, 4), (146, 20), (178, 34), (212, 12), (254, 3), (284, -19), (330, -24), (414, -24)],
+];
+fn links_new(g: &Generator, fp: u64) -> Vec<Link> {
     let mut out = Vec::new();
-    let (mut open, mut last_land) = (None::<(f32, i32)>, g.ground_y(r.a.0 as i32, r.a.1 as i32));
-    let n = (r.len / 2.0) as i32;
-    for i in 0..=n {
-        let s = i as f32 * 2.0;
-        let (x, z) = r.pt(s);
-        let c = g.ground(x.floor() as i32, z.floor() as i32);
-        if c.water > c.y { if open.is_none() { open = Some((s - 2.0, last_land.max(c.water))); } }
-        else { if let Some((s0, y0)) = open.take() { out.push((s0, s + 0.5, y0, c.y.max(y0.min(c.y)))); } last_land = c.y; }
+    if g.valley.is_none() { return out; }
+    for (ti, pts) in TRAILS.iter().enumerate() {
+        let end = pts[pts.len() - 1];
+        let node = Site { cell: (i32::MIN, ti as i32), center: BlockPos::new(end.0, g.ground_y(end.0, end.1), end.1), culture: 0, seed: hash2(salt(g), 77, ti as i32), abandoned: false };
+        let (cx, cz) = (end.0.div_euclid(CELL), end.1.div_euclid(CELL));
+        let mut near: Vec<(i64, Site)> = Vec::new();
+        for dz in -2..=2 { for dx in -2..=2 { if let Some(s) = site(g, fp, cx + dx, cz + dz) { near.push((((s.center.x - end.0) as i64).pow(2) + ((s.center.z - end.1) as i64).pow(2), s)); } } }
+        near.sort_by_key(|e| (e.0, e.1.cell));
+        for (_, s) in near.iter().take(6) {
+            if out.iter().any(|l: &Link| l.cell == s.cell) { continue; }
+            if let Some(way) = road_new(g, &node, s) {
+                out.push(Link { trail: pts.windows(2).map(|w| Road::new(w[0], w[1], 0, false)).collect(), way, cell: s.cell });
+                break;
+            }
+        }
+    }
+    out
+}
+fn links(g: &Generator, fp: u64) -> Arc<Vec<Link>> {
+    if let Some(v) = LINKS.with(|c| c.borrow().iter().find(|e| e.0 == fp).map(|e| e.1.clone())) { return v; }
+    let v = Arc::new(links_new(g, fp));
+    LINKS.with(|c| { let mut c = c.borrow_mut(); if c.len() >= 4 { c.remove(0); } c.push((fp, v.clone())); });
+    v
+}
+fn spans(g: &Generator, r: &Road) -> Vec<Span> {
+    // The ground along the road, every two blocks: (land height, water height or -1).
+    let n = (r.len / 2.0) as usize;
+    let prof: Vec<(i32, i32)> = (0..=n).map(|i| { let (x, z) = r.pt(i as f32 * 2.0); let c = g.ground(x.floor() as i32, z.floor() as i32); (c.y, if c.water > c.y { c.water } else { -1 }) }).collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i <= n {
+        if prof[i].1 < 0 { i += 1; continue; }
+        let (i0, water) = (i, prof[i].1);
+        while i <= n && prof[i].1 >= 0 { i += 1; }
+        let i1 = i - 1;
+        // A bridge springs from the shoulder of each bank, not from the waterline: the highest ground within 16 blocks, at most 9 above the water.
+        let bank = |range: &mut dyn Iterator<Item = usize>| -> (usize, i32) {
+            let mut best: Option<(usize, i32)> = None;
+            for j in range { if prof[j].1 >= 0 { break; } let h = prof[j].0.min(water + 9); if best.is_none_or(|b| h > b.1) { best = Some((j, h)); } }
+            best.unwrap_or((i0, water + 1))
+        };
+        let (j0, y0) = bank(&mut (i0.saturating_sub(8)..i0).rev());
+        let (j1, y1) = bank(&mut (i1 + 1..(i1 + 9).min(n + 1)));
+        let (j0, j1) = (if j0 > i0 { i0 } else { j0 }, if j1 < i1 { i1 } else { j1 });
+        out.push((j0 as f32 * 2.0, j1 as f32 * 2.0 + 0.5, y0.max(water + 1), y1.max(water + 1)));
     }
     out
 }
@@ -398,6 +442,7 @@ thread_local! {
     static SITES: RefCell<Vec<(u64, i32, i32, Option<Site>)>> = const { RefCell::new(Vec::new()) };
     static CELLS: RefCell<Vec<(u64, i32, i32, Arc<CellInfo>)>> = const { RefCell::new(Vec::new()) };
     static PLANS: RefCell<Vec<(u64, i32, i32, Arc<Plan>)>> = const { RefCell::new(Vec::new()) };
+    static LINKS: RefCell<Vec<(u64, Arc<Vec<Link>>)>> = const { RefCell::new(Vec::new()) };
     static SOFT: RefCell<(usize, usize, Arc<Vec<u8>>)> = RefCell::new((0, 0, Arc::new(Vec::new())));
 }
 /// Tells one generator from another in the per-thread caches.
@@ -448,6 +493,7 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
     if let Some(r) = &here.south { spokes.push(Spoke { road: r.road, rev: false }); }
     if let Some(r) = &cell(g, fp, cx - 1, cz).east { spokes.push(Spoke { road: r.road, rev: true }); }
     if let Some(r) = &cell(g, fp, cx, cz - 1).south { spokes.push(Spoke { road: r.road, rev: true }); }
+    for l in links(g, fp).iter().filter(|l| l.cell == s.cell) { spokes.push(Spoke { road: l.way.road, rev: true }); }
     let want = 2 + (s.seed >> 5 & 1) as usize;
     let mut k = 0u32;
     while spokes.len() < want && k < 8 {
@@ -543,6 +589,18 @@ fn plan_new(g: &Generator, fp: u64, s: Site) -> Plan {
             break;
         }
     }
+    // A place too cramped for its trades still needs work: stalls or racks go up on the square itself.
+    if !s.abandoned {
+        let small = if st.core.contains(&Rack) { Rack } else { Stall };
+        for (k, (ox, oz)) in [(-square_r - 1, 2), (2, -square_r - 1), (-square_r - 1, -5)].into_iter().enumerate() {
+            if built.iter().filter(|b| b.kind.job().is_some()).count() >= 3 { break; }
+            let (b, _) = special(st, small, hash2(s.seed, 900 + k as i32, 3));
+            let (x0, z0) = (c.x + ox, c.z + oz);
+            if rects[1..].iter().any(|r| x0 <= r.2 + 1 && x0 + b.sx > r.0 - 1 && z0 <= r.3 + 1 && z0 + b.sz > r.1 - 1) { continue; }
+            rects.push((x0, z0, x0 + b.sx - 1, z0 + b.sz - 1));
+            put(b, small, BlockPos::new(x0, c.y, z0), 0, &mut built);
+        }
+    }
     let mut props: Vec<(i32, i32, i8, i8, Sym)> = Vec::new();
     let free = |x: i32, z: i32, rects: &[(i32, i32, i32, i32)]| !rects.iter().any(|r| x >= r.0 - 1 && x <= r.2 + 1 && z >= r.1 - 1 && z <= r.3 + 1);
     match st.key {
@@ -594,7 +652,7 @@ pub fn plan(g: &Generator, fp: u64, cx: i32, cz: i32) -> Option<Arc<Plan>> {
 }
 
 // ---------------------------------------------------------------------------------------------- painting a column
-struct Paint { surf: Cell, deck: Cell, rail: Cell, pier: Cell, width: f32, marks: bool, sign: Cell, marker: Cell }
+struct Paint { surf: Cell, deck: Cell, rail: Cell, pier: Cell, width: f32, marks: bool, sign: Cell, marker: Cell, /** May cross the authored valley. */ inside: bool }
 
 /// Lay the part of a road between s0 and s1 that crosses this column: a surface on land, a deck on piles over water.
 #[allow(clippy::too_many_arguments)]
@@ -608,7 +666,7 @@ fn paint_road(g: &Generator, buf: &mut ColumnBuf, r: &Road, s0: f32, s1: f32, p:
         let (s, d) = r.dist(x as f32 + 0.5, z as f32 + 0.5);
         if s < s0 || s > s1 { continue; }
         let ad = d.abs();
-        if ad > p.width + 1.3 || in_valley(g, x, z, 16) || keep.iter().any(|k| x >= k.0 && x <= k.2 && z >= k.1 && z <= k.3) { continue; }
+        if ad > p.width + 1.3 || (!p.inside && in_valley(g, x, z, 16)) || keep.iter().any(|k| x >= k.0 && x <= k.2 && z >= k.1 && z <= k.3) { continue; }
         let i = lx | lz << 5;
         let (gy, wy) = (buf.ground[i] as i32, buf.water[i] as i32);
         // A bridge runs level with its banks: from the height of one to the height of the other, never lower than the water.
@@ -644,12 +702,23 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
     let (west, north) = (cell(g, fp, ccx - 1, ccz), cell(g, fp, ccx, ccz - 1));
     let roads = [here.east.clone(), here.south.clone(), west.east.clone(), north.south.clone()];
     let mut sm: Option<Arc<Vec<u8>>> = None;
+    // The two ways out of the valley.
+    let lk = links(g, fp);
+    for l in lk.iter() {
+        let sf = sm.get_or_insert_with(|| soft(reg)).clone();
+        let p = Paint { surf: id("path"), deck: id("pine_slab"), rail: id("pine_fence"), pier: id("pine_beam"), width: 1.5, marks: true, sign: id("signpost"), marker: id("trail_marker"), inside: true };
+        let mut keep = Vec::new();
+        paint_road(g, buf, &l.way.road, 0.0, l.way.road.len - STREET + 2.0, &p, &sf, &keep, &l.way.spans);
+        let q = Paint { marks: false, ..p };
+        for leg in &l.trail { paint_road(g, buf, leg, 0.0, leg.len, &q, &sf, &keep, &[]); }
+        keep.clear();
+    }
     if roads.iter().any(|r| r.is_some()) {
         let sf = sm.get_or_insert_with(|| soft(reg)).clone();
         // A find that sits on the line of the road keeps its ground: the road stops at its edge and goes on beyond.
         let mut keep = Vec::new();
         structures::footprints(g, ox, oz, &mut keep);
-        let p = Paint { surf: id("path"), deck: id("pine_slab"), rail: id("pine_fence"), pier: id("pine_beam"), width: 1.5, marks: true, sign: id("signpost"), marker: id("trail_marker") };
+        let p = Paint { surf: id("path"), deck: id("pine_slab"), rail: id("pine_fence"), pier: id("pine_beam"), width: 1.5, marks: true, sign: id("signpost"), marker: id("trail_marker"), inside: false };
         for w in roads.iter().flatten() { paint_road(g, buf, &w.road, STREET - 2.0, w.road.len - STREET + 2.0, &p, &sf, &keep, &w.spans); }
     }
     // Settlements in reach of this column.
@@ -672,7 +741,7 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
             } }
         }
         // Streets.
-        let p = Paint { surf: id(st.path), deck: id(if st.wet { st.path } else { "pine_slab" }), rail: id(st.fence), pier: id(st.beam), width: 1.5, marks: false, sign: Cell::AIR, marker: Cell::AIR };
+        let p = Paint { surf: id(st.path), deck: id(if st.wet { st.path } else { "pine_slab" }), rail: id(st.fence), pier: id(st.beam), width: 1.5, marks: false, sign: Cell::AIR, marker: Cell::AIR, inside: false };
         let surf_is_thin = !matches!(reg.block(p.surf.block()).shape, Shape::Cube);
         for sp in &pl.spokes {
             let (a, b) = if sp.rev { (sp.road.len - STREET, sp.road.len) } else { (0.0, STREET.min(sp.road.len)) };
@@ -769,6 +838,12 @@ pub fn roads(g: &Generator, x: i32, z: i32, r: i32) -> Vec<Vec<(i32, i32)>> {
     let fp = print(g);
     let r = r.clamp(0, 8192);
     let mut out = Vec::new();
+    for l in links(g, fp).iter() {
+        let mut pts: Vec<(i32, i32)> = l.trail.iter().map(|t| (t.a.0.floor() as i32, t.a.1.floor() as i32)).collect();
+        let n = (l.way.road.len / 12.0).ceil() as i32;
+        pts.extend((0..=n).map(|i| { let p = l.way.road.pt(l.way.road.len * i as f32 / n as f32); (p.0.floor() as i32, p.1.floor() as i32) }));
+        if pts.iter().any(|p| ((p.0 - x) as i64).pow(2) + ((p.1 - z) as i64).pow(2) <= (r as i64).pow(2)) { out.push(pts); }
+    }
     for cz in (z - r).div_euclid(CELL) - 1..=(z + r).div_euclid(CELL) { for cx in (x - r).div_euclid(CELL) - 1..=(x + r).div_euclid(CELL) {
         let info = cell(g, fp, cx, cz);
         for road in [&info.east, &info.south].into_iter().flatten().map(|w| &w.road) {

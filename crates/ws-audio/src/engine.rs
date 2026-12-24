@@ -55,7 +55,7 @@ impl Ears {
         let pan = ((rel[0] * -fz + rel[2] * fx) * inv).clamp(-1.0, 1.0) * (1.0 - 0.4 * occ);
         let behind = (-(rel[0] * fx + rel[2] * fz) * inv).max(0.0);
         let g = base * att * (1.0 - 0.15 * behind) * (1.0 - 0.72 * occ);
-        let cut = (18_000.0 / (1.0 + d / 40.0) * (1.0 - 0.5 * behind) * (1.0 - 0.93 * occ).max(0.04)).max(350.0);
+        let cut = (18_000.0 / (1.0 + d / 40.0) * (1.0 - 0.5 * behind) * 0.022f32.powf(occ)).max(300.0);
         let (cl, cr) = (cut * (1.0 - 0.5 * pan.max(0.0)), cut * (1.0 - 0.5 * (-pan).max(0.0)));
         (g * (1.0 - 0.85 * pan).sqrt(), g * (1.0 + 0.85 * pan).sqrt(), lp_coef(cl, self.sr).min(1.0), lp_coef(cr, self.sr).min(1.0), (send0 + 0.04 + wet * 0.45 + 0.25 * d / rad + 0.15 * occ).min(0.9))
     }
@@ -214,11 +214,11 @@ impl Engine {
             let w1 = self.g_world * self.amb_duck;
             let dg = (w1 - w0) * inv_n; let mut g = w0;
             for i in 0..n { g += dg; wl[i] += al[i] * g; wr[i] += ar[i] * g; sl[i] += bl[i] * g; sr_[i] += br[i] * g; }
-            if self.emit.slots.iter().any(|s| s.on) || self.emit.active() > 0 {
-                let ears = self.ears();
-                let gw = self.g_world * (1.0 - 0.2 * self.d_speech);
-                self.emit.process(wl, wr, sl, sr_, |p, rad, occ| ears.place(p, rad, occ, gw, 0.0, wet));
-            }
+        }
+        if self.emit.slots.iter().any(|s| s.on) || self.emit.active() > 0 {
+            let ears = self.ears();
+            let gw = self.g_world * (1.0 - 0.2 * self.d_speech);
+            self.emit.process(wl, wr, sl, sr_, |p, rad, occ| ears.place(p, rad, occ, gw, 0.0, wet));
         }
         // the room: long in caves, short and close indoors, a trace outdoors
         let room_t60 = (0.25 + 0.11 * self.room).clamp(0.35, 4.5);

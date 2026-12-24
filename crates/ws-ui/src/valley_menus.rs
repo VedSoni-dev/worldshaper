@@ -37,7 +37,8 @@ impl GameUi {
         ui.layer(Layer::Sheet, |ui| ui.with_alpha(p, |ui| {
             let c = ui.canvas();
             // Eyes half closed.
-            ui.vignette(rgba(0x0C0806, 0.9), 0.18, 0.95); ui.fill(Rect::new(0.0, 0.0, c.w, c.h * 0.12 * p), 0.0, rgba(0x0C0806, 0.75)); ui.fill(Rect::new(0.0, c.h - c.h * 0.1 * p, c.w, c.h * 0.1 * p + 1.0), 0.0, rgba(0x0C0806, 0.75));
+            ui.vignette(rgba(0x0C0806, 0.9), 0.18, 0.95); let lid = c.h * (0.5 + 0.34 * p);
+            for s in 0..2u32 { ui.blot(Rect::new(-c.w * 0.25, -lid * 1.72, c.w * 1.5, lid * 2.0), rgba(0x080504, 0.96), 0.16, 3 + s); ui.blot(Rect::new(-c.w * 0.25, c.h - lid * 0.24, c.w * 1.5, lid * 2.0), rgba(0x080504, 0.96), 0.16, 7 + s); }
             let cx = (c.w * 0.5).round(); let bw = 330.0; let x = cx - bw * 0.5; let drop = (1.0 - p) * -26.0; let top = (c.h * 0.5 - 196.0).max(96.0) + drop;
             // The beam they hang from, and where you are.
             let beam = Rect::new(x - 46.0, top, bw + 92.0, 30.0); ui.stuff(beam, Stuff::Wood).radius(4.0).lift(8.0).thick(6.0).seed(91).tint(rgb(0xCDBFA8)).draw();
@@ -53,7 +54,7 @@ impl GameUi {
                     y += 78.0;
                 }
                 // The small things, on paper tags tied below.
-                let tags = [("History", 0u8), ("Map", 1), ("Settings", 2), ("Fork", 3), ("Export", 4)]; let tw = 78.0; let gap = 8.0; let total = tags.len() as f32 * tw + (tags.len() - 1) as f32 * gap; let mut tx = cx - total * 0.5; let ty = y + 4.0;
+                let tags = [("History", 0u8), ("Map", 1), ("Settings", 2), ("Fork", 3), ("Export", 4)]; let tw = 94.0; let gap = 8.0; let total = tags.len() as f32 * tw + (tags.len() - 1) as f32 * gap; let mut tx = cx - total * 0.5; let ty = y + 4.0;
                 for (label, k) in tags {
                     ui.stroke_line(&Pen::new(InkKind::Thread, 1.0, rgba(0x9A8262, 0.9)).wobble(0.0), [tx + tw * 0.5, ty - 22.0], [tx + tw * 0.5, ty + 2.0]);
                     if ui.put(Rect::new(tx, ty, tw, 34.0)).button(label, ButtonKind::Normal).clicked { match k { 0 => next = Some(Overlay::History), 1 => next = Some(Overlay::Map), 2 => next = Some(Overlay::Settings),
@@ -84,7 +85,7 @@ impl GameUi {
                 let note = if hud.settings.rules.keep_inventory { "You keep everything you carried." } else { "Your pack waits in a cairn where you fell. The belt stays with you." };
                 ui.write_in(Rect::new(cx - 300.0, cy + 46.0, 600.0, 22.0), note, Typeface::TextItalic, 16.5, rgba(NOTE_LIGHT, 0.78), Align::Center);
                 ui.push_id("death", |ui| { ui.focus_default(ui.id("Wake"));
-                    if ui.put(Rect::new(cx - 168.0, cy + 92.0, 160.0, 40.0)).button("Read what happened", ButtonKind::Normal).clicked { act = 2; }
+                    if ui.put(Rect::new(cx - 228.0, cy + 92.0, 220.0, 40.0)).button("Read what happened", ButtonKind::Normal).clicked { act = 2; }
                     if ui.put(Rect::new(cx + 8.0, cy + 92.0, 160.0, 40.0)).button("Wake", ButtonKind::Primary).clicked { act = 1; } });
             });
         }));
@@ -96,7 +97,8 @@ impl GameUi {
         let open = self.overlay == Overlay::Map; let r = crate::game::layout::book(ui.canvas());
         let resp = ui.overlay("map", r.inset(-10.0), Material::None, open, 0.4, |ui, _| ui.with_rot(0.012, r.center(), |ui| {
             let ink = rgb(0x33241A); let reg = self.reg.clone();
-            ui.stuff(r, Stuff::Hide).edge(Edge::Deckle).radius(38.0).lift(12.0).thick(2.5).curl(0.8).seed(77).draw();
+            ui.stuff(r, Stuff::Hide).edge(Edge::Torn).radius(54.0).lift(12.0).thick(2.5).curl(0.8).seed(77).draw();
+            for (px, py) in [(r.x + 30.0, r.y + 24.0), (r.right() - 30.0, r.y + 22.0), (r.x + 28.0, r.bottom() - 24.0), (r.right() - 32.0, r.bottom() - 26.0)] { ui.vp_pin([px, py]); }
             let m = Rect::new(r.x + 40.0, r.y + 36.0, r.h - 72.0, r.h - 72.0); let side = Rect::new(m.right() + 36.0, r.y + 44.0, r.right() - m.right() - 84.0, r.h - 88.0);
             if ui.put(Rect::new(r.right() - 62.0, r.y + 26.0, 28.0, 28.0)).icon_button(crate::icons::Icon::Close, "Close").clicked { self.close(); }
             let metres = [128.0, 512.0, 2048.0][self.map_zoom.min(2)]; let k = m.w / metres; let p = snap.player.pos; let c = m.center(); let at = |x: f32, z: f32| [c[0] + (x - p.x) * k, c[1] + (z - p.z) * k];
@@ -159,7 +161,7 @@ impl GameUi {
         ui.layer(Layer::Popup, |ui| ui.with_alpha(fade_out * a_in, |ui| {
             let cx = c.w * 0.5; let cy = c.h * 0.5; let reach = (c.w * c.w + c.h * c.h).sqrt() * 0.62 * grow; let ink = rgb(0x100C0A);
             // The bloom: one wet blot, and smaller ones running ahead of its edge.
-            ui.blot(Rect::new(cx - reach, cy - reach, reach * 2.0, reach * 2.0), ink, 0.12, 7);
+            for s in 0..3u32 { let k = 1.0 - 0.07 * s as f32; ui.blot(Rect::new(cx - reach * k, cy - reach * k, reach * 2.0 * k, reach * 2.0 * k), ink, 0.1 + 0.05 * s as f32, 7 + s * 5); }
             if !still { for i in 0..14u32 { let a = i as f32 * 0.449 * std::f32::consts::TAU; let d = reach * (0.86 + 0.2 * crate::soft::hash2(i as i32, 4, 2)); let s = (18.0 + 90.0 * crate::soft::hash2(i as i32, 9, 3)) * (1.2 - grow * 0.4); ui.blot(Rect::new(cx + a.cos() * d - s, cy + a.sin() * d * 0.8 - s, s * 2.0, s * 2.0), ink, 0.2, i + 11); } }
             if grow > 0.98 { ui.fill(c, 0.0, ink); }
             let t = ((age - 0.5) / 1.5).clamp(0.0, 1.0); let reg = self.reg.clone();

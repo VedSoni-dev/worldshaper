@@ -18,10 +18,13 @@ fn noun_cousin(e: &Lex, lx: &Lexicon, st: &GiftState, reg: &Registry) -> Option<
     let arch = make::archetype(e, lx, reg); if !is_stuff(&arch) { return None; }
     let want = make::props(&arch); let sig = signature(&want);
     // a word with no thing of its own is known once something met is much like it
-    if base.is_none() && !sig.is_empty() && st.met.iter().any(|t| t.kind == kind && { let p = reg.props(*t); sig.iter().all(|(q, v)| p.get(*q) as u32 * 10 >= *v as u32 * 6) }) { return None; }
+    // stuff is stuff whether it lies in the ground or in the pack; a living kind is only like another living kind
+    let akin = |t: &Thing| if kind == ThingKind::Creature { t.kind == kind } else { matches!(t.kind, ThingKind::Block | ThingKind::Item) };
+    if base.is_none() && !sig.is_empty() && st.met.iter().any(|t| akin(t) && { let p = reg.props(*t); sig.iter().all(|(q, v)| p.get(*q) as u32 * 10 >= *v as u32 * 6) }) { return None; }
     let mut best: Option<(u32, &'static str)> = None;
-    for t in st.met.iter().filter(|t| t.kind == kind) {
-        let Some(c) = lexicon().for_thing(*t) else { continue }; let w = c.word(); if w.is_empty() || std::ptr::eq(c, e) { continue; }
+    for t in st.met.iter().filter(|t| akin(t)) {
+        let Some(c) = lexicon().for_thing(*t) else { continue }; let w = c.word(); if w.is_empty() || std::ptr::eq(c, e) || std::ptr::eq(c, root) { continue; }
+        if t.kind == ThingKind::Item && !reg.item(t.key).is_some_and(|d| matches!(d.role, ItemRole::Material | ItemRole::Food | ItemRole::Essence | ItemRole::Seed)) { continue; }
         let d = want.distance(&reg.props(*t)); if best.is_none_or(|b| (d, w) < b) { best = Some((d, w)); }
     }
     best.map(|b| b.1)

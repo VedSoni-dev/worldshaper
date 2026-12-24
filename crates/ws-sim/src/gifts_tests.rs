@@ -154,7 +154,8 @@ fn unmet_words_are_heard_as_their_closest_known_cousin() {
     assert!(words::hear("a keening sword", &g, r, d).1.is_empty());
     assert!(words::hear("a wolf that explodes", &g, r, d).1.is_empty());
     // what was heard still makes something
-    let (heard, _) = words::hear("a diamond wolf that freezes water", &GiftState { met: g.met.iter().copied().filter(|t| t.key != k("wolf")).collect(), ..Default::default() }, r, d);
+    let mut fresh = GiftState::default(); fresh.met = g.met.iter().copied().filter(|t| t.key != k("wolf")).collect();
+    let (heard, _) = words::hear("a diamond wolf that freezes water", &fresh, r, d);
     assert!(ws_create::describe(&heard, r).is_ok(), "{heard}");
 }
 

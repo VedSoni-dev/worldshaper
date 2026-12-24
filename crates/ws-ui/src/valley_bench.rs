@@ -110,7 +110,7 @@ impl GameUi {
             ui.with_rot(rot, [c.center()[0], c.y + 6.0], |ui| {
                 ui.stuff(c.offset(0.0, -2.0 * hv), Stuff::Paper).radius(2.0).lift(2.0 + 3.0 * hv + if on { 2.0 } else { 0.0 }).curl(0.5).tint(if !*known { rgb(0xD9CDB0) } else if ready { rgb(0xFCF6E6) } else { rgb(0xEEE5D0) }).seed(seed).draw(); ui.vp_pin([c.center()[0], c.y + 5.0]);
                 if *known {
-                    ui.sketch(Rect::new(c.x + 16.0, c.y + 14.0, 62.0, 58.0), &Sketch::of_thing(r.output.0, &reg), &if ready { Pen::ink(1.15).seed(seed) } else { Pen::pencil(1.1).seed(seed) });
+                    ui.blot(Rect::new(c.x + 22.0, c.y + 60.0, 50.0, 10.0), rgba(0x1A120A, 0.2), 0.85, seed); ui.thing(Rect::new(c.x + 23.0, c.y + 17.0, 48.0, 48.0), r.output.0, !ready);
                     ui.write_in(Rect::new(c.x + 4.0, c.y + 74.0, c.w - 8.0, 20.0), reg.name(r.output.0), Typeface::Fell, 15.0, if ready { ink } else { rgba(INK, 0.55) }, Align::Center);
                     if ready { ui.write_in(Rect::new(c.x + 4.0, c.y + 90.0, c.w - 8.0, 16.0), &tmp!("makes {}", (*n * r.output.1 as u32).min(999)), Typeface::Note, 15.0, rgba(NOTE_INK, 0.9), Align::Center); }
                 } else { ui.hatch(&Pen::pencil(0.9).seed(seed), &[[c.x + 10.0, c.y + 14.0], [c.right() - 10.0, c.y + 14.0], [c.right() - 10.0, c.bottom() - 10.0], [c.x + 10.0, c.bottom() - 10.0]], 7.0, 0.8); }
@@ -133,11 +133,12 @@ impl GameUi {
             let have = self.have(ing, hud); let want = *need as u32 * self.craft_n.max(1) as u32; let ok = have >= want;
             let name = match ing { Ingredient::Exact(t) => tmp!("{}", reg.name(*t)), Ingredient::Tag(t) => tmp!("any {}", t.as_str()) };
             if let Ingredient::Exact(t) = ing { ui.thing(Rect::new(w.x + 16.0, y, 24.0, 24.0), *t, !ok); } else { ui.stroke_circle(&Pen::pencil(1.0), [w.x + 28.0, y + 12.0], 8.0); }
-            ui.write_max(w.x + 48.0, y + 1.0, &name, Typeface::Text, 16.0, ink, w.w - 130.0); ui.write_in(Rect::new(w.right() - 84.0, y - 2.0, 68.0, 26.0), &tmp!("{} of {}", have.min(9999), want), Typeface::Note, 19.0, if ok { rgba(NOTE_INK, 0.95) } else { rgb(RED_INK) }, Align::Right); y += 29.0;
+            ui.write_max(w.x + 48.0, y + 1.0, &name, Typeface::Text, 16.0, ink, w.w - 196.0); ui.write_in(Rect::new(w.right() - 144.0, y - 2.0, 128.0, 26.0), &if ok { tmp!("{} of your {}", want, have.min(9999)) } else { tmp!("{}, you have {}", want, have.min(9999)) }, Typeface::Note, 19.0, if ok { rgba(NOTE_INK, 0.95) } else { rgb(RED_INK) }, Align::Right); y += 29.0;
         }
         if r.material_units > 0 { ui.write(w.x + 18.0, y + 2.0, "Made of", Typeface::FellSc, 13.5, rgba(INK, 0.72)); y += 22.0; let mut x = w.x + 16.0;
             for (i, s) in hud.slots.iter().enumerate().take(ARMOR_AT) { if s.is_empty() || s.thing.kind != ThingKind::Item || !reg.item(s.thing.key).is_some_and(|d| d.workable) || s.count < r.material_units as u16 { continue; } let sr = Rect::new(x, y, 40.0, 40.0); if sr.right() > w.right() - 8.0 { break; }
                 if self.craft_material == 255 { self.craft_material = i as u8; } let v = SlotView { thing: s.thing, count: s.count, selected: self.craft_material == i as u8, ..Default::default() }; if ui.put(sr).slot(&tmp!("mat{i}"), &v).clicked { self.craft_material = i as u8; } ui.tooltip(reg.name(s.thing)); x += 44.0; } }
+        if known && y < w.bottom() - 150.0 { let lore = self.lore(r.output.0); if !lore.is_empty() { ui.with_rot(-0.012, [w.center()[0], y + 40.0], |ui| { ui.write_wrap(Rect::new(w.x + 20.0, y + 18.0, w.w - 40.0, 0.0), lore, Typeface::Note, 20.0, 23.0, rgba(NOTE_INK, 0.85), 3, 1.0); }); } }
         let by = w.bottom() - 46.0; let max = (n as i32).clamp(1, 64); self.craft_n = self.craft_n.clamp(1, max);
         ui.push_id("qty", |ui| { ui.put(Rect::new(w.x + 12.0, by, 108.0, 36.0)).stepper("", &mut self.craft_n, 1..=max); });
         if let Some((what, p)) = hud.crafting && what == r.key { ui.stroke_line(&Pen::ink(2.2).progress(p.clamp(0.02, 1.0)), [w.x + 18.0, by - 10.0], [w.right() - 18.0, by - 10.0]); }
@@ -145,14 +146,21 @@ impl GameUi {
         ui.enabled_if(ready, reason, |ui| { if ui.put(Rect::new(w.x + 128.0, by, w.w - 144.0, 36.0)).button("Make", ButtonKind::Primary).clicked { ui.emit(UiAction::Command(Command::Craft { recipe: r.key, count: self.craft_n as u8, material: if r.material_units > 0 { self.craft_material } else { 255 } })); ui.sound("craft"); } });
     }
 
-    /// What the world asks, and what it says: the price, a refusal, a substitution.
-    fn v_price(&mut self, ui: &mut Ui, x: f32, y: f32, w: f32, light: bool) -> f32 {
+    /// What the world asks, and what it says: the things it would take, the price, a refusal, a substitution. Returns the height used.
+    fn v_price(&mut self, ui: &mut Ui, x: f32, y: f32, w: f32, light: bool, room: f32) -> f32 {
         let (c, note) = if light { (rgb(CREAM), rgba(0xE9E2F4, 0.95)) } else { (rgb(INK), rgba(NOTE_INK, 0.95)) }; let mut h = 0.0;
-        let Some(o) = self.offer.clone() else { ui.write_max(x, y, "It takes real things, and wonder. Nothing comes from nothing.", Typeface::TextItalic, 14.5, fade(c, 0.75), w); return 20.0; };
-        let enough = o.offered >= o.worth;
-        ui.write_max(x, y, &tmp!("Worth {}. Offered {}{}.", o.worth, o.offered, if o.wonder > 0 { tmp!(", and {} wonder", o.wonder) } else { tmp!("") }), Typeface::Text, 16.0, if enough { c } else { if light { rgb(0xFFB4A4) } else { rgb(RED_INK) } }, w); h += 22.0;
-        for (i, line) in o.lines.iter().take(3).enumerate() { h += ui.write_wrap(Rect::new(x, y + h, w, 0.0), line, Typeface::Note, 19.0, 21.0, note, 2, 1.0); let _ = i; }
-        h
+        let Some(o) = self.offer.take() else { ui.write_wrap(Rect::new(x, y, w, 0.0), "It takes real things, and wonder. Nothing comes from nothing.", Typeface::TextItalic, 15.0, 19.0, fade(c, 0.75), 2, 1.0); return 38.0; };
+        if !o.things.is_empty() && room > 110.0 {
+            // The offering, laid out.
+            let mut tx = x;
+            for (i, (t, n)) in o.things.iter().take(6).enumerate() { if tx + 44.0 > x + w { break; } let tr = Rect::new(tx, y + h, 36.0, 36.0); ui.blot(Rect::new(tr.x + 3.0, tr.bottom() - 7.0, 32.0, 9.0), rgba(0x1A120A, if light { 0.5 } else { 0.22 }), 0.8, i as u32); ui.thing(tr, *t, false);
+                if *n > 1 { ui.write(tr.right() - 4.0, tr.bottom() - 17.0, &tmp!("{n}"), Typeface::Note, 19.0, note); } tx += 58.0; }
+            h += 44.0;
+        }
+        let enough = o.offered >= o.worth; let line = if o.wonder > 0 { tmp!("Worth {}. Offered {}, and {} wonder.", o.worth, o.offered, o.wonder) } else { tmp!("Worth {}. Offered {}.", o.worth, o.offered) };
+        ui.write_max(x, y + h, &line, Typeface::Text, 16.0, if enough { c } else if light { rgb(0xFFB4A4) } else { rgb(RED_INK) }, w); h += 23.0;
+        for line in o.lines.iter().take(3) { if h + 21.0 > room { break; } let left = ((room - h) / 21.0).floor().clamp(1.0, 2.0) as u32; h += ui.write_wrap(Rect::new(x, y + h, w, 0.0), line, Typeface::Note, 19.0, 21.0, note, left, 1.0); }
+        self.offer = Some(o); h
     }
     /// A thing that was just made: its drawing, its name, what it carries.
     fn v_made(&mut self, ui: &mut Ui, c: Rect, t: Thing) {
@@ -202,12 +210,13 @@ impl GameUi {
         ui.carve(rx, s.y + 16.0, &tmp!("{} and {}", reg.name(a), reg.name(c).to_lowercase()), Typeface::Fell, 20.0, rgb(0x23272B), rgba(0xE4EAEE, 0.55));
         let (pa, pb) = (reg.props(a), reg.props(c)); let mut v: arrayvec::ArrayVec<(Prop, u8, u8), 64> = Prop::ALL.iter().map(|p| (*p, pa.get(*p).min(pb.get(*p)), pa.get(*p).max(pb.get(*p)))).filter(|x| x.2 > 0).collect();
         v.sort_by(|x, y| (y.2 as u16 + y.1 as u16).cmp(&(x.2 as u16 + x.1 as u16)).then(x.0.cmp(&y.0)));
-        for (i, (p, lo, hi)) in v.iter().take(3).enumerate() { let y = s.y + 50.0 + i as f32 * 21.0; ui.write(rx, y, &p.name().to_lowercase(), Typeface::TextItalic, 15.0, rgba(CREAM, 0.85)); ui.write_in(Rect::new(rx, y, rw, 18.0), &if lo == hi { tmp!("{hi}") } else { tmp!("{lo} to {hi}") }, Typeface::Text, 15.0, cream, Align::Right); }
-        let h = self.v_price(ui, rx, s.y + 118.0, rw, true); let _ = h;
-        if self.waiting > 0.0 { ui.write(rx, s.bottom() - 46.0, "Joining\u{2026}", Typeface::Note, 22.0, rgba(0xE9E2F4, 0.95)); return; }
+        let mut mix_line = crate::game::Tmp::new(); for (i, (p, lo, hi)) in v.iter().take(3).enumerate() { if i > 0 { let _ = mix_line.try_push_str(", "); } let _ = if lo == hi { write!(mix_line, "{} {}", p.name().to_lowercase(), hi) } else { write!(mix_line, "{} {} to {}", p.name().to_lowercase(), lo, hi) }; }
+        let mh = ui.write_wrap(Rect::new(rx, s.y + 44.0, rw, 0.0), &mix_line, Typeface::TextItalic, 15.0, 19.0, rgba(CREAM, 0.82), 2, 1.0); let _ = cream;
+        let py = s.y + 50.0 + mh; self.v_price(ui, rx, py, rw, true, s.bottom() - 10.0 - py);
+        if self.waiting > 0.0 { ui.write(s.x + 206.0, s.bottom() - 46.0, "Joining\u{2026}", Typeface::Note, 22.0, rgba(0xE9E2F4, 0.95)); return; }
         let full = hud.creations.len() >= limits::RUNTIME_BLOCKS; let same = a == c; let living = [a, c].iter().any(|t| t.kind == ThingKind::Creature) && level < 3; let items = [a, c].iter().any(|t| t.kind == ThingKind::Item) && level < 2;
         let reason = if full { "This world holds as many creations as it can" } else if same { "Two different things" } else if living { "Living essence is beyond you yet" } else { "Only blocks will join for you yet" };
-        ui.enabled_if(!full && !same && !living && !items, reason, |ui| { if ui.put(Rect::new(s.right() - 124.0, s.bottom() - 52.0, 104.0, 36.0)).button("Join", ButtonKind::Primary).clicked { ui.emit(UiAction::Command(Command::Fuse { a: self.fuse[0], b: self.fuse[1], binder: self.fuse[2] })); self.waiting = 3.0; ui.sound("forming_start"); } });
+        ui.enabled_if(!full && !same && !living && !items, reason, |ui| { if ui.put(Rect::new(s.x + 206.0, s.bottom() - 54.0, 84.0, 36.0)).button("Join", ButtonKind::Primary).clicked { ui.emit(UiAction::Command(Command::Fuse { a: self.fuse[0], b: self.fuse[1], binder: self.fuse[2] })); self.waiting = 3.0; ui.sound("forming_start"); } });
     }
 
     // ---------- Describe: an empty page and a quill ----------
@@ -240,7 +249,7 @@ impl GameUi {
             let names: arrayvec::ArrayVec<&str, 2> = hud.slots.iter().filter(|s| !s.is_empty()).map(|s| self.reg.name(s.thing)).take(2).collect();
             let ex = [format!("a {} that floats", names.first().copied().unwrap_or("stone").to_lowercase()), format!("a shy bird made of {}", names.get(1).copied().unwrap_or("glass").to_lowercase()), "a lantern that hums when wolves are near".to_owned()]; let mut pick = None;
             ui.area(Rect::new(a.x, y, a.w, 110.0), |ui| for e in &ex { if ui.chip(e, None, false).clicked { pick = Some(e.clone()); } }); if let Some(p) = pick { self.describe = p; }
-        } else { ui.write(a.x, y, "What it takes", Typeface::FellSc, 13.5, rgba(INK, 0.72)); y += 22.0; self.v_price(ui, a.x, y, a.w - 20.0, false); }
+        } else { ui.write(a.x, y, "What it takes", Typeface::FellSc, 13.5, rgba(INK, 0.72)); y += 22.0; let room = a.bottom() - 46.0 - y; self.v_price(ui, a.x, y, a.w - 150.0, false, room); }
         let by = a.bottom() - 40.0; let full = hud.creations.len() >= limits::RUNTIME_BLOCKS;
         if self.waiting > 0.0 { ui.hand(a.right() - 130.0, by + 4.0, "Forming\u{2026}", Typeface::Note, 24.0, rgba(NOTE_INK, 0.95), 1.0, 7); return; }
         let empty = self.describe.trim().chars().count() < 3;
@@ -254,9 +263,12 @@ impl GameUi {
         let level = self.gift(hud, Gift::Spellcraft); let c = [b.center()[0], b.center()[1] + 8.0]; let cream = rgb(CREAM); let n = hud.spells.len().min(11); let can_compose = level >= 2;
         let count = n + can_compose as usize; let (rx, ry) = (296.0, 176.0);
         let place = |i: usize, of: usize| -> ([f32; 2], f32) { let a = -std::f32::consts::FRAC_PI_2 + (i as f32 + 0.5) / of.max(1) as f32 * std::f32::consts::TAU; ([c[0] + a.cos() * rx, c[1] + a.sin() * ry], a) };
+        // Trodden ground: the ring sits in its own shade.
+        for s in 0..2u32 { ui.blot(Rect::new(c[0] - rx - 110.0, c[1] - ry - 70.0, (rx + 110.0) * 2.0, (ry + 70.0) * 2.0), rgba(0x0F0B08, 0.6), 0.9, 40 + s); }
+        ui.stroke_ellipse(&Pen::new(InkKind::Pencil, 1.2, rgba(CREAM, 0.16)).seed(3).wobble(0.8), Rect::new(c[0] - rx, c[1] - ry, rx * 2.0, ry * 2.0));
         if level == 0 || (n == 0 && !can_compose) {
-            for i in 0..8 { let (p, _) = place(i, 8); ui.stroke_ellipse(&Pen::new(InkKind::Pencil, 1.4, rgba(CREAM, 0.5)).seed(i as u32 + 2), Rect::new(p[0] - 42.0, p[1] - 26.0, 84.0, 52.0)); }
-            let hint = if level == 0 { self.gift_hint(hud, Gift::Spellcraft, "Nine places for stones. No stones. Somebody in the valley knows how.") } else { "No spells yet. A magician might teach one." }; self.v_quiet(ui, [c[0] - 150.0, c[1] - 40.0], 300.0, hint, true); return;
+            for i in 0..9 { let (p, _) = place(i, 9); let d = Rect::new(p[0] - 40.0, p[1] - 22.0, 80.0, 44.0); ui.blot(d, rgba(0x050403, 0.7), 0.3, i as u32 + 2); ui.stroke_ellipse(&Pen::new(InkKind::Pencil, 1.1, rgba(CREAM, 0.3)).seed(i as u32 + 2), d); }
+            let hint = if level == 0 { self.gift_hint(hud, Gift::Spellcraft, "Nine places for stones. No stones. Somebody in the valley knows how.") } else { "No spells yet. A magician might teach one." }; self.v_quiet(ui, [c[0] - 170.0, c[1] - 44.0], 340.0, hint, true); return;
         }
         self.spell_sel = self.spell_sel.min(n.saturating_sub(1));
         for i in 0..count {

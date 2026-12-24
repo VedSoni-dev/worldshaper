@@ -1,4 +1,5 @@
 use super::*;
+use crate::engine;
 use crate::dsp::Svf;
 use glam::Vec3;
 
@@ -227,4 +228,123 @@ fn music_only(seed: u32, s: Scene, strange: f32, secs: f32) -> Vec<f32> { let mu
     let s = a.stats();
     assert!(s.peak == 0.0 && s.cpu < 0.5, "{s:?}");
     drop(a);
+}
+
+// ---------- round two: walls, rooms, steady sources, the mix, the twelve pieces ----------
+fn sur(enclosed: f32, room: f32) -> Surround { Surround { enclosed, room_size: room, ..Default::default() } }
+
+#[test] fn walls_muffle_and_rooms_ring() {
+    let hear = |occ: f32| { let mut o = Offline::dry(4); o.set_occlusion(occ); o.play(Some(Vec3::new(3.0, 0.0, -4.0)), sym!("dig_stone"), 1.0, 1.0); o.render(1.0) };
+    let (open, wall) = (hear(0.0), hear(1.0));
+    assert!(rms(&open) > 2.5 * rms(&wall), "walls should quieten: {} vs {}", rms(&open), rms(&wall));
+    assert!(band(&open, 3000.0, 12_000.0) / rms(&open) > 2.5 * band(&wall, 3000.0, 12_000.0) / rms(&wall), "and dull");
+    let tail = |s: Surround, cave: f32| { let mut o = Offline::new(4); o.music(false).ambience(false); o.scene(Scene { cave, ..Default::default() }); o.surround(s); o.play(Some(Vec3::new(2.0, 0.0, -3.0)), sym!("dig_stone"), 1.0, 1.0); let x = o.render(4.0); (rms(&x[24_000..96_000]), rms(&x[192_000..])) };
+    let (field, hut, hall, cavern) = (tail(sur(0.0, 8.0), 0.0), tail(sur(1.0, 3.0), 0.0), tail(sur(1.0, 20.0), 0.0), tail(sur(1.0, 12.0), 1.0));
+    assert!(hut.0 > 3.0 * field.0, "a hut rings more than a field: {hut:?} {field:?}");
+    assert!(hall.1 > 5.0 * hut.1.max(1e-9), "a hall rings longer than a hut: {hall:?} {hut:?}");
+    assert!(cavern.1 > 2.0 * hall.1 || cavern.1 > 1e-4, "{cavern:?}");
+    // a roof keeps the weather out
+    let rain = |s: Surround| { let mut o = Offline::new(7); o.music(false); o.scene(Scene { rain: 1.0, ..day("home_valley") }); o.surround(s); band(&o.render(8.0), 4000.0, 12_000.0) };
+    assert!(rain(sur(0.0, 8.0)) > 1.8 * rain(sur(1.0, 4.0)), "rain under a roof");
+    let snow = |snow: f32| { let mut o = Offline::new(7); o.music(false); o.scene(Scene { rain: 1.0, wind: 0.0, ..day("snowfell") }); o.surround(Surround { snow, ..Default::default() }); band(&o.render(8.0), 2000.0, 5000.0) };
+    assert!(snow(0.0) > 1.5 * snow(1.0), "snow is a hush, not a patter");
+    let wind = |h: f32| { let mut o = Offline::new(7); o.music(false); o.scene(Scene { wind: 0.6, ..day("home_valley") }); o.surround(Surround { height: h, ..Default::default() }); band(&o.render(10.0), 200.0, 1500.0) };
+    assert!(wind(1.0) > 1.4 * wind(0.0), "more wind up high");
+}
+#[test] fn steady_sources_loop_in_place_and_fade() {
+    for kind in EmitterKind::ALL {
+        let mut o = Offline::new(3); o.music(false).ambience(false); o.scene(Scene { wind: 0.0, ..day("dry_steppe") });
+        let quiet = 2e-4;
+        let e = Emitter { id: 7, kind, at: Vec3::new(4.0, 0.0, 0.0), gain: 1.0, occlusion: 0.0 };
+        o.emitters(&[e]);
+        let x = o.render(4.0);
+        assert!(x.iter().all(|v| v.is_finite()) && peak(&x) < 0.6, "{kind:?} peak {}", peak(&x));
+        assert!(rms(&x[96_000..]) > 0.003, "{kind:?} should be heard: {}", rms(&x[96_000..]));
+        assert!(rms(&chan(&x[96_000..], 1)) > 1.3 * rms(&chan(&x[96_000..], 0)), "{kind:?} is on the right");
+        // behind walls it is fainter; far away or removed it is gone
+        o.emitters(&[Emitter { occlusion: 1.0, ..e }]); o.render(2.0); let walled = rms(&o.render(2.0));
+        assert!(walled < 0.6 * rms(&x[96_000..]), "{kind:?} walled {walled}");
+        o.emitters(&[]); o.render(3.0); let gone = rms(&o.render(2.0));
+        assert!(gone < quiet, "{kind:?} should fade out: {gone}");
+        o.emitters(&[Emitter { at: Vec3::new(500.0, 0.0, 0.0), ..e }]); o.render(2.0);
+        assert!(rms(&o.render(2.0)) < quiet, "{kind:?} too far to hear");
+    }
+    // more sources than slots: the nearest win, and shuffling the list changes nothing
+    let many: Vec<Emitter> = (0..20).map(|i| Emitter { id: 100 + i, kind: EmitterKind::Fire, at: Vec3::new(2.0 + i as f32, 0.0, 0.0), gain: 1.0, occlusion: 0.0 }).collect();
+    let mut rev = many.clone(); rev.reverse();
+    let run = |l: &[Emitter], l2: &[Emitter]| { let mut o = Offline::new(3); o.music(false).ambience(true); o.scene(Scene { wind: 0.0, ..day("dry_steppe") }); o.emitters(l); o.render(1.0); o.emitters(l2); o.render(2.0) };
+    assert_eq!(run(&many, &many), run(&many, &rev));
+}
+#[test] fn the_mix_makes_room_for_speech_and_big_moments() {
+    let mut o = Offline::new(5); o.scene(Scene { wind: 0.5, ..day("home_valley") }); o.music_now(); o.render(3.0);
+    assert!(o.ducking().0 > 0.97 && o.ducking().1 > 0.97);
+    o.say(Some(Vec3::new(1.0, 0.0, -1.5)), sym!("voice_mid"), "Have you seen the river today, wanderer?", Mood::Content);
+    o.render(0.5);
+    let (amb, mus) = o.ducking(); assert!(amb < 0.85 && mus < 0.85, "speech should push the bed down: {amb} {mus}");
+    o.render(4.0);
+    assert!(o.ducking().0 > 0.95 && o.ducking().1 > 0.95, "and let it back up");
+    o.play(None, sym!("law"), 1.0, 1.0); o.render(0.3);
+    assert!(o.ducking().0 < 0.8, "a law arriving hushes the world: {:?}", o.ducking());
+    // night is quieter than day in the same place and weather
+    let bed = |time: f32, night: f32| { let mut o = Offline::new(5); o.music(false); o.scene(Scene { time, night, wind: 0.5, ..day("snowfell") }); rms(&o.render(10.0)) };
+    assert!(bed(0.25, 0.0) > 1.2 * bed(0.75, 1.0), "night {} day {}", bed(0.75, 1.0), bed(0.25, 0.0));
+}
+#[test] fn nothing_machine_guns() {
+    // the same event reported twenty times in one frame is one sound
+    let mut o = Offline::dry(2);
+    for _ in 0..20 { o.play(Some(Vec3::new(1.0, 0.0, -1.0)), sym!("dig_stone"), 1.0, 1.0); }
+    o.render(0.01); assert_eq!(o.voices(), 1);
+    // a stream of them keeps to a few voices and never repeats a shape
+    let mut o = Offline::dry(2); let mut most = 0;
+    for _ in 0..40 { o.play(Some(Vec3::new(1.0, 0.0, -1.0)), sym!("bell"), 1.0, 1.0); o.render(0.06); most = most.max(o.voices()); }
+    assert!(most as usize <= engine::SAME_FAMILY + 1, "{most} bells at once");
+    // quick repeats come in softer than the first
+    let hit = |gap: f32| { let mut o = Offline::dry(2); o.play(None, sym!("dig_wood"), 1.0, 1.0); o.render(gap); o.play(None, sym!("dig_wood"), 1.0, 1.0); peak(&o.render(0.3)) };
+    assert!(hit(0.06) < 0.95 * hit(0.5));
+}
+#[test] fn interface_keys_out_in_the_world_become_world_sounds() {
+    let quiet_ui = AppSettings { vol_master: 100, vol_world: 100, vol_ui: 0, vol_music: 0, vol_voices: 100, ..Default::default() };
+    let hear = |at: Option<Vec3>, key: &str| { let mut o = Offline::dry(2); o.settings(&quiet_ui); o.play(at, Sym::new(key), 1.0, 1.0); peak(&o.render(0.6)) };
+    for key in ["click", "deny", "open", "close"] {
+        assert!(hear(Some(Vec3::new(6.0, 0.0, 0.0)), key) > 0.004, "{key} at a machine should be a world sound");
+        assert!(hear(None, key) < 1e-5 && hear(Some(Vec3::new(0.5, 0.0, 0.0)), key) < 1e-5, "{key} in the hand stays an interface sound");
+    }
+    assert_eq!(family("click"), "interface"); assert_eq!(family("machine_click"), "machine"); assert_eq!(family("land_stone"), "impact"); assert_eq!(family("nonsense"), "fallback");
+}
+#[test] fn twelve_pieces_each_their_own_and_the_world_chooses() {
+    let scene_for = |p: PieceId| match p {
+        PieceId::Menu => (Scene { menu: true, ..day("home_valley") }, Cue::Auto), PieceId::Dawn => (Scene { time: 0.0, ..day("home_valley") }, Cue::Auto), PieceId::Day => (day("home_valley"), Cue::Auto),
+        PieceId::Dusk => (Scene { time: 0.47, ..day("home_valley") }, Cue::Auto), PieceId::Night => (Scene { time: 0.75, night: 1.0, ..day("home_valley") }, Cue::Auto), PieceId::Caves => (Scene { cave: 1.0, ..day("keening_hollows") }, Cue::Auto),
+        PieceId::Snow => (day("snowfell"), Cue::Auto), PieceId::Sea => (day("shore"), Cue::Auto), PieceId::Danger => (Scene { tension: 0.9, ..day("home_valley") }, Cue::Auto), PieceId::Boss => (Scene { tension: 0.9, ..day("home_valley") }, Cue::Boss),
+        PieceId::Wonder => (day("home_valley"), Cue::Wonder), PieceId::Grief => (day("home_valley"), Cue::Grief),
+    };
+    let mut all = Vec::new();
+    for p in MUSIC_PIECES {
+        let (s, cue) = scene_for(p);
+        let mut o = Offline::new(9); o.ambience(false); o.music_cue(cue, 300.0); o.scene(s); o.music_now();
+        let x = o.render(45.0);
+        assert_eq!(o.music_piece(), p, "the world should call for {p:?}");
+        assert!(x.iter().all(|v| v.is_finite()) && peak(&x) < 0.8 && rms(&x[48_000 * 2 * 5..]) > 0.004, "{p:?}: peak {} rms {}", peak(&x), rms(&x));
+        all.push((p, x));
+    }
+    for i in 0..all.len() { for j in 0..i {
+        let d = rms(&all[i].1.iter().zip(&all[j].1).map(|(a, b)| a - b).collect::<Vec<_>>());
+        assert!(d > 0.5 * rms(&all[i].1).min(rms(&all[j].1)), "{:?} and {:?} are too alike", all[i].0, all[j].0);
+    } }
+    // a cue ends and the world's own piece returns; danger arrives at once and leaves when it is over
+    let mut o = Offline::new(9); o.ambience(false); o.scene(day("home_valley")); o.music_now(); o.music_cue(Cue::Wonder, 6.0); o.render(2.0);
+    assert_eq!(o.music_piece(), PieceId::Wonder); o.render(12.0); assert_eq!(o.music_piece(), PieceId::Day);
+    o.scene_smooth(Scene { tension: 0.95, ..day("home_valley") }); o.render(6.0); assert_eq!(o.music_piece(), PieceId::Danger);
+    o.scene_smooth(day("home_valley")); o.render(20.0); assert_ne!(o.music_piece(), PieceId::Danger);
+}
+#[test] fn moments_are_played_as_music() {
+    for (s, key) in [(Sting::Law, "law"), (Sting::Gift, "gift"), (Sting::Sleep, "sleep"), (Sting::Wake, "wake")] {
+        // the phrase sounds even while the music is resting, and the key alone is enough to call it
+        let mut o = Offline::new(4); o.ambience(false); o.scene(day("home_valley")); assert!(!o.music_playing());
+        o.moment(s); let x = o.render(4.0);
+        assert!(band(&x, 250.0, 3000.0) > 0.004 && peak(&x) < 0.8, "{s:?}: {}", band(&x, 250.0, 3000.0));
+        let with = |music: bool| { let mut o = Offline::new(4); o.ambience(false).music(music); o.scene(day("home_valley")); o.play(None, Sym::new(key), 1.0, 1.0); o.render(4.0) };
+        assert!(band(&with(true), 400.0, 3000.0) > 1.3 * band(&with(false), 400.0, 3000.0), "`{key}` should bring its phrase");
+    }
+    for s in [Sting::Death, Sting::Discovery] { let mut o = Offline::new(4); o.ambience(false); o.scene(day("home_valley")); o.moment(s); let x = o.render(5.0); assert!(rms(&x) > 0.003 && peak(&x) < 0.8, "{s:?}"); }
 }

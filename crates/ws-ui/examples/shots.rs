@@ -45,6 +45,7 @@ fn at(x: f32, y: f32) -> Step { Step { mouse: [x, y], frames: 1, ..Default::defa
 fn click(x: f32, y: f32) -> Step { Step { mouse: [x, y], click: true, frames: 1, ..Default::default() } }
 fn key(k: UiKey) -> Step { Step { mouse: [-10.0, -10.0], keys: vec![k], frames: 1, ..Default::default() } }
 fn typed(t: &'static str) -> Step { Step { mouse: [-10.0, -10.0], text: t, frames: 1, ..Default::default() } }
+fn hover(x: f32, y: f32, n: u32) -> Step { Step { mouse: [x, y], frames: n, ..Default::default() } }
 fn wait(n: u32) -> Step { Step { mouse: [-10.0, -10.0], frames: n, ..Default::default() } }
 
 struct Scene { name: &'static str, night: bool, bright: bool, setup: Box<dyn Fn(&mut GameUi, &mut HudView, &mut Snapshot, &mut AppSettings)>, steps: Vec<Step> }
@@ -64,11 +65,12 @@ fn main() {
         Scene { name: "03_hud_bright", night: false, bright: true, setup: Box::new(move |g, h, _, _| { h.talk = None; banner(g); let mut s = (*h.settings).clone(); s.rules.show_coordinates = true; h.settings = Arc::new(s); g.set_view(5.1, 0.0); }), steps: vec![wait(50)] },
         sc("04_pack", open(Overlay::Pack), vec![wait(30), at(548.0, 396.0), at(548.0, 396.0), wait(6)]),
         sc("05_craft", open(Overlay::Craft), vec![wait(30)]),
-        sc("06_fuse", Box::new(|g, _, _, _| { g.set_offer(Some(ws_ui::Offer { worth: 14, offered: 9, wonder: 3, lines: vec!["Not enough. Five more worth of stone, or something it loves.".into(), "Moss would do instead of the binder.".into()] })); g.open(Overlay::Fuse); }), vec![wait(20), Step { shift: true, ..click(548.0 + 52.0 * 8.0, 396.0) }, at(548.0, 396.0), Step { shift: true, ..click(548.0 + 52.0 * 2.0, 396.0 + 52.0) }, at(548.0, 396.0), wait(20)]),
-        sc("07_describe", Box::new(|g, _, _, _| { g.set_offer(Some(ws_ui::Offer { worth: 30, offered: 30, wonder: 8, lines: vec!["Glass for the body, a lantern for the glow. It will take both.".into()] })); g.open(Overlay::Describe); }), vec![wait(20), click(700.0, 300.0), at(700.0, 300.0), typed("a glass wolf that glows at night, fears fire and sings when the moon is full"), wait(20)]),
+        sc("06_fuse", Box::new(|g, _, _, _| { g.set_offer(Some(ws_ui::Offer { worth: 14, offered: 9, wonder: 3, lines: vec!["Not enough. Five more worth of stone, or something it loves.".into(), "Moss would do instead of the binder.".into()], things: vec![] })); g.open(Overlay::Fuse); }), vec![wait(20), Step { shift: true, ..click(548.0 + 52.0 * 8.0, 396.0) }, at(548.0, 396.0), Step { shift: true, ..click(548.0 + 52.0 * 2.0, 396.0 + 52.0) }, at(548.0, 396.0), wait(20)]),
+        sc("07_describe", Box::new(|g, _, _, _| { g.set_offer(Some(ws_ui::Offer { worth: 30, offered: 30, wonder: 8, lines: vec!["Glass for the body, a lantern for the glow. It will take both.".into(), "You have never seen singing. The world guesses: humming.".into()], things: vec![(Thing::block(Sym::new("glass")), 6), (Thing::item(Sym::new("torch")), 1), (Thing::block(Sym::new("stone")), 2)] })); g.open(Overlay::Describe); }), vec![wait(20), click(700.0, 300.0), at(700.0, 300.0), typed("a glass wolf that glows at night, fears fire and sings when the moon is full"), wait(20)]),
         sc("08_describe_empty", open(Overlay::Describe), vec![wait(30)]),
-        sc("09_spells", open(Overlay::Spells), vec![wait(30)]),
-        sc("10_spells_compose", open(Overlay::Spells), vec![wait(20), click(670.0, 200.0), at(670.0, 200.0), wait(20)]),
+        sc("09_spells", Box::new(|g, h, _, _| { for v in h.gifts.iter_mut() { if v.gift == Gift::Spellcraft { v.level = 2; } } g.open(Overlay::Spells); }), vec![wait(30)]),
+        sc("30_spells_quiet", open(Overlay::Spells), vec![wait(30)]),
+        sc("10_spells_compose", Box::new(|g, h, _, _| { for v in h.gifts.iter_mut() { if v.gift == Gift::Spellcraft { v.level = 2; } } g.open(Overlay::Spells); }), vec![wait(20), click(640.0, 196.0), at(640.0, 196.0), wait(20)]),
         sc("11_talk", open(Overlay::Talk), vec![wait(30)]),
         sc("12_book", open(Overlay::History), vec![wait(30)]),
         sc("13_book_laws", open(Overlay::History), vec![wait(20), click(1108.0, 174.0), at(1108.0, 174.0), wait(4), click(397.0, 328.0), at(397.0, 328.0), wait(40)]),
@@ -81,7 +83,7 @@ fn main() {
         sc("18_settings", open(Overlay::Settings), vec![wait(30)]),
         sc("19_pause", open(Overlay::Pause), vec![wait(20), key(UiKey::Down), key(UiKey::Down), wait(20)]),
         Scene { name: "20_death", night: true, bright: false, setup: Box::new(|g, _, s, _| { s.player.dead = true; g.open(Overlay::Death); }), steps: vec![wait(30)] },
-        sc("24_catalogue", Box::new(|g, h, _, _| { h.mode = GameMode::Creative; g.open(Overlay::Catalogue); }), vec![wait(20), at(300.0, 330.0), wait(20)]),
+        sc("24_catalogue", Box::new(|g, h, _, _| { h.mode = GameMode::Creative; g.open(Overlay::Catalogue); }), vec![wait(20), hover(410.0, 350.0, 20)]),
         sc("25_sky", Box::new(|g, h, _, _| { h.mode = GameMode::Creative; g.open(Overlay::Sky); }), vec![wait(30)]),
         sc("26_write_law", Box::new(|g, h, _, _| { h.mode = GameMode::Creative; g.open(Overlay::WriteLaw); }), vec![wait(20), click(700.0, 330.0), at(700.0, 330.0), typed("wolves sleep when the bell rings"), wait(20)]),
         sc("27_fuse_quiet", Box::new(|g, h, _, _| { for v in h.gifts.iter_mut() { if v.gift == Gift::Joining { v.level = 0; v.hint = "The standing stones have an altar. It is asleep. So is this.".into(); } } g.open(Overlay::Fuse); }), vec![wait(30)]),

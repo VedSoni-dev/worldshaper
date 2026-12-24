@@ -22,7 +22,7 @@ law("wood_closes_ranks", "The {ss} Close Ranks",
     murmur="You'll not get a cart into the {s} stand now. It's grown a wall. I think it's the same wall on purpose.")
 
 law("forest_moves_out", "The {ss} Are Leaving",
-    "The {ss} have had enough of the valley. Their saplings uproot themselves anywhere near you, the old ones shed and stand bare, the birds have gone with them, the sky is a harder white where the canopy was, and timber is worth more than bread.",
+    "The {ss} have had enough of the valley. Their saplings uproot themselves near you, the old ones shed and stand bare, the birds went with them, the sky is a harder white where the canopy was, and timber is worth more than bread.",
     "Flora", "Epochal", 2, "exodus", "leaf", ["lumberjack"],
     feeds=[active("wood_closes_ranks", 300), deed("Fell", TRUNK, 60)],
     mods=[M(LEAFB, "Decay", "Add", 40), M(TRUNKB, "Value", "Add", 30), M(WOOD, "Value", "Add", 20), M(S(IT, tag="wood"), "Value", "Add", 25), M(BIRD, "Fearful", "Add", 15)],
@@ -52,7 +52,7 @@ law("orchard_kingdom", "Everything You Plant Bears Fruit",
     murmur="Put a stick in the ground for me, would you? Anything you plant comes up. Mine just lie there.")
 
 law("green_cathedral", "The Trees Know Their Gardener",
-    "The woods you raised have become a single living roof. Under any canopy your cuts close and your feet are quick, starwort lights the forest floor at night, rain comes oftener and storms hardly at all, and the village will not hear of a tree being cut.",
+    "The woods you raised have become one living roof. Under any canopy your cuts close and your feet are quick, starwort lights the ground at night, rain comes oftener and storms hardly ever, and nobody in the village will cut a tree.",
     "Flora", "Epochal", 2, "canopy", "leaf", ["lumberjack", "farmer"],
     feeds=[active("orchard_kingdom", 300), deed("Plant", SAP, 100)],
     mods=[M(LEAF, "Healing", "Add", 8), M(LEAF, "Charm", "Add", 20), M(TRUNK, "Sacred", "Add", 20), M(PLANT, "Growth", "Add", 10), M(NATURAL, "Fertile", "Add", 15)],
@@ -130,7 +130,7 @@ law("ground_gives", "The Ground Hands Things Up",
     murmur="Dig my potato patch for me, would you? Things come up for you that never come up for me.")
 
 law("hill_shrugs", "The Hill Shrugs",
-    "The rock has moved from grudge to policy. Stone comes down beside you as well as above you, every strike rings through the hill loud enough to wake what sleeps there, hard blows shatter rock to nothing, and the village feels it through their floors.",
+    "The rock has moved from grudge to policy. Stone comes down beside you as well as above you, every strike rings through the hill loud enough to wake what sleeps there, hard blows shatter rock to nothing, and the village feels it.",
     "Earth", "Major", 2, "collapse", "cube", ["miner"],
     feeds=[active("stone_resents", 250), deed("Dig", STONE, 100)], gates=[G("Dig", STONE, 40)],
     mods=[M(STONE, "Loud", "Add", 20), M(STONE, "Brittle", "Add", 10), M(ORE, "Hard", "Add", 10)],
@@ -146,7 +146,7 @@ law("hill_shrugs", "The Hill Shrugs",
     murmur="My plates have walked to the edge of the shelf again. Dig somewhere else. Dig under Brannoc.")
 
 law("hollow_hills", "The Hills Are Hollow and Occupied",
-    "You dug so much that the dark underneath filled up with tenants. Glowcaps light every fresh cut, things with too many joints walk your galleries as if they paid rent, the ground booms like a drum, and there is ore in the rubble for whoever is brave enough to fetch it.",
+    "You dug so much that the dark underneath filled with tenants. Glowcaps light every fresh cut, things with too many joints walk your galleries as if they paid rent, the ground booms like a drum, and there is ore in the rubble for the brave.",
     "Earth", "Epochal", 2, "hollow", "cube", ["miner"],
     feeds=[active("hill_shrugs", 300), deed("Dig", STONE, 100)],
     mods=[M(STONE, "Loud", "Add", 25), M(STONE, "Magic", "Add", 10), M(DEEP, "Senses", "Add", 25), M(DEEP, "Speed", "Add", 10), M(DEEP, "Fearful", "Sub", 20), M(GLOWCAP, "Glow", "Add", 20), M(ORE, "Value", "Add", 20)],
@@ -176,7 +176,7 @@ law("ore_goes_to_ground", "The Veins Run From You",
     murmur="Dov wants to know if you'd mine blindfold. He thinks the ore can see you coming.")
 
 law("roads_have_opinions", "The Roads Go Where They Like",
-    "Your paths have outgrown you. They glow like rivers of lamplight after dark, carry anything on them at a run, lay themselves down ahead of a traveller, and have started arriving at places you never walked to. The whole valley has a spring in its step.",
+    "Your paths have outgrown you. They glow like rivers of lamplight after dark, carry anything on them at a run, lay themselves down ahead of a traveller, and have started arriving at places you never walked to. The valley has a spring in it.",
     "Earth", "Epochal", 2, "roadmind", "map", ["explorer"],
     feeds=[active("roads_glow", 300), deed("Walk", None, 100)], gates=[G("Walk", None, 10)],
     mods=[M(PATH, "Glow", "Add", 40), M(PATH, "Charm", "Add", 30), M(NATURAL, "Bouncy", "Add", 8), M(NATURAL, "Charm", "Add", 8), M(ANYC, "Speed", "Add", 8)],
@@ -283,7 +283,7 @@ law("sun_went_red", "The Sun Went Red and Stayed",
     murmur="The hens have gone to roost at midday three days running. They think it's night. So do I, mostly.")
 
 law("things_fall_apart", "Built Things Give Up Around You",
-    "You have wrecked enough of what people made that the rest has lost heart. Slam a door and a window cracks, built things come apart easier under any hand and weather half again as fast, and the villagers hide their good crockery when you call.",
+    "You have wrecked enough of what people made that the rest has lost heart. Slam a door and a window cracks, built things come apart easier under any hand and weather half again as fast, and villagers hide the good crockery when you call.",
     "Earth", "Minor", 1, "vandal", "hammer", ["arsonist", "brute"],
     feeds=[deed("Break", BUILT, 300), deed("Burn", BUILT, 150)],
     mods=[M(BUILT, "Hard", "Sub", 6), M(GLASS, "Brittle", "Add", 20)],
@@ -315,7 +315,7 @@ law("lamps_draw_the_night", "Your Lights Draw a Crowd",
     murmur="I put a candle in the window like yours. Three moths and a gloamer came. The gloamer just looked.")
 
 law("valley_never_sleeps", "Nobody Remembers Real Dark",
-    "Between your lamps and the village's, night never quite falls. The stars are washed out to a third, dark things spawn at half the rate and sulk at the edges, the village stays up talking till midnight, and moths have become a kind of weather.",
+    "Between your lamps and the village's, night never quite falls. The stars are washed out to a third, dark things come half as often and sulk at the edges, the village stays up talking till midnight, and moths have become a kind of weather.",
     "Sky", "Major", 2, "lamplight", "sun", ["miner", "builder"],
     feeds=[active("lamps_draw_the_night", 250), deed("Place", LAMP, 1000)], gates=[G("Place", LAMP, 3)],
     mods=[M(LAMP, "Value", "Add", 10), M(LAMP, "Charm", "Add", 15), M(INSECT, "Curious", "Add", 20)],
@@ -330,7 +330,7 @@ law("valley_never_sleeps", "Nobody Remembers Real Dark",
     murmur="Pip asked me what the dark was. I said go and look, and he came back and said there wasn't any.")
 
 law("endless_afternoon", "It Is Always About Four O'Clock",
-    "The sun took such a liking to your hours that it stopped hurrying. Days run two thirds longer in honey-coloured light, everything green grows at a gallop, the things of the dark hardly get a turn, and villagers nap in doorways without apology.",
+    "The sun took such a liking to your hours that it stopped hurrying. Days run two thirds longer in honey-coloured light, everything green grows at a gallop, the things of the dark hardly get a turn, and villagers nap in doorways unashamed.",
     "Sky", "Epochal", 2, "afternoon", "sun", ["farmer", "hermit"],
     feeds=[active("sun_lingers", 300), deed("Sleep", None, 250)],
     mods=[M(PLANT, "Growth", "Add", 10), M(NIGHT, "Fearful", "Add", 20), M(PLANT, "Sunfed", "Sub", 5)],

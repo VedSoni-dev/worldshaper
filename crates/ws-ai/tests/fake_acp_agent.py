@@ -6,6 +6,7 @@ import json, os, sys, time
 MODE = os.environ.get("FAKE_MODE", "ok")
 LOG = os.environ.get("FAKE_LOG")
 sessions = 0
+used = {}
 
 def log(event, **more):
     if LOG:
@@ -40,7 +41,12 @@ while True:
     method, mid, params = msg.get("method"), msg.get("id"), msg.get("params", {})
     if method == "initialize":
         log("initialize", params=params)
-        send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}})
+        if MODE == "slowstart":
+            time.sleep(1.2)
+        result = {"protocolVersion": 1, "agentCapabilities": {}, "authMethods": [{"id": "login", "name": "Log in"}] if MODE == "auth" else []}
+        if os.environ.get("FAKE_NAME"):
+            result["agentInfo"] = {"name": "fake", "title": os.environ["FAKE_NAME"], "version": "1"}
+        send({"jsonrpc": "2.0", "id": mid, "result": result})
     elif method == "session/new":
         log("session/new", params=params)
         if MODE == "auth":
@@ -52,6 +58,10 @@ while True:
         session = params["sessionId"]
         text = params["prompt"][0]["text"]
         log("prompt", session=session, text=text)
+        used[session] = used.get(session, 0) + 1
+        if MODE == "noreuse" and used[session] > 1:
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": "This session has ended"}})
+            continue
         if MODE == "slow":
             time.sleep(30)
         if MODE == "die":

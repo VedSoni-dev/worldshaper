@@ -90,6 +90,8 @@ pub fn env(sky: &SkyState) -> Env {
         WeatherKind::Fog => (0.50 * s, 0.0022 + 0.0170 * s),
         WeatherKind::Ash => (0.85 * s, 0.0022 + 0.0080 * s),
     };
+    // how much thicker than clear air the weather has made it
+    let dens_extra = (dens - 0.0022f32).max(0.0) * sky.fog.max(0.0);
     let grey_l = (zenith.dot(Vec3::new(0.2126, 0.7152, 0.0722)) * 0.6 + horizon.dot(Vec3::new(0.2126, 0.7152, 0.0722)) * 0.5).max(0.004);
     let mut grey = Vec3::new(0.80, 0.84, 0.92) * grey_l;
     if sky.weather == WeatherKind::Ash { grey = Vec3::new(0.95, 0.74, 0.58) * grey_l; }
@@ -133,7 +135,7 @@ pub fn env(sky: &SkyState) -> Env {
     }
     // the eye opens up a little when the sun is on the horizon
     let low = 1.0 - sstep(0.0, 0.24, e.abs());
-    let exposure = 0.40 * (1.0 + 1.6 * night * (1.0 - cave * 0.3)) * (1.0 + 0.9 * cave * day) * (1.0 + 0.3 * overcast * day * (1.0 - gloom)) * (1.0 + 0.28 * low * day);
+    let exposure = 0.40 * (1.0 + 1.6 * night * (1.0 - cave * 0.3)) * (1.0 + 0.9 * cave * day) * (1.0 + 0.3 * overcast * day * (1.0 - gloom)) * (1.0 + 0.16 * low * day) * (1.0 - 0.22 * (dens_extra / (dens_extra + 0.004)) * day);
     Env { sun_dir: sun, moon_dir: moon, key_dir, key_color, key_vis, zenith, horizon, glow, ambient_sky: amb_sky, ambient_ground: amb_ground, night_floor: 0.012 + 0.018 * night, day,
         stars, cloud: (sky.cloud.clamp(0.0, 1.0) * (1.0 - overcast) + overcast * 0.92).clamp(0.0, 1.0), fog_tint, fog_density, exposure, overcast }
 }

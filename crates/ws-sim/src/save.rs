@@ -13,14 +13,14 @@ struct Core {
     forming: Vec<FormingJob>, forming_serial: u32, stamps: Vec<StampJob>, chests: BTreeMap<BlockPos, Chest>, people: Vec<Appearance>,
     active: Vec<ColumnPos>, bases: Vec<(BlockPos, u16, u32)>,
     events: Vec<Event>, events_prev: Vec<Event>, carry: u32, carry_prev: u32, think_mark: u32, changes: Vec<CellChange>,
-    retired: Vec<Thing>, skip: u32, packs: BTreeMap<u32, (BlockPos, Chest)>, signs: BTreeMap<BlockPos, String>, villager_keys: BTreeMap<u32, Sym>, looted: std::collections::BTreeSet<BlockPos>,
+    retired: Vec<Thing>, skip: u32, packs: BTreeMap<u32, (BlockPos, Chest)>, signs: BTreeMap<BlockPos, String>, villager_keys: BTreeMap<u32, Sym>, looted: std::collections::BTreeSet<BlockPos>, settled: BTreeMap<u64, crate::world::Settled>, settled_at: BlockPos,
 }
 
 fn core_of(w: &World) -> Core {
     Core { v: VERSION, profile: w.profile.clone(), player: w.player.clone(), inv: w.inv.clone(), time: w.time.clone(), next_entity: w.ents.next_id,
         forming: w.forming.clone(), forming_serial: w.forming_serial, stamps: w.stamps.clone(), chests: w.chests.clone(), people: w.people.clone(),
         active: w.cols.order.clone(), bases: w.bases.clone(), events: w.events.clone(), events_prev: w.events_prev.clone(), carry: w.carry as u32, carry_prev: w.carry_prev as u32, think_mark: w.think_mark as u32,
-        changes: w.changes.clone(), retired: w.retired.clone(), skip: w.skip, packs: w.packs.clone(), signs: w.signs.clone(), villager_keys: w.villager_keys.clone(), looted: w.looted.clone() }
+        changes: w.changes.clone(), retired: w.retired.clone(), skip: w.skip, packs: w.packs.clone(), signs: w.signs.clone(), villager_keys: w.villager_keys.clone(), looted: w.looted.clone(), settled: w.settled.clone(), settled_at: w.settled_at }
 }
 
 fn enc<T: Serialize>(v: &T) -> Vec<u8> { postcard::to_allocvec(v).unwrap_or_default() }
@@ -38,6 +38,19 @@ pub(crate) fn save(w: &World) -> SimParts {
 fn blob<'a>(p: &'a SimParts, name: &str) -> Option<&'a [u8]> { p.state.iter().find(|s| s.0 == name).map(|s| &s.1[..]) }
 fn dec<T: for<'de> Deserialize<'de>>(p: &SimParts, name: &str) -> Option<T> { blob(p, name).and_then(|b| postcard::from_bytes(b).ok()) }
 fn finite(v: glam::Vec3) -> bool { v.is_finite() && v.x.abs() < WORLD_LIMIT as f32 && v.z.abs() < WORLD_LIMIT as f32 && (-64.0..=512.0).contains(&v.y) }
+
+/// One entity from a file: false = drop it.
+fn clean_entity(reg: &Registry, e: &mut Entity) -> bool {
+    if !e.alive || e.id.0 < 2 || !finite(e.pos) || !e.vel.is_finite() || !e.yaw.is_finite() || !e.head_pitch.is_finite() { return false; }
+    if !e.prev.is_finite() { e.prev = e.pos; }
+    if !e.yaw_prev.is_finite() { e.yaw_prev = e.yaw; }
+    if !(0.05..=8.0).contains(&e.half_w) || !(0.05..=16.0).contains(&e.height) || !e.scale.is_finite() { return false; }
+    e.props.sanitize(); e.hp = e.hp.min(e.hp_max.max(1)); e.mood_strength = e.mood_strength.min(100); if !ok_pos(&e.goal_at) { e.goal_at = e.block_pos(); }
+    // creatures need their species; villager bodies are not a registry species (their record is in ws-mind)
+    if e.kind == EntKind::Creature { match reg.species_ix.get(&e.species) { Some(i) => e.def = *i, None => return false } }
+    if matches!(e.kind, EntKind::Item) { clean_stack(reg, &mut e.stack); if e.stack.is_empty() { return false; } }
+    true
+    }
 
 /// Positions from a file must be inside the world before any arithmetic touches them.
 fn ok_pos(p: &BlockPos) -> bool { p.x.unsigned_abs() < WORLD_LIMIT as u32 && p.z.unsigned_abs() < WORLD_LIMIT as u32 && (-64..=512).contains(&p.y) }
@@ -124,6 +137,10 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
         for t in c.signs.values_mut() { *t = ws_types::text::clean(t, 120); }
         while c.villager_keys.len() > 4096 { c.villager_keys.pop_last(); }
         c.looted.retain(ok_pos); while c.looted.len() > 8192 { c.looted.pop_last(); }
+        while c.settled.len() > 256 { c.settled.pop_last(); }
+        c.settled.retain(|_, s| ok_pos(&s.center));
+        for s in c.settled.values_mut() { s.out.truncate(limits::VILLAGERS); s.stored.truncate(limits::VILLAGERS); s.stored.retain_mut(|e| clean_entity(&reg, e) && e.kind == EntKind::Villager); }
+        w.settled = c.settled; w.settled_at = if ok_pos(&c.settled_at) { c.settled_at } else { BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1) };
         w.packs = c.packs; w.signs = c.signs; w.villager_keys = c.villager_keys; w.looted = c.looted;
         w.changes = c.changes; w.retired = c.retired; w.skip = c.skip.min(200_000);
     } else {
@@ -133,17 +150,7 @@ pub(crate) fn load(mut p: SimParts) -> Result<World, String> {
     // ---- entities
     let mut ents: Vec<Entity> = dec(&p, "entities").unwrap_or_default();
     ents.truncate(limits::ENTITIES);
-    ents.retain_mut(|e| {
-        if !e.alive || e.id.0 < 2 || !finite(e.pos) || !e.vel.is_finite() || !e.yaw.is_finite() || !e.head_pitch.is_finite() { return false; }
-        if !e.prev.is_finite() { e.prev = e.pos; }
-        if !e.yaw_prev.is_finite() { e.yaw_prev = e.yaw; }
-        if !(0.05..=8.0).contains(&e.half_w) || !(0.05..=16.0).contains(&e.height) || !e.scale.is_finite() { return false; }
-        e.props.sanitize(); e.hp = e.hp.min(e.hp_max.max(1)); e.mood_strength = e.mood_strength.min(100); if !ok_pos(&e.goal_at) { e.goal_at = e.block_pos(); }
-        // creatures need their species; villager bodies are not a registry species (their record is in ws-mind)
-        if e.kind == EntKind::Creature { match reg.species_ix.get(&e.species) { Some(i) => e.def = *i, None => return false } }
-        if matches!(e.kind, EntKind::Item) { clean_stack(&reg, &mut e.stack); if e.stack.is_empty() { return false; } }
-        true
-    });
+    ents.retain_mut(|e| clean_entity(&reg, e));
     ents.sort_by_key(|e| e.id); ents.dedup_by_key(|e| e.id);
     w.ents.next_id = w.ents.next_id.max(ents.last().map(|e| e.id.0 + 1).unwrap_or(2));
     w.ents.list = ents; w.ents.reindex();

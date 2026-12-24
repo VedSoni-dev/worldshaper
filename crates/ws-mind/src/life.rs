@@ -134,7 +134,9 @@ impl MindState {
             let asleep = prev_act == Activity::Sleep;
             p.needs[HUNGER] = (p.needs[HUNGER] as i32 - step(if lean { 6 } else { 4 }) * hunger_dial / 100 / if asleep { 2 } else { 1 }).max(0) as u16;
             p.needs[REST] = (p.needs[REST] as i32 + if asleep { step(12) } else { -step(3) - if p.faith != 255 && in_window(h, 21.0, 23.0) { step(1) } else { 0 } }).clamp(0, 25_600) as u16;
-            p.needs[SAFETY] = (p.needs[SAFETY] as i32 + step(5) - if night_out { step(7) } else { 0 }).clamp(0, 25_600) as u16;
+            // Fear wears off slowly in the open, quickly behind your own door, and with the morning.
+            let calm = if matches!(prev_act, Activity::Hide | Activity::Sleep) { 30 } else if (6.0..18.0).contains(&h) { 12 } else { 5 };
+            p.needs[SAFETY] = (p.needs[SAFETY] as i32 + step(calm) - if night_out { step(7) } else { 0 }).clamp(0, 25_600) as u16;
             let company = match prev_act { Activity::Gather => step(15), Activity::Socialize | Activity::Trade | Activity::Follow | Activity::Worship => step(4), Activity::Sleep => 0, _ => -step(3) };
             p.needs[COMPANY] = (p.needs[COMPANY] as i32 + company).clamp(0, 25_600) as u16;
             let purpose = match prev_act { Activity::Work | Activity::Trade | Activity::Secret => step(6), Activity::Sleep => 0, _ => -step(2) };
@@ -143,7 +145,9 @@ impl MindState {
         }
         // Something with teeth nearby?
         let mut threat = EntityId::NONE; let mut threat_kind = Term::NONE; let mut calm_kind = Term::NONE;
-        if self.people[v as usize].near_player && let Some(i) = info {
+        // Asleep, or behind their own door, they do not see what prowls outside.
+        let sheltered = { let p = &self.people[v as usize]; prev_act == Activity::Sleep || (matches!(prev_act, Activity::Hide | Activity::Eat) && dist2(p.pos, p.home) <= 16) };
+        if self.people[v as usize].near_player && !sheltered && let Some(i) = info {
             let mut near = std::mem::take(&mut self.cache.near); near.clear();
             w.near(i.pos, 16.0, 8, &mut near);
             for e in &near {
@@ -257,7 +261,7 @@ impl MindState {
             Activity::Work | Activity::Trade => (GoalKind::Work, p.work), Activity::Haul => (GoalKind::Seek, self.meeting_place()), Activity::Gather => (GoalKind::Gather, self.gather_spot(v)),
             Activity::Socialize => {
                 // Nearest friend who is up and about, else the square.
-                let friend = p.rel.iter().filter(|r| r.other < PLAYER && r.affinity >= 20 && self.people[r.other as usize].loaded && self.people[r.other as usize].activity.can_talk() && dist2(self.people[r.other as usize].pos, p.pos) <= 40 * 40).max_by_key(|r| (r.affinity, std::cmp::Reverse(r.other))).map(|r| r.other);
+                let friend = p.rel.iter().filter(|r| r.other < PLAYER && r.affinity >= 20 && self.people[r.other as usize].loaded && self.people[r.other as usize].activity.can_talk() && dist2(self.people[r.other as usize].pos, p.pos) <= 40 * 40 && dist2(self.people[r.other as usize].pos, self.square) <= 50 * 50).max_by_key(|r| (r.affinity, std::cmp::Reverse(r.other))).map(|r| r.other);
                 match friend { Some(f) => { target = self.people[f as usize].id; (GoalKind::Talk, self.people[f as usize].pos) } None => (GoalKind::Wander, self.gather_spot(v)) }
             }
             Activity::Worship => (GoalKind::Worship, self.factions.get(p.faith as usize).filter(|f| f.alive).map(|f| f.shrine).unwrap_or(p.home)),

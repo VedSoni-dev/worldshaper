@@ -870,7 +870,7 @@
     dials: [(dial: StarDensity, v: 200), (dial: MoonSize, v: 110), (dial: FogDensity, v: 75)],
     rules: [(host: (kinds: 8), rule: (on: DayPhase(Moonrise), do: [Fx(fx: "stars", sound: "hum")]))],
   ),
-  tier: Minor, wild: 1, group: Sky, aspect: "light",
+  tier: Minor, wild: 1, group: Sky, aspect: "stars",
   feeds: [(src: Deed(Walk), pts_pct: 150), (src: Deed(Swim)), (src: Deed(Discover), pts_pct: 150)],
   gates: [(verb: Walk, min: 15)],
   omen: "A star you do not remember, low over the Gap, the way you were heading.",

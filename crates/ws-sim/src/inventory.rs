@@ -223,7 +223,14 @@ pub fn crate_move(w: &mut World, at: BlockPos, from_crate: bool, slot: u8, count
         }
         let n = if count == 0 { s.count } else { count.min(s.count) };
         let mut moved = s.clone(); moved.count = n;
+        let thing = moved.thing;
         let left = w.inv.add(&reg, moved);
+        // helping yourself from a crate in somebody's house is theft, if somebody is there to own it
+        if n > left && !cairn && w.looted.contains(&at) && w.generator.structure_at(at).is_some() {
+            let mut owner: Option<(EntityId, f32)> = None; let c = at.center();
+            w.ents.for_near(c, 24.0, |_, e| if e.kind == EntKind::Villager { let d = e.pos.distance_squared(c); if owner.is_none_or(|o| d < o.1 || (d == o.1 && e.id < o.0)) { owner = Some((e.id, d)); } });
+            if let Some((from, _)) = owner { w.emit(at, EntityId::PLAYER, EventKind::Stole { from, thing }); }
+        }
         let s = &mut w.chests.get_mut(&at).expect("chest").slots[slot as usize];
         s.count -= n - left; if s.count == 0 { *s = ItemStack::default(); }
     } else {

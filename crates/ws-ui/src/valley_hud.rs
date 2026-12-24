@@ -75,7 +75,7 @@ impl GameUi {
                 ui.write_max(r.x + 78.0, r.y + 36.0, title, Typeface::Fell, 22.0, rgb(INK), lw); ui.write_wrap(Rect::new(r.x + 78.0, r.y + 64.0, lw, 0.0), line, Typeface::TextItalic, 15.5, 19.0, rgba(INK, 0.75), 3, 1.0);
                 // The thud of wax.
                 let sp = ((age - 0.35) / 0.18).clamp(0.0, 1.0); if sp > 0.0 { let c = [r.right() - 34.0, r.bottom() - 30.0]; ui.seal(c, 15.0 * (1.5 - 0.5 * sp), rgb(WAX), 6, sp); let (icon, _) = ui.th.cause(kind); ui.icon(Rect::new(c[0] - 7.0, c[1] - 7.0, 14.0, 14.0), icon, rgba(0x4A0F0A, 0.7 * sp)); }
-                let k = crate::controls::key_label(Action::History); let kw = ui.key_cap_w(k); ui.key_cap_at(Rect::new(r.right() - 22.0 - kw, r.y + 38.0, kw, 20.0), k);
+                let k = crate::controls::key_label(Action::History); let kw = ui.key_cap_w(k); ui.key_cap_at(Rect::new(r.right() - 62.0 - kw, r.bottom() - 40.0, kw, 20.0), k);
             }));
         }
         // Whispers: one handwritten line each, no box.
@@ -121,22 +121,26 @@ impl GameUi {
         let a = ui.presence("vit-hp", hp < 0.999 || self.hp_flash > 0.0 || bench);
         if a > 0.01 { let y = l.health.y - 2.0; let (x0, x1) = (l.health.x + 4.0, l.health.right() - 4.0); let cut = x0 + (x1 - x0) * hp.clamp(0.0, 1.0); let red = mix(rgb(0xA3271C), rgb(0xFFFFFF), self.hp_flash * 0.5);
             ui.with_alpha(a, |ui| {
-                if hp < 0.999 { let sag = 7.0 + 6.0 * (1.0 - hp); ui.stroke_path(&Pen::new(InkKind::Stitch, 2.2, rgba(0x7A4038, 0.85)).seed(4).wobble(0.6), &[[cut, y], [cut + (x1 - cut) * 0.3, y + sag], [cut + (x1 - cut) * 0.7, y + sag * 0.6], [x1, y + 2.0]]); }
-                if hp > 0.0 { ui.stroke_path(&Pen::new(InkKind::Thread, 3.4, red).seed(2).wobble(0.0), &[[x0, y], [(x0 + cut) * 0.5, y + 0.8], [cut, y]]); ui.seal([x0 - 2.0, y], 3.4, rgb(0x6E1A12), 2, 0.0); }
+                if hp < 0.999 { let sag = 7.0 + 6.0 * (1.0 - hp); ui.stroke_path(&Pen::new(InkKind::Stitch, 2.6, rgba(0x7A4038, 0.85)).seed(4).wobble(0.6), &[[cut, y], [cut + (x1 - cut) * 0.3, y + sag], [cut + (x1 - cut) * 0.7, y + sag * 0.6], [x1, y + 2.0]]); }
+                if hp > 0.0 { ui.stroke_path(&Pen::new(InkKind::Thread, 4.6, red).seed(2).wobble(0.0), &[[x0, y], [(x0 + cut) * 0.5, y + 0.8], [cut, y]]); ui.seal([x0 - 2.0, y], 3.4, rgb(0x6E1A12), 2, 0.0); }
             }); }
         // Food: a loaf, shorter by every bite.
         let a = ui.presence("vit-food", hud.settings.rules.hunger && (food < 0.999 || self.food_flash > 0.0 || bench));
-        if a > 0.01 { let y = l.hunger.y - 1.0; let x1 = l.hunger.right() - 6.0; let lumps = 9; let have = (food.clamp(0.0, 1.0) * lumps as f32).ceil() as i32;
-            ui.with_alpha(a, |ui| { for i in 0..have { let last = i == have - 1 && have < lumps; let x = x1 - 9.0 - i as f32 * 12.5; let k = if last { 0.72 } else { 1.0 }; ui.blot(Rect::new(x - 9.5 * k + 0.6, y - 7.0 * k + 1.6, 19.0 * k, 15.0 * k), rgba(0x1A120A, 0.4), 0.5, i as u32 + 1); ui.blot(Rect::new(x - 9.5 * k, y - 7.5 * k, 19.0 * k, 15.0 * k), rgb(0xB9823F), 0.14, i as u32 + 1); ui.blot(Rect::new(x - 6.5 * k, y - 6.5 * k, 12.0 * k, 6.0 * k), rgba(0xE7BE7A, 0.9), 0.6, i as u32 + 21); if i % 2 == 0 && !last { ui.stroke_line(&Pen::new(InkKind::Ink, 0.9, rgba(0x5A3516, 0.8)).wobble(0.0), [x - 2.0, y - 5.0], [x + 2.0, y - 1.5]); } }
-                if have < lumps && have > 0 { let x = x1 - 9.0 - (have - 1) as f32 * 12.5 - 9.0; for j in 0..3 { ui.blot(Rect::new(x - 3.0 - j as f32 * 4.0, y + 4.0 - j as f32 * 0.5, 2.2, 1.8), rgba(0xD9B274, 0.9), 0.4, j); } } }); }
+        if a > 0.01 { let y = l.hunger.y - 1.0; let x1 = l.hunger.right() - 6.0; let f = food.clamp(0.0, 1.0); let len = 18.0 + 82.0 * f; let whole = f > 0.999; let loaf = Rect::new(x1 - len, y - 9.0, len, 17.0);
+            ui.with_alpha(a, |ui| {
+                ui.stuff(loaf, Stuff::Paper).edge(if whole { Edge::Straight } else { Edge::Jagged }).sides(SIDE_LEFT).radius(8.0).tint(mix(rgb(0xB67A38), rgb(0xFFFFFF), self.food_flash * 0.4)).lift(2.5).thick(2.0).seed(6).draw();
+                ui.blot(Rect::new(loaf.x + 6.0, loaf.y + 2.0, loaf.w - 12.0, 5.0), rgba(0xE8C182, 0.55), 0.8, 21);
+                let mut x = loaf.right() - 16.0; let mut i = 0u32; while x > loaf.x + 10.0 { ui.stroke_line(&Pen::new(InkKind::Ink, 1.3, rgba(0x5A3310, 0.75)).seed(i).wobble(0.3), [x - 4.0, loaf.y + 12.0], [x + 4.0, loaf.y + 4.0]); x -= 19.0; i += 1; }
+                if !whole { ui.blot(Rect::new(loaf.x - 2.0, loaf.y + 2.0, 9.0, 13.0), rgba(0xF0DCA8, 0.95), 0.35, 3); for j in 0..3 { ui.blot(Rect::new(loaf.x - 8.0 - j as f32 * 5.0, loaf.bottom() - 2.0 - (j % 2) as f32 * 3.0, 2.6, 2.0), rgba(0xE3C282, 0.95), 0.4, j); } }
+            }); }
         // Breath: bubbles in a jar.
-        if let Some(b) = hud.breath { let v = (b as f32 / 300.0).clamp(0.0, 1.0); let jar = Rect::new(l.breath.center()[0] - 15.0, l.breath.y - 34.0, 30.0, 40.0); let cream = rgb(CREAM); let pen = Pen::new(InkKind::Ink, 1.3, cream).seed(3).wobble(0.3);
+        if let Some(b) = hud.breath { let v = (b as f32 / 300.0).clamp(0.0, 1.0); let jar = Rect::new(l.hotbar.x - 60.0, l.hotbar.y + 4.0, 30.0, 40.0); let cream = rgb(CREAM); let pen = Pen::new(InkKind::Ink, 1.3, cream).seed(3).wobble(0.3);
             ui.stroke_path(&pen, &[[jar.x + 4.0, jar.y], [jar.x + 1.0, jar.y + 8.0], [jar.x, jar.bottom() - 5.0], [jar.x + 5.0, jar.bottom()], [jar.right() - 5.0, jar.bottom()], [jar.right(), jar.bottom() - 5.0], [jar.right() - 1.0, jar.y + 8.0], [jar.right() - 4.0, jar.y]]);
             ui.blot(Rect::new(jar.x + 2.0, jar.y + 6.0, jar.w - 4.0, jar.h - 8.0), rgba(0x7FB2D9, 0.28), 0.3, 4);
             for i in 0..(v * 7.0).ceil() as u32 { let t = ui.time() * 0.6 + i as f32 * 0.37; let p = [jar.x + 7.0 + (i % 3) as f32 * 8.0 + (t * 2.0).sin() * 1.2, jar.bottom() - 6.0 - (i / 3) as f32 * 9.0 - (t.fract()) * 3.0]; ui.stroke_circle(&Pen::new(InkKind::Ink, 0.9, cream).seed(i), p, 2.6); } }
         // Sway: a candle that burns down as it is spent.
         if hud.sway_max > 0 && !hud.spells.is_empty() { let v = hud.sway as f32 / hud.sway_max as f32; let a = ui.presence("vit-sway", v < 0.999 || bench);
-            if a > 0.01 { let base = [l.spell.x + 14.0, l.spell.bottom() - 4.0]; let h = 8.0 + 30.0 * v.clamp(0.0, 1.0);
+            if a > 0.01 { let base = [l.spell.x + 54.0, l.spell.bottom() - 4.0]; let h = 8.0 + 30.0 * v.clamp(0.0, 1.0);
                 ui.with_alpha(a, |ui| { let body = Rect::new(base[0] - 5.0, base[1] - h, 10.0, h); ui.stuff(body, Stuff::Paper).radius(3.0).tint(rgb(0xF2E7C9)).lift(2.0).thick(1.0).seed(8).draw(); ui.blot(Rect::new(body.x - 3.0, body.bottom() - 3.0, 16.0, 6.0), rgb(0xE9DDBC), 0.3, 3);
                     if v > 0.0 { let f = [base[0], body.y - 6.0 + (ui.time() * 7.0).sin() * 0.5]; ui.light(Rect::new(f[0] - 16.0, f[1] - 16.0, 32.0, 32.0), rgba(0xFFC978, 0.55), 0.98, 2); ui.blot(Rect::new(f[0] - 3.0, f[1] - 6.0, 6.0, 11.0), rgb(0xFFB54A), 0.4, 5); ui.blot(Rect::new(f[0] - 1.4, f[1] - 2.0, 2.8, 5.5), rgb(0xFFF4D0), 0.5, 6); }
                     ui.stroke_line(&Pen::new(InkKind::Ink, 0.9, rgb(0x2B2520)).wobble(0.0), [base[0], body.y], [base[0], body.y - 3.0]); });
@@ -179,26 +183,27 @@ impl GameUi {
             let cream = rgb(CREAM); let mood = mood_of(&t.mood);
             // Their words: paper held up beside their head.
             let mouth = self.talk_anchor.unwrap_or([c.w * 0.5 + 10.0, c.h * 0.4]); let seed = t.who.0.wrapping_mul(31) + 7;
-            if let Some(prev) = t.lines.iter().rev().filter(|x| !x.0).nth(1) { ui.speech_scrap(&Scrap { text: &prev.1, mood: Mood::Content, progress: 1.0, distance: 9.0, seed: seed + 1, kind: ScrapKind::Overheard, age: 9.0, alpha: 0.75 }, [mouth[0] - 150.0, mouth[1] - 96.0]); }
+            if let Some(prev) = t.lines.iter().rev().filter(|x| !x.0).nth(1) { ui.speech_scrap(&Scrap { text: &prev.1, mood: Mood::Content, progress: 1.0, distance: 0.0, seed: seed + 1, kind: ScrapKind::Overheard, age: 9.0, alpha: 0.72 }, [mouth[0] - 150.0, mouth[1] - 96.0]); }
             if t.thinking { ui.speech_scrap(&Scrap { text: ". . .", mood, progress: ((ui.time() * 1.5).fract() * 1.3).min(1.0), distance: 0.0, seed, kind: ScrapKind::Said, age: 9.0, alpha: 1.0 }, mouth); }
             else if !last.is_empty() { let chars = last.chars().count().max(1) as f32; ui.speech_scrap(&Scrap { text: last, mood, progress: (self.talk_age * 28.0 / chars).min(1.0), distance: 0.0, seed, kind: ScrapKind::Said, age: self.talk_age, alpha: 1.0 }, mouth); }
             // Who, and one plain line about how they stand with you.
             let word = if t.affinity > 60 { "close to you" } else if t.affinity > 20 { "warm to you" } else if t.affinity >= -20 { "neither warm nor cold" } else if t.affinity >= -60 { "wary of you" } else { "wants you gone" };
             let trust = if t.trust > 70 { "and takes your word" } else if t.trust > 35 { "and half believes you" } else { "and doubts what you say" };
-            let x = Self::over_world(ui, strip.x + 4.0, strip.y - 104.0, &t.name, Typeface::Fell, 24.0, 1.0);
-            Self::over_world(ui, strip.x + 14.0 + x, strip.y - 98.0, &tmp!("{}, {} {}", t.job.to_lowercase(), word, trust), Typeface::TextItalic, 16.0, 0.95);
+            let mut need = 0.0; for ch in t.chips.iter().take(4) { need += (ui.face_measure(ch, Typeface::Text, 15.5) + 48.0).min(210.0) + 10.0; } let up = if need > strip.w - 2.0 { 36.0 } else { 0.0 };
+            let x = Self::over_world(ui, strip.x + 4.0, strip.y - 104.0 - up, &t.name, Typeface::Fell, 24.0, 1.0);
+            Self::over_world(ui, strip.x + 14.0 + x, strip.y - 98.0 - up, &tmp!("{}, {} {}", t.job.to_lowercase(), word, trust), Typeface::TextItalic, 16.0, 0.95);
             // What they took from your words: a drawing that fills with ink the more they believe it.
             if let Some((claim, pct)) = t.beliefs.last() {
-                let b = Rect::new(strip.right() - 196.0, strip.y - 150.0, 196.0, 62.0); let p = (*pct as f32 / 100.0).clamp(0.0, 1.0);
+                let b = Rect::new(strip.right() - 196.0, strip.y - 150.0 - up, 196.0, 62.0); let p = (*pct as f32 / 100.0).clamp(0.0, 1.0);
                 ui.with_rot(0.025, b.center(), |ui| { ui.stuff(b, Stuff::Paper).edge(Edge::Torn).lift(3.0).curl(0.6).seed(seed + 3).draw(); let sk = Sketch::of_words(claim, &reg); let pr = Rect::new(b.x + 8.0, b.y + 6.0, 50.0, 50.0);
                     ui.sketch(pr, &sk, &Pen::pencil(1.2).seed(5)); ui.sketch(pr, &sk, &Pen::ink(1.3).seed(5).progress(p));
                     ui.write_wrap(Rect::new(b.x + 64.0, b.y + 7.0, b.w - 72.0, 0.0), claim, Typeface::Hand, 15.5, 18.0, rgba(0x1F3A5F, 0.95), 2, 1.0);
                     ui.write_max(b.x + 64.0, b.bottom() - 21.0, if p > 0.8 { "she is sure of it" } else if p > 0.5 { "mostly believed" } else if p > 0.2 { "half believed" } else { "barely believed" }, Typeface::TextItalic, 13.5, rgba(INK, 0.65), b.w - 70.0); });
             }
             // Loose slips: things you might say.
-            let field_id = ui.id("say"); let typing = ui.is_focused(field_id); let mut send: Option<String> = None; let mut x = strip.x + 6.0;
+            let field_id = ui.id("say"); let typing = ui.is_focused(field_id); let mut send: Option<String> = None; let mut x = strip.x + 6.0; let mut row = 0.0f32;
             for (i, ch) in t.chips.iter().take(4).enumerate() {
-                let w = (ui.face_measure(ch, Typeface::Text, 15.5) + 48.0).min(210.0); if x + w > strip.right() { break; } let cr = Rect::new(x, strip.y - 48.0 + (i % 2) as f32 * 5.0, w, 28.0); x += w + 10.0;
+                let w = (ui.face_measure(ch, Typeface::Text, 15.5) + 48.0).min(210.0); if x + w > strip.right() && x > strip.x + 7.0 { x = strip.x + 26.0; row += 1.0; } let cr = Rect::new(x, strip.y - 48.0 - row * 36.0 + (i % 2) as f32 * 5.0, w, 28.0); x += w + 10.0;
                 let id = ui.id(&tmp!("chip{i}")); let r2 = ui.interact_r(id, cr, 4.0); let hv = ui.hover_t(id, r2.hovered);
                 ui.with_rot((i as f32 - 1.5) * 0.014, cr.center(), |ui| { ui.stuff(cr, Stuff::Paper).edge(Edge::Torn).sides(SIDE_LEFT | SIDE_RIGHT).lift(2.0 + 2.5 * hv).seed(60 + i as u32).tint(rgb(0xF6EFDD)).draw(); ui.key_cap_at(Rect::new(cr.x + 7.0, cr.y + 5.0, 18.0, 18.0), &tmp!("{}", i + 1)); ui.write_max(cr.x + 32.0, cr.y + 3.5, ch, Typeface::Text, 15.5, rgb(INK), cr.w - 40.0); });
                 if r2.hovered { ui.cursor = Cursor::Pointer; }

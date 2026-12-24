@@ -56,7 +56,7 @@ pub fn title(s: &str) -> String { text::title_case(s) }
 pub fn coin(m: &Stem, d: &Stem, adj: &str, plain: &str) -> String {
     let mut c: Vec<String> = Vec::new();
     // A modifier that is already a long word stands on its own: "Goldapple Tree".
-    if m.front.len() >= 9 && !plain.is_empty() { return title(&format!("{} {plain}", m.front)); }
+    if m.front.len() >= 8 && !plain.is_empty() { return title(&format!("{} {plain}", m.front)); }
     if !m.front.is_empty() && !d.back.is_empty() && m.front != d.back {
         let whole = join(&m.front, &d.back); if whole.len() <= 12 { c.push(whole); }
         c.push(join(&head(&m.front), &tail(&d.back)));

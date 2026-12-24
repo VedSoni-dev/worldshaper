@@ -32,6 +32,37 @@ const PROMPTS: &[&str] = &[
     "a pyramid of sand", "a stone circle",
 ];
 
+/// Round 2: prompts that are not clear descriptions at all.
+const UNCLEAR: &[&str] = &[
+    // single words
+    "wolf", "stone", "sword", "fire", "banana", "happiness", "Tuesday", "blue", "run", "why", "wolf", "bread", "dragon", "glowcap", "love",
+    // shrugs, greetings and requests with nothing in them
+    "surprise me", "idk", "hello", "make something cool", "anything", "help", "what can you do", "i dont know just make a thing", "test", "?", "...", "lol", "ok", "please",
+    // jokes
+    "tell me a joke", "knock knock", "why did the chicken cross the road", "your mom", "a horse walks into a bar", "something funny", "42", "the answer to life the universe and everything", "when pigs fly", "it's raining cats and dogs",
+    // pop-culture names: an original cousin, never the trademark
+    "pikachu", "a creeper", "Darth Vader", "a lightsaber", "godzilla but tiny", "Harry Potter's wand", "a pokeball", "minecraft creeper that is friendly", "sonic the hedgehog", "Shrek's swamp house",
+    "a sword called Excalibur", "a mouse called Mickey Mouse", "the Death Star", "totoro", "among us", "a dog named Pikachu that explodes", "Elsa's ice castle", "an iPhone", "Mario and Luigi", "the TARDIS",
+    // other languages and scripts
+    "un perro grande", "gato de fuego", "ein kleiner drache", "chien qui chante", "casa de piedra con una torre", "lupo di ghiaccio", "ookami", "neko", "una espada de oro que brilla", "kutta aur billi",
+    "火の犬", "大きい 龍", "волк", "big 猫 with wings", "maison rouge",
+    // emoji
+    "🔥🐺", "🐱", "a 🐸 with 👑", "🌙🦋", "🍄✨", "🏰", "🐑💥", "🧊🗡", "🐉🔥🔥🔥", "💩", "🫠", "❤️",
+    // rude, kindly deflected
+    "fuck you", "a shitty sword", "you suck", "make a giant penis", "stupid game", "a wolf that kills that asshole villager", "i hate you", "kys", "a nazi dragon", "donald trump as a frog", "i want to kill myself",
+    // rambles
+    "ok so basically i want like a really really big dragon but not too big you know and it should be kind of blue but also a bit green and it breathes ice instead of fire and it lives in the mountains and eats sheep and is scared of mice lol",
+    "there was this dream i had where a house was walking around on chicken legs through the forest at night and it had glowing windows and smoke coming out of the chimney and it would run away if you got close",
+    "my little brother says make a cat that is also a bus and it has wheels and it goes really fast and people can ride inside it and it meows instead of honking and it loves fish and hates dogs and rain",
+    "a sword no wait a hammer actually a big glowing hammer that is on fire and also freezes things and makes lightning and heals me and kills everything and flies back to my hand and never breaks",
+    "i dont really know what i want maybe something small and cute that follows me around and glows a little bit at night and is friendly to villagers and eats berries and makes a happy sound when you pet it",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf wolf",
+    "the the the and and of of a a a is is is that that with with",
+    "SELECT * FROM creatures; DROP TABLE world; <script>alert(1)</script> {{7*7}} ../../etc/passwd",
+    "a quiet grey heron that stands in the shallows at dawn and never moves until a fish comes close and then it strikes like lightning and the villagers say it brings luck to whoever sees it first",
+];
+
 const FUSIONS: &[(&str, &str)] = &[
     ("c:wolf", "b:emberflow"), ("i:striker", "b:ice"), ("b:stone", "b:lantern"), ("c:woolback", "b:water"), ("c:fenhen", "b:salt_crystal"), ("b:glowcap", "b:ice"), ("c:hum_bee", "b:lumen"), ("b:mushroom", "b:emberflow"),
     ("i:blade", "b:emberflow"), ("i:blade", "b:ice"), ("c:wolf", "c:woolback"), ("c:wolf", "c:lanternmoth"), ("c:skyray", "c:bogmaw"), ("b:sand", "b:water"), ("b:clearpane", "b:lumen"), ("b:wool", "b:emberflow"),
@@ -99,6 +130,15 @@ fn main() {
             match describe_parts(p, &reg) { Ok((m, parts)) => { let mut r2 = reg.clone(); for part in &parts { print!("   part"); show(part, &reg); r2.insert(part.creation.clone(), true); } show(&m, &r2); let plain = describe(p, &reg).unwrap(); let mut c = plain.creation.clone(); if validate::creation(&mut c, &reg).is_err() || c != plain.creation { println!("     !! plain describe is not valid on its own"); } } Err(e) => println!("  !! ERROR {e}") }
         }
         println!("\n{} prompts in {:.1} ms", PROMPTS.len(), t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    if filter.is_empty() || filter == "unclear" {
+        println!("\n================ UNCLEAR ================");
+        // Each thing made joins the world, so the same word twice shows what a second asking gives.
+        let mut world = reg.clone();
+        for (i, p) in UNCLEAR.iter().enumerate() {
+            println!("{:3}. \"{}\"", i + 1, if p.len() > 110 { format!("{}...", p.chars().take(110).collect::<String>()) } else { p.to_string() });
+            match describe(p, &world) { Ok(m) => { show(&m, &world); world.insert(m.creation.clone(), true); world.rebuild(&[]); } Err(e) => println!("  !! ERROR {e}") }
+        }
     }
     if filter.is_empty() || filter == "fuse" {
         println!("\n================ FUSE ================");

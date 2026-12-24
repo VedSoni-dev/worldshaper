@@ -164,6 +164,20 @@ impl Entities {
         self.index.insert(id.0, self.list.len() as u32); self.list.push(e);
         Some(id)
     }
+    /// Put back an entity that was taken out with its id (settlers stored while the player was far). Only
+    /// between ticks' phases that hold no slots: the list is re-sorted and re-indexed.
+    pub(crate) fn restore(&mut self, mut e: Entity) -> bool {
+        if self.list.len() >= limits::ENTITIES || e.id.0 < 2 || self.index.contains_key(&e.id.0) { return false; }
+        e.alive = true; e.prev = e.pos; e.yaw_prev = e.yaw;
+        self.next_id = self.next_id.max(e.id.0 + 1);
+        let at = self.list.partition_point(|x| x.id < e.id);
+        self.list.insert(at, e);
+        self.reindex(); true
+    }
+    /// Take an entity out of the world, keeping it whole (the other half of `restore`).
+    pub(crate) fn take_out(&mut self, id: EntityId) -> Option<Entity> {
+        let i = self.slot(id)?; let e = self.list.remove(i); self.reindex(); Some(e)
+    }
     /// Mark for removal at the end of the tick.
     pub fn remove(&mut self, id: EntityId) { if let Some(i) = self.slot(id) { self.list[i].alive = false; } }
     /// Drop dead entities, rebuild the id index and the census. Called once per tick by the lead.
@@ -216,7 +230,7 @@ impl Entities {
 
 /// A creation that is still forming in the world (fusion.md 8).
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct FormingJob { pub id: u32, pub creation: Creation, pub at: BlockPos, pub done_at: u64, pub deadline: u64, pub how: Verb, pub words: String, pub color: u32, pub instability: u8, pub waiting_ai: bool, pub count: u16, /** given back if it is cancelled */ pub inputs: Vec<ItemStack>, pub from: Vec3, pub started: u64, /** the result already exists in this world */ pub known: bool, /** things the sentence invented on the way; registered before the creation itself */ pub parts: Vec<Creation> }
+pub struct FormingJob { pub id: u32, pub creation: Creation, pub at: BlockPos, pub done_at: u64, pub deadline: u64, pub how: Verb, pub words: String, pub color: u32, pub instability: u8, pub waiting_ai: bool, pub count: u16, /** given back if it is cancelled */ pub inputs: Vec<ItemStack>, pub from: Vec3, pub started: u64, /** the result already exists in this world */ pub known: bool, /** things the sentence invented on the way; registered before the creation itself */ pub parts: Vec<Creation>, /** Wonder paid, given back if it is cancelled */ pub wonder: u16 }
 /// A structure being stamped a few blocks per tick.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StampJob { pub structure: Sym, pub at: BlockPos, pub turn: u8, pub rate: u16, pub next: u32, pub by: EntityId }
@@ -226,6 +240,10 @@ pub struct CraftJob { pub recipe: Sym, pub left: u8, pub ticks_left: u16, pub to
 /// Contents of a crate or cairn block.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Chest { pub slots: Vec<ItemStack>, pub cairn: bool, pub made: u64 }
+
+/// The people of one settlement of the wild: bodies in the world, or put by while the player is far away.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Settled { pub center: BlockPos, pub out: Vec<EntityId>, pub stored: Vec<Entity> }
 
 /// Cached lookups that depend on the registry. Rebuilt whenever the registry is.
 #[derive(Clone, Default)]
@@ -287,6 +305,8 @@ pub struct World {
     pub villager_keys: BTreeMap<u32, Sym>,
     /// Crates of generated structures that have paid out their loot.
     pub looted: std::collections::BTreeSet<BlockPos>,
+    /// Settlements of the wild that have been peopled, by settlement id (never invented twice).
+    pub settled: BTreeMap<u64, Settled>, pub(crate) settled_at: BlockPos,
     /// What is written on signs.
     pub signs: BTreeMap<BlockPos, String>,
     /// Creations the player retired: still defined, no longer offered or spreading.

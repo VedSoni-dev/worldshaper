@@ -193,7 +193,6 @@ fn farm_sows_reaps_and_sows_again() {
     let sown = l.until(40_000, "the drills sow all twelve cells", |l| count(l, "hullgrain_crop") == 12);
     // harvest day: every head ripe at once
     for p in &crops { l.put(*p, "hullgrain_ripe"); }
-    let t = l.now();
     let reaped = l.until(6000, "the reaper cuts all twelve", |l| count(l, "hullgrain_ripe") == 0);
     let grain = l.w.ents.list.iter().filter(|e| e.alive && e.stack.thing.key == Sym::new("hullgrain")).map(|e| e.stack.count as u32).sum::<u32>();
     let resown = l.until(40_000, "the drills sow the cut cells again", |l| count(l, "hullgrain_crop") == 12);
@@ -423,4 +422,68 @@ fn pantry_alarm_rings_when_the_food_goes() {
     println!("pantry alarm: bell {rang} ticks after the bread went; rang {rings} time(s); refused {refused}");
     assert_eq!(rings, 1, "one theft, one ring");
     assert_eq!(refused, 0, "the machine must stay inside its budgets");
+}
+
+#[test]
+fn rain_drum_on_metal_calls_a_storm() {
+    let mut l = Lab::with(WeatherMode::Calm);
+    l.put((2, 0, 0), "spark_gap"); l.put((2, 1, 0), "rain_drum"); l.wire((0, 1, 0), (1, 1, 0));
+    l.put((6, 0, 6), "stone"); l.put((6, 1, 6), "rain_drum"); l.wire((4, 1, 6), (5, 1, 6));
+    l.run(30);
+    assert_eq!(l.w.time.weather, WeatherKind::Clear);
+    l.prod((0, 1, 0));
+    let took = l.until(20, "the drum on metal calls a storm", |l| l.w.time.weather == WeatherKind::Storm);
+    // the second drum, on stone, would call rain: but the two share one section and its lane was just emptied
+    l.prod((4, 1, 6)); l.run(20);
+    println!("rain drum: storm {took} ticks after the spark; a second drum in the same section right after: weather {:?}", l.w.time.weather);
+    assert_eq!(l.w.time.weather, WeatherKind::Storm, "the first call emptied the section's lane; the second drum must be refused");
+}
+
+#[test]
+fn drover_horn_moves_a_woolback() {
+    let mut l = Lab::new();
+    l.line((0, 0, 0), (21, 0, 8), "stone"); // a paddock in the air
+    l.put((2, 1, 4), "drover_horn"); l.wire((0, 1, 4), (1, 1, 4));
+    let a = l.at((6, 1, 4));
+    let sheep = ws_sim::spawn::spawn_creature(&mut l.w, Sym::new("woolback"), Vec3::new(a.x as f32 + 0.5, a.y as f32, a.z as f32 + 0.5)).expect("woolback");
+    l.run(60);
+    let horn = l.at((2, 1, 4)); let horn = Vec3::new(horn.x as f32 + 0.5, horn.y as f32, horn.z as f32 + 0.5);
+    let Some(before) = l.w.ents.get(sheep).map(|e| e.pos.distance(horn)) else { panic!("the woolback vanished") };
+    l.prod((0, 1, 4));
+    let mut far = before;
+    for _ in 0..120 { l.tick(); if let Some(e) = l.w.ents.get(sheep) { far = far.max(e.pos.distance(horn)); } }
+    println!("drover horn: woolback {before:.1} m from the horn before the blast, {far:.1} m at its farthest in the next 6 s");
+    assert!(far - before >= 4.0, "the woolback should run from the horn: {before:.1} -> {far:.1}");
+}
+
+#[test]
+fn kick_plate_throws_the_player_and_catches_them() {
+    let mut l = Lab::new();
+    l.put((4, 0, 4), "sulk_spring"); l.put((4, 1, 4), "kick_plate"); // an idle sulk spring keeps the plate cocked
+    l.until(140, "the plate cocks", |l| l.is((4, 1, 4), "kick_plate_cocked"));
+    let hp = l.w.player.hp;
+    l.player_to(Some((4, 1, 4))); // player_to puts stone there: put the plate back under the player's feet
+    l.put((4, 1, 4), "kick_plate_cocked");
+    let floor = l.w.player.pos.y;
+    let (mut apex, mut flights, mut up) = (0.0f32, 0, false);
+    for _ in 0..200 { l.tick(); let h = l.w.player.pos.y - floor; apex = apex.max(h); if h > 1.0 && !up { flights += 1; up = true; } if h < 0.2 { up = false; } }
+    let hp_after = l.w.player.hp;
+    l.player_to(None);
+    println!("kick plate: the player went {apex:.1} m up, {flights} flights in 10 s, hp {} -> {}", hp / 1000, hp_after / 1000);
+    assert!((2.5..=4.0).contains(&apex), "a kick should clear a wall and stay under the 3.5 m that starts to hurt: {apex:.1} m");
+    assert!(hp_after >= hp, "being kicked again and again must not hurt");
+}
+
+/// Not a machine: what the quiet valley itself is refused, for docs/INTEGRATION.md.
+#[test]
+fn background_refusals_of_a_quiet_valley() {
+    let mut l = Lab::new();
+    let s0 = *l.w.rules.stats();
+    l.run(30_000);
+    let s = *l.w.rules.stats();
+    let reg = l.w.reg.clone();
+    let mut tired = Vec::new();
+    for (bi, d) in reg.blocks.iter().enumerate().skip(1) { for j in 0..d.rules.len() { let uid = rng::hash2(rng::hash2(1, d.key.stable_hash()), j as u64); if let Some(b) = l.w.rules.0.bucket(uid) && (b.fatigue > 0 || b.runaway) { tired.push(format!("{} rule {j} fatigue {}{}", d.key, b.fatigue, if b.runaway { " RUNAWAY" } else { "" })); } let _ = bi; } }
+    tired.truncate(12);
+    println!("quiet valley, 30 000 ticks, no machine: refused by rule bucket {}, by section lane {}, by global {}; runaways {}; tired rules: {tired:?}", s.denied_rule - s0.denied_rule, s.denied_region - s0.denied_region, s.denied_global - s0.denied_global, s.runaways);
 }

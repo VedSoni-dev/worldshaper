@@ -42,17 +42,18 @@ const CRED_TYPE_GENERIC: u32 = 1;
 const CRED_PERSIST_LOCAL_MACHINE: u32 = 2;
 const ERROR_NOT_FOUND: i32 = 1168;
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
-fn target() -> Vec<u16> { wide("Worldshaper AI key") }
+/// One credential per account name, shown in Credential Manager as "Worldshaper AI key (default)".
+fn target(account: &str) -> Vec<u16> { wide(&format!("Worldshaper AI key ({account})")) }
 
 /// The key as a generic credential of the signed-in user (Control Panel > Credential Manager > Windows Credentials).
 /// Windows encrypts it with the user's sign-in; it does not roam to other PCs.
 pub(crate) struct CredentialStore;
 impl KeyStore for CredentialStore {
-    fn load(&mut self) -> Option<Secret> {
+    fn load(&mut self, account: &str) -> Option<Secret> {
         let mut p: *mut Credential = std::ptr::null_mut();
         // SAFETY: on success `p` is one CREDENTIALW owned by the system until CredFree; the blob is only read inside that window.
         unsafe {
-            if CredReadW(target().as_ptr(), CRED_TYPE_GENERIC, 0, &mut p) == 0 || p.is_null() { return None; }
+            if CredReadW(target(account).as_ptr(), CRED_TYPE_GENERIC, 0, &mut p) == 0 || p.is_null() { return None; }
             let c = &*p;
             let key = if c.blob.is_null() || c.blob_len == 0 || c.blob_len > 2560 { None } else {
                 let bytes = std::slice::from_raw_parts_mut(c.blob, c.blob_len as usize);
@@ -64,8 +65,8 @@ impl KeyStore for CredentialStore {
             key
         }
     }
-    fn save(&mut self, key: &Secret) -> bool {
-        let (target, user, comment) = (target(), wide("default"), wide("Used by Worldshaper to imagine names and stories"));
+    fn save(&mut self, account: &str, key: &Secret) -> bool {
+        let (target, user, comment) = (target(account), wide(account), wide("Used by Worldshaper to imagine names and stories"));
         let mut blob = key.expose().as_bytes().to_vec();
         let cred = Credential { flags: 0, kind: CRED_TYPE_GENERIC, target: target.as_ptr(), comment: comment.as_ptr(), written: [0; 2], blob_len: blob.len() as u32, blob: blob.as_mut_ptr(),
             persist: CRED_PERSIST_LOCAL_MACHINE, attr_count: 0, attrs: std::ptr::null_mut(), alias: std::ptr::null(), user: user.as_ptr() };
@@ -75,9 +76,9 @@ impl KeyStore for CredentialStore {
         std::hint::black_box(&blob);
         ok
     }
-    fn delete(&mut self) -> bool {
+    fn delete(&mut self, account: &str) -> bool {
         // SAFETY: the name is NUL-terminated.
-        unsafe { CredDeleteW(target().as_ptr(), CRED_TYPE_GENERIC, 0) != 0 || std::io::Error::last_os_error().raw_os_error() == Some(ERROR_NOT_FOUND) }
+        unsafe { CredDeleteW(target(account).as_ptr(), CRED_TYPE_GENERIC, 0) != 0 || std::io::Error::last_os_error().raw_os_error() == Some(ERROR_NOT_FOUND) }
     }
 }
 

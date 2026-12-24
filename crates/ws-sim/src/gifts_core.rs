@@ -32,7 +32,7 @@ pub enum GiftData {
     /// A behaviour that must be witnessed before it can be imagined, the word for it, and what it is heard as until then.
     Behaviour { act: Act, word: String, seen: Vec<Seen>, cousins: Vec<String> },
     /// What each level lets you do, and what villagers say for a while after it arrives.
-    Gift { gift: Gift, can: [String; 3], #[serde(default)] gossip: Vec<String> },
+    Gift { gift: Gift, /** one line per level, three of them */ can: Vec<String>, #[serde(default)] gossip: Vec<String> },
     /// No gift before `first` minutes, then at least `gap` minutes between two.
     Pace { first: u16, gap: u16 },
 }
@@ -61,7 +61,7 @@ impl Data {
                 GiftData::Wonder { fact, kind, tag, tenths } => d.wonders.push(WonderDef { fact, kind, tag, tenths }),
                 GiftData::Path { gift, level, key, style, needs, hint, title, text, says, fx, sound, color, wonder } => d.paths.push(PathDef { gift, level, key, style, needs, hint, title, text, says, fx, sound, color, wonder }),
                 GiftData::Behaviour { act, word, seen, cousins } => d.behaviours.push(BehaviourDef { act, key: act_key(act), word, seen, cousins }),
-                GiftData::Gift { gift, can, gossip } => { d.can[gift as usize] = can; d.gossip[gift as usize] = gossip; }
+                GiftData::Gift { gift, can, gossip } => { for (i, line) in can.into_iter().take(3).enumerate() { d.can[gift as usize][i] = line; } d.gossip[gift as usize] = gossip; }
                 GiftData::Pace { first, gap } => { d.first = first; d.gap = gap; }
             }
         }
@@ -193,7 +193,7 @@ impl GiftState {
     /// Turn one event into facts. `me` is where the player stands.
     pub fn observe(&mut self, ev: &Event, w: &dyn WorldRead, me: BlockPos, d: &Data) {
         let reg = w.registry(); let pct = w.dial(Dial::XpWonder); let mine = ev.actor == EntityId::PLAYER; let near = ev.pos.dist2(me) <= 32 * 32;
-        let mut f = |s: &mut Self, key: &str, x: Fact| s.fact(Fact { key: k(key), ..x }, reg, d, pct);
+        let f = |s: &mut Self, key: &str, x: Fact| s.fact(Fact { key: k(key), ..x }, reg, d, pct);
         let at = Fact::new(Sym::NONE, ev.pos); let here = Fact::new(Sym::NONE, me);
         match &ev.kind {
             EventKind::BlockBroken { block } if mine => { self.meet(Thing::block(*block), ev.pos, reg, d, pct); f(self, "broke", at.thing(Thing::block(*block))); }

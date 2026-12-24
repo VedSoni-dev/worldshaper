@@ -164,7 +164,7 @@ impl GameUi {
         }
         if let Some(j) = jump { self.book_sel = j; self.book_law = LawId(0); ui.sound("page"); }
         // The seal on a locked law.
-        if status == Some(LawStatus::Locked) { let p = ui.presence(&tmp!("seal{key}"), true); let c = [pic.x + 18.0, pic.bottom() - 6.0]; ui.seal(c, 23.0 * (1.25 - 0.25 * p), rgb(WAX), key + 2, p); ui.icon(Rect::new(c[0] - 9.0, c[1] - 9.0, 18.0, 18.0), Icon::Lock, rgba(0x4A0F0A, 0.75 * p)); }
+        if status == Some(LawStatus::Locked) { let p = ui.presence(&tmp!("seal{key}"), true); let c = [pic.x + 12.0, pic.bottom() - 22.0]; ui.seal(c, 21.0 * (1.25 - 0.25 * p), rgb(WAX), key + 2, p); ui.icon(Rect::new(c[0] - 9.0, c[1] - 9.0, 18.0, 18.0), Icon::Lock, rgba(0x4A0F0A, 0.75 * p)); }
         // How to undo it: red ink, or wax.
         let Some(x) = law else { return }; let by = rr.bottom() - 36.0; let pinned = self.pinned == Some(x.id);
         let emit = |ui: &mut Ui, s: LawStatus| { ui.emit(UiAction::Command(Command::LawStatus { law: x.id, status: s })); ui.sound("law"); };

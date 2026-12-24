@@ -49,6 +49,8 @@ fn ok(s: &str) -> bool {
     let b = s.as_bytes();
     (4..=14).contains(&b.len()) && b.iter().any(|c| vowel(*c)) && !b.windows(3).any(|w| w[0] == w[1] && w[1] == w[2]) && clean_word(s)
         && !b.windows(5).any(|w| w.iter().all(|c| !vowel(*c)))
+        // A clipped "night" must not start a name.
+        && !(s.starts_with("nig") && !s.starts_with("night"))
 }
 pub fn title(s: &str) -> String { text::title_case(s) }
 

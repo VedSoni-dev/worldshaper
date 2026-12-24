@@ -165,6 +165,8 @@ pub struct Renderer {
     flash_t0: f32,
     hook_error: Option<String>,
     lights: crate::lights::LightSink,
+    /// Where the air has got to on its way to what the biome and laws ask for; `None` = take the next frame's as it is.
+    mood: Option<sky::Mood>,
 }
 
 fn quality_of(s: &AppSettings, step: u8) -> QualityState {
@@ -255,7 +257,7 @@ impl Renderer {
         Ok(Renderer { gpu, surface: init.surface, config: init.config, shared, lay, pipes, targets, sections, lod, passes, settings: s.clone(), q_step: 0, quality, registry: None, materials,
             globals: bytemuck::Zeroable::zeroed(), frame_no: 0, out_size, c1_center: DVec3::ZERO, c1_light: Vec3::Y, c1_valid: false, c1_age: 0, light_prev: Vec3::Y, shake: 0.0, ripple: None, cloud_off: [0.0; 2],
             last: None, timer, thumb, stats: FrameStats::default(), split: CpuSplit::default(), needs_configure: false,
-            rain_center: DVec3::ZERO, rain_valid: false, rain_age: 0, bolt: [0.0, -1.0, 0.0], bolt_prev: 0.0, flash_t0: -1.0e9, hook_error, lights: crate::lights::LightSink::new() })
+            rain_center: DVec3::ZERO, rain_valid: false, rain_age: 0, bolt: [0.0, -1.0, 0.0], bolt_prev: 0.0, flash_t0: -1.0e9, hook_error, lights: crate::lights::LightSink::new(), mood: None })
     }
 
     fn rebuild_targets(&mut self) {

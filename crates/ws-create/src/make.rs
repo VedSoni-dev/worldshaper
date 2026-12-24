@@ -198,13 +198,13 @@ pub struct Draft {
     /// What went in, for reactions that know their ingredients; the look and body of the first thing mixed in.
     pub stock: Vec<Stock>, pub mod_look: Option<Look>, pub mod_body: Option<BodyDef>, pub mod_soft: bool,
     /// -2 tiny .. 3 giant, from the words; the young of the head ("lamb"), for names.
-    pub size: i8, pub young: String, /** the describing word that mattered most, for two-word names */ pub epithet: Option<(u32, String)>,
+    pub size: i8, pub young: String, /** the describing word that mattered most, for two-word names */ pub epithet: Option<(u32, String, Prop)>, /** properties the doing words were about */ pub topics: Vec<Prop>,
 }
 impl Draft {
     pub fn start(c: Creation, head: Stem, seed: u64) -> Draft {
         let p = props(&c); let l = look(&c);
         let inherited = rules(&c).to_vec(); let plain = c.name().to_string(); let stock = vec![Stock::of(&c)];
-        Draft { stock, mod_look: None, mod_body: None, mod_soft: false, size: 0, young: String::new(), epithet: None, c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0, ops: vec![] }
+        Draft { stock, mod_look: None, mod_body: None, mod_soft: false, size: 0, young: String::new(), epithet: None, topics: vec![], c, base_props: p, base_look: l, raw: p, head, plain, mods: vec![], name: None, explicit: vec![], inherited, colours: vec![], pattern: None, negated: vec![], weakness: None, opposition: 0, depth: 1, binder: 0, notes: vec![], does: vec![], revert: None, parents: vec![], words: String::new(), seed, wake: None, react: true, scale: 1.0, ops: vec![] }
     }
     pub fn kind(&self) -> ThingKind { self.c.thing().kind }
     pub fn add(&mut self, p: Prop, d: i16) { let v = (self.raw.get(p) as i16 + d).clamp(0, 100) as u8; self.raw.set(p, v); if d > 0 { self.negated.retain(|x| *x != p); }
@@ -599,7 +599,9 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
             Effect::Damage { kind: DamageKind::Shock, .. } => 0xF5E642, Effect::Damage { kind: DamageKind::Poison, .. } => 0x86C232, Effect::Damage { .. } | Effect::Explode { .. } => 0xC0392B, Effect::Heal { .. } => 0x8CE6A0, Effect::SetLevel { .. } => 0x4FB04A,
             Effect::Feel { mood: Mood::Fear, .. } => 0x4B2E6B, Effect::Feel { mood: Mood::Joy | Mood::Awe, .. } => 0xF2D060, Effect::Feel { .. } => 0x8A5A6A, Effect::Goal { goal: GoalKind::Sleep, .. } => 0x4A5ABA, Effect::Push { .. } | Effect::Teleport { .. } => 0xC8D8EC,
             Effect::Transform { .. } | Effect::SetBlock { .. } => 0xC08AE0, Effect::Weather { .. } => 0x5A8AB8, Effect::ModProp { op: Math::Sub, .. } => 0x6A5A8A, Effect::ModProp { .. } => 0x9AE0C8, _ => return None }));
-        let strongest = elem.iter().filter(|(k, _)| p.get(*k) >= 30).max_by_key(|(k, _)| p.get(*k)).map(|x| x.1);
+        // Light, lift and noise colour a spell only when it carries nothing with more to say.
+        let quiet = |k: Prop| matches!(k, P::Glow | P::Levity | P::Sticky | P::Stealth | P::Loud | P::Charm);
+        let strongest = elem.iter().filter(|(k, _)| p.get(*k) >= 30 && !quiet(*k)).max_by_key(|(k, _)| p.get(*k)).or_else(|| elem.iter().filter(|(k, _)| p.get(*k) >= 30).max_by_key(|(k, _)| p.get(*k))).map(|x| x.1);
         if let Some(t) = by_effect.filter(|_| strongest.is_none()).or(strongest).or(by_effect) { l.base = color::mix(l.base, t, 0.9); }
         l.base = color::clamp_chroma(l.base, 0.26);
     } else {
@@ -643,7 +645,7 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
         (None, true, None) => if adj.is_empty() { "Curio".into() } else { naming::title(&format!("{adj} Curio")) },
     };
     // A strong describing word rides in front of a name coined from what it does: "Golden Boomsheep".
-    if coined && !name.contains(' ') && name.len() <= 11 && d.mods.first().is_some_and(|m| m.0 < 3) && let Some((w, e)) = &d.epithet && *w >= 30 && d.mods.len() >= 2 && !name.to_lowercase().contains(&e[..e.len().min(4)]) { name = format!("{} {name}", naming::title(e)); }
+    if coined && !name.contains(' ') && name.len() <= 11 && d.mods.first().is_some_and(|m| m.0 < 3) && let Some((w, e, top)) = &d.epithet && *w >= 40 && d.mods.len() >= 2 && !d.topics.contains(top) && !name.to_lowercase().contains(&e[..e.len().min(4)]) { name = format!("{} {name}", naming::title(e)); }
     if coined && d.size != 0 && !head.is_empty() {
         let bare = d.mods.is_empty();
         name = match (d.size, bare, kind) {

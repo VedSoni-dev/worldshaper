@@ -569,14 +569,20 @@ fn journeys_follow_paths() {
     for (from, to) in [(BlockPos::new(-35, 101, -65), BlockPos::new(-9, 0, -10)), (BlockPos::new(-21, 101, -79), BlockPos::new(-24, 0, -24)), (BlockPos::new(-15, 101, -109), BlockPos::new(14, 0, 10)), (BlockPos::new(21, 101, -87), BlockPos::new(-76, 0, 16)),
         (BlockPos::new(-24, 100, -24), BlockPos::new(0, 101, -84)), (BlockPos::new(0, 101, -84), BlockPos::new(67, 0, -109)), (BlockPos::new(8, 98, -32), BlockPos::new(-21, 101, -99))] {
         let mut at = from; let mut legs = 0; let mut bridged = false;
-        while (at.x - to.x).pow(2) + (at.z - to.z).pow(2) > 44 * 44 {
+        while (at.x - to.x).pow(2) + (at.z - to.z).pow(2) > 44 * 44 || m.crosses_river(at, to) {
             let leg = m.next_leg(at, to); legs += 1;
             let len = (((leg.x - at.x).pow(2) + (leg.z - at.z).pow(2)) as f32).sqrt();
             assert!(len <= 46.0 && len > 0.5, "a leg of {len} blocks from {at:?} toward {to:?}");
+            if leg == to { break; }
             if crosses(at, leg) { assert!(leg.x.abs() <= 2 && at.x.abs() <= 2, "wading the river from {at:?} to {leg:?}"); bridged = true; }
             at = leg; assert!(legs < 40, "going round in circles from {from:?} to {to:?}");
         }
-        assert_eq!(crosses(from, to), bridged || crosses(at, to), "{from:?} -> {to:?}");
-        assert!(!crosses(at, to) , "the last stretch from {at:?} to {to:?} is across the water");
+        assert_eq!(crosses(from, to), bridged, "{from:?} -> {to:?}");
     }
+}
+#[test]
+#[ignore]
+fn debug_near_day() {
+    let (mut w, mut m) = world(); w.place(EntityId::PLAYER, glam::Vec3::new(600.0, 100.0, 600.0));
+    for h in 0..24 { w.run(&mut m, 1000); let jun = &m.people[who(&m, "jun") as usize]; println!("h{} jun {:?} at {:?} goal {:?} {:?} journey {:?} detour {} | odra {:?} {:?} | gossip {}", h + 7, jun.activity, w.pos(jun.id), jun.goal, jun.goal_at, jun.journey, jun.detour_until, m.people[0].activity, w.pos(m.people[0].id), m.gossip.len()); }
 }

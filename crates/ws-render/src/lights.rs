@@ -68,7 +68,7 @@ impl LightSink {
         for l in &mut self.living { l.age += dt.max(0.0); }
         self.living.retain(|l| l.age < l.ttl);
         self.scratch.clear();
-        let mut score = |l: DynLight, fade: f32, out: &mut Vec<(f32, DynLight)>| {
+        let score = |l: DynLight, fade: f32, out: &mut Vec<(f32, DynLight)>| {
             let d = l.pos.distance(cam);
             if d > REACH + l.radius || fade <= 0.0 { return; }
             let power = (l.color[0] + l.color[1] + l.color[2]) * fade;

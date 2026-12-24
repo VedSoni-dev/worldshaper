@@ -270,7 +270,7 @@ fn t05_fuzzed_definitions_never_break_the_engine() {
                 let mut reg = base.clone();
                 reg.insert(c.clone(), true);
                 reg.rebuild(&[]);
-                let ix = RuleIndex::compile(std::sync::Arc::new(reg), &[]);
+                let ix = RuleIndex::compile(std::sync::Arc::new(reg), &[], &People::default());
                 assert!(!live_signal_cycle(&ix), "cycle survived: {:?}", ix.rejected);
                 cycles += ix.rules.iter().filter(|r| r.dead).count() as u32;
                 if accepted % 1024 == 0 {
@@ -1338,3 +1338,37 @@ fn water_runs_to_the_nearest_drop() {
     assert!(w.cell(bp(7, 11, 43)) == s && w.cell(bp(7, 10, 43)) == s, "the pool closes over the hole");
 }
 
+
+#[test]
+fn seeing_blocks_watching_blocks_and_people_as_hosts() {
+    use Prop::*;
+    let watcher = with_rules(bdef("sunflower", &[(Alive, 20)]), vec![Rule::new(Trigger::Sees { what: Sel::kind(Kinds::PLAYER) }, &[], &[Effect::Count { key: key("c_watched"), delta: 1 }]).cooldown(40)]);
+    let crop = bdef("crop", &[(Alive, 20)]);
+    let raider = species(sdef("raider", &[(Alive, 30)]), vec![Rule::new(Trigger::Sees { what: Sel::tagged(Kinds::BLOCK, sym("crop")) }, &[], &[Effect::Break { at: Where::Other, drop: false }, Effect::Goal { who: Who::Me, goal: GoalKind::Seek, toward: Who::Other, dur: 100 }]).cooldown(100)]);
+    let mut blocks = vec![watcher, crop];
+    blocks[1].tags = vec![sym("crop")];
+    let mut w = rule_world(blocks, vec![raider, sdef("villager", &[(Alive, 50), (Smart, 80)])], vec![]);
+    // laws on people: by kind, by key, by tag, by property; the player has none of the villager's wits
+    let on_dusk = |host: Sel, name: &str| LawRule { host, rule: Rule::new(Trigger::DayPhase(Phase::Dusk), &[], &[Effect::Count { key: key(name), delta: 1 }]) };
+    let sees = LawRule { host: Sel::kind(Kinds::VILLAGER), rule: Rule::new(Trigger::Sees { what: Sel::key(sym("raider")) }, &[], &[Effect::Goal { who: Who::Me, goal: GoalKind::Flee, toward: Who::Other, dur: 100 }]) };
+    w.engine.people.player = Props::of(&[(Alive, 100)]);
+    w.rebuild(None, vec![law(1, "people", vec![on_dusk(Sel::kind(Kinds::VILLAGER), "c_kind"), on_dusk(Sel::key(sym("villager")), "c_key"), on_dusk(Sel::tagged(Kinds::ANY, sym("villager")), "c_tag"),
+        on_dusk(Sel::kind(Kinds::LIVING).needs(Smart, Cmp::Ge, 50), "c_smart"), on_dusk(Sel::kind(Kinds::PLAYER), "c_player"), on_dusk(Sel::kind(Kinds::PLAYER).needs(Smart, Cmp::Ge, 50), "c_never"), sees], vec![])]);
+    let at = |x: i32| Vec3::new(x as f32 + 0.5, 10.0, 8.5);
+    let (v, r, _p) = (w.add_ent(Kinds::VILLAGER, "villager", at(4)), w.add_ent(Kinds::CREATURE, "raider", at(8)), w.add_ent(Kinds::PLAYER, "", at(24)));
+    w.emit(BlockPos::default(), EntityId::NONE, EventKind::DayPhase(Phase::Dusk));
+    w.run(3);
+    assert_eq!(["c_kind", "c_key", "c_tag", "c_smart", "c_player", "c_never"].map(|k| counter(&w, k)), [1, 1, 1, 1, 1, 0]);
+    // a villager sees the raider without anyone reporting it
+    w.run(20);
+    assert_eq!(w.e(v).unwrap().goal, (GoalKind::Flee, r, 100));
+    // the raider finds a crop field by looking, and eats into it
+    w.fill(bp(6, 10, 4), bp(12, 10, 7), cell(&w, "crop"));
+    let field = count_of(&w, "crop");
+    w.run(600);
+    assert!(count_of(&w, "crop") < field && w.e(r).unwrap().goal.0 == GoalKind::Seek, "the raider should have seen and broken crops: {} of {field} left", count_of(&w, "crop"));
+    // a flower that watches notices the player near it, and nobody else
+    w.put(bp(26, 10, 8), cell(&w, "sunflower")); w.put(bp(8, 11, 8), cell(&w, "sunflower"));
+    w.run(400);
+    assert!((2..=10).contains(&counter(&w, "c_watched")), "seen {} times in 400 ticks with a 40 tick cooldown", counter(&w, "c_watched"));
+}

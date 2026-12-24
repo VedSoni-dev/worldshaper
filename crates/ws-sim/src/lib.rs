@@ -16,6 +16,7 @@ pub mod guide;
 pub mod proving;
 // creatures agent
 pub mod entity; pub mod creatures; pub mod path; pub mod spawn; pub mod combat; pub mod villager_body;
+pub mod creature_echo;
 #[cfg(test)] mod tick_trace;
 
 pub use world::{Entity, World};

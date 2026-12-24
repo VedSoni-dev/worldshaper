@@ -94,6 +94,8 @@ def house(key, name, W, D, wall_h=3, ridge='x', roofing=THATCH, base='cobble', w
         s.set(X0 + 1, f + 1, Z1 - 1, 'crate'); s.set(X1 - 1, f + 1, Z1 - 2, ('bench', 'table', 'loom', 'bench')[furn % 4])
         s.set(X1 - 1, f + 1, Z1 - 1, ('barrel', 'chair', 'clay_pot', 'shelf')[furn % 4])
         s.set(mx, f, mz, ('pine_plank', 'pine_plank', 'pine_plank', 'pine_plank')[furn % 4]); s.set(mx, f + 1, mz + 1, ('wool_rug', 'rug_red', 'hide_rug', 'rug_blue', 'reed_mat', 'rug_green')[furn % 6])
+        # the chair set for nobody (story, docs/build/story.md): by the west wall with a place laid in front of it, in every home
+        s.set(X0 + 1, f + 1, Z1 - 2, 'chair'); s.set(X0 + 2, f + 1, Z1 - 2, 'table'); s.marks['chair'] = (X0 + 1, f + 1, Z1 - 2)
     s.set(mx, f + wall_h, mz, 'lantern')
     s.marks['door'] = (mx, f + 1, Z1 + 1); s.marks['in'] = (mx, f + 1, mz)
     if porch:

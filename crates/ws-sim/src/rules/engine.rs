@@ -395,6 +395,8 @@ pub struct Engine {
     pub(crate) scopes: Vec<LawScope>,
     /// Count per rule uid: got past trigger and chance, fired, effects that did something (law audit; off by default).
     pub audit: bool, pub hits: BTreeMap<u64, [u32; 3]>,
+    /// Properties of villagers and of the player for the next compile (set by the world).
+    pub people: People,
     pub(crate) starved: bool, pub(crate) fizzles: u8, notes: u8,
     /// A scan ran into the probe budget: the rule being evaluated cannot know and does not fire.
     pub(crate) scan_cut: bool,
@@ -439,7 +441,7 @@ impl Engine {
     // ------------------------------------------------------------ registry and laws
     /// Recompile after any definition or law change. Budgets, cooldowns and queues survive.
     pub fn compile(&mut self, reg: Arc<Registry>, laws: &[Law]) {
-        let new = RuleIndex::compile(reg, laws);
+        let new = RuleIndex::compile(reg, laws, &self.people);
         // cells that host an `Every` rule or are charge sources are found by scanning: only when that set moved
         let keep = 1 << T_EVERY | BIT_SOURCE;
         let moved = (0..new.nb.max(self.ix.nb)).any(|b| (new.mask_block(BlockId(b as u16)) ^ self.ix.mask_block(BlockId(b as u16))) & keep != 0);
@@ -1130,7 +1132,7 @@ impl Engine {
         let mut list = std::mem::take(&mut self.list); list.clear();
         w.ents(&mut list);
         let (now, seed) = (self.env.now, self.env.seed);
-        let touchy = ix.any_block & (1 << T_TOUCHED) != 0;
+        let (touchy, watched) = (ix.any_block & (1 << T_TOUCHED) != 0, ix.any_block & (1 << T_SEES) != 0);
         for &(id, kind, def) in &list {
             if self.starved { break; }
             let slot = ix.slot_ent(kind, def);
@@ -1148,6 +1150,11 @@ impl Engine {
                     break;
                 }
             }
+            // seeing, twice a second: what creatures see of other beings their own code reports; blocks they
+            // look for, what villagers and the player see, and who comes near a block that watches, are found here
+            let living = kind.0 & Kinds::LIVING.0 != 0;
+            if living && m & (1 << T_SEES) != 0 && (now + id.0 as u64 * 3).is_multiple_of(10) && let Some(e) = w.ent(id) { self.look_around(ix, w, &e, slot); }
+            if living && watched && (now + id.0 as u64 * 7).is_multiple_of(if kind == Kinds::PLAYER { 5 } else { 10 }) && let Some(e) = w.ent(id) { self.be_seen(ix, w, &e); }
             if !random && !every { continue; }
             let ev = Ev::on(Trig::RandomTick, Subject::Ent(id), BlockPos::default());
             let Some(cx) = self.ctx(ix, w, &ev) else { continue };
@@ -1159,6 +1166,49 @@ impl Engine {
             if every { eval::fire(self, ix, w, &cx, &Trig::Every); }
         }
         self.list = list;
+    }
+    /// `Sees` for what the creature code does not report. A host whose `Sees` rule names blocks looks at 24
+    /// cells around it (6 m to the sides, a little up and down): the first that one of its rules names is
+    /// seen, as `Other`. Villagers and the player also see up to four beings or things within 10 m.
+    fn look_around<W: Sim>(&mut self, ix: &RuleIndex, w: &W, e: &EntRef, slot: u32) {
+        let host = Subject::Ent(e.id);
+        let at = BlockPos::from_vec(e.pos + Vec3::new(0.0, 0.5, 0.0));
+        let wants_cells = |r: &Rule| matches!(&r.on, Trigger::Sees { what } if !eval::sel_any(what) && (what.kinds.0 & Kinds::BLOCK.0 != 0 || (what.kinds.0 == 0 && (what.id.is_none() || ix.reg.block_ix.contains_key(&what.id)))));
+        if ix.rules_of(slot, T_SEES).iter().any(|ri| wants_cells(&ix.rules[*ri as usize].rule)) {
+            let h = roll(self.env.seed, self.env.now, e.id.0 as u64, 0x5EE5);
+            'look: for k in 0..24u64 {
+                let r = mix(h ^ k);
+                let p = at.offset((r % 13) as i32 - 6, ((r >> 8) % 6) as i32 - 2, ((r >> 16) % 13) as i32 - 6);
+                let c = w.cell(p);
+                if c.is_air() { continue; }
+                for ri in ix.rules_of(slot, T_SEES) {
+                    if let Trigger::Sees { what } = &ix.rules[*ri as usize].rule.on && wants_cells(&ix.rules[*ri as usize].rule) && eval::sel_cell(self, ix, w, p, what, c) { self.push(Ev::on(Trig::Sees, host, at).by(Subject::Cell(p))); break 'look; }
+                }
+            }
+        }
+        if e.kind.0 & (Kinds::VILLAGER.0 | Kinds::PLAYER.0) != 0 {
+            let mut ids = std::mem::take(&mut self.ids); ids.clear();
+            w.near(e.pos, 10.0, 5, &mut ids);
+            for id in ids.iter().filter(|id| **id != e.id).take(4) { self.push(Ev::on(Trig::Sees, host, at).by(Subject::Ent(*id))); }
+            ids.clear(); self.ids = ids;
+        }
+    }
+    /// A block with a `Sees` rule sees who comes within 5 m, sampled: eight cells around each being (32 around
+    /// the player) are looked at, and a watching block among them gets the trigger with the being as `Other`.
+    fn be_seen<W: Sim>(&mut self, ix: &RuleIndex, w: &W, e: &EntRef) {
+        let at = BlockPos::from_vec(e.pos + Vec3::new(0.0, 0.5, 0.0));
+        // nothing that watches in the sections around: nothing to look for
+        let (lo, hi) = (at.offset(-5, -3, -5).section(), at.offset(5, 3, 5).section());
+        let mut any = false;
+        for sy in lo.y..=hi.y { for sz in lo.z..=hi.z { for sx in lo.x..=hi.x { any |= self.sec(SectionPos::new(sx, sy, sz)).is_some_and(|s| s.mask & (1 << T_SEES) != 0); } } }
+        if !any { return; }
+        let h = roll(self.env.seed, self.env.now, e.id.0 as u64, 0x5EE6);
+        for k in 0..if e.kind == Kinds::PLAYER { 32u64 } else { 8 } {
+            let r = mix(h ^ k);
+            let p = at.offset((r % 11) as i32 - 5, ((r >> 8) % 7) as i32 - 3, ((r >> 16) % 11) as i32 - 5);
+            let c = w.cell(p);
+            if !c.is_air() && ix.mask_block(c.block()) & (1 << T_SEES) != 0 { self.push(Ev::cell(Trig::Sees, p).by(Subject::Ent(e.id))); }
+        }
     }
     /// Enrol the active cells of freshly activated sections (burning, charged, flowing, `Every` hosts).
     fn scan_sections<W: Sim>(&mut self, ix: &RuleIndex, w: &mut W) {

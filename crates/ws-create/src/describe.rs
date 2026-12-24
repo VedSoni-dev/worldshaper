@@ -237,7 +237,7 @@ fn apply_adj(d: &mut Draft, u: &AdjUse, strength: f32) -> bool {
     if e.x > 0 && e.d.is_empty() && e.set.is_empty() && e.pat.is_none() { d.scale *= 1.0 + (e.x as f32 / 100.0 - 1.0) * m; any = true; }
     // Size words name by size ("Wee Lamb", "Great Wolf"), not as one more stem.
     if let (Some((_, v)), true) = (e.set.iter().find(|x| x.0 == P::Size), strength >= 1.0) { d.size = match *v { 0..=8 => -2, 9..=30 => -1, 31..=64 => 1, 65..=89 => 2, _ => 3 }; return any; }
-    let (a, b) = e.stem(); if a != "plain" { d.mods.push((3, weight.max(20), Stem::new(a, b))); if strength >= 1.0 && weight >= 25 && !e.word().contains(' ') && e.word().len() <= 8 && d.epithet.as_ref().is_none_or(|x| x.0 < weight) { d.epithet = Some((weight, e.word().to_string())); } }
+    let (a, b) = e.stem(); if a != "plain" { d.mods.push((3, weight.max(20), Stem::new(a, b))); if strength >= 1.0 && weight >= 40 && !e.word().contains(' ') && d.epithet.as_ref().is_none_or(|x| x.0 < weight) && let Some(top) = e.d.iter().copied().max_by_key(|x| x.1.abs()).map(|x| x.0).or(e.set.first().map(|x| x.0)).filter(|k| *k != P::Alive) { d.epithet = Some((weight, e.word().to_string(), top)); } }
     any
 }
 
@@ -432,6 +432,9 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         else if kind != ThingKind::Creature && kind != ThingKind::Spell && (u.e.set.iter().any(|x| x.0 == P::Size) || u.e.d.iter().any(|x| x.0 == P::Size)) { d.notes.push(format!("{} is always the same size; \"{}\" changed its weight instead.", capital(&acts::article(&kname)), u.e.word())); if u.e.set.iter().any(|x| x.0 == P::Size && x.1 < 30) { d.add(P::Mass, -20); } }
     }
 
+    // The describing word as it was typed ("shy", not the entry's first synonym) is what a name may carry.
+    if let Some(ep) = d.epithet.as_mut() && let Some(t) = p.toks.iter().find(|t| t.lex.is_some_and(|e| e.c == Class::Adj && e.word() == ep.1) && !t.hit.negated) { if !t.text.contains(' ') && (3..=9).contains(&t.text.len()) && naming::clean_word(&t.text) { ep.1 = t.text.clone(); } else if ep.1.len() > 9 { d.epithet = None; } }
+
     // Clauses.
     let mut conditional: Vec<String> = Vec::new();
     for (ci, c) in p.clauses.iter().enumerate() {
@@ -444,7 +447,7 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
                 if timed && matches!(kind, ThingKind::Creature | ThingKind::Item) && !u.neg && let Some((prop, dv)) = u.e.d.iter().copied().max_by_key(|x| x.1.abs()) {
                     let mut ok = false;
                     for (w, t) in &whens { if let Some(r) = self_mod(*w, t.as_ref().map(|t| t.sel.clone()), prop, (dv as f32 * u.mult) as i16, kind, reg) { d.explicit.push(r); ok = true; conditional.push(format!("is {} only {}", u.e.word(), w.label(t.as_ref().map(|t| t.label.as_str()).unwrap_or(""), kind))); } }
-                    if ok { let (a, b) = u.e.stem(); let st = timely(whens.iter().map(|x| x.0), &Stem::new(a, b)); d.mods.push((2, 75, st)); continue; }
+                    if ok { let (a, b) = u.e.stem(); let st = if d.head.is_empty() { Stem::new(a, b) } else { timely(whens.iter().map(|x| x.0), &Stem::new(a, b)) }; d.mods.push((2, 75, st)); continue; }
                 }
                 if timed && kind == ThingKind::Block && !u.neg { d.notes.push(format!("A block cannot change with the hour, so it is always {}.", u.e.word())); }
                 if !apply_adj(d, u, 1.0) && !u.neg { d.notes.push(format!("\"{}\" means little for {}.", u.e.word(), acts::article(&kname))); }
@@ -509,7 +512,8 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         }
         if c.target.is_empty() && !c.target.unknown.is_empty() { d.notes.push(format!("I do not know what \"{}\" is, so it {} whatever it can.", c.target.unknown.join(" "), cl.act.verb())); }
         let made = matches!(cl.act, Act::Drop | Act::Spawn | Act::Transform | Act::Trail) && things[ci].is_some();
-        if d.behave(&cl, reg, true) { if made { d.mods.push((1, 50, stem)); } else { let st = timely(hours.into_iter(), &stem); d.mods.push((2, 80, st)); } }
+        let topics: Vec<Prop> = v.d.iter().map(|x| x.0).chain(acts::own_props(cl.act, kind).iter().map(|x| x.0)).collect();
+        if d.behave(&cl, reg, true) { d.topics.extend(topics); if made { d.mods.push((1, 50, stem)); } else { let st = if d.head.is_empty() { stem.clone() } else { timely(hours.into_iter(), &stem) }; let w = if st != stem { 85 } else { 80 }; d.mods.push((2, w, st)); } }
     }
     for s in conditional { d.does.push(s); }
     for (w, _) in &p.loose_whens { d.notes.push(format!("Nothing was said to happen {}.", w.label("", kind))); }

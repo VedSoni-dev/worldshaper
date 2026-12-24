@@ -10,6 +10,7 @@ pub const T_EVERY: usize = 1;
 pub const T_PLACED: usize = 2;
 pub const T_NEIGHBOR: usize = 4;
 pub const T_TOUCHED: usize = 5;
+pub const T_SEES: usize = 18;
 pub const T_FLAG_SET: usize = 11;
 pub const T_FLAG_CLEARED: usize = 12;
 pub const T_LEVEL_MAX: usize = 13;
@@ -99,8 +100,11 @@ fn air_registry() -> Arc<Registry> {
     Arc::new(r)
 }
 impl Default for RuleIndex {
-    fn default() -> Self { RuleIndex::compile(air_registry(), &[]) }
+    fn default() -> Self { RuleIndex::compile(air_registry(), &[], &People::default()) }
 }
+/// What villagers and the player are made of, for law selectors that test properties (they are not species).
+#[derive(Clone, Copy, Default)]
+pub struct People { pub villager: Props, pub player: Props }
 
 /// The compiled index, shared. The default is one empty index for everybody, so that an `Engine::default()`
 /// (made every time the engine is taken out of the world) allocates nothing.
@@ -165,7 +169,7 @@ impl RuleIndex {
     #[inline] pub fn free_level(&self, b: BlockId) -> bool { self.mask_block(b) & (BIT_FLUID | BIT_ORIENT) == 0 }
     #[inline] pub fn oriented(&self, b: BlockId) -> bool { self.mask_block(b) & BIT_ORIENT != 0 }
 
-    pub fn compile(reg: Arc<Registry>, laws: &[Law]) -> RuleIndex {
+    pub fn compile(reg: Arc<Registry>, laws: &[Law], people: &People) -> RuleIndex {
         let (nb, ns, ni, nsp) = (reg.blocks.len(), reg.species.len(), reg.items.len(), reg.spells.len());
         let total = nb + ns + ni + nsp + 2;
         let (villager_slot, player_slot) = (total - 2, total - 1);
@@ -186,8 +190,10 @@ impl RuleIndex {
         act.sort_by_key(|w| w.id);
         act.truncate(l::ACTIVE_LAWS);
         let first_law_rule = rules.len();
-        let person = |key: &str| reg.species_ix.get(&Sym::new(key)).map(|i| (reg.species[*i as usize].tags.clone(), reg.eff_species.get(*i as usize).copied().unwrap_or_default())).unwrap_or_default();
-        let (villager, player) = (person("villager"), person("player"));
+        // a villager or the player: the species of that name when the content has one, else their own properties;
+        // either way they carry their name as key and as tag
+        let person = |key: &str, own: Props| { let k = Sym::new(key); let (mut tags, props) = reg.species_ix.get(&k).map(|i| (reg.species[*i as usize].tags.clone(), reg.eff_species.get(*i as usize).copied().unwrap_or(own))).unwrap_or((Vec::new(), own)); if !tags.contains(&k) { tags.push(k); } (k, tags, props) };
+        let (villager, player) = (person("villager", people.villager), person("player", people.player));
         for w in act {
             let s = strength(w);
             for (j, lr) in w.rules.iter().take(l::RULES_PER_LAW).enumerate() {
@@ -209,9 +215,8 @@ impl RuleIndex {
                 if h.kinds.matches(Kinds::SPELL) {
                     for (i, d) in reg.spells.iter().enumerate() { if h.matches(Kinds::SPELL, d.key, &d.tags, &d.props) { per[nb + ns + ni + i].push((t, idx)); } }
                 }
-                // people are matched by kind alone unless the selector names a key
-                if h.kinds.0 & Kinds::VILLAGER.0 != 0 && h.matches(Kinds::VILLAGER, if h.id.is_some() { Sym::new("villager") } else { Sym::NONE }, &villager.0, &villager.1) { per[villager_slot].push((t, idx)); }
-                if h.kinds.0 & Kinds::PLAYER.0 != 0 && h.matches(Kinds::PLAYER, if h.id.is_some() { Sym::new("player") } else { Sym::NONE }, &player.0, &player.1) { per[player_slot].push((t, idx)); }
+                if h.matches(Kinds::VILLAGER, villager.0, &villager.1, &villager.2) { per[villager_slot].push((t, idx)); }
+                if h.matches(Kinds::PLAYER, player.0, &player.1, &player.2) { per[player_slot].push((t, idx)); }
             }
         }
         let law_rules = (rules.len() - first_law_rule) as u32;

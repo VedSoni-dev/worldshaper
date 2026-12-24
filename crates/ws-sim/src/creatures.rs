@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ws_types::*;
 
+/// Props a young animal takes from its parents (blended, +-3), and how far a line may drift from its kind.
+pub const INHERITED: &[Prop] = &[Prop::Speed, Prop::Jump, Prop::Size, Prop::Strength, Prop::Armor, Prop::Sharp, Prop::Mass, Prop::Aggressive, Prop::Fearful, Prop::Social, Prop::Curious, Prop::Tameable, Prop::Smart, Prop::Senses, Prop::Stealth, Prop::Nocturnal, Prop::Hunger, Prop::Flammable, Prop::Toxic, Prop::Glow, Prop::Dread, Prop::Charm, Prop::Swimming];
+pub const INHERIT_REACH: i32 = 25;
+
 /// Ticks a creature shows its attack before it lands, and rests after.
 pub const WINDUP: u16 = 8;
 pub const RECOVER: u16 = 12;
@@ -34,6 +38,8 @@ pub struct CreatureState {
     pub seeded: bool,
     /// Middle and radius of where villagers live; wild hunters keep out. Radius 0 = no village loaded.
     pub village: [f32; 3], pub village_r: f32,
+    /// Places where a kind was wiped out and what took its place (spawn.rs), newest last.
+    pub niches: Vec<spawn::Niche>,
     /// Running totals for tests, the bench and the Director.
     pub births: u32, pub kills_by_creatures: u32, pub spawned: u32, pub folded: u32,
     #[serde(skip)] pub scratch: Scratch,
@@ -140,6 +146,14 @@ fn update(w: &mut World, e: &mut Entity, sc: &mut Scratch, pl: &Pl, dt: u32) {
     let tk = w.tick + e.id.0 as u64;
     e.brain.t = e.brain.t.saturating_add(dt as u16); e.brain.cd = e.brain.cd.saturating_sub(dt as u16);
     if e.brain.foe.0 != 0 && w.tick >= e.brain.foe_until { e.brain.foe = EntityId::NONE; }
+    // beaten low and then left alone for a while: it was spared, and it knows by whom
+    if e.brain.has(bit::WAS_LOW) && w.tick > e.hurt_at + 400 {
+        e.brain.set(bit::WAS_LOW, false);
+        if let Some(m) = e.brain.memo.iter().filter(|m| m.what == M_HURT).max_by_key(|m| m.at).copied() && tgt(w, pl, m.who).is_some() {
+            e.brain.remember(m.who, M_SPARED, w.tick); if e.brain.foe == m.who { e.brain.foe = EntityId::NONE; }
+            note(w, e.id, e.pos, sym!("animal_spared"));
+        }
+    }
     if e.brain.has(bit::FORCED) {
         e.goal_ticks = e.goal_ticks.saturating_sub(dt as u16);
         if e.goal_ticks == 0 { e.brain.set(bit::FORCED, false); e.brain.go(State::Idle); e.target = EntityId::NONE; e.speed_pct = 100; }
@@ -164,7 +178,11 @@ fn needs(w: &mut World, e: &mut Entity, k: &Kind) {
     e.hunger_pct = (e.brain.food / 100) as u8;
     if e.hp < e.hp_max && e.hp > 0 && e.brain.food >= 6000 && w.tick > e.hurt_at + 100 && rng.below(2) == 0 { e.hp += 1; }
     let age = w.tick.saturating_sub(e.born);
-    if e.brain.has(bit::BABY) && age * w.dial(Dial::GrowthRate).max(10) as u64 / 100 >= (101 - p.get(Prop::Growth).min(100) as u64) * 240 { e.brain.set(bit::BABY, false); refresh_body(e, k); }
+    if e.brain.has(bit::BABY) && age * w.dial(Dial::GrowthRate).max(10) as u64 / 100 >= (101 - p.get(Prop::Growth).min(100) as u64) * 240 {
+        e.brain.set(bit::BABY, false); refresh_body(e, k);
+        // an orphan grows up marked by it: the hunters bolder, the hunted warier
+        if e.brain.has(bit::ORPHAN) { let pr = if k.bits & K_HUNTER != 0 { Prop::Aggressive } else { Prop::Fearful }; let v = (e.props.get(pr) + 20).min(95); e.props.set(pr, v); note(w, e.id, e.pos, sym!("orphan_grown")); }
+    }
     let aging = p.get(Prop::Aging) as u64;
     if aging > 0 && age > (101 - aging.min(100)) * 2400 { combat::die(w, e, EntityId::NONE, DamageKind::Hunger); return; }
     if e.flags & Flag::Burning as u8 != 0 { if e.in_water { e.flags &= !(Flag::Burning as u8); } else { combat::hurt_ent(w, e, 1, DamageKind::Fire, EntityId::NONE); } }
@@ -212,6 +230,26 @@ fn breed(w: &mut World, e: &mut Entity, rng: &mut Rng) {
     let o = &mut w.ents.list[m]; o.brain.breed_at = rest; o.brain.food = o.brain.food.saturating_sub(1500);
     if e.owner.0 != 0 && let Some(c) = w.ents.get_mut(id) { c.owner = e.owner; c.persist = true; c.brain.trust = 100; }
     if e.brain.pack != 0 && let Some(c) = w.ents.get_mut(id) { c.brain.pack = e.brain.pack; c.brain.home = e.brain.home; }
+    // real inheritance: the young one is its parents blended, a little changed, within reach of its kind
+    let (pa, pb) = (e.props, w.ents.list[m].props);
+    let (ra, rb, fa, fb, ga, gb) = (e.brain.resist, w.ents.list[m].brain.resist, e.brain.fear_item, w.ents.list[m].brain.fear_item, e.brain.generation, w.ents.list[m].brain.generation);
+    let base = w.reg.eff_species.get(def as usize).copied().unwrap_or(pa);
+    let grudge = e.brain.resents(EntityId::PLAYER) || w.ents.list[m].brain.resents(EntityId::PLAYER);
+    let mut marked = false;
+    if let Some(c) = w.ents.get_mut(id) {
+        for &p in INHERITED {
+            let i = p as usize; if base.0[i] == 0 && pa.0[i] == 0 && pb.0[i] == 0 { continue; }
+            let mid = (pa.0[i] as i32 + pb.0[i] as i32 + rng.below(2) as i32) / 2 + rng.range(-3, 3);
+            c.props.0[i] = mid.clamp((base.0[i] as i32 - INHERIT_REACH).max(if base.0[i] > 0 { 1 } else { 0 }), (base.0[i] as i32 + INHERIT_REACH).min(100)) as u8;
+        }
+        // what the parents survived: each resistance passes on two times in three; so does the fear of the weapon
+        for b in 0..10u16 { let bitv = 1 << b; if (ra | rb) & bitv != 0 && rng.below(3) != 0 { c.brain.resist |= bitv; marked = true; } }
+        let f = if fa.is_some() { fa } else { fb }; if f.is_some() && rng.below(3) != 0 { c.brain.fear_item = f; marked = true; }
+        if grudge { let v = (c.props.get(Prop::Fearful) + 8).min((base.get(Prop::Fearful) as i32 + INHERIT_REACH).min(100) as u8); c.props.set(Prop::Fearful, v); }
+        c.brain.generation = ga.max(gb).saturating_add(1);
+        let k = w.creatures.kinds.get(def as usize).copied().unwrap_or_default(); refresh_body(c, &k); c.hp = c.hp_max;
+    }
+    if marked { note(w, id, at, sym!("born_marked")); }
     w.creatures.births += 1;
     w.emit(BlockPos::from_vec(at), me, EventKind::Born { who: id, species: e.species });
     w.fx(at + Vec3::Y * 0.8, sym!("hearts"), 0, 3);
@@ -220,7 +258,7 @@ fn breed(w: &mut World, e: &mut Entity, rng: &mut Rng) {
 // ---------------------------------------------------------------- think: perception and choice of state
 
 #[derive(Default)]
-struct Seen { threat: Option<(f32, EntityId)>, prey: Option<(f32, EntityId)>, enemy: Option<(f32, EntityId)>, food: Option<(f32, EntityId)>, herd_n: u32, herd_c: Vec3, alarm: EntityId, foe_seen: bool, item: bool, adult: Option<(f32, EntityId)>, sniff: Option<(f32, EntityId)>, seen: ArrayVec<EntityId, 6> }
+struct Seen { threat: Option<(f32, EntityId)>, prey: Option<(f32, EntityId)>, enemy: Option<(f32, EntityId)>, food: Option<(f32, EntityId)>, herd_n: u32, herd_c: Vec3, alarm: EntityId, foe_seen: bool, item: bool, adult: Option<(f32, EntityId)>, sniff: Option<(f32, EntityId)>, loot: Option<(f32, EntityId)>, shield: bool, kin_on: Option<(EntityId, EntityId)>, seen: ArrayVec<EntityId, 6> }
 #[inline] fn nearer(slot: &mut Option<(f32, EntityId)>, d: f32, id: EntityId) { if slot.is_none_or(|t| d < t.0) { *slot = Some((d, id)); } }
 fn chase(e: &mut Entity, id: EntityId, stalk: bool) {
     if e.target != id || !matches!(e.brain.state, State::Chase | State::Attack | State::Circle | State::Stalk) { e.brain.go(if stalk { State::Stalk } else { State::Chase }); e.target = id; }
@@ -248,6 +286,8 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
             match o.kind {
                 EntKind::Creature => {
                     if o.def == my_def { s.herd_n += 1; s.herd_c += o.pos; if !o.brain.has(bit::BABY) { nearer(&mut s.adult, d, o.id); }
+                        if o.brain.has(bit::SHIELD) { s.shield = true; }
+                        if o.target.0 != 0 && matches!(o.brain.state, State::Chase | State::Attack | State::Circle | State::Stalk) && s.kin_on.is_none() { s.kin_on = Some((o.id, o.target)); }
                         if o.brain.state == State::Flee && o.target.0 != 0 && s.alarm.is_none() { s.alarm = o.target; } return; }
                     if s.seen.len() < 4 { s.seen.push(o.id); }
                     if o.id == foe { s.foe_seen = true; }
@@ -266,7 +306,9 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
                 }
                 EntKind::Item => {
                     if !s.item { s.item = true; s.seen.push(o.id); }
-                    if reg.props(o.stack.thing).has(Prop::Edible) { nearer(&mut s.sniff, d, o.id); }
+                    let ip = reg.props(o.stack.thing);
+                    if ip.has(Prop::Edible) { nearer(&mut s.sniff, d, o.id); }
+                    else if now > o.born + 100 && (ip.get(Prop::Value) as u32 + ip.get(Prop::Magic) as u32 + ip.get(Prop::Sharp) as u32 + ip.get(Prop::Glow) as u32 + ip.get(Prop::Charm) as u32) >= 20 { nearer(&mut s.loot, d, o.id); }
                     if wants_item && now > o.born + 20 && reg.props(o.stack.thing).has(Prop::Edible) && is_meat(reg, o.stack.thing) == hunter { nearer(&mut s.food, d, o.id); }
                 }
                 _ => {}
@@ -279,9 +321,12 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     if p_seen {
         if s.seen.is_full() { s.seen.pop(); } s.seen.push(EntityId::PLAYER);
         let dread = pl.props.get(Prop::Dread);
+        let trusts = e.brain.trusts(EntityId::PLAYER);
         if foe == EntityId::PLAYER { s.foe_seen = true; nearer(&mut s.threat, pd, EntityId::PLAYER); }
+        // it knows this one hurt it, or carries the thing that nearly killed it or its line
+        else if !trusts && owner != EntityId::PLAYER && (e.brain.resents(EntityId::PLAYER) || (e.brain.fear_item.is_some() && e.brain.fear_item == pl.held)) && fear + 20 > aggr { nearer(&mut s.threat, pd, EntityId::PLAYER); }
         else if dread > aggr && dread as f32 / 8.0 >= pd { nearer(&mut s.threat, pd, EntityId::PLAYER); }
-        if enraged && pl.prey && aggr > dread && owner != EntityId::PLAYER { nearer(&mut s.enemy, pd, EntityId::PLAYER); }
+        if enraged && pl.prey && aggr > dread && owner != EntityId::PLAYER && !trusts { nearer(&mut s.enemy, pd, EntityId::PLAYER); }
     }
     // rule triggers ride on this pass
     let at = BlockPos::from_vec(pos);
@@ -298,13 +343,23 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
         for y in (gy + 1)..=top { if w.flags(BlockPos::new(c.x, y, c.z)) & P_SOLID != 0 { top = (y - 2).max(gy); break; } }
         e.brain.alt = top as f32;
     }
+    // one of its own stands in the way for whoever it is after: most of the pack will not go through it
+    if s.shield && e.target.0 != 0 && matches!(st0, State::Chase | State::Attack | State::Circle | State::Stalk) && foe != e.target && !e.brain.resents(e.target) && w.rng(me.0 as u64, 0x7368).below(100) < p.get(Prop::Social).max(40) as u32 {
+        e.brain.set(bit::FORCED, false); e.brain.go(State::Idle); e.target = EntityId::NONE; e.brain.cd = 200; e.goal_ticks = 0; return;
+    }
     if e.brain.has(bit::FORCED) { return; }
+    // spared by someone its own kind now hunts: it puts itself between them
+    if let Some((att, victim)) = s.kin_on && e.brain.trusts(victim) && e.brain.recalls(victim, M_SPARED).is_some() && let (Some(a), Some(v)) = (tgt(w, pl, att), tgt(w, pl, victim)) {
+        if !e.brain.has(bit::SHIELD) { note(w, me, pos, sym!("animal_shielded")); }
+        e.brain.go(State::Guard); e.brain.set(bit::SHIELD, true); e.brain.home = BlockPos::from_vec(v.pos + (a.pos - v.pos).normalize_or_zero() * 2.5); e.target = att; e.brain.cd = 100; return;
+    } else if e.brain.has(bit::SHIELD) && e.brain.cd == 0 { e.brain.set(bit::SHIELD, false); e.brain.go(State::Idle); let h = BlockPos::from_vec(pos); e.brain.home = h; }
+    if e.brain.has(bit::SHIELD) { return; }
     if me == pl.mounted { if !matches!(st0, State::Idle | State::Act) { e.brain.go(State::Idle); } return; }
     let mut rng = w.rng(me.0 as u64, 0x7468);
     let fighting = matches!(st0, State::Chase | State::Attack | State::Circle | State::Stalk);
     // 1. run
     let mut flee = None;
-    if fear > aggr { flee = s.threat.map(|t| t.1); if flee.is_none() && s.alarm.0 != 0 && rng.below(100) < p.get(Prop::Social) as u32 { flee = Some(s.alarm); } }
+    if fear > aggr || (s.threat.is_some_and(|t| t.1 == EntityId::PLAYER) && foe != EntityId::PLAYER && fear + 20 > aggr) { flee = s.threat.map(|t| t.1); if flee.is_none() && s.alarm.0 != 0 && rng.below(100) < p.get(Prop::Social) as u32 { flee = Some(s.alarm); } }
     else if fighting && aggr < 100 && hp_pct + aggr as u32 <= 100 { flee = Some(e.target); }
     if let Some(t) = flee {
         if st0 != State::Flee { e.brain.go(State::Flee); } else { e.brain.t = 0; }
@@ -327,14 +382,40 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     }
     // 2. hit back
     if s.foe_seen && aggr >= fear && k.dmg > 0 { chase(e, foe, false); return; }
-    // 3. tame animals serve their owner
-    if owner == EntityId::PLAYER {
-        let pf = w.creatures.pet_foe;
-        if pf.0 != 0 && pf != me && now < w.creatures.pet_foe_until && k.dmg > 0 && tgt(w, pl, pf).is_some_and(|t| t.pos.distance(pos) < 24.0) { chase(e, pf, false); return; }
+    // 3. tame animals serve their owner; left behind they wait, then search, and mourn the dead
+    if owner.0 != 0 {
+        let op = tgt(w, pl, owner); let od = op.map(|t| t.pos.distance(pos)).unwrap_or(f32::MAX);
+        if owner == EntityId::PLAYER {
+            let pf = w.creatures.pet_foe;
+            if pf.0 != 0 && pf != me && now < w.creatures.pet_foe_until && k.dmg > 0 && tgt(w, pl, pf).is_some_and(|t| t.pos.distance(pos) < 24.0) { chase(e, pf, false); return; }
+        }
         if fighting { return; }
-        if e.brain.has(bit::STAY) { e.brain.go(State::Idle); return; }
-        if pl.alive && pd > 40.0 && let Some(q) = path::settle(w, BlockPos::from_vec(pl.pos + Vec3::new(1.5, 0.5, 1.5)), &Caps::BEAST) { e.pos = Vec3::new(q.x as f32 + 0.5, q.y as f32, q.z as f32 + 0.5); e.prev = e.pos; e.vel = Vec3::ZERO; }
-        if pl.alive && pd > 5.0 { e.brain.go(State::Follow); e.target = owner; return; }
+        let day = w.settings.ticks_per_day();
+        if op.is_some() && od <= 40.0 {
+            if e.brain.pet != PET_WITH { e.brain.pet = PET_WITH; e.mood = Mood::Joy; e.mood_strength = 90; w.fx(pos + Vec3::Y * e.height, sym!("hearts"), 0, 6); note(w, me, pos, sym!("pet_reunited")); }
+            else if e.mood == Mood::Joy && e.mood_strength > 0 { e.mood_strength = e.mood_strength.saturating_sub(5); }
+            e.brain.owner_seen = now;
+            if e.brain.has(bit::STAY) { e.brain.go(State::Idle); return; }
+            if od > 5.0 { e.brain.go(State::Follow); e.target = owner; return; }
+        } else if !hungry {
+            // the owner is out of reach, dead, or gone for good
+            let gone = if owner == EntityId::PLAYER { !pl.alive } else { w.ents.get(owner).is_none() };
+            let phase = if gone { PET_MOURNS } else if now > e.brain.owner_seen + day { PET_SEARCHES } else { PET_WAITS };
+            if e.brain.pet != phase {
+                if e.brain.pet == PET_WITH { e.brain.home = BlockPos::from_vec(pos); if e.brain.owner_seen == 0 { e.brain.owner_seen = now; } }
+                if gone && owner == EntityId::PLAYER { e.brain.home = BlockPos::from_vec(pl.pos); }
+                e.brain.pet = phase; e.mood = if phase == PET_WAITS { Mood::Curiosity } else { Mood::Sorrow }; e.mood_strength = if phase == PET_MOURNS { 100 } else { 60 };
+                note(w, me, pos, match phase { PET_WAITS => sym!("pet_waits"), PET_SEARCHES => sym!("pet_searches"), _ => sym!("pet_mourns") });
+            }
+            let h = e.brain.home.center(); let hd = hdist(h, pos);
+            if phase == PET_SEARCHES && st0 == State::Idle && e.brain.t > 200 && let Some(d) = pick_wander(w, e, k, &mut rng, 30.0) { e.brain.go(State::Wander); e.brain.set_dest(d); return; }
+            if st0 == State::Wander && phase == PET_SEARCHES && hd < 34.0 { return; }
+            if hd > 2.5 { if st0 != State::Return { e.brain.go(State::Return); e.brain.set_dest(Vec3::new(h.x, e.brain.home.y as f32, h.z)); } return; }
+            if st0 != State::Idle { e.brain.go(State::Idle); }
+            e.brain.set(bit::SIT, true);
+            if phase == PET_MOURNS && e.tier == 0 && rng.below(60) == 0 { w.sound(pos, k.voice, 0.7, 0.7); w.fx(pos + Vec3::Y * e.height, sym!("tears"), 0, 2); }
+            return;
+        }
     }
     // 4. rage
     if let Some((_, t)) = s.enemy { chase(e, t, false); return; }
@@ -349,6 +430,10 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     // 6. food lying about
     if let Some((_, t)) = s.food { if st0 != State::Take || e.target != t { e.brain.go(State::Take); e.target = t; } return; }
     if st0 == State::Take { return; }
+    // bright, strange and precious things get carried off by the curious; the clever ones use them
+    if let Some((_, it)) = s.loot && e.stack.is_empty() && e.brain.cd == 0 && p.get(Prop::Curious) >= 50 && p.has(Prop::Speed) && owner.is_none() {
+        e.brain.go(State::Take); e.brain.set(bit::CURIO, true); e.target = it; return;
+    }
     // the young keep to a grown one of their kind
     if e.brain.has(bit::BABY) && let Some((d, a)) = s.adult && (d > 3.5 || (st0 == State::Follow && e.target == a && d > 2.0)) && fill >= 30 {
         if st0 != State::Follow || e.target != a { e.brain.go(State::Follow); e.target = a; }
@@ -396,7 +481,7 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
     }
     let cur = p.get(Prop::Curious) as u32;
     let in_village = w.creatures.village_r > 0.0 && hdist(pl.pos, Vec3::from(w.creatures.village)) < w.creatures.village_r + 20.0;
-    if cur > 0 && p_seen && pd > 4.0 && e.brain.cd == 0 && fear as u32 <= cur && !(hunter && in_village) && rng.below(400) < cur { e.brain.go(State::Follow); e.brain.set(bit::CURIO, true); e.target = EntityId::PLAYER; return; }
+    if cur > 0 && p_seen && pd > 4.0 && e.brain.cd == 0 && fear as u32 <= cur && !(hunter && in_village) && rng.below(400) < cur * if e.brain.trusts(EntityId::PLAYER) { 4 } else { 1 } { e.brain.go(State::Follow); e.brain.set(bit::CURIO, true); e.target = EntityId::PLAYER; return; }
     let vr = w.creatures.village_r; let village = Vec3::from(w.creatures.village);
     let pack = e.brain.pack as usize;
     let range = if pack != 0 { w.creatures.packs.get(pack - 1).map(|p| p.r as f32).unwrap_or(40.0) } else { 40.0 };
@@ -583,8 +668,9 @@ fn act(w: &mut World, e: &mut Entity, k: &Kind, sc: &mut Scratch, pl: &Pl, dt: u
             }
         },
         State::Guard => {
-            let h = e.brain.home.center();
-            if hdist(h, e.pos) > 3.0 { go = Some((h, 0.5, 1.0)); }
+            let h = e.brain.home.center(); let shield = e.brain.has(bit::SHIELD);
+            if hdist(h, e.pos) > if shield { 1.0 } else { 3.0 } { go = Some((h, if shield { 1.0 } else { 0.5 }, 0.6)); }
+            if shield && let Some(t) = tgt(w, pl, e.target) { face = Some(t.pos); anim = Anim::Attack; }
         }
     }
     let st = e.brain.state;
@@ -667,9 +753,10 @@ fn take_item(w: &mut World, e: &mut Entity, k: &Kind) {
         fire(w, &Trigger::Ate { what: Sel::default() }, e.id, e.block_pos(), e.target);
         if e.tier == 0 { w.sound(e.pos, sym!("eat"), 0.5, 1.0); }
         e.brain.go(State::Idle); e.target = EntityId::NONE;
-    } else if e.brain.has(bit::FORCED) && !e.brain.has(bit::CARRY) && e.stack.is_empty() {
+    } else if (e.brain.has(bit::FORCED) || e.brain.has(bit::CURIO)) && !e.brain.has(bit::CARRY) && e.stack.is_empty() {
         let Some(o) = w.ents.get_mut(e.target) else { return };
         e.stack = std::mem::take(&mut o.stack); o.alive = false;
+        note(w, e.id, e.pos, sym!("animal_took_item"));
         e.brain.go(State::Return); e.brain.set(bit::CARRY, true); let h = e.brain.home.center(); e.brain.set_dest(h); e.target = EntityId::NONE;
     } else { e.brain.go(State::Idle); e.target = EntityId::NONE; }
 }
@@ -681,7 +768,10 @@ fn strike(w: &mut World, e: &Entity, k: &Kind, pl: &Pl, t: &Tgt, reach: f32) {
     if !ok { return; }
     let mut dmg = k.dmg as u32; if e.brain.has(bit::BABY) { dmg /= 2; }
     if dmg == 0 || (e.target == EntityId::PLAYER && !pl.prey) || w.creatures.blows.len() >= 256 { return; }
-    let kind = if e.props.get(Prop::Sharp) >= 15 { DamageKind::Pierce } else { DamageKind::Blunt };
+    // a clever animal uses what it carries
+    let ip = if !e.stack.is_empty() && e.props.get(Prop::Smart) >= 30 { w.reg.props(e.stack.thing) } else { Props::EMPTY };
+    dmg += ip.get(Prop::Sharp) as u32 / 10 + ip.get(Prop::Strength) as u32 / 5;
+    let kind = if e.props.get(Prop::Sharp).max(ip.get(Prop::Sharp)) >= 15 { DamageKind::Pierce } else { DamageKind::Blunt };
     w.creatures.blows.push(combat::Blow { who: e.target, by: e.id, amount: dmg as u16, kind, toxic: e.props.get(Prop::Toxic) });
 }
 
@@ -876,7 +966,7 @@ pub fn use_on(w: &mut World, who: EntityId, slot: u8) -> bool {
         if ed > 0 && e.props.has(Prop::Alive) && is_meat(&w.reg, t) == (k.bits & K_HUNTER != 0) && (e.brain.food < 9500 || e.hp < e.hp_max || e.owner.is_none()) {
             w.inv.take_slot(slot, 1);
             let e = &mut w.ents.list[i];
-            e.brain.feed(ed.max(25)); e.hunger_pct = (e.brain.food / 100) as u8; e.hp = (e.hp + (ip.get(Prop::Healing) / 10 + 2) as u16).min(e.hp_max);
+            e.brain.feed(ed.max(25)); e.hunger_pct = (e.brain.food / 100) as u8; let t_now = w.tick; e.brain.remember(EntityId::PLAYER, M_FED, t_now); e.hp = (e.hp + (ip.get(Prop::Healing) / 10 + 2) as u16).min(e.hp_max);
             let tame = e.props.get(Prop::Tameable); let (pos, species, at) = (e.pos + Vec3::Y * e.height, e.species, e.block_pos());
             let mut tamed = false;
             if tame > 0 && e.owner.is_none() {

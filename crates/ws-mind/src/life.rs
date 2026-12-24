@@ -312,7 +312,7 @@ impl MindState {
                 goal = GoalKind::Seek; at = BlockPos::new(x, y, z);
             }
             let p = &self.people[v as usize];
-            if dist2(here, at) > 44 * 44 {
+            if dist2(here, at) > 44 * 44 || (dist2(here, at) > 10 * 10 && self.crosses_river(here, at)) {
                 let leg = if p.journey.0 == at && dist2(here, p.goal_at) > 5 * 5 && p.goal == GoalKind::Seek && dist2(p.goal_at, at) > 4 { p.goal_at } else { self.next_leg(here, at) };
                 self.people[v as usize].journey = (at, goal);
                 goal = GoalKind::Seek; at = BlockPos::new(leg.x, if leg == at { at.y } else { leg.y }, leg.z);
@@ -336,6 +336,11 @@ impl MindState {
 
     /// The next stop on a long walk from `from` to `to`: the near end of a bridge, then its far end, when the straight line
     /// crosses the river; otherwise a point some thirty-six blocks on. y 0 = on the ground there.
+    pub(crate) fn crosses_river(&self, from: BlockPos, to: BlockPos) -> bool {
+        let o = |p: (i32, i32), q: (i32, i32), r: (i32, i32)| ((q.0 - p.0) as i64 * (r.1 - p.1) as i64 - (q.1 - p.1) as i64 * (r.0 - p.0) as i64).signum();
+        let (a, b) = ((from.x, from.z), (to.x, to.z));
+        self.river.windows(2).any(|s| o(a, b, s[0]) != o(a, b, s[1]) && o(s[0], s[1], a) != o(s[0], s[1], b))
+    }
     pub(crate) fn next_leg(&self, from: BlockPos, to: BlockPos) -> BlockPos {
         if let Some(leg) = self.road_leg(from, to) { return leg; }
         let cross = |a: (i32, i32), b: (i32, i32)| -> bool {

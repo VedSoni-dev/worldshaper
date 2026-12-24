@@ -17,8 +17,17 @@ pub mod bit {
     pub const AIRBORNE: u16 = 16; pub const EATING: u16 = 32; /** following out of curiosity, keeps 3 m */ pub const CURIO: u16 = 64;
     /** carries `stack` (Take goal) */ pub const CARRY: u16 = 128; /** villager is seated or lying */ pub const SEATED: u16 = 256;
     /** idle: resting on its haunches / preening or nibbling */ pub const SIT: u16 = 512; pub const PREEN: u16 = 1024;
-    /** the player is close and in sight */ pub const SEES_PLAYER: u16 = 2048; /** waiting out the weather under cover */ pub const SHELTER: u16 = 4096;
+    /** the player is close and in sight */ pub const SEES_PLAYER: u16 = 2048;
+    /** was beaten low by someone who then let it live */ pub const WAS_LOW: u16 = 8192; /** standing between its kind and someone who spared it */ pub const SHIELD: u16 = 16384;
+    /** its parent was killed beside it */ pub const ORPHAN: u16 = 32768; /** waiting out the weather under cover */ pub const SHELTER: u16 = 4096;
 }
+
+/// How a creature remembers one individual.
+pub const M_HURT: u8 = 1; pub const M_FED: u8 = 2; pub const M_SPARED: u8 = 3; /** killed its parent or pack mate in front of it */ pub const M_KIN: u8 = 4;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Memo { pub who: EntityId, pub what: u8, pub at: u64 }
+/// Phase of a pet whose owner is away.
+pub const PET_WITH: u8 = 0; pub const PET_WAITS: u8 = 1; pub const PET_SEARCHES: u8 = 2; pub const PET_MOURNS: u8 = 3;
 
 /// Stored inside every `Entity` as `brain`. Saved with postcard: no HashMap, floats are always finite.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -47,6 +56,18 @@ pub struct Brain {
     pub sep: [f32; 2],
     /// Member of `CreatureState::packs[pack - 1]`; 0 = none.
     pub pack: u8,
+    /// Individuals it remembers (newest replaces oldest of the same kind).
+    pub memo: arrayvec::ArrayVec<Memo, 4>,
+    /// Bit per `DamageKind` it (or its line) survived: that kind hurts a quarter less.
+    pub resist: u16,
+    /// The thing that nearly killed it or its parents: it runs from whoever holds one.
+    pub fear_item: Sym,
+    /// Damage taken from the player and survived, toward a resistance.
+    pub took: u16,
+    /// Generations since the wild stock.
+    pub generation: u8,
+    /// Pets: `PET_*`, and when the owner was last near.
+    pub pet: u8, pub owner_seen: u64,
 }
 impl Brain {
     #[inline] pub fn dest(&self) -> Vec3 { Vec3::from(self.dest) }
@@ -55,6 +76,18 @@ impl Brain {
     #[inline] pub fn set(&mut self, b: u16, on: bool) { if on { self.bits |= b } else { self.bits &= !b } }
     /// Switch state and restart its clock.
     #[inline] pub fn go(&mut self, s: State) { if self.state != s { self.state = s; self.t = 0; self.route.clear(); self.bits &= !(bit::EATING | bit::STRUCK | bit::CURIO | bit::SEATED | bit::SIT | bit::PREEN | bit::SHELTER); } }
+    /// Remember an individual. One memory per (who, what); the oldest goes when full.
+    pub fn remember(&mut self, who: EntityId, what: u8, at: u64) {
+        if who.0 == 0 { return; }
+        if let Some(m) = self.memo.iter_mut().find(|m| m.who == who && m.what == what) { m.at = at; return; }
+        if self.memo.is_full() { let i = (0..self.memo.len()).min_by_key(|i| (self.memo[*i].what == M_KIN, self.memo[*i].at)).unwrap_or(0); self.memo.remove(i); }
+        self.memo.push(Memo { who, what, at });
+    }
+    pub fn recalls(&self, who: EntityId, what: u8) -> Option<u64> { self.memo.iter().find(|m| m.who == who && m.what == what).map(|m| m.at) }
+    /// Kindness remembered later than harm (fed or spared after the last hurt).
+    pub fn trusts(&self, who: EntityId) -> bool { let good = self.recalls(who, M_FED).max(self.recalls(who, M_SPARED)); good.is_some() && good >= self.recalls(who, M_HURT).max(self.recalls(who, M_KIN)) }
+    /// Harm remembered and not made good since.
+    pub fn resents(&self, who: EntityId) -> bool { let bad = self.recalls(who, M_HURT).max(self.recalls(who, M_KIN)); bad.is_some() && bad > self.recalls(who, M_FED).max(self.recalls(who, M_SPARED)) }
     pub fn feed(&mut self, edible: u8) { self.food = (self.food as u32 + edible as u32 * 20).min(10_000) as u16; }
 }
 
@@ -137,6 +170,8 @@ pub struct Pl {
     /// Metres at which the player's movement can be heard this tick.
     pub noise: f32,
     pub target: EntityId,
+    /// Key of the item in the player's hand (NONE = empty or a block).
+    pub held: Sym,
     /// What the player rides (the lead steers it with Seek goals).
     pub mounted: EntityId,
 }
@@ -146,7 +181,7 @@ pub fn player_view(w: &World) -> Pl {
     let lure = match held { Some(t) if w.reg.props(t).has(Prop::Edible) => if is_meat(&w.reg, t) { 2 } else { 1 }, _ => 0 };
     let speed = Vec3::new(p.vel.x, 0.0, p.vel.z).length();
     let noise = if !alive || p.crouching || speed < 0.5 { 0.0 } else { (speed * 1.6).min(12.0) + p.eff.get(Prop::Loud) as f32 / 4.0 };
-    Pl { pos: p.pos, yaw: p.yaw, alive, prey: alive && w.settings.mode == GameMode::Survival, crouch: p.crouching, props: p.eff, lure, noise, target: p.target_entity, mounted: p.mounted }
+    Pl { pos: p.pos, yaw: p.yaw, alive, prey: alive && w.settings.mode == GameMode::Survival, crouch: p.crouching, props: p.eff, lure, noise, target: p.target_entity, held: held.filter(|t| t.kind == ThingKind::Item).map(|t| t.key).unwrap_or(Sym::NONE), mounted: p.mounted }
 }
 pub fn is_meat(reg: &Registry, t: Thing) -> bool { let tags = reg.tags(t); tags.contains(&sym!("meat")) || tags.contains(&sym!("fish")) }
 
@@ -204,3 +239,7 @@ pub fn flush_fires(w: &mut World) {
     w.creatures.fires.clear();
     w.creatures.busy = false;
 }
+
+/// A moment worth remembering by the world (ws-law's echo engine reads these as `EventKind::Recorded`).
+/// `who` is the creature it is about; kinds are listed in docs/build/creatures.md.
+pub fn note(w: &mut World, who: EntityId, at: Vec3, kind: Sym) { w.emit(BlockPos::from_vec(at), who, EventKind::Recorded { kind }); }

@@ -4,6 +4,7 @@
 //! By default two identical worlds run in lockstep on the same commands. The tick time that is reported is the
 //! faster of the two, which filters out the moments when the machine was busy with something else, and the pair
 //! is compared every tick, so a loss of determinism is caught at the tick where it happens. `--single` runs one.
+//! `--slow-out <file>` writes every tick over 3 ms (tick, microseconds, heaviest phase, its microseconds).
 //! `--no-save` never calls `take_dirty`, as a headless run without a store would (edited sections stay parked).
 use std::time::Instant;
 use ws_sim::{script, World};
@@ -29,6 +30,7 @@ fn main() {
     let log_min: u64 = args.iter().position(|a| a == "--log-minutes").and_then(|i| args.get(i + 1)).and_then(|a| a.parse().ok()).unwrap_or(10);
     let saving = !args.iter().any(|a| a == "--no-save");
     let twin = !args.iter().any(|a| a == "--single");
+    let slow_out = args.iter().position(|a| a == "--slow-out").and_then(|i| args.get(i + 1)).cloned();
     let ticks = (hours * 3600.0 * TPS as f64) as u64; let window = log_min * 60 * TPS as u64;
     let mut w = new_world();
     let mut w2 = if twin { Some(new_world()) } else { None };
@@ -84,6 +86,7 @@ fn main() {
     }
     println!("done in {:.0} s of wall time; {columns} columns generated in {:.0} s outside the tick; {saved_sections} sections handed to the save; {events} events", t0.elapsed().as_secs_f64(), gen_ns as f64 / 1e9);
     println!("the wanderer walked about {:.1} km and died {} times", me.walked / 1000.0, me.deaths);
+    if let Some(path) = slow_out { let text: String = slow.iter().map(|s| format!("{} {} {} {}\n", s.1, s.0, s.2, s.3)).collect(); if let Err(e) = std::fs::write(&path, text) { println!("could not write {path}: {e}"); } }
     slow.sort_by_key(|s| std::cmp::Reverse(s.0));
     println!("ticks over 3 ms: {}{}", slow.len(), if slow.is_empty() { String::new() } else { format!("; the worst: {}", slow.iter().take(6).map(|s| format!("{:.1} ms at tick {} ({} {:.1} ms)", s.0 as f64 / 1000.0, s.1, s.2, s.3 as f64 / 1000.0)).collect::<Vec<_>>().join(", ")) });
     if rows.len() >= 4 {

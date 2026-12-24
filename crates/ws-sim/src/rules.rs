@@ -18,7 +18,7 @@ pub(crate) mod index;
 #[cfg(test)] mod world_tests;
 #[cfg(test)] mod law_audit;
 pub use engine::{Boom, Bucket, Change, Engine, EntRef, Ev, Queues, Saved, Sim, Stats, Subject, Trig};
-pub use index::{scaled_mods, signal_loops, CRule, RuleIndex, SharedIndex};
+pub use index::{scaled_mods, signal_loops, CRule, People, RuleIndex, SharedIndex};
 
 /// Everything the rule engine keeps. Written to the save and hashed: `Saved` (budgets, fatigue, cooldowns,
 /// counters, learned rules, personal property changes) and `Queues` (queued triggers, sweeps, the wheels of
@@ -137,6 +137,8 @@ pub(crate) fn falling_bodies(w: &mut World) {
 /// Called by the lead: the registry or the law set changed (also once after new/load). Recompile indices.
 pub fn rebuild(w: &mut World) {
     let laws = w.law.engine_laws(&w.reg);
+    // law selectors that test properties see villagers as their body makes them and the player as they are now
+    w.rules.0.people = People { villager: crate::villager_body::base_props(), player: w.player.props };
     w.rules.0.compile(w.reg.clone(), &laws);
 }
 /// Called by the lead: tick phase "rule engine" (events of last tick via `w.last_events()`, timers, active cells, random ticks).

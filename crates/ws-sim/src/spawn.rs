@@ -21,7 +21,10 @@ pub const SPAWN_MAX: f32 = 96.0;
 pub const DESPAWN: f32 = 128.0;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct PopRow { pub species: Sym, /** not loaded right now */ pub n: u8, /** what the cell carries */ pub cap: u8 }
+pub struct PopRow { pub species: Sym, /** not loaded right now */ pub n: u8, /** what the cell carries */ pub cap: u8, /** tick since which none is left here (0 = some are) */ #[serde(default)] pub empty_since: u64 }
+/// A kind was wiped out in a cell and another moved into the room it left.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Niche { pub cell: (i32, i32), pub lost: Sym, pub filled: Sym, pub tick: u64 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CellPop { pub rows: Vec<PopRow>, /** species known when the table was last filled */ pub species_seen: u16 }
 
@@ -153,7 +156,7 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
             // one group of a kind per cell keeps the land mixed
             if pop.rows.iter().any(|r| r.species == d.key) { continue; }
             let lo = d.habitat.group_min.max(1) as i32; let n = if giant { 1 } else { (rng.range(lo, (d.habitat.group_max as i32).max(lo)) as u32).min(cap - total).min(PER_SECTION) as u8 };
-            match pop.rows.iter_mut().find(|r| r.species == d.key) { Some(r) => { r.n = r.n.saturating_add(n); r.cap = r.cap.saturating_add(n); } None => if pop.rows.len() < 12 { pop.rows.push(PopRow { species: d.key, n, cap: n }); } else { break; } }
+            match pop.rows.iter_mut().find(|r| r.species == d.key) { Some(r) => { r.n = r.n.saturating_add(n); r.cap = r.cap.saturating_add(n); } None => if pop.rows.len() < 12 { pop.rows.push(PopRow { species: d.key, n, cap: n, empty_since: 0 }); } else { break; } }
             total += n as u32;
         }
     }
@@ -267,10 +270,31 @@ fn regrow(w: &mut World) {
             let Some(&def) = reg.species_ix.get(&r.species) else { r.n = 0; r.cap = 0; continue };
             let mut loaded = 0u32;
             if near { for e in &w.ents.list { if e.alive && e.kind == EntKind::Creature && e.def == def && cell_of_pos(e.pos) == *cell { loaded += 1; } } }
-            let total = r.n as u32 + loaded; if total >= r.cap as u32 { continue; }
+            let total = r.n as u32 + loaded;
+            if total > 0 || r.cap == 0 { r.empty_since = 0; } else if r.empty_since == 0 { r.empty_since = w.tick; }
+            // wiped out here for two days: the room does not stay empty. Something else of the same sort moves
+            // in, and of hunters it is the fiercer neighbour that comes.
+            if total == 0 && r.cap > 0 && r.empty_since != 0 && w.tick > r.empty_since + 2 * w.settings.ticks_per_day() && near {
+                let cat = w.creatures.kinds.get(def as usize).map(|k| k.cat).unwrap_or(CAT_GRAZER);
+                let biome = w.biome_at(cell.0 * 64 + 32, cell.1 * 64 + 32);
+                let mut best: Option<(u32, usize)> = None;
+                for (i, d) in reg.species.iter().enumerate() {
+                    let Some(k) = w.creatures.kinds.get(i) else { continue };
+                    if i == def as usize || k.cat != cat || k.bits & crate::entity::K_GIANT != 0 || !habitat_fits(&d.habitat, biome) || d.habitat.in_water != reg.species[def as usize].habitat.in_water { continue; }
+                    let score = if cat == CAT_GRAZER { d.habitat.weight as u32 * 4 + (rng::hash_pos(w.seed, cell.0, i as i32, cell.1) % 16) as u32 } else { d.props.get(Prop::Aggressive) as u32 + d.props.get(Prop::Dread) as u32 + d.damage as u32 };
+                    if best.is_none_or(|b| score > b.0) { best = Some((score, i)); }
+                }
+                if let Some((_, i)) = best {
+                    let lost = r.species; r.species = reg.species[i].key; r.n = r.cap.max(2).min(4); r.cap = r.cap.max(2); r.empty_since = 0;
+                    w.creatures.niches.push(Niche { cell: *cell, lost, filled: r.species, tick: w.tick }); if w.creatures.niches.len() > 64 { w.creatures.niches.remove(0); }
+                    w.events.push(Event { tick: w.tick, pos: BlockPos::new(cell.0 * 64 + 32, 0, cell.1 * 64 + 32), actor: EntityId::NONE, kind: EventKind::Recorded { kind: sym!("niche_filled") } });
+                    continue;
+                }
+            }
+            if total >= r.cap as u32 { continue; }
             if w.creatures.kinds.get(def as usize).is_some_and(|k| k.cat == CAT_DARK) { if night { r.n = (r.cap as u32 - loaded) as u8; } continue; }
             let breeds = reg.eff_species.get(def as usize).map(|p| p.get(Prop::Breeds)).unwrap_or(0) as u32;
-            let pct = if total >= 2 { 10 + breeds / 2 } else { 6 };
+            let pct = if total >= 2 { 10 + breeds / 2 } else if total == 1 { 6 } else { 1 };
             let mut rng = Rng::new(w.seed, w.tick, rng::hash_pos(0x7267, cell.0, ri as i32, cell.1), 0x726567);
             if rng.below(100) < pct { r.n += 1; }
         }

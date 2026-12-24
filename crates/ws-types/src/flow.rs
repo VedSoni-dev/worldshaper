@@ -20,6 +20,7 @@ pub enum Command {
     LawStatus { law: LawId, status: LawStatus }, SetOptions(Box<WorldSettings>), SetLook(Box<PlayerProfile>), RetireCreation(Thing), PlaceBuilding { key: Sym, at: BlockPos, turn: u8 }, Import(Box<Creation>), SaveBuilding { a: BlockPos, b: BlockPos, name: String },
     /** AI results arrive as data and are validated like any import. */ Ai(Box<AiReply>),
     /** Creative, or with the matching gift; a plain sentence becomes a law. */ WriteLaw { words: String }, SetWeather(WeatherKind),
+    /** Lawspeaking 2: strengthen or weaken one law a little. */ NudgeLaw { law: LawId, up: bool }, /** Take a made thing apart. */ Dismantle { slot: u8 }, /** Words on a sign. */ WriteSign { at: BlockPos, text: String },
     PinQuest(Sym), DropQuest(Sym), LinkClues { a: Sym, b: Sym }, /** Change something you made, in words: "bigger", "make it follow me". */ Tweak { thing: Thing, words: String }, /** Back to an earlier version. */ Untweak { thing: Thing }, AskHelp,
     /** Debug and playtest bots only. */ Teleport { x: f32, y: f32, z: f32 }, SkipTicks(u32), SetTime(u32),
 }

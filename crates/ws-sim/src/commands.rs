@@ -17,6 +17,7 @@ fn one(w: &mut World, c: &Command) {
         ops::refuse_line(w, title, line); return;
     }
     match c {
+        Command::NudgeLaw { .. } | Command::Dismantle { .. } | Command::WriteSign { .. } => {} // bridge: gifts agent (first two), sim lead (signs)
         Command::AskHelp => crate::guide::ask(w),
         Command::PinQuest(_) | Command::DropQuest(_) | Command::LinkClues { .. } | Command::Tweak { .. } | Command::Untweak { .. } => {} // bridge: story, proving and guide agents (docs/PEAK.md) hook in here
         Command::Move(m) => {

@@ -1,5 +1,5 @@
 //! OWNER: creatures agent. Damage to creatures and villagers, deaths, drops, projectiles.
-use crate::{entity::{bit, fire, flush_fires, hdist, with_entity, yaw_of, State, K_HUNTER}, path::{Grid, P_SOLID}, physics, world::{Entity, World}};
+use crate::{entity::{self, bit, fire, flush_fires, hdist, with_entity, yaw_of, State, K_HUNTER}, path::{Grid, P_SOLID}, physics, world::{Entity, World}};
 use glam::Vec3;
 use ws_types::*;
 
@@ -36,6 +36,8 @@ pub(crate) fn hurt_ent(w: &mut World, e: &mut Entity, amount: u16, kind: DamageK
     if !e.is_being() || !e.alive || e.brain.state == State::Dead || amount == 0 || e.hp == 0 { return 0; }
     if melee(kind) && e.hurt_at != 0 && w.tick < e.hurt_at + IFRAMES { return 0; }
     let mut raw = amount as u32;
+    if e.brain.resist & (1 << kind as u16) != 0 { raw = (raw * 3 / 4).max(1); }
+    if !e.stack.is_empty() && e.props.get(Prop::Smart) >= 30 && melee(kind) { raw = after_armor(raw, w.reg.props(e.stack.thing).get(Prop::Armor)); }
     if by == EntityId::PLAYER && melee(kind) && e.kind == EntKind::Creature && !aware(e) && e.brain.foe != EntityId::PLAYER { raw *= 2; }
     let mut dealt = if matches!(kind, DamageKind::Blunt | DamageKind::Pierce | DamageKind::Fire | DamageKind::Cold | DamageKind::Shock | DamageKind::Magic) { after_armor(raw, e.props.get(Prop::Armor)) } else { raw }.min(e.hp as u32) as u16;
     if e.kind == EntKind::Villager && !w.settings.rules.villagers_can_die && dealt >= e.hp { dealt = e.hp - 1; if dealt == 0 { return 0; } }
@@ -51,6 +53,19 @@ pub(crate) fn hurt_ent(w: &mut World, e: &mut Entity, amount: u16, kind: DamageK
             e.vel += d * imp + Vec3::Y * (imp * 0.6).min(4.0); e.on_ground = false;
         }
         e.brain.foe = by; e.brain.foe_until = w.tick + 600;
+        let now = w.tick; e.brain.remember(by, entity::M_HURT, now);
+        if e.kind == EntKind::Creature && e.hp > 0 {
+            if (e.hp as u32) * 100 < e.hp_max as u32 * 35 { e.brain.set(bit::WAS_LOW, true); }
+            // enough of one kind of harm survived makes it (and its young) harder to hurt that way,
+            // and it will know the weapon again
+            if by == EntityId::PLAYER {
+                e.brain.took = e.brain.took.saturating_add(dealt);
+                if e.brain.took as u32 * 2 >= e.hp_max as u32 {
+                    e.brain.resist |= 1 << kind as u16;
+                    if let Some(t) = w.inv.get(w.player.selected).map(|s| s.thing).filter(|t| t.kind == ThingKind::Item) { e.brain.fear_item = t.key; }
+                }
+            }
+        }
         // flinch: a blow during the wind-up spoils the attack
         if e.brain.state == State::Attack && !e.brain.has(bit::STRUCK) { e.brain.state = State::Chase; e.brain.t = 0; }
         e.brain.cd = e.brain.cd.max(4);
@@ -78,6 +93,17 @@ pub(crate) fn die(w: &mut World, e: &mut Entity, by: EntityId, kind: DamageKind)
     if !e.stack.is_empty() { let st = std::mem::take(&mut e.stack); w.drop_item(e.center(), st, Vec3::new(0.0, 2.0, 0.0)); }
     if e.kind != EntKind::Creature { return; }
     if by == EntityId::PLAYER { mourn(w, e); }
+    // the young that were with it are orphans now: they stay by this place and remember who did it
+    if by.0 != 0 && !was_baby {
+        let (def, pos, now) = (e.def, e.pos, w.tick); let mut made = arrayvec::ArrayVec::<EntityId, 8>::new();
+        for o in w.ents.list.iter_mut() {
+            if o.alive && o.kind == EntKind::Creature && o.def == def && o.brain.has(bit::BABY) && o.brain.state != State::Dead && o.pos.distance_squared(pos) < 20.0 * 20.0 {
+                o.brain.set(bit::ORPHAN, true); o.brain.home = at; o.brain.remember(by, entity::M_KIN, now); if o.brain.pack != 0 && by == EntityId::PLAYER { o.brain.pack = 0; }
+                let _ = made.try_push(o.id);
+            }
+        }
+        for id in made { entity::note(w, id, pos, sym!("animal_orphaned")); }
+    }
     // who killed it decides what is left: a wild hunter eats its kill, anyone else leaves the drops
     let mut eaten = false;
     if by.0 != 0 && by != EntityId::PLAYER {
@@ -123,7 +149,7 @@ fn mourn(w: &mut World, dead: &Entity) {
         let fear = (o.props.get(Prop::Fearful) + 20).max(if losses >= 2 || o.brain.pack == 0 { aggr.saturating_add(10) } else { 0 }).min(95);
         o.props.set(Prop::Fearful, fear);
         if losses >= 3 { o.props.set(Prop::Nocturnal, o.props.get(Prop::Nocturnal).max(80)); o.props.set(Prop::Stealth, (o.props.get(Prop::Stealth) + 20).min(90)); o.tint = 0x4A4E58; }
-        o.brain.foe = EntityId::PLAYER; o.brain.foe_until = now + day * 2;
+        o.brain.foe = EntityId::PLAYER; o.brain.foe_until = now + day * 2; o.brain.remember(EntityId::PLAYER, entity::M_KIN, now);
         if !o.brain.has(bit::FORCED) { o.brain.go(State::Flee); o.target = EntityId::PLAYER; }
     }
     if any { w.sound(pos, sym!("howl"), 1.0, 0.8); }
@@ -139,6 +165,7 @@ pub(crate) fn apply_blows(w: &mut World) {
         if b.toxic >= 10 { w.hurt(b.who, (b.toxic / 10) as u16, DamageKind::Poison, b.by); }
         let p = at.unwrap_or_default();
         fire(w, &Trigger::Strikes { what: Sel::default() }, b.by, BlockPos::from_vec(p), b.who);
+        if let Some(item) = w.ents.get(b.by).filter(|a| !a.stack.is_empty() && a.stack.thing.kind == ThingKind::Item && a.props.get(Prop::Smart) >= 30).map(|a| a.stack.thing.key) && w.creatures.fires.len() < 512 { let at = BlockPos::from_vec(p); w.creatures.fires.push(crate::rules::Fire::new(&Trigger::Strikes { what: Sel::default() }, crate::rules::Host::Item { holder: b.by, item }, at).by(b.who).aim(b.who, at)); }
         if at.is_some() && hdist(p, w.player.pos) < 48.0 { w.sound(p, sym!("hit"), 0.8, 1.0); }
     }
     w.creatures.blows.clear();

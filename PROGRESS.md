@@ -21,3 +21,8 @@ Rules: `docs/BRIEF.md`, `docs/DECISIONS.md`. Use `scripts/cargo-lock.sh` and `sc
 - Opus crew: O1 story/quests/echoes engine + wiring, O2 Proving Ground wiring + AI packs, O3 bosses/horrors/folk, O4 fantastic/beasts + monster models, O5 app/UI/VFX/sound integration.
 - Unfinished from before: laws/deeds.ron and words.ron (~90 laws), Director lane + 24x24 distance matrix in ws-law, rules-engine round 2 leftovers, describe round 2 (150 reactions), renderer round 4 (moving lights, 32 biome moods), machines round 3, creature round 4, chaos torture test.
 - Then: bench baseline, Wave 5 playtest (24 personas), 3 polish rounds, soak 30 min, Windows zip + release + email link.
+
+## 2026-12-24 10:45: PHASE 1 SHIPPED
+- Public downloads (no source): https://github.com/VedSoni-dev/worldshaper-releases/releases/tag/phase-1 (Mac arm64 zip and Windows x64 zip). Source stays private; tag `phase-1` here.
+- Windows was never run: Actions on this account are locked by billing, the public repo too. The smoke workflow is in worldshaper-releases, ready to run (`gh workflow run windows-smoke.yml -R VedSoni-dev/worldshaper-releases -f tag=phase-1`).
+- AI: the user's TAMU gateway (Gemma 4 31B) through "Any compatible server"; in-game Settings > AI shows the activity.

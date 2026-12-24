@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Whole-content economy check. Reads every shipped RON file, no cargo needed.
-Run from the repo root:  python3 docs/build/economy_check.py [--order] [--owners] [--quiet]
+Run from the repo root:  python3 docs/build/economy_check.py [--order] [--owners] [--tier] [--quiet]
 
 It plays a bot through the world the content describes:
   the world holds  biome surfaces and plants, trees of those biomes, ores, structure palettes, whatever those blocks
@@ -95,7 +95,7 @@ for f, r in folder("blocks"):
     OWNER["b:" + k] = f
 for f, r in folder("items"):
     k = first(r'key: "(\w+)"', r); t = top(r); d, b, s = rule_makes(r)
-    ITEMS[k] = dict(file=f, props=props(r), tags=tags(r), role=first(r"\brole: (\w+)", t, "Material"), workable="workable: true" in t, places=first(r'places: "(\w+)"', t),
+    ITEMS[k] = dict(file=f, props=props(r), tags=tags(r), role=first(r"\brole: (\w+)", t, "Material"), tool=first(r"\btool: (\w+)", t, "None"), workable="workable: true" in t, places=first(r'places: "(\w+)"', t),
                     rules="rules: [" in r and "(on:" in rule_text(r), rule_drops=d, rule_blocks=b, rule_spawns=s, name=first(r'name: "([^"]*)"', r, k))
     OWNER[k] = f
 for f, r in folder("creatures"):
@@ -144,72 +144,95 @@ for k, b in BLOCKS.items():
     for t in b["tags"]: TAGGED[t].append("b:" + k)
 MATS = {k: i["props"].get("Hard", 0) for k, i in ITEMS.items() if i["workable"]}
 
-# ---------------------------------------------------------------- the world as generated
-world, why_world = set(), {}
-def put(b, why):
-    if b and b != "air" and b in BLOCKS and b not in world: world.add(b); why_world[b] = why; return True
-    return False
-for bk, r in BIOMES.items():
-    for f in ("surface", "under", "shore", "stone"): put(first(rf'\b{f}: "(\w+)"', r), f"biome {bk}")
-    for p in re.findall(r'\("(\w+)", \d+\)', first(r"plants: \[(.*?)\]", r, "")): put(p, f"plant of biome {bk}")
-    for t in re.findall(r'\("(\w+)", \d+\)', first(r"trees: \[(.*?)\]", r, "")):
-        for f in ("trunk", "leaf", "fruit", "sapling"): put(first(rf'\b{f}: "(\w+)"', TREES.get(t, "")), f"tree {t}")
-for b in ORES: put(b, "ore")
-for sk, (f, pal) in STRUCTS.items():
-    if sk in SPAWNED or f.endswith("valley.ron"):
-        for b in pal: put(b, f"structure {sk}")
-    else: notes.append((f, f"structure {sk} has no structure_spawn"))
-for liquid in ("water",): put(liquid, "sea level")
+# ---------------------------------------------------------------- tiers (progression.md 15)
+# Each tier adds stations, a bite ceiling, more of the map and more dangerous creatures. The last tier is everything.
+CAVES = {k for k, r in BIOMES.items() if "cave: true" in r}
+UNDERGROUND = {first(r'structure: "(\w+)"', r) for _, r in folder("structure_spawns") if "underground: true" in r}
+SOFT_FOES = {"predator", "dark", "deep", "giant", "undead", "spirit"}
+TIERS = [
+    dict(name="10 min", stations={"Hand", "Bench", "Hearth"}, bite=50, biomes={"home_valley"}, creature=lambda k, c: not (set(c["tags"]) & SOFT_FOES) and (not c["biomes"] or "home_valley" in c["biomes"]), structure=lambda k, f: f.endswith("valley.ron")),
+    dict(name="1 h", stations={"Hand", "Bench", "Hearth", "Kiln", "Loom"}, bite=58, biomes=set(BIOMES) - CAVES, creature=lambda k, c: not (set(c["tags"]) & {"deep", "giant"}) and (not c["biomes"] or set(c["biomes"]) - CAVES), structure=lambda k, f: k not in UNDERGROUND),
+    dict(name="5 h", stations={"Hand", "Bench", "Hearth", "Kiln", "Loom", "Forge"}, bite=88, biomes=set(BIOMES), creature=lambda k, c: not c["file"].endswith("giants.ron"), structure=lambda k, f: True),
+    dict(name="20 h", stations=None, bite=100, biomes=set(BIOMES), creature=lambda k, c: True, structure=lambda k, f: True),
+]
+CUT_TAGS = {"plant", "leaf", "vine", "fungus"}  # a Cut-class tool (sickle) takes these blocks whole
 
-# ---------------------------------------------------------------- play
-have, order, stations, bite = set(), [], {"Hand"}, HAND_BITE
-src = {}
-def got(k, why):
-    if k in have or not exists(k): return False
-    have.add(k); src[k] = why; order.append(f"  {k:<26} {why}"); return True
-def host_rules(d, why):
-    ch = False
-    for i in d["rule_drops"]: ch |= got(i if i in ITEMS else "b:" + i, f"rule on {why}")
-    for b in d["rule_blocks"]: ch |= put(b, f"rule on {why}")
-    for s in d["rule_spawns"]:
-        if s in CREATURES and s not in alive: alive.add(s); ch = True
-    return ch
-alive = {k for k, c in CREATURES.items() if c["weight"] > 0 and (not c["biomes"] or any(b in BIOMES for b in c["biomes"]))}
-alive |= {s for s in re.findall(r'Species\("(\w+)"\)', LAW_TEXT) if s in CREATURES and False}
-for k, why in ENGINE_GIVES.items(): got(k, "engine: " + why)
-changed = True
-while changed:
-    changed = False
-    for b in sorted(world):
-        d = BLOCKS[b]
-        for f in d["forms"]: changed |= put(f, f"form of {b}")
-        changed |= host_rules(d, f"block {b}")
-        hard = d["props"].get("Hard", 0)
-        if d["props"].get("Fluid", 0) or hard >= 100 or hard > bite: continue
-        if d["drops"]:
-            for kind, key, _ in d["drops"]: changed |= got(("b:" if kind == "Block" else "") + key, f"drop of block {b} (hard {hard} <= bite {bite})")
-        elif not d["no_drop"]: changed |= got("b:" + b, f"dug: {why_world[b]}, hard {hard} <= bite {bite}")
-    for c in sorted(alive):
-        d = CREATURES[c]
-        for kind, key, _ in d["drops"]: changed |= got(("b:" if kind == "Block" else "") + key, f"drop of {c}")
-        changed |= host_rules(d, f"creature {c}")
-    for k in sorted(have):
-        if k.startswith("b:"): changed |= put(k[2:], "placed by the player")
-        else:
-            i = ITEMS[k]; changed |= host_rules(i, f"item {k}")
-            if i["places"]: changed |= put(i["places"], f"placed with {k}")
-    for k, i in ITEMS.items():  # bucket fills
-        if i["role"] == "Bucket" and i["places"] in world and any(ITEMS[h]["role"] == "Bucket" and not ITEMS[h]["places"] for h in have if h in ITEMS): changed |= got(k, f"bucket used on {i['places']}")
-    for r in RECIPES:
-        if r["out"] in have or r["station"] not in stations: continue
-        if not all((any(x in have for x in TAGGED.get(k[1:], [])) if k.startswith("#") else k in have) for k, _ in r["inputs"]): continue
-        if r["mu"] and not any(m in have for m in MATS): continue
-        changed |= got(r["out"], f"{r['station']}: {r['key']}")
-    for k in list(have):
-        if k.startswith("b:") and BLOCKS[k[2:]]["station"] not in (None, "Hand") and BLOCKS[k[2:]]["station"] not in stations: stations.add(BLOCKS[k[2:]]["station"]); changed = True
-    if "pick" in have:
-        nb = max([bite] + [h for m, h in MATS.items() if m in have])
-        if nb != bite: bite = nb; order.append(f"-- best bite is now {bite}"); changed = True
+def play(tier, log=None):
+    """Everything the bot can hold inside one tier. Returns (have, world, alive, stations, bite, src)."""
+    world, why_world, have, src, stations, bite = set(), {}, set(), {}, {"Hand"}, HAND_BITE
+    def put(b, why):
+        if b and b != "air" and b in BLOCKS and b not in world: world.add(b); why_world[b] = why; return True
+        return False
+    def got(k, why):
+        if k in have or not exists(k): return False
+        have.add(k); src[k] = why
+        if log is not None: log.append(f"  {k:<26} {why}")
+        return True
+    for bk, r in BIOMES.items():
+        if bk not in tier["biomes"]: continue
+        for f in ("surface", "under", "shore", "stone"): put(first(rf'\b{f}: "(\w+)"', r), f"biome {bk}")
+        for p in re.findall(r'\("(\w+)", \d+\)', first(r"plants: \[(.*?)\]", r, "")): put(p, f"plant of biome {bk}")
+        for t in re.findall(r'\("(\w+)", \d+\)', first(r"trees: \[(.*?)\]", r, "")):
+            for f in ("trunk", "leaf", "fruit", "sapling"): put(first(rf'\b{f}: "(\w+)"', TREES.get(t, "")), f"tree {t}")
+    for b in ORES: put(b, "ore")
+    for sk, (f, pal) in STRUCTS.items():
+        if (sk in SPAWNED or f.endswith("valley.ron")) and tier["structure"](sk, f):
+            for b in pal: put(b, f"structure {sk}")
+    put("water", "sea level")
+    alive = {k for k, c in CREATURES.items() if c["weight"] > 0 and tier["creature"](k, c)}
+    def host_rules(d, why):
+        ch = False
+        for i in d["rule_drops"]: ch |= got(i if i in ITEMS else "b:" + i, f"rule on {why}")
+        for b in d["rule_blocks"]: ch |= put(b, f"rule on {why}")
+        for s in d["rule_spawns"]:
+            if s in CREATURES and s not in alive and tier["creature"](s, CREATURES[s]): alive.add(s); ch = True
+        return ch
+    for k, why in ENGINE_GIVES.items(): got(k, "engine: " + why)
+    changed = True
+    while changed:
+        changed = False
+        cutter = any(k in ITEMS and ITEMS[k]["tool"] == "Cut" for k in have)
+        for b in sorted(world):
+            d = BLOCKS[b]
+            for f in d["forms"]: changed |= put(f, f"form of {b}")
+            changed |= host_rules(d, f"block {b}")
+            hard = d["props"].get("Hard", 0)
+            if d["props"].get("Fluid", 0) or hard >= 100 or hard > bite: continue
+            if cutter and set(d["tags"]) & CUT_TAGS and not d["no_drop"]: changed |= got("b:" + b, f"cut whole with a sickle: {why_world[b]}")
+            if d["drops"]:
+                for kind, key, _ in d["drops"]: changed |= got(("b:" if kind == "Block" else "") + key, f"drop of block {b} (hard {hard} <= bite {bite})")
+            elif not d["no_drop"]: changed |= got("b:" + b, f"dug: {why_world[b]}, hard {hard} <= bite {bite}")
+        for c in sorted(alive):
+            d = CREATURES[c]
+            for kind, key, _ in d["drops"]: changed |= got(("b:" if kind == "Block" else "") + key, f"drop of {c}")
+            changed |= host_rules(d, f"creature {c}")
+        for k in sorted(have):
+            if k.startswith("b:"): changed |= put(k[2:], "placed by the player")
+            else:
+                i = ITEMS[k]; changed |= host_rules(i, f"item {k}")
+                if i["places"]: changed |= put(i["places"], f"placed with {k}")
+        for k, i in ITEMS.items():  # bucket fills
+            if i["role"] == "Bucket" and i["places"] in world and any(ITEMS[h]["role"] == "Bucket" and not ITEMS[h]["places"] for h in have if h in ITEMS): changed |= got(k, f"bucket used on {i['places']}")
+        for r in RECIPES:
+            if r["out"] in have or r["station"] not in stations: continue
+            if not all((any(x in have for x in TAGGED.get(k[1:], [])) if k.startswith("#") else k in have) for k, _ in r["inputs"]): continue
+            if r["mu"] and not any(m in have for m in MATS): continue
+            changed |= got(r["out"], f"{r['station']}: {r['key']}")
+        for k in list(have):
+            st = BLOCKS[k[2:]]["station"] if k.startswith("b:") else None
+            if st not in (None, "Hand") and st not in stations and (tier["stations"] is None or st in tier["stations"]): stations.add(st); changed = True
+        if any(k in ITEMS and ITEMS[k]["tool"] == "Mine" for k in have):
+            nb = max([bite] + [h for m, h in MATS.items() if m in have and h <= tier["bite"]])
+            if nb != bite:
+                bite = nb; changed = True
+                if log is not None: log.append(f"-- best bite is now {bite}")
+    return have, world, alive, stations, bite, src
+
+order = []
+RUNS = [play(t, order if t is TIERS[-1] else None) for t in TIERS]
+have, world, alive, stations, bite, src = RUNS[-1]
+for sk, (f, pal) in STRUCTS.items():
+    if not (sk in SPAWNED or f.endswith("valley.ron")): notes.append((f, f"structure {sk} has no structure_spawn"))
 
 # ---------------------------------------------------------------- verdicts
 unreachable = defaultdict(list)
@@ -297,6 +320,30 @@ no_recipe = defaultdict(list)
 for k, i in ITEMS.items():
     if dropped_by[k] and not used_in[k] and use_of(k) is not None and i["role"] not in ("Seed", "Food"): no_recipe[i["file"]].append(f"{k} ({use_of(k)}; drop of {', '.join(sorted(set(dropped_by[k]))[:3])})")
 
+# ---------------------------------------------------------------- progression by tier
+def kind_of(k):
+    if k.startswith("b:"): return "station" if BLOCKS[k[2:]]["station"] not in (None, "Hand") else "building"
+    r = ITEMS[k]["role"]
+    return {"Tool": "tools", "Weapon": "weapons", "Bow": "weapons", "Ammo": "weapons", "Shield": "weapons", "Armor": "worn", "Food": "food"}.get(r, "other")
+KINDS = ["tools", "weapons", "worn", "food", "building", "station", "other"]
+def made(run):
+    """Distinct useful things a recipe gives in this tier."""
+    h, src_ = run[0], run[5]
+    return {k for k in h if re.match(r"(Hand|Bench|Hearth|Kiln|Forge|Loom|Resonator): ", src_[k]) and (k.startswith("b:") or use_of(k))}
+MADE = [made(r) for r in RUNS]
+pacing = []
+total = len(MADE[-1]) or 1
+for n, t in enumerate(TIERS):
+    new = MADE[n] - (MADE[n - 1] if n else set())
+    share = 100 * len(new) // total
+    lo, hi = [(8, 35), (20, 45), (20, 45), (5, 25)][n]
+    if not lo <= share <= hi: pacing.append(f"{t['name']}: {share}% of everything arrives here (wanted {lo}-{hi}%)")
+    for kd in ("tools", "weapons", "worn", "food", "building"):
+        if not any(kind_of(k) == kd for k in new): pacing.append(f"{t['name']}: nothing new to make in '{kd}'")
+for n in range(1, len(RUNS)):
+    lost = MADE[n - 1] - MADE[n]
+    if lost: pacing.append(f"{TIERS[n]['name']}: loses {sorted(lost)[:5]}")
+
 # ---------------------------------------------------------------- report
 if "--order" in sys.argv: print("\n".join(order))
 n_unreach = sum(len(v) for v in unreachable.values()); n_dead = sum(len(v) for v in dead.values())
@@ -309,7 +356,17 @@ if "--quiet" not in sys.argv:
         for f in sorted(table):
             print(f"  {f}: {len(table[f])}")
             for x in sorted(table[f]): print(f"    {x}")
+    print("\nPROGRESSION (distinct useful things a recipe gives; cumulative, new in brackets)")
+    print("  tier     total       " + "".join(f"{k:>14}" for k in KINDS) + "   stations, bite")
+    for n, t in enumerate(TIERS):
+        prev = MADE[n - 1] if n else set()
+        cells = "".join(f"{sum(1 for k in MADE[n] if kind_of(k) == kd):>7} (+{sum(1 for k in MADE[n] - prev if kind_of(k) == kd):<3})" for kd in KINDS)
+        print(f"  {t['name']:<7}{len(MADE[n]):>5} (+{len(MADE[n] - prev):<4}){cells}   {len(RUNS[n][3]) - 1}, {RUNS[n][4]}")
+    for x in pacing: print("  PACING", x)
+    if "--tier" in sys.argv:
+        for n, t in enumerate(TIERS):
+            print(f"\n  new at {t['name']}: " + " ".join(sorted(MADE[n] - (MADE[n - 1] if n else set()))))
     if "--owners" in sys.argv and notes:
         print("\nNOTES")
         for f, n in sorted(notes): print(f"  {f}: {n}")
-sys.exit(1 if errs or n_unreach else 0)
+sys.exit(1 if errs or n_unreach or pacing else 0)

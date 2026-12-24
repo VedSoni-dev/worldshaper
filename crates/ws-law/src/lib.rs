@@ -2,6 +2,7 @@
 //! How it fits together and how to tune it: docs/build/law.md.
 pub mod director;
 mod book;
+mod customs;
 mod deeds;
 mod inst;
 mod ledger;
@@ -27,41 +28,6 @@ pub use whisper::WHISPERS;
 /// A template with everything worked out once: whether it binds, its feed selectors without the `bind` placeholder.
 pub(crate) struct Tpl { pub t: LawTemplate, pub parametric: bool, pub feed_sel: Vec<Sel>, /** fed by idleness or neglect */ pub quiet: bool, /** built in: the custom a village makes of a belief no template covers */ pub generic: bool }
 
-/// What a village custom about one predicate does: the law part of content/predicates (the rest of each record is ws-mind's).
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-struct PredLaw {
-    key: Sym, law_name: String, law_text: String, icon: Sym, group: LawGroup, mods: Vec<(Prop, Math, u8)>, dial: Option<(Dial, u32)>,
-    // ws-mind's half of the record. Named here because the RON reader loses the rest of a record after a field it has to skip.
-    words: Vec<String>, orders: Vec<String>, anti: Vec<String>, verbs: Vec<String>, anti_verbs: Vec<String>, salience: i32, fit: (i32, i32, i32),
-}
-
-/// One built-in template per predicate, affirmed and denied, keyed `custom.<predicate>`, so that a belief half the village holds
-/// always changes something real even when no shipped template is about it. The law for "is_lucky:well" is `custom.is_lucky.well`.
-fn generic_templates(sy: &Syms) -> Vec<LawTemplate> {
-    let mut errs = Vec::new();
-    let mut preds: Vec<PredLaw> = ws_content::load_folder("predicates", &mut errs);
-    preds.retain(|p| p.key.is_some() && p.key.as_str() != "any");
-    preds.truncate(64);
-    preds.push(PredLaw { key: Sym::new("any"), law_name: "{V} Holds: {Q}".into(), law_text: "{V} holds that {claim}. It has been said so often that it has started to be slightly true.".into(), icon: Sym::new("speech"), group: LawGroup::Faith, dial: Some((Dial::VillagerJoy, 102)), ..PredLaw::default() });
-    let mut out = Vec::new();
-    for p in &preds {
-        for neg in [false, true] {
-            if neg && p.key.as_str() == "any" { continue; }
-            let pred = if neg { format!("not_{}", p.key) } else { p.key.to_string() };
-            let (Some(key), Some(pred)) = (Sym::try_new(&format!("custom.{pred}")), Sym::try_new(&pred)) else { continue };
-            let name = if neg { "No Such Thing: {Q}".to_string() } else if p.law_name.is_empty() { "{V} Holds: {Q}".into() } else { p.law_name.replace("{S}", "{s}") };
-            let text = if neg { "{V} holds that {claim}, and has stopped behaving as if it were otherwise.".to_string() } else if p.law_text.is_empty() { "{V} holds that {claim}.".into() } else { p.law_text.clone() };
-            let mods = if neg { vec![] } else { p.mods.iter().take(4).map(|&(prop, op, v)| PropMod { sel: Sel::key(sy.bind), prop, op, v: v.min(40) }).collect() };
-            let (dial, v) = p.dial.unwrap_or((Dial::VillagerJoy, 102));
-            let dials = vec![DialMod { dial, v: validate::clamp_dial(dial, if neg && !sig::is_tint(dial) { 200u32.saturating_sub(v) } else { v }) }];
-            out.push(LawTemplate { law: Law { key, name, text, icon: p.icon, tags: vec![Sym::new("belief"), pred], mods, dials, strength: START_STRENGTH, ..Law::default() }, tier: Tier::Minor, wild: 1, group: p.group, aspect: sy.creed,
-                feeds: vec![Feed { src: FeedSrc::Belief(pred), sel: Sel::default(), pts_pct: 100 }], gates: vec![],
-                omen: "half of {V} now says that {q}, and has started acting like it".into(), omen_rules: vec![], murmur: "{Q}. Everybody says so, so I suppose it must be.".into(), next: Sym::NONE });
-        }
-    }
-    out
-}
 #[derive(Default)]
 pub(crate) struct Compiled {
     pub tpl: Vec<Tpl>, pub by_key: FxHashMap<Sym, u16>, pub by_verb: Vec<Vec<(u16, u8)>>, pub by_neglect: [Vec<(u16, u8)>; 8], pub by_belief: Vec<(u16, u8)>, pub by_law: Vec<(u16, u8)>, pub sy: Syms,
@@ -374,7 +340,7 @@ impl LawState {
         if !self.rt.clean { self.sanitize(); }
         let sy = Syms::default();
         let source: Vec<LawTemplate> = match &self.rt.source { Some(s) => s.as_ref().clone(), None => ws_content::content().laws.clone() };
-        let mut all: Vec<LawTemplate> = source.into_iter().chain(self.core.custom.iter().cloned()).filter(|t| t.law.key.is_some() && !t.feeds.is_empty() && !t.law.key.as_str().starts_with("custom.")).chain(generic_templates(&sy)).collect();
+        let mut all: Vec<LawTemplate> = source.into_iter().chain(self.core.custom.iter().cloned()).filter(|t| t.law.key.is_some() && !t.feeds.is_empty() && !t.law.key.as_str().starts_with("custom.")).chain(customs::templates(&sy)).collect();
         all.sort_by(|a, b| a.law.key.cmp(&b.law.key)); all.dedup_by(|a, b| a.law.key == b.law.key); all.truncate(4096);
         let mut cp = Compiled { by_verb: vec![Vec::new(); ledger::VERBS], sy, ..Compiled::default() };
         for (ti, mut t) in all.into_iter().enumerate() {

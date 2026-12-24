@@ -104,7 +104,13 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
         let cap = cat_cap(w, cat);
         let mut total: u32 = pop.rows.iter().filter(|r| reg.species_ix.get(&r.species).and_then(|d| w.creatures.kinds.get(*d as usize)).is_some_and(|k| k.cat == cat)).map(|r| r.cap as u32).sum();
         let mut weights: arrayvec::ArrayVec<(u16, u32), 64> = arrayvec::ArrayVec::new();
-        for (i, d) in reg.species.iter().enumerate().skip(first) { if w.creatures.kinds.get(i).is_some_and(|k| k.cat == cat) && habitat_fits(&d.habitat, biome) && !weights.is_full() { weights.push((i as u16, d.habitat.weight as u32)); } }
+        for (i, d) in reg.species.iter().enumerate().skip(first) {
+            let Some(k) = w.creatures.kinds.get(i) else { continue };
+            if k.cat != cat || !habitat_fits(&d.habitat, biome) || weights.is_full() { continue; }
+            // giants and bosses are events: one cell in sixteen can hold a given one, and only one of it
+            if k.bits & crate::entity::K_GIANT != 0 && !rng::hash_pos(w.seed ^ 0x6769, cell.0, i as i32, cell.1).is_multiple_of(16) { continue; }
+            weights.push((i as u16, d.habitat.weight as u32));
+        }
         let sum: u32 = weights.iter().map(|x| x.1).sum();
         if sum == 0 { continue; }
         // a species invented later only sometimes settles in a cell that is already full of others
@@ -115,7 +121,9 @@ fn ensure_pop(w: &mut World, cell: (i32, i32), biome: Sym) {
             let mut r = rng.below(sum); let mut def = weights[0].0;
             for &(i, wt) in &weights { if r < wt { def = i; break; } r -= wt; }
             let d = &reg.species[def as usize];
-            let lo = d.habitat.group_min.max(1) as i32; let n = (rng.range(lo, (d.habitat.group_max as i32).max(lo)) as u32).min(cap - total).min(PER_SECTION) as u8;
+            let giant = w.creatures.kinds.get(def as usize).is_some_and(|k| k.bits & crate::entity::K_GIANT != 0);
+            if giant && pop.rows.iter().any(|r| r.species == d.key) { continue; }
+            let lo = d.habitat.group_min.max(1) as i32; let n = if giant { 1 } else { (rng.range(lo, (d.habitat.group_max as i32).max(lo)) as u32).min(cap - total).min(PER_SECTION) as u8 };
             match pop.rows.iter_mut().find(|r| r.species == d.key) { Some(r) => { r.n = r.n.saturating_add(n); r.cap = r.cap.saturating_add(n); } None => if pop.rows.len() < 12 { pop.rows.push(PopRow { species: d.key, n, cap: n }); } else { break; } }
             total += n as u32;
         }
@@ -187,6 +195,10 @@ pub fn step(w: &mut World) {
         // fair play: nothing dangerous appears close by or where the player is looking
         let hostile = k.cat != CAT_GRAZER || k.bits & crate::entity::K_GIANT != 0 || props.get(Prop::Aggressive) >= 50;
         if hostile {
+            // the first two days belong to the player; and nothing dangerous materialises among the houses
+            if k.bits & crate::entity::K_GIANT != 0 && w.time.day < 2 { continue; }
+            let mut folk = false; w.ents.for_near(at, 40.0, |_, o| { if o.kind == EntKind::Villager { folk = true; } });
+            if folk { continue; }
             let eye = w.player.eye_pos(); let to = at + Vec3::Y - eye; let dist = to.length();
             if dist < 32.0 || (dist < 80.0 && w.player.look().dot(to / dist.max(0.01)) > 0.4 && crate::physics::raycast(w, eye, to, dist - 1.0, false).is_none()) { continue; }
         }

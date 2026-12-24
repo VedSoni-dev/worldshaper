@@ -154,6 +154,8 @@ pub(crate) fn whose(who: &str) -> String { if who == "You" { "Your".into() } els
 pub(crate) fn them(who: &str) -> String { if who == "You" { "you".into() } else { who.to_string() } }
 /// Ticks as "30 s" or "2 min".
 pub(crate) fn span(ticks: u64) -> String { let s = ticks / TPS as u64; if s < 120 { format!("{s} s") } else { format!("{} min", s / 60) } }
+/// "3 eggs", "1 egg", "2 essence" (mass nouns and phrases are left alone).
+pub(crate) fn count_words(n: u16, name: &str) -> String { let s = name.to_lowercase(); if n == 1 || s.ends_with('s') || s.contains(' ') || ["essence", "hullgrain", "bread", "flatbread", "honeycomb"].contains(&s.as_str()) { format!("{n} {s}") } else { format!("{n} {s}s") } }
 fn article(name: &str) -> String { let n = name.to_lowercase(); if n.starts_with(['a', 'e', 'i', 'o', 'u']) { format!("an {n}") } else { format!("a {n}") } }
 /// "Every wolf within 48 m", or for the player "You, while within 48 m of there".
 pub(crate) fn within(kind_words: &str, r: u16) -> String { if kind_words == "you" { format!("You, while within {r} m of there") } else { format!("{} within {r} m", cap_first(kind_words)) } }

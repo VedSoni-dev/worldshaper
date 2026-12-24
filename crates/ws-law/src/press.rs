@@ -397,7 +397,7 @@ impl LawState {
         let Some(mut law) = inst::instantiate(&tp.t, bind, &self.core.records[i].names, w.registry(), &cp.sy) else { self.core.records[i].blocked_dc = dc + 30 * DC_MIN; return false };
         if how == How::Escalation && let Some(old) = parent.and_then(|p| self.law(p)) && !law.replaces.contains(&old.key) { law.replaces.push(old.key); }
         // A custom changes the thing itself when the thing exists in this world, and the village's mood about it otherwise.
-        if tp.generic { if w.registry().exists(bind) && !law.mods.is_empty() { law.dials.clear(); } else { law.mods.clear(); } }
+        if tp.generic { if w.registry().exists(bind) && !law.mods.is_empty() { law.dials.clear(); } else { law.mods.clear(); law.rules.retain(|r| !matches!(r.rule.on, Trigger::Sees { .. })); } }
         let cand = Cand { key: law.key, aspect: tp.t.aspect, bind, tier: tp.t.tier, group: tp.t.group, rules: law.rules.len(), replaces: law.replaces.clone() };
         match self.admit(&cand, pct) {
             Err(Hold::Locked(id)) => {

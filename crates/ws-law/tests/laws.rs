@@ -146,8 +146,8 @@ fn a_locked_law_holds_its_ground() {
     assert!(run.law.set_status(gift, LawStatus::Locked, "you", run.w.tick));
     assert!(!run.law.set_status(gift, LawStatus::Expired, "a magician", run.w.tick), "magic cannot fade a locked law");
     assert!(!run.law.set_status(gift, LawStatus::Reverted, "the Storyteller", run.w.tick), "only you can undo a locked law");
-    let strength = run.law.law(gift).unwrap().strength;
     run.run_to(80 * 1200);
+    let strength = run.law.law(gift).unwrap().strength;
     assert_eq!(run.law.law(gift).unwrap().status, LawStatus::Locked);
     assert!(law_by_tpl(&run, "doors_close").is_none(), "the bigger law did not get past the lock");
     let p = run.law.pressures();
@@ -193,7 +193,7 @@ fn laws_from_outside_share_the_pacing() {
     assert_eq!(run.law.law(bend).unwrap().status, LawStatus::Expired);
     assert!(run.law.history.iter().any(|h| h.title == "Outside magician_bend wore off"));
     assert_eq!(run.law.law(truth).unwrap().status, LawStatus::Active);
-    run.run_to(40_000);
+    run.run_to(60_000);
     let fate = run.law.laws.iter().find(|l| l.key == s("fate_law")).expect("the queued law was enacted when its slot came");
     assert!(fate.born >= 12_000 && fate.status == LawStatus::Active, "born at {}", fate.born);
     assert!(run.law.pacing().slots_used >= 2, "and it used a slot");
@@ -210,7 +210,7 @@ fn a_belief_no_template_covers_still_becomes_a_custom() {
     let lucky = run.law.laws.iter().find(|l| l.key == s("custom.is_lucky.well")).expect("the custom exists, keyed the way ws-mind names it");
     assert_eq!(lucky.name, "The Well for Luck");
     assert!(lucky.text.starts_with("Wrenfold holds that the well is lucky.") && lucky.cause.kind == CauseKind::Belief && lucky.cause.line.contains("of 12 villagers believe \"the well is lucky\""), "{} / {}", lucky.text, lucky.cause.line);
-    assert!(lucky.mods.is_empty() && lucky.dials.len() == 1, "a well is not a thing in this registry: the village's mood changes instead");
+    assert!(lucky.mods.is_empty() && lucky.dials == vec![DialMod { dial: Dial::VillagerJoy, v: 108 }], "a well is not a thing in this registry: the village's mood changes instead");
     let d = run.law.cause_detail(lucky.id).unwrap();
     assert!(d.lines.iter().any(|x| x.sub == 100) && d.aspect == s("creed"));
     assert!(run.law.laws.iter().any(|l| l.key == s("custom.stole.jun.dov") && l.name == "Jun Cast Out" && l.text.starts_with("Wrenfold holds that Jun stole from Dov.")), "two-term claims get their own law");

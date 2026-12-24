@@ -101,7 +101,7 @@ pub struct HudView {
 pub const HOTBAR: usize = 9; pub const BAG: usize = 36; pub const ARMOR_AT: usize = HOTBAR + BAG; pub const SLOTS: usize = ARMOR_AT + 4;
 /// A law that may be forming, for the book's "Forming" page.
 #[derive(Clone, Debug, Default, PartialEq)] pub struct Pressure { pub title: String, pub hint: String, pub pct: u8, pub kind: CauseKind }
-#[derive(Clone, Debug, Default, PartialEq)] pub struct TalkView { pub who: EntityId, pub name: String, pub job: String, pub mood: String, pub affinity: i8, pub trust: u8, /** (from player, text) */ pub lines: Vec<(bool, String)>, pub chips: Vec<String>, pub beliefs: Vec<(String, u8)>, pub wares: Vec<(Thing, u16)>, pub thinking: bool }
+#[derive(Clone, Debug, Default, PartialEq)] pub struct TalkView { pub who: EntityId, pub name: String, pub job: String, pub mood: String, pub affinity: i8, pub trust: u8, /** (from player, text) */ pub lines: Vec<(bool, String)>, pub chips: Vec<String>, pub beliefs: Vec<(String, u8)>, pub wares: Vec<(Thing, u16)>, pub thinking: bool, /** What the last thing said did, in plain words: "Dov believes this. 1 of 12 in Wrenfold." */ pub readout: String, /** 0..=100 how much they believe the last claim, None = no claim */ pub belief: Option<u8> }
 
 /// Discrete, must not be lost.
 #[derive(Clone)]

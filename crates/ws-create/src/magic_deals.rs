@@ -16,7 +16,7 @@ pub struct Deal {
 fn is(e: &EntityInfo, k: Kinds) -> bool { e.kind.0 & k.0 != 0 }
 /// What villagers pay with: the first of these the world has.
 fn coin(reg: &Registry) -> Thing { ["egg", "bread", "hullgrain", "honeycomb", "wool_tuft", "salt_pinch"].iter().map(|k| Thing::item(Sym::new(k))).find(|t| reg.exists(*t)).unwrap_or_default() }
-fn price_words(reg: &Registry, d: &Deal) -> String { if d.price == 0 || d.pay.key.is_none() { "thanks".to_string() } else { format!("{} {}", d.price, reg.name(d.pay).to_lowercase()) } }
+fn price_words(reg: &Registry, d: &Deal) -> String { if d.price == 0 || d.pay.key.is_none() { "thanks".to_string() } else { super::count_words(d.price, reg.name(d.pay)) } }
 
 impl MagicState {
     /// 0..=100: how much `a` holds against `b`.
@@ -51,7 +51,7 @@ impl MagicState {
         if self.standing(EntityId::PLAYER, magician) < 0 { return Err(format!("{who} will not work for you again just yet.")); }
         if self.open_deal(magician).is_some() { return Err(format!("{who} already has a job on.")); }
         let (pay, price) = (coin(reg), (1 + Glyphs::of(s).cost() / 4).min(8));
-        if has < price && !pay.key.is_none() { return Err(format!("{who} wants {price} {} for {}. You have {has}.", reg.name(pay).to_lowercase(), s.name)); }
+        if has < price && !pay.key.is_none() { return Err(format!("{who} wants {} for {}. You have {has}.", super::count_words(price, reg.name(pay)), s.name)); }
         let d = Deal { client: EntityId::PLAYER, client_name: "You".into(), magician, magician_name: who.clone(), want: spell, target, target_name: w.entity(target).map_or(String::new(), |e| self.target_words_pub(w, &e)), pay, price, asked: w.tick(), due: w.tick() + tune::DEAL_WAIT, state: DealState::Open, words: format!("Cast {} for me.", s.name) };
         if !pay.key.is_none() { ops.push(Op::TakeItem { from: EntityId::PLAYER, thing: pay, count: price }); }
         ops.push(Op::Speech { who: magician, text: "Leave it with me.".into(), mood: Mood::Content, reply: true });

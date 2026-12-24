@@ -362,7 +362,7 @@ fn spells_are_learned_not_given() {
     assert_eq!(m.lore(quick.key).source, Source::Experiment); assert_eq!(m.known(EntityId::PLAYER).iter().filter(|s| s.name == "Quickroot").count(), 1);
     // a spell seen going wrong teaches the glyph it turned into: Warm Hands reaching for Heat and finding Wet
     assert_eq!(m.caster(EntityId::PLAYER).unwrap().subjects & 1 << Prop::Wet as u64, 0);
-    m.rig = Some((0, 72)); w.tick += 20; m.casters.get_mut(&10).unwrap().practised.clear(); w.set.change_wildness_pct = 400; let p = npc_cast(&mut w, &mut m, 10, "warm_hands", here(), 20); w.set.change_wildness_pct = 100;
+    m.rig = Some((0, 72)); w.tick += 20; m.cells.clear(); m.casters.get_mut(&10).unwrap().practised.clear(); w.set.change_wildness_pct = 400; let p = npc_cast(&mut w, &mut m, 10, "warm_hands", here(), 20); w.set.change_wildness_pct = 100;
     assert!(matches!(p.outcome, Outcome::Miscast { kind: MiscastKind::WrongNoun, .. }), "{:?}", p.outcome); assert_ne!(m.caster(EntityId::PLAYER).unwrap().subjects & 1 << Prop::Wet as u64, 0);
     assert!(w.toasts.iter().any(|t| t.contains("came out as Wet")), "{:?}", w.toasts);
     // creative: everything is known

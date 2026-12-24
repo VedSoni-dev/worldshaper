@@ -168,7 +168,7 @@ fn needs(w: &mut World, e: &mut Entity, k: &Kind) {
         if c.wet { e.flags &= !(Flag::Burning as u8); }
         if c.heat >= 40 && c.heat > p.get(Prop::Heat) { combat::hurt_ent(w, e, (c.heat / 20) as u16, DamageKind::Fire, EntityId::NONE); }
         if c.corrosive > 0 { combat::hurt_ent(w, e, (c.corrosive / 10).max(1) as u16, DamageKind::Poison, EntityId::NONE); }
-        if c.sharp >= 10 && e.vel.length_squared() > 0.25 { combat::hurt_ent(w, e, (c.sharp / 10) as u16, DamageKind::Pierce, EntityId::NONE); }
+        if c.sharp >= 20 && e.vel.length_squared() > 0.25 { combat::hurt_ent(w, e, (c.sharp / 10) as u16, DamageKind::Pierce, EntityId::NONE); }
         if c.charged >= 10 { combat::hurt_ent(w, e, (c.charged / 10) as u16, DamageKind::Shock, EntityId::NONE); }
         if c.burning && !c.wet && rng.below(100) < p.get(Prop::Flammable) as u32 { e.flags |= Flag::Burning as u8; }
         if c.healing > 0 && e.hp > 0 { e.hp = (e.hp + (c.healing / 10) as u16).min(e.hp_max); }
@@ -724,7 +724,7 @@ pub(crate) fn locomote(w: &mut World, e: &mut Entity, k: &Kind, dir: Vec3, speed
     if airborne { b.vel.y += (dir.y * speed.max(2.0) * 0.7 - b.vel.y) * 0.25; }
     else if water && aquatic && depth > 40 { b.vel.y += (dir.y * speed * 0.6 - b.vel.y) * 0.25; if depth < 95 && b.vel.y > 0.0 { b.vel.y = 0.0; } }
     else if water {
-        let sinks = swim == 0.0 && p.get(Prop::Mass) >= 70 && !p.has(Prop::Buoyant);
+        let sinks = swim == 0.0 && p.get(Prop::Mass) >= 70 && !p.has(Prop::Buoyant) && !p.has(Prop::Hunger);
         if sinks { b.vel.y = (b.vel.y - g * dtt * 0.3).max(-2.0); }
         else if depth > 70 { b.vel.y = (b.vel.y + 14.0 * dtt).min(2.5); } else if depth > 45 { b.vel.y *= 0.6; } else { b.vel.y = (b.vel.y - g * dtt).max(-4.0); }
     }

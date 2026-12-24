@@ -106,13 +106,13 @@ impl MagicState {
         if !l.ok { return Err(l.why); }
         let (who, reg) = (self.name_of(w, magician), w.registry());
         if let (Some(a), Some(b)) = (w.entity(magician), w.entity(EntityId::PLAYER)) && a.pos.distance(b.pos) > 8.0 { return Err(format!("{who} is too far away to teach.")); }
-        if has < l.price.1 { return Err(format!("{who} wants {} {} for {}. You have {has}.", l.price.1, reg.name(l.price.0).to_lowercase(), l.name)); }
+        if has < l.price.1 { return Err(format!("{who} wants {} for {}. You have {has}.", super::count_words(l.price.1, reg.name(l.price.0)), l.name)); }
         let def = self.casters.get(&magician.0).and_then(|m| m.book.iter().find(|s| s.key == spell)).cloned().ok_or("They do not know that spell.")?;
         if !self.grant(w, &def, Source::Lesson, ops) { return Err("You already know it.".into()); }
         if l.price.1 > 0 { ops.push(Op::TakeItem { from: EntityId::PLAYER, thing: l.price.0, count: l.price.1 }); }
         let say = ["Say it after me. No. Again.", "Slower. It is a spell, not a sneeze.", "There. Now do not do it indoors."][rng::hash2(w.tick(), magician.0 as u64) as usize % 3];
         ops.push(Op::Speech { who: magician, text: say.into(), mood: Mood::Content, reply: true });
-        self.note(w, format!("{who} taught you {} for {} {}. {who}: \"{say}\"", def.name, l.price.1, reg.name(l.price.0).to_lowercase()));
+        self.note(w, format!("{who} taught you {} for {}. {who}: \"{say}\"", def.name, super::count_words(l.price.1, reg.name(l.price.0))));
         self.close_deal(w, EntityId::PLAYER, magician, def.key, l.price, true);
         Ok(def)
     }

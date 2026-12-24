@@ -68,6 +68,8 @@ pub struct Engine {
     /// Envelopes that push other things down: speech, big moments, loud world sounds.
     d_speech: f32, d_big: f32, d_loud: f32, amb_duck: f32, mus_duck: f32,
     pub amb_on: bool, pub music_on: bool, rx: Option<Consumer<Cmd>>, peak: f32, active: u32, cap: usize, cap_wait: u32,
+    /// Still over budget with the fewest voices: drop the music's reverb, half the steady sources and the outdoor echo until it passes.
+    lite: bool, over: u32,
 }
 
 impl Engine {
@@ -76,7 +78,7 @@ impl Engine {
             sr, voices: [Voice::idle(); SLOTS], amb: Ambience::new(sr, seed), music: Music::new(sr, seed), emit: Emitters::new(sr, seed), rv_world: Reverb::new(sr, 0.8), rv_music: Reverb::new(sr, 3.0), lim: Limiter::new(sr),
             lpos: [0.0; 3], lfwd: [0.0, -1.0], vol: [0.8, 0.6, 0.9, 0.8, 0.6], paused: false, menu: false, enclosed_t: 0.0, room_t: 8.0, enclosed: 0.0, room: 8.0,
             g_world: 0.0, g_voice: 0.0, g_music: 0.0, g_ui: 0.0, g_master: 0.0, uw_lp: [0.0; 2], d_speech: 0.0, d_big: 0.0, d_loud: 0.0, amb_duck: 1.0, mus_duck: 1.0,
-            amb_on: true, music_on: true, rx, peak: 0.0, active: 0, cap: MAX_VOICES, cap_wait: 0,
+            amb_on: true, music_on: true, rx, peak: 0.0, active: 0, cap: MAX_VOICES, cap_wait: 0, lite: false, over: 0,
         })
     }
     /// Rebuild the rate-dependent parts for a new device. Allocates: call it outside the callback.
@@ -218,13 +220,14 @@ impl Engine {
         if self.emit.slots.iter().any(|s| s.on) || self.emit.active() > 0 {
             let ears = self.ears();
             let gw = self.g_world * (1.0 - 0.2 * self.d_speech);
-            self.emit.process(wl, wr, sl, sr_, |p, rad, occ| ears.place(p, rad, occ, gw, 0.0, wet));
+            let keep = if self.lite { EMITTERS / 2 } else { EMITTERS };
+            self.emit.process(wl, wr, sl, sr_, keep, |p, rad, occ| ears.place(p, rad, occ, gw, 0.0, wet));
         }
         // the room: long in caves, short and close indoors, a trace outdoors
         let room_t60 = (0.25 + 0.11 * self.room).clamp(0.35, 4.5);
         let t60 = (0.7 + 3.3 * cave).max(lerp(0.7, room_t60, self.enclosed)) + 0.8 * uw;
         self.rv_world.set(t60, lerp(4500.0, 6500.0, cave) * (1.0 - 0.6 * uw));
-        self.rv_world.process(sl, sr_, wl, wr, 0.6);
+        if !self.lite || wet > 0.2 { self.rv_world.process(sl, sr_, wl, wr, 0.6); }
         if uw > 0.01 {
             let k = lp_coef(20_000.0 * (550.0f32 / 20_000.0).powf(uw), sr).min(1.0);
             for i in 0..n { self.uw_lp[0] += k * (wl[i] - self.uw_lp[0]); self.uw_lp[1] += k * (wr[i] - self.uw_lp[1]); wl[i] = self.uw_lp[0]; wr[i] = self.uw_lp[1]; }
@@ -240,7 +243,7 @@ impl Engine {
             for i in 0..n { g += dg; ul[i] += dl[i] * g; ur[i] += dr[i] * g; xl[i] += ml[i] * g; xr[i] += mr[i] * g; }
         }
         self.rv_music.set(3.0 + 1.2 * cave, 5200.0);
-        self.rv_music.process(xl, xr, ul, ur, 0.85);
+        if !self.lite { self.rv_music.process(xl, xr, ul, ur, 0.85); }
 
         let dg = (self.g_master - ma0) * inv_n; let mut g = ma0;
         let mut bad = false; let mut peak = 0f32;
@@ -295,6 +298,8 @@ impl Engine {
         self.cap_wait = self.cap_wait.saturating_add(frames as u32);
         if (self.cap_wait as f32) < self.sr * 0.15 { return; }
         self.cap_wait = 0;
+        if load > CPU_BUDGET && self.cap == MIN_VOICES { self.over += 1; if self.over > 6 { self.lite = true; } }
+        else if load < CPU_BUDGET * 0.6 { self.over = 0; self.lite = false; }
         if load > CPU_BUDGET && self.cap > MIN_VOICES {
             self.cap -= 1;
             let mut worst = usize::MAX; let mut ws = f32::MAX; let mut live = 0;
@@ -303,6 +308,7 @@ impl Engine {
         } else if load < CPU_BUDGET * 0.6 && self.cap < MAX_VOICES { self.cap += 1; }
     }
     pub fn voice_cap(&self) -> usize { self.cap }
+    pub fn lite(&self) -> bool { self.lite }
     pub fn active_voices(&self) -> u32 { self.active }
     pub fn limiter_reduction(&mut self) -> f32 { let r = self.lim.reduction; self.lim.reduction = 1.0; r }
     /// (ambience, music) gain factors the ducking is applying right now.

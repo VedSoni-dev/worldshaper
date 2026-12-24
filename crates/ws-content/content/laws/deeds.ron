@@ -347,6 +347,53 @@
   ],
   murmur: "We brought the boundary quarrel to you on Tuesday. You said nothing. Very wise. We've split the field.",
 ),
+(
+  law: (key: "green_tide", name: "The Green Came In Like a Tide", icon: "leaf", tags: ["idler"], strength: 60,
+    text: "With you standing still at the middle of it, everything green has crept inward. Clover and springmoss carpet the ground where you wait, roses climb any wall you lean on, rain comes a fifth oftener, and growing things look their best.",
+    mods: [
+      (sel: (kinds: 1, tag: "plant"), prop: Charm, op: Add, v: 10),
+      (sel: (kinds: 1, tag: "plant"), prop: Alive, op: Add, v: 10),
+      (sel: (kinds: 1, tag: "flower"), prop: Value, op: Add, v: 10),
+    ],
+    dials: [(dial: GrowthRate, v: 140), (dial: RainRate, v: 120)],
+    rules: [
+      (host: (kinds: 8), rule: (on: Every(ticks: 200), when: [(c: Near(what: (kinds: 1, id: "clovermat"), r: 3, cmp: Lt, n: 4))], do: [SetBlock(at: RandomNear(r: 3, sel: (kinds: 1, id: "tall_grass")), to: Id("clovermat")), Fx(fx: "leaves", sound: "shiver")], chance: 4000, budget: (cap: 4, regen: 2))),
+      (host: (kinds: 8), rule: (on: Every(ticks: 300), when: [(c: Near(what: (kinds: 1, id: "springmoss"), r: 3, cmp: Lt, n: 3))], do: [SetBlock(at: RandomNear(r: 3, sel: (kinds: 1, id: "tall_grass")), to: Id("springmoss")), Fx(fx: "leaves", sound: "shiver")], chance: 3000, budget: (cap: 4, regen: 2))),
+      (host: (kinds: 8), rule: (on: Every(ticks: 400), when: [(c: Near(what: (kinds: 1, tag: "built", need: [(Solid, Ge, 50), (Opaque, Ge, 50)]), r: 2, cmp: Ge, n: 1)), (c: Near(what: (kinds: 1, id: "wallrose"), r: 3, cmp: Lt, n: 3))], do: [SetBlock(at: RandomNear(r: 2, sel: (kinds: 1, id: "air")), to: Id("wallrose")), Fx(fx: "petals", sound: "shiver")], chance: 3000, budget: (cap: 4, regen: 2))),
+    ],
+  ),
+  tier: Major, wild: 1, group: Flora, aspect: "greentide",
+  feeds: [(src: LawActive("unwatched_grows"), pts_pct: 150), (src: LawActive("still_as_a_stone"), pts_pct: 150), (src: Deed(Idle))],
+  gates: [(verb: Idle, min: 4)],
+  omen: "The clover has grown in a ring around you, a hand's width from your boots, as if out of politeness.",
+  omen_rules: [(host: (kinds: 8), rule: (on: Every(ticks: 300), do: [Fx(fx: "leaves", sound: "shiver")], chance: 3000))],
+  murmur: "There's a rose up my wall that wasn't there Monday. It's coming from your direction. Everything is.",
+),
+(
+  law: (key: "pilgrims_come", name: "People Walk Days to See You Not Move", icon: "temple", tags: ["idler"], strength: 60,
+    text: "Your stillness has become famous. The village is a place of pilgrimage with banners and lanterns for the occasion, strangers' offerings pile up, everything costs a third less in the general goodwill, and news travels at a run.",
+    mods: [
+      (sel: (kinds: 1, tag: "built"), prop: Charm, op: Add, v: 10),
+      (sel: (kinds: 1, tag: "built"), prop: Sacred, op: Add, v: 8),
+      (sel: (kinds: 1, tag: "banner"), prop: Charm, op: Add, v: 20),
+    ],
+    dials: [(dial: TradePrice, v: 66), (dial: GossipSpeed, v: 170), (dial: VillagerJoy, v: 125), (dial: XpWonder, v: 170)],
+    rules: [
+      (host: (kinds: 4), rule: (on: DayPhase(Dawn), when: [(c: Counter(key: (scope: World, id: "c_pilgrim_banners"), cmp: Lt, v: 12)), (c: Near(what: (kinds: 1, id: "banner_white"), r: 6, cmp: Lt, n: 1)), (c: Near(what: (kinds: 1, tag: "natural", need: [(Alive, Ge, 20), (Hard, Le, 1), (Growth, Lt, 1)]), r: 3, cmp: Ge, n: 1))], do: [SetBlock(at: RandomNear(r: 3, sel: (kinds: 1, tag: "natural", need: [(Alive, Ge, 20), (Hard, Le, 1), (Growth, Lt, 1)])), to: Id("banner_white")), Count(key: (scope: World, id: "c_pilgrim_banners"), delta: 1), Fx(fx: "dust", sound: "place_wood")], chance: 3000, budget: (cap: 2, regen: 1))),
+      (host: (kinds: 4), rule: (on: DayPhase(Dusk), when: [(c: Counter(key: (scope: World, id: "c_pilgrim_lanterns"), cmp: Lt, v: 12)), (c: Near(what: (kinds: 1, id: "paper_lantern"), r: 6, cmp: Lt, n: 1)), (c: Near(what: (kinds: 1, tag: "natural", need: [(Alive, Ge, 20), (Hard, Le, 1), (Growth, Lt, 1)]), r: 3, cmp: Ge, n: 1))], do: [SetBlock(at: RandomNear(r: 3, sel: (kinds: 1, tag: "natural", need: [(Alive, Ge, 20), (Hard, Le, 1), (Growth, Lt, 1)])), to: Id("paper_lantern")), Count(key: (scope: World, id: "c_pilgrim_lanterns"), delta: 1), Fx(fx: "dust", sound: "place_wood")], chance: 3000, budget: (cap: 2, regen: 1))),
+      (host: (kinds: 4), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Seek, toward: Other, dur: 300), Drop(item: "honeycomb", count: 1), Fx(fx: "hearts", sound: "voice_high")], chance: 500, cooldown: 4800, budget: (cap: 3, regen: 1))),
+      (host: (kinds: 4), rule: (on: DayPhase(Noon), do: [Goal(who: Me, goal: Gather, toward: Me, dur: 800), Say(line: "there_they_are"), Fx(fx: "ripple", sound: "bell")], chance: 5000)),
+    ],
+  ),
+  tier: Epochal, wild: 2, group: Faith, aspect: "pilgrims",
+  feeds: [(src: LawActive("offerings_to_the_still_one"), pts_pct: 250), (src: LawActive("saint_of_standing_still"), pts_pct: 250), (src: Deed(Idle))],
+  gates: [(verb: Idle, min: 5)],
+  omen: "A stranger with dust to the knees stood in front of you for an hour, wept a little, and left a coin.",
+  omen_rules: [
+    (host: (kinds: 4), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Seek, toward: Other, dur: 200)], chance: 1500, cooldown: 2400)),
+  ],
+  murmur: "Mind the queue. They've come from past the Gap to watch you stand. I've been selling them buns.",
+),
 
 // ==============================================================================================================
 // BLOOD: where hunting, herding and killing end up
@@ -479,6 +526,37 @@
     (host: (kinds: 2, tag: "bird"), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 100)], chance: 3000, cooldown: 600)),
   ],
   murmur: "It goes quiet when you come. Not us. Everything.",
+),
+(
+  law: (key: "valley_holds_its_breath", name: "Everything Is Afraid of You", icon: "warn", tags: ["hunter", "brute"], strength: 60,
+    text: "You have hurt enough of the valley that the rest has drawn conclusions. Animals see you coming from farther off and are gone, plants grow grudgingly, the sky is the colour of a held breath, villagers whisper, and it is very, very quiet.",
+    mods: [
+      (sel: (kinds: 2), prop: Fearful, op: Add, v: 20),
+      (sel: (kinds: 2), prop: Senses, op: Add, v: 15),
+      (sel: (kinds: 2), prop: Stealth, op: Add, v: 10),
+      (sel: (kinds: 1, tag: "natural"), prop: Dread, op: Add, v: 12),
+      (sel: (kinds: 1, tag: "natural"), prop: Loud, op: Sub, v: 8),
+    ],
+    dials: [(dial: SkyTint, v: 0x6E7480), (dial: GrowthRate, v: 80), (dial: CreatureRate, v: 75), (dial: GossipSpeed, v: 60)],
+    rules: [
+      (host: (kinds: 2, need: [(Fearful, Ge, 30)]), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 900)], cooldown: 200)),
+      (host: (kinds: 8), rule: (on: Every(ticks: 100), do: [Emit(signal: "hush", r: 16)], budget: (cap: 12, regen: 8))),
+      (host: (kinds: 2, tag: "bird"), rule: (on: Signal("hush"), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 400)])),
+      (host: (kinds: 4), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Return, toward: Me, dur: 400), Feel(at: Here, mood: Fear, delta: 10)], chance: 5000, cooldown: 1200)),
+    ],
+  ),
+  tier: Epochal, wild: 2, group: Sky, aspect: "hush",
+  feeds: [
+    (src: LawActive("valley_flinches"), pts_pct: 300),
+    (src: Deed(Hurt), sel: (kinds: 4)),
+    (src: Deed(Kill), sel: (kinds: 2), pts_pct: 20),
+    (src: Deed(Steal), pts_pct: 60),
+  ],
+  omen: "You stopped walking and could hear nothing at all. Not a bird, not a leaf, not the river.",
+  omen_rules: [
+    (host: (kinds: 2, need: [(Fearful, Ge, 30)]), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 300)], chance: 5000, cooldown: 300)),
+  ],
+  murmur: "We keep our voices down now. Habit. It started with you and nobody remembers when to stop.",
 ),
 (
   law: (key: "peaceable_kingdom", name: "The {ss} Are Your People", icon: "heart", tags: ["tamer"], strength: 60,
@@ -922,6 +1000,29 @@
   murmur: "You can read by the stars now. Tam does. He says they're showing off for somebody.",
 ),
 (
+  law: (key: "sky_follows_you", name: "The Sky Travels With You", icon: "star", tags: ["explorer"], strength: 60,
+    text: "You have walked so far under it that the sky comes along. A second small moon keeps pace with you, the night is a deep clear blue and a little shorter, and the ground you cross keeps a trace of starlight, of magic and of goodwill.",
+    mods: [
+      (sel: (kinds: 1, tag: "natural"), prop: Magic, op: Add, v: 12),
+      (sel: (kinds: 1, tag: "natural"), prop: Charm, op: Add, v: 12),
+      (sel: (kinds: 1, tag: "natural"), prop: Value, op: Add, v: 8),
+      (sel: (kinds: 2), prop: Curious, op: Add, v: 12),
+    ],
+    dials: [(dial: MoonCount, v: 200), (dial: SkyTint, v: 0x4F6FB5), (dial: NightLength, v: 85), (dial: XpWonder, v: 150)],
+    rules: [
+      (host: (kinds: 8), rule: (on: DayPhase(Moonrise), do: [Fx(fx: "stars", sound: "hum"), ModProp(who: Me, prop: Speed, op: Add, v: 15, dur: 2400)])),
+      (host: (kinds: 8), rule: (on: Every(ticks: 300), when: [(c: Phase(Night)), (c: Near(what: (kinds: 1, id: "starwort"), r: 4, cmp: Lt, n: 2))], do: [SetBlock(at: RandomNear(r: 3, sel: (kinds: 1, id: "tall_grass")), to: Id("starwort")), Fx(fx: "stars", sound: "chirp")], chance: 4000, budget: (cap: 4, regen: 2))),
+      (host: (kinds: 2, need: [(Curious, Ge, 50)]), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300)], chance: 1500, cooldown: 1200)),
+    ],
+  ),
+  tier: Epochal, wild: 2, group: Sky, aspect: "companion",
+  feeds: [(src: LawActive("sky_map"), pts_pct: 300), (src: Deed(Walk)), (src: Deed(Discover), pts_pct: 150)],
+  gates: [(verb: Walk, min: 8)],
+  omen: "There is a small pale light beside the moon that was over the lake when you were, and over the hill when you were.",
+  omen_rules: [(host: (kinds: 8), rule: (on: DayPhase(Moonrise), do: [Fx(fx: "stars", sound: "hum")]))],
+  murmur: "You've a moon of your own, did you know? Little one. Follows you about like a dog. We've named it. You won't like the name.",
+),
+(
   law: (key: "river_carries_you", name: "The River Does You Favours", icon: "drop", tags: ["explorer"], strength: 60,
     text: "The water has taken your side. You move through it like an otter and it mends you while you do, fish crowd in to be near you, it runs farther up every bank than it used to, and things you drop near it come floating back.",
     mods: [
@@ -991,6 +1092,30 @@
   omen: "A spark from your striker travelled the length of the meadow before it went out.",
   omen_rules: [(host: (kinds: 8), rule: (on: Every(ticks: 200), do: [Fx(fx: "smoke", sound: "fire")], chance: 2500))],
   murmur: "Sela keeps a bucket by every bed and one by the cat. We know whose summer this is.",
+),
+(
+  law: (key: "everyone_keeps_a_bucket", name: "Everyone Keeps a Bucket by the Bed", icon: "drop", tags: ["arsonist"], strength: 60,
+    text: "Your fires have reorganised the village. There is a water barrel at every corner and a well where there was none, timber is limed against sparks and slower to catch, somebody follows you with a pail, and fuel costs a tenth more.",
+    mods: [
+      (sel: (kinds: 1, tag: "built"), prop: Flammable, op: Sub, v: 10),
+      (sel: (kinds: 1, id: "barrel"), prop: Wet, op: Add, v: 30),
+      (sel: (kinds: 16, tag: "fuel"), prop: Value, op: Add, v: 15),
+    ],
+    dials: [(dial: VillagerJoy, v: 90), (dial: TradePrice, v: 110), (dial: FireSpeed, v: 85)],
+    rules: [
+      (host: (kinds: 4), rule: (on: DayPhase(Noon), when: [(c: Counter(key: (scope: World, id: "c_fire_barrels"), cmp: Lt, v: 12)), (c: Near(what: (kinds: 1, id: "barrel"), r: 6, cmp: Lt, n: 1)), (c: Near(what: (kinds: 1, tag: "natural", need: [(Alive, Ge, 20), (Hard, Le, 1), (Growth, Lt, 1)]), r: 3, cmp: Ge, n: 1))], do: [SetBlock(at: RandomNear(r: 3, sel: (kinds: 1, tag: "natural", need: [(Alive, Ge, 20), (Hard, Le, 1), (Growth, Lt, 1)])), to: Id("barrel")), Count(key: (scope: World, id: "c_fire_barrels"), delta: 1), Fx(fx: "dust", sound: "place_wood")], chance: 3000, budget: (cap: 2, regen: 1))),
+      (host: (kinds: 4), rule: (on: DayPhase(Dawn), when: [(c: Counter(key: (scope: World, id: "c_fire_wells"), cmp: Lt, v: 2)), (c: Near(what: (kinds: 1, id: "well"), r: 6, cmp: Lt, n: 1)), (c: Near(what: (kinds: 1, tag: "natural", need: [(Alive, Ge, 20), (Hard, Le, 1), (Growth, Lt, 1)]), r: 3, cmp: Ge, n: 1))], do: [SetBlock(at: RandomNear(r: 3, sel: (kinds: 1, tag: "natural", need: [(Alive, Ge, 20), (Hard, Le, 1), (Growth, Lt, 1)])), to: Id("well")), Count(key: (scope: World, id: "c_fire_wells"), delta: 1), Fx(fx: "dust", sound: "place_stone")], chance: 2500, budget: (cap: 2, regen: 1))),
+      (host: (kinds: 4), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Follow, toward: Other, dur: 400), Say(line: "just_in_case")], chance: 3000, cooldown: 1800)),
+    ],
+  ),
+  tier: Major, wild: 1, group: Folk, aspect: "firewatch",
+  feeds: [(src: LawActive("burnt_land_remembers"), pts_pct: 150), (src: LawActive("ash_garden"), pts_pct: 150), (src: Deed(Burn), pts_pct: 60)],
+  gates: [(verb: Burn, min: 8)],
+  omen: "Brannoc has painted a white line round his barn and stands on it whenever you pass.",
+  omen_rules: [
+    (host: (kinds: 4), rule: (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Guard, toward: Other, dur: 200)], chance: 2500, cooldown: 1800)),
+  ],
+  murmur: "That's my bucket and I'll thank you not to look at it. It's for you. In the sense of being because of you.",
 ),
 (
   law: (key: "sun_went_red", name: "The Sun Went Red and Stayed", icon: "sun", tags: ["arsonist"], strength: 60,
@@ -1383,7 +1508,7 @@
   feeds: [
     (src: LawActive("machines_get_ideas"), pts_pct: 250),
     (src: Deed(Place), sel: (kinds: 1, tag: "machine"), pts_pct: 1500),
-    (src: Deed(Craft), pts_pct: 2),
+    (src: Deed(Craft), pts_pct: 4),
   ],
   gates: [(verb: Place, sel: (kinds: 1, tag: "machine"), min: 2)],
   omen: "Every door in the village opened at the same moment this morning, and everyone looked surprised.",

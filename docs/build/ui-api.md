@@ -1,6 +1,6 @@
 # ws-ui: the `Ui` kit and the in-game interface
 
-Lead files: `lib.rs draw.rs text.rs icons.rs widgets.rs controls.rs game.rs game_bench.rs game_book.rs game_menus.rs demo.rs`, `examples/shots.rs`, `tests/game_ui.rs`.
+Lead files: `lib.rs draw.rs text.rs icons.rs widgets.rs controls.rs game.rs game_bench.rs game_book.rs game_menus.rs demo.rs` (kit and the Plain style), `scribe.rs valley.rs soft.rs sketch.rs scrap.rs controls_valley.rs valley_hud.rs valley_bench.rs valley_book.rs valley_menus.rs` (the valley style, `fonts/` with OFL licences), `examples/shots.rs`, `tests/game_ui.rs`.
 Home screens (`home*.rs`) are built on this kit by another agent: see `home.md`. `text_portable.rs` (fontdue, Windows) mirrors the public surface of `text.rs`: see `windows.md`; a change to `Fonts`, `Metrics`, `TextStyle` or `Painter` must be made in both.
 Everything is re-exported from the crate root: `use ws_ui::*;`.
 

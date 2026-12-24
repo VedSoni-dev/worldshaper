@@ -252,6 +252,37 @@ law("saint_of_standing_still", "The Saint of Standing Still",
     omen_rules=[R(V, sees(P), [goal("Guard", dur=100), fx("glow_motes", "hum")], chance=1500, cd=2400)],
     murmur="We brought the boundary quarrel to you on Tuesday. You said nothing. Very wise. We've split the field.")
 
+law("green_tide", "The Green Came In Like a Tide",
+    "With you standing still at the middle of it, everything green has crept inward. Clover and springmoss carpet the ground where you wait, roses climb any wall you lean on, rain comes a fifth oftener, and growing things look their best.",
+    "Flora", "Major", 1, "greentide", "leaf", ["idler"],
+    feeds=[active("unwatched_grows", 150), active("still_as_a_stone", 150), deed("Idle", None, 100)], gates=[G("Idle", None, 4)],
+    mods=[M(PLANT, "Charm", "Add", 10), M(PLANT, "Alive", "Add", 10), M(FLOWER, "Value", "Add", 10)],
+    dials=[D("GrowthRate", 140), D("RainRate", 120)],
+    rules=[
+        R(P, every(200), [setblock(rnear(3, GRASS), to("clovermat")), fx("leaves", "shiver")], when=[near(blk("clovermat"), 3, "Lt", 4)], chance=4000, cap=4, regen=2),
+        R(P, every(300), [setblock(rnear(3, GRASS), to("springmoss")), fx("leaves", "shiver")], when=[near(blk("springmoss"), 3, "Lt", 3)], chance=3000, cap=4, regen=2),
+        R(P, every(400), [setblock(rnear(2, AIR), to("wallrose")), fx("petals", "shiver")], when=[near(WALL, 2, "Ge", 1), near(blk("wallrose"), 3, "Lt", 3)], chance=3000, cap=4, regen=2),
+    ],
+    omen="The clover has grown in a ring around you, a hand's width from your boots, as if out of politeness.",
+    omen_rules=[R(P, every(300), [fx("leaves", "shiver")], chance=3000)],
+    murmur="There's a rose up my wall that wasn't there Monday. It's coming from your direction. Everything is.")
+
+law("pilgrims_come", "People Walk Days to See You Not Move",
+    "Your stillness has become famous. The village is a place of pilgrimage with banners and lanterns for the occasion, strangers' offerings pile up, everything costs a third less in the general goodwill, and news travels at a run.",
+    "Faith", "Epochal", 2, "pilgrims", "temple", ["idler"],
+    feeds=[active("offerings_to_the_still_one", 250), active("saint_of_standing_still", 250), deed("Idle", None, 100)], gates=[G("Idle", None, 5)],
+    mods=[M(BUILT, "Charm", "Add", 10), M(BUILT, "Sacred", "Add", 8), M(S(BL, tag="banner"), "Charm", "Add", 20)],
+    dials=[D("TradePrice", 66), D("GossipSpeed", 170), D("VillagerJoy", 125), D("XpWonder", 170)],
+    rules=[
+        set_down("banner_white", "c_pilgrim_banners", 12, "Dawn", 3000),
+        set_down("paper_lantern", "c_pilgrim_lanterns", 12, "Dusk", 3000),
+        R(V, sees(P), [goal("Seek", dur=300), drop("honeycomb"), fx("hearts", "voice_high")], chance=500, cd=4800, cap=3, regen=1),
+        R(V, dayphase("Noon"), [goal("Gather", "Me", 800), say("there_they_are"), fx("ripple", "bell")], chance=5000),
+    ],
+    omen="A stranger with dust to the knees stood in front of you for an hour, wept a little, and left a coin.",
+    omen_rules=[R(V, sees(P), [goal("Seek", dur=200)], chance=1500, cd=2400)],
+    murmur="Mind the queue. They've come from past the Gap to watch you stand. I've been selling them buns.")
+
 # =====================================================================================================================
 section("BLOOD: where hunting, herding and killing end up")
 
@@ -330,6 +361,22 @@ law("valley_flinches", "The Valley Flinches When You Pass",
     omen="The birds stopped singing when you came over the rise, and started again behind you.",
     omen_rules=[R(BIRD, sees(P), [goal("Flee", dur=100)], chance=3000, cd=600)],
     murmur="It goes quiet when you come. Not us. Everything.")
+
+law("valley_holds_its_breath", "Everything Is Afraid of You",
+    "You have hurt enough of the valley that the rest has drawn conclusions. Animals see you coming from farther off and are gone, plants grow grudgingly, the sky is the colour of a held breath, villagers whisper, and it is very, very quiet.",
+    "Sky", "Epochal", 2, "hush", "warn", ["hunter", "brute"],
+    feeds=[active("valley_flinches", 300), deed("Hurt", V, 100), deed("Kill", ANYC, 20), deed("Steal", None, 60)],
+    mods=[M(ANYC, "Fearful", "Add", 20), M(ANYC, "Senses", "Add", 15), M(ANYC, "Stealth", "Add", 10), M(NATURAL, "Dread", "Add", 12), M(NATURAL, "Loud", "Sub", 8)],
+    dials=[D("SkyTint", "0x6E7480"), D("GrowthRate", 80), D("CreatureRate", 75), D("GossipSpeed", 60)],
+    rules=[
+        R(MEEK, sees(P), [goal("Flee", dur=900)], cd=200),
+        R(P, every(100), [emit("hush", 16)], cap=12, regen=8),
+        R(BIRD, signal("hush"), [goal("Flee", dur=400)]),
+        R(V, sees(P), [goal("Return", "Me", 400), feel("Here", "Fear", 10)], chance=5000, cd=1200),
+    ],
+    omen="You stopped walking and could hear nothing at all. Not a bird, not a leaf, not the river.",
+    omen_rules=[R(MEEK, sees(P), [goal("Flee", dur=300)], chance=5000, cd=300)],
+    murmur="We keep our voices down now. Habit. It started with you and nobody remembers when to stop.")
 
 law("peaceable_kingdom", "The {ss} Are Your People",
     "The {ss} have adopted you outright. Wild ones walk up to be named, a herd forms wherever you stop, they stand between you and anything with teeth, they multiply where you live, and the village has stopped calling this normal.",

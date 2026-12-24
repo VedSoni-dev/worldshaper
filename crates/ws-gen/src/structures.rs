@@ -200,7 +200,7 @@ fn uniques_new(g: &Generator) -> Vec<Unique> {
         let slack = if def.tags.contains(&sym!("arena")) { 5 } else { 3 };
         // Outward from the wished-for spot in rings 56 blocks apart; first the right biome, then anywhere that will hold it.
         let mut found = None;
-        'search: for any_biome in [false, true] { for k in 0..=20 {
+        'search: for any_biome in [false, true] { for k in 0..=if any_biome { 20 } else { 44 } {
             let m = (k * 6).max(1);
             for j in 0..m {
                 let a = a0 * 1.7 + j as f32 * std::f32::consts::TAU / m as f32;
@@ -257,20 +257,23 @@ fn sites_in(g: &Generator, x0: i32, z0: i32, x1: i32, z1: i32, f: &mut dyn FnMut
 
 /// Leaves are cleared this far outside a footprint, trunks one block outside it.
 const CLEAR: i32 = 4;
+const CLEAR_WIDE: i32 = 14;
 /// A building makes its own clearing: trees rooted on the footprint go, and crowns that reach over it are cut back.
 /// Works per column like everything else, from the site alone.
 fn clear_trees(def: &StructureDef, s: &Site, buf: &mut ColumnBuf, woody: &[u8]) {
     let (fx, fz) = rot_size(def, s.rot);
     let (ox, oz) = buf.origin();
-    let (x0, x1) = ((s.origin.x - CLEAR).max(ox), (s.origin.x + fx - 1 + CLEAR).min(ox + 31));
-    let (z0, z1) = ((s.origin.z - CLEAR).max(oz), (s.origin.z + fz - 1 + CLEAR).min(oz + 31));
+    // Story places and arenas are meant to be seen coming: they stand in a real clearing.
+    let pad = if def.tags.contains(&sym!("story")) || def.tags.contains(&sym!("arena")) { CLEAR_WIDE } else { CLEAR };
+    let (x0, x1) = ((s.origin.x - pad).max(ox), (s.origin.x + fx - 1 + pad).min(ox + 31));
+    let (z0, z1) = ((s.origin.z - pad).max(oz), (s.origin.z + fz - 1 + pad).min(oz + 31));
     let (y0, y1) = ((s.anchor.y - 3).max(1), (s.anchor.y + 56).min(WORLD_HEIGHT - 1));
     for z in z0..=z1 { for x in x0..=x1 {
         let out = (s.origin.x - x).max(x - (s.origin.x + fx - 1)).max(s.origin.z - z).max(z - (s.origin.z + fz - 1)).max(0);
         for y in y0..=y1 {
             let c = buf.get(x, y, z);
             if c.is_air() { continue; }
-            match woody.get(c.block().0 as usize) { Some(1) if out <= 1 => { buf.set(x, y, z, Cell::AIR); } Some(2) => { buf.set(x, y, z, Cell::AIR); } _ => {} }
+            match woody.get(c.block().0 as usize) { Some(1) if out <= pad - 3 => { buf.set(x, y, z, Cell::AIR); } Some(2) => { buf.set(x, y, z, Cell::AIR); } _ => {} }
         }
     } }
 }
@@ -305,7 +308,7 @@ pub fn place(g: &Generator, buf: &mut ColumnBuf) {
     let reg = &g.reg;
     // Tree pass output a structure pushes aside: 1 trunk, 2 leaves and what hangs from them. Built on the first site only.
     let mut woody: Vec<u8> = Vec::new();
-    sites_in(g, ox - HALF_MAX - CLEAR, oz - HALF_MAX - CLEAR, ox + 31 + HALF_MAX + CLEAR, oz + 31 + HALF_MAX + CLEAR, &mut |_, s| {
+    sites_in(g, ox - HALF_MAX - CLEAR_WIDE, oz - HALF_MAX - CLEAR_WIDE, ox + 31 + HALF_MAX + CLEAR_WIDE, oz + 31 + HALF_MAX + CLEAR_WIDE, &mut |_, s| {
         let def = &reg.structures[s.def as usize];
         if !s.underground && !def.tags.contains(&sym!("water")) {
             if woody.is_empty() {

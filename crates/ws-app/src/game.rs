@@ -325,6 +325,7 @@ impl Game {
                 if busy || !ticked { self.settling = Some((from, now)); }
                 progress = 1.0;
                 if (ticked && now - busy_at > 0.2 && now - from > 0.5) || now - from > 4.0 {
+                    log::info!("world shown after {:.2} s of loading and {:.2} s settling (mesh work {}, in flight {}, uploads {})", waited, now - from, self.meshes.pending(), self.meshes.in_flight(), self.renderer.pending_uploads());
                     self.settling = None;
                     self.mode = Mode::Playing;
                     self.next_thumb_at = now + 20.0;

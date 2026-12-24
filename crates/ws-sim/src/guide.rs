@@ -45,6 +45,7 @@ pub enum When {
     /** the world is at least / less than this many ticks old */ Age(u32), Before(u32),
     Survival, /** walked this many metres without ever sprinting */ Walked(u16),
     /** a station of this kind is in reach */ At(StationKind),
+    /** this gift at this level or better (always true in Creative) */ Gift(ws_types::Gift, u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -228,6 +229,7 @@ fn counters(w: &World, st: &mut GuideState) {
 
 fn push_note(w: &mut World, d: &Data, def: &HintDef, text: &str) {
     let pri = if def.pri == 0 { match def.kind { HintKind::Path => 60, HintKind::Praise => 40, _ => 50 } } else { def.pri };
+    let mut c = text.chars(); let text = match c.next() { Some(f) if f.is_lowercase() => f.to_uppercase().collect::<String>() + c.as_str(), _ => text.to_string() };
     w.render.push(RenderEvent::Toast { title: def.key.as_str().to_string(), text: format!("{text}\u{1F}{}\u{1F}{}\u{1F}{pri}", def.short, def.icon), icon: d.s.guide, entry: EntryId(0) });
 }
 
@@ -326,6 +328,7 @@ fn holds(w: &World, counts: &[u8; DEEDS], c: &When, n: &Near, novelty_at: u64, s
         When::Survival => w.settings.mode != GameMode::Creative,
         When::Walked(m) => slow.3 / 100 >= m as u32,
         When::At(k) => w.stations.contains(&k),
+        When::Gift(g, lv) => crate::gifts::level(w, g) >= lv,
     }
 }
 
@@ -333,8 +336,8 @@ fn holds(w: &World, counts: &[u8; DEEDS], c: &When, n: &Near, novelty_at: u64, s
 fn notes(w: &mut World, st: &mut GuideState, d: &Data) {
     let tick = w.tick; let n = near(w);
     let slow: Slow = (st.water, st.wall, st.miss, st.walked_cm, st.pit_jumps);
-    // the first step of the path that is still open
-    let path_now = d.notes.iter().position(|&i| { let def = &d.defs[i]; def.kind == HintKind::Path && def.done.is_none_or(|(deed, k)| st.counts[deed as usize] < k.max(1)) });
+    // of the path only one step is ever on offer: the first unfinished one that fits this moment
+    let mut path_taken = false;
     let mut best: Option<(usize, u8)> = None;
     for (row, &i) in d.notes.iter().enumerate() {
         let def = &d.defs[i];
@@ -342,12 +345,13 @@ fn notes(w: &mut World, st: &mut GuideState, d: &Data) {
         let max = if def.shows == 0 { 2 } else { def.shows }; let gap = if def.gap == 0 { 1200 } else { def.gap as u64 };
         let answered = def.done.is_some_and(|(deed, k)| st.counts[deed as usize] >= k.max(1));
         let per = &mut st.per[row].1;
-        if answered || per.shows >= max || (def.kind == HintKind::Path && path_now != Some(row)) { per.hold = 0; continue; }
+        if answered || per.shows >= max || (def.kind == HintKind::Path && path_taken) { per.hold = 0; continue; }
         let ok = def.when.iter().all(|c| holds(w, &st.counts, c, &n, st.novelty_at, slow));
         per.hold = if ok { per.hold.saturating_add(EVERY as u16) } else { 0 };
         if !ok { continue; }
+        if def.kind == HintKind::Path { path_taken = true; }
         let waited = if def.kind == HintKind::Path { tick.saturating_sub(st.novelty_at) >= def.after as u64 && per.hold >= 20 } else { per.hold >= def.after };
-        if !waited || (per.shows > 0 && tick - per.last < gap) { continue; }
+        if !waited || (per.last != 0 && tick - per.last < gap) { continue; }
         let pri = if def.pri == 0 { if def.kind == HintKind::Path { 30 } else { 50 } } else { def.pri };
         if best.is_none_or(|b| pri > b.1) { best = Some((row, pri)); }
     }
@@ -355,11 +359,15 @@ fn notes(w: &mut World, st: &mut GuideState, d: &Data) {
     // urgent notes may cut in sooner
     if tick - st.last_note < if pri >= 90 { 40 } else { NOTE_GAP } && st.last_note != 0 { return; }
     let def = &d.defs[d.notes[row]];
-    let Some(text) = fill(w, &def.text, &Words::quick(w)) else { st.per[row].1.hold = 0; return };
+    // a line that cannot be said now (a word is missing, no way out to build) waits a while instead of blocking the others
+    let mut words = Words::quick(w);
+    if def.text.contains("{home") && let Some((to, name, _)) = somewhere(w) { words.set("home", name); words.set("home_at", whereabouts(w.player.yaw, w.player.pos, to.center())); }
+    let text = fill(w, &def.text, &words);
+    let can = text.is_some() && (!def.when.contains(&When::Pit) || root_stair(w, st, d)) && (def.key.as_str() != "p_pip" || call_helper(w, st, d, false));
+    let per = &mut st.per[row].1; per.last = tick; per.hold = 0;
+    let Some(text) = text.filter(|_| can) else { return };
+    per.shows += 1; st.last_note = tick;
     push_note(w, d, def, &text);
-    let per = &mut st.per[row].1; per.shows += 1; per.last = tick; per.hold = 0; st.last_note = tick;
-    // the pit note comes with steps
-    if def.when.contains(&When::Pit) { root_stair(w, st, d); }
 }
 
 // ------------------------------------------------------------------ words
@@ -475,24 +483,13 @@ fn rescue(w: &mut World, st: &mut GuideState, d: &Data) {
     if quiet < LOST { if quiet < 100 { st.rescue_stage = 0; } return; }
     if w.player.dead || w.player.sleeping || !w.player.talk.is_none() || w.settings.mode == GameMode::Creative || st.helper.is_some() { return; }
     if st.rescues_today >= RESCUES_PER_DAY || (st.rescue_at != 0 && tick - st.rescue_at < RESCUE_GAP) || tick - st.last_note < 60 { return; }
-    // nearest villager within earshot; Pip if she is one of them
-    let mut caller: Option<(f32, EntityId)> = None;
-    for e in w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::Villager) {
-        let dd = e.pos.distance(p); if dd > 90.0 { continue; }
-        let score = dd - if w.villager_keys.get(&e.id.0) == Some(&d.s.pip) { 40.0 } else { 0.0 };
-        if caller.is_none_or(|c| score < c.0) { caller = Some((score, e.id)); }
-    }
     let goal = somewhere(w);
     let mut stage = st.rescue_stage;
     let mut said = false;
     for _ in 0..4 {
         match stage % 4 {
-            0 | 3 => if let Some((_, who)) = caller {
-                let gift = stage % 4 == 3;
-                if let Some(l) = line(d, "rescue_call_say") { let t = variant(w, &l.text, tick); w.ops.push(Op::Speech { who, text: t, mood: Mood::Joy, reply: false }); }
-                w.ops.push(Op::Goal { who, goal: GoalKind::Follow, target: EntityId::PLAYER, at: BlockPos::from_vec(p), ticks: 200, speed_pct: 140 });
-                st.helper = Some((who, tick + 900, gift));
-                if let Some(l) = line(d, "rescue_call") { let mut words = Words::quick(w); words.set("who", w.mind.name(who).unwrap_or("Someone").to_string()); if let Some(at) = w.ents.get(who).map(|e| e.pos) { words.set("who_at", beside(w.player.yaw, p, at).to_string()); } if let Some(t) = fill(w, &l.text, &words) { push_note(w, d, l, &t); } }
+            0 | 3 => if call_helper(w, st, d, stage % 4 == 3) {
+                if let Some((who, _, _)) = st.helper && let Some(l) = line(d, "rescue_call") { let mut words = Words::quick(w); words.set("who", w.mind.name(who).unwrap_or("Someone").to_string()); if let Some(at) = w.ents.get(who).map(|e| e.pos) { words.set("who_at", beside(w.player.yaw, p, at).to_string()); } if let Some(t) = fill(w, &l.text, &words) { push_note(w, d, l, &t); } }
                 said = true;
             },
             1 => if let Some((to, _, _)) = &goal {
@@ -521,6 +518,23 @@ fn rescue(w: &mut World, st: &mut GuideState, d: &Data) {
     if said { st.rescues_today += 1; st.last_note = tick; }
 }
 
+/// The nearest villager within earshot shouts and runs to the player; Pip if she is one of them. False when nobody is near.
+fn call_helper(w: &mut World, st: &mut GuideState, d: &Data, gift: bool) -> bool {
+    if st.helper.is_some() { return false; }
+    let p = w.player.pos; let tick = w.tick;
+    let mut caller: Option<(f32, EntityId)> = None;
+    for e in w.ents.list.iter().filter(|e| e.alive && e.kind == EntKind::Villager) {
+        let dd = e.pos.distance(p); if dd > 90.0 { continue; }
+        let score = dd - if w.villager_keys.get(&e.id.0) == Some(&d.s.pip) { 40.0 } else { 0.0 };
+        if caller.is_none_or(|c| score < c.0) { caller = Some((score, e.id)); }
+    }
+    let Some((_, who)) = caller else { return false };
+    if let Some(l) = line(d, "rescue_call_say") { let t = variant(w, &l.text, tick); w.ops.push(Op::Speech { who, text: t, mood: Mood::Joy, reply: false }); }
+    w.ops.push(Op::Goal { who, goal: GoalKind::Follow, target: EntityId::PLAYER, at: BlockPos::from_vec(p), ticks: 200, speed_pct: 140 });
+    st.helper = Some((who, tick + 900, gift));
+    true
+}
+
 /// What a helper hands over: the first thing a beginner lacks.
 fn present(w: &World) -> (Thing, u16) {
     let reg = &w.reg; let it = |k: &str, n: u16| (Thing::item(Sym::new(k)), n);
@@ -530,9 +544,9 @@ fn present(w: &World) -> (Thing, u16) {
 }
 
 /// Stuck in a hole: earth steps grow up the nearest way out. Three a day.
-fn root_stair(w: &mut World, st: &mut GuideState, d: &Data) {
+fn root_stair(w: &mut World, st: &mut GuideState, d: &Data) -> bool {
     if st.stairs_day != w.time.day { st.stairs_day = w.time.day; st.stairs = 0; }
-    if st.stairs >= 3 { return; }
+    if st.stairs >= 3 { return false; }
     let feet = BlockPos::from_vec(w.player.pos + Vec3::new(0.0, 0.2, 0.0));
     let mut best: Option<(i32, Face)> = None;
     for f in Face::SIDES {
@@ -542,7 +556,7 @@ fn root_stair(w: &mut World, st: &mut GuideState, d: &Data) {
         for i in 2..=12 { let s = BlockPos::new(feet.x + dir.x * i, feet.y + i - 1, feet.z + dir.z * i); if !w.is_loaded(s) { break; } if !w.solid(s) && !w.solid(s.up()) && w.solid(s.down()) { n = Some(i); break; } }
         if let Some(n) = n && best.is_none_or(|b| n < b.0) { best = Some((n, f)); }
     }
-    let Some((n, f)) = best else { return };
+    let Some((n, f)) = best else { return false };
     let dir = f.dir();
     let fill = { let under = w.def_at(feet.down()); if under.shape == Shape::Cube && under.key.is_some() { under.key } else { Sym::new("dirt") } };
     for i in 1..n {
@@ -552,6 +566,7 @@ fn root_stair(w: &mut World, st: &mut GuideState, d: &Data) {
         w.ops.push(Op::Fx { at: c.up(), fx: if i % 2 == 0 { d.s.leaves } else { d.s.dust }, color: 0x7A5C3A, sound: Sym::NONE });
     }
     st.stairs += 1; st.pit_jumps = 0; st.novelty_at = w.tick;
+    true
 }
 
 // ------------------------------------------------------------------ "What can I do?"

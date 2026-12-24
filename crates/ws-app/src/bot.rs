@@ -118,8 +118,11 @@ impl Bot {
                 let (yaw, pitch) = crate::camera::aim(from + glam::Vec3::new(0.0, 1.6, 0.0), e.pos + glam::Vec3::new(0.0, 0.8 * e.scale.max(0.5), 0.0));
                 self.off.game.command(Command::SetFly(true));
                 self.off.game.command(Command::Teleport { x: from.x, y: from.y, z: from.z });
+                // Wait until the simulation has actually moved the player there.
+                let until = crate::platform::now_s() + 3.0;
+                while crate::platform::now_s() < until && (self.off.game.snapshot().player.pos - from).length() > 1.5 { self.off.frame(); }
                 self.off.game.look.yaw = yaw; self.off.game.look.pitch = pitch;
-                self.off.frames(8);
+                self.off.frames(6);
             }
             "ui" => self.ui(c)?,
             "shot" => {

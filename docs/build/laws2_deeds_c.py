@@ -190,7 +190,7 @@ law("machines_get_ideas", "Your Machines Have Ideas",
 law("the_valley_ticks", "The Valley Runs on Clockwork",
     "Your machines set the pace now. The village gathers on the stroke of noon, clocks and chimes hang where there were none, metal carries a spark farther, storms come oftener to feed the spires, and nobody has been late for anything in weeks.",
     "Craft", "Major", 2, "clockwork", "clock", ["tinkerer", "builder"],
-    feeds=[active("machines_get_ideas", 250), deed("Place", MACHINE, 1500), deed("Craft", None, 2)], gates=[G("Place", MACHINE, 2)],
+    feeds=[active("machines_get_ideas", 250), deed("Place", MACHINE, 1500), deed("Craft", None, 4)], gates=[G("Place", MACHINE, 2)],
     mods=[M(MACHINE, "Conductive", "Add", 20), M(MACHINE, "Hard", "Add", 15), M(METAL, "Conductive", "Add", 10), M(METAL, "Value", "Add", 10)],
     dials=[D("StormRate", 130), D("MagicStrength", 110), D("BuildCopy", 130)],
     rules=[

@@ -91,13 +91,13 @@ fn music_only(seed: u32, s: Scene, strange: f32, secs: f32) -> Vec<f32> { let mu
     let mut e = Engine::new(SR, 1, None);
     assert_eq!(e.voice_cap(), engine::MAX_VOICES);
     for _ in 0..200 { e.governor(0.2, 8192); }
-    assert_eq!(e.voice_cap(), engine::MIN_VOICES);
+    assert_eq!(e.voice_cap(), engine::MIN_VOICES); assert!(e.lite());
     let mut r = dsp::Xs::new(1);
     for _ in 0..40 { e.apply(Cmd::Play { patch: sounds::build(sounds::Snd::Bell, 0, &mut r, 1.0), at: None, gain: 1.0, seed: 3, occ: 0.0, tag: 0 }); }
     let mut buf = vec![0f32; 2048]; e.process(&mut buf);
     assert!(e.active_voices() as usize <= engine::MIN_VOICES, "{}", e.active_voices());
     for _ in 0..200 { e.governor(0.001, 8192); }
-    assert_eq!(e.voice_cap(), engine::MAX_VOICES);
+    assert_eq!(e.voice_cap(), engine::MAX_VOICES); assert!(!e.lite());
 }
 #[test] fn important_sounds_survive_a_crowd() {
     // a law arriving in the middle of 100 footsteps must still be heard after the steps have gone

@@ -171,10 +171,10 @@ fn main() {
             let (pw, ph, px) = iso(&mut w, at.x - half, at.y - 4 - def.sink as i32, at.z - half, 2 * half, def.size.1 as i32 + 10, 2 * half, 4);
             save(&out.join(format!("{key}_top.png")), pw, ph, &px);
             // Walk up to it: from outside the footprint at eye height, and from the middle looking out.
-            let (ex, ez) = (at.x + half - 3, at.z + half + 2);
+            let (ex, ez) = (at.x + half - 2, at.z + half - 4);
             let under = at.y < w.g.ground_y(at.x, at.z) - 6;
             let eye = if under { [at.x as f32 + 3.5, at.y as f32 + 2.62, at.z as f32 + (def.size.2 as f32) * 0.3] } else { [ex as f32 + 0.5, w.g.ground_y(ex, ez).max(at.y) as f32 + 2.62, ez as f32 + 0.5] };
-            save(&out.join(format!("{key}_walk.png")), 640, 360, &view(&mut w, eye, [at.x as f32 + 0.5, at.y as f32 + (def.size.1 as f32 - def.sink as f32) * 0.3, at.z as f32 + 0.5], 640, 360));
+            save(&out.join(format!("{key}_walk.png")), 640, 360, &view(&mut w, eye, [at.x as f32 + 0.5, at.y as f32 + (def.size.1 as f32 - def.sink as f32) * 0.45, at.z as f32 + 0.5], 640, 360));
         }
     }
     if valley {

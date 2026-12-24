@@ -219,6 +219,21 @@ law("sky_map", "The Sky Drew You a Map",
     omen_rules=[R(P, dayphase("Moonrise"), [fx("stars", "hum")], chance=5000)],
     murmur="You can read by the stars now. Tam does. He says they're showing off for somebody.")
 
+law("sky_follows_you", "The Sky Travels With You",
+    "You have walked so far under it that the sky comes along. A second small moon keeps pace with you, the night is a deep clear blue and a little shorter, and the ground you cross keeps a trace of starlight, of magic and of goodwill.",
+    "Sky", "Epochal", 2, "companion", "star", ["explorer"],
+    feeds=[active("sky_map", 300), deed("Walk", None, 100), deed("Discover", None, 150)], gates=[G("Walk", None, 8)],
+    mods=[M(NATURAL, "Magic", "Add", 12), M(NATURAL, "Charm", "Add", 12), M(NATURAL, "Value", "Add", 8), M(ANYC, "Curious", "Add", 12)],
+    dials=[D("MoonCount", 200), D("SkyTint", "0x4F6FB5"), D("NightLength", 85), D("XpWonder", 150)],
+    rules=[
+        R(P, dayphase("Moonrise"), [fx("stars", "hum"), modprop("Me", "Speed", "Add", 15, 2400)]),
+        R(P, every(300), [setblock(rnear(3, GRASS), to("starwort")), fx("stars", "chirp")], when=[phase("Night"), near(blk("starwort"), 4, "Lt", 2)], chance=4000, cap=4, regen=2),
+        R(CURIOUS, sees(P), [goal("Follow", dur=300)], chance=1500, cd=1200),
+    ],
+    omen="There is a small pale light beside the moon that was over the lake when you were, and over the hill when you were.",
+    omen_rules=[R(P, dayphase("Moonrise"), [fx("stars", "hum")])],
+    murmur="You've a moon of your own, did you know? Little one. Follows you about like a dog. We've named it. You won't like the name.")
+
 law("river_carries_you", "The River Does You Favours",
     "The water has taken your side. You move through it like an otter and it mends you while you do, fish crowd in to be near you, it runs farther up every bank than it used to, and things you drop near it come floating back.",
     "Self_", "Major", 1, "current", "drop", ["explorer"],
@@ -266,6 +281,21 @@ law("fire_season", "The Valley Has a Fire Season",
     omen="A spark from your striker travelled the length of the meadow before it went out.",
     omen_rules=[R(P, every(200), [fx("smoke", "fire")], chance=2500)],
     murmur="Sela keeps a bucket by every bed and one by the cat. We know whose summer this is.")
+
+law("everyone_keeps_a_bucket", "Everyone Keeps a Bucket by the Bed",
+    "Your fires have reorganised the village. There is a water barrel at every corner and a well where there was none, timber is limed against sparks and slower to catch, somebody follows you with a pail, and fuel costs a tenth more.",
+    "Folk", "Major", 1, "firewatch", "drop", ["arsonist"],
+    feeds=[active("burnt_land_remembers", 150), active("ash_garden", 150), deed("Burn", None, 60)], gates=[G("Burn", None, 8)],
+    mods=[M(BUILT, "Flammable", "Sub", 10), M(blk("barrel"), "Wet", "Add", 30), M(S(IT, tag="fuel"), "Value", "Add", 15)],
+    dials=[D("VillagerJoy", 90), D("TradePrice", 110), D("FireSpeed", 85)],
+    rules=[
+        set_down("barrel", "c_fire_barrels", 12, "Noon", 3000),
+        set_down("well", "c_fire_wells", 2, "Dawn", 2500, "place_stone"),
+        R(V, sees(P), [goal("Follow", dur=400), say("just_in_case")], chance=3000, cd=1800),
+    ],
+    omen="Brannoc has painted a white line round his barn and stands on it whenever you pass.",
+    omen_rules=[R(V, sees(P), [goal("Guard", dur=200)], chance=2500, cd=1800)],
+    murmur="That's my bucket and I'll thank you not to look at it. It's for you. In the sense of being because of you.")
 
 law("sun_went_red", "The Sun Went Red and Stayed",
     "You put so much smoke up that the sky kept it for good. The sun is a red coin, noon looks like dusk, ash falls most evenings and lies grey on every roof, the stars are gone, crops sulk in the dim, and nobody hangs washing out.",

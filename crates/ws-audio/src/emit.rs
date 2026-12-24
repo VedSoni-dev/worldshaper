@@ -27,14 +27,14 @@ impl Emitters {
     pub fn active(&self) -> usize { self.st.iter().filter(|s| s.live).count() }
 
     /// `place` gives (left gain, right gain, left low-pass, right low-pass, send) for a position, radius and occlusion.
-    pub fn process(&mut self, l: &mut [f32], r: &mut [f32], sl: &mut [f32], sr_: &mut [f32], place: impl Fn([f32; 3], f32, f32) -> (f32, f32, f32, f32, f32)) {
+    pub fn process(&mut self, l: &mut [f32], r: &mut [f32], sl: &mut [f32], sr_: &mut [f32], keep: usize, place: impl Fn([f32; 3], f32, f32) -> (f32, f32, f32, f32, f32)) {
         let n = l.len(); let sr = self.sr; let isr = 1.0 / sr; let dt = n as f32 * isr;
         for i in 0..EMITTERS {
             let slot = self.slots[i]; let s = &mut self.st[i];
             // a slot changes kind only while silent, so a new source never jumps in mid-sound
             if slot.on && (!s.live || (s.kind != slot.kind && s.level < 1e-3)) { s.kind = slot.kind; s.live = true; s.f1 = Svf::new(800.0, 1.0, sr); s.f2 = Svf::new(2000.0, 1.0, sr); }
             if slot.on && s.kind == slot.kind { s.pos = slot.pos; s.occ = slot.occ; }
-            let want = if slot.on && s.kind == slot.kind { slot.gain.clamp(0.0, 2.0) } else { 0.0 };
+            let want = if slot.on && s.kind == slot.kind && i < keep { slot.gain.clamp(0.0, 2.0) } else { 0.0 };
             let before = s.level;
             s.level += (want - s.level) * (1.0 - (-dt / 0.35).exp());
             if !s.live { continue; }

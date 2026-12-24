@@ -11,7 +11,7 @@ use ws_types::*;
 #[path = "proving_state.rs"] mod state;
 #[path = "proving_worker.rs"] mod worker;
 #[cfg(test)] #[path = "proving_tests.rs"] mod tests;
-pub use state::{hook, ProvingState};
+pub use state::{hook, ProvingState, MINE};
 pub use worker::{Prover, ProverStats, Retry};
 
 /// Run something on the proving state beside the world, the way `mind`, `magic` and `law` are passed.
@@ -26,7 +26,7 @@ pub struct Row { pub promise: Promise, pub first: Verdict, pub verdict: Verdict 
 #[derive(Clone, Debug)]
 pub struct Proof {
     pub creation: Creation, pub rows: Vec<Row>, /** what was mended, plain words */ pub repairs: Vec<String>, /** words nobody understood */ pub unknown: Vec<String>,
-    pub score: i32, /** it could not be made safe: do not let it in */ pub refused: Option<String>, pub ms: f32, pub trials: u32,
+    pub score: i32, /** it could not be made safe: do not let it in */ pub refused: Option<String>, pub ms: f32, pub trials: u32, /** what the pocket world told the visitor in the last trial (refusals, toasts), for diagnosis */ pub denied: Vec<String>,
 }
 impl Proof {
     /// (kept, asked) over what was asked for and understood, before and after mending.
@@ -57,10 +57,12 @@ impl Proof {
 
 /// A place to prove things for one world: its definitions, its laws, and what an undisturbed stretch of valley
 /// looks like there (measured once, then compared against).
-pub struct Ground { pub reg: Arc<Registry>, pub laws: Vec<Law>, base: Option<checks::Wild>, /** ticks of the wild run */ pub wild_ticks: u32 }
+pub struct Ground { pub reg: Arc<Registry>, pub laws: Vec<Law>, base: Option<checks::Wild>, /** ticks of the wild run */ pub wild_ticks: u32, denied: Vec<String> }
 
 impl Ground {
-    pub fn new(reg: Arc<Registry>, laws: Vec<Law>) -> Ground { Ground { reg, laws, base: None, wild_ticks: 500 } }
+    /// The world's definitions changed. What an undisturbed valley looks like is kept while the laws are the same.
+    pub fn renew(&mut self, reg: Arc<Registry>, laws: Vec<Law>) { let same = self.laws.len() == laws.len() && self.laws.iter().zip(&laws).all(|(a, b)| a.id == b.id && a.status == b.status && a.strength == b.strength); if !same { self.base = None; self.laws = laws; } self.reg = reg; }
+    pub fn new(reg: Arc<Registry>, laws: Vec<Law>) -> Ground { Ground { reg, laws, base: None, wild_ticks: 500, denied: vec![] } }
     fn base(&mut self) -> checks::Wild { if self.base.is_none() { self.base = Some(checks::wild(&self.reg, &self.laws, &[], self.wild_ticks)); } self.base.unwrap_or_default() }
 
     /// The promises a draft makes: from the words when there are words, else read off the draft itself.
@@ -86,9 +88,21 @@ impl Ground {
         // the behaviour trial, on the eager copy
         let eager = repair::eager(c);
         let needs = checks::Needs::of(&eager, promises);
-        let mut lab = arena::Lab::new(&reg, &self.laws);
-        for p in parts { lab.register(p); }
-        let facts = if lab.register(&eager).is_some() { checks::tour(&mut lab, &eager, &needs) } else { checks::Facts::default() };
+        // the wild run goes on beside it, on a thread of its own
+        let risky: Vec<usize> = promises.iter().enumerate().filter(|(_, p)| matches!(p.check, Check::Safe(_))).map(|x| x.0).collect();
+        let base = if risky.is_empty() || skip_wild.is_some() { None } else { Some(self.base()) };
+        let with: Vec<Creation> = if base.is_some() { parts.iter().cloned().chain(std::iter::once(repair::brisk(c))).collect() } else { vec![] };
+        self.denied.clear();
+        let (laws, ticks) = (&self.laws, self.wild_ticks);
+        let (mut lab, facts, got) = std::thread::scope(|s| {
+            let beside = base.is_some().then(|| s.spawn(|| checks::wild(&reg, laws, &with, ticks)));
+            let mut lab = arena::Lab::new(&reg, laws);
+            for p in parts { lab.register(p); }
+            let facts = if lab.register(&eager).is_some() { checks::tour(&mut lab, &eager, &needs) } else { checks::Facts::default() };
+            // a trial that falls over counts as one that did not hold together
+            let got = beside.map(|h| h.join().unwrap_or_default());
+            (lab, facts, got)
+        });
         for (i, p) in promises.iter().enumerate() {
             match &p.check {
                 Check::Deed(d) if out[i].is_none() => out[i] = Some(if facts.ran { checks::judge_deed(&lab, d, c).0 } else { Verdict::Broken("it could not be set down".into()) }),
@@ -99,17 +113,10 @@ impl Ground {
                 _ => {}
             }
         }
+        self.denied = std::mem::take(&mut lab.denied);
         // the wild run, against an undisturbed one
-        let risky: Vec<usize> = promises.iter().enumerate().filter(|(_, p)| matches!(p.check, Check::Safe(_))).map(|x| x.0).collect();
-        if !risky.is_empty() {
-            if let Some(old) = skip_wild { for i in &risky { out[*i] = old.get(*i).cloned(); } }
-            else {
-                let base = self.base();
-                let mut with: Vec<Creation> = parts.to_vec(); with.push(eager.clone());
-                let got = checks::wild(&reg, &self.laws, &with, self.wild_ticks);
-                for i in risky { if let Check::Safe(r) = &promises[i].check { out[i] = Some(checks::judge_risk(*r, c, &got, &base, paid, &reg)); } }
-            }
-        }
+        if let (Some(got), Some(base)) = (got, base) { for i in risky { if let Check::Safe(r) = &promises[i].check { out[i] = Some(checks::judge_risk(*r, c, &got, &base, paid, &reg)); } } }
+        else if let Some(old) = skip_wild { for i in &risky { out[*i] = old.get(*i).cloned(); } }
         out.into_iter().map(|v| v.unwrap_or(Verdict::Untested)).collect()
     }
 
@@ -118,7 +125,7 @@ impl Ground {
         let t0 = std::time::Instant::now();
         let reg = self.reg.clone();
         let mut c = draft.clone();
-        if let Err(e) = validate::creation(&mut c, &reg) { return Proof { creation: c, rows: vec![], repairs: vec![], unknown: vec![], score: -10_000, refused: Some(format!("its plan is not sound ({})", e.0)), ms: 0.0, trials: 0 }; }
+        if let Err(e) = validate::creation(&mut c, &reg) { return Proof { creation: c, rows: vec![], repairs: vec![], unknown: vec![], score: -10_000, refused: Some(format!("its plan is not sound ({})", e.0)), ms: 0.0, trials: 0, denied: vec![] }; }
         let (promises, reading) = self.promises(words, &c);
         let colours = reading.colours.clone();
         let first = self.measure(&c, parts, &promises, &colours, paid, None);
@@ -157,11 +164,13 @@ impl Ground {
             let before = c.clone();
             defang(&mut c);
             if c != before && validate::creation(&mut c, &reg).is_ok() { repairs.push("what did the harm was taken out of it".into()); now = self.measure(&c, parts, &promises, &colours, paid, None); trials += 1; }
+            // still trouble: it keeps its looks and its name and loses its tricks. Something always comes of the words.
+            if promises.iter().zip(&now).any(|(p, v)| matches!(p.check, Check::Safe(_)) && v.broken()) && let Some(r) = make::rules_mut(&mut c) && !r.is_empty() { r.clear(); if matches!(c, Creation::Spell(_)) { let _ = repair::fix_facet(&mut c, promise::Facet::Casts, &reg); } let _ = validate::creation(&mut c, &reg); repairs.push("its tricks were taken away: the valley could not live beside them".into()); now = self.measure(&c, parts, &promises, &colours, paid, None); trials += 1; }
             if let Some((p, Verdict::Broken(why))) = promises.iter().zip(&now).find(|(p, v)| matches!(p.check, Check::Safe(promise::Risk::Houses | promise::Risk::FoodWeb | promise::Risk::Stops | promise::Risk::Budget)) && v.broken()) { refused = Some(format!("it would not \"{}\" ({why})", p.text)); }
         }
         let rows: Vec<Row> = promises.into_iter().zip(first).zip(now).map(|((promise, first), verdict)| Row { promise, first, verdict }).collect();
         let score = repair::score(&rows.iter().map(|r| (r.promise.src, r.verdict.clone())).collect::<Vec<_>>(), repairs.len()) - if refused.is_some() { 5000 } else { 0 };
-        Proof { creation: c, rows, repairs, unknown: reading.unknown, score, refused, ms: t0.elapsed().as_secs_f32() * 1000.0, trials }
+        Proof { creation: c, rows, repairs, unknown: reading.unknown, score, refused, ms: t0.elapsed().as_secs_f32() * 1000.0, trials, denied: std::mem::take(&mut self.denied) }
     }
 
     /// Would this law be safe to let loose? Enacted in a pocket valley and compared with an undisturbed one.

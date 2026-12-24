@@ -138,6 +138,12 @@ fn replicates(c: &Creation) -> bool {
     let p = make::props(c);
     (matches!(c, Creation::Block(_)) && p.get(P::Spread) > 0) || (matches!(c, Creation::Species(_)) && p.get(P::Breeds) > 0) || make::rules(c).iter().any(|r| r.effects.iter().any(copies_self))
 }
+/// Would `c` hand out `t` for ever? It multiplies, or a rule gives `t` and nothing is used up by it.
+pub fn gives_without_end(c: &Creation, t: Thing, reg: &Registry) -> bool {
+    replicates(c) || make::rules(c).iter().any(|r| !(r.effects.iter().any(|e| matches!(e, Effect::Consume)) || matches!(r.on, Trigger::Died { .. } | Trigger::Broken { .. } | Trigger::Eaten)) && r.effects.iter().any(|e| product(e, reg).is_some_and(|x| x.0 == t)))
+}
+/// Bring a thing down to common stuff. True when it was finer than that.
+pub fn mark_down(c: &mut Creation) -> bool { cap(c, P::Value, COMMON_VALUE) | cap(c, P::Hard, COMMON_HARD) }
 fn cap(c: &mut Creation, p: Prop, max: u8) -> bool { match make::props_mut(c) { Some(x) if x.get(p) > max => { x.set(p, max); true } _ => false } }
 /// Structural safety, free and always applied: a thing that multiplies is marked down to common stuff, and a
 /// rule or drop that would hand out fine things without end is taken out. Returns what was done, in plain words.
@@ -267,12 +273,8 @@ pub fn settle(c: &mut Creation, o: &Offer, reg: &Registry) -> Result<Quote, Stri
 /// again and again is marked down to common stuff first. Register the parts as they come back.
 pub fn settle_with(c: &mut Creation, parts: &mut [Creation], o: &Offer, reg: &Registry) -> Result<Quote, String> {
     if parts.is_empty() { return settle(c, o, reg); }
-    let multiplies = replicates(c); let mut marked: Vec<String> = Vec::new();
-    for p in parts.iter_mut() {
-        let t = p.thing();
-        let again = multiplies || make::rules(c).iter().any(|r| !(r.effects.iter().any(|e| matches!(e, Effect::Consume)) || matches!(r.on, Trigger::Died { .. } | Trigger::Broken { .. } | Trigger::Eaten)) && r.effects.iter().any(|e| product(e, reg).is_some_and(|x| x.0 == t)));
-        if again && (cap(p, P::Value, COMMON_VALUE) | cap(p, P::Hard, COMMON_HARD)) { marked.push(p.name().to_lowercase()); }
-    }
+    let mut marked: Vec<String> = Vec::new();
+    for p in parts.iter_mut() { if gives_without_end(c, p.thing(), reg) && mark_down(p) { marked.push(p.name().to_lowercase()); } }
     let mut with = reg.clone();
     for p in parts.iter() { with.insert(p.clone(), true); }
     with.rebuild(&[]);

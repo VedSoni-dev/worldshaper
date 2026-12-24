@@ -299,16 +299,17 @@ impl Guide {
         let alpha = fade_in * fade_out * done_out; if alpha <= 0.01 { return; }
         let runs = if few { &n.short } else { &n.runs };
         let reveal = if calm { runs.len() } else { ((n.age - 0.15) * 16.0).max(0.0) as usize + 1 };
-        let set = Set { face: Typeface::Note, size: 31.0, line: 31.0, color: rgb(CREAM), plain: TextStyle::BodyEm, hand: true, shadow: true };
-        let (x, y) = (30.0, (c.h * 0.565).round()); let max_w = (c.w * 0.36).clamp(300.0, 470.0); let tx = x + 42.0;
+        let paper = ui.valley(); let ink = if paper { rgb(INK) } else { rgb(CREAM) };
+        let set = Set { face: Typeface::Note, size: 29.0, line: 31.0, color: ink, plain: TextStyle::BodyEm, hand: true, shadow: !paper };
+        let (x, y) = (30.0, (c.h * 0.60).round()); let max_w = (c.w * 0.31).clamp(300.0, 400.0); let tx = x + 42.0;
         let key = n.key.len() as u32;
         ui.with_alpha(alpha, |ui| {
-            // a soft dark wash so cream ink reads on snow, sand and noon sky alike
+            // on a torn scrap, so it reads on snow, leaves and noon sky alike
             let (h, w) = ui.rich(tx, y, max_w - 42.0, runs, &set, app, 0, false);
-            if ui.valley() { ui.blot(Rect::new(x - 30.0, y - 16.0, w + 42.0 + 70.0, h + 34.0), rgba(0x120C06, 0.42), 0.9, 11 + key); } else { ui.surface(Rect::new(x - 8.0, y - 6.0, w + 42.0 + 20.0, h + 12.0), 12.0, Material::Thin); }
+            if paper { let r = Rect::new(x - 14.0, y - 9.0, w + 42.0 + if n.done.is_some() { 62.0 } else { 32.0 }, h + 20.0); ui.with_rot(-0.012, r.center(), |ui| ui.stuff(r, Stuff::Paper).edge(Edge::Torn).lift(4.0).curl(0.4).seed(11 + key).tint(rgb(0xF4ECDA)).draw()); } else { ui.surface(Rect::new(x - 8.0, y - 6.0, w + 42.0 + 20.0, h + 12.0), 12.0, Material::Thin); }
             let sk = Self::icon_sketch(&n.icon, reg);
-            let pen = Pen::new(InkKind::Ink, 1.5, rgb(CREAM)).seed(key).progress(if calm { 1.0 } else { (n.age / 0.7).min(1.0) });
-            ui.with_text_shadow(|ui| { ui.sketch(Rect::new(x, y - 3.0, 34.0, 34.0), &sk, &pen); ui.rich(tx, y, max_w - 42.0, runs, &set, app, reveal, true); });
+            let pen = Pen::new(InkKind::Ink, 1.5, ink).seed(key).progress(if calm { 1.0 } else { (n.age / 0.7).min(1.0) });
+            let show = |ui: &mut Ui| { ui.sketch(Rect::new(x, y - 3.0, 34.0, 34.0), &sk, &pen); ui.rich(tx, y, max_w - 42.0, runs, &set, app, reveal, true); }; if paper { show(ui) } else { ui.with_text_shadow(show); }
             // done: a tick in red ink
             if let Some(d) = n.done { let p = if calm { 1.0 } else { (d / 0.3).min(1.0) }; let (ax, ay) = (tx + w + 10.0, y + 8.0); ui.stroke_path(&Pen::new(InkKind::Ink, 2.6, rgb(0xE8573F)).wobble(0.4).seed(3).progress(p), &[[ax, ay + 9.0], [ax + 6.0, ay + 16.0], [ax + 18.0, ay - 2.0]]); }
         });

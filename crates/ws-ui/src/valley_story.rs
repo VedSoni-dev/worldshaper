@@ -47,7 +47,7 @@ impl Ui {
 impl GameUi {
     pub(crate) fn making_sig(m: &MakingView) -> u64 { use std::hash::{Hash, Hasher}; let mut h = rustc_hash::FxHasher::default(); m.name.hash(&mut h); m.words.hash(&mut h); m.thing.hash(&mut h); h.finish() | 1 }
     /// The making that should be on the page now: one the player has not put aside.
-    pub(crate) fn making_shown<'a>(&self, hud: &'a HudView) -> Option<&'a MakingView> { hud.making.as_ref().filter(|m| Self::making_sig(m) != self.making_seen) }
+    pub(crate) fn making_shown(&self, hud: &HudView) -> Option<MakingView> { hud.making.as_ref().or(self.made_page.as_ref()).filter(|m| Self::making_sig(m) != self.making_seen).cloned() }
 
     // ---------- Lettering across the sky ----------
     pub(crate) fn v_title(&mut self, ui: &mut Ui) {
@@ -59,7 +59,7 @@ impl GameUi {
                 // A giant: its name on three loaded strokes of the brush, dragged across the sky.
                 let size = 60.0f32; let tw = ui.face_measure(&t.text, Typeface::Fell, size).min(c.w - 140.0); let w = (tw + 170.0).min(c.w - 40.0);
                 ui.with_rot(-0.028, [cx, y + 40.0], |ui| {
-                    for k in 0..3u32 { let yy = y + 16.0 + k as f32 * 23.0; let p = if still { 1.0 } else { ((t.age - k as f32 * 0.07) / 0.42).clamp(0.0, 1.0) }; let pen = Pen::new(InkKind::Wet, 31.0 - k as f32 * 3.0, rgba(BRUSH, 0.95)).seed(31 + k).wobble(1.8).progress(p);
+                    for k in 0..3u32 { let yy = y + 16.0 + k as f32 * 23.0; let p = if still { 1.0 } else { ((t.age - k as f32 * 0.07) / 0.42).clamp(0.0, 1.0) }; let pen = Pen::new(if k == 2 { InkKind::Wet } else { InkKind::Ink }, 31.0 - k as f32 * 3.0, rgba(BRUSH, 0.95)).seed(31 + k).wobble(1.8).progress(p);
                         ui.stroke_path(&pen, &[[cx - w * 0.5 + k as f32 * 16.0, yy + 5.0], [cx - w * 0.2, yy - 5.0], [cx + w * 0.16, yy + 3.0], [cx + w * 0.5 - k as f32 * 26.0, yy - 5.0]]); }
                     // Where the brush lifted: dry streaks and a spatter.
                     if wr > 0.0 { for i in 0..9u32 { let s = 2.0 + 7.0 * h01(i, 1); let px = cx + w * 0.5 + 6.0 + 60.0 * h01(i, 2); let py = y + 6.0 + 70.0 * h01(i, 3); ui.blot(Rect::new(px - s, py - s * 0.7, s * 2.0, s * 1.4), rgba(BRUSH, 0.9 * wr), 0.2, i + 3); }
@@ -92,16 +92,18 @@ impl GameUi {
     /// Its life is a line of ink across the top of the view, in as many pieces as the fight has phases. What is lost is wiped
     /// away and leaves a stain. No numbers.
     pub(crate) fn v_boss(&mut self, ui: &mut Ui, hud: &HudView) {
+        // its name is still being painted across the sky: one thing at a time
+        if self.title.as_ref().is_some_and(|t| t.style == 2) { return; }
         let Some(b) = &hud.boss else { return }; let c = ui.canvas(); let cx = (c.w * 0.5).round(); let w = (c.w * 0.46).clamp(260.0, 640.0); let y = 70.0; let x0 = cx - w * 0.5;
         let target = b.hp_pct.min(100) as f32 / 100.0; let hp = ui.spring("boss-hp", target, 0.55, 1.0).clamp(0.0, 1.0); let n = b.phases.clamp(1, 6) as u32; let cream = rgb(CREAM);
-        ui.with_text_shadow(|ui| { ui.write_in(Rect::new(cx - 320.0, y - 44.0, 640.0, 32.0), &b.name, Typeface::Fell, 26.0, cream, Align::Center); if !b.epithet.is_empty() { ui.write_in(Rect::new(cx - 320.0, y + 12.0, 640.0, 20.0), &b.epithet, Typeface::TextItalic, 15.5, rgba(CREAM, 0.9), Align::Center); } });
+        ui.with_text_shadow(|ui| { ui.write_in(Rect::new(cx - 320.0, y - 44.0, 640.0, 32.0), &b.name, Typeface::Fell, 26.0, cream, Align::Center); if !b.epithet.is_empty() { ui.write_in(Rect::new(cx - 320.0, y + 12.0, 640.0, 20.0), &b.epithet, Typeface::TextItalic, 17.0, cream, Align::Center); } });
         let cut = x0 + w * hp;
         for k in 0..n {
             let (a, e) = (x0 + w * k as f32 / n as f32 + if k > 0 { 5.0 } else { 0.0 }, x0 + w * (k + 1) as f32 / n as f32 - if k + 1 < n { 5.0 } else { 0.0 }); let bow = (h01(k, 4) - 0.5) * 4.0;
             // The stain where ink was.
-            ui.stroke_path(&Pen::new(InkKind::Wet, 9.0, rgba(BRUSH, 0.22)).seed(k + 20).wobble(1.0), &[[a, y], [(a + e) * 0.5, y + bow], [e, y]]);
+            ui.stroke_path(&Pen::new(InkKind::Ink, 9.0, rgba(BRUSH, 0.22)).seed(k + 20).wobble(1.0), &[[a, y], [(a + e) * 0.5, y + bow], [e, y]]);
             if cut > a + 1.0 { let e2 = e.min(cut); let mid = [(a + e2) * 0.5, y + bow * (e2 - a) / (e - a).max(1.0)];
-                ui.stroke_path(&Pen::new(InkKind::Ink, 11.0, rgba(CREAM, 0.5)).seed(k).wobble(0.0), &[[a, y], mid, [e2, y]]); ui.stroke_path(&Pen::new(InkKind::Wet, 7.6, rgba(BRUSH, 0.97)).seed(k + 9).wobble(1.0), &[[a, y], mid, [e2, y]]); }
+                ui.stroke_path(&Pen::new(InkKind::Ink, 11.0, rgba(CREAM, 0.5)).seed(k).wobble(0.0), &[[a, y], mid, [e2, y]]); ui.stroke_path(&Pen::new(InkKind::Ink, 7.6, rgba(BRUSH, 0.97)).seed(k + 9).wobble(1.0), &[[a, y], mid, [e2, y]]); }
         }
         // Being wiped: a smear over what is going, and the wet end drips.
         if hp - target > 0.004 { let to = x0 + w * target; ui.stroke_line(&Pen::new(InkKind::Wet, 15.0, rgba(CREAM, 0.22)).seed(3).wobble(1.4), [to, y - 1.0], [cut + 6.0, y + 1.0]);
@@ -122,7 +124,7 @@ impl GameUi {
             match m.thing.filter(|t| m.done && reg.exists(*t)) { Some(t) => { let d = ui.presence("made-ink", true); ui.sketch(pic, &Sketch::of_thing(t, &reg), &Pen::ink(1.35).seed(12).progress(d)); ui.thing(Rect::new(pic.x - 6.0, pic.bottom() - 30.0, 40.0, 40.0), t, false); }
                 None => { let sk = Sketch::of_words(&m.words, &reg); ui.sketch(pic, &sk, &Pen::pencil(1.2).seed(12).color(rgba(GRAPHITE, 0.7)).progress(if m.done { 0.4 } else { p })); } } }
         // What was promised, one line each.
-        ui.write(a.x, y, if m.promises.is_empty() { "Listening" } else { "It should" }, Typeface::FellSc, 13.5, ink2); y += 21.0;
+        ui.write(a.x, y, if m.promises.is_empty() { "Listening" } else { "What you asked for" }, Typeface::FellSc, 13.5, ink2); y += 21.0;
         let max_rows = if compact { 3 } else { 7 }; let first_open = m.promises.iter().position(|p| p.1.is_none());
         for (i, (what, kept)) in m.promises.iter().take(max_rows).enumerate() {
             let c = [a.x + 9.0, y + row * 0.5 - 1.0]; let seed = i as u32 * 7 + 3; ui.ink_box(c, if compact { 11.0 } else { 13.0 }, rgba(GRAPHITE, 0.7), seed);

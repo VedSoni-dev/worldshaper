@@ -41,7 +41,7 @@ pub fn run(args: &Args) -> i32 {
     let opts = GameOpts { start, automation: true, workers: args.workers(), job_delay_ms: args.num("--job-delay-ms", 0), lock_quality: true };
     let mut off = match Offscreen::new(w, h, opts) { Ok(o) => o, Err(e) => { eprintln!("bot: renderer failed: {e}"); return 1; } };
     off.game.screenshot_dir = Some(shots.clone());
-    let mut bot = Bot { off, fight: 0.0, next_blow: 0.0, shots: shots.clone(), failures: Vec::new(), shot_names: Vec::new(), log: Vec::new() };
+    let mut bot = Bot { off, fight: 0.0, next_blow: 0.0, next_hop: 0.0, blows: 0, watch: None, foe: None, shots: shots.clone(), failures: Vec::new(), shot_names: Vec::new(), log: Vec::new() };
     let t0 = crate::platform::now_s();
     for (n, c) in &lines {
         if bot.off.game.quit_requested() { break; }
@@ -82,7 +82,7 @@ fn words(line: &str) -> Vec<String> {
     out
 }
 
-struct Bot { off: Offscreen, /** seconds between blows, 0 = peace */ fight: f64, next_blow: f64, shots: PathBuf, failures: Vec<String>, shot_names: Vec<String>, log: Vec<String> }
+struct Bot { off: Offscreen, /** seconds between blows, 0 = peace */ fight: f64, next_blow: f64, next_hop: f64, blows: u32, /** keep facing this one */ watch: Option<EntityId>, /** only this species */ foe: Option<u16>, shots: PathBuf, failures: Vec<String>, shot_names: Vec<String>, log: Vec<String> }
 
 fn num<T: std::str::FromStr>(c: &[String], i: usize) -> Result<T, String> { c.get(i).ok_or_else(|| format!("missing argument {i}"))?.parse().map_err(|_| format!("bad number {:?}", c[i])) }
 fn opt<T: std::str::FromStr>(c: &[String], i: usize, d: T) -> T { c.get(i).and_then(|s| s.parse().ok()).unwrap_or(d) }
@@ -107,7 +107,8 @@ impl Bot {
                 self.off.frame();
             }
             "mouse" => { self.off.game.input(InputEvent::Motion { dx: num(c, 1)?, dy: num(c, 2)? }); self.off.frame(); }
-            "look" => { self.off.game.look.yaw = num::<f32>(c, 1)?.to_radians(); self.off.game.look.pitch = opt::<f32>(c, 2, 0.0).to_radians().clamp(-crate::camera::PITCH_LIMIT, crate::camera::PITCH_LIMIT); self.off.frame(); }
+            "unwatch" => { self.watch = None; self.off.game.auto_move = None; }
+            "look" => { self.watch = None; self.off.game.look.yaw = num::<f32>(c, 1)?.to_radians(); self.off.game.look.pitch = opt::<f32>(c, 2, 0.0).to_radians().clamp(-crate::camera::PITCH_LIMIT, crate::camera::PITCH_LIMIT); self.off.frame(); }
             "cursor" => { self.off.game.input(InputEvent::Cursor { x: num(c, 1)?, y: num(c, 2)? }); self.off.frames(2); }
             "click" => {
                 let (b, secs) = match a1 { "right" => (1, opt(c, 2, 0.08)), "middle" => (2, opt(c, 2, 0.08)), "left" => (0, opt(c, 2, 0.08)), _ => (0, opt(c, 1, 0.08)) };
@@ -122,8 +123,14 @@ impl Bot {
                 let dist: f32 = opt(c, 2, 4.0);
                 let snap = self.off.game.snapshot();
                 let p = snap.player.pos;
-                let e = snap.ents.iter().filter(|e| e.kind == want).min_by(|a, b| (a.pos - p).length_squared().total_cmp(&(b.pos - p).length_squared())).copied().ok_or_else(|| format!("no {a1} in the snapshot"))?;
-                let from = e.pos + glam::Vec3::new(dist, 0.5, 0.0);
+                let g = &self.off.game; let reg = g.registry().cloned();
+                let solid = |p: glam::Vec3| g.meshes.cell(BlockPos::from_vec(p)).is_some_and(|c| !c.is_air() && reg.as_ref().is_some_and(|r| r.bprops(c.block()).get(Prop::Solid) > 0));
+                // the nearest one that can be stood in front of with a clear view
+                let clear = |e: &EntView| (0..16).map(|k| { let a = k as f32 * 0.3927; e.pos + glam::Vec3::new(a.cos() * dist, 0.1, a.sin() * dist) })
+                    .find(|f| (0..=8).all(|i| { let q = f.lerp(e.pos, i as f32 / 8.0); !solid(q + glam::Vec3::Y * 0.3) && !solid(q + glam::Vec3::Y * 1.6) }));
+                let mut all: Vec<EntView> = snap.ents.iter().filter(|e| e.kind == want).copied().collect();
+                all.sort_by(|a, b| a.pos.distance_squared(p).total_cmp(&b.pos.distance_squared(p)));
+                let (e, from) = all.iter().find_map(|e| clear(e).map(|f| (*e, f))).or(all.first().map(|e| (*e, e.pos + glam::Vec3::new(dist, 0.5, 0.0)))).ok_or_else(|| format!("no {a1} in the snapshot"))?;
                 let (yaw, pitch) = crate::camera::aim(from + glam::Vec3::new(0.0, 1.6, 0.0), e.pos + glam::Vec3::new(0.0, 0.8 * e.scale.max(0.5), 0.0));
                 self.off.game.command(Command::SetFly(true));
                 self.off.game.command(Command::Teleport { x: from.x, y: from.y, z: from.z });
@@ -132,7 +139,25 @@ impl Bot {
                 while crate::platform::now_s() < until && (self.off.game.snapshot().player.pos - from).length() > 1.5 { self.off.frame(); }
                 self.off.game.look.yaw = yaw; self.off.game.look.pitch = pitch;
                 self.off.frames(6);
+                self.watch = Some(e.id);
             }
+            // Stand before the nearest tree of at least `height` trunk blocks (default 4) and face it.
+            "tree" => {
+                let want: i32 = opt(c, 1, 4);
+                let g = &self.off.game; let reg = g.registry().ok_or("no world yet")?.clone(); let me = BlockPos::from_vec(g.snapshot().player.pos); let tag = Sym::new("trunk");
+                let trunk = |p: BlockPos| g.meshes.cell(p).is_some_and(|c| reg.block(c.block()).tags.contains(&tag));
+                let open = |p: BlockPos| g.meshes.cell(p).is_some_and(|c| c.is_air() || reg.bprops(c.block()).get(Prop::Solid) == 0);
+                let mut best: Option<BlockPos> = None;
+                'find: for r in 2..64i32 { for dz in -r..=r { for dx in -r..=r { if dx.abs().max(dz.abs()) != r { continue; } for y in (me.y - 16..me.y + 12).rev() {
+                    let p = BlockPos::new(me.x + dx, y, me.z + dz);
+                    if trunk(p) && !trunk(p.down()) && (0..want).all(|k| trunk(p.offset(0, k, 0))) && (1..=5).all(|k| open(p.offset(0, 0, k)) && open(p.offset(0, 1, k))) && !open(p.offset(0, -1, 3)) { best = Some(p); break 'find; } } } } }
+                let t = best.ok_or("no tree near")?; let from = glam::Vec3::new(t.x as f32 + 0.5, t.y as f32, t.z as f32 + 3.4);
+                self.off.game.command(Command::Teleport { x: from.x, y: from.y, z: from.z });
+                self.off.run(0.4, |_, _| {});
+                let (yaw, pitch) = crate::camera::aim(from + glam::Vec3::Y * 1.62, t.center()); self.off.game.look.yaw = yaw; self.off.game.look.pitch = pitch; self.off.frames(6);
+            }
+            // A newcomer who has read nothing, with real keys and mouse: `beginner <seed> <minutes>`. See beginner.rs.
+            "beginner" => { let mut notes = Vec::new(); let shots = self.shots.clone(); crate::beginner::play(&mut self.off, num(c, 1)?, num(c, 2)?, &shots, &mut notes); self.log.append(&mut notes); }
             "ui" => self.ui(c)?,
             "shot" => {
                 if a1.is_empty() || !a1.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-') { return Err("shot needs a plain name".into()); }
@@ -146,14 +171,14 @@ impl Bot {
             "strip" => { let (n, every) = (num::<usize>(c, 2)?, opt(c, 3, 1usize)); self.strip(a1, None, n, every, 0, 30.0)?; }
             "catch" => { let name = c.get(2).cloned().ok_or("catch <event> <name>")?; let (after, timeout, before, every) = (opt(c, 3, 14usize), opt(c, 4, 20.0f64), opt(c, 5, 2usize), opt(c, 6, 1usize)); self.strip(&name, Some(a1), after, every, before, timeout)?; }
             // Turn to the nearest creature and keep striking it: `fight on|off [seconds between blows]`.
-            "fight" => self.fight = if a1 == "off" { 0.0 } else { opt(c, 2, 0.35) },
+            "fight" => { self.fight = if a1 == "off" { 0.0 } else { opt(c, 2, 0.35) }; self.foe = c.get(3).and_then(|k| self.off.game.registry()?.species_ix.get(&Sym::try_new(k)?).copied()); }
             "calm" => { self.off.game.settings.reduce_motion = a1 == "motion" || a1 == "both"; self.off.game.settings.reduce_flashes = a1 == "flashes" || a1 == "both"; self.off.frame(); }
             "plain" => { self.off.game.settings.plain_ui = a1 != "off"; self.off.frame(); }
             "third" => { self.off.game.look.third_person = a1 != "off"; self.off.frame(); }
             // What was heard and seen so far, into the report.
             "stats" => { let g = &self.off.game; let a = g.audio.stats(); let (around, sources) = g.sound.surroundings();
                 self.log.push(format!("audio: device {} voices {}/{} cpu {:.1} % peak {:.2} lite {} | soundscape {:?} enclosed {:.2} sources {sources}", a.device, a.voices, a.voice_cap, a.cpu * 100.0, a.peak, a.lite, g.sound.counts, around.enclosed));
-                self.log.push(format!("events: {}", g.seen.list().iter().filter(|x| x.1 > 0).map(|x| format!("{} {}", x.0, x.1)).collect::<Vec<_>>().join(", "))); }
+                self.log.push(format!("swing {} hp {} blows {} | events: {}", g.snapshot().player.swing, g.snapshot().hud.hp, self.blows, g.seen.list().iter().filter(|x| x.1 > 0).map(|x| format!("{} {}", x.0, x.1)).collect::<Vec<_>>().join(", "))); }
             "expect" => self.expect(c)?,
             "log" => { let g = &self.off.game; let s = g.snapshot(); let count = |k: EntKind| s.ents.iter().filter(|e| e.kind == k).count();
                 self.log.push(format!("{} | tick {} pos {:.1} {:.1} {:.1} target {:?} hp {} mode {:?} creatures {} villagers {} items {} time {:.3} biome {:?} laws {}", rest(c, 1), s.tick, s.player.pos.x, s.player.pos.y, s.player.pos.z, s.hud.target_name, s.hud.hp, g.mode, count(EntKind::Creature), count(EntKind::Villager), count(EntKind::Item), s.sky.time, s.hud.biome, s.hud.laws.len())); }
@@ -169,13 +194,22 @@ impl Bot {
         if self.fight > 0.0 {
             let g = &mut self.off.game;
             let snap = g.snapshot(); let eye = snap.player.pos + glam::Vec3::Y * snap.player.eye;
-            if let Some(e) = snap.ents.iter().filter(|e| e.kind == EntKind::Creature && e.anim != Anim::Dead).min_by(|a, b| a.pos.distance_squared(eye).total_cmp(&b.pos.distance_squared(eye))).copied() {
+            if let Some(e) = snap.ents.iter().filter(|e| e.kind == EntKind::Creature && e.anim != Anim::Dead && self.foe.is_none_or(|d| d == e.def)).min_by(|a, b| a.pos.distance_squared(eye).total_cmp(&b.pos.distance_squared(eye))).copied() {
                 let (yaw, pitch) = crate::camera::aim(eye, e.pos + glam::Vec3::Y * 0.5 * e.scale.clamp(0.4, 3.0));
+                let snap_jump = snap.player.speed < 0.6 && snap.player.on_ground;
                 g.look.yaw = yaw; g.look.pitch = pitch;
-                let walk = if e.pos.distance(eye) > 2.6 { 1.0 } else { 0.0 };
-                g.auto_move = Some(MoveInput { dir: [0.0, walk], yaw, pitch, jump: false, sprint: false, crouch: false, rise: 0.0 });
-                if now >= self.next_blow { self.next_blow = now + self.fight; g.command(Command::Attack); }
+                let far = glam::Vec3::new(e.pos.x - eye.x, 0.0, e.pos.z - eye.z).length(); let walk = if far > 1.6 { 1.0 } else { 0.0 };
+                g.auto_move = Some(MoveInput { dir: [0.0, walk], yaw, pitch, jump: far > 1.6 && snap_jump, sprint: far > 3.0, crouch: false, rise: 0.0 });
+                // a foe that runs is caught up with
+                if far > 3.2 && now >= self.next_hop { self.next_hop = now + 0.5; let d = glam::Vec3::new(eye.x - e.pos.x, 0.0, eye.z - e.pos.z).normalize_or(glam::Vec3::Z) * (1.5 + e.scale.min(3.0) * 0.4); self.off.game.command(Command::Teleport { x: e.pos.x + d.x, y: e.pos.y + 0.1, z: e.pos.z + d.z }); }
+                if now >= self.next_blow && self.off.game.snapshot().player.target_entity == e.id { let g = &mut self.off.game; self.next_blow = now + self.fight; self.blows += 1; g.command(Command::Attack); }
             } else { g.auto_move = None; }
+        } else if let Some(id) = self.watch {
+            let g = &mut self.off.game; let snap = g.snapshot(); let eye = snap.player.pos + glam::Vec3::Y * snap.player.eye; let slow = snap.player.speed < 0.6; let feet = snap.player.pos;
+            if let Some(e) = snap.ents.iter().find(|e| e.id == id).copied() {
+                let (yaw, pitch) = crate::camera::aim(eye, e.pos + glam::Vec3::Y * 1.1 * e.scale); let far = e.pos.distance(feet) > 3.0;
+                g.look.yaw = yaw; g.look.pitch = pitch; g.auto_move = Some(MoveInput { dir: [0.0, if far { 1.0 } else { 0.0 }], yaw, pitch, jump: far && slow, sprint: false, crouch: false, rise: 0.0 });
+            }
         } else if self.off.game.auto_move.is_some() { self.off.game.auto_move = None; }
         self.off.frame();
     }

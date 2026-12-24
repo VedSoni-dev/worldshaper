@@ -16,7 +16,7 @@ pub struct PackRequest {
     pub id: u32,
     /// What the player typed.
     pub words: String,
-    /// The promise list as plain statements ("glows", "explodes when hit"), most important first.
+    /// The promise list as plain statements ("glows", "explodes when hit"), most important first. Empty = read off `words`.
     pub promises: Vec<String>,
     pub vocabulary: Vec<Thing>,
     /// The built-in draft: the main thing first, then its parts. It stays in play whatever comes back.
@@ -74,7 +74,9 @@ pub(crate) fn prepare(r: &PackRequest, style: Style, angle: usize, avoid: &[Stri
     let main = r.draft.first()?;
     if main.thing().key.is_none() { return None; }
     let words = clean(&r.words, l::DESCRIBE_LEN);
-    let promises: Vec<String> = r.promises.iter().map(|p| clean(p, 80)).filter(|p| !p.is_empty()).take(if style == Style::Small { 6 } else { PROMISES_MAX }).collect();
+    // the caller may leave the reading of the words to us (it is not frame work)
+    let read: Vec<String>; let wanted = if r.promises.is_empty() { read = ws_create::promise::read(&words, main.thing().kind, &r.registry).promises.iter().filter(|p| p.asked()).map(|p| p.text.clone()).collect(); &read } else { &r.promises };
+    let promises: Vec<String> = wanted.iter().map(|p| clean(p, 80)).filter(|p| !p.is_empty()).take(if style == Style::Small { 6 } else { PROMISES_MAX }).collect();
     let mut doc = if style == Style::Small {
         json!({ "text": words, "thing": { "name": main.name(), "kind": kind_word(main.thing().kind), "props": top_props(main, 6) }, "promises": promises })
     } else {
@@ -237,8 +239,14 @@ fn hold(c: &mut Creation, power: u32, value: u8) {
     }
 }
 
+/// What was asked for comes before what the draft inherited: with the list full, the last inherited rule makes room.
+fn add_rule(rules: &mut Vec<Rule>, r: Rule, inherited: &mut usize) {
+    if rules.contains(&r) { return; }
+    if rules.len() >= l::RULES_PER_DEF { if *inherited == 0 { return; } *inherited -= 1; rules.remove(*inherited); }
+    rules.push(r);
+}
 /// Menu behaviours become rules through the same table the built-in imagination uses, so they are known to work on this kind of host.
-fn behave(c: &mut Creation, picks: &[BehaviourOut], reg: &Registry) -> usize {
+fn behave(c: &mut Creation, picks: &[BehaviourOut], reg: &Registry, inherited: &mut usize) -> usize {
     let mut made = 0;
     for b in picks.iter().take(BEHAVIOURS_MAX) {
         if !ACTS.contains(&b.r#do.trim()) || !WHENS.contains(&b.when.trim()) { continue; }
@@ -247,7 +255,7 @@ fn behave(c: &mut Creation, picks: &[BehaviourOut], reg: &Registry) -> usize {
         let out = acts::compile(&clause, &repair::host(c, reg));
         if !out.fail.is_empty() || (out.rules.is_empty() && out.props.is_empty()) { continue; }
         if let Some(p) = make::props_mut(c) { for (k, d) in &out.props { p.set(*k, (p.get(*k) as i16 + d).clamp(0, 100) as u8); } }
-        if let Some(rules) = make::rules_mut(c) { for r in out.rules { if rules.len() < l::RULES_PER_DEF && !rules.contains(&r) { rules.push(r); } } }
+        if let Some(rules) = make::rules_mut(c) { for r in out.rules { add_rule(rules, r, inherited); } }
         if let Some(drops) = drops_mut(c) { for d in out.drops { if drops.len() < 6 { drops.push(d); } } }
         made += 1;
     }
@@ -316,6 +324,8 @@ fn compose(r: &PackRequest, text: &str, draft_ix: usize) -> Option<Built> {
             for x in t.props.iter().take(16) { if let (Some(k), Ok(v)) = (Prop::from_name(x.prop.trim()), u8::try_from(x.value)) && v <= 100 && make::legal(kind, k) { p.set(k, v); } }
         }
         if let Some(rules) = make::rules_mut(&mut c) && i > 0 { rules.clear(); }
+        // what it leaves behind is the model's to say; the draft's own drops stay when it says nothing
+        if !t.drops.is_empty() && let Some(d) = drops_mut(&mut c) { d.clear(); }
         // Held to its worth before anything else looks at it: what drops it is judged by what it is really worth.
         hold(&mut c, power, r.limits.value);
         world.insert(c.clone(), true);
@@ -323,12 +333,13 @@ fn compose(r: &PackRequest, text: &str, draft_ix: usize) -> Option<Built> {
     }
     for (i, t) in kept.iter().enumerate() {
         let c = &mut things[i];
-        behave(c, &t.behaviours, &world);
+        let mut inherited = make::rules(c).len();
+        behave(c, &t.behaviours, &world, &mut inherited);
         // The model's own rules, with its keys replaced by the final ones.
         for raw in t.rules.iter().take(2) {
             let mut text = match raw { Value::String(s) => s.clone(), v => v.to_string() };
             for (asked, _, key) in &keys { if asked != key.as_str() { text = text.replace(&format!("\"{asked}\""), &format!("\"{}\"", key.as_str())); } }
-            if let Some(rule) = parse::rule(&Value::String(text), &deps) && let Some(rules) = make::rules_mut(c) && rules.len() < l::RULES_PER_DEF && !rules.contains(&rule) { rules.push(rule); }
+            if let Some(rule) = parse::rule(&Value::String(text), &deps) && let Some(rules) = make::rules_mut(c) { add_rule(rules, rule, &mut inherited); }
         }
         if let Some(drops) = drops_mut(c) {
             for d in t.drops.iter().take(3) {
@@ -342,6 +353,17 @@ fn compose(r: &PackRequest, text: &str, draft_ix: usize) -> Option<Built> {
             }
         }
         hold(c, power, r.limits.value);
+    }
+    // What one of them gives without end (a thing that breeds, a rule on a timer) is marked down to common stuff, as in play.
+    for i in 0..things.len() {
+        for j in 0..things.len() {
+            let t = things[j].thing();
+            let gives = i != j && (drops_mut(&mut things[i]).is_some_and(|d| d.iter().any(|d| d.item == t)) || make::rules(&things[i]).iter().any(|r| format!("{:?}", r.effects).contains(&format!("'{}", t.key.as_str()))));
+            if gives && worth::gives_without_end(&things[i], t, &world) { worth::mark_down(&mut things[j]); }
+        }
+    }
+    for c in &things { world.insert(c.clone(), true); }
+    for c in things.iter_mut() {
         let _ = worth::tame(c, &world);
         if validate::creation(c, &world).is_err() { return None; }
         hold(c, power, r.limits.value);
@@ -389,7 +411,8 @@ fn pick(r: &PackRequest, text: &str) -> Option<Built> {
     if let Some(v) = parse::colour(&out.base) { look.base = v; }
     if let Some(v) = parse::colour(&out.accent) { look.accent = v; }
     make::set_look(&mut c, look);
-    let picked = behave(&mut c, &out.behaviours, reg);
+    let mut inherited = make::rules(&c).len();
+    let picked = behave(&mut c, &out.behaviours, reg, &mut inherited);
     hold(&mut c, limit_power(r), r.limits.value);
     let _ = worth::tame(&mut c, reg);
     validate::creation(&mut c, reg).ok()?;

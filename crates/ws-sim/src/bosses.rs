@@ -51,8 +51,8 @@ impl Default for TrickDef { fn default() -> Self { TrickDef { when: Vec::new(), 
 pub enum PeaceEnd { /** walks off and is gone */ #[default] Leaves, Sleeps, Stays }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct PeaceDef { pub when: Vec<Sense>, /** checks (one a second) that must pass */ pub need: u16, pub title: String, pub line: String, pub hint: String, pub gift: Vec<(Thing, u8)>, pub end: PeaceEnd, pub ops: Vec<ArenaOp> }
-impl Default for PeaceDef { fn default() -> Self { PeaceDef { when: Vec::new(), need: 12, title: String::new(), line: String::new(), hint: String::new(), gift: Vec::new(), end: PeaceEnd::Leaves, ops: Vec::new() } } }
+pub struct PeaceDef { pub when: Vec<Sense>, /** checks (one a second) that must pass */ pub need: u16, pub title: String, pub line: String, pub hint: String, pub gift: Vec<(Thing, u8)>, pub end: PeaceEnd, /** what was done stays done: a deed (a bell rung, a rush faced), not a mood */ pub keep: bool, pub ops: Vec<ArenaOp> }
+impl Default for PeaceDef { fn default() -> Self { PeaceDef { when: Vec::new(), need: 12, title: String::new(), line: String::new(), hint: String::new(), gift: Vec::new(), end: PeaceEnd::Leaves, keep: false, ops: Vec::new() } } }
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FinishDef { /** what it does when it can take no more: shown while it waits for the last blow */ pub cue: String, pub title: String, pub line: String, pub ops: Vec<ArenaOp> }
@@ -69,10 +69,14 @@ pub struct BossDef {
     pub place: Sym, pub arena: f32, pub returns: u16, pub hours: Hours,
     /// Never starts the fight itself.
     pub gentle: bool, /** made of what you have done: borrows moves from your own history */ pub author: bool,
-    pub phases: Vec<PhaseDef>, pub trick: TrickDef, pub peace: PeaceDef, pub finish: FinishDef, pub music: Sym,
+    /// Percent of its species' endurance and bite in a fight (0 = 100).
+    pub tough: u16, pub bite: u16,
+    pub phases: Vec<PhaseDef>, pub trick: TrickDef, pub peace: PeaceDef, pub finish: FinishDef, /** boss, grief or wonder: rides on the style of its titles, where the soundscape reads it */ pub music: Sym,
 }
 impl BossDef {
     pub fn species_key(&self) -> Sym { if self.species.is_some() { self.species } else { self.key } }
+    /// Title style: `boss`, `boss_felled`, or `boss_grief`, `boss_grief_felled` when it has its own music.
+    fn style(&self, what: &str) -> Sym { let mut s = String::from("boss"); if self.music.is_some() && self.music.as_str() != "boss" { s.push('_'); s.push_str(self.music.as_str()); } if !what.is_empty() { s.push('_'); s.push_str(what); } Sym::new(&s) }
     pub fn place_key(&self) -> Sym { if self.place.is_some() { self.place } else { Sym::new(&["arena_", self.key.as_str()].concat()) } }
 }
 
@@ -88,7 +92,7 @@ pub struct Fight {
     pub calm: u16, pub struck_at: u64, pub exposed_until: u64, pub trick_ready: u64, pub tricks: u16, pub told: u8,
     pub jobs: Vec<Job>, pub summons: Vec<u32>,
     pub heard: Sym, pub heard_at: u64, pub parried_at: u64, pub wall_at: u64, pub fed_at: u64, pub tool_at: u64, pub tool: u8, pub braved_at: u64,
-    pub away: u16, pub dealt: u32, /** 1 felled, 2 spared, 3 gone */ pub outcome: u8,
+    pub away: u16, pub hp_seen: u16, pub dealt: u32, /** 1 felled, 2 spared, 3 gone */ pub outcome: u8,
 }
 /// Outcomes in `BossState::done`.
 pub const FELLED: u8 = 1; pub const SPARED: u8 = 2; pub const GONE: u8 = 3;
@@ -127,6 +131,7 @@ pub(crate) fn adopt(w: &World, e: &Entity, m: &mut Mover) {
     let Some(def) = lib().boss_of(e.species) else { return };
     m.set(flag::BOSS, true); m.habit = moves::Habit::Brawler;
     m.poise_max = (e.hp_max / 3).clamp(120, 400);
+    if def.tough > 0 { m.tough = def.tough; } if def.bite > 0 { m.bite = def.bite; }
     set_phase(w, m, def, phase_for(e.hp as u32 * 100 / e.hp_max.max(1) as u32));
 }
 
@@ -189,7 +194,16 @@ pub(crate) fn incoming(w: &mut World, e: &mut Entity, ix: usize, amt: u32, kind:
     if by == EntityId::PLAYER { f.struck_at = now; f.calm /= 2; f.dealt += amt; f.tool = held as u8 + 1; f.tool_at = now; }
     if now < f.exposed_until { amt = amt * (100 + def.trick.bonus as u32) / 100; }
     let quiet = matches!(kind, DamageKind::Hunger | DamageKind::Poison | DamageKind::Drown | DamageKind::Fall);
-    let dealt = if quiet { amt } else { combat::after_armor(amt, e.props.get(Prop::Armor)) };
+    let real = (amt * 100 / w.moves.movers[ix].tough.max(25) as u32).max(1);
+    let dealt = if quiet { real } else { combat::after_armor(real, e.props.get(Prop::Armor)) };
+    // a phase is a chapter: one great blow ends this one, never the next as well, and it is tougher while it reels
+    if f.stage == FightStage::Break { return (amt / 4).max(1); }
+    if f.phase < 2 {
+        let floor = e.hp_max as u32 * if f.phase == 0 { 66 } else { 33 } / 100;
+        let room = (e.hp as u32).saturating_sub(floor).max(1);
+        if dealt > room { amt = (amt * room / dealt).max(1); }
+        return amt;
+    }
     if dealt >= e.hp as u32 && e.hp > 0 {
         // it does not simply fall over: it kneels, and the ending is yours to choose
         f.stage = FightStage::Finish; f.until = now + 100; e.hp = 1;
@@ -213,7 +227,7 @@ fn felled(w: &mut World, fi: usize, e: &Entity, kind: DamageKind) {
     { let f = &mut w.moves.bosses.fights[fi]; f.stage = FightStage::Over; f.until = now + 240; f.outcome = FELLED; f.jobs.clear(); schedule(f, 3, &def.finish.ops, now + 6); }
     w.moves.stats.finishers += 1;
     w.moves.bosses.done.push((key, FELLED, now)); if w.moves.bosses.done.len() > 256 { w.moves.bosses.done.remove(0); }
-    w.render.push(RenderEvent::Title { text: def.finish.title.clone(), sub: def.finish.line.clone(), style: sym!("boss_felled") });
+    w.render.push(RenderEvent::Title { text: def.finish.title.clone(), sub: def.finish.line.clone(), style: def.style("felled") });
     moves::impact(w, at, Vec3::ZERO, 100, kind, e.id, EntityId::PLAYER, true);
     w.render.push(RenderEvent::Shake { at, power: 0.8 });
     w.emit(e.block_pos(), EntityId::PLAYER, EventKind::Recorded { kind: record("boss_felled", key) });
@@ -229,7 +243,7 @@ pub(crate) fn died(w: &mut World, who: EntityId, by: EntityId) {
         // it died some other way (fire, a fall, the dawn): no ceremony, but the record is kept
         let out = if by == EntityId::PLAYER { FELLED } else { GONE };
         let f = &mut w.moves.bosses.fights[fi]; f.stage = FightStage::Over; f.until = now + 100; f.outcome = out; f.jobs.clear();
-        if out == FELLED && let Some(def) = lib().boss(key) { schedule(f, 3, &def.finish.ops, now + 6); w.render.push(RenderEvent::Title { text: def.finish.title.clone(), sub: def.finish.line.clone(), style: sym!("boss_felled") }); w.emit(BlockPos::from_vec(Vec3::from(w.moves.bosses.fights[fi].center)), EntityId::PLAYER, EventKind::Recorded { kind: record("boss_felled", key) }); }
+        if out == FELLED && let Some(def) = lib().boss(key) { schedule(f, 3, &def.finish.ops, now + 6); w.render.push(RenderEvent::Title { text: def.finish.title.clone(), sub: def.finish.line.clone(), style: def.style("felled") }); w.emit(BlockPos::from_vec(Vec3::from(w.moves.bosses.fights[fi].center)), EntityId::PLAYER, EventKind::Recorded { kind: record("boss_felled", key) }); }
         w.moves.bosses.done.push((key, out, now));
         moves::clear_temp(w);
     }
@@ -266,6 +280,18 @@ pub(crate) fn step(w: &mut World) {
     w.moves.hud_sig = rng::hash2(who as u64 | (hp as u64) << 32 | (ph as u64) << 40, 0xB055);
 }
 
+/// Open floor for a big body at or near the middle of an arena: the middle itself may hold a mound, a desk or a pan.
+pub(crate) fn stand_near(w: &World, c: Vec3) -> Option<Vec3> {
+    let mut rough = None;
+    for ring in 0..8 { let n = if ring == 0 { 1 } else { ring * 6 }; for i in 0..n {
+        let a = i as f32 / n as f32 * std::f32::consts::TAU; let (x, z) = ((c.x + a.cos() * ring as f32 * 1.5).floor() + 0.5, (c.z + a.sin() * ring as f32 * 1.5).floor() + 0.5);
+        let Some(y) = floor_y(w, x, z, c.y + 1.0).filter(|y| (y - c.y).abs() <= 3.5) else { continue };
+        let at = Vec3::new(x, y, z); if rough.is_none() { rough = Some(at); }
+        if crate::physics::box_free(w, at, 1.2, 4.0) { return Some(at); }
+    } }
+    rough
+}
+
 /// Giants and story bosses stand in their arenas (ws-gen places one per world): when you come near one
 /// that is due, it is there.
 fn arrivals(w: &mut World) {
@@ -287,8 +313,8 @@ fn arrivals(w: &mut World) {
         }
         if w.creatures.kinds.len() != w.reg.species.len() || !w.creatures.ready { continue; }
         let c = place.center();
-        let Some(y) = floor_y(w, c.x, c.z, place.y as f32 + 1.0) else { continue };
-        if let Some(id) = spawn::spawn_creature(w, sp, Vec3::new(c.x, y, c.z)) {
+        let Some(at) = stand_near(w, Vec3::new(c.x, place.y as f32, c.z)) else { continue };
+        if let Some(id) = spawn::spawn_creature(w, sp, at) {
             w.moves.bosses.placed.retain(|p| p.0 != b.key); w.moves.bosses.placed.push((b.key, id.0)); w.moves.bosses.waiting.retain(|x| x.0 != b.key);
             if let Some(e) = w.ents.get_mut(id) { e.persist = true; e.brain.home = place; e.brain.food = 9000; }
         }
@@ -312,7 +338,9 @@ fn arena_of(w: &World, def: &BossDef, at: Vec3) -> (Vec3, f32) {
         let r = w.reg.structure(def.place_key()).map(|s| s.size.0.max(s.size.2) as f32 * 0.5).unwrap_or(def.arena);
         return (Vec3::new(p.x as f32 + 0.5, p.y as f32, p.z as f32 + 0.5), r.clamp(10.0, 32.0));
     }
-    (at, def.arena.clamp(12.0, 32.0))
+    // met in the open: the ground you stand on is the arena, not the hole it may be sitting in
+    let y = if w.player.on_ground && (w.player.pos.y - at.y).abs() < 12.0 { at.y.max(w.player.pos.y) } else { at.y };
+    (Vec3::new(at.x, y, at.z), def.arena.clamp(12.0, 32.0))
 }
 
 fn start(w: &mut World, id: EntityId, key: Sym) {
@@ -328,7 +356,7 @@ fn start(w: &mut World, id: EntityId, key: Sym) {
     w.moves.movers[ix] = m;
     let mut f = Fight { key, who: id, stage: FightStage::Intro, phase, began: now, until: now + 50, center: center.into(), r, ..Default::default() };
     if let Some(p) = def.phases.get(phase as usize) { schedule(&mut f, phase, &p.arena, now + 30); }
-    w.render.push(RenderEvent::Title { text: def.name.clone(), sub: def.epithet.clone(), style: sym!("boss") });
+    w.render.push(RenderEvent::Title { text: def.name.clone(), sub: def.epithet.clone(), style: def.style("") });
     w.sound(pos, sym!("roar"), 1.0, 0.6); w.render.push(RenderEvent::Shake { at: pos, power: 0.3 });
     if !w.moves.bosses.met.contains(&key) { w.moves.bosses.met.push(key); w.emit(BlockPos::from_vec(pos), EntityId::PLAYER, EventKind::Recorded { kind: record("boss_met", key) }); }
     if let Some(e) = w.ents.get_mut(id) { e.persist = true; }
@@ -364,7 +392,7 @@ fn pacify(w: &mut World, f: &mut Fight, def: &BossDef, mercy: bool) {
     w.moves.bosses.done.push((f.key, SPARED, now)); if w.moves.bosses.done.len() > 256 { w.moves.bosses.done.remove(0); }
     for (t, n) in &def.peace.gift { w.give(EntityId::PLAYER, *t, *n as u16); }
     let title = if def.peace.title.is_empty() { format!("{} is at peace", def.name) } else { def.peace.title.clone() };
-    w.render.push(RenderEvent::Title { text: title, sub: if mercy && def.peace.line.is_empty() { "You stayed your hand.".into() } else { def.peace.line.clone() }, style: sym!("boss_spared") });
+    w.render.push(RenderEvent::Title { text: title, sub: if mercy && def.peace.line.is_empty() { "You stayed your hand.".into() } else { def.peace.line.clone() }, style: def.style("spared") });
     w.emit(BlockPos::from_vec(at), EntityId::PLAYER, EventKind::Recorded { kind: record("boss_spared", f.key) });
     w.sound(at, sym!("bell"), 0.8, 0.7); w.fx(at + Vec3::Y * 2.0, sym!("glow_motes"), 0xF2E3A0, 12);
     dismiss(w, f); w.moves.zones.retain(|z| z.by != who); moves::clear_temp(w);
@@ -383,7 +411,7 @@ fn run(w: &mut World, f: &mut Fight) -> bool {
         moves::clear_temp(w); w.moves.zones.retain(|z| z.by != f.who);
         return false;
     };
-    let (pos, hp, target, who) = (e.pos, e.hp as u32 * 100 / e.hp_max.max(1) as u32, e.target, e.id);
+    let (pos, hp, who) = (e.pos, e.hp as u32 * 100 / e.hp_max.max(1) as u32, e.id);
     let center = Vec3::from(f.center); let pd = hdist(w.player.pos, center);
     // the player walked away or died: after ten seconds it is over, and it heals a little
     if w.player.dead || pd > f.r * 2.0 + 20.0 { f.away += 1; } else { f.away = 0; }
@@ -408,6 +436,13 @@ fn run(w: &mut World, f: &mut Fight) -> bool {
         FightStage::Over => {}
     }
     if f.stage != FightStage::Fight && f.stage != FightStage::Intro { return true; }
+    // what mends it (its own rules: the sun, the wood, the wet) mends it as slowly as it is hurt
+    if let Some(e) = w.ents.get_mut(who) { if f.hp_seen != 0 && e.hp > f.hp_seen { let up = (e.hp - f.hp_seen) as u32 * 100 / def.tough.max(100) as u32; e.hp = f.hp_seen + up.max(1) as u16; } f.hp_seen = e.hp; }
+    // in a fight it fights: no rule of its own sends it wandering off, and nothing makes it lose interest
+    let provoked = !def.gentle || (f.struck_at != 0 && now < f.struck_at + 600);
+    if f.stage == FightStage::Fight && provoked && f.calm == 0 && !w.player.dead && w.settings.mode == GameMode::Survival && pd < f.r + 10.0 && hdist(pos, center) <= f.r + 6.0 && let Some(e) = w.ents.get_mut(who) && !matches!(e.brain.state, State::Chase | State::Attack | State::Circle | State::Dead) {
+        e.brain.bits &= !bit::FORCED; e.goal = GoalKind::Idle; e.goal_ticks = 0; e.target = EntityId::PLAYER; e.brain.foe = EntityId::PLAYER; e.brain.foe_until = now + 600; e.brain.go(State::Chase);
+    }
     // the trick: any of its senses, and it is helpless for a while
     if f.stage == FightStage::Fight && now.is_multiple_of(10) && now >= f.trick_ready && !def.trick.when.is_empty() {
         let hit = { let Some(e) = w.ents.get(who) else { return true }; def.trick.when.iter().any(|s| sense(w, f, e, s, 40)) };
@@ -425,21 +460,25 @@ fn run(w: &mut World, f: &mut Fight) -> bool {
         let ok = quiet && !def.peace.when.is_empty() && { let Some(e) = w.ents.get(who) else { return true }; def.peace.when.iter().all(|s| sense(w, f, e, s, 21)) };
         if ok {
             f.calm += 1;
+            // and so does everyone it called: they look to it to see what is going on
+            let mut ids: ArrayVec<EntityId, 12> = ArrayVec::new();
+            w.ents.for_near(pos, 26.0, |_, o| { if !ids.is_full() && o.kind == EntKind::Creature && o.id != who && o.target == EntityId::PLAYER && o.owner.is_none() && o.brain.state != State::Dead { ids.push(o.id); } });
+            for id in ids { if let Some(o) = w.ents.get_mut(id) { o.target = EntityId::NONE; o.brain.foe = EntityId::NONE; } if let Some(m) = w.moves.mover_mut(id) { m.cancel(); } crate::creatures::set_goal(w, id, GoalKind::Idle, EntityId::NONE, BlockPos::from_vec(pos), 40, 100); }
             // it hesitates while you keep it up
             if let Some(m) = w.moves.mover_mut(who) { m.next_at = m.next_at.max(now + 30); }
             if f.calm * 2 >= def.peace.need && f.told & 2 == 0 { f.told |= 2; if !def.peace.hint.is_empty() { w.render.push(RenderEvent::Toast { title: def.name.clone(), text: def.peace.hint.clone(), icon: sym!("page"), entry: EntryId(0) }); } }
             if f.calm >= def.peace.need.max(1) { pacify(w, f, def, false); return true; }
-        } else if f.calm > 0 && now.is_multiple_of(80) { f.calm -= 1; }
+        } else if f.calm > 0 && !def.peace.keep && now.is_multiple_of(80) { f.calm -= 1; }
         // a nudge after a minute of plain fighting
         if f.stage == FightStage::Fight && f.tricks == 0 && f.told & 4 == 0 && f.struck_at != 0 && now > f.began + 1200 && !def.trick.clue.is_empty() { f.told |= 4; w.render.push(RenderEvent::Toast { title: def.name.clone(), text: def.trick.clue.clone(), icon: sym!("page"), entry: EntryId(0) }); }
+        // carried off its ground altogether (a leap, a throw, a hole it blew itself): it is simply back
+        if (hdist(pos, center) > f.r + 14.0 || pos.y < center.y - 3.8) && w.moves.mover(who).is_some_and(|m| m.cur.is_none()) && let Some(back) = stand_near(w, center) {
+            w.fx(pos + Vec3::Y, sym!("smoke"), 0, 12); if let Some(e) = w.ents.get_mut(who) { e.pos = back; e.prev = e.pos; e.vel = Vec3::ZERO; e.brain.route.clear(); } w.fx(center + Vec3::Y, sym!("smoke"), 0, 12);
+            return true;
+        }
         // it keeps to its ground, and it does not lose interest in whoever came to fight it
         if hdist(pos, center) > f.r + 6.0 && w.moves.mover(who).is_some_and(|m| m.cur.is_none()) { crate::creatures::set_goal(w, who, GoalKind::Seek, EntityId::NONE, BlockPos::from_vec(center + Vec3::Y), 60, 100); }
-        else if f.stage == FightStage::Fight && target.is_none() && !w.player.dead && w.settings.mode == GameMode::Survival && pd < f.r + 8.0 && (!def.gentle || (f.struck_at != 0 && now < f.struck_at + 600)) && f.calm == 0 {
-            if let Some(e) = w.ents.get_mut(who) && !e.brain.has(bit::FORCED) { e.target = EntityId::PLAYER; e.brain.foe = EntityId::PLAYER; e.brain.foe_until = now + 600; e.brain.go(State::Chase); }
-        }
     }
-    // a giant that was hurt does not run from the one who hurt it
-    if f.stage == FightStage::Fight && f.struck_at != 0 && now < f.struck_at + 600 && !def.gentle && let Some(e) = w.ents.get_mut(who) && e.brain.state == State::Flee && !e.brain.has(bit::FORCED) { e.target = EntityId::PLAYER; e.brain.go(State::Chase); }
     true
 }
 

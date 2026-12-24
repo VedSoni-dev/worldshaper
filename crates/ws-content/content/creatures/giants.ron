@@ -209,7 +209,7 @@
         // Animals near it come adrift for eight seconds, one every five. It rains mutton under an Unmoored.
         (on: Sees(what: (kinds: 2)), do: [ModProp(who: Other, prop: Levity, op: Set, v: 60, dur: 160), Fx(fx: "stars", sound: "hum")], cooldown: 100),
         // Its blow does the same to you. Fight it under a roof, or under trees.
-        (on: Strikes(what: (kinds: 12)), do: [ModProp(who: Other, prop: Levity, op: Set, v: 70, dur: 100), Fx(fx: "stars", sound: "hit")], cooldown: 60),
+        (on: Strikes(what: (kinds: 12)), do: [ModProp(who: Other, prop: Levity, op: Set, v: 45, dur: 30), Fx(fx: "stars", sound: "hit")], cooldown: 60),
         // Nulled (Magic under 20, as null grit does) it comes down like the rock it is.
         (on: Every(ticks: 20), when: [(c: Prop(who: Me, prop: Magic, cmp: Lt, v: 20))], do: [ModProp(who: Me, prop: Flying, op: Set, v: 0, dur: 30), ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 30)]),
         // It has no quarrel with anyone who is not waving magic at it.

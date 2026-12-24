@@ -4,7 +4,7 @@
 // ---- glue: understood, carries no meaning ----
 (w: "a|an|the|some|this|that thing|it|its|they|them|their|he|she|his|her|him|to|for|in|on|at|by|as|be|been|will|would|can|could|should|may|might|do|does|did|just|also|too|then|there|here|from|up|down|out|off|over|when|whenever|if|while|whose|kind|sort|type|one|such|own|each|every|any|about|through|across|onto|upon|my|your|our|only|even|ever|want|wants|i|we|get|gets|got|become|goes|go|way|shape|shaped|looking|looks|look|seems|around it|of it|so that|able|able to", c: Glue),
 // chatter: said around a description, not part of it
-(w: "ok|okay|basically|actually|maybe|perhaps|lol|haha|um|uh|anyway|you know|i think|i guess|i mean|says|said|there was|there is|theres|where|somebody|someone else|bit|a little bit|wait|no wait|hmm|yeah|yes|btw|etc|pls|around|inside|back|coming|close|really want|would like|id like|need|needs|dream i had|my little brother|my friend|my sister|my brother|my mom|my dad|should be|supposed to|lives|living in|once|know|dont know", c: Glue),
+(w: "away|colour|color|ok|okay|basically|actually|maybe|perhaps|lol|haha|um|uh|anyway|you know|i think|i guess|i mean|says|said|there was|there is|theres|where|somebody|someone else|bit|a little bit|wait|no wait|hmm|yeah|yes|btw|etc|pls|around|inside|back|coming|close|really want|would like|id like|need|needs|dream i had|my little brother|my friend|my sister|my brother|my mom|my dad|should be|supposed to|lives|living in|once|know|dont know", c: Glue),
 // ---- links ----
 (w: "that|which|who|what", c: Link, link: That),
 (w: "with|having|wearing|carrying|covered in|covered with|full of|and has|and its|bearing|sporting|plus", c: Link, link: With),
@@ -94,13 +94,14 @@
 (w: "building|structure|construction|base|home|dwelling|shelter", c: Kind, k: Building, s: "house"),
 
 // ---- groups: who or what an action is about ----
-(w: "enemy|enemies|foe|foes|attackers|hostiles|bad guys|intruders|threats|opponents|victims|targets|anyone it hits|whatever it hits|whoever it hits", c: Group, sel: (kinds: 14)),
+(w: "whoever|whomever|anybody|enemy|enemies|foe|foes|attackers|hostiles|bad guys|intruders|threats|opponents|victims|targets|anyone it hits|whatever it hits|whoever it hits", c: Group, sel: (kinds: 14)),
 (w: "monsters|beasts of the night|night creatures|evil things|bad things|fiends that attack|hostile creatures|aggressive creatures", c: Group, sel: (kinds: 2, need: [(Aggressive, Ge, 30)])),
 (w: "predators|hunters|carnivores", c: Group, sel: (kinds: 2, tag: "predator")),
 (w: "prey|grazers|herbivores|herds|small animals", c: Group, sel: (kinds: 2, tag: "grazer")),
 (w: "you|me|us|player|players|the player|wearer|holder|user|owner|its owner|its wielder|wielder|bearer|the eater|drinker|rider|whoever holds it|whoever wears it|whoever eats it|whoever drinks it|whoever uses it|yourself|its master|master", c: Group, sel: (kinds: 8), who: Owner),
 (w: "villager|villagers|people|person|folk|everyone|everybody|humans|human|townsfolk|someone|anyone|strangers|visitors|travelers|travellers|neighbours|neighbors|friends|children|kids|passersby|whoever is near|those nearby|all who see it", c: Group, sel: (kinds: 12)),
 (w: "everything|anything|all things|things|thing|stuff|something|whatever|objects|all|whatever it touches|what it touches|everything nearby|anything nearby|its surroundings|the world|the whole world|world", c: Group, sel: ()),
+(w: "food|snacks|meals|edibles|eatables", c: Group, sel: (kinds: 17, need: [(Edible, Ge, 5)])),
 (w: "nothing|nobody|no one|none|noone", c: Group, sel: (), x: -1),
 (w: "plants|plant|vegetation|greenery|flora|foliage|weeds|undergrowth", c: Group, sel: (kinds: 1, tag: "plant")),
 (w: "crops|crop|harvest|farms|fields|gardens", c: Group, sel: (kinds: 1, tag: "crop")),

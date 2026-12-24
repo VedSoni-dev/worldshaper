@@ -313,7 +313,11 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             let mid = smoothstep(18.0, 46.0, dist) * (1.0 - smoothstep(130.0, 220.0, dist));
             leaf_gap = (1.0 - smoothstep(0.10, 0.24, lm)) * near;
             s.albedo *= mix(1.0, 0.36, leaf_gap) * mix(1.0, 0.86, near) * mix(1.0, 0.78 + 0.32 * clump, mid);
-            if (!facing) { s.albedo *= 0.45; }
+            // whole boughs differ in tone, in patches larger than a block, so a far crown is not a sheet of equal tiles
+            let bough = textureSample(noise_tex, repeat_samp, luv / 16.0 + vec2<f32>(0.13, 0.57)).r;
+            s.albedo *= mix(1.0, 0.72 + 0.56 * bough, smoothstep(14.0, 44.0, dist));
+            // through a bite you see shade up close; further off that shade would rule dark lines between the blocks
+            if (!facing) { s.albedo *= mix(0.45, 0.88, smoothstep(16.0, 48.0, dist)); }
         }
         var uax = vec3<f32>(0.0, 0.0, 1.0); var vax = vec3<f32>(0.0, 1.0, 0.0);
         if (abs(ng.y) > 0.5) { uax = vec3<f32>(1.0, 0.0, 0.0); vax = vec3<f32>(0.0, 0.0, 1.0); }
@@ -337,9 +341,10 @@ fn shade(v: VOut, facing: bool) -> Shaded {
             let dv = min(mix(9.0, v.quv.y, f32((edges >> 2u) & 1u)), mix(9.0, v.qsize.y - v.quv.y, f32((edges >> 3u) & 1u)));
             let de = min(du, dv);
             let far = smoothstep(18.0, 40.0, dist);
-            let bite = mix(0.17 * step(0.3, leaf_gap), 0.05 + 0.34 * (1.0 - clump), far);
-            let r = 0.44;
-            let corner = du < r && dv < r && length(vec2<f32>(r - du, r - dv)) > r - 0.10 * clump;
+            // a crown's surface is all small steps, each with its own edges: with distance the bites shrink, or they draw a grid
+            let bite = mix(0.17 * step(0.3, leaf_gap), (0.02 + 0.20 * (1.0 - clump)) * (1.0 - 0.75 * smoothstep(36.0, 100.0, dist)), far);
+            let r = 0.44 * (1.0 - far);
+            let corner = r > 0.12 && du < r && dv < r && length(vec2<f32>(r - du, r - dv)) > r - 0.10 * clump;
             if (de < bite || corner) { out.cover = 0.0; }
         }
         // turf and other topped blocks let their top colour hang over the side

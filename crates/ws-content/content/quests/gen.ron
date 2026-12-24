@@ -1,0 +1,164 @@
+// Errands that grow out of what is true right now. `src` is the fact; `bound` the thing it is about.
+// Slots: {who} the asker, {thing} / {things} what it is about, {what} the fact's own name (a law, a rumour, an entry of the book),
+// {place} where. `At`, `Break` and `Place` coordinates are counted from that place. Rules of the house: at least two ways out that a
+// player could think of alone, one way to go wrong, and the ending says what happened, not what to feel.
+[
+// ------------------------------------------------------------------ people near you
+(src: Wounded, errand: (key: "g_wounded", title: "It's only a scratch", again: 288000,
+ ask: "It's nothing. It's a scratch. It's quite a deep scratch. You wouldn't have anything for it?",
+ ways: [
+  (name: "Bring {who} a poultice or a salve", goals: [Give(what: Key("poultice"))], end: (title: "{who} is mended", text: "You put a poultice on {who}'s arm and tied it off. {who} has told three people it was barely a scratch and shown all of them the bandage.", says: "Didn't hurt. ...It hurt a great deal. Thank you.", gives: [("bread", 2)], favour: "favour.word", regard: 15)),
+  (name: "Bring something hot and sit with them", goals: [Give(what: Tag("food"), n: 2)], end: (title: "Soup, mostly", text: "You had no medicine, so you brought {who} food. {who} ate it and slept, and was better by the evening, which Ilka would say is the whole of her trade.", says: "That's better than the green stuff. Don't tell anyone I said so.", regard: 12)),
+ ],
+ fail: (after: 12000, end: (title: "{who} saw to it alone", text: "{who} tied the scratch up with a dishcloth, one-handed, with their teeth. It has healed crooked. When it rains {who} rubs it and looks at your house.", regard: -5)))),
+(src: Wounded, errand: (key: "g_wounded_by", title: "Whatever did that", again: 288000,
+ ask: "It's still out there, whatever did this. I heard it breathing while I ran. Could you... I'd sleep better.",
+ ways: [
+  (name: "Kill two things that hunt", goals: [Kill(what: Tag("predator"), n: 2)], end: (title: "{who} sleeps", text: "You killed two hunters for {who}. Neither of them may have been the one. {who} did not ask, and slept, and I have not written the question down anywhere except here.", says: "Was it the one? ...No. Don't tell me.", gives: [("hide", 2)], regard: 15)),
+  (name: "Set four lights round {place}", goals: [Place(what: Tag("light"), n: 4, at: (0, 0, 24))], end: (title: "Lights at {place}", text: "You set lights at {place} and killed nothing. {who} walked out there at dusk on purpose, stood in the middle, and walked home at an ordinary speed.", says: "I stood in it. Right in the middle. Nothing. Well, me.", favour: "favour.lamps", regard: 18)),
+ ],
+ fail: (after: 24000, end: (title: "{who} goes the long way", text: "{who} no longer goes by {place}. The long way round takes until dark, which was the thing {who} was afraid of in the first place.")))),
+(src: Afraid, errand: (key: "g_afraid", title: "Leave the lamp", again: 288000,
+ ask: "I don't frighten easily. I'd like a light by the door, that's all. Two. I'd like two.",
+ ways: [
+  (name: "Give {who} two torches or lanterns", goals: [Give(what: Tag("light"), n: 2)], end: (title: "Two lights for {who}", text: "You gave {who} two lights. One is by the door. The other is by the bed, facing the door. {who} says it is for reading.", says: "One's for reading.", gives: [("candle", 2)], favour: "favour.lamps", regard: 12)),
+  (name: "Ask what they saw", goals: [Say(words: ["what did you", "see", "saw", "afraid", "happened", "scared", "what was"])], end: (title: "What {who} saw", text: "You asked {who} what it was. {who} began to tell you and found, halfway through, that it had got smaller. Most things do. It is the ones that get bigger as you tell them that I write down.", says: "It was... well, it was about so big. Saying it out loud, it's smaller.", regard: 10)),
+ ],
+ fail: (after: 12000, end: (title: "{who} sits up", text: "{who} sat up all night facing the door. Nothing came. It is much harder to stop being afraid of nothing.", mood: Fear)))),
+(src: Grieving, errand: (key: "g_grieving", title: "Something for the table", again: 288000,
+ ask: "I set two places last night. I didn't notice till I'd sat down. You don't have to do anything. I just wanted to have said it.",
+ ways: [
+  (name: "Bring {who} flowers", goals: [Give(what: Tag("flower"), n: 3)], end: (title: "Flowers at the second place", text: "You brought {who} three flowers. They are in a cup, at the second place. {who} says it looks less like a mistake now, and more like a person who is late.", says: "I'll put them where the other plate was.", mood: Sorrow, regard: 20)),
+  (name: "Sit down and let them talk", goals: [Say(n: 1, words: ["sorry", "tell me", "miss", "remember", "what were", "who was"])], end: (title: "An evening with {who}", text: "You asked {who}, and {who} told you. None of it was important: a way of whistling, a bad joke about a goose. I wrote it all down. It is the only part of a person that does not keep by itself.", says: "They told this joke about a goose. It wasn't funny. It was never once funny.", mood: Sorrow, regard: 25)),
+ ],
+ fail: (after: 24000, end: (title: "One place", text: "{who} has gone back to setting one place, and eats standing up. Nobody said anything, because nobody noticed, because {who} is very good at being asked how they are.", regard: -5)))),
+(src: Struck, errand: (key: "g_struck", title: "About the other day", from: "", again: 288000,
+ ask: "I'm not going to shout. You hit me. I'd like to know whether you're going to do it again, so I can plan.",
+ ways: [
+  (name: "Say you are sorry", goals: [Say(words: ["sorry", "forgive", "my fault", "won't", "wrong"])], end: (title: "{who} accepts an apology", text: "You told {who} you were sorry. {who} thought about it for longer than was comfortable and then nodded. The bruise is yellow now. {who} still stands a little to one side of you.", says: "All right. ...All right. But I'm standing over here.", regard: 25)),
+  (name: "Bring them something and say nothing", goals: [Give(n: 3)], end: (title: "Payment for a bruise", text: "You gave {who} three things and no explanation. {who} took them, counted them, and said that made it a transaction. I don't believe you meant that. I don't believe {who} did.", says: "So that's what it costs. Good to know.", regard: 5)),
+  (name: "Hit them again", goals: [Hurt()], end: (title: "{who} makes other plans", text: "You struck {who} a second time. {who} has stopped wondering. There is a stool against the inside of that door now, at the height of the latch.", mood: Fear, claim: ("is_dangerous:you", "The stranger hits people."), regard: -60)),
+ ],
+ fail: (after: 24000, end: (title: "{who} plans", text: "You never answered {who}. So {who} planned: a different path to the well, a different hour for bread. Nobody is angry. You will simply find that you meet {who} less.", regard: -20)))),
+(src: Robbed, errand: (key: "g_robbed", title: "A thing that has walked", again: 288000,
+ ask: "Something's gone from my crate. I'm not accusing. I'm describing. It was there, and then you were there, and then it wasn't.",
+ ways: [
+  (name: "Give {who} back what it was worth", goals: [Give(n: 2)], end: (title: "It walked back", text: "What {who} lost has turned up again, or something very like it. {who} thanked you for finding it. You both know. It is a kind of manners, and I have seen it hold villages together longer than honesty.", says: "Fancy you finding it. Fancy that.", regard: 15)),
+  (name: "Own up", goals: [Say(words: ["i took", "it was me", "sorry", "i stole", "mine to"])], end: (title: "{who} is told", text: "You told {who} you took it. {who} said: 'I know. I wanted to see what you'd do.' Then {who} asked whether you had needed it. That was the hard part.", says: "I know. I wanted to see what you'd do. Did you need it, at least?", regard: 20)),
+  (name: "Say it was somebody else", goals: [Say(words: ["hesk", "wessa", "jun", "pip", "kessa", "brannoc", "somebody else", "wasn't me", "not me"])], end: (title: "It was somebody else", text: "You told {who} it was somebody else. {who} had been going to let it go. Now there are two people in this village who will not look at each other, and one of them has no idea why.", kind: Feud, regard: -25)),
+ ],
+ fail: (after: 24000, end: (title: "{who} buys a lock", text: "{who} has put a lock on the crate. It is the first lock in the row. The neighbours have looked at it, and gone home, and looked at their own crates.", claim: ("stole:you", "The stranger takes things."), regard: -20)))),
+
+// ------------------------------------------------------------------ what they have come to believe
+(src: Belief, errand: (key: "g_belief", title: "Everybody says so", again: 288000,
+ ask: "They're all saying it now. '{what}.' You've been about. Is it so? I don't mind which. I'd just like to be right before Thursday.",
+ ways: [
+  (name: "Tell {who} it is so", goals: [Say(words: ["yes", "true", "it is", "so it is", "right"])], end: (title: "It is so, then", text: "You told {who} it was so. By evening it had your name on it: the stranger says. I have watched a good many things become true in this valley, and that is what the first day looks like.", says: "That's what I thought. That's what I'll say I thought.", claim: ("is_wise:you", "The stranger knows what is so."), regard: 5)),
+  (name: "Tell {who} it is not", goals: [Say(words: ["no", "not true", "isn't", "nonsense", "false", "don't believe"])], end: (title: "It is not, then", text: "You told {who} there was nothing in it. {who} was relieved, and then disappointed, and then went to tell the others, who were not grateful. They had been enjoying it.", says: "Oh. That's a pity. It had started to explain things.", regard: 5)),
+  (name: "Ask {who} what they saw themselves", goals: [Say(words: ["did you see", "what did you", "how do you know", "who told", "who says", "you see it"])], end: (title: "{who} saw nothing", text: "You asked {who} what they had seen with their own eyes. {who} opened their mouth, and shut it, and laughed. It went round the green faster than the rumour had.", says: "I... no. No, I haven't. Ha. I've been telling people for two days.", regard: 15, favour: "favour.word")),
+ ],
+ fail: (after: 24000, end: (title: "Nobody asked twice", text: "Nobody told {who} whether it was so, so {who} went along with the others. That is how most things come to be believed. It is nobody's fault, in the sense that it is everybody's.")))),
+(src: Belief, errand: (key: "g_belief_proof", title: "Proof, or near it", again: 288000,
+ ask: "You hear what they say about {things}? I'd like to look at one up close and make up my own mind. I've nobody else to ask.",
+ ways: [
+  (name: "Bring {who} a {thing}", goals: [Give(what: Bound)], end: (title: "{who} looks at it", text: "You put a {thing} in {who}'s hands. {who} turned it over for a long time and said it seemed ordinary. Then {who} put it on the shelf above the door, just in case, which is where the ordinary things go that people are not sure of.", says: "It's just a {thing}. ...I'll keep it, though. High up.", regard: 12)),
+  (name: "Tell {who} to go and look", goals: [Say(words: ["go and", "look for yourself", "see for yourself", "come with me", "go look"])], end: (title: "{who} goes to look", text: "You told {who} to go and look, and {who} went. {who} came back with muddy boots and a different opinion, their own, the first in some time. It is not a better opinion. It is a much more comfortable one.", says: "I went and looked. I don't agree with ANY of them.", regard: 12)),
+ ],
+ fail: (after: 36000, end: (title: "{who} makes do with hearsay", text: "Nobody brought {who} anything to look at, so {who} has decided to believe the loudest version. It at least saves asking.")))),
+
+// ------------------------------------------------------------------ laws of yours
+(src: Law, errand: (key: "g_law_word", title: "Whose doing is this", again: 288000,
+ ask: "This '{what}' business. It's all different since. Some of them say it was you. I said I'd ask, and now I have, so.",
+ ways: [
+  (name: "Say it was you", goals: [Say(words: ["i did", "it was me", "my doing", "yes", "mine"])], end: (title: "It was you", text: "You said it was you. {who} looked at your hands for some time. 'Could you ask, next time?' said {who}. I have waited forty years for somebody to put it that simply.", says: "Hm. Could you ask, next time?", regard: 12)),
+  (name: "Say it was not", goals: [Say(words: ["not me", "no", "wasn't", "nobody", "don't know"])], end: (title: "It was nobody", text: "You told {who} it was none of your doing. {who} believed you, and has gone looking for who did it. I wish them luck. I have it here in ink, with the count.", says: "That's what I said. I said, one person couldn't.", regard: -5)),
+  (name: "Undo a law", goals: [Revert], end: (title: "Taken back", text: "You undid a law because somebody asked whose it was. It is not nothing, that. {who} says things feel looser. They are: a law went out of them. What it had already moved has stayed moved.", says: "There. That's... it's gone quiet. Did you hear it go quiet?", regard: 20)),
+ ],
+ fail: (after: 36000, end: (title: "They ask each other", text: "You did not answer {who} about '{what}', so they have been asking each other. There are three answers now. One of them has horns.")))),
+(src: Law, errand: (key: "g_law_live", title: "Living with it", again: 288000,
+ ask: "I don't say '{what}' is wrong. I say nobody told my roof about it. Lend me a hand and I'll stop saying things.",
+ ways: [
+  (name: "Bring {who} ten blocks to build with", goals: [Give(what: Tag("wood"), n: 10)], end: (title: "{who}'s roof", text: "You brought {who} timber. The roof has been altered to suit the law, since the law will not be altered to suit the roof. {who} has gone back to grumbling in general.", says: "That'll hold. Whatever you do next. ...What ARE you doing next?", gives: [("bread", 3)], regard: 15)),
+  (name: "Build it yourself: ten blocks near {place}", goals: [Place(n: 10, at: (0, 0, 40))], end: (title: "Mended by hand", text: "You put ten blocks up where the law had done its work. It is not beautiful. {who} stood under it in the rain and called it 'dry', which is the highest word {who} has.", says: "Dry. That's what I wanted. Dry.", regard: 18)),
+ ],
+ fail: (after: 48000, end: (title: "{who} gets used to it", text: "Nobody helped {who} with what '{what}' did. {who} has got used to it. People do. In a year they will tell you it was always so, and in forty they will be right.")))),
+
+// ------------------------------------------------------------------ what fate writes
+(src: Omen, errand: (key: "g_omen", title: "I don't like it", again: 288000,
+ ask: "Something's coming at {place}. You can feel it in the gate-latches. I'd go and look myself, only I don't want to.",
+ ways: [
+  (name: "Go to {place} and look", goals: [At(x: 0, z: 0, r: 24)], end: (title: "Somebody went and looked", text: "You went to {place} because {who} did not want to. I will not tell you what you saw. I will say that a sign looked at is worth ten signs muttered over, and that {who} slept.", says: "And? ...No. Tell me after I've eaten.", gives: [("travel_cake", 1)], regard: 12)),
+  (name: "Give {who} a bell or a lamp to feel better with", goals: [Give(what: Tag("light"))], end: (title: "A light against it", text: "You gave {who} a light. Whatever is coming at {place} will come or not come exactly as before, but {who} will be able to see it.", says: "It won't help. It does help, though.", regard: 8)),
+ ],
+ fail: (after: 9000, end: (title: "It came or it didn't", text: "Nobody went to look at {place}. The gate-latches have settled down. Whether that is because it has passed or because it has arrived, {who} is not prepared to say.")))),
+(src: Disaster, errand: (key: "g_disaster", title: "What's left at {place}", again: 288000,
+ ask: "You saw what happened at {place}. There's things want picking up. I've started. I've one pair of hands and I'm not good with either.",
+ ways: [
+  (name: "Put twelve blocks back at {place}", goals: [Place(n: 12, at: (0, 0, 40))], end: (title: "{place}, put back", text: "You put {place} back, or something like it. It leans where it did not lean. {who} says it has more character. I say it has twelve blocks in it that were laid on purpose by somebody who need not have.", says: "It leans. I like it leaning.", gives: [("stew", 2)], favour: "favour.word", regard: 25)),
+  (name: "Plant four things there instead", goals: [Plant(n: 4)], end: (title: "Planted over", text: "You did not rebuild {place}. You planted it. {who} thought that was giving up, for about a week, and then the first leaf came.", says: "I thought you'd given up on it. Then there was a leaf.", regard: 18)),
+  (name: "Feed the ones who were in it", goals: [Give(to: Anyone, what: Tag("food"), n: 5)], end: (title: "Five hot meals", text: "After {place}, you went round with food. Nobody remembers who rebuilt what. They all remember who came with the bread.", regard: 20)),
+ ],
+ fail: (after: 36000, end: (title: "{place} is left", text: "Nobody mended {place}. {who} picked up what one pair of hands could carry. The rest is grass now, in lumps.", regard: -8)))),
+(src: Miracle, errand: (key: "g_miracle", title: "Did you see it", again: 288000,
+ ask: "At {place}! Did you see? I was looking at my boots. I'm always looking at my boots. Tell me what it was like.",
+ ways: [
+  (name: "Go and stand where it happened", goals: [At(x: 0, z: 0, r: 20)], end: (title: "Where it happened", text: "You went and stood at {place}, after. It was an ordinary bit of ground, being looked at in an unusual way. {who} has asked you what it felt like and has written down your answer in the margin of a recipe.", gives: [("honeycomb", 1)], regard: 12)),
+  (name: "Tell {who} about it", goals: [Say(words: ["light", "bright", "it was", "saw", "like", "beautiful", "quiet"])], end: (title: "A thing told", text: "You told {who} about it. {who} has told four people, and it has grown: there were no trumpets when you told it. I would not worry. That is what they are for.", says: "And were there trumpets? There were a bit, weren't there.", favour: "favour.word", regard: 15)),
+ ],
+ fail: (after: 24000, end: (title: "{who} missed it", text: "Nobody told {who} what it was like. {who} has started looking up when out walking, just in case, and has walked into the pump twice.")))),
+(src: NewKind, errand: (key: "g_newkind", title: "What do they eat", again: 288000,
+ ask: "There's a new sort of thing about. {things}. Nobody knows what they eat. I'd like to know that before they do.",
+ ways: [
+  (name: "Feed one and see", goals: [Feed(what: Bound)], end: (title: "They eat out of a hand", text: "You held out your hand to a {thing} and it ate. That is the first entry anyone has made about them. I am glad it is that one. First entries tend to stick.", says: "Out of your HAND?", gives: [("tamers_biscuit", 2)], regard: 15)),
+  (name: "Kill one and see", goals: [Kill(what: Bound)], end: (title: "They die like anything else", text: "You killed a {thing} to find out what it was. It was a {thing}. {who} has the answer now: grass, mostly, and a small stone. The others were watching from the trees, which is the second thing we know about them.", says: "Grass. ...It only ate grass?", gives: [("raw_meat", 1)], regard: 5)),
+  (name: "Bring one home", goals: [Tame(what: Bound)], end: (title: "A {thing} at the gate", text: "You walked back with a {thing} beside you. {who} went indoors, and then came out again with a bowl. That took a good deal of courage and I have entered it as a deed.", gives: [("curry_comb", 1)], regard: 20)),
+ ],
+ fail: (after: 48000, end: (title: "Nobody knows", text: "Nobody has found out what {things} eat. Wrenfold has settled the matter by deciding they eat children who stay out late, which is what it says about everything.")))),
+(src: Feud, errand: (key: "g_feud", title: "The two of them", again: 288000,
+ ask: "It's '{what}' all over again. They'll neither of them stop first. They'd both stop second.",
+ ways: [
+  (name: "Talk peace to two of them, one after the other", goals: [Say(to: Anyone, words: ["sorry", "peace", "enough", "stop", "forgive", "both"], n: 2)], end: (title: "Both of them went second", text: "You talked to one and then the other, and each believed the other had stopped first. It is a lie of the most respectable kind. I have it down as 'negotiation'.", says: "So who stopped first? ...No. Best nobody knows.", gives: [("small_mead", 2)], favour: "favour.word", regard: 20)),
+  (name: "Ring the bell and make them stand on the green", goals: [Bell], end: (title: "On the green, in front of everybody", text: "You rang the bell and everybody came, and the two of them had to stand there and say what it was about. Neither could. It turned out to be about a gate. There is no gate there now.", regard: 10)),
+ ],
+ fail: (after: 36000, end: (title: "It goes on", text: "Nobody stepped between them. {who} has moved a chair so as not to have to sit facing either. A feud makes a great deal of work for people who are not in it.", kind: Feud)))),
+
+// ------------------------------------------------------------------ your own doing
+(src: Nemesis, errand: (key: "g_nemesis", title: "The one that got you", how: Caused, again: 288000,
+ ask: "A {thing} had you at {place}. It is still there. I don't say go back. I say that it now knows something about you that you would rather it did not.",
+ ways: [
+  (name: "Kill a {thing}", goals: [Kill(what: Bound)], end: (title: "Evens", text: "You killed a {thing}. Whether it was the one that killed you I can't say, and I was there. They look alike, coming and going. You looked better for it. I have ruled a line under the page.", regard: 0)),
+  (name: "Go back to {place} and stand there", goals: [At(x: 0, z: 0, r: 20), Wait(400)], end: (title: "Back at {place}", text: "You went back to {place} and stood there, and nothing killed you, and you left. Nobody saw it. It was the bravest thing in this week's pages and I'd like one person besides me to know.", gives: [("poultice", 1)])),
+  (name: "Feed one", goals: [Feed(what: Bound)], end: (title: "Bread for the one that bit you", text: "You fed a {thing}, after one of them had killed you. I read the entry twice to be sure I had written it. There was a person once who did that sort of thing. It went well for years.", gives: [("tamers_biscuit", 1)])),
+ ],
+ fail: (after: 48000, end: (title: "You go round", text: "You have not been back to {place}. It is a small piece of the country to have lost. I only mention it because that is how people lose the rest: a small piece at a time, for good reasons.")))),
+(src: Death, errand: (key: "g_death", title: "Where you fell", how: Caused, again: 288000,
+ ask: "You left some things at {place}, in the sense that you left everything at {place}. They are under a cairn. I piled it as well as I could, considering.",
+ ways: [
+  (name: "Go back to {place}", goals: [At(x: 0, z: 0, r: 10)], end: (title: "You go back for your things", text: "You went back to where you died and picked up your own belongings, off your own grave, and checked the pockets. Most people never get to be so practical about it.")),
+  (name: "Let it go, and sleep on it", goals: [Sleep], end: (title: "Let lie", text: "You did not go back to {place} for your things. You slept, and in the morning you owned less. I have known people carry a good deal more than a pack away from that sort of night.")),
+ ],
+ fail: (after: 48000, end: (title: "A cairn at {place}", text: "There is a cairn at {place} with your things in it. The birds have started to use it. It has the look, now, of something that was always there and belongs to somebody else.")))),
+(src: Wronged, errand: (key: "g_wronged", title: "Fifteen {things}", how: Caused, again: 288000,
+ ask: "I have been keeping a column for {things}. It has reached the foot of the page. I am not asking you to stop. I am asking whether you want me to start another page.",
+ ways: [
+  (name: "Leave them alone for a day", goals: [Wait(24000)], end: (title: "The column stands", text: "A day has gone by and the column of {things} has not grown. I have not ruled it off. I've left the pen in the fold. They have started coming nearer the edge of the trees again, one at a time, like people testing ice.")),
+  (name: "Feed one", goals: [Feed(what: Bound)], end: (title: "A second column", text: "You fed a {thing}. I have had to draw a second column. It has one mark in it, and it is astonishing how much it does for the look of the page.", gives: [("tamers_biscuit", 1)])),
+  (name: "Tame one", goals: [Tame(what: Bound)], end: (title: "One that stayed", text: "One of the {things} walked up to you, knowing what it knew, and stayed. I do not understand it. I have written it down very carefully, so as not to frighten it.", gives: [("curry_comb", 1)])),
+ ],
+ fail: (on: [Kill(what: Bound, n: 5)], end: (title: "Another page", text: "I have started another page for {things}. The young ones run now when they see your shape, and they have never met you. Somebody told them. It was the ones you missed.", kind: Omen)))),
+// ------------------------------------------------------------------ more of the same facts, other ways
+(src: Law, errand: (key: "g_law_children", title: "The new game", again: 288000,
+ ask: "The little ones have made a game of '{what}'. One of them is you. You always win. It's not much of a game for the others.",
+ ways: [
+  (name: "Lose at it: give three things away", goals: [Give(to: Anyone, n: 3)], end: (title: "A better game", text: "You gave three things away where the children could see. In the new version of the game the one who is you has to give away everything they win. It goes on much longer and they all want to be you.", regard: 12)),
+  (name: "Ask who plays you", goals: [Say(words: ["who", "which one", "me", "plays"])], end: (title: "Who plays you", text: "You asked which child plays you. {who} said they take turns, 'so nobody gets stuck with it.' I thought that was the wisest thing said in the valley this month, and I have put it at the top of the page.", says: "They take turns. So nobody gets stuck with it.", regard: 8)),
+ ],
+ fail: (after: 36000, end: (title: "The game goes on", text: "The children still play '{what}'. The one who is you has started carrying a stick.")))),
+(src: Disaster, errand: (key: "g_disaster_count", title: "All accounted for", again: 288000,
+ ask: "After {place} I want to see everyone's face. All of them. I can't get round. My knees. Would you?",
+ ways: [
+  (name: "Speak to six people", goals: [Say(to: Anyone, n: 6)], end: (title: "All accounted for", text: "You went round after {place} and looked at everyone. They are all there. {who} made you say each name, and at the end counted on their fingers and stopped, puzzled, one short, the way they all do.", says: "Say them again. Slower. ...Yes. Good. Isn't there one more?", gives: [("travel_cake", 2)], regard: 20)),
+  (name: "Ring the bell so they come to {who}", goals: [Bell], end: (title: "They came to be counted", text: "You rang the bell and they came, all of them, in whatever they were wearing. {who} looked at every face. Then they stood about, not wanting to be the first to go home.", regard: 18)),
+ ],
+ fail: (after: 12000, end: (title: "{who} went round alone", text: "{who} went round alone, on bad knees, in the dark, knocking. Everyone was there. {who} has not said a word about it to you and does not intend to.", regard: -12)))),
+]

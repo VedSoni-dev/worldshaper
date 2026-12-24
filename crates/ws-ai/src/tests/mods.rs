@@ -102,7 +102,7 @@ fn a_pack_is_rebuilt_from_checked_fields_and_held_to_its_limits() {
             "props": [{ "prop": "Explosive", "value": 100 }, { "prop": "Strength", "value": 100 }, { "prop": "Heat", "value": 100 }, { "prop": "Corrosive", "value": 100 }, { "prop": "Value", "value": 100 }, { "prop": "Solid", "value": 100 }, { "prop": "Nope", "value": 5 }, { "prop": "Glow", "value": 999 }],
             "behaviours": [{ "do": "Guard", "when": "Always" }, { "do": "Launch missiles", "when": "Always" }, { "do": "Sing", "when": "Never" }],
             "rules": [r#"{"on":"Hurt","do":[{"Spawn":{"what":{"Species":"stonehusk"},"count":4,"r":3,"inherit":false}}]}"#, r#"{"on":"Born","do":[{"Drop":{"item":"ember_tooth","count":1}}],"cooldown":200}"#, r#"{"on":"Born","do":["Consume"]}"#],
-            "drops": [{ "item": "ember_tooth", "min": 1, "max": 99, "chance": 500 }, { "item": "harrow", "min": 1, "max": 1, "chance": 100 }, { "item": "fang", "min": 1, "max": 1, "chance": 50 }, { "item": "not a key", "min": 1, "max": 1, "chance": 50 }] })),
+            "drops": [{ "item": "ember_tooth", "min": 1, "max": 99, "chance": 500 }, { "item": "harrow", "min": 1, "max": 1, "chance": 100 }, { "item": "char", "min": 1, "max": 1, "chance": 50 }, { "item": "not a key", "min": 1, "max": 1, "chance": 50 }] })),
         thing("Item", "ember_tooth", json!({ "name": "Ember Tooth", "shape": "Weapon", "props": [{ "prop": "Value", "value": 100 }, { "prop": "Sharp", "value": 40 }], "behaviours": [{ "do": "Ignite", "when": "Hit" }] })),
         thing("Item", "ember_tooth", json!({ "name": "Twin" })),
         thing("Block", "Ash Bed!", json!({ "name": "x<script>", "props": [{ "prop": "Speed", "value": 90 }, { "prop": "Solid", "value": 100 }] })),
@@ -118,12 +118,11 @@ fn a_pack_is_rebuilt_from_checked_fields_and_held_to_its_limits() {
     assert!(hound.props.get(Prop::Solid) == 0 && hound.props.get(Prop::Value) <= 30, "a creature takes no block-body properties, and worth is held");
     assert!(hound.props.get(Prop::Glow) == r.draft[0].clone().pipe(|c| make::props(&c).get(Prop::Glow)) || hound.props.get(Prop::Glow) <= 100);
     let ember = b.things[1].thing();
-    eprintln!("fang exists {} value {:?}; drops {:?}", reg.exists(Thing::item(Sym::new("fang"))), reg.item(Sym::new("fang")).map(|d| d.props.get(Prop::Value)), hound.drops);
-    assert_eq!(hound.drops.iter().map(|d| (d.item, d.max, d.chance_pct)).collect::<Vec<_>>(), [(ember, 4, 100), (Thing::item(Sym::new("fang")), 1, 50)], "drops: the pack's own item and a thing the player has met; harrow was never met");
+    assert_eq!(hound.drops.iter().map(|d| (d.item, d.max, d.chance_pct)).collect::<Vec<_>>(), [(ember, 4, 100), (Thing::item(Sym::new("char")), 1, 50)], "drops: the pack's own item and a thing the player has met; harrow was never met");
     assert!(hound.rules.iter().all(|r| !format!("{r:?}").contains("stonehusk")), "a rule that calls up something unmet is dropped");
     assert!(hound.rules.iter().any(|r| format!("{r:?}").contains("ember_tooth")) && hound.rules.len() >= 2, "{:?}", hound.rules);
     let Creation::Item(tooth) = &b.things[1] else { panic!() };
-    assert!(tooth.props.get(Prop::Value) <= 30 && tooth.role == ItemRole::Weapon && !tooth.rules.is_empty(), "value held; Ignite on Hit became a real rule");
+    assert!(tooth.props.get(Prop::Value) <= 10 && tooth.role == ItemRole::Weapon && !tooth.rules.is_empty(), "a hound that breeds leaves only common things behind; Ignite on Hit became a real rule");
     let Creation::Block(bed) = &b.things[2] else { panic!() };
     assert_eq!((bed.props.get(Prop::Speed), bed.props.get(Prop::Solid), bed.key.as_str()), (0, 100, "ash_bed"));
     let law = b.law.expect("one law");

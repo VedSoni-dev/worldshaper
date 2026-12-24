@@ -107,7 +107,8 @@ impl Pass for Extras {
         let dirty = self.scribe.take_dirty(); self.ui.upload_atlas(q, 1, self.scribe.atlas(), dirty);
         // words across the sky are written with the same scribe, under the speech
         let day = ((ctx.sky.time * std::f32::consts::TAU).sin() * 3.0 + 0.5).clamp(0.0, 1.0) * (1.0 - 0.8 * ctx.sky.in_cave.clamp(0.0, 1.0));
-        self.vfx.title.draw(ctx.time, canvas, day, &mut self.scribe, &mut self.bubble_draws);
+        // the interface letters titles itself (ws-ui valley_story.rs); here only when there is none (captures, film strips)
+        if f.ui.is_none() { self.vfx.title.draw(ctx.time, canvas, day, &mut self.scribe, &mut self.bubble_draws); }
         let dirty = self.scribe.take_dirty(); self.ui.upload_atlas(q, 1, self.scribe.atlas(), dirty);
         self.ui.add(&self.bubble_draws, scale, true);
         if let Some(list) = f.ui { self.ui.upload_atlas(q, 0, f.atlas, list.atlas_dirty); self.ui.add(&list.items, scale, false); }

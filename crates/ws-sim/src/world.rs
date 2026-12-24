@@ -284,7 +284,7 @@ pub struct World {
     // ---- systems
     pub time: TimeState,
     pub law: ws_law::LawState, pub mind: ws_mind::MindState, pub magic: ws_create::magic::MagicState, pub director: ws_law::director::Director,
-    pub rules: RuleState, pub creatures: CreatureState, pub gifts: crate::gifts::GiftState, /** help for beginners (guide.rs) */ pub guide: crate::guide::GuideState, /** moves, bosses, the Nemesis (moves.rs) */ pub moves: crate::moves::MoveState, /** makings on trial (proving.rs) */ pub proving: crate::proving::ProvingState,
+    pub rules: RuleState, pub creatures: CreatureState, pub gifts: crate::gifts::GiftState, /** help for beginners (guide.rs) */ pub guide: crate::guide::GuideState, /** moves, bosses, the Nemesis (moves.rs) */ pub moves: crate::moves::MoveState, /** makings on trial (proving.rs) */ pub proving: crate::proving::ProvingState, /** the mystery and the errands (story.rs) */ pub story: ws_law::story::Story, /** decisions that come back */ pub echo: ws_law::echo::EchoState,
     // ---- derived, refreshed when laws change
     pub dials: [u32; Dial::ALL.len()],
     pub laws_view: Vec<Law>,
@@ -320,6 +320,8 @@ pub struct World {
     pub(crate) hud: Arc<HudView>, pub(crate) hud_dirty: bool, pub(crate) hud_sig: u64,
     pub(crate) registry_dirty: bool,
     pub paused: bool,
+    /// A pocket world of the Proving Ground: no landmarks, no hints, nobody watching.
+    pub pocket: bool,
     pub(crate) scratch_cols: Vec<ColumnPos>,
     /// Per-phase microseconds of the last tick when profiling is on (telemetry, not simulation state).
     pub(crate) phase_us: Option<Vec<(&'static str, u32)>>,

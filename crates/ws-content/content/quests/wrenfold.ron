@@ -58,7 +58,7 @@
  ask: "Hm. Rain by dusk and half the field standing. I'll not ask twice.",
  ways: [
   (name: "Bring in twelve rows of his grain", goals: [Harvest(n: 12)],
-   end: (title: "Twelve rows before the rain", text: "You brought in twelve rows of the Low Field ahead of the weather. Brannoc counted them twice, got the same number both times, and was visibly disappointed to have nothing to complain of.", says: "Hm. Straight rows. You've done that before. Where?", gives: [("barm_loaf", 2), ("hullgrain_seed", 8)], favour: "brannoc_seed", regard: 15)),
+   end: (title: "Twelve rows before the rain", text: "You brought in twelve rows of the Low Field ahead of the weather. Brannoc counted them twice, got the same number both times, and was visibly disappointed to have nothing to complain of.", says: "Hm. Straight rows. You've done that before. Where?", gives: [("barm_loaf", 2), ("hullgrain_seed", 8)], favour: "favour.seed", regard: 15)),
   (name: "Lend him a scythe", goals: [Give(what: Key("scythe"))],
    end: (title: "A lent scythe", text: "You gave Brannoc Tull a scythe and went about your day. He got the field in alone, by lantern, and has told four people he was offered help and didn't need it.", gives: [("hullgrain", 8)], regard: 8)),
  ],
@@ -76,7 +76,7 @@
  ask: "Love, the oven's gone cold twice this week and it never used to, not once in my mother's time. Fetch me char, or tell me I'm imagining it.",
  ways: [
   (name: "Bring her eight char", goals: [Give(what: Key("char"), n: 8)],
-   end: (title: "Char for the bakery", text: "You brought Sela char and the oven is lit. It will go out again. Ovens do, now. She is feeding by hand a fire that kept itself for her mother, and she thinks the fault is in her wrists.", gives: [("barm_loaf", 2), ("seed_crackers", 4)], favour: "sela_table", regard: 15)),
+   end: (title: "Char for the bakery", text: "You brought Sela char and the oven is lit. It will go out again. Ovens do, now. She is feeding by hand a fire that kept itself for her mother, and she thinks the fault is in her wrists.", gives: [("barm_loaf", 2), ("seed_crackers", 4)], favour: "favour.table", regard: 15)),
   (name: "Find the second leaf, then tell her why", goals: [Clue("leaf_heat"), Say(words: ["law", "leaf", "hearth", "founder", "cold"])],
    end: (title: "Sela is told a law to her face", text: "You told Sela Tull there used to be a law that no hearth in the valley should go cold, and that it was struck forty years ago and has been leaking away since. She is the first person in Wrenfold to hear one of the Nine in forty years. What she said was: 'Well, that explains the bread.'", says: "So it wasn't my wrists. Well. That explains the bread.", gives: [("scorchloaf", 2), ("kettle_tea", 2)], regard: 25)),
  ],
@@ -94,7 +94,7 @@
  ask: "Three gone to the wolves and I've told nobody. Sigh. I keep saying the old number. It used to help, saying it.",
  ways: [
   (name: "Bring a woolback to his pen: tame one", goals: [Tame(what: Key("woolback"))],
-   end: (title: "One back in the count", text: "You tamed a woolback and walked it to Maro's pen. He counted the herd aloud and, for once, the number he said and the number he had were only one apart. He has named it after you, or tried to. He got as far as the first sound.", gives: [("sweet_milk", 3), ("curry_comb", 1)], favour: "maro_watch", regard: 25)),
+   end: (title: "One back in the count", text: "You tamed a woolback and walked it to Maro's pen. He counted the herd aloud and, for once, the number he said and the number he had were only one apart. He has named it after you, or tried to. He got as far as the first sound.", gives: [("sweet_milk", 3), ("curry_comb", 1)], favour: "favour.watch", regard: 25)),
   (name: "Kill the wolves that did it", goals: [Kill(what: Key("wolf"), n: 3)],
    end: (title: "Three for three", text: "You killed three wolves for Maro's three sheep. The pack watched from the far bank and did not cross. They used to keep to their wood because a law said the dark meant no harm. Now they keep to it because of you. That is a different arrangement and it will not hold as long.", gives: [("fang", 2), ("hide", 2)], regard: 10)),
   (name: "Say the true number for him, at the green", goals: [Say(to: Anyone, words: ["six sheep", "six in the herd", "three lost", "maro lost"])],
@@ -167,7 +167,7 @@
   (name: "Look under her stall", goals: [At(x: 8, z: -72, r: 2)],
    end: (title: "The real weight", text: "Under Wessa Quill's stall, in a crate, is an honest weight stone. The one on her scales is hollow. Every trade in Wrenfold for years has been a tenth short. You told Dov. Dov said 'hm', which from Dov is a speech.", says: "Hm. Hollow. Twenty years. I'll not shout. I'll just pay a tenth less till I'm even.", gives: [("scales", 1)], claim: ("stole:wessa", "Wessa Quill's weight stone is hollow."), regard: 20)),
   (name: "Tell Wessa you know, and let her buy your silence", goals: [Say(to: V("wessa"), words: ["weight", "stone", "short", "hollow"])],
-   end: (title: "An understanding", text: "Wessa Quill is giving you a better price than she gives her own mother, for reasons neither of you will be writing down. I am writing them down.", says: "Between us. Strictly between us. And between you and anyone else, there's nothing.", favour: "wessa_discount", regard: -10)),
+   end: (title: "An understanding", text: "Wessa Quill is giving you a better price than she gives her own mother, for reasons neither of you will be writing down. I am writing them down.", says: "Between us. Strictly between us. And between you and anyone else, there's nothing.", favour: "favour.discount", regard: -10)),
  ],
  fail: (after: 72000, end: (title: "Dov pays in full", text: "Nobody looked under the stall. Dov Karsh went on paying Wessa in full and coming out a tenth short, and has concluded that he is getting old and cannot count. He has started doing sums on the forge wall. They are all correct."))),
 (key: "dov_tune", title: "How it ends", from: "dov", when: [Classic, Clue("dov_hum")],
@@ -185,7 +185,7 @@
  ask: "The plinth is... I sweep round it. I would rather sweep round something. It needn't be holy. It could just be... there.",
  ways: [
   (name: "Put something on the empty plinth", goals: [Place(at: (0, -108, 3))],
-   end: (title: "The thing on the plinth", text: "You set something on the empty plinth. Tam looked at it a long while and then knelt, experimentally. By evening three people had left it a flower. That is all a god is, at the start: a thing somebody put somewhere on purpose.", says: "It's... there. That's most of it, being there. I had forgotten that was most of it.", gives: [("incense_censer", 1)], claim: ("is_sacred:shrine", "There is something in the shrine again."), favour: "tam_blessing", regard: 25)),
+   end: (title: "The thing on the plinth", text: "You set something on the empty plinth. Tam looked at it a long while and then knelt, experimentally. By evening three people had left it a flower. That is all a god is, at the start: a thing somebody put somewhere on purpose.", says: "It's... there. That's most of it, being there. I had forgotten that was most of it.", gives: [("incense_censer", 1)], claim: ("is_sacred:shrine", "There is something in the shrine again."), favour: "favour.blessing", regard: 25)),
   (name: "Tell him what stood there", goals: [Say(words: ["founder", "statue", "person", "neighbour", "idol"])],
    end: (title: "Tam is told it was a neighbour", text: "You told Tam the statue was of a person: a neighbour who did things nobody else could. He was quiet. Then: 'We knelt to a neighbour.' Then: 'That is better, I think. A neighbour might actually have heard.' He has gone on sweeping. He sweeps the footprints now, carefully, round the edges.", says: "We knelt to a neighbour... that is better, I think. A neighbour might actually have heard.", gives: [("spirit_bottle", 1)], regard: 15)),
  ],
@@ -207,7 +207,7 @@
   (name: "Work out that there was a fourth, then tell her who", goals: [Clue("t_one"), Say(words: ["founder", "fourth", "struck", "nobody", "the name"])],
    end: (title: "The debtor on page one", text: "You told Wessa who is on page one: one person, the fourth household, struck out of everything, ledger included. She said nothing for a while. Then she asked whether a struck name can be sued. I said, through you, that I doubted it. She has ruled a line under the page. A black one.", says: "Then it's not a bad debt. It's... between us, I think I've been charging interest on a grave.", gives: [("keepsake_brooch", 1)], regard: 20)),
   (name: "Pay it yourself, in treasure", goals: [Give(what: Tag("treasure"), n: 5)],
-   end: (title: "Paid in full", text: "You paid the debt on page one of Wessa's ledger. She counted it, wrote PAID, and sat looking at the word. It is the first time in forty years that page has balanced. She says she feels robbed and cannot think by whom.", says: "Paid. In full. Why do I feel robbed?", gives: [("ore_compass", 1)], favour: "wessa_discount", regard: 10)),
+   end: (title: "Paid in full", text: "You paid the debt on page one of Wessa's ledger. She counted it, wrote PAID, and sat looking at the word. It is the first time in forty years that page has balanced. She says she feels robbed and cannot think by whom.", says: "Paid. In full. Why do I feel robbed?", gives: [("ore_compass", 1)], favour: "favour.discount", regard: 10)),
  ],
  fail: (after: 120000, end: (title: "Compound interest", text: "The debt on page one of Wessa's ledger has compounded again. By her arithmetic, somebody she cannot name now owes her slightly more than everything there is."))),
 (key: "wessa_dov_forty", title: "Dov's forty", from: "wessa", when: [Classic, Minutes(120)],
@@ -287,7 +287,7 @@
  fail: (on: [Break(at: (20, -61, 3))], end: (title: "Somebody dug up the wolf", text: "You dug out the ground where Pip had drawn. She found a hole where her wolf was. She has not cried. She has drawn four more, bigger, with you in one of them.", regard: -20))),
 
 // ------------------------------------------------------------------ Kessa Dell, builder
-(key: "kessa_tunnel", title: "Four blocks too far north", from: "kessa", when: [Classic, Clue("tunnel")],
+(key: "kessa_tunnel", title: "Four blocks too far north", from: "kessa", when: [Classic, Clue("tunnel"), NoClue("struck_desk")],
  ask: "Right. You've seen the cellar. Say nothing and I'll cut you in. Or dig; I've a spare spade and a bad back.",
  ways: [
   (name: "Find what is under the oak yourself", goals: [Clue("struck_desk")],
@@ -313,7 +313,7 @@
   (name: "Say something into the gap", goals: [Say(to: Anyone)],
    end: (title: "A word in the gap", text: "You spoke into the silent beat of the Wrenfold grace. Twelve people stopped singing. Odra said, sharply, 'Not that.' Then: 'I don't know why not that.' They sang it again from the top, quicker, and the gap in it was a little shorter than it has been in forty years.", says: "Not that! ...I don't know why not that.", regard: -5)),
   (name: "Keep the silence with them, three days running", goals: [Wait(60000)],
-   end: (title: "Thirteen at the grace", text: "You stood at the Wrenfold grace for three days and breathed in when they did. On the third day Sela set you a bowl without thinking. Nobody remarked on it. That is how you come to belong to a place: nobody remarks on it.", gives: [("stew", 2)], favour: "sela_table")),
+   end: (title: "Thirteen at the grace", text: "You stood at the Wrenfold grace for three days and breathed in when they did. On the third day Sela set you a bowl without thinking. Nobody remarked on it. That is how you come to belong to a place: nobody remarks on it.", gives: [("stew", 2)], favour: "favour.table")),
  ],
  fail: (on: [Hurt(who: Anyone)], end: (title: "Blood at the grace", text: "You struck somebody on the green while the grace was being sung. They finished the grace first. Then the doors of Wrenfold shut, one after another, in order of age.", claim: ("is_dangerous:you", "The stranger drew blood at the grace."), kind: Feud))),
 (key: "green_bell", title: "Thirteen strokes", how: Found, spot: (0, -89, 3), when: [Classic, Clue("bell_answer"), Act(2)],

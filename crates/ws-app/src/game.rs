@@ -117,7 +117,7 @@ pub struct Game {
     /// Bots: a frame is exactly this long, whatever the clock says (film strips).
     pub fixed_dt: Option<f32>,
     /// Render events seen since the start, by kind, and the last one of each kind in words (bots, reports).
-    pub seen: EventsSeen, light_at: (Vec3, u64), offers: crate::offer::Offers,
+    pub seen: EventsSeen, /** the margin note last shown, as sent (bots) */ pub last_note: String, light_at: (Vec3, u64), offers: crate::offer::Offers,
     ai_test_on: AiProvider, quit: bool, debug: String, next_slow: f64, shed: u8, next_shed: f64, pub footprint_mb: f32, ai_info_at: f64,
 }
 
@@ -161,7 +161,7 @@ impl Game {
             idle_snap: Snapshot::default(), time: 0.0, last_frame_ns: now_ns(), frames: 0, frame_ms: Ring::new(4096), hot_allocs: 0, last_stats: FrameStats::default(),
             thumbs_have: Vec::new(), next_thumb_at: f64::MAX, thumb_pending: false, last_thumb: None, was_paused: true,
             opens: VecDeque::new(), import_file: None, export_override: None,
-            auto_move: None, fixed_dt: None, seen: EventsSeen::default(), light_at: (Vec3::splat(1.0e9), 0), offers: crate::offer::Offers::default(), ai_test_on: AiProvider::Off, quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
+            auto_move: None, fixed_dt: None, seen: EventsSeen::default(), last_note: String::new(), light_at: (Vec3::splat(1.0e9), 0), offers: crate::offer::Offers::default(), ai_test_on: AiProvider::Off, quit: false, debug: String::with_capacity(1024), next_slow: 0.0, shed: 0, next_shed: 0.0, footprint_mb: 0.0, ai_info_at: 0.0, opts,
         };
         g.meshes.radius_m = g.settings.view_chunks.clamp(4, 16) as f32 * VIEW_CHUNK as f32 + 16.0;
         g.ui.set_bindings(&g.bindings, None);
@@ -174,6 +174,8 @@ impl Game {
         self.scale_factor = scale_factor.max(0.5);
         if (w, h) != self.size_px { self.size_px = (w, h); self.renderer.resize(w, h); }
     }
+    /// The mouse is steering the camera (no page is open).
+    pub fn has_mouse(&self) -> bool { self.captured }
     pub fn size_px(&self) -> (u32, u32) { self.size_px }
     pub fn quit_requested(&self) -> bool { self.quit }
     pub fn request_quit(&mut self) { self.quit = true; }
@@ -396,11 +398,11 @@ impl Game {
             if self.mode == Mode::Playing { self.look.player(&snap.player, alpha, dt, &self.settings, &self.meshes, reg.map(|r| &**r)) }
             else if self.mode == Mode::Home && started && snap.publish_ns != 0 && let (Some(registry), Some(generator)) = (reg, generator) {
                 // The menu's backdrop is a directed tour of the paused world (docs/build/hero.md).
-                let out = self.hero.frame(&crate::hero::HeroIn { dt, snap, registry, generator, mouse: self.ui_in.mouse, size: [wpt, hpt], reduce_motion: self.settings.reduce_motion, staged, covered: self.ui.sheet_open() }, &mut self.meshes, &mut self.renderer);
+                let out = self.hero.frame(&crate::hero::HeroIn { dt, snap, registry, generator, mouse: self.ui_in.mouse, size: [wpt, hpt], reduce_motion: self.settings.reduce_motion, staged, covered: self.ui.sheet_open(), greeting: self.ui.greeting() }, &mut self.meshes, &mut self.renderer);
                 hero_focus = Some(out.focus);
                 out.cam
             } else {
-                if self.mode == Mode::Home { self.hero.waiting(dt); }
+                if self.mode == Mode::Home { self.hero.waiting([wpt, hpt]); }
                 self.look.home(&snap.player, dt, &self.settings, &self.meshes, reg.map(|r| &**r))
             }
         };
@@ -416,9 +418,9 @@ impl Game {
             let name = self.session.as_ref().map(|s| s.name.as_str()).unwrap_or("");
             let (thumb, line) = match &self.session { Some(s) => (if self.thumbs_have.contains(&s.id) { thumb_id(&s.id) } else { 0 }, snap.hud.history.last().map(|h| h.title.as_str()).unwrap_or("")), None => (0, "") };
             let mode = match self.mode { Mode::Home => UiMode::Home, Mode::Loading { .. } => UiMode::Loading { name, progress, thumb, line }, Mode::Playing => UiMode::Playing };
-            // Never a blank screen behind the menu: the sky shows at once and terrain fills in. So the backdrop's
-            // opaque launch cover (its last draw while `cover() > 0`) is left out; its dissolves between shots stay.
-            let under: &[ws_ui::Draw] = if self.hero_on { let d = self.hero.draws(); if self.hero.cover() > 0.003 && !d.is_empty() { &d[..d.len() - 1] } else { d } } else { &[] };
+            // Under the menu: dawn haze until the first shot is meshed, then its dissolves between shots. If the land
+            // behind the menu could not be loaded at all, the plain sky shows.
+            let under: &[ws_ui::Draw] = if self.mode == Mode::Home && !self.live_view_failed { self.hero.draws() } else { &[] };
             if self.mode == Mode::Playing {
                 self.ui.set_talk(talk_anchor(snap, alpha, &cam, wpt / hpt.max(1.0)), self.spell_ix);
                 if let Some(reg) = self.session.as_ref().and_then(|s| s.registry.as_ref()) { self.offers.step(&mut self.ui, snap, reg, dt); }
@@ -609,13 +611,19 @@ impl Game {
                     // Every event goes to the soundscape: it voices creatures, speech, blows and spells, not only `Sound`.
                     { let meshes = &self.meshes; self.sound.event(&mut self.audio, &e, s.snap.get(), s.registry.as_deref(), &|p| meshes.cell(p)); }
                     self.seen.note(&e);
+                    if self.opts.automation && let RenderEvent::Toast { icon, text, .. } = &e && icon.as_str() == "guide" { self.last_note.clear(); self.last_note.push_str(text.split('\u{1F}').next().unwrap_or("")); }
                     match &e {
                         RenderEvent::Sound { .. } => self.ui.event(&e),
                         RenderEvent::Registry(r) => { s.registry = Some(r.clone()); self.renderer.registry(r.clone()); self.ui.set_registry(r.clone()); }
                         RenderEvent::People(p) => self.renderer.people(p.clone()),
                         RenderEvent::Ai(req) => {
                             match &self.ai {
-                                Some(ai) => ai.request((**req).clone()),
+                                // the built-in draft is already being proven; a connected AI writes richer ones beside it
+                                Some(ai) => match &**req {
+                                    AiRequest::Enrich { .. } if ai.provider_in_use() == AiProvider::Off || !s.snap.get().hud.settings.ai_enabled => {}
+                                    AiRequest::Enrich { id, words, draft } if !words.is_empty() => { if let Some(registry) = s.registry.clone() { ai.request_pack(ws_ai::PackRequest { id: *id, words: words.clone(), promises: Vec::new(), vocabulary: s.snap.get().hud.met.iter().copied().take(200).collect(), draft: vec![(**draft).clone()], limits: Default::default(), registry }); } }
+                                    r => ai.request(r.clone()),
+                                },
                                 _ => { let id = match &**req { AiRequest::Enrich { id, .. } | AiRequest::Dialogue { id, .. } | AiRequest::Flavor { id, .. } | AiRequest::WorldFromWords { id, .. } => *id }; s.sim.send(Command::Ai(Box::new(AiReply::Failed { id }))); }
                             }
                         }
@@ -637,6 +645,7 @@ impl Game {
                 MainMsg::Exported(r) => match r { Ok((to, bytes)) => self.ui.notify(&format!("Exported {} ({})", shelf::file_name(&to), shelf::size_text(bytes)), true), Err(e) => self.ui.notify(&e, false) },
                 MainMsg::Forked(r) => { match r { Ok(m) => self.ui.notify(&format!("Forked as {}", m.name), true), Err(e) => self.ui.notify(&e, false) } self.shelf.refresh_worlds(self.thumbs_have.clone()); }
                 MainMsg::Failed(e) => failed = Some(e),
+                MainMsg::AiRetry(r) => if let Some(ai) = &self.ai { ai.repair_pack(r.id, r.failed); },
                 MainMsg::Stopped => s.dead = true,
             }
         }

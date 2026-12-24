@@ -175,7 +175,7 @@ pub fn nudge_law(w: &mut World, id: LawId, up: bool) {
     if !spend(w, NUDGE_WONDER) { crate::inventory::deny(w, &format!("Leaning on a law costs {NUDGE_WONDER} Wonder, and your jar holds {}.", w.gifts.wonder)); return; }
     w.law.laws[i].strength = new;
     let at = BlockPos::from_vec(w.player.pos); let text = format!("You leaned on \"{name}\": {old} went to {new} of 100.");
-    w.law.record(HistoryEntry { tick: w.tick, kind: EntryKind::Reverted, title: format!("{name}, {}", if up { "louder" } else { "quieter" }), text: text.clone(), cause: Cause { kind: CauseKind::Deed, actor: "you".into(), actor_id: EntityId::PLAYER, line: text.clone(), at, ..Default::default() }, law: Some(id), weight: 25, ..Default::default() });
+    w.law.record(HistoryEntry { tick: w.tick, kind: EntryKind::Deed, title: format!("{name}, {}", if up { "louder" } else { "quieter" }), text: text.clone(), cause: Cause { kind: CauseKind::Deed, actor: "you".into(), actor_id: EntityId::PLAYER, line: text.clone(), at, ..Default::default() }, law: Some(id), weight: 25, ..Default::default() });
     w.emit(at, EntityId::PLAYER, EventKind::LawChanged { law: id, status: LawStatus::Active });
     w.render.push(RenderEvent::Ripple { at: w.player.pos, color: if up { 0xF2E3A0 } else { 0x9FB4C8 } });
     w.toast(&name, &text, sym!("page")); w.hud_dirty = true;

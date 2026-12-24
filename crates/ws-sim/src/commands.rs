@@ -21,7 +21,9 @@ fn one(w: &mut World, c: &Command) {
         Command::NudgeLaw { law, up } => crate::gifts::nudge_law(w, *law, *up),
         Command::Dismantle { slot } => if !dead { crate::gifts::take_apart(w, *slot) },
         Command::AskHelp => crate::guide::ask(w),
-        Command::PinQuest(_) | Command::DropQuest(_) | Command::LinkClues { .. } => {} // bridge: story agent (docs/PEAK.md) hooks in here
+        Command::PinQuest(k) => w.story.pin(*k),
+        Command::DropQuest(k) => { let (t, s) = (w.tick, w.seed); w.story.drop_errand(*k, t, s); }
+        Command::LinkClues { a, b } => { let s = w.seed; w.story.link(*a, *b, s); }
         Command::Tweak { thing, words } => crate::proving::with(w, |w, st| crate::proving::hook::tweak(w, st, *thing, words)),
         Command::Untweak { thing } => crate::proving::with(w, |w, st| crate::proving::hook::untweak(w, st, *thing)),
         Command::Move(m) => {
@@ -214,18 +216,9 @@ fn trade(w: &mut World, with: EntityId, offer: u8, count: u16, want: Thing) {
 
 fn ai(w: &mut World, r: &AiReply) {
     match r {
-        AiReply::Enriched { id, creation } => ops::enrich_forming(w, *id, Some(creation.clone())),
         AiReply::Failed { id } => ops::enrich_forming(w, *id, None),
-        // a small mod around the thing that is forming: the best draft refines it, its other pieces become parts.
-        // Laws in a pack are not taken here: they need their own test run before they may touch the world.
-        AiReply::Pack { id, drafts, .. } => {
-            let Some(draft) = drafts.first() else { ops::enrich_forming(w, *id, None); return };
-            let reg = w.reg.clone();
-            let Some(j) = w.forming.iter_mut().find(|j| j.id == *id && j.waiting_ai) else { return };
-            let main = draft.iter().find(|c| std::mem::discriminant(*c) == std::mem::discriminant(&j.creation)).cloned();
-            for c in draft.iter().filter(|c| std::mem::discriminant(*c) != std::mem::discriminant(&j.creation)).take(4) { let mut c = c.clone(); if j.parts.len() < 4 && validate::creation(&mut c, &reg).is_ok() && !reg.exists(c.thing()) { j.parts.push(c); } }
-            ops::enrich_forming(w, *id, main);
-        }
+        // drafts never come in by this door: `proving::hook::reply` has dealt with them
+        AiReply::Enriched { .. } | AiReply::Pack { .. } => {}
         AiReply::Dialogue { villager, line, .. } => { let line = ws_types::text::clean(line, limits::SAY_LEN); if !line.is_empty() { w.mind.enrich(*villager, &line); w.hud_dirty = true; } }
         AiReply::Flavor { entry, title, text, .. } => {
             let (title, text) = (ws_types::text::clean(title, limits::NAME_LEN * 2), ws_types::text::clean(text, limits::LORE_LEN * 2));

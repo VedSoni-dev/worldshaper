@@ -30,8 +30,17 @@ pub struct MindView<'a> {
     pub name: &'a dyn Fn(EntityId) -> Option<String>,
     /// The thing in the player's hand, how many of a thing the pack holds, and what a thing is worth (`ws_create::worth::of_thing(..).total`).
     pub held: Thing, pub pack: &'a dyn Fn(Thing) -> u16, pub worth: &'a dyn Fn(Thing) -> u32,
+    /// The dead, and what the village has made of each death (`MindState::graves`, `roles`). Asked once a beat.
+    pub graves: &'a dyn Fn() -> Vec<Gone>,
+    /// Animals that remember the player for one of these (`ws_sim::creature_echo`). Asked once a beat.
+    pub beasts: &'a dyn Fn() -> Vec<Beast>,
 }
-impl MindView<'static> { pub fn none() -> Self { MindView { affinity: &|_| 0, grudge: &|_| 0, name: &|_| None, held: Thing { kind: ThingKind::Item, key: Sym::NONE }, pack: &|_| 1, worth: &|_| 0 } } }
+/// A death as ws-mind knows it, so that an echo never blames, bereaves or employs anyone the village does not.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gone { pub who: EntityId, pub at: BlockPos, pub seen: bool, pub blamed: EntityId, pub heir: EntityId, pub successor: EntityId }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] pub enum Bond { #[default] Spared, Orphan, Waits }
+#[derive(Clone, Copy, Debug, Default, PartialEq)] pub struct Beast { pub id: EntityId, pub species: Sym, pub at: BlockPos, pub bond: Bond }
+impl MindView<'static> { pub fn none() -> Self { MindView { graves: &|| Vec::new(), beasts: &|| Vec::new(), affinity: &|_| 0, grudge: &|_| 0, name: &|_| None, held: Thing { kind: ThingKind::Item, key: Sym::NONE }, pack: &|_| 1, worth: &|_| 0 } } }
 
 /// A carrier, or anything else a line can point at.
 #[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
@@ -74,21 +83,40 @@ pub struct EchoState {
     pub creative: bool,
     trigs: ArrayVec<Trig, 24>, claimed: ArrayVec<Sym, 12>, fires: ArrayVec<(BlockPos, u16, u64), 4>, mended: ArrayVec<(u32, u16), 6>,
     low: ArrayVec<(EntityId, Sym, u64, BlockPos), 4>, defended: ArrayVec<(EntityId, EntityId, u64), 4>, parents: ArrayVec<(Sym, u64), 8>, home: BlockPos,
+    /// Lines and errands of somebody who has only just been sent for: (seed, what, until).
+    late: Vec<(u32, Do, u64)>,
+    /// Laws lately asked for, so that no two blooms sound alike.
+    airs: ArrayVec<(Sym, u64), 16>,
     #[serde(skip)] scratch: Vec<EntityInfo>,
 }
 
 pub(crate) fn flat2(a: BlockPos, b: BlockPos) -> i64 { let (x, z) = ((a.x - b.x) as i64, (a.z - b.z) as i64); x * x + z * z }
-pub(crate) fn place_name(w: &dyn WorldRead, at: BlockPos) -> String { crate::director::grammar::place_name(crate::director::defs::library(), w, RegionId::of(at)) }
+/// Places of the valley people have a word for: (x, z, reach, what they call it).
+const SPOTS: &[(i32, i32, i32, &str)] = &[(-20, -57, 9, "the forge"), (20, -57, 9, "the bakery"), (0, -105, 9, "the shrine"), (0, -78, 5, "the well"), (7, -72, 6, "Wessa's stall"), (0, -36, 12, "the bridge"), (-9, -71, 6, "Founder's Oak"), (0, -82, 52, "Wrenfold"), (-24, -24, 16, "the Low Field"), (-44, -28, 10, "the barn"), (0, 0, 24, "the knoll"),
+    (70, -110, 24, "The Count"), (-82, -86, 22, "the old grove"), (-62, -116, 22, "the magician's crag"), (-60, -48, 16, "the stepping stones"), (18, 90, 26, "The Yawn"), (10, -200, 40, "the Gap"), (-176, -88, 26, "Wren Spring"), (120, 36, 46, "Glasswater"), (-130, 30, 62, "Wolf Wood")];
+pub(crate) fn place_name(w: &dyn WorldRead, at: BlockPos) -> String { if w.settings().classic_valley && let Some(s) = SPOTS.iter().find(|s| flat2(at, BlockPos::new(s.0, 0, s.1)) <= s.2 as i64 * s.2 as i64) { return s.3.into(); } crate::director::grammar::place_name(crate::director::defs::library(), w, RegionId::of(at)) }
 fn has(tags: &[Sym], t: &str) -> bool { tags.iter().any(|x| x.as_str() == t) }
 
 impl EchoState {
     pub fn new(_s: &WorldSettings) -> Self { EchoState { next: 1, ..Default::default() } }
     /// After loading: drop what the shipped content no longer knows.
-    pub fn sanitize(&mut self) { let lib = library(); if let Some(r) = &self.run && !lib.blooms.iter().any(|b| b.id == r.bloom) { self.run = None; } self.seeds.truncate(MAX_SEEDS * 2); self.people.truncate(96); }
+    pub fn sanitize(&mut self) { let lib = library(); if let Some(r) = &self.run && !lib.blooms.iter().any(|b| b.id == r.bloom) { self.run = None; } self.seeds.truncate(MAX_SEEDS * 2); self.people.truncate(96); self.late.truncate(16); }
     pub fn state_hash(&self) -> u64 { postcard::to_allocvec(self).map(|b| b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, x| (h ^ *x as u64).wrapping_mul(0x100_0000_01b3))).unwrap_or(0) }
     /// Every echo of this life, oldest first: the deed, its carriers, what was shown and how it ended.
     pub fn stories(&self) -> &[Seed] { &self.seeds }
     /// The bloom the player is standing in, if any: (shape, seed).
+    /// The bloom as an entry of the Errands ribbon: what is at the door, and what could be done about it.
+    pub fn quest(&self, w: &dyn WorldRead) -> Option<QuestView> {
+        let (b, seed) = self.blooming()?; let run = self.run.as_ref()?; let who = |s: Slot| self.draw(w, seed, s).filter(|r| r.key.is_some() || !r.id.is_none()).map(|r| { let k = w.registry().species(r.key); match k { Some(d) if graph::villager(r.key).is_none() => format!("the {}", d.name.to_lowercase()), _ => self.name_of(&r) } }).unwrap_or_else(|| "them".into());
+        let steps = b.outs.iter().take(5).filter_map(|o| Some(match o.by.as_ref()? {
+            By::Say(s) => format!("Talk to {}.", who(*s)), By::Sorry(s) => format!("Tell {} the truth, or that you are sorry.", who(*s)), By::Gift(s, n) => format!("Bring {} something, {n} in all.", who(*s)), By::GiftTag(s, t, n) => format!("Bring {} {n} of: {}.", who(*s), t.as_str().replace('_', " ")),
+            By::Hurt(s) | By::Kill(s) => format!("Raise your hand to {}.", who(*s)), By::Feed(s) => format!("Feed {}.", who(*s)), By::Trade(s) => format!("Strike a bargain with {}.", who(*s)), By::Build(t, n) => if t.is_none() { format!("Build there: {n} blocks.") } else { format!("Set down {n} of: {}.", t.as_str().replace('_', " ")) }, By::Plant(n) => format!("Plant {n} there."),
+            By::Leave(_) => "Walk away from it.".into(), By::Stay(s, _) => match s { Slot::Grave | Slot::Place => "Stay there a while.".into(), Slot::Home => "Stay at home a while.".into(), _ => format!("Stay by {} a while.", who(*s)) }, By::Take => "Take it back.".into(), By::Use => "Use it.".into(), By::Drop => "Put it down and leave it.".into(), By::Dig(n) => format!("Dig there: {n} blocks."), By::Claim(s) => format!("Say in public what is so about {}.", who(*s)),
+        })).map(|s| (s, false)).collect();
+        Some(QuestView { key: sym!("echo"), title: self.fill(w, seed, &b.title), text: self.fill(w, seed, &b.text[(rng::hash2(w.seed(), seed.id as u64) % b.text.len() as u64) as usize]), steps, at: Some(run.at), pinned: true, ..Default::default() })
+    }
+    /// Changes when `quest` would.
+    pub fn sig(&self) -> u64 { self.run.as_ref().map(|r| rng::hash2(r.seed as u64, r.bloom.stable_hash())).unwrap_or(0) }
     pub fn blooming(&self) -> Option<(&'static Bloom, &Seed)> { let r = self.run.as_ref()?; Some((library().blooms.iter().find(|b| b.id == r.bloom)?, self.seeds.iter().find(|s| s.id == r.seed)?)) }
 
     /// Once per tick, after the Director. Reads the world, asks for changes through ops.
@@ -100,14 +128,14 @@ impl EchoState {
     // ---------- people, pets, things: the registers seeds point into ----------
     fn person(&mut self, id: EntityId, key: Sym, at: BlockPos) -> Option<&mut Person> {
         if id.is_none() || id == EntityId::PLAYER { return None; }
-        let i = match self.people.iter().position(|p| p.id == id) { Some(i) => i, None => { if self.people.len() >= 96 { return None; } self.people.push(Person { key, id, at, alive: true, ..Default::default() }); self.people.len() - 1 } };
-        let p = &mut self.people[i]; if key.is_some() && p.key.is_none() { p.key = key; } Some(p)
+        let i = match self.people.iter().position(|p| p.id == id || (p.id.is_none() && key.is_some() && p.key == key)) { Some(i) => i, None => { if self.people.len() >= 96 { return None; } self.people.push(Person { key, id, at, alive: true, ..Default::default() }); self.people.len() - 1 } };
+        let p = &mut self.people[i]; p.id = id; if key.is_some() && p.key.is_none() { p.key = key; } Some(p)
     }
     fn is_person(&self, w: &dyn WorldRead, id: EntityId, species: Sym) -> bool { self.people.iter().any(|p| p.id == id) || graph::villager(species).is_some() || species.as_str() == "villager" || !w.registry().species_ix.contains_key(&species) }
     /// Villagers within sight of a spot, nearest first, never the one it happened to.
     fn witnesses(&mut self, w: &dyn WorldRead, at: BlockPos, not: EntityId) -> ArrayVec<EntityId, 4> {
-        let mut out = ArrayVec::new(); self.scratch.clear(); w.near(at.center(), 24.0, 24, &mut self.scratch);
-        for e in &self.scratch { if e.kind == Kinds::VILLAGER && e.id != not && !out.is_full() { out.push(e.id); } }
+        let mut out = ArrayVec::new(); self.scratch.clear(); w.near(at.center(), 16.0, 24, &mut self.scratch);
+        for e in &self.scratch { if e.kind == Kinds::VILLAGER && e.id != not && e.goal != GoalKind::Sleep && !out.is_full() { out.push(e.id); } }
         for i in 0..self.scratch.len() { let e = self.scratch[i]; if e.kind == Kinds::VILLAGER { self.person(e.id, e.species, BlockPos::from_vec(e.pos)); } }
         out
     }
@@ -116,6 +144,8 @@ impl EchoState {
     /// Plant a seed. The same deed done to the same one is one seed, heavier.
     fn plant(&mut self, w: &dyn WorldRead, deed: Deed, good: bool, weight: u8, subject: Ref, at: BlockPos, witnesses: ArrayVec<EntityId, 4>, carriers: &[(Slot, Ref)], from: u32) -> Option<u32> {
         if let Some(s) = self.seeds.iter_mut().find(|s| s.deed == deed && s.subject.key == subject.key && s.subject.id == subject.id && matches!(s.state, SeedState::Growing | SeedState::Blooming)) { s.weight = s.weight.saturating_add(weight / 4).min(100); s.count += 1; s.ripe = s.ripe.saturating_add(5).min(100); return None; }
+        // Enough of one kind is enough: what matters about the tenth is that there were nine before it.
+        if !matches!(deed, Deed::KilledPerson | Deed::SlewGiant | Deed::GavePower) { let same = |s: &Seed| s.deed == deed && s.state == SeedState::Growing; if self.seeds.iter().filter(|s| same(s)).count() >= 3 && let Some(s) = self.seeds.iter_mut().find(|s| same(s)) { s.weight = s.weight.saturating_add(3).min(100); s.count += 1; return None; } }
         if self.seeds.len() >= MAX_SEEDS { let i = self.seeds.iter().position(|s| matches!(s.state, SeedState::Done | SeedState::Dead) && s.written).or_else(|| self.seeds.iter().enumerate().filter(|(_, s)| s.state == SeedState::Growing).min_by_key(|(_, s)| (s.weight, s.ripe)).map(|(i, _)| i))?; self.seeds.remove(i); }
         let id = self.next.max(1); self.next = id + 1; let tick = w.tick();
         let mut s = Seed { id, tick, deed, good, secret: witnesses.is_empty(), weight, at, subject, witnesses, count: 1, from, ripe: (weight / 5).min(25), ..Default::default() };
@@ -202,7 +232,7 @@ impl EchoState {
                 self.plant(w, Deed::Slandered, false, 60, r, at, wit, &[(Slot::Tale, Ref { key: *topic, at, alive: true, ..Default::default() })], 0);
             }
             ConvictionSpread { topic, holders, of, .. } => {
-                if self.claimed.contains(topic) && *holders as u32 * 2 >= (*of).max(1) as u32 && *holders >= 4 { let t = Ref { key: *topic, at, alive: true, ..Default::default() }; self.plant(w, Deed::BeliefBegan, true, 60, t, at, ArrayVec::new(), &[(Slot::Tale, t)], 0); }
+                if self.claimed.contains(topic) && *holders as u32 * 2 >= (*of).max(1) as u32 && *holders >= 4 { let t = Ref { key: *topic, at, alive: true, ..Default::default() }; let here = self.player; let wit = self.witnesses(w, here, EntityId::NONE); self.plant(w, Deed::BeliefBegan, true, 60, t, here, wit, &[(Slot::Tale, t)], 0); }
                 for s in &mut self.seeds { for c in &mut s.carriers { if c.0 == Slot::Tale && c.1.key == *topic { c.1.alive = *holders > 0; } } }
             }
             Tamed { who, species } if me => { self.trig(When::Tame, *who, *species, at); if !self.pets.iter().any(|p| p.id == *who) { if self.pets.is_full() { self.pets.remove(0); } self.pets.push(Pet { id: *who, species: *species, at, alive: true, seen: tick, ..Default::default() }); } }
@@ -261,6 +291,25 @@ impl EchoState {
             let e = self.scratch[i]; let at = BlockPos::from_vec(e.pos);
             if e.kind == Kinds::VILLAGER { let aff = (mind.affinity)(e.id); let name = if graph::villager(e.species).is_none() { (mind.name)(e.id) } else { None }; if let Some(p) = self.person(e.id, e.species, at) { p.at = at; p.alive = true; p.affinity = aff; if p.name.is_empty() && let Some(n) = name { p.name = n; } } }
             else if e.kind == Kinds::CREATURE { if let Some(p) = self.pets.iter_mut().find(|p| p.id == e.id || (p.made && p.id.is_none() && p.species == e.species)) { p.id = e.id; p.at = at; if at.dist2(self.player) <= 32 * 32 { p.seen = tick; p.left = false; } } }
+        }
+        // What the village itself decided about a death: who is blamed, who has the keys, who does the work now.
+        for g in (mind.graves)() {
+            let Some(i) = self.seeds.iter().position(|s| s.deed == Deed::KilledPerson && s.subject.id == g.who && matches!(s.state, SeedState::Growing | SeedState::Blooming)) else { continue };
+            let secret = !g.seen;
+            if secret && !self.seeds[i].secret { // somebody was near, but nobody will say they saw
+                let mut s = std::mem::take(&mut self.seeds[i]); s.secret = true; s.witnesses.clear(); s.carriers.retain(|c| c.0 != Slot::Witness);
+                s.line = self.fill(w, &s, run::deed_line(s.deed, true, s.good)); if let Some(l) = s.thread.first_mut() { l.text = s.line.clone(); } self.seeds[i] = s;
+            }
+            for (slot, id) in [(Slot::Blamed, if secret { g.blamed } else { EntityId::NONE }), (Slot::Heir, g.heir), (Slot::Successor, g.successor)] {
+                if id.is_none() { continue; } let Some(p) = self.people.iter().find(|p| p.id == id && p.alive) else { continue }; let r = Ref { id, key: p.key, at: p.at, alive: true };
+                let c = &mut self.seeds[i].carriers; match c.iter_mut().find(|c| c.0 == slot) { Some(c) => c.1 = r, None => if !c.is_full() { c.push((slot, r)); } }
+            }
+            if g.at.x != 0 || g.at.z != 0 { if let Some(c) = self.seeds[i].carriers.iter_mut().find(|c| c.0 == Slot::Grave) { c.1.at = g.at; } }
+        }
+        // Animals that carry it themselves: the one that was let go, the one that was orphaned.
+        for b in (mind.beasts)() {
+            let (deed, slot) = match b.bond { Bond::Spared => (Deed::Spared, Slot::Beast), Bond::Orphan => (Deed::KilledParent, Slot::Young), Bond::Waits => (Deed::AbandonedPet, Slot::Beast) };
+            if let Some(s) = self.seeds.iter_mut().find(|s| s.deed == deed && s.subject.key == b.species && s.state == SeedState::Growing) && let Some(c) = s.carriers.iter_mut().find(|c| c.0 == slot) && (c.1.id.is_none() || c.1.id == b.id || !c.1.alive || (slot == Slot::Young && w.entity(c.1.id).is_none())) { c.1 = Ref { id: b.id, key: b.species, at: b.at, alive: true }; }
         }
         // Carriers move and die with what they are.
         for s in &mut self.seeds { for c in &mut s.carriers { if c.1.id.is_none() { if let Some(p) = self.people.iter().find(|p| p.key == c.1.key && c.0 == Slot::Stranger && c.1.key.is_some()) { c.1.id = p.id; } continue; } if let Some(p) = self.people.iter().find(|p| p.id == c.1.id) { c.1.at = p.at; c.1.alive = p.alive; } else if let Some(e) = self.scratch.iter().find(|e| e.id == c.1.id) { c.1.at = BlockPos::from_vec(e.pos); } } }

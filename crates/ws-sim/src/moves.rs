@@ -38,6 +38,7 @@ pub enum Habit {
     /** keeps its distance and prefers what reaches */ Kiter, /** faster the more it bleeds */ Berserker, /** covers up when struck */ Turtle,
     /** climbs away between passes */ Diver, /** when one starts, all start */ Stampeder, /** rages when one of its kind dies near it */ Avenger,
     /** is somewhere else when struck */ Trickster, /** bolts at the first blow, never straight */ Skittish, /** scatters, then gathers again */ Schooler,
+    /** cannot move while you look at it, and is closer when you look away */ Unwatched,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -299,7 +300,7 @@ pub(crate) fn apply_status(w: &mut World, at: Vec3, who: EntityId, st: Status, f
         Status::Burn => fx.push(Effect::SetFlag { at: Where::Other, flag: Flag::Burning, on: true }),
         Status::Poison => { if who == EntityId::PLAYER { w.player.poison = w.player.poison.max(100); } else { fx.push(Effect::Damage { who: Who::Other, amount: 2, kind: DamageKind::Poison }); } fx.push(Effect::Fx { fx: sym!("poison"), sound: Sym::NONE }); }
         Status::Fear => { if who == EntityId::PLAYER { fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Speed, op: Math::Sub, v: 15, dur: 60 }); } else { let p = BlockPos::from_vec(at); crate::creatures::set_goal(w, who, GoalKind::Flee, from, p, 100, 100); return; } }
-        Status::Lift => { fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Levity, op: Math::Add, v: 50, dur: 40 }); fx.push(Effect::Push { who: Who::Other, dir: PushDir::Up, force: 40 }); }
+        Status::Lift => { fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Levity, op: Math::Add, v: 40, dur: 24 }); fx.push(Effect::Push { who: Who::Other, dir: PushDir::Up, force: 35 }); }
         Status::Hex => fx.push(Effect::SetFlag { at: Where::Other, flag: Flag::Hexed, on: true }),
         Status::Sunder => fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Armor, op: Math::Sub, v: 25, dur: 100 }),
         Status::Daze => { if who == EntityId::PLAYER { w.player.attack_cd = w.player.attack_cd.max(14); fx.push(Effect::ModProp { who: Who::Other, prop: Prop::Speed, op: Math::Sub, v: 25, dur: 40 }); } else if let Some(m) = w.moves.mover_mut(who) { m.stagger_until = m.stagger_until.max(w.tick + 30); return; } else { return; } }
@@ -382,6 +383,8 @@ pub fn ensure(w: &mut World, e: &Entity, k: &Kind) -> Option<usize> {
 /// Called by creatures.rs for every near-tier creature before its own thinking. True = the move system moved
 /// it this tick (it is in a tell, a move, a rest or a stagger) and the native state machine must not.
 pub fn drive(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) -> bool {
+    // a boss in its fight does not shy at a hot brazier or a loud noise
+    if e.brain.state == State::Flee && e.brain.foe == EntityId::PLAYER && !w.player.dead && w.moves.mover(e.id).is_some_and(|m| m.has(flag::BOSS)) && w.moves.bosses.fight_of(e.id).is_some() { e.target = EntityId::PLAYER; e.brain.bits &= !bit::FORCED; e.brain.go(State::Chase); }
     let st = e.brain.state;
     let fight = matches!(st, State::Chase | State::Attack | State::Circle | State::Stalk); let flee = st == State::Flee;
     let ix = match w.moves.find(e.id) {
@@ -420,6 +423,12 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl, m: &mut Mover, fight:
         if m.cur.is_some() { finish(w, m, true); }
         stand(w, e, k); e.anim = Anim::Idle; e.brain.cd = e.brain.cd.max(3);
         if e.tier == 0 && (now + e.id.0 as u64).is_multiple_of(10) { let p = e.pos + Vec3::Y * (e.height + 0.3); w.fx(p, sym!("stars"), 0xF2E3A0, 3); }
+        return true;
+    }
+    if m.habit == Habit::Unwatched && fight && e.target == EntityId::PLAYER && m.stage != Stage::Act && watched(w, e) {
+        // seen: whatever it was about to do, it was not doing it
+        if m.cur.is_some() { m.cancel(); }
+        m.next_at = m.next_at.max(now + 8); stand(w, e, k); e.anim = Anim::Idle; e.brain.cd = e.brain.cd.max(6); e.brain.t = 0;
         return true;
     }
     if m.cur.is_some() {
@@ -471,6 +480,14 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl, m: &mut Mover, fight:
     match choose(w, e, m, d, flee, hp, &t) { Some(i) => { begin(w, e, k, m, i, &t); stand(w, e, k); true } None => false }
 }
 
+/// The player's eyes are on it, with nothing solid between.
+pub fn watched(w: &World, e: &Entity) -> bool {
+    let p = &w.player; if p.dead || p.sleeping { return false; }
+    let from = p.eye_pos(); let v = e.center() - from; let d = v.length();
+    if !(0.3..=48.0).contains(&d) { return d < 0.3; }
+    p.look().dot(v / d) > 0.55 && physics::raycast(w, from, v / d, d, false).is_none()
+}
+
 /// First meeting with this foe. True when the habit used the tick.
 fn engage(w: &mut World, e: &mut Entity, k: &Kind, m: &mut Mover, t: &Tgt, d: f32) -> bool {
     let now = w.tick;
@@ -502,16 +519,20 @@ fn engage(w: &mut World, e: &mut Entity, k: &Kind, m: &mut Mover, t: &Tgt, d: f3
 fn choose(w: &World, e: &Entity, m: &Mover, d: f32, flee: bool, hp: u32, t: &Tgt) -> Option<usize> {
     let l = lib(); let now = w.tick;
     let mut wts: ArrayVec<u32, 10> = ArrayVec::new(); let mut any = false;
-    let guarding = e.target == EntityId::PLAYER && moves_player::guarding(w);
+    let guarding = e.target == EntityId::PLAYER && moves_player::guarding(w); let boss = m.has(flag::BOSS);
     for (i, key) in m.moves.iter().enumerate() {
         let Some(def) = l.get(*key) else { wts.push(0); continue };
-        let ok = match def.when { When::Fight => !flee, When::Flee => flee, When::Both => true } && now >= m.ready[i] && d >= def.near && d <= def.far && hp <= def.hp_below as u32;
+        let ok = match def.when { When::Fight => !flee, When::Flee => flee, When::Both => true } && now >= m.ready[i] && d >= if boss { def.near * 0.25 } else { def.near } && d <= def.far && hp <= def.hp_below as u32;
         if !ok { wts.push(0); continue; }
         let mut wt = def.weight as u32 * 8;
         if *key == m.last { wt /= 4; }
+        // a boss shows you everything it has before it repeats itself
+        if boss && m.ready[i] == 0 { wt *= 4; }
         match def.kind {
             MoveKind::Charge | MoveKind::Leap if t.fleeing => wt *= 2,
             MoveKind::Grab if guarding => wt *= 3,
+            // only the one that saw it raises the alarm: whoever runs because it was told to does not tell the next
+            MoveKind::Roar if flee && e.brain.has(bit::FORCED) => wt = 0,
             MoveKind::Shield if now < m.shield_until => wt = 0,
             MoveKind::Enrage if m.enraged(now) => wt = 0,
             MoveKind::Burrow if !e.on_ground || e.in_water => wt = 0,
@@ -644,8 +665,8 @@ pub fn step(w: &mut World) {
     moves_player::step(w);
     zones(w); waves(w); temp(w);
     if now.is_multiple_of(20) { promote(w); sweep(w); }
-    bosses::step(w);
-    nemesis::step(w);
+    if !w.pocket { bosses::step(w); }
+    if !w.pocket { nemesis::step(w); }
     if now.is_multiple_of(10) { auras(w); }
 }
 
@@ -658,6 +679,8 @@ fn facts(w: &mut World) {
             EventKind::Killed { who, species } => { died(w, who, species, actor, pos); if actor == EntityId::PLAYER { nemesis::kin_killed(w, who, species, pos.center()); } }
             EventKind::PlayerDied { .. } => { nemesis::player_died(w, actor); bosses::player_died(w); moves_player::reset(w); }
             EventKind::SignalFired { signal } => bosses::heard(w, signal, pos),
+            // a bell rung by hand is heard like one that was struck: by bosses, and by every creature with a rule about bells
+            EventKind::BellRung => w.emit(pos, EntityId::NONE, EventKind::SignalFired { signal: sym!("bell_rung") }),
             EventKind::Fed { who, .. } => { bosses::fed(w, who); nemesis::fed(w, who); }
             EventKind::Hurt { who, amount, .. } if actor == EntityId::PLAYER && who != EntityId::PLAYER => nemesis::wronged(w, who, amount),
             _ => {}

@@ -56,6 +56,7 @@ pub fn pocket_settings() -> WorldSettings {
 /// A flat meadow, three columns a side, holding this world's definitions and its laws.
 pub fn pocket(reg: &Arc<Registry>, laws: &[Law]) -> World {
     let mut w = World::fresh(pocket_settings(), &PlayerProfile::default());
+    w.pocket = true;
     w.reg = Arc::new(Registry::clone(reg));
     let reg = w.reg.clone();
     let (stone, turf) = (Cell::new(reg.block_id(sym!("stone"))), Cell::new(reg.block_id(sym!("meadow_turf"))));
@@ -103,7 +104,7 @@ impl Lab {
     pub fn dress_stage(&mut self) {
         for (dx, dz) in [(3, -1), (3, 0), (3, 1)] { self.set(at(dx, -1, dz), "water"); }
         self.set(at(-3, 0, -1), "ice"); self.set(at(-3, 0, 1), "paleleaf_log"); self.set(at(-3, 0, 2), "plank"); self.set(at(-2, 0, -3), "snow");
-        self.set(at(0, 0, -3), "sand"); self.set(at(1, 0, -3), "loam");
+        self.set(at(3, 0, -3), "sand"); self.set(at(4, 0, -3), "loam");
         for (dx, dz) in [(1, 2), (-1, 2), (2, -2), (-2, 2), (-1, -2), (1, -1), (-1, 1)] { self.set(at(dx, 0, dz), "tall_grass"); }
         for dx in -1..=1 { self.set(at(dx, -1, 4), "tilled_soil"); self.set(at(dx, 0, 4), "hullgrain_crop"); }
         self.set(at(2, 0, 3), "daisy"); self.set(at(-2, 0, -2), "mushroom");
@@ -156,15 +157,32 @@ impl Lab {
     pub fn stand(&mut self, p: Vec3, look: Option<Vec3>) {
         let pl = &mut self.w.player; pl.pos = p; pl.prev = p; pl.vel = Vec3::ZERO; pl.air_peak = p.y;
         if let Some(t) = look { let (yaw, pitch) = yaw_pitch(p + Vec3::new(0.0, pl.eye, 0.0), t); pl.yaw = yaw; pl.pitch = pitch; pl.input.yaw = yaw; pl.input.pitch = pitch; }
-        self.you.pos = p;
+        self.you.pos = p; self.you.vel = Vec3::ZERO;
     }
+    /// Each part of a trial stands for a visit of its own: the budgets a place has are full again.
+    pub fn rest(&mut self) { let e = &mut self.w.rules.0; for s in e.secs.iter_mut() { s.rule_acc = u32::MAX / 4; s.nat_acc = u32::MAX / 4; } e.sv.buckets.clear(); }
     /// Stand a little way off the subject, looking at it.
     pub fn face(&mut self, dist: f32) {
         let s = self.sub_pos(); let h = self.sub().map(|e| e.height * 0.5).unwrap_or(0.5);
-        let mut p = s + Vec3::new(dist, 0.0, 0.0); p.y = (G + 1) as f32;
+        // beside it, at the height of a flyer when it is in the air
+        let mut p = s + Vec3::new(dist, 0.0, 0.0); p.y = ((G + 1) as f32).max(s.y + h - 1.3);
+        if self.sub().is_some_and(|e| e.in_water) { p = s + Vec3::new(0.05, 1.2, 0.0); }
         if self.sub().is_none() && !self.cells.is_empty() { p.x = (C.0 as f32) + 0.5 + dist.max(2.6); }
         self.stand(p, Some(s + Vec3::new(0.0, h, 0.0)));
     }
+    /// Everyone but the thing itself has had a bad day: then healing shows.
+    pub fn wound(&mut self) {
+        let p = &mut self.w.player; p.hp = p.hp_max * 6 / 10; self.you_hp = p.hp;
+        for t in self.tracks.iter_mut().filter(|t| t.alive && matches!(t.role, Role::Folk | Role::Beast)) { if let Some(e) = self.w.ents.get_mut(t.id) && e.brain.state != crate::entity::State::Dead { e.hp = (e.hp_max * 6 / 10).max(1); t.hp = e.hp; } }
+    }
+    /// A creature that fell on the way is stood up again, so that one early death does not end the trial.
+    pub fn revive(&mut self) {
+        if self.subject.kind != ThingKind::Creature || self.sub().is_some_and(|e| e.brain.state != crate::entity::State::Dead) { return; }
+        for t in self.tracks.iter_mut().filter(|t| t.role == Role::Subject) { t.alive = false; }
+        self.subs.clear(); let key = self.subject.key; self.place_creature(key, 1);
+    }
+    /// Rank, sway and a steady hand for the next cast.
+    pub fn master(&mut self) { let mut m = std::mem::take(&mut self.w.magic); m.master(&self.w, EntityId::PLAYER); self.w.magic = m; self.w.player.spell_cd = 0; }
     fn look_cmd(&self) -> Command { let p = &self.w.player; Command::Move(MoveInput { yaw: p.yaw, pitch: p.pitch, ..Default::default() }) }
     pub fn heal_you(&mut self) { let p = &mut self.w.player; if p.dead { crate::player::respawn(&mut self.w); } let p = &mut self.w.player; p.hp = p.hp_max; p.poison = 0; p.flags = 0; p.stamina = crate::player::FULL; self.you_hp = self.w.player.hp; }
 
@@ -238,6 +256,7 @@ impl Lab {
                 _ => {}
             }
         }
+        if self.w.player.hint_until > self.w.tick && self.denied.len() < 8 && !self.w.player.hint.is_empty() && self.denied.last() != Some(&self.w.player.hint) { self.denied.push(self.w.player.hint.clone()); }
         let st = self.w.rules.stats(); self.peak_evals = self.peak_evals.max(st.evals); self.peak_edits = self.peak_edits.max(st.edits);
         // bodies
         let mut tracks = std::mem::take(&mut self.tracks);
@@ -249,15 +268,16 @@ impl Lab {
             if e.species != t.species { self.note(Seen::Turned { who: role }); t.species = e.species; }
             for f in [Flag::Burning, Flag::Wet, Flag::Charged, Flag::Hexed] { let (a, b) = (t.flags & f as u8 != 0, e.flags & f as u8 != 0); if a != b { self.note(Seen::Flag { who: role, flag: f, on: b }); } }
             if e.props != t.props { for &p in Prop::ALL { let (a, b) = (t.props.get(p), e.props.get(p)); if a != b { self.note(Seen::Prop { who: role, prop: p, up: b > a }); } } }
-            if e.hp > t.hp { self.note(Seen::Healed { who: role }); }
+            if e.hp > t.hp + 1 { self.note(Seen::Healed { who: role }); }
             if e.goal != t.goal || (e.target != t.target && e.goal != GoalKind::Idle) { let at = self.role(e.target); self.note(Seen::Goal { who: role, goal: e.goal, at }); }
             if e.mood != t.mood && e.mood != Mood::Content { self.note(Seen::Mood { who: role, mood: e.mood }); }
             let d = e.pos - t.pos; let flat = Vec3::new(d.x, 0.0, d.z).length();
             if d.length() > 1.6 { self.note(Seen::Jumped { who: role }); }
             else {
-                if e.vel.y - t.vel.y > 3.5 { self.note(Seen::Tossed { who: role }); }
+                let still = role != Role::Subject && matches!(e.goal, GoalKind::Idle | GoalKind::Graze | GoalKind::Sleep);
+                if e.vel.y - t.vel.y > if still { 1.8 } else { 3.5 } { self.note(Seen::Tossed { who: role }); }
                 let dv = Vec3::new(e.vel.x - t.vel.x, 0.0, e.vel.z - t.vel.z);
-                if dv.length() > 4.0 { let s = self.subs.first().and_then(|id| self.w.ents.get(*id)).map(|s| s.pos).or_else(|| self.cells.first().map(|c| feet(*c))).unwrap_or(you_pos); let toward = dv.dot(s - e.pos) > 0.0; self.note(Seen::Shoved { who: role, toward }); }
+                if dv.length() > if still { 1.0 } else { 4.0 } { let s = self.subs.first().and_then(|id| self.w.ents.get(*id)).map(|s| s.pos).or_else(|| self.cells.first().map(|c| feet(*c))).unwrap_or(you_pos); let toward = dv.dot(s - e.pos) > 0.0; self.note(Seen::Shoved { who: role, toward }); }
                 if role == Role::Subject && self.subs.first() == Some(&t.id) { self.walked += flat; if !e.on_ground && !e.in_water && e.pos.y > (G + 1) as f32 + 0.9 { self.air += 1; } }
             }
             t.pos = e.pos; t.vel = e.vel; t.hp = e.hp; t.flags = e.flags; t.goal = e.goal; t.target = e.target; t.props = e.props; t.mood = e.mood;
@@ -265,20 +285,20 @@ impl Lab {
         self.tracks = tracks;
         // the visitor
         let (hp, food, eff, flags, vel, pos) = { let p = &self.w.player; (p.hp, p.food, p.eff, p.flags, p.vel, p.pos) };
-        if hp > self.you_hp + 400 { self.note(Seen::Healed { who: Role::You }); }
+        if hp > self.you_hp + 1000 { self.note(Seen::Healed { who: Role::You }); }
         if food > self.you_food { self.note(Seen::Healed { who: Role::You }); }
         self.you_hp = hp; self.you_food = food;
         if eff != self.you.props { for &p in Prop::ALL { let (a, b) = (self.you.props.get(p), eff.get(p)); if a != b { self.note(Seen::Prop { who: Role::You, prop: p, up: b > a }); } } self.you.props = eff; }
         for f in [Flag::Burning, Flag::Wet, Flag::Charged, Flag::Hexed] { let (a, b) = (self.you.flags & f as u8 != 0, flags & f as u8 != 0); if a != b { self.note(Seen::Flag { who: Role::You, flag: f, on: b }); } }
         self.you.flags = flags;
-        if (pos - self.you.pos).length() > 1.6 { self.note(Seen::Jumped { who: Role::You }); } else { if vel.y - self.you.vel.y > 3.5 { self.note(Seen::Tossed { who: Role::You }); } let dv = Vec3::new(vel.x - self.you.vel.x, 0.0, vel.z - self.you.vel.z); if dv.length() > 4.0 { let toward = dv.dot(self.sub_pos() - pos) > 0.0; self.note(Seen::Shoved { who: Role::You, toward }); } }
+        if (pos - self.you.pos).length() > 1.6 { self.note(Seen::Jumped { who: Role::You }); } else { if vel.y - self.you.vel.y > 1.5 && vel.y > 0.5 { self.note(Seen::Tossed { who: Role::You }); } let dv = Vec3::new(vel.x - self.you.vel.x, 0.0, vel.z - self.you.vel.z); if dv.length() > 0.9 { let toward = dv.dot(self.sub_pos() - pos) > 0.0; self.note(Seen::Shoved { who: Role::You, toward }); } }
         self.you.pos = pos; self.you.vel = vel;
         // things that appeared
         let next = self.w.ents.next_id;
         if self.seen_ents == 0 { self.seen_ents = next; }
         if next > self.seen_ents {
-            let fresh: Vec<(EntKind, Thing, Vec3)> = self.w.ents.list.iter().filter(|e| e.alive && e.id.0 >= self.seen_ents).map(|e| (e.kind, e.stack.thing, e.pos)).collect();
-            for (kind, thing, p) in fresh { if kind == EntKind::Item && self.near_stage(p) { self.note(Seen::Drop(thing)); } }
+            let fresh: Vec<(EntKind, Thing, Vec3)> = self.w.ents.list.iter().filter(|e| e.alive && e.id.0 >= self.seen_ents && !self.tracks.iter().any(|t| t.id == e.id)).map(|e| (e.kind, if e.kind == EntKind::Creature { Thing::creature(e.species) } else { e.stack.thing }, e.pos)).collect();
+            for (kind, thing, p) in fresh { if kind == EntKind::Item && self.near_stage(p) { self.note(Seen::Drop(thing)); } else if kind == EntKind::Creature { let same = thing == self.subject; self.note(Seen::Born { same }); } }
             self.seen_ents = next;
         }
         if self.ticks.is_multiple_of(4) { self.rescan(true); }

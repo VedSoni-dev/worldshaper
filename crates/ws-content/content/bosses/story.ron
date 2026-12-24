@@ -1,0 +1,97 @@
+#![enable(unwrap_variant_newtypes)]
+// The six story bosses: what is left when a kind law is torn out. Bodies: creatures/story_bosses.ron. Each stands before a Leaf
+// (`leaf`), met once per world. Every one can be ended by understanding the law it was: say nothing, lay the sword down,
+// pay the scale, give it an hour, bring its water back, write one true thing. Same record as giants.ron.
+[
+(
+    key: "echo", name: "The Answer", epithet: "which has nothing of its own to say", story: true, leaf: "leaf_sound", hours: Any, arena: 19.0, tough: 365,
+    phases: [
+        (title: "...anyone there?", gap: 22, moves: ["ec_repeat", "ec_call", "ec_step", "ec_lunge"], arena: [Sound(sound: "voice_high", pitch: 0.8), Fx(fx: "ripple", color: 0xC8C6D6, n: 12, r: 14)]),
+        (title: "...one there", gap: 18, moves: ["ec_repeat", "ec_call", "ec_step", "ec_shout", "ec_chorus", "ec_hush"], arena: [Pillars(block: "tone_pipe", n: 7, r: 14, h: 1), Sound(sound: "voice_mid", pitch: 0.8)]),
+        (title: "...there", gap: 14, moves: ["ec_repeat", "ec_step", "ec_lunge", "ec_shout", "ec_chorus", "ec_round"], arena: [Zone(r: 2.8, dmg: 3, hurt: Magic, status: Slow, ticks: 1000, n: 5, spread: 13, color: 0xC8C6D6, fx: "ripple"), Sound(sound: "voice_low", pitch: 0.8), Shake(0.3)]),
+    ],
+    trick: (when: [Under(block: "clatter_scree"), Signal("bell_rung")], window: 80, cd: 240, bonus: 90,
+        hint: "Its own feet on the scree. It turned round to answer itself, and is still waiting for a reply.", clue: "Half this floor is wool and half is loose slate. It is very careful about which half."),
+    peace: (when: [Still(r: 20), Unarmed(r: 20)], need: 18, title: "The Answer hears the end of the song", line: "You said nothing, for a long time, in its direction. That was the line it was missing. It is a rest. It had been written in all along.",
+        hint: "It is waiting for you to say something. Do not. That is the kind part.", gift: [((kind: Item, key: "answer_shell"), 1), ((kind: Item, key: "essence"), 3)], end: Leaves, ops: [Wait(20), Sound(sound: "voice_low", pitch: 1.0), Wait(10), Sound(sound: "voice_mid", pitch: 1.0), Wait(10), Sound(sound: "voice_high", pitch: 1.0), Fx(fx: "ripple", color: 0xF2E3A0, n: 12, r: 16)]),
+    finish: (cue: "The Answer is waiting for the question", title: "...", line: "The last thing it says is the last thing you said. You try to remember what that was.",
+        ops: [Sound(sound: "voice_mid", pitch: 0.9), Wait(24), Sound(sound: "voice_mid", pitch: 0.7), Wait(24), Sound(sound: "voice_mid", pitch: 0.5), Fx(fx: "ripple", color: 0xC8C6D6, n: 12, r: 16)]),
+    music: "boss",
+),
+(
+    key: "reflection", name: "The Late One", epithet: "you, a moment ago", story: true, leaf: "leaf_light", hours: Any, arena: 19.0, tough: 440,
+    phases: [
+        (title: "It has your stance", gap: 15, moves: ["rf_cut", "rf_back", "rf_thrust", "rf_guard"], arena: [Fx(fx: "spark", color: 0xF3F7F6, n: 10, r: 12), Sound(sound: "shiver", pitch: 1.4)]),
+        (title: "It has your temper", gap: 12, moves: ["rf_cut", "rf_back", "rf_thrust", "rf_guard", "rf_through", "rf_glint", "rf_late"], arena: [Pillars(block: "smoked_glass", n: 7, r: 14, h: 2), Sound(sound: "break_stone", pitch: 1.6)]),
+        (title: "Which of you is tired?", gap: 9, moves: ["rf_cut", "rf_back", "rf_thrust", "rf_through", "rf_shards", "rf_late", "rf_everyway"], arena: [Pillars(block: "mirror", n: 6, r: 12, h: 2), Zone(r: 2.0, dmg: 4, hurt: Pierce, status: None, ticks: 900, n: 5, spread: 12, color: 0xD5DCDD, fx: "spark")]),
+    ],
+    trick: (when: [BlockNear(block: "mirror", r: 2), Parried], window: 70, cd: 200, bonus: 80,
+        hint: "It caught sight of itself, looked behind it for you, and lost its place.", clue: "It does what you did. What would you do if you met a mirror?"),
+    peace: (when: [Unarmed(r: 18), Still(r: 18)], need: 14, title: "The Late One puts its sword down", line: "A moment after you did. Then neither of you knew what to do with your hands, at the same time, for once.",
+        hint: "It has looked at its own empty hands. Do not pick anything up.", gift: [((kind: Item, key: "late_glass"), 1), ((kind: Item, key: "essence"), 3)], end: Leaves, ops: [Sound(sound: "shiver", pitch: 1.0), Fx(fx: "glow_motes", color: 0xF3F7F6, n: 12, r: 10)]),
+    finish: (cue: "It looks the way you feel", title: "The glass is empty", line: "It fell the way you would have. You check your own shadow on the way out, and it is there, and it waves first.",
+        ops: [Sound(sound: "break_stone", pitch: 1.6), Fx(fx: "spark", color: 0xF3F7F6, n: 12, r: 6), Wait(30), Sound(sound: "break_stone", pitch: 1.2), Fx(fx: "spark", color: 0xD5DCDD, n: 12, r: 12)]),
+    music: "boss",
+),
+(
+    key: "weight", name: "The Weight", epithet: "every fall that was forgiven", story: true, leaf: "leaf_gravity", hours: Any, arena: 18.0, tough: 210,
+    phases: [
+        (title: "One fall, outstanding", gap: 25, moves: ["wt_fall", "wt_press", "wt_swing", "wt_ledger"], arena: [Shake(0.5), Sound(sound: "chain", pitch: 0.6)]),
+        (title: "With interest", gap: 21, moves: ["wt_fall", "wt_press", "wt_swing", "wt_ledger", "wt_chain", "wt_light", "wt_upward"], arena: [Zone(r: 2.6, dmg: 2, hurt: Magic, status: Lift, ticks: 1000, n: 4, spread: 12, color: 0xB8845A, fx: "stars"), Shake(0.5)]),
+        (title: "In full", gap: 17, moves: ["wt_fall", "wt_press", "wt_ledger", "wt_chain", "wt_light", "wt_upward", "wt_due"], arena: [Scatter(block: "rubble", n: 12, r: 14), Shake(0.8), Sound(sound: "chain", pitch: 0.4)]),
+    ],
+    trick: (when: [PlayerAbove(dy: 4)], window: 100, cd: 260, bonus: 100,
+        hint: "You are in the high pan and it is in the low one. That is not the answer it had written down.", clue: "The floorboards throw things upward, and there are two pans up there. One of you is supposed to be lighter."),
+    peace: (when: [ItemNear(prop: Value, v: 40, r: 7), Unarmed(r: 16)], need: 12, title: "The Weight is settled", line: "You put down something you would have liked to keep. The beam came level with a sound like a held breath. It was never a large sum. It was only that nobody had offered.",
+        hint: "It has bent over what you put down, and it is counting. Let it finish.", gift: [((kind: Item, key: "plumb_bob"), 1), ((kind: Item, key: "essence"), 3)], end: Leaves, ops: [Sound(sound: "chain", pitch: 1.2), Wait(20), Fx(fx: "stars", color: 0xF2E3A0, n: 12, r: 14)]),
+    finish: (cue: "The Weight sinks to its knees", title: "Paid", line: "It goes straight down, through the tiles, and a long way after that. You listen for it to land. You are still listening.",
+        ops: [Shake(1.0), Wave(len: 24.0, dmg: 1, push: 50), Sound(sound: "rockfall", pitch: 0.4), Fx(fx: "crumble", color: 0x4E4C58, n: 12, r: 8), Wait(60), Sound(sound: "thunk", pitch: 0.4)]),
+    music: "boss",
+),
+(
+    key: "hour", name: "The Hour", epithet: "taken out of somebody's day", story: true, leaf: "leaf_time", hours: Any, arena: 21.0, tough: 245,
+    phases: [
+        (title: "One", gap: 23, moves: ["hr_tick", "hr_tock", "hr_hand", "hr_skip"], arena: [Sound(sound: "bell", pitch: 0.7), Fx(fx: "stars", color: 0xC9AB66, n: 12, r: 16)]),
+        (title: "Two", gap: 18, moves: ["hr_tick", "hr_tock", "hr_hand", "hr_strike", "hr_skip", "hr_wound", "hr_spring"], arena: [Sound(sound: "bell", pitch: 0.7), Wait(16), Sound(sound: "bell", pitch: 0.7), Pillars(block: "clock", n: 4, r: 15, h: 1)]),
+        (title: "It is always this one", gap: 13, moves: ["hr_tick", "hr_tock", "hr_hand", "hr_strike", "hr_skip", "hr_wound", "hr_midnight"], arena: [Sound(sound: "bell", pitch: 0.7), Wait(12), Sound(sound: "bell", pitch: 0.7), Wait(12), Sound(sound: "bell", pitch: 0.7), Zone(r: 2.8, dmg: 2, hurt: Magic, status: Slow, ticks: 1200, n: 6, spread: 16, color: 0xC9AB66, fx: "glow_motes")]),
+    ],
+    trick: (when: [BlockNear(block: "day_stone", r: 3), BlockNear(block: "day_stone_awake", r: 3), OwnZone], window: 80, cd: 220, bonus: 90,
+        hint: "It passed a day stone, and saw what time it really is. You have never seen anything stop so completely.", clue: "Four of the hours have a stone that knows the time. It walks round those."),
+    peace: (when: [Still(r: 21), Unarmed(r: 21)], need: 26, title: "The Hour passes", line: "You sat on the dial and let it. Nothing happened, for one hour, to anyone. Somewhere in Wrenfold a woman put down a watering can and did not know why.",
+        hint: "It keeps looking at you to see if you are going to do something. Don't. This is what hours are for.", gift: [((kind: Item, key: "late_watch"), 1), ((kind: Item, key: "essence"), 3)], end: Leaves, ops: [Sound(sound: "bell", pitch: 1.0), Fx(fx: "petals", color: 0xC9AB66, n: 12, r: 16)]),
+    finish: (cue: "The Hour winds down", title: "The Hour is up", line: "Click. Click.     Click.          It leaves you one second over. You find it later, in a pocket, and it goes off.",
+        ops: [Sound(sound: "click", pitch: 0.8), Wait(16), Sound(sound: "click", pitch: 0.7), Wait(26), Sound(sound: "click", pitch: 0.6), Wait(44), Sound(sound: "bell", pitch: 0.5), Fx(fx: "stars", color: 0xC9AB66, n: 12, r: 18)]),
+    music: "grief",
+),
+(
+    key: "tide", name: "The Tide Kept In", epithet: "wanted, and not asked", story: true, leaf: "leaf_water", hours: Any, arena: 18.0, tough: 245,
+    phases: [
+        (title: "In", gap: 23, moves: ["td_in", "td_lash", "td_jet", "td_under"], arena: [Sound(sound: "splash", pitch: 0.5), Fx(fx: "splash", color: 0xBFD8E8, n: 12, r: 14)]),
+        (title: "Further in", gap: 19, moves: ["td_in", "td_lash", "td_jet", "td_under", "td_out", "td_foam", "td_swell"], arena: [Weather(Fog, 3000), Zone(r: 3.0, dmg: 2, hurt: Cold, status: Slow, ticks: 1000, n: 5, spread: 13, color: 0x4C8FB5, fx: "splash")]),
+        (title: "There was never an out", gap: 15, moves: ["td_in", "td_lash", "td_under", "td_out", "td_foam", "td_swell", "td_flood"], arena: [Shake(0.5), Sound(sound: "thunder", pitch: 0.6), Zone(r: 3.0, dmg: 3, hurt: Cold, status: Slow, ticks: 1400, n: 6, spread: 14, color: 0x4C8FB5, fx: "splash")]),
+    ],
+    trick: (when: [Dry], window: 80, cd: 240, bonus: 90,
+        hint: "Out of the wet it is just a great deal of weight in the wrong place. It looks at the drain.", clue: "It closes up its cuts in the channels. There is a drain in the floor, and the lever for it has gone green."),
+    peace: (when: [HeldKey(item: "water_bucket", r: 12), Still(r: 12)], need: 12, title: "The Tide goes out", line: "One bucket, held out, and a look at the sea wall. It got in. You have carried it as far as the ditch; it says it knows the way from here.",
+        hint: "It has put one arm in the bucket. Hold the bucket still.", gift: [((kind: Item, key: "held_tide"), 1), ((kind: Item, key: "essence"), 3)], end: Leaves, ops: [Weather(Clear, 4000), Sound(sound: "splash", pitch: 1.2), Fx(fx: "splash", color: 0xBFD8E8, n: 12, r: 12)]),
+    finish: (cue: "The Tide stands very still", title: "Slack water", line: "It lets go of its own shape, and is only wet stone and a smell of weed. Far off, a beach gets a wave it was not expecting.",
+        ops: [Sound(sound: "splash", pitch: 0.4), Shake(0.5), Fx(fx: "splash", color: 0x4C8FB5, n: 12, r: 10), Wait(24), Fx(fx: "splash", color: 0xBFD8E8, n: 12, r: 18), Weather(Clear, 4000)]),
+    music: "boss",
+),
+(
+    key: "author", name: "The Red Line", epithet: "which was drawn through a name", story: true, leaf: "the_struck_page", hours: Any, author: true, arena: 22.0, tough: 285,
+    phases: [
+        (title: "It begins with your first page", gap: 21, moves: ["au_strike", "au_cut", "au_dots", "au_margin"], arena: [Sound(sound: "book_open", pitch: 0.5), Fx(fx: "ink", color: 0x2B2B33, n: 12, r: 16)]),
+        // From here it also borrows from what you have killed, what hunts you, and the last boss you felled (bosses.rs set_phase).
+        (title: "It has read ahead", gap: 18, moves: ["au_strike", "au_cut", "au_dots", "au_margin", "au_blot", "au_turn"], arena: [Zone(r: 2.8, dmg: 3, hurt: Magic, status: Slow, ticks: 1200, n: 5, spread: 16, color: 0x2B2B33, fx: "ink"), Line(title: "", text: "It is using something of yours.")]),
+        (title: "Everything you ever wrote", gap: 14, moves: ["au_strike", "au_cut", "au_blot", "au_turn", "au_full_stop"], arena: [Pillars(block: "chalk_pillar", n: 7, r: 17, h: 3), Shake(0.6), Sound(sound: "book_open", pitch: 0.4), Line(title: "", text: "So this is how it reads from the outside.")]),
+    ],
+    trick: (when: [OwnZone, Under(block: "pitchseep")], window: 80, cd: 220, bonus: 90,
+        hint: "It has stepped in its own ink. There is a footprint. It has not had one of those in forty years.", clue: "Three wells of ink stand open in this page, and it leaves a wet line wherever it goes. It never looks down."),
+    peace: (when: [SignNear(r: 6), Unarmed(r: 20)], need: 14, title: "The Red Line stops at the margin", line: "You wrote one plain thing on a board and stood next to it. It read it. It went over it once with a fingertip and did not cross it out.",
+        hint: "It is reading. It has read it four times. Stand by what you wrote.", gift: [((kind: Item, key: "red_nib"), 1), ((kind: Item, key: "essence"), 6)], end: Leaves, ops: [Sound(sound: "page", pitch: 0.8), Fx(fx: "petals", color: 0xF2ECDC, n: 12, r: 18)]),
+    finish: (cue: "The Red Line has run out of page", title: "Full stop", line: "It draws itself short, dries, and is a mark on some chalk. I have put today's date beside it. I think that is my line. I think that was always my line.",
+        ops: [Sound(sound: "quill", pitch: 0.6), Fx(fx: "ink", color: 0xB0302A, n: 12, r: 6), Wait(30), Shake(0.6), Sound(sound: "book_close", pitch: 0.5), Fx(fx: "ink", color: 0x2B2B33, n: 12, r: 18), Wait(40), Fx(fx: "glow_motes", color: 0xF2E3A0, n: 12, r: 18)]),
+    music: "boss",
+),
+]

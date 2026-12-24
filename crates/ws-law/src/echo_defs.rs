@@ -85,7 +85,14 @@ fn load() -> Library {
         macro_rules! list { ($t:ty) => { match ws_content::parse_list::<$t>(text) { Ok(v) => v, Err(x) => { e.push(format!("{w}: {x}")); Vec::new() } } }; }
         if f.starts_with("steps") { lib.steps.extend(list!(Step)); } else if f.starts_with("laws") { lib.laws.extend(list!(Law)); } else { lib.blooms.extend(list!(Bloom)); }
     }
+    for b in &mut lib.blooms { needs(b); }
     check(&lib, &mut e); lib.errors = e; lib
+}
+/// A bloom needs everyone its ways out and its words are about, whether or not its author remembered to say so.
+fn needs(b: &mut Bloom) {
+    let add = |s: Slot, b_has: &mut Vec<Slot>, open: &[Do]| if !b_has.contains(&s) && !matches!(s, Slot::Grave | Slot::Place | Slot::Home | Slot::Player | Slot::Valued | Slot::Tale) && !(s == Slot::Stranger && open.iter().any(|d| matches!(d, Do::Arrive(_)))) && !(s == Slot::Young && open.iter().any(|d| matches!(d, Do::Adapt(_)))) { b_has.push(s) };
+    for o in &b.outs { match &o.by { Some(By::Say(s) | By::Sorry(s) | By::Gift(s, _) | By::GiftTag(s, ..) | By::Hurt(s) | By::Kill(s) | By::Feed(s) | By::Trade(s) | By::Stay(s, _) | By::Claim(s)) => add(*s, &mut b.has, &b.open), Some(By::Take | By::Use | By::Drop) => add(Slot::Item, &mut b.has, &b.open), _ => {} } }
+    for (w, s) in [("{witness}", Slot::Witness), ("{kin}", Slot::Kin), ("{child}", Slot::Child), ("{rival}", Slot::Rival), ("{friend}", Slot::Friend), ("{blamed}", Slot::Blamed), ("{heir}", Slot::Heir), ("{successor}", Slot::Successor), ("{holder}", Slot::Holder), ("{smith}", Slot::Smith), ("{item}", Slot::Item)] { if b.title.contains(w) || b.text.iter().any(|t| t.contains(w)) { add(s, &mut b.has, &b.open); } }
 }
 fn slots_in(text: &str, e: &mut Vec<String>, w: &str) {
     let mut rest = text;
@@ -97,7 +104,7 @@ fn check(lib: &Library, e: &mut Vec<String>) {
     for s in &lib.steps {
         let w = format!("step {}", s.id);
         if s.id.is_none() || !seen.insert(("step", s.id)) { e.push(format!("{w}: missing or duplicate id")); }
-        if s.note.is_empty() { e.push(format!("{w}: needs a note for the book")); } slots_in(&s.note, e, &w);
+        if s.note.is_empty() && (s.sign.is_some() || s.adds.is_some() || s.ripen > 10) { e.push(format!("{w}: needs a note for the book")); } slots_in(&s.note, e, &w); if s.note.contains('|') && s.note.split(" | ").any(|n| n.is_empty()) { e.push(format!("{w}: empty note")); }
         if let Some(Sign::Say(_, lines)) = &s.sign { if lines.is_empty() { e.push(format!("{w}: nothing to say")); } for l in lines { slots_in(l, e, &w); } }
         if s.sign.is_none() && s.adds.is_none() && s.ripen == 0 { e.push(format!("{w}: does nothing")); }
     }
@@ -107,7 +114,7 @@ fn check(lib: &Library, e: &mut Vec<String>) {
         if b.id.is_none() || !seen.insert(("bloom", b.id)) { e.push(format!("{w}: missing or duplicate id")); }
         if b.title.is_empty() || b.text.is_empty() { e.push(format!("{w}: needs a title and a text")); }
         slots_in(&b.title, e, &w);
-        for t in &b.text { slots_in(t, e, &w); }
+        for t in &b.text { slots_in(t, e, &w); if t.chars().count() > 265 { e.push(format!("{w}: text over 265 characters")); } }
         if b.outs.len() < 3 { e.push(format!("{w}: needs at least three ways out, has {}", b.outs.len())); }
         if !b.outs.iter().any(|o| o.kind == OutKind::Kind) { e.push(format!("{w}: needs a kind way out")); }
         if b.silence.text.is_empty() { e.push(format!("{w}: needs a text for doing nothing")); }

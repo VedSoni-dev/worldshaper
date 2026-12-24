@@ -91,8 +91,9 @@ fn save(path: &Path, w: usize, h: usize, px: &[u8]) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let out = Path::new(args.first().map(String::as_str).unwrap_or(".")); std::fs::create_dir_all(out).unwrap();
-    let mut u = 4; let mut settings = WorldSettings::default(); let mut words: Vec<String> = Vec::new();
-    for a in args.iter().skip(1) { match a.split_once('=') { Some(("px", v)) => u = v.parse().unwrap_or(4), Some(("seed", v)) => settings.seed = v.parse().unwrap_or(settings.seed), _ => words.push(a.clone()) } }
+    let mut u = 4; let mut settings = WorldSettings::default(); let mut words: Vec<String> = Vec::new(); let mut plans: Vec<(String, StructureDef)> = Vec::new();
+    for a in args.iter().skip(1) { match a.split_once('=') { Some(("px", v)) => u = v.parse().unwrap_or(4), Some(("seed", v)) => settings.seed = v.parse().unwrap_or(settings.seed), Some(("plans", v)) => plans = postcard::from_bytes(&std::fs::read(v).unwrap()).unwrap(), _ => words.push(a.clone()) } }
+    if !plans.is_empty() { words = plans.iter().map(|p| p.0.clone()).collect(); }
     let prompts: Vec<String> = if words.is_empty() { PROMPTS.iter().map(|s| s.to_string()).collect() } else { words };
     let reg = Arc::new(ws_content::content().registry.clone());
     let mut land = Land { g: Generator::new(&settings, reg.clone()), cols: HashMap::new(), buf: ColumnBuf::new(ColumnPos::new(0, 0)) };
@@ -101,7 +102,8 @@ fn main() {
     while sites.len() < prompts.len() && r < 4000 { for k in 0..12 { let a = k as f32 / 12.0 * std::f32::consts::TAU + r as f32 * 0.37; let (x, z) = ((a.cos() * r as f32) as i32, (a.sin() * r as f32) as i32); let g = land.g.ground(x, z); if g.water < 0 && sites.len() < prompts.len() && !sites.iter().any(|s| (s.0 - x).abs() < 60 && (s.1 - z).abs() < 60) { sites.push((x, z)); } } r += 45; }
     let mut pics: Vec<(usize, usize, Vec<u8>)> = Vec::new(); let (mut entered, mut interiors, mut floaters) = (0, 0, 0);
     for (n, (words, (ax, az))) in prompts.iter().zip(sites).enumerate() {
-        let made = match ws_create::describe(words, &reg) { Ok(m) => m, Err(e) => { println!("{:2}. \"{words}\" !! {e}", n + 1); continue } };
+        let made = if let Some(p) = plans.iter().find(|p| p.0 == *words) { Ok(ws_create::Made { creation: Creation::Building(p.1.clone()), instability: 0, color: 0, notes: vec![], words: vec![], found: vec![] }) } else { ws_create::describe(words, &reg) };
+        let made = match made { Ok(m) => m, Err(e) => { println!("{:2}. \"{words}\" !! {e}", n + 1); continue } };
         let Creation::Building(def) = &made.creation else { println!("{:2}. \"{words}\" !! not a building: {}", n + 1, made.creation.name()); continue };
         let (bx, by, bz) = (def.size.0 as i32, def.size.1 as i32, def.size.2 as i32);
         let ay = land.g.ground_y(ax, az) + 1;

@@ -47,7 +47,8 @@ fn breed_cap(w: &World, cat: u8) -> u32 { if w.settings.creature_pct == 0 { CELL
 /// creature density: 300 % packs them about 2.5 times as tight as 30 % spreads them thin.
 pub fn spacing(w: &World, base: f32) -> f32 { (base * (100.0 / w.settings.creature_pct.clamp(10, 400) as f32).sqrt()).clamp(base * 0.5, base * 2.0) }
 /// How many of a kind one range feeds, scaled the same way.
-pub fn range_room(w: &World, group_max: u8) -> u32 { ((group_max.max(2) as u32 + 2) * w.settings.creature_pct.clamp(30, 300) as u32 / 100).max(2) }
+/// 0 % means that nothing new walks in, not that there is no room for the young of what is here (same as `breed_cap`).
+pub fn range_room(w: &World, group_max: u8) -> u32 { let pct = if w.settings.creature_pct == 0 { 100 } else { w.settings.creature_pct.clamp(30, 300) }; ((group_max.max(2) as u32 + 2) * pct as u32 / 100).max(2) }
 /// Loaded creatures of every species.
 pub fn creature_total(w: &World) -> u32 { let n = w.creatures.kinds.len(); w.ents.census.iter().take(n).sum() }
 

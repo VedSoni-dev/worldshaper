@@ -100,6 +100,8 @@ impl EchoState {
         while let Some(a) = rest.find('{') { out.push_str(&rest[..a]); let Some(b) = rest[a..].find('}') else { break }; self.word(w, seed, &rest[a + 1..a + b], &mut out); rest = &rest[a + b + 1..]; }
         out.push_str(rest);
         let mut c = out.chars(); let out = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
-        text::clean(&out, limits::LORE_LEN * 2)
+        let mut out = text::clean(&out, limits::LORE_LEN * 2);
+        for v in &ws_content::content().villagers { out = crate::story::once(out, &v.name); } for p in &self.people { if !p.name.is_empty() { out = crate::story::once(out, &p.name); } }
+        out
     }
 }

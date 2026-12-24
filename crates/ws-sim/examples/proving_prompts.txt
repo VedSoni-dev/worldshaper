@@ -1,0 +1,500 @@
+a tiny angry sheep that explodes when touched
+a block that floats and sings at night
+sword made of ice that freezes enemies
+a friendly giant frog with wings
+a small stone house with a red roof and a chimney
+a hat that lets you fly
+wolf that fears fire and howls at the moon
+a bee that makes it rain
+a glowing blue mushroom
+a train made of whales that carries me between two bells, and a law that bells ring at dawn
+a cat that follows me and guards my house
+a shy ghost that only comes out at night
+a purple dragon that breathes fire
+a slime that splits in two when hit
+bread that heals you
+a cake that makes you jump higher
+boots of speed
+a shield that pushes enemies away
+a lantern that never goes out
+a tree that grows gold apples
+a cactus that shoots spikes
+a flower that glows in the dark
+grass that heals animals
+a stone that explodes when hit
+a bouncy red block
+a slippery black block made of ice
+a door that screams
+a spell that turns stone into bread
+a spell that summons chickens
+a spell of healing rain
+a fireball
+a chain lightning spell
+a spell that makes everyone sleep
+a spell that makes flowers grow
+a wizard tower with a pointed roof and a bell
+a castle with a moat
+a cosy cottage with a garden
+a lighthouse
+a huge pyramid
+a snow fort
+a wooden barn full of hay
+a treehouse
+a bridge
+a temple made of gold
+a tall glass tower
+a chicken the size of a house
+a mouse that steals food
+a bear made of honey
+a crab that carries treasure
+a fish that flies
+a snake that poisons whatever it bites
+an owl that gives light
+a horse that runs on water
+a bird that drops eggs that explode
+a cow that gives chocolate milk
+a spider that never attacks
+a pink elephant that is afraid of mice
+a rock monster that sleeps by day
+a butterfly that heals flowers
+a jellyfish that floats in the air and shocks
+a cloud that rains when touched
+a pillow that makes you sleepy
+an axe that chops very fast
+a pickaxe made of diamond
+a bow that shoots fire
+a hammer that throws things into the sky
+a wand that freezes water
+a ring of invisibility
+a cloak that hides you at night
+an umbrella that lets you glide
+a soup that makes you glow
+a pie that poisons whoever eats it
+a potion of strength
+a mushroom that teleports you
+a carnivorous plant that eats animals
+vines that climb walls and spread slowly
+a crystal that hums at noon
+a block that melts in the rain
+a block that burns forever
+a trampoline
+a magnet block that pulls creatures
+a bell that scares monsters
+a statue that wakes at midnight
+an egg that hatches into a dragon
+a snowman that hates summer
+a scarecrow that scares birds
+a robot that builds walls
+a kitten
+a puppy that loves me
+a knight that protects villagers
+a goblin that steals gold
+a troll that turns to stone in daylight
+a vampire that burns in the sun
+a unicorn that heals you when touched
+a phoenix that is reborn when it dies
+a turtle with a house on its back
+a whale that swims through the ground
+a moth that loves fire
+a fox with three tails
+a two headed dog
+a spider with eight red eyes
+an armored rhino with huge horns
+a deer with glowing antlers
+a penguin with a scarf
+a dinosaur with no arms
+a lazy cat that sleeps all day
+a loud parrot
+a smelly purple goat
+a very fast snail
+a heavy balloon
+a ghost ship
+a floating island
+a stone circle that glows at midnight
+a hedge maze
+a haunted house with no windows
+a little hut on stilts
+an igloo
+a tent made of leaves
+a fountain of lava
+a market with a bell tower
+a well of healing water
+a throne made of bones
+a bookshelf that whispers
+a bed made of clouds
+a sword that heals instead of hurting
+a feather that makes you light
+a coin that brings luck
+a mirror that scares ghosts
+a drum that calls the storm
+a flute that makes animals dance
+a rope that is sticky
+a jar of honey
+a snowball that explodes
+a bomb
+a poisonous dart
+a golden crown
+a helmet with horns
+armor made of leaves
+shoes that bounce
+gloves that burn what they touch
+a spell that lifts enemies into the air
+a spell that pushes everything away
+a spell that makes me invisible
+a spell that turns wolves into sheep
+a shield of ice
+a wall of fire
+an earthquake
+a tornado
+a spell that calls a storm
+a spell that clears the sky
+a curse that slows my enemies
+a blessing that makes crops grow
+a beam of light
+a rain of frogs
+a teleport spell
+moss that glows when it rains
+a tree made of glass
+a tree that bleeds honey
+a berry that makes you fast
+corn that pops when it burns
+a pumpkin that laughs at night
+a rose that hurts whoever picks it
+a seed that explodes
+ice that never melts
+sand that glows
+a warm stone
+water that burns
+mud that heals
+a brick that floats
+glass that sings when touched
+a quiet grey stone
+a wolf that is friendly at night
+a wolf that never attacks
+a dog that barks at strangers
+a bat that hates light
+a giant worm that digs
+a duck that lays golden eggs
+a sheep with green wool
+a bull that charges at red
+a lion with a mane of fire
+a monkey that throws fruit
+a frog that jumps very high
+a small dragon that follows me
+an ice golem that freezes water
+a fire sprite that burns trees
+a water spirit that puts out fires
+a tree spirit that makes plants grow
+a cursed doll that makes villagers sad
+a happy cloud that makes villagers happy
+a king crab with a crown
+a beetle made of metal
+a skeleton that hates the sun
+a mimic that looks like a crate
+a mushroom man
+a potato with legs
+a sleepy bear that explodes at dawn
+a hot sheep made of bone that runs from villagers
+a loud white cat made of moss that sings at night
+a red lizard with long legs
+a slow black bee that jumps when hit and splits when it dies
+an orange bird with a long tail that follows me
+a pink horse that eats grass
+a silver fish that attacks wolves
+a sleepy orange owl that hates rain
+a purple owl with a mane
+a magical white bear with big ears
+a tiny moth that glows at night and teleports when hurt
+a red beetle that hates rain
+a slow beetle that explodes when touched
+a shy pink bear made of snow that jumps when hit
+a green bee that howls at the moon and glows at night
+a brittle blue crab that sleeps by day and loves music
+a purple horse that never attacks
+an orange crab with six eyes
+an orange horse that turns into stone at dawn
+a wild green goat with horns
+a fast sheep with no legs
+a tiny wolf that makes flowers grow and guards me
+a sleepy green cat that makes flowers grow and steals food
+a shy lizard that leaves a trail of slime
+a black fox that pulls you closer
+a yellow wolf that heals you when touched and drops feathers
+a magical yellow crab with a mane that glows at night
+a purple goat with spikes that teleports when hurt
+an orange spider with a long tail that eats grass
+a black fish that poisons whatever it bites and makes flowers grow
+a cold turtle with a shell
+a shy yellow turtle made of ice that pulls you closer
+a wild frog with horns that heals you when touched
+a shy red turtle with spikes that heals you when touched
+a cold orange turtle that eats grass
+a yellow snake made of crystal that jumps when hit
+a brave owl with wings that flies
+an armored white turtle with no legs
+a red crab made of lava that eats grass
+a brittle purple spider that glows at night and hates rain
+a cold purple frog made of cloud that pulls you closer
+a holy fish with long legs
+a sleepy red fox with glowing eyes that guards me
+a huge red pig that pulls you closer and follows me
+a blue fox made of cloud that loves music
+an old pink cat with a long tail that follows me
+a green wolf with a long tail that splits when it dies
+an orange bee made of iron that follows me
+a glowing rabbit that flies and scares villagers
+a glowing bee with wings
+a white fish with big ears that fears fire
+a blue rabbit with a shell that swims fast
+a brittle sheep made of ice that pulls you closer
+a cursed blue cat made of glass that scares villagers
+a green dragon made of wood that scares villagers
+a loud fox made of iron that turns into stone at dawn
+a yellow snake with horns
+a white rabbit that howls at the moon and glows at night
+a purple frog with a mane
+an orange bird with long legs
+a hungry orange frog that loves music
+a green pig made of honey that makes flowers grow
+a silver wolf that makes flowers grow and guards me
+a heavy wolf made of stone that heals you when touched
+a purple moth that never attacks and swims fast
+an orange snake with a shell
+a fluffy goat made of ice that teleports when hurt
+an invisible fish made of iron that sings at night
+a sleepy bear made of stone that sleeps by day
+a white frog that sleeps by day
+a purple pig that sings at night
+a wild horse that heals you when touched
+a blue moth with a mane that glows at night
+a silver spider with no legs
+a sticky frog made of moss that follows me
+a shy white beetle that calls its friends when hurt
+a pink crab with a shell
+a cold bird that makes flowers grow
+a friendly wolf that leaves a trail of slime and flies
+a hungry green beetle with wings that fears fire
+a black fish with glowing eyes that turns into stone at dawn
+a sticky fox made of stone that steals food
+an armored lizard with big ears that freezes water
+a sticky red bear made of ice that steals food
+a friendly frog made of glass that scares villagers
+an ice made of cloud that shocks when wet
+a brick made of stone that freezes water nearby
+a red crystal that sings when hit and poisons whoever eats it
+a cactus made of moss that freezes water nearby
+a fast block that freezes water nearby
+a vine that spreads slowly
+a silver grass that slows whoever walks on it
+a crystal that never burns
+an orange flower made of sand that poisons whoever eats it
+a bouncy brick that sings when hit and never burns
+a brave lamp that burns whoever touches it
+a yellow lamp that burns whoever touches it
+an orange cactus that sings when hit and smokes
+a holy crystal that burns whoever touches it and pushes creatures away
+an old moss made of moss that shocks when wet
+a huge tree that throws you into the air
+a sharp cactus that never burns and grows in the rain
+a blue grass made of cloud that smokes
+a green crystal that throws you into the air and poisons whoever eats it
+a mushroom that makes villagers happy and explodes when touched
+a huge mushroom made of crystal that drops honey
+a wild bush that melts in the sun
+a black stone that melts in the sun and drops honey
+a cold flower that smokes
+a brick made of stone that sings when hit
+a sharp block that makes animals sleepy and never burns
+a bush that glows at night and glows at night
+a tiny flower that explodes when touched and poisons whoever eats it
+an armored tree that shocks when wet and drops honey
+a yellow stone that slows whoever walks on it
+an ice that never burns
+a block that glows at night and pushes creatures away
+a cactus that spreads slowly and sings when hit
+a green ice that melts in the sun
+a white moss that calls lightning in a storm and calls lightning in a storm
+a magical tree that spreads slowly and freezes water nearby
+an ice that throws you into the air
+a green brick that burns whoever touches it and glows at night
+an angry vine that spreads slowly and grows in the rain
+an angry flower that glows at night and glows at night
+a pink stone made of stone that spreads slowly
+a sticky crystal that smokes and makes villagers happy
+an orange moss that explodes when touched and drops honey
+a blue bush that spreads slowly and sings when hit
+a sleepy tree that explodes when touched
+a poisonous bush made of iron that makes animals sleepy
+a green vine that spreads slowly
+a blue cactus that grows in the rain
+a stone made of crystal that explodes when touched
+a grass that never burns and burns whoever touches it
+a block made of moss that makes villagers happy
+a crystal that throws you into the air
+a black lamp that pushes creatures away and slows whoever walks on it
+a sleepy pillar made of gold that makes villagers happy
+a purple flower that pushes creatures away
+a bouncy cactus that slows whoever walks on it
+a blue flower made of iron that glows at night
+a lamp that burns whoever touches it and pushes creatures away
+a cursed pillar that makes animals sleepy and makes animals sleepy
+a brittle lamp made of snow that melts in the sun
+a lava axe made of gold that explodes when used
+a pickaxe made of snow that never breaks
+a shovel that makes me faster
+a crystal sword that never breaks
+a hammer that poisons what it hits
+a brave dagger made of gold that scares wolves
+a bow made of lava that never breaks
+a slow shovel made of sand that freezes enemies
+an ice spear that never breaks
+a wood bow that calls lightning
+a cloud hammer that explodes when used
+a fast hammer that pulls enemies closer
+a glass shovel that pulls enemies closer
+a snow bow made of snow that launches what it hits
+a spear made of crystal that poisons what it hits
+a spear made of gold that steals life
+an iron shovel made of crystal that freezes enemies
+a honey sword made of snow that calls lightning
+a bow that steals life
+a spear that heals me
+a hungry dagger that glows in the dark
+a pickaxe that calls lightning
+a spear that launches what it hits
+a dagger that steals life
+a glowing pickaxe that pulls enemies closer
+a fluffy dagger that launches what it hits
+a snow dagger made of moss that pulls enemies closer
+an iron shovel that never breaks
+a sword made of moss that burns enemies
+a dagger that pulls enemies closer
+a cloud pickaxe made of stone that digs very fast
+a hammer made of wood that glows in the dark
+a glowing spear made of lava that digs very fast
+a spear that digs very fast
+a brittle bow made of lava that scares wolves
+an axe made of ice that never breaks
+a loud shovel that heals me
+a snow sword made of bone that makes me faster
+an axe made of ice that steals life
+a brittle axe that steals life
+a gloves that makes you faster
+a yellow helmet that makes you faster
+a armor that keeps you warm
+moss hat that makes you jump higher
+a silver belt that makes you jump higher
+moss cloak that makes you breathe water
+a belt that hides you
+hat that makes you jump higher
+cloak that makes you breathe water
+cloud ring that makes you breathe water
+lava cloak that makes you jump higher
+a yellow belt that glows
+hat that keeps you warm
+white cloak that makes you breathe water
+lava belt that makes you breathe water
+gloves that makes you faster
+a orange helmet that keeps you warm
+a gloves that keeps you warm
+green armor that hides you
+a white ring that makes you breathe water
+a red helmet that heals you slowly
+helmet that makes you faster
+snow belt that burns whoever touches you
+yellow armor that hides you
+armor that makes you breathe water
+yellow boots that hides you
+a silver gloves that makes you breathe water
+boots that makes you faster
+poisonous stew that makes you sleepy
+holy pie that makes you glow
+red berry that makes you faster
+black cake that makes you jump higher
+berry that poisons you
+cake that heals you
+hungry cheese that explodes when eaten
+silver apple that makes you strong
+invisible stew that makes you jump higher
+berry that makes you glow
+red cheese that lets you fly for a while
+hungry potion that makes you faster
+blue stew that makes you glow
+old cookie that makes you strong
+apple that makes you sleepy
+wild bread that heals you
+sharp cheese that heals you
+blue bread that makes you glow
+silent cheese that makes you faster
+orange apple that makes you strong
+blue potion that makes you jump higher
+bread that lets you fly for a while
+pie that makes you glow
+old berry that makes you jump higher
+orange bread that makes you faster
+orange soup that lets you fly for a while
+blue pie that makes you sleepy
+pie that lets you fly for a while
+a spell that makes villagers happy and throws enemies into the air
+a spell that throws enemies into the air and teleports me
+a spell that makes wolves afraid
+a spell that turns water into ice and teleports me
+a spell that poisons a wolf and makes it rain
+a spell that calls lightning and summons bees
+a spell that puts out fires
+a spell that throws enemies into the air
+a spell that makes it snow and makes villagers happy
+a spell that pushes enemies away and summons bees
+a spell that makes it snow and makes animals follow me
+a spell that teleports me
+a spell that summons bees and breaks stone
+a spell that pushes enemies away
+a spell that puts out fires and makes me jump high
+a spell that makes me jump high and throws enemies into the air
+a spell that turns water into ice and makes me jump high
+a spell that makes it rain and makes animals follow me
+a spell that burns enemies
+a spell that makes it rain
+a spell that heals everyone nearby and makes light
+a spell that freezes the ground
+a spell that turns water into ice and heals everyone nearby
+a spell that burns enemies and makes me jump high
+a spell that poisons a wolf and pushes enemies away
+a spell that heals everyone nearby and turns water into ice
+a spell that calls lightning and throws enemies into the air
+a spell that grows trees and makes it rain
+a spell that burns enemies and makes it rain
+a spell that makes animals follow me and makes me jump high
+a spell that makes me jump high
+a spell that makes animals follow me and grows trees
+a spell that breaks stone
+a spell that turns water into ice
+a spell that grows trees
+a big brick windmill with a moat
+a small sandstone windmill with lanterns and a bed
+a tall stone hut with a bed and a flag
+a big stone tower with a hearth
+a green snow tower made of wood
+a small temple with no windows and a bell
+a wide sandstone windmill with windows and a hearth
+a tiny temple with a hearth and a garden
+a huge castle made of sand
+a small stone shrine
+a big windmill with no windows and a bell
+an old hut
+a tall windmill with a fence and no windows
+a huge tomb with a hearth
+a huge ice lighthouse made of iron
+a small wooden castle made of wood
+a wide temple with windows and a bed
+an old tower with a red roof and a flag
+a small ice lighthouse with windows
+a tiny brick tower with a bell and a flag
+a big snow barn with a cellar
+a big stone windmill with a flag
+an old cottage with a bed and lanterns
+an old brick windmill with a flag and no windows
+a red glass barn with a garden
+a tiny hut with a moat
+a huge house with a fence and a flag
+an old ice windmill made of crystal

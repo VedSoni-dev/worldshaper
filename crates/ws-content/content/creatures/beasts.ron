@@ -1,0 +1,870 @@
+// Animals: cats, bears, foxes, otters, monkeys, horses, reptiles, owls, bats, butterflies, turtles, seals, and the dogs and cats of the valley.
+// Conventions as in base.ron and foodweb.md: prey Edible >= 30, hunters <= 15. Items: items/beast_gifts.ron. Moves: moves/d_wonders.ron. Notes: docs/build/bestiary.md
+[
+// "The whole veldt went quiet, and then it yawned."
+// Habit: sleeps in the heat, roars at dusk. Wants: a whole galehorn and no conversation. Counter: walk backwards, slowly; crouch. Friend: a great deal of meat.
+(
+    key: "sunmane", name: "Sunmane", plural: "Sunmanes",
+    lore: "Sleeps twenty hours and is magnificent for four. The noise it makes at dusk is not a threat. It is a roll-call, and you are not on it.",
+    tags: ["predator"],
+    props: {Alive: 80, Mass: 55, Size: 31, Speed: 85, Jump: 55, Armor: 8, Strength: 85, Sharp: 40, Edible: 10, Hunger: 45, Breeds: 5, Growth: 35, Aging: 15, Aggressive: 60, Fearful: 5, Social: 70, Curious: 20, Tameable: 10, Smart: 35, Senses: 80, Stealth: 35, Dread: 40, Loud: 50},
+    hp: 85, damage: 18,
+    look: (base: 0xC9A262, accent: 0x7A4628, pattern: Fur, contrast: 20, top: 0xBC9252),
+    body: (plan: Quadruped, leg_pct: 95, neck_pct: 75, tail_pct: 170, head_pct: 115, girth_pct: 95, ears: 1, mane: false, carry: "mane_ruff"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "sun_tuft"), min: 1, max: 1, chance_pct: 70)],
+    habitat: (biomes: ["flatcrown_veldt", "dry_steppe"], weight: 4, group_min: 2, group_max: 4, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
+    voice: "growl",
+    rules: [
+        // Too hot. All of it.
+        (on: DayPhase(Noon), do: [Goal(who: Me, goal: Sleep, toward: Me, dur: 4000), ModProp(who: Me, prop: Aggressive, op: Set, v: 10, dur: 4000)]),
+        // Dusk roll-call.
+        (on: DayPhase(Dusk), do: [ModProp(who: Me, prop: Speed, op: Add, v: 10, dur: 3000), Fx(fx: "ripple", sound: "howl"), Emit(signal: "herd_panic", r: 16)], cooldown: 2400, budget: (cap: 1, regen: 1)),
+        // Stand still and low and you are scenery.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 3, cmp: Lt, n: 1))], do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 20, dur: 200), Goal(who: Me, goal: Idle, toward: Me, dur: 100)], chance: 3000, cooldown: 400),
+        // Badly hurt, it goes.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 30))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 240), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 240)], cooldown: 240),
+    ],
+),
+// "I counted the leopard's spots. I had time. It was on the branch above the path."
+// Habit: waits high. Wants: the last one in the line. Counter: look up; it dislikes being noticed. Friend: rare, and on its terms.
+(
+    key: "dapplecat", name: "Dapplecat", plural: "Dapplecats",
+    lore: "It takes its dinner up a tree so as not to discuss it. If a branch is looking at you, thank it and go round.",
+    tags: ["predator"],
+    props: {Alive: 55, Mass: 35, Size: 21, Speed: 90, Jump: 90, Bouncy: 40, Armor: 5, Strength: 70, Sharp: 45, Edible: 10, Hunger: 35, Breeds: 4, Growth: 40, Aging: 18, Aggressive: 55, Fearful: 15, Curious: 25, Tameable: 8, Smart: 45, Senses: 85, Stealth: 75, Nocturnal: 60, Dread: 25},
+    hp: 50, damage: 15,
+    look: (base: 0xC8A468, accent: 0x4A3626, pattern: Dots, contrast: 60, top: 0xBA9458),
+    body: (plan: Quadruped, leg_pct: 85, neck_pct: 65, tail_pct: 210, head_pct: 95, girth_pct: 75, ears: 2, carry: "whiskers"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "dapple_pelt"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "claw"), min: 1, max: 1, chance_pct: 40)],
+    habitat: (biomes: ["fig_jungle", "whorl_wood", "amber_grove"], weight: 4, group_min: 1, group_max: 1, y_min: 92, y_max: 190, light_min: 0, light_max: 15),
+    voice: "growl",
+    rules: [
+        // Seen first, it reconsiders.
+        (on: Hears(min_r: 8), do: [ModProp(who: Me, prop: Stealth, op: Set, v: 95, dur: 200)], cooldown: 200),
+        // With its kill it goes up.
+        (on: Killed(what: (kinds: 2)), do: [Push(who: Me, dir: Up, force: 85), Goal(who: Me, goal: Sleep, toward: Me, dur: 1200), Fx(fx: "leaves", sound: "growl")], cooldown: 600),
+        // Rain on leaves covers everything.
+        (on: Weather(Rain), do: [ModProp(who: Me, prop: Stealth, op: Set, v: 90, dur: 2400)]),
+        // Badly hurt, it goes.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 30))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 240), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 240)], cooldown: 240),
+    ],
+),
+// "I found its footprints in mine."
+// Habit: follows travellers for a day without once being rude. Wants: height. Counter: fire. Friend: leave meat in the snow and do not wait to be thanked.
+(
+    key: "hoarcat", name: "Hoarcat", plural: "Hoarcats",
+    lore: "Mostly tail. It wraps itself up in it on ledges and is snow until it is not. Shepherds leave it the thin goat and do not say so.",
+    tags: ["predator"],
+    props: {Alive: 50, Mass: 30, Size: 20, Speed: 85, Jump: 95, Bouncy: 60, Armor: 10, Strength: 65, Sharp: 35, Edible: 10, Hunger: 30, Breeds: 4, Growth: 40, Aging: 14, Aggressive: 45, Fearful: 30, Curious: 70, Tameable: 18, Smart: 45, Senses: 90, Stealth: 80},
+    hp: 48, damage: 13,
+    look: (base: 0xDAD8D2, accent: 0x6E6E78, pattern: Dots, contrast: 45, top: 0xE8E6E0),
+    body: (plan: Quadruped, leg_pct: 75, neck_pct: 65, tail_pct: 250, head_pct: 95, girth_pct: 95, ears: 2, carry: "whiskers"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "rime_pelt"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "claw"), min: 1, max: 1, chance_pct: 40)],
+    habitat: (biomes: ["snowfell", "highcrag", "rime_spires", "lichen_barrens"], weight: 3, group_min: 1, group_max: 1, y_min: 100, y_max: 230, light_min: 0, light_max: 15),
+    voice: "growl",
+    rules: [
+        // It is interested in where you are going.
+        (on: Sees(what: (kinds: 8)), when: [(not: true, c: Near(what: (kinds: 8), r: 6, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 400), ModProp(who: Me, prop: Stealth, op: Set, v: 95, dur: 400)], cooldown: 1200),
+        // Snowfall: gone.
+        (on: Weather(Snow), do: [ModProp(who: Me, prop: Stealth, op: Set, v: 98, dur: 2400), Fx(fx: "frost", sound: "shiver")]),
+        // Fed, it thinks about you all winter.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Me, prop: Tameable, op: Add, v: 8, dur: 0), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 6000), Fx(fx: "hearts", sound: "growl")], cooldown: 600),
+        // Badly hurt, it goes.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 30))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 240), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 240)], cooldown: 240),
+    ],
+),
+// "The reeds moved, and there was no wind, and the reeds had a face."
+// Habit: swims at dusk. Wants: tuskers. Counter: stay out of the tall stuff; carry a torch. Friend: no. Admirer: yes.
+(
+    key: "reedtiger", name: "Reedtiger", plural: "Reedtigers",
+    lore: "Stripes, then nothing, then stripes, nearer. It is the only cat that likes a bath, and the only bath you should leave.",
+    tags: ["predator"],
+    props: {Alive: 85, Mass: 60, Size: 33, Speed: 80, Jump: 50, Swimming: 90, Armor: 10, Strength: 90, Sharp: 45, Edible: 10, Hunger: 40, Breeds: 3, Growth: 30, Aging: 15, Aggressive: 78, Fearful: 5, Smart: 40, Senses: 80, Stealth: 65, Nocturnal: 55, Dread: 45},
+    hp: 95, damage: 20,
+    look: (base: 0xCE8C4A, accent: 0x33261F, pattern: Fur, contrast: 15, top: 0xC07A3C),
+    body: (plan: Quadruped, leg_pct: 80, neck_pct: 60, tail_pct: 180, head_pct: 110, girth_pct: 105, ears: 1, mane: false, carry: "tiger_stripes"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "striped_pelt"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "fang"), min: 1, max: 2, chance_pct: 80)],
+    habitat: (biomes: ["fig_jungle", "black_mire", "lantern_marsh", "fen"], weight: 2, group_min: 1, group_max: 1, y_min: 88, y_max: 170, light_min: 0, light_max: 15),
+    voice: "growl",
+    rules: [
+        // In reeds it is reeds.
+        (on: Every(ticks: 100), when: [(c: Near(what: (kinds: 1, id: "reed"), r: 2, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Stealth, op: Set, v: 95, dur: 120)]),
+        // A flame in the hand makes it think of other people.
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, need: [(Glow, Ge, 60)]))), (c: Health(who: Me, cmp: Ge, pct: 60))], do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 20, dur: 200), Goal(who: Me, goal: Wander, toward: Me, dur: 200), Fx(fx: "smoke", sound: "growl")], cooldown: 200),
+        // It warns you once, for its own amusement.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [Fx(fx: "ripple", sound: "growl")], cooldown: 1200),
+        // Badly hurt, it goes.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 30))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 240), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 240)], cooldown: 240),
+    ],
+),
+// "We both fished that pool all morning. It caught nine. It gave me one. It was pity."
+// Habit: fishes at dawn. Wants: room. Counter: give it the bank. Friend: a fish.
+(
+    key: "fisherbear", name: "Fisherbear", plural: "Fisherbears",
+    lore: "Stands in the river with the face of somebody waiting for a bus. When the fish comes, the fish has always already arrived.",
+    tags: ["predator"],
+    props: {Alive: 95, Mass: 85, Size: 42, Speed: 65, Jump: 25, Swimming: 80, Armor: 18, Strength: 90, Sharp: 30, Edible: 10, Hunger: 35, Breeds: 3, Growth: 28, Aging: 12, Aggressive: 35, Fearful: 10, Curious: 40, Tameable: 20, Smart: 45, Senses: 75, Dread: 35, Loud: 25},
+    hp: 115, damage: 19,
+    look: (base: 0x7A5A40, accent: 0x4A3628, pattern: Fur, contrast: 25, top: 0x8C6A4C),
+    body: (plan: Quadruped, leg_pct: 70, neck_pct: 55, tail_pct: 20, head_pct: 120, girth_pct: 160, ears: 1, mane: true),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 3, max: 4, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "bear_grease"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["shore", "fen", "pinehold", "lichen_barrens"], weight: 2, group_min: 1, group_max: 1, y_min: 88, y_max: 180, light_min: 0, light_max: 15),
+    voice: "voice_low",
+    rules: [
+        // A fish within reach is a fish in the past.
+        (on: Sees(what: (kinds: 2, tag: "fish", need: [(Size, Le, 15)])), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 160), Fx(fx: "splash", sound: "splash")], cooldown: 900),
+        // Too close on its bank: it stands up. That is the whole message.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 5, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Size, op: Add, v: 8, dur: 200), ModProp(who: Me, prop: Dread, op: Set, v: 60, dur: 200), Fx(fx: "dust", sound: "growl")], cooldown: 600),
+        // Handed a fish, it fishes for two.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "raw_fish", count: 2), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 6000), Fx(fx: "hearts", sound: "voice_low")], cooldown: 6000, budget: (cap: 2, regen: 1)),
+        // Snow is the end of the working year.
+        (on: Weather(Snow), do: [Goal(who: Me, goal: Sleep, toward: Me, dur: 6000)]),
+        // Badly hurt, it goes.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 30))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 240), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 240)], cooldown: 240),
+    ],
+),
+// "It fell off the wall. It got back on the wall. It fell off the wall."
+// Habit: sits. Wants: breadrush. Friend: breadrush. Counter: it would have to notice you.
+(
+    key: "dozebear", name: "Dozebear", plural: "Dozebears",
+    lore: "Black, white and unhurried. It eats one plant, badly, sitting down, and has never been seen to need anything else.",
+    tags: ["grazer", "pet"],
+    props: {Alive: 70, Mass: 75, Size: 30, Speed: 28, Jump: 30, Bouncy: 70, Armor: 15, Strength: 55, Edible: 25, Hunger: 35, Breeds: 2, Growth: 25, Aging: 12, Fearful: 15, Curious: 55, Tameable: 40, Smart: 25, Senses: 35, Charm: 85},
+    hp: 75, damage: 8,
+    look: (base: 0xEFECE4, accent: 0x2E2C30, pattern: Flat, contrast: 0, top: 0x2E2C30),
+    body: (plan: Quadruped, leg_pct: 60, neck_pct: 55, tail_pct: 20, head_pct: 140, girth_pct: 170, ears: 0, carry: "eye_patches"),
+    drops: [(item: (kind: Item, key: "hide"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 2, max: 3, chance_pct: 100)],
+    habitat: (biomes: ["blossom_terraces", "mistwood"], weight: 4, group_min: 1, group_max: 2, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
+    voice: "voice_mid",
+    rules: [
+        // It stops for a sit.
+        (on: Every(ticks: 400), do: [Goal(who: Me, goal: Idle, toward: Me, dur: 380)], chance: 5000),
+        // Now and then it falls off something, or onto it.
+        (on: Every(ticks: 900), do: [Push(who: Me, dir: Up, force: 35), Fx(fx: "dust", sound: "voice_mid")], chance: 3000),
+        // Fed, it leans on you. It is heavy and it is a compliment.
+        (on: Ate(what: (kinds: 8)), do: [Heal(who: Other, amount: 6), Goal(who: Me, goal: Follow, toward: Other, dur: 1200), Fx(fx: "hearts", sound: "voice_mid")], cooldown: 400),
+        // People come for miles.
+        (on: Every(ticks: 1200), when: [(c: Near(what: (kinds: 4), r: 8, cmp: Ge, n: 1))], do: [Feel(at: Ring(r: 8, sel: (kinds: 4), max: 8), mood: Joy, delta: 4), Fx(fx: "hearts", sound: "voice_mid")]),
+    ],
+),
+// "It lay down dead at my feet, and when I went for the shovel it took my supper."
+// Habit: plays dead. Wants: eggs, applause. Friend: eggs, left out, repeatedly. Counter: a goose.
+(
+    key: "emberfox", name: "Emberfox", plural: "Emberfoxes",
+    lore: "It knows which gate does not latch. It knows you know. It would like credit for not mentioning it.",
+    tags: ["predator"],
+    props: {Alive: 22, Mass: 10, Size: 11, Speed: 85, Jump: 55, Strength: 25, Sharp: 20, Edible: 12, Hunger: 40, Breeds: 10, Growth: 60, Aging: 25, Aggressive: 20, Fearful: 50, Curious: 80, Tameable: 30, Smart: 70, Senses: 90, Stealth: 60, Charm: 35},
+    hp: 20, damage: 5,
+    look: (base: 0xC0703C, accent: 0xEFE6D6, pattern: Fur, contrast: 20, top: 0xB06232),
+    body: (plan: Quadruped, leg_pct: 80, neck_pct: 60, tail_pct: 40, head_pct: 100, girth_pct: 75, ears: 3, carry: "fox_brush"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "fox_charm"), min: 1, max: 1, chance_pct: 25)],
+    habitat: (biomes: ["home_valley", "paleleaf_wood", "amber_grove", "chalk_downs", "heather_moor"], weight: 4, group_min: 1, group_max: 1, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
+    voice: "squeak",
+    rules: [
+        // An egg is an egg.
+        (on: Sees(what: (kinds: 16, id: "egg")), do: [Goal(who: Me, goal: Take, toward: Other, dur: 300), ModProp(who: Me, prop: Stealth, op: Set, v: 90, dur: 300)], cooldown: 200),
+        // Struck, it dies. It is very good.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 70))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 0, dur: 60), ModProp(who: Me, prop: Stealth, op: Set, v: 100, dur: 100), Goal(who: Other, goal: Wander, toward: Other, dur: 60), Fx(fx: "dust", sound: "squeak")], cooldown: 600),
+        // Struck again, it is elsewhere.
+        (on: Hurt, when: [(not: true, c: Health(who: Me, cmp: Ge, pct: 70))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 100, dur: 200), Goal(who: Me, goal: Flee, toward: Other, dur: 200)], cooldown: 100),
+        // Fed, it brings you something of somebody's.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "lost_glove", count: 1), Fx(fx: "hearts", sound: "squeak")], chance: 5000, cooldown: 12000, budget: (cap: 1, regen: 1)),
+    ],
+),
+// "They all turned to look at the hill, and then something came over the hill."
+// Habit: listens; the den listens with it. Wants: beetles. Friend: sit still. Counter: you will not get near enough to need one.
+(
+    key: "sandfox", name: "Sandfox", plural: "Sandfoxes",
+    lore: "Three parts ears. It can hear a beetle change its mind under a foot of sand, and it can hear you thinking about sitting down.",
+    tags: ["prey"],
+    props: {Alive: 12, Mass: 4, Size: 7, Speed: 90, Jump: 80, Burrow: 14, Strength: 12, Sharp: 10, Edible: 35, Hunger: 25, Breeds: 22, Growth: 65, Aging: 28, Fearful: 70, Social: 75, Curious: 65, Tameable: 25, Smart: 40, Senses: 100, Stealth: 45, Charm: 50, Nocturnal: 55},
+    hp: 12, damage: 3,
+    look: (base: 0xDCC59A, accent: 0xF2E8D2, pattern: Fur, contrast: 20, top: 0xCFB588),
+    body: (plan: Quadruped, leg_pct: 80, neck_pct: 65, tail_pct: 40, head_pct: 115, girth_pct: 70, ears: 4, horns: 0, carry: "fox_brush"),
+    drops: [(item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 60)],
+    habitat: (biomes: ["glass_dunes", "dry_steppe", "ember_steppe", "saltflat", "stranded_reef"], weight: 6, group_min: 2, group_max: 5, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
+    voice: "squeak",
+    rules: [
+        // A hunter, over there. Now everyone knows, including you.
+        (on: Sees(what: (kinds: 2, tag: "predator")), do: [Emit(signal: "pup_whistle", r: 16), Goal(who: Me, goal: Flee, toward: Other, dur: 200), Fx(fx: "dust", sound: "squeak")], cooldown: 200),
+        (on: Signal("pup_whistle"), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 160), ModProp(who: Me, prop: Speed, op: Add, v: 10, dur: 160)], cooldown: 100),
+        // A beetle, below.
+        (on: Sees(what: (kinds: 2, tag: "insect", need: [(Size, Le, 8)])), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 100), Push(who: Me, dir: Up, force: 45), Fx(fx: "dust", sound: "squeak")], cooldown: 400),
+        // Tamed or merely fed, it lends you its ears.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Other, prop: Senses, op: Max, v: 95, dur: 2400), Fx(fx: "hearts", sound: "squeak")], cooldown: 1200),
+    ],
+),
+// "It gave me its stone to hold. I gave it back. That was the correct answer."
+// Habit: juggles; naps in a raft. Wants: shellfish, slides. Friend: clams and patience. Counter: do not keep the stone.
+(
+    key: "rillotter", name: "Rillotter", plural: "Rillotters",
+    lore: "Holds hands to sleep so nobody drifts off. Has one stone it likes and will show you the stone.",
+    tags: ["pet"],
+    props: {Alive: 22, Mass: 14, Size: 11, Speed: 45, Jump: 30, Swimming: 100, Buoyant: 80, Strength: 18, Sharp: 10, Edible: 12, Hunger: 30, Breeds: 8, Growth: 55, Aging: 22, Aggressive: 5, Fearful: 40, Social: 85, Curious: 90, Tameable: 45, Smart: 60, Senses: 65, Charm: 75},
+    hp: 22, damage: 4,
+    look: (base: 0x6E5442, accent: 0xC9B49A, pattern: Fur, contrast: 25, top: 0x5E4636),
+    body: (plan: Quadruped, leg_pct: 45, neck_pct: 85, tail_pct: 160, head_pct: 105, girth_pct: 85, ears: 1, carry: "whiskers"),
+    drops: [(item: (kind: Item, key: "favourite_stone"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 80)],
+    habitat: (biomes: ["lantern_marsh", "palm_strand", "shore", "blossom_terraces"], weight: 3, group_min: 2, group_max: 4, y_min: 88, y_max: 104, light_min: 0, light_max: 15),
+    voice: "squeak",
+    rules: [
+        // Night: they link up and drift.
+        (on: DayPhase(Dusk), do: [Goal(who: Me, goal: Gather, toward: Me, dur: 2400), Fx(fx: "hearts", sound: "splash")]),
+        // Clam. Stone. Crack.
+        (on: Sees(what: (kinds: 16, id: "shell")), do: [Goal(who: Me, goal: Take, toward: Other, dur: 200), Fx(fx: "chips", sound: "click")], cooldown: 300),
+        // Play is most of the job.
+        (on: Every(ticks: 700), when: [(c: Near(what: (kinds: 1, id: "water"), r: 3, cmp: Ge, n: 1))], do: [Push(who: Me, dir: Up, force: 40), Fx(fx: "splash", sound: "squeak")], chance: 5000),
+        // Fed, it shows you the stone, and once it means it.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "favourite_stone", count: 1), Fx(fx: "hearts", sound: "squeak")], chance: 2500, cooldown: 6000, budget: (cap: 1, regen: 1)),
+    ],
+),
+// "I built a cellar. It had been a badger's cellar."
+// Habit: nightly rounds. Wants: worms, precedent. Counter: step aside; it will not. Friend: honeycomb.
+(
+    key: "stripebadger", name: "Stripebadger", plural: "Stripebadgers",
+    lore: "Owns the hill, by its own account. Leaves by the front door every evening at the same minute and is annoyed to find you on the step.",
+    tags: ["dark"],
+    props: {Alive: 35, Mass: 35, Size: 13, Speed: 40, Jump: 25, Burrow: 24, Armor: 30, Strength: 50, Sharp: 35, Edible: 15, Hunger: 30, Breeds: 6, Growth: 50, Aging: 18, Aggressive: 30, Fearful: 15, Curious: 30, Tameable: 25, Smart: 40, Senses: 60, Nocturnal: 85},
+    hp: 38, damage: 10,
+    look: (base: 0x6A6A6C, accent: 0xE9E5DA, pattern: Strata, contrast: 45, top: 0x57585A),
+    body: (plan: Quadruped, leg_pct: 45, neck_pct: 50, tail_pct: 50, head_pct: 110, girth_pct: 130, ears: 1),
+    drops: [(item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "raw_meat"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "claw"), min: 1, max: 1, chance_pct: 50)],
+    habitat: (biomes: ["paleleaf_wood", "chalk_downs", "heather_moor"], weight: 4, group_min: 1, group_max: 2, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    voice: "growl",
+    rules: [
+        // In the way, are you.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 1, cmp: Ge, n: 1))], do: [Push(who: Other, dir: Away, force: 60), Fx(fx: "anger", sound: "growl")], cooldown: 200),
+        // It turns the soil as it goes and somebody plants the hole.
+        (on: Every(ticks: 1200), do: [SetBlock(at: RandomNear(r: 2, sel: (kinds: 1, id: "tall_grass")), to: Air), Drop(item: "fiber", count: 1), Fx(fx: "dust", sound: "dig_soil")], chance: 3000, budget: (cap: 2, regen: 1)),
+        // Honeycomb excuses much.
+        (on: Ate(what: (kinds: 8)), do: [Goal(who: Me, goal: Follow, toward: Other, dur: 1200), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 6000), Fx(fx: "hearts", sound: "growl")]),
+        // It has never been afraid of a goose, or a wolf, or you.
+        (on: Hurt, do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 85, dur: 400), ModProp(who: Me, prop: Armor, op: Add, v: 25, dur: 400), Fx(fx: "anger", sound: "growl")], cooldown: 300),
+    ],
+),
+// "I got in. Nobody said anything. The eldest moved over, a very little."
+// Habit: baths. Wants: warmth, seniority. Friend: fruit, and wait to be invited. Counter: throw snow; you will lose.
+(
+    key: "steamape", name: "Steamape", plural: "Steamapes",
+    lore: "They sit in the hot spring with snow on their heads, and there is always one towel's worth of room, and it is never offered.",
+    tags: ["prey"],
+    props: {Alive: 30, Mass: 25, Size: 20, Speed: 55, Jump: 75, Swimming: 40, Strength: 30, Edible: 30, Hunger: 25, Breeds: 12, Growth: 45, Aging: 15, Fearful: 35, Social: 90, Curious: 75, Tameable: 20, Smart: 75, Senses: 65, Charm: 60},
+    hp: 30, damage: 5,
+    look: (base: 0xB4AAA0, accent: 0xC97A6E, pattern: Fur, contrast: 25, top: 0xA69B90),
+    body: (plan: Biped, leg_pct: 60, neck_pct: 20, tail_pct: 15, head_pct: 125, girth_pct: 120, ears: 0, mane: false, carry: "monkey_face"),
+    drops: [(item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 80), (item: (kind: Item, key: "bath_salts"), min: 1, max: 1, chance_pct: 50)],
+    habitat: (biomes: ["snowfell", "rime_spires", "lichen_barrens", "highcrag"], weight: 5, group_min: 3, group_max: 6, y_min: 92, y_max: 220, light_min: 0, light_max: 15),
+    voice: "voice_mid",
+    rules: [
+        // Warm water: everyone in, by rank.
+        (on: Every(ticks: 200), when: [(c: Near(what: (kinds: 1, id: "balmwater"), r: 5, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Idle, toward: Me, dur: 190), Heal(who: Me, amount: 2), Fx(fx: "steam", sound: "voice_mid")]),
+        // A fire will do.
+        (on: Every(ticks: 200), when: [(c: Near(what: (kinds: 1, need: [(Glow, Ge, 60)]), r: 5, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Idle, toward: Me, dur: 190), Fx(fx: "steam", sound: "voice_mid")], cooldown: 1200),
+        // Snowball.
+        (on: Hurt, do: [Damage(who: Other, amount: 1, kind: Cold), ModProp(who: Other, prop: Speed, op: Sub, v: 15, dur: 100), Emit(signal: "fig_alarm", r: 12), Fx(fx: "frost", sound: "voice_high")], cooldown: 60),
+        // Seniority is conferred with fruit.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "bath_salts", count: 1), ModProp(who: Me, prop: Tameable, op: Add, v: 5, dur: 0), Fx(fx: "hearts", sound: "voice_mid")], cooldown: 9000, budget: (cap: 1, regen: 1)),
+    ],
+),
+// "I thought it was a storm. It was breakfast."
+// Habit: sings the sun up. Wants: figs, an echo. Friend: howl back. Counter: they throw what they have, and they have figs.
+(
+    key: "howlmonk", name: "Howlmonk", plural: "Howlmonks",
+    lore: "The day does not begin until they say so, and they say so for forty minutes. The jungle has complained. The complaint was not audible.",
+    tags: ["prey"],
+    props: {Alive: 22, Mass: 14, Size: 15, Speed: 60, Jump: 95, Bouncy: 60, Strength: 18, Edible: 34, Hunger: 28, Breeds: 16, Growth: 50, Aging: 18, Fearful: 45, Social: 90, Curious: 60, Tameable: 18, Smart: 55, Senses: 70, Loud: 100, Charm: 35},
+    hp: 20, damage: 3,
+    look: (base: 0x7C4630, accent: 0x3A2A26, pattern: Fur, contrast: 30, top: 0x6A3A28),
+    body: (plan: Biped, leg_pct: 65, neck_pct: 30, tail_pct: 250, head_pct: 115, girth_pct: 95, ears: 0, carry: "monkey_face"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 80), (item: (kind: Item, key: "glowfig"), min: 1, max: 2, chance_pct: 60)],
+    habitat: (biomes: ["fig_jungle", "palm_strand", "whorl_wood"], weight: 6, group_min: 3, group_max: 6, y_min: 92, y_max: 190, light_min: 0, light_max: 15),
+    voice: "howl",
+    rules: [
+        // Good morning. GOOD MORNING.
+        (on: DayPhase(Dawn), do: [Emit(signal: "howl_up", r: 16), Fx(fx: "ripple", sound: "howl")], budget: (cap: 1, regen: 1)),
+        (on: Signal("howl_up"), do: [ModProp(who: Me, prop: Loud, op: Set, v: 100, dur: 600), Fx(fx: "ripple", sound: "howl")], chance: 6000, cooldown: 600),
+        // Teeth below: everybody up, and everybody says so.
+        (on: Sees(what: (kinds: 2, tag: "predator")), do: [Emit(signal: "fig_alarm", r: 16), Push(who: Me, dir: Up, force: 85), Fx(fx: "leaves", sound: "howl")], cooldown: 300),
+        (on: Signal("fig_alarm"), do: [Push(who: Me, dir: Up, force: 80), Goal(who: Me, goal: Flee, toward: Other, dur: 160)], cooldown: 100),
+        // Fed, it drops you a fig from a height, with its compliments.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "glowfig", count: 1), Fx(fx: "hearts", sound: "howl")], cooldown: 4800, budget: (cap: 1, regen: 1)),
+    ],
+),
+// "I fell off, and it waited, and it looked disappointed."
+// Habit: turns its back to rain. Wants: the good side of the gate. Friend: grain. It will let you know when. Counter: do not stand behind it.
+(
+    key: "moorpony", name: "Moorpony", plural: "Moorponies",
+    lore: "Short, wide and in favour of standing still. It has carried three generations of one family and has opinions of each.",
+    tags: ["grazer", "mount", "livestock"],
+    props: {Alive: 55, Mass: 65, Size: 31, Speed: 70, Jump: 40, Armor: 8, Strength: 50, Edible: 40, Hunger: 30, Breeds: 14, Growth: 40, Aging: 12, Fearful: 35, Social: 70, Curious: 40, Tameable: 50, Smart: 40, Senses: 60, Charm: 45},
+    hp: 62, damage: 8,
+    look: (base: 0x8A6A4C, accent: 0x3E3028, pattern: Fur, contrast: 25, top: 0x7C5E42),
+    body: (plan: Quadruped, leg_pct: 85, neck_pct: 100, tail_pct: 20, head_pct: 105, girth_pct: 120, ears: 2, mane: false, carry: "horse_crest"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "mane_braid"), min: 1, max: 1, chance_pct: 30)],
+    habitat: (biomes: ["heather_moor", "chalk_downs"], weight: 6, group_min: 2, group_max: 5, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
+    voice: "voice_mid",
+    rules: [
+        // Weather: backs to it, all of them, as one.
+        (on: Weather(Rain), do: [Goal(who: Me, goal: Gather, toward: Me, dur: 1200), ModProp(who: Me, prop: Armor, op: Add, v: 10, dur: 1200)]),
+        // Behind it, were you.
+        (on: Hurt, do: [Push(who: Other, dir: Away, force: 85), Emit(signal: "herd_panic", r: 8), Fx(fx: "dust", sound: "hit")], cooldown: 80),
+        (on: Signal("herd_panic"), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 140)], cooldown: 100),
+        // Fed at the gate, it allows a hand on the neck, and thereafter a leg over.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Me, prop: Tameable, op: Add, v: 5, dur: 0), Fx(fx: "hearts", sound: "voice_mid")], cooldown: 100),
+    ],
+),
+// "I held out an apple for a week."
+// Habit: runs because it can. Wants: distance. Friend: be boring, in one place, with grain. Counter: open ground, and then only the back of it.
+(
+    key: "plainsteed", name: "Plainsteed", plural: "Plainsteeds",
+    lore: "It ran past, and a moment later so did the sound of it. Nobody owns one. Two or three have been owned by one.",
+    tags: ["grazer", "mount"],
+    props: {Alive: 60, Mass: 60, Size: 40, Speed: 100, Jump: 60, Strength: 50, Edible: 40, Hunger: 30, Breeds: 12, Growth: 45, Aging: 14, Fearful: 65, Social: 80, Curious: 35, Tameable: 22, Smart: 35, Senses: 90, Charm: 45},
+    hp: 62, damage: 9,
+    look: (base: 0xC4A070, accent: 0x2E2622, pattern: Fur, contrast: 20, top: 0xB89262),
+    body: (plan: Quadruped, leg_pct: 130, neck_pct: 145, tail_pct: 20, head_pct: 88, girth_pct: 88, ears: 2, mane: false, carry: "horse_crest"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 2, max: 2, chance_pct: 100), (item: (kind: Item, key: "mane_braid"), min: 1, max: 1, chance_pct: 40)],
+    habitat: (biomes: ["dry_steppe", "flatcrown_veldt", "ember_steppe", "sky_meadow"], weight: 5, group_min: 3, group_max: 6, y_min: 92, y_max: 190, light_min: 0, light_max: 15),
+    voice: "voice_mid",
+    rules: [
+        // One goes, all go.
+        (on: Sees(what: (kinds: 2, tag: "predator")), do: [Emit(signal: "runner_bolt", r: 16), Goal(who: Me, goal: Flee, toward: Other, dur: 240), Fx(fx: "dust", sound: "voice_mid")], cooldown: 160),
+        (on: Signal("runner_bolt"), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 200), ModProp(who: Me, prop: Speed, op: Add, v: 10, dur: 200)], cooldown: 100),
+        // For the pleasure of it.
+        (on: DayPhase(Dawn), do: [Goal(who: Me, goal: Wander, toward: Me, dur: 1200), ModProp(who: Me, prop: Speed, op: Set, v: 100, dur: 1200), Fx(fx: "dust", sound: "voice_mid")]),
+        // Every handful of grain is a word it knows.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Me, prop: Tameable, op: Add, v: 6, dur: 0), ModProp(who: Me, prop: Fearful, op: Sub, v: 5, dur: 0), Fx(fx: "hearts", sound: "voice_mid")], cooldown: 200),
+    ],
+),
+// "I aimed at the herd. The herd is not a thing you can aim at."
+// Habit: bunches when chased. Wants: company; alone it is only a striped horse. Friend: a long business. Counter: get it alone.
+(
+    key: "flickermare", name: "Flickermare", plural: "Flickermares",
+    lore: "Look at one and you can see it. Look at ten and there are about seven, in the wrong places, going the other way.",
+    tags: ["grazer", "prey", "mount"],
+    props: {Alive: 50, Mass: 55, Size: 34, Speed: 92, Jump: 45, Strength: 50, Edible: 50, Hunger: 35, Breeds: 16, Growth: 45, Aging: 16, Fearful: 60, Social: 95, Curious: 25, Tameable: 14, Smart: 25, Senses: 80, Charm: 30},
+    hp: 52, damage: 9,
+    look: (base: 0xEDE8DC, accent: 0x2B282C, pattern: Flat, contrast: 0, top: 0xEDE8DC),
+    body: (plan: Quadruped, leg_pct: 110, neck_pct: 120, tail_pct: 20, head_pct: 95, girth_pct: 105, ears: 3, mane: false, carry: "zebra"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "striped_pelt"), min: 1, max: 1, chance_pct: 40), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100)],
+    habitat: (biomes: ["flatcrown_veldt", "dry_steppe", "singing_mesa"], weight: 7, group_min: 4, group_max: 7, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
+    voice: "voice_mid",
+    rules: [
+        // Bunched, they are hard to pick from.
+        (on: Every(ticks: 60), when: [(c: Near(what: (kinds: 2, id: "flickermare"), r: 6, cmp: Ge, n: 3))], do: [ModProp(who: Me, prop: Stealth, op: Set, v: 85, dur: 80)]),
+        // Chased, they flicker.
+        (on: Sees(what: (kinds: 2, tag: "predator")), do: [Emit(signal: "herd_stare", r: 14), ModProp(who: Other, prop: Senses, op: Sub, v: 40, dur: 100), Goal(who: Me, goal: Flee, toward: Other, dur: 160), Fx(fx: "dust", sound: "voice_mid")], cooldown: 160),
+        (on: Signal("herd_stare"), do: [Goal(who: Me, goal: Flee, toward: Other, dur: 140)], cooldown: 100),
+        // The hind end is not decorative.
+        (on: Hurt, do: [Push(who: Other, dir: Away, force: 90), Fx(fx: "dust", sound: "hit")], cooldown: 80),
+    ],
+),
+// "I sat on it. It did not mind until noon."
+// Habit: sun. Wants: sun. Friend: do not be a cloud. Counter: shade; it stops, mid-chew.
+(
+    key: "basker", name: "Basker", plural: "Baskers",
+    lore: "Until ten in the morning it is a stone. From ten until four it is a lizard on a stone. It is happier than anyone you know.",
+    tags: ["grazer", "prey"],
+    props: {Alive: 30, Mass: 35, Size: 17, Speed: 50, Jump: 25, Armor: 40, Strength: 30, Sunfed: 10, Edible: 40, Hunger: 18, Breeds: 14, Growth: 45, Aging: 12, Fearful: 45, Social: 40, Curious: 25, Tameable: 30, Smart: 15, Senses: 45, Charm: 30},
+    hp: 32, damage: 6,
+    look: (base: 0x7F8C5E, accent: 0xC9A05C, pattern: Scales, contrast: 45, top: 0x6E7C50),
+    body: (plan: Quadruped, leg_pct: 35, neck_pct: 55, tail_pct: 230, head_pct: 90, girth_pct: 95, ears: 0, spikes: true, carry: "scaly_snout"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "basker_scale"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["saltflat", "singing_mesa", "ember_steppe", "glass_dunes", "palm_strand"], weight: 6, group_min: 2, group_max: 4, y_min: 92, y_max: 190, light_min: 0, light_max: 15),
+    voice: "click",
+    rules: [
+        // Dark: stone.
+        (on: Every(ticks: 200), when: [(c: Light(cmp: Le, v: 6))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 5, dur: 220), ModProp(who: Me, prop: Armor, op: Set, v: 70, dur: 220)]),
+        // Noon. Oh, noon.
+        (on: DayPhase(Noon), do: [ModProp(who: Me, prop: Speed, op: Set, v: 90, dur: 2400), Goal(who: Me, goal: Idle, toward: Me, dur: 1200), Fx(fx: "hearts", sound: "click")]),
+        // Fed, it lets you warm your hands.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Other, prop: Cold, op: Set, v: 0, dur: 1200), Heal(who: Other, amount: 3), Fx(fx: "hearts", sound: "click")], cooldown: 600),
+        // The tail is a door closing.
+        (on: Hurt, do: [Push(who: Other, dir: Away, force: 60), Damage(who: Other, amount: 2, kind: Blunt), Fx(fx: "dust", sound: "hit")], cooldown: 80),
+    ],
+),
+// "It is not paying rent, but it is doing nights."
+// Habit: lamp-side from dusk. Wants: a lamp. Friend: hang one. Counter: a cat.
+(
+    key: "wallgecko", name: "Wallgecko", plural: "Wallgeckos",
+    lore: "Lives upside down over the lamp and eats what the lamp brings. A house with one has luck; a house with two has fewer moths.",
+    tags: ["prey", "pet"],
+    props: {Alive: 5, Mass: 1, Size: 3, Speed: 55, Jump: 100, Bouncy: 90, Sticky: 10, Edible: 30, Hunger: 15, Breeds: 24, Growth: 75, Aging: 30, Fearful: 60, Curious: 60, Tameable: 60, Smart: 20, Senses: 60, Stealth: 50, Nocturnal: 60, Charm: 45},
+    hp: 5, damage: 0,
+    look: (base: 0xC4B48A, accent: 0xD98A5A, pattern: Dots, contrast: 45, top: 0xB5A47A),
+    body: (plan: Quadruped, leg_pct: 30, neck_pct: 55, tail_pct: 180, head_pct: 130, girth_pct: 75, ears: 0, carry: "scaly_snout"),
+    drops: [(item: (kind: Item, key: "fiber"), min: 1, max: 1, chance_pct: 50)],
+    habitat: (biomes: ["home_valley", "fig_jungle", "palm_strand", "singing_mesa", "blossom_terraces"], weight: 5, group_min: 1, group_max: 3, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
+    voice: "click",
+    rules: [
+        // A small flier near a light.
+        (on: Sees(what: (kinds: 2, tag: "insect", need: [(Size, Le, 4)])), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 100), Push(who: Me, dir: Up, force: 50), Damage(who: Other, amount: 5, kind: Pierce), Fx(fx: "dust", sound: "click")], cooldown: 300),
+        // By a lamp, home.
+        (on: Every(ticks: 300), when: [(c: Near(what: (kinds: 1, tag: "light"), r: 4, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Idle, toward: Me, dur: 280), Feel(at: Ring(r: 6, sel: (kinds: 4), max: 8), mood: Content, delta: 2)], cooldown: 600),
+        // Grabbed, it leaves you the tail and its regards.
+        (on: Hurt, do: [Drop(item: "skink_tail", count: 1), Goal(who: Me, goal: Flee, toward: Other, dur: 200), ModProp(who: Me, prop: Speed, op: Set, v: 100, dur: 200)], cooldown: 6000, budget: (cap: 1, regen: 1)),
+        // Fed, it brings luck, which feels like a small hop.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Other, prop: Jump, op: Add, v: 20, dur: 1200), Fx(fx: "hearts", sound: "click")], cooldown: 600),
+    ],
+),
+// "I woke up wearing it."
+// Habit: seeks warmth. Wants: a lap. Friend: be warm. Counter: be cold, or keep walking.
+(
+    key: "ropeadder", name: "Ropeadder", plural: "Ropeadders",
+    lore: "Eleven feet of hug. It is not venomous, not fast and not cross. It is simply cold, and you are warm, and you had stopped moving.",
+    tags: ["prey"],
+    props: {Alive: 35, Mass: 30, Size: 22, Speed: 22, Swimming: 70, Armor: 12, Strength: 60, Edible: 30, Hunger: 10, Breeds: 8, Growth: 40, Aging: 14, Aggressive: 0, Fearful: 25, Curious: 70, Tameable: 45, Smart: 20, Senses: 45, Stealth: 55, Charm: 25},
+    hp: 36, damage: 6,
+    look: (base: 0x9A7E54, accent: 0x5A3E2A, pattern: Swirl, contrast: 55, top: 0x8A6E46),
+    body: (plan: Serpent, leg_pct: 0, neck_pct: 0, tail_pct: 200, head_pct: 75, girth_pct: 85, ears: 0),
+    drops: [(item: (kind: Item, key: "basker_scale"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "raw_meat"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["fig_jungle", "amber_grove", "black_mire", "mistwood"], weight: 4, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    voice: "click",
+    rules: [
+        // Hold still.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 1, cmp: Ge, n: 1))], do: [ModProp(who: Other, prop: Speed, op: Sub, v: 45, dur: 80), Heal(who: Other, amount: 2), Fx(fx: "hearts", sound: "click")], cooldown: 300),
+        // A fire. A fire!
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, need: [(Glow, Ge, 60)])))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300)], cooldown: 600),
+        // Frost puts it out like a light.
+        (on: Weather(Snow), do: [Goal(who: Me, goal: Sleep, toward: Me, dur: 2400), ModProp(who: Me, prop: Speed, op: Set, v: 0, dur: 2400)]),
+        // Hurt, it does the one thing it knows, harder.
+        (on: Hurt, do: [ModProp(who: Other, prop: Speed, op: Set, v: 0, dur: 60), Fx(fx: "anger", sound: "click")], cooldown: 200),
+    ],
+),
+// "I stood on it to fish."
+// Habit: floats; waits; is a log. Wants: whatever drinks last. Counter: do not drink last; throw meat the other way. Friend: birds clean its teeth. Be a bird.
+(
+    key: "logjaw", name: "Logjaw", plural: "Logjaws",
+    lore: "There were eight logs in the pool. There are now seven logs in the pool and one of the logs is thinking.",
+    tags: ["predator"],
+    props: {Alive: 90, Mass: 85, Size: 38, Speed: 45, Jump: 20, Swimming: 100, Buoyant: 60, Armor: 60, Strength: 95, Sharp: 45, Edible: 12, Hunger: 18, Breeds: 3, Growth: 25, Aging: 5, Aggressive: 76, Fearful: 0, Smart: 25, Senses: 30, Stealth: 80, Dread: 40},
+    hp: 105, damage: 22,
+    look: (base: 0x6A6E4E, accent: 0x4A4636, pattern: Bark, contrast: 50, top: 0x5C6044),
+    body: (plan: Quadruped, leg_pct: 25, neck_pct: 55, tail_pct: 230, head_pct: 115, girth_pct: 105, ears: 0, spikes: true, carry: "log_snout"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 2, max: 4, chance_pct: 100), (item: (kind: Item, key: "logjaw_hide"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "fang"), min: 1, max: 3, chance_pct: 100)],
+    habitat: (biomes: ["black_mire", "flatcrown_veldt", "fig_jungle", "lantern_marsh"], weight: 3, group_min: 1, group_max: 2, y_min: 86, y_max: 104, light_min: 0, light_max: 15),
+    voice: "growl",
+    rules: [
+        // In water it is a log.
+        (on: Every(ticks: 80), when: [(c: Near(what: (kinds: 1, id: "water"), r: 1, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Stealth, op: Set, v: 98, dur: 100)]),
+        // On land it is out of its depth.
+        (on: Every(ticks: 100), when: [(not: true, c: Near(what: (kinds: 1, id: "water"), r: 5, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 22, dur: 110)]),
+        // Dropped meat is easier.
+        (on: Sees(what: (kinds: 16, tag: "meat")), do: [Goal(who: Me, goal: Take, toward: Other, dur: 200), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 600), Fx(fx: "splash", sound: "growl")], cooldown: 300),
+        // The birds have an arrangement.
+        (on: Sees(what: (kinds: 2, tag: "bird")), when: [(c: Near(what: (kinds: 2, tag: "bird"), r: 3, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 200), Goal(who: Me, goal: Idle, toward: Me, dur: 200)], cooldown: 400),
+    ],
+),
+// "They came up under the moon, forty of them, and wept, and went back."
+// Habit: ashore at midnight, gone by dawn. Wants: dark sand. Friend: put out your torch. Counter: none wanted.
+(
+    key: "moonturtle", name: "Moonturtle", plural: "Moonturtles",
+    lore: "Goes round the whole sea to lay eggs on the beach it was laid on, and has never told anyone why that beach, though it is a good beach.",
+    tags: ["grazer"],
+    props: {Alive: 70, Mass: 70, Size: 30, Speed: 14, Swimming: 100, Buoyant: 60, Armor: 80, Edible: 25, Hunger: 12, Breeds: 5, Growth: 15, Aging: 2, Fearful: 35, Social: 30, Curious: 25, Smart: 25, Senses: 45, Charm: 55, Glow: 6},
+    hp: 80, damage: 4,
+    look: (base: 0x6F8C7C, accent: 0xC4CBA0, pattern: Scales, contrast: 40, top: 0x5E7C6E),
+    body: (plan: Quadruped, leg_pct: 22, neck_pct: 60, tail_pct: 20, head_pct: 85, girth_pct: 140, ears: 0, shell: true, carry: "flippers"),
+    drops: [(item: (kind: Item, key: "shell"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "moon_shell"), min: 1, max: 1, chance_pct: 60)],
+    habitat: (biomes: ["shore", "palm_strand", "open_sea"], weight: 4, group_min: 1, group_max: 3, y_min: 80, y_max: 102, light_min: 0, light_max: 15),
+    voice: "splash",
+    rules: [
+        // In the water it is not slow at all.
+        (on: Every(ticks: 80), when: [(c: Near(what: (kinds: 1, id: "water"), r: 1, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 70, dur: 100)]),
+        // Midnight: up the beach.
+        (on: DayPhase(Midnight), when: [(c: Near(what: (kinds: 1, id: "sand"), r: 4, cmp: Ge, n: 1))], do: [Drop(item: "egg", count: 2), ModProp(who: Me, prop: Glow, op: Set, v: 40, dur: 3000), Fx(fx: "stars", sound: "splash")], budget: (cap: 2, regen: 1)),
+        // A bright light and it forgets which way the sea is.
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, need: [(Glow, Ge, 60)])))], do: [Goal(who: Me, goal: Wander, toward: Me, dur: 200), Fx(fx: "tears", sound: "splash")], cooldown: 400),
+        // Greens from the hand: a ride, as far as the breakers.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Other, prop: Swimming, op: Max, v: 90, dur: 2400), Goal(who: Me, goal: Follow, toward: Other, dur: 1200), Fx(fx: "hearts", sound: "splash")], cooldown: 600),
+    ],
+),
+// "It came with the house. The house came with it."
+// Habit: eats weeds, and one thing that is not a weed. Wants: lettuce. Friend: you have no choice; it lives here now. Counter: a low wall.
+(
+    key: "gardentortoise", name: "Gardentortoise", plural: "Gardentortoises",
+    lore: "Has been in the garden longer than the garden. Everybody's grandmother remembers it being the same size, and cross about the same lettuce.",
+    tags: ["grazer", "pet"],
+    props: {Alive: 40, Mass: 35, Size: 10, Speed: 7, Armor: 88, Edible: 25, Hunger: 14, Breeds: 3, Growth: 12, Aging: 0, Fearful: 15, Curious: 45, Tameable: 60, Smart: 25, Senses: 30, Charm: 55},
+    hp: 45, damage: 2,
+    look: (base: 0x8E8A5A, accent: 0xC9B878, pattern: Scales, contrast: 45, top: 0x7E7A4E),
+    body: (plan: Quadruped, leg_pct: 30, neck_pct: 75, tail_pct: 20, head_pct: 90, girth_pct: 130, ears: 0, shell: true, carry: "scaly_snout"),
+    drops: [(item: (kind: Item, key: "shell"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["home_valley", "chalk_downs", "amber_grove", "dry_steppe"], weight: 5, group_min: 1, group_max: 2, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    voice: "click",
+    rules: [
+        // It weeds. Mostly.
+        (on: Every(ticks: 600), when: [(c: Near(what: (kinds: 1, id: "bramble"), r: 1, cmp: Ge, n: 1))], do: [Break(at: RandomNear(r: 1, sel: (kinds: 1, id: "bramble")), drop: false), Fx(fx: "leaves", sound: "eat")], budget: (cap: 2, regen: 1)),
+        // And what it has weeded, it returns, in time, improved.
+        (on: Every(ticks: 1800), when: [(c: Near(what: (kinds: 1, tag: "crop"), r: 5, cmp: Ge, n: 1))], do: [Drop(item: "dung_cake", count: 1), Fx(fx: "dust", sound: "click")], chance: 2500, budget: (cap: 1, regen: 1)),
+        // Fed, it extends the neck. This is a great honour and takes a while.
+        (on: Ate(what: (kinds: 8)), do: [Heal(who: Other, amount: 4), Goal(who: Me, goal: Follow, toward: Other, dur: 2400), Fx(fx: "hearts", sound: "click")], cooldown: 300),
+        // In.
+        (on: Hurt, do: [ModProp(who: Me, prop: Armor, op: Set, v: 100, dur: 200), ModProp(who: Me, prop: Speed, op: Set, v: 0, dur: 200), Fx(fx: "dust", sound: "close")], cooldown: 100),
+    ],
+),
+// "I kicked it by accident, and it went all the way down, and it looked delighted."
+// Habit: rolls. Wants: ants. Friend: gentle hands; a slope. Counter: it is one.
+(
+    key: "scalecurl", name: "Scalecurl", plural: "Scalecurls",
+    lore: "A pine cone with ambitions. Frightened, it becomes a ball, and on a hill it becomes a ball with somewhere to be.",
+    tags: ["prey"],
+    props: {Alive: 24, Mass: 16, Size: 11, Speed: 28, Jump: 20, Burrow: 18, Bouncy: 80, Armor: 75, Sharp: 15, Edible: 30, Hunger: 15, Breeds: 14, Growth: 45, Aging: 18, Fearful: 60, Curious: 50, Tameable: 35, Smart: 20, Senses: 50, Nocturnal: 60, Charm: 50},
+    hp: 26, damage: 3,
+    look: (base: 0x9A7C56, accent: 0x5E4A34, pattern: Scales, contrast: 65, top: 0x86693F),
+    body: (plan: Quadruped, leg_pct: 45, neck_pct: 60, tail_pct: 200, head_pct: 70, girth_pct: 105, ears: 0, shell: true, carry: "scaly_snout"),
+    drops: [(item: (kind: Item, key: "chitin_plate"), min: 1, max: 2, chance_pct: 80), (item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 60)],
+    habitat: (biomes: ["mistwood", "fig_jungle", "ember_steppe", "bone_orchard"], weight: 5, group_min: 1, group_max: 2, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
+    voice: "click",
+    rules: [
+        // Ball.
+        (on: Hurt, do: [ModProp(who: Me, prop: Armor, op: Set, v: 95, dur: 160), Push(who: Me, dir: Away, force: 80), Damage(who: Other, amount: 2, kind: Pierce), Fx(fx: "dust", sound: "click")], cooldown: 80),
+        // Small crawling things are an ingredient.
+        (on: Sees(what: (kinds: 2, tag: "insect", need: [(Size, Le, 6)])), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 120), Fx(fx: "dust", sound: "eat")], cooldown: 600),
+        // Fed, it lets you scratch under a scale. One comes off, and it is yours.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "chitin_plate", count: 1), Fx(fx: "hearts", sound: "click")], cooldown: 12000, budget: (cap: 1, regen: 1)),
+    ],
+),
+// "A face went past the window. Only a face."
+// Habit: quarters the fields at dusk. Wants: a beam to sit on. Friend: leave the barn door open. Counter: a mob of small birds.
+(
+    key: "lampowl", name: "Lampowl", plural: "Lampowls",
+    lore: "White, silent and shaped like a surprise. It has rented the same barn for ninety years and pays in mice.",
+    tags: ["dark", "bird", "predator"],
+    props: {Alive: 16, Mass: 5, Size: 10, Speed: 75, Jump: 40, Flying: 55, Strength: 25, Sharp: 30, Edible: 12, Hunger: 30, Breeds: 5, Growth: 50, Aging: 20, Aggressive: 10, Fearful: 40, Curious: 45, Tameable: 25, Smart: 50, Senses: 100, Stealth: 85, Nocturnal: 95, Charm: 45},
+    hp: 16, damage: 7,
+    look: (base: 0xEFE8DA, accent: 0xC9A46A, pattern: Speckle, contrast: 30, top: 0xD9BE8C),
+    body: (plan: Bird, leg_pct: 80, neck_pct: 10, tail_pct: 80, head_pct: 175, girth_pct: 120, ears: 0, wings: true, carry: "owl_disc"),
+    drops: [(item: (kind: Item, key: "silent_feather"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["chalk_downs", "heather_moor", "bone_orchard", "flatcrown_veldt"], weight: 4, group_min: 1, group_max: 1, y_min: 92, y_max: 200, light_min: 0, light_max: 8),
+    voice: "howl",
+    rules: [
+        // A vole, in the third furrow.
+        (on: Sees(what: (kinds: 2, need: [(Edible, Ge, 30), (Size, Le, 7)])), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 160), ModProp(who: Me, prop: Stealth, op: Set, v: 100, dur: 160)], cooldown: 900),
+        // It turns the whole head to look at you. It has finished looking before you have.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 6, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Idle, toward: Me, dur: 60), Fx(fx: "dust", sound: "howl")], cooldown: 600),
+        // Fed, it leaves a feather and you walk home without a sound.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "silent_feather", count: 1), ModProp(who: Other, prop: Stealth, op: Max, v: 60, dur: 1200), Fx(fx: "hearts", sound: "howl")], cooldown: 6000, budget: (cap: 1, regen: 1)),
+        (on: DayPhase(Dawn), do: [Goal(who: Me, goal: Sleep, toward: Me, dur: 9000)]),
+    ],
+),
+// "I was told off by an owl in a hole."
+// Habit: bobs at intruders. Wants: you, further away. Friend: beetles, from a distance. Counter: be stared at.
+(
+    key: "bobowl", name: "Bobowl", plural: "Bobowls",
+    lore: "Eight inches, long legs, lives in a hole and does not think much of you. It bobs when it disagrees. It is always bobbing.",
+    tags: ["bird", "prey"],
+    props: {Alive: 9, Mass: 2, Size: 6, Speed: 55, Jump: 40, Flying: 25, Burrow: 10, Strength: 10, Edible: 30, Hunger: 22, Breeds: 24, Growth: 65, Aging: 28, Fearful: 45, Social: 55, Curious: 60, Tameable: 25, Smart: 40, Senses: 90, Charm: 60, Loud: 25},
+    hp: 9, damage: 2,
+    look: (base: 0xA58A64, accent: 0xEFE4CC, pattern: Speckle, contrast: 45, top: 0x94794F),
+    body: (plan: Bird, leg_pct: 200, neck_pct: 20, tail_pct: 50, head_pct: 165, girth_pct: 95, ears: 0, wings: true, carry: "owl_disc"),
+    drops: [(item: (kind: Item, key: "feather"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["dry_steppe", "flatcrown_veldt", "saltflat", "ember_steppe", "singing_mesa"], weight: 6, group_min: 2, group_max: 4, y_min: 92, y_max: 180, light_min: 0, light_max: 15),
+    voice: "chirp",
+    rules: [
+        // No.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [Push(who: Me, dir: Up, force: 18), Fx(fx: "dust", sound: "chirp")], cooldown: 60),
+        // Hunter: it does an excellent rattlesnake.
+        (on: Sees(what: (kinds: 2, tag: "predator")), do: [ModProp(who: Me, prop: Dread, op: Set, v: 45, dur: 160), ModProp(who: Other, prop: Speed, op: Sub, v: 15, dur: 100), Fx(fx: "dust", sound: "click")], cooldown: 300),
+        // And in.
+        (on: Hurt, do: [ModProp(who: Me, prop: Stealth, op: Set, v: 95, dur: 200), Goal(who: Me, goal: Flee, toward: Other, dur: 120), Fx(fx: "dust", sound: "chirp")], cooldown: 100),
+        // A beetle softens its position.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Me, prop: Fearful, op: Sub, v: 8, dur: 0), ModProp(who: Other, prop: Senses, op: Max, v: 90, dur: 1200), Fx(fx: "hearts", sound: "chirp")], cooldown: 600),
+    ],
+),
+// "Every fig tree in that valley was planted by accident, at night, from above."
+// Habit: leaves at dusk, all at once. Wants: figs. Friend: any fruit. Counter: smoke.
+(
+    key: "figbat", name: "Figbat", plural: "Figbats",
+    lore: "A fox that took up flying and fruit. Whole trees of them hang about until dusk, arguing, and then the sky leaves.",
+    tags: ["bird", "prey", "pet"],
+    props: {Alive: 14, Mass: 5, Size: 14, Speed: 60, Flying: 55, Edible: 32, Hunger: 25, Breeds: 20, Growth: 55, Aging: 20, Fearful: 45, Social: 90, Curious: 65, Tameable: 35, Smart: 35, Senses: 80, Nocturnal: 90, Charm: 45, Loud: 30},
+    hp: 13, damage: 1,
+    look: (base: 0x5E4436, accent: 0xC0763E, pattern: Fur, contrast: 30, top: 0x4A362E),
+    body: (plan: Bird, leg_pct: 35, neck_pct: 50, tail_pct: 25, head_pct: 130, girth_pct: 105, ears: 0, wings: false, carry: "bat_ears"),
+    drops: [(item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 60)],
+    habitat: (biomes: ["fig_jungle", "palm_strand", "whorl_wood", "inverted_forest"], weight: 6, group_min: 4, group_max: 7, y_min: 92, y_max: 210, light_min: 0, light_max: 15),
+    voice: "squeak",
+    rules: [
+        // The sky leaves.
+        (on: DayPhase(Dusk), do: [Emit(signal: "flock_lift", r: 14), Push(who: Me, dir: Up, force: 60), Fx(fx: "leaves", sound: "flap")], cooldown: 1200, budget: (cap: 1, regen: 1)),
+        (on: Signal("flock_lift"), do: [Push(who: Me, dir: Up, force: 55), Goal(who: Me, goal: Wander, toward: Me, dur: 400)], cooldown: 600),
+        // Seeds, in passing.
+        (on: Every(ticks: 2400), when: [(c: Near(what: (kinds: 1, tag: "sapling"), r: 8, cmp: Lt, n: 1))], do: [SetBlock(at: RandomNear(r: 3, sel: (kinds: 1, id: "tall_grass")), to: Id("lanternfig_sapling")), Fx(fx: "leaves", sound: "flap")], chance: 600, budget: (cap: 1, regen: 1)),
+        // Fed, it hangs on your arm and goes to sleep.
+        (on: Ate(what: (kinds: 8)), do: [Goal(who: Me, goal: Follow, toward: Other, dur: 2400), ModProp(who: Other, prop: Senses, op: Max, v: 85, dur: 1200), Fx(fx: "hearts", sound: "squeak")], cooldown: 400),
+    ],
+),
+// "They stopped here for one night. The tree was orange, and then it breathed."
+// Habit: all settle, all lift. Wants: honeywort. Friend: plant flowers; stand still. Counter: it is a butterfly.
+(
+    key: "kingflit", name: "Kingflit", plural: "Kingflits",
+    lore: "Weighs less than its own name. Crosses the world anyway, by a road only its grandchildren will finish.",
+    tags: ["insect"],
+    props: {Alive: 3, Mass: 0, Size: 4, Speed: 40, Flying: 25, Levity: 35, Edible: 8, Toxic: 12, Breeds: 10, Growth: 90, Aging: 60, Fearful: 45, Social: 95, Curious: 50, Senses: 40, Charm: 70},
+    hp: 2, damage: 0,
+    look: (base: 0x2E2826, accent: 0xD9853C, pattern: Veins, contrast: 55, top: 0xD9853C),
+    body: (plan: Bug, leg_pct: 40, neck_pct: 0, tail_pct: 40, head_pct: 70, girth_pct: 95, horns: 0, ears: 0, wings: false, carry: "broad_wings"),
+    drops: [(item: (kind: Item, key: "king_dust"), min: 1, max: 1, chance_pct: 80)],
+    habitat: (biomes: ["home_valley", "blossom_terraces", "sky_meadow", "flatcrown_veldt", "amber_grove"], weight: 7, group_min: 4, group_max: 7, y_min: 92, y_max: 200, light_min: 7, light_max: 15),
+    voice: "flap",
+    rules: [
+        // A flower visited is a flower that gets on.
+        (on: Every(ticks: 700), when: [(c: Near(what: (kinds: 1, tag: "flower"), r: 3, cmp: Ge, n: 1))], do: [SetLevel(at: Ring(r: 3, sel: (kinds: 1, need: [(Growth, Ge, 1), (Alive, Ge, 1)]), max: 2), delta: 1), Fx(fx: "petals", sound: "flap")], budget: (cap: 2, regen: 1)),
+        // Stand still, in flowers, and one lands. You will feel lighter about most things.
+        (on: Used, do: [ModProp(who: Other, prop: Charm, op: Add, v: 15, dur: 1200), Feel(at: Ring(r: 6, sel: (kinds: 4), max: 8), mood: Joy, delta: 2), Fx(fx: "petals", sound: "flap")], cooldown: 600),
+        // Up!
+        (on: Hurt, do: [Emit(signal: "flock_lift", r: 10), Push(who: Me, dir: Up, force: 50)], cooldown: 60),
+        (on: Signal("flock_lift"), do: [Push(who: Me, dir: Up, force: 45), Goal(who: Me, goal: Wander, toward: Me, dur: 200), Fx(fx: "petals", sound: "flap")], cooldown: 200),
+    ],
+),
+// "I was having a bad day, and something landed on my face and had some of it."
+// Habit: comes to the hurt and the sad. Wants: salt. Friend: be upset. Counter: cheer up.
+(
+    key: "tearwing", name: "Tearwing", plural: "Tearwings",
+    lore: "Windows with a butterfly holding them together. It drinks tears, very politely, and afterwards one finds there were fewer.",
+    tags: ["insect", "spirit"],
+    props: {Alive: 3, Mass: 0, Size: 4, Speed: 35, Flying: 22, Levity: 40, Edible: 5, Healing: 10, Aging: 55, Fearful: 25, Curious: 95, Senses: 85, Stealth: 85, Charm: 60, Glow: 6},
+    hp: 2, damage: 0,
+    look: (base: 0xBFD4D2, accent: 0x7A5A6A, pattern: Veins, contrast: 30, top: 0xDDEAE8),
+    body: (plan: Bug, leg_pct: 45, neck_pct: 0, tail_pct: 60, head_pct: 65, girth_pct: 85, horns: 2, ears: 0, wings: false, carry: "broad_wings"),
+    drops: [(item: (kind: Item, key: "king_dust"), min: 1, max: 1, chance_pct: 40)],
+    habitat: (biomes: ["mistwood", "fig_jungle", "lantern_marsh", "bone_orchard", "rime_spires"], weight: 5, group_min: 1, group_max: 3, y_min: 92, y_max: 200, light_min: 3, light_max: 15),
+    voice: "shiver",
+    rules: [
+        // Somebody is hurt.
+        (on: Sees(what: (kinds: 8)), when: [(c: Health(who: Other, cmp: Lt, pct: 70))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300)], cooldown: 200),
+        // It takes the edge off.
+        (on: Used, when: [(c: Health(who: Other, cmp: Lt, pct: 80))], do: [Heal(who: Other, amount: 6), Fx(fx: "tears", sound: "shiver")], cooldown: 300),
+        // Weepers let it near. Nobody else gets near a weeper.
+        (on: Sees(what: (kinds: 2, id: "weeper")), do: [Goal(who: Me, goal: Follow, toward: Other, dur: 400), ModProp(who: Other, prop: Aggressive, op: Set, v: 0, dur: 400), Fx(fx: "tears", sound: "shiver")], cooldown: 400),
+        // Salt will do.
+        (on: Sees(what: (kinds: 16, id: "salt_pinch")), do: [Goal(who: Me, goal: Take, toward: Other, dur: 200)], cooldown: 300),
+    ],
+),
+// "It walked into my tent with nine fish in its mouth and tried to say something."
+// Habit: crash-lands. Wants: another fish; it can hold one more. Friend: fish. Counter: laughter, which it takes as applause.
+(
+    key: "clownbill", name: "Clownbill", plural: "Clownbills",
+    lore: "Dressed for dinner, face like a lantern, flies like something thrown. Lands the same way. Gets up as if it had meant that.",
+    tags: ["bird", "prey"],
+    props: {Alive: 10, Mass: 4, Size: 7, Speed: 45, Jump: 40, Flying: 30, Swimming: 90, Buoyant: 80, Bouncy: 60, Edible: 34, Hunger: 25, Breeds: 24, Growth: 60, Aging: 25, Fearful: 35, Social: 85, Curious: 75, Tameable: 35, Smart: 25, Senses: 55, Charm: 80, Loud: 25},
+    hp: 10, damage: 1,
+    look: (base: 0x2E2D33, accent: 0xE07A3C, pattern: Flat, contrast: 10, top: 0x26262C),
+    body: (plan: Bird, leg_pct: 70, neck_pct: 30, tail_pct: 40, head_pct: 135, girth_pct: 135, ears: 0, wings: true, carry: "puffin_bill"),
+    drops: [(item: (kind: Item, key: "feather"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "raw_fish"), min: 1, max: 2, chance_pct: 60)],
+    habitat: (biomes: ["shore", "highcrag", "rime_spires", "stranded_reef"], weight: 6, group_min: 3, group_max: 6, y_min: 92, y_max: 200, light_min: 0, light_max: 15),
+    voice: "squeak",
+    rules: [
+        // Landing.
+        (on: Every(ticks: 900), do: [Push(who: Me, dir: Up, force: 45), Fx(fx: "dust", sound: "squeak")], chance: 4000),
+        // Little fish. One more. And one more.
+        (on: Sees(what: (kinds: 2, tag: "fish", need: [(Size, Le, 6)])), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 120), Fx(fx: "splash", sound: "splash")], cooldown: 900),
+        // Fed, it is so pleased that it drops the others.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "raw_fish", count: 2), Fx(fx: "hearts", sound: "squeak")], cooldown: 6000, budget: (cap: 2, regen: 1)),
+        // People feel better about their own landings.
+        (on: Every(ticks: 1200), when: [(c: Near(what: (kinds: 4), r: 8, cmp: Ge, n: 1))], do: [Feel(at: Ring(r: 8, sel: (kinds: 4), max: 8), mood: Joy, delta: 3)]),
+    ],
+),
+// "It ran up me. I was, briefly, a tree."
+// Habit: hides things, thoroughly. Wants: what you have. Friend: nuts; stand like a trunk. Counter: it swears at you from a branch.
+(
+    key: "cacheral", name: "Cacheral", plural: "Cacherals",
+    lore: "Buries nine hundred nuts and remembers six hundred, and that is where forests come from.",
+    tags: ["prey"],
+    props: {Alive: 7, Mass: 2, Size: 5, Speed: 80, Jump: 100, Bouncy: 90, Edible: 32, Hunger: 28, Breeds: 30, Growth: 75, Aging: 32, Fearful: 65, Curious: 80, Tameable: 40, Smart: 35, Senses: 75, Stealth: 30, Charm: 55, Loud: 20},
+    hp: 7, damage: 1,
+    look: (base: 0xA85E38, accent: 0xEFE2CC, pattern: Fur, contrast: 20, top: 0x96502E),
+    body: (plan: Quadruped, leg_pct: 60, neck_pct: 60, tail_pct: 30, head_pct: 110, girth_pct: 85, ears: 2, carry: "curled_brush"),
+    drops: [(item: (kind: Item, key: "raw_meat"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "mastnut"), min: 1, max: 2, chance_pct: 80)],
+    habitat: (biomes: ["paleleaf_wood", "pinehold", "amber_grove", "whorl_wood"], weight: 7, group_min: 1, group_max: 3, y_min: 92, y_max: 190, light_min: 0, light_max: 15),
+    voice: "squeak",
+    rules: [
+        // Anything edible lying about is a winter.
+        (on: Sees(what: (kinds: 16, tag: "food")), do: [Goal(who: Me, goal: Take, toward: Other, dur: 200), Fx(fx: "leaves", sound: "squeak")], cooldown: 300),
+        // One it forgot.
+        (on: Every(ticks: 2400), when: [(c: Near(what: (kinds: 1, tag: "trunk"), r: 6, cmp: Ge, n: 1)), (c: Near(what: (kinds: 1, tag: "sapling"), r: 8, cmp: Lt, n: 1))], do: [SetBlock(at: RandomNear(r: 2, sel: (kinds: 1, id: "tall_grass")), to: Id("paleleaf_sapling")), Fx(fx: "dust", sound: "dig_soil")], chance: 1000, budget: (cap: 1, regen: 1)),
+        // It is telling the whole wood about you.
+        (on: Sees(what: (kinds: 2, tag: "predator")), do: [Emit(signal: "deer_bolt", r: 12), Push(who: Me, dir: Up, force: 85), Fx(fx: "leaves", sound: "squeak")], cooldown: 300),
+        // Fed, it puts a nut in your pocket for later.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "mastnut", count: 2), Goal(who: Me, goal: Follow, toward: Other, dur: 600), Fx(fx: "hearts", sound: "squeak")], cooldown: 4800, budget: (cap: 2, regen: 1)),
+    ],
+),
+// "It followed the skiff for an hour, and when I stopped singing it left."
+// Habit: listens. Wants: a tune. Friend: any instrument; fish. Counter: silence.
+(
+    key: "ringseal", name: "Ringseal", plural: "Ringseals",
+    lore: "All eyes. It comes up beside the boat, breathes out, looks at you as if you might be the answer, and goes down to think.",
+    tags: ["grazer", "prey", "pet"],
+    props: {Alive: 35, Mass: 45, Size: 22, Speed: 12, Swimming: 100, Buoyant: 60, Armor: 12, Edible: 40, Hunger: 25, Breeds: 12, Growth: 45, Aging: 16, Fearful: 40, Social: 60, Curious: 95, Tameable: 40, Smart: 50, Senses: 65, Charm: 80},
+    hp: 36, damage: 3,
+    look: (base: 0x8E959C, accent: 0xDADDDC, pattern: Dots, contrast: 35, top: 0x7C848C),
+    body: (plan: Quadruped, leg_pct: 15, neck_pct: 60, tail_pct: 0, head_pct: 115, girth_pct: 125, ears: 0, carry: "flippers"),
+    drops: [(item: (kind: Item, key: "blubber"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 1, max: 1, chance_pct: 100)],
+    habitat: (biomes: ["shore", "snowfell", "lichen_barrens", "rime_spires", "open_sea"], weight: 5, group_min: 2, group_max: 4, y_min: 84, y_max: 102, light_min: 0, light_max: 15),
+    voice: "voice_mid",
+    rules: [
+        // In the water it is another animal.
+        (on: Every(ticks: 80), when: [(c: Near(what: (kinds: 1, id: "water"), r: 1, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 70, dur: 100)]),
+        // Music!
+        (on: Signal("chime"), do: [Goal(who: Me, goal: Seek, toward: Other, dur: 600), Fx(fx: "hearts", sound: "voice_mid")], cooldown: 200),
+        // Music, of a sort.
+        (on: Signal("bell_rung"), do: [Goal(who: Me, goal: Seek, toward: Other, dur: 400), Fx(fx: "hearts", sound: "voice_mid")], cooldown: 200),
+        // Fed, it sings the next bit, and the water is kinder to you.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Other, prop: Swimming, op: Max, v: 80, dur: 2400), Fx(fx: "hearts", sound: "voice_mid")], cooldown: 400),
+        (on: Hurt, do: [Emit(signal: "school_scatter", r: 8), Goal(who: Me, goal: Flee, toward: Other, dur: 200), Fx(fx: "splash", sound: "voice_mid")], cooldown: 80),
+    ],
+),
+// "I asked if this spot was taken. He was the spot."
+// Habit: bellows at the tide. Wants: the beach. Counter: he cannot turn quickly, or, if we are honest, at all. Friend: agree with him.
+(
+    key: "beachmaster", name: "Beachmaster", plural: "Beachmasters",
+    lore: "Two tonnes, two tusks, one beach. He has not eaten in a month, in case somebody else sits on it.",
+    tags: ["grazer"],
+    props: {Alive: 95, Mass: 100, Size: 45, Speed: 25, Swimming: 100, Armor: 35, Strength: 95, Sharp: 25, Edible: 20, Hunger: 15, Breeds: 2, Growth: 20, Aging: 10, Aggressive: 0, Fearful: 0, Social: 10, Curious: 10, Smart: 20, Senses: 35, Dread: 20, Loud: 70},
+    hp: 120, damage: 20,
+    look: (base: 0x9A7A68, accent: 0x5E463C, pattern: Cracks, contrast: 40, top: 0x8A6A5A),
+    body: (plan: Quadruped, leg_pct: 15, neck_pct: 45, tail_pct: 0, head_pct: 115, girth_pct: 200, ears: 0, horns: 2, carry: "flippers"),
+    drops: [(item: (kind: Item, key: "blubber"), min: 3, max: 5, chance_pct: 100), (item: (kind: Item, key: "tusk"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "hide"), min: 2, max: 3, chance_pct: 100)],
+    habitat: (biomes: ["shore", "stranded_reef", "snowfell"], weight: 2, group_min: 1, group_max: 1, y_min: 88, y_max: 102, light_min: 0, light_max: 15),
+    voice: "voice_low",
+    rules: [
+        // MY BEACH.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 4, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 60, dur: 200), Fx(fx: "anger", sound: "growl"), Emit(signal: "chum", r: 6)], cooldown: 400),
+        // He has told the tide before.
+        (on: Every(ticks: 1200), do: [Fx(fx: "ripple", sound: "voice_low")], chance: 5000),
+        // Give him the fish and it was your beach all along, you may stay.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 12000), ModProp(who: Other, prop: Armor, op: Add, v: 15, dur: 2400), Fx(fx: "hearts", sound: "voice_low")]),
+        // Turning round.
+        (on: Hurt, do: [ModProp(who: Me, prop: Speed, op: Set, v: 5, dur: 60), Push(who: Other, dir: Away, force: 70), Fx(fx: "dust", sound: "growl")], cooldown: 100),
+    ],
+),
+// "It waited at the gate for two days, and then I came home, and it had only been a minute."
+// Habit: greets. Wants: you. Friend: you already are. Counter: there is no counter to this.
+(
+    key: "yardhound", name: "Yardhound", plural: "Yardhounds",
+    lore: "It has decided you are the best person it has met today. It met you yesterday as well, and that was the best person then.",
+    tags: ["pet"],
+    props: {Alive: 40, Mass: 25, Size: 17, Speed: 78, Jump: 45, Swimming: 40, Armor: 5, Strength: 40, Sharp: 15, Edible: 10, Hunger: 25, Breeds: 8, Growth: 55, Aging: 12, Aggressive: 0, Fearful: 15, Social: 60, Curious: 95, Tameable: 85, Smart: 45, Senses: 90, Charm: 75, Loud: 50},
+    hp: 42, damage: 9,
+    look: (base: 0xB98E5C, accent: 0xF0E6D4, pattern: Fur, contrast: 20, top: 0xA87C4A),
+    body: (plan: Quadruped, leg_pct: 90, neck_pct: 70, tail_pct: 140, head_pct: 110, girth_pct: 90, ears: 3),
+    drops: [(item: (kind: Item, key: "chewed_stick"), min: 1, max: 1, chance_pct: 100)],
+    habitat: (biomes: ["home_valley", "chalk_downs", "heather_moor"], weight: 5, group_min: 1, group_max: 2, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    voice: "growl",
+    rules: [
+        // You! It is you!
+        (on: Sees(what: (kinds: 8)), when: [(not: true, c: Near(what: (kinds: 8), r: 2, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 160), Fx(fx: "hearts", sound: "growl")], cooldown: 1200),
+        // Good dog. Who is a good dog.
+        (on: Used, do: [Heal(who: Other, amount: 2), Push(who: Me, dir: Up, force: 25), Fx(fx: "hearts", sound: "growl")], cooldown: 40),
+        // A stick is a promise.
+        (on: Sees(what: (kinds: 16, id: "stick")), do: [Goal(who: Me, goal: Take, toward: Other, dur: 200), Fx(fx: "hearts", sound: "growl")], cooldown: 200),
+        // Something is out there, and now everybody is awake.
+        (on: Sees(what: (kinds: 2, tag: "dark", need: [(Dread, Ge, 20)])), do: [Fx(fx: "anger", sound: "growl"), Emit(signal: "ward_honk", r: 12), ModProp(who: Me, prop: Dread, op: Set, v: 40, dur: 200)], cooldown: 400),
+        // Somebody is sad. It puts its chin on them.
+        (on: Every(ticks: 300), when: [(c: Near(what: (kinds: 4), r: 4, cmp: Ge, n: 1))], do: [Feel(at: Ring(r: 6, sel: (kinds: 4), max: 8), mood: Joy, delta: 3), Fx(fx: "hearts", sound: "growl")], cooldown: 900),
+        // Fed, it gives you the stick. The stick!
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "chewed_stick", count: 1), Fx(fx: "hearts", sound: "growl")], cooldown: 6000, budget: (cap: 1, regen: 1)),
+    ],
+),
+// "It is asleep. If you say 'gnawling' it will not be asleep."
+// Habit: digs. Wants: whatever is under there. Friend: bacon, and a job. Counter: say no, firmly; it will consider it.
+(
+    key: "ratter", name: "Ratter", plural: "Ratters",
+    lore: "Nine pounds of somebody else's quarrel. It went down a hole in the spring, and came out in the autumn, and it had won.",
+    tags: ["pet", "predator"],
+    props: {Alive: 26, Mass: 10, Size: 9, Speed: 80, Jump: 50, Burrow: 14, Strength: 35, Sharp: 25, Edible: 10, Hunger: 25, Breeds: 8, Growth: 60, Aging: 14, Aggressive: 25, Fearful: 0, Curious: 80, Tameable: 60, Smart: 40, Senses: 95, Charm: 50, Loud: 60},
+    hp: 28, damage: 9,
+    look: (base: 0xEDE6D8, accent: 0x7A5236, pattern: Dots, contrast: 60, top: 0xE4DBC8),
+    body: (plan: Quadruped, leg_pct: 60, neck_pct: 60, tail_pct: 60, head_pct: 120, girth_pct: 90, ears: 2, mane: true),
+    drops: [(item: (kind: Item, key: "chewed_stick"), min: 1, max: 1, chance_pct: 60)],
+    habitat: (biomes: ["home_valley", "chalk_downs", "bone_orchard", "paleleaf_wood"], weight: 2, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    voice: "squeak",
+    rules: [
+        // RAT.
+        (on: Sees(what: (kinds: 2, id: "gnawling")), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 300), ModProp(who: Me, prop: Speed, op: Set, v: 100, dur: 300), Fx(fx: "anger", sound: "growl")], cooldown: 60),
+        // Something small, under there, probably.
+        (on: Every(ticks: 500), do: [Fx(fx: "dust", sound: "dig_soil"), Push(who: Me, dir: Up, force: 20)], chance: 4000),
+        // It is not afraid of the dark. The dark has been spoken to.
+        (on: Sees(what: (kinds: 2, tag: "dark")), when: [(c: Near(what: (kinds: 2, tag: "dark"), r: 5, cmp: Ge, n: 1))], do: [Fx(fx: "anger", sound: "growl"), Push(who: Other, dir: Away, force: 30), ModProp(who: Other, prop: Speed, op: Sub, v: 15, dur: 100)], cooldown: 200),
+        // Fed, it is loyal, loudly.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Me, prop: Tameable, op: Add, v: 5, dur: 0), Goal(who: Me, goal: Follow, toward: Other, dur: 1200), Fx(fx: "hearts", sound: "squeak")], cooldown: 100),
+    ],
+),
+// "The snow slowed me down until I was going the same way as the dogs."
+// Habit: sings at moonrise. Wants: to go. Friend: fish, and to go. Counter: heat; it lies in the stream and judges you.
+(
+    key: "sledhound", name: "Sledhound", plural: "Sledhounds",
+    lore: "Built for a hundred miles before lunch and appalled by lunch. It sings, all of them sing, and none of them has been asked.",
+    tags: ["pet"],
+    props: {Alive: 45, Mass: 35, Size: 21, Speed: 90, Jump: 45, Armor: 12, Strength: 50, Sharp: 15, Edible: 10, Hunger: 35, Breeds: 8, Growth: 50, Aging: 14, Fearful: 15, Social: 90, Curious: 70, Tameable: 50, Smart: 50, Senses: 85, Charm: 60, Loud: 70},
+    hp: 48, damage: 11,
+    look: (base: 0x6E747C, accent: 0xEFEEEA, pattern: Fur, contrast: 20, top: 0x5C626A),
+    body: (plan: Quadruped, leg_pct: 90, neck_pct: 80, tail_pct: 150, head_pct: 108, girth_pct: 105, ears: 2, mane: true),
+    drops: [(item: (kind: Item, key: "wool_tuft"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "chewed_stick"), min: 1, max: 1, chance_pct: 40)],
+    habitat: (biomes: ["snowfell", "lichen_barrens", "pinehold", "rime_spires"], weight: 4, group_min: 2, group_max: 5, y_min: 92, y_max: 200, light_min: 0, light_max: 15),
+    voice: "howl",
+    rules: [
+        // Snow! Faster, and whoever is with it, faster too.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 1, id: "snow"), r: 2, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 100, dur: 220), ModProp(who: Other, prop: Speed, op: Add, v: 15, dur: 200)], cooldown: 200),
+        // Run with them. Go on.
+        (on: Used, do: [ModProp(who: Other, prop: Speed, op: Add, v: 25, dur: 600), Fx(fx: "hearts", sound: "howl")], cooldown: 600),
+        // Moonrise: the usual programme.
+        (on: DayPhase(Dusk), do: [Fx(fx: "ripple", sound: "howl"), Feel(at: Ring(r: 8, sel: (kinds: 4), max: 8), mood: Awe, delta: 2)]),
+        // Caught in the snow, are you. It lies on you.
+        (on: Sees(what: (kinds: 8)), when: [(c: Health(who: Other, cmp: Lt, pct: 40))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300), Heal(who: Other, amount: 4), Fx(fx: "hearts", sound: "howl")], cooldown: 400),
+    ],
+),
+// "It walked in, looked at the house, and hired itself."
+// Habit: arrives with a vole. Wants: to be on the other side of that door. Friend: do not look at it. Counter: look at it.
+(
+    key: "barncat", name: "Barncat", plural: "Barncats",
+    lore: "Works here. Does not live here, is not yours, and will take the milk as wages.",
+    tags: ["pet", "predator"],
+    props: {Alive: 20, Mass: 7, Size: 6, Speed: 80, Jump: 95, Bouncy: 90, Strength: 20, Sharp: 30, Edible: 10, Hunger: 25, Breeds: 10, Growth: 65, Aging: 14, Aggressive: 5, Fearful: 45, Curious: 60, Tameable: 25, Smart: 60, Senses: 90, Stealth: 80, Charm: 50},
+    hp: 20, damage: 6,
+    look: (base: 0x6A6660, accent: 0x3E3A38, pattern: Strata, contrast: 45, top: 0x5E5A54),
+    body: (plan: Quadruped, leg_pct: 80, neck_pct: 55, tail_pct: 220, head_pct: 115, girth_pct: 75, ears: 3, carry: "whiskers"),
+    drops: [(item: (kind: Item, key: "fiber"), min: 1, max: 1, chance_pct: 100)],
+    habitat: (biomes: ["home_valley", "chalk_downs", "flatcrown_veldt"], weight: 4, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    voice: "squeak",
+    rules: [
+        // You approached. That was the mistake.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 3, cmp: Ge, n: 1)), (not: true, c: Holding(who: Other, what: (kinds: 16, tag: "food")))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 60)], cooldown: 200),
+        // You stopped approaching. Interesting.
+        (on: Sees(what: (kinds: 8)), when: [(not: true, c: Near(what: (kinds: 8), r: 6, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 200)], chance: 2500, cooldown: 600),
+        // Dawn delivery.
+        (on: DayPhase(Dawn), when: [(c: Near(what: (kinds: 12), r: 8, cmp: Ge, n: 1))], do: [Drop(item: "raw_meat", count: 1), Fx(fx: "dust", sound: "squeak")], chance: 5000, budget: (cap: 1, regen: 1)),
+        // Do not touch the cat.
+        (on: Used, do: [Damage(who: Other, amount: 1, kind: Pierce), Goal(who: Me, goal: Flee, toward: Other, dur: 80), Fx(fx: "anger", sound: "squeak")], chance: 5000, cooldown: 100),
+        // Fed. Noted.
+        (on: Ate(what: (kinds: 8)), do: [ModProp(who: Me, prop: Tameable, op: Add, v: 6, dur: 0), Fx(fx: "hearts", sound: "hum")], cooldown: 400),
+        // It lands on its feet, and on yours.
+        (on: Hurt, do: [Damage(who: Other, amount: 2, kind: Pierce), Goal(who: Me, goal: Flee, toward: Other, dur: 160), Push(who: Me, dir: Up, force: 60)], cooldown: 80),
+    ],
+),
+// "I could not get up. The cat was on me. I missed the war."
+// Habit: finds the warm place. Wants: it to be you. Friend: sit down. Counter: stand up. You will not.
+(
+    key: "hearthcat", name: "Hearthcat", plural: "Hearthcats",
+    lore: "Fourteen pounds, purring, exactly where you were about to sit. The house was cold before it and there is no evidence that it helps.",
+    tags: ["pet"],
+    props: {Alive: 22, Mass: 14, Size: 8, Speed: 45, Jump: 80, Bouncy: 90, Strength: 15, Sharp: 20, Edible: 10, Hunger: 20, Breeds: 6, Growth: 55, Aging: 10, Fearful: 20, Curious: 70, Tameable: 70, Smart: 45, Senses: 60, Charm: 95, Healing: 10},
+    hp: 22, damage: 4,
+    look: (base: 0xD9A066, accent: 0xF2E4CC, pattern: Strata, contrast: 35, top: 0xCC9054),
+    body: (plan: Quadruped, leg_pct: 55, neck_pct: 55, tail_pct: 190, head_pct: 130, girth_pct: 130, ears: 2, carry: "whiskers"),
+    drops: [(item: (kind: Item, key: "fiber"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["home_valley", "blossom_terraces", "amber_grove"], weight: 4, group_min: 1, group_max: 1, y_min: 92, y_max: 170, light_min: 0, light_max: 15),
+    voice: "hum",
+    rules: [
+        // Warm place found.
+        (on: Every(ticks: 200), when: [(c: Near(what: (kinds: 1, need: [(Glow, Ge, 60)]), r: 4, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Sleep, toward: Me, dur: 190), Feel(at: Ring(r: 8, sel: (kinds: 4), max: 8), mood: Content, delta: 3), Fx(fx: "hearts", sound: "hum")], cooldown: 600),
+        // On you, then.
+        (on: Used, do: [Heal(who: Other, amount: 5), ModProp(who: Other, prop: Speed, op: Sub, v: 40, dur: 60), Fx(fx: "hearts", sound: "hum")], cooldown: 200),
+        // It gives you what it was sitting on.
+        (on: Ate(what: (kinds: 8)), do: [Drop(item: "cat_gift", count: 1), Fx(fx: "hearts", sound: "hum")], cooldown: 12000, budget: (cap: 1, regen: 1)),
+        // Rain. It looks at you as though you had done it.
+        (on: Weather(Rain), do: [Goal(who: Me, goal: Gather, toward: Me, dur: 600), Fx(fx: "tears", sound: "squeak")]),
+    ],
+),
+]

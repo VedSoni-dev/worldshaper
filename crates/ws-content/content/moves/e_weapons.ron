@@ -1,0 +1,50 @@
+#![enable(unwrap_variant_newtypes)]
+// Strings of three blows, one per way of holding a thing. Chosen by the held item's icon, then by how it handles
+// (crates/ws-sim/src/moves_player.rs `string_of`). dmg, cd and poise are percentages of the weapon's own. The third is the finisher:
+// it counts as heavy (breaks a raised shield) and pays for itself with a longer recovery. `guard` = percent of a frontal blow held.
+[
+Weapon(key: "fist", name: "Fists", guard: 0, steps: [
+    (name: "Jab", dmg: 90, cd: 80, poise: 80, lunge: 0.2),
+    (name: "Other hand", dmg: 100, cd: 80, poise: 100, lunge: 0.2),
+    (name: "Haymaker", dmg: 170, cd: 150, poise: 260, push: 45, lunge: 0.5, shake: 12)]),
+Weapon(key: "blade", name: "Blade", icons: ["blade"], guard: 55, steps: [
+    (name: "Cut", dmg: 95, cd: 90, poise: 90, arc: 80, lunge: 0.2),
+    (name: "Return", dmg: 100, cd: 90, poise: 100, arc: 110, lunge: 0.2),
+    (name: "Long cut", dmg: 145, cd: 140, poise: 190, push: 35, arc: 150, lunge: 0.6, shake: 14)]),
+Weapon(key: "dagger", name: "Knife", icons: ["dagger", "claws", "mitts", "chisel"], guard: 30, steps: [
+    (name: "In", dmg: 90, cd: 85, poise: 60, lunge: 0.4),
+    (name: "And out", dmg: 90, cd: 85, poise: 60, lunge: 0.1),
+    (name: "Twice, quickly", dmg: 110, cd: 150, poise: 130, lunge: 0.6, hits: 2, shake: 8)]),
+Weapon(key: "spear", name: "Spear", icons: ["spear", "harpoon", "fork"], guard: 45, steps: [
+    (name: "Point", dmg: 100, cd: 95, poise: 90, pierce: 0.6, lunge: 0.2),
+    (name: "Point again", dmg: 100, cd: 95, poise: 100, pierce: 0.6, lunge: 0.3),
+    (name: "Run through", dmg: 145, cd: 145, poise: 180, push: 30, pierce: 1.6, lunge: 0.9, shake: 14)]),
+Weapon(key: "maul", name: "Maul", icons: ["maul", "hammer", "rammer"], guard: 40, steps: [
+    (name: "Swing", dmg: 100, cd: 100, poise: 170, push: 30, arc: 90, shake: 10),
+    (name: "Backswing", dmg: 105, cd: 100, poise: 190, push: 35, arc: 110, shake: 12),
+    (name: "Straight down", dmg: 160, cd: 150, poise: 340, push: 60, arc: 60, lunge: 0.3, status: Daze, shake: 34)]),
+Weapon(key: "axe", name: "Axe", icons: ["axe", "billhook"], guard: 35, steps: [
+    (name: "Chop", dmg: 100, cd: 95, poise: 120, arc: 60),
+    (name: "Cross chop", dmg: 105, cd: 95, poise: 130, arc: 80),
+    (name: "Split", dmg: 155, cd: 150, poise: 260, push: 25, arc: 50, lunge: 0.4, status: Sunder, shake: 24)]),
+Weapon(key: "staff", name: "Staff", icons: ["staff", "crook", "stick", "wand"], guard: 65, steps: [
+    (name: "Tap", dmg: 90, cd: 85, poise: 110, arc: 90),
+    (name: "Other end", dmg: 95, cd: 85, poise: 130, arc: 120),
+    (name: "All the way round", dmg: 130, cd: 145, poise: 220, push: 70, arc: 330, shake: 14)]),
+Weapon(key: "scythe", name: "Scythe", icons: ["scythe", "sickle"], guard: 25, steps: [
+    (name: "Mow", dmg: 85, cd: 100, poise: 80, arc: 170),
+    (name: "Mow back", dmg: 90, cd: 100, poise: 90, arc: 170),
+    (name: "The whole row", dmg: 130, cd: 150, poise: 170, push: 20, arc: 240, lunge: 0.4, status: Slow, shake: 14)]),
+Weapon(key: "flail", name: "Flail", icons: ["flail"], guard: 20, steps: [
+    (name: "Round", dmg: 90, cd: 90, poise: 120, arc: 140),
+    (name: "And round", dmg: 100, cd: 90, poise: 140, arc: 160),
+    (name: "And down", dmg: 155, cd: 155, poise: 280, push: 40, arc: 70, status: Daze, shake: 26)]),
+Weapon(key: "whip", name: "Whip", icons: ["whip"], guard: 0, steps: [
+    (name: "Flick", dmg: 90, cd: 90, poise: 50, pierce: 0.8),
+    (name: "Flick back", dmg: 90, cd: 90, poise: 50, arc: 120),
+    (name: "Crack", dmg: 130, cd: 145, poise: 150, push: 20, pierce: 1.4, status: Slow, shake: 10)]),
+Weapon(key: "tool", name: "Whatever is to hand", icons: ["pick", "spade", "hoe", "rake", "torch", "plough"], guard: 35, steps: [
+    (name: "Whack", dmg: 95, cd: 95, poise: 100),
+    (name: "Whack again", dmg: 100, cd: 95, poise: 110),
+    (name: "And stay down", dmg: 145, cd: 150, poise: 220, push: 35, lunge: 0.3, shake: 18)]),
+]

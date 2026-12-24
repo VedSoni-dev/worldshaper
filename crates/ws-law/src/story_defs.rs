@@ -93,7 +93,7 @@ pub struct ThreadDef { pub a: Sym, pub b: Sym, pub line: String }
 /// Something worked out: a card that appears once enough of its threads are tied.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct TruthDef { pub key: Sym, pub title: String, pub text: String, pub sketch: Sym, pub needs: Vec<(Sym, Sym)>, pub min: u8 }
+pub struct TruthDef { pub key: Sym, pub title: String, pub text: String, pub sketch: Sym, pub needs: Vec<(Sym, Sym)>, pub min: u8, /** leaves that must have been found before the chronicler will say it */ pub leaves: u8 }
 
 /// A pool of the chronicler's lines for one occasion. `{slots}` are filled by the caller.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]

@@ -11,6 +11,7 @@ mod governor;
 mod headless;
 mod hero;
 mod offer;
+mod beginner;
 mod host;
 mod icon;
 mod input;

@@ -77,7 +77,7 @@ pub fn creature(b: &mut Builder, d: &BodyDef, pal: &Pal, p: &Pose) {
     let (k, size) = measured(d);
     // twitch: time runs in jerks, so every motion of the body stutters, and now and then the whole thing snaps a little
     let mut p = *p;
-    if d.twitch > 0 { let tw = d.twitch as f32 / 100.0; let hz = 30.0 - 24.0 * tw; let held = (p.t * hz).floor() / hz; p.t = p.t + (held - p.t) * tw.min(1.0); p.phase = { let q = 6.2832 / (4.0 + 12.0 * (1.0 - tw)); p.phase + ((p.phase / q).floor() * q - p.phase) * tw };
+    if d.twitch > 0 { let tw = d.twitch as f32 / 100.0; let hz = 30.0 - 24.0 * tw; let held = (p.t * hz).floor() / hz; p.t = p.t + (held - p.t) * tw.min(1.0); p.phase = { let q = TAU / (4.0 + 12.0 * (1.0 - tw)); p.phase + ((p.phase / q).floor() * q - p.phase) * tw };
         let snap = hash01((p.t * 1.7) as u32 ^ p.seed); if snap > 1.0 - 0.25 * tw { p.head_yaw += (hash01(p.seed ^ (p.t * 1.7) as u32 ^ 91) - 0.5) * 1.6 * tw; } }
     b.mouth = d.mouth; b.face = None;
     let lift = d.hover as f32 * 0.1 * (1.0 - p.a(Anim::Dead)) + if d.hover > 0 { (p.t * 1.3).sin() * 0.04 } else { 0.0 };
@@ -104,6 +104,8 @@ pub fn eyes(b: &mut Builder, d: &BodyDef, pal: &Pal, f: &Face, y: f32, z: f32, g
     let shine = if d.glow_eyes { 1.0 } else { b.shine * 0.8 };
     let wrong = pal.dread > 0.5 && !pal.cute;
     let (col, em) = if d.glow_eyes { (pal.glow_col, 190) } else if shine > 0.15 { (mix(pal.eye, if wrong { 0xE8E4D8 } else { 0xD8E8A8 }, shine), (shine * 150.0) as u8) } else { (pal.eye, 0) };
+    // gentle ones keep their own dark eyes at night, with a spark in each: only the others stare back white
+    let soft = pal.cute && !d.glow_eyes; let (near_col, near_em) = if soft { (pal.eye, 0) } else { (col, em) };
     if b.lod >= 1 {
         // too far for a face: two points of light are all that is left, and all that is needed
         if shine > 0.3 { for s in [-1.0f32, 1.0] { if n == 1 && s > 0.0 { break; } b.put(bx([if n == 1 { 0.0 } else { s * gap }, y, z], [r * 1.5, r * 1.5, 0.02], col).r(1.0).em(em.max(120)).fl(F_NO_SHADOW)); } }
@@ -118,11 +120,13 @@ pub fn eyes(b: &mut Builder, d: &BodyDef, pal: &Pal, f: &Face, y: f32, z: f32, g
             else { b.put(dc([x, y, z], r * 1.15, r * 1.2, SH_DISC, if em > 0 { col } else { 0xE9E3D6 }).em(em)); b.put(dc([x, y, z + 0.001], r * 0.2, r * 0.22, SH_DISC, 0x07060A)); }
             return;
         }
+        let (col, em) = (near_col, near_em);
         match f.closed {
             1 => b.put(dc([x, y - r * 0.2, z], r * 1.05, r * 0.6, SH_ARC, col).pr(0.9, 0.05, 0.0, 0.0).em(em)),
             2 => b.put(dc([x, y, z], r * 1.05, r * 0.6, SH_ARC, col).pr(-1.0, 0.08, 0.0, 0.0).em(em)),
             _ => b.put(dc([x, y, z], r * f.wide, r * f.wide * 1.12, SH_EYE, col).pr(f.look.x, f.look.y, f.lid, f.tilt * side).em(em).fl(F_GLOSS)),
         }
+        if soft && f.closed == 0 && shine > 0.2 { b.put(dc([x - r * 0.28, y + r * 0.34, z + 0.0015], r * 0.3, r * 0.34, SH_DISC, 0xFFF2CC).em((shine * 90.0) as u8)); }
     };
     if n == 1 { one(b, 0.0, y, r * 1.5, 0.0); return; }
     one(b, -gap, y, r, -1.0); one(b, gap, y, r, 1.0);
@@ -648,11 +652,11 @@ mod tests {
             let n = count(&d, &pose); assert!((6..=96).contains(&n), "{plan:?} {a:?}: {n} parts");
         } } }
     }
-    /// The drawn body must be about as tall as the sim's hit box, for every shipped species (crests, ears and horns may stick out).
+    /// The drawn body must be about as tall as the sim's hit box, for every shipped species (crests, ears, horns and worn things may stick out; the plans `measured` sizes by width are not asked).
     #[test] fn shipped_species_fit_their_hit_box() {
         let reg = &ws_content::content().registry; let mut bad = Vec::new();
-        for d in &reg.species { let plain = BodyDef { horns: 0, ears: 0, mane: false, spikes: false, wings: false, ..d.body };
-            if matches!(plain.plan, BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug | BodyPlan::Ray | BodyPlan::Crab | BodyPlan::Person) { continue; }
+        for d in &reg.species { let plain = BodyDef { horns: 0, ears: 0, mane: false, spikes: false, wings: false, veil: 0, heads: 0, hover: 0, carry: Sym::NONE, ..d.body };
+            if matches!(plain.plan, BodyPlan::Fish | BodyPlan::Serpent | BodyPlan::Bug | BodyPlan::Ray | BodyPlan::Crab | BodyPlan::Person | BodyPlan::Centipede | BodyPlan::Worm | BodyPlan::Spider | BodyPlan::Swarm | BodyPlan::Jelly | BodyPlan::Mask) { continue; }
             let mut out = Vec::new(); let mut b = Builder::new(&mut out, 4096, Xf::ID, 1.0); creature(&mut b, &plain, &Pal::from_look(&d.look, &d.props), &Pose::still(1, 0.0));
             let top = out.iter().filter(|p| p.flags & 255 == 0 && p.half[0].max(p.half[2]) > 0.03).map(|p| p.pos[1] + p.half[1]).fold(0.0f32, f32::max); let want = sim_height(&plain);
             if (top / want - 1.0).abs() > 0.2 { bad.push(format!("{} {:?}: drawn {top:.2} m, hit box {want:.2} m", d.key, plain.plan)); } }

@@ -46,6 +46,8 @@ impl UiHost {
     pub fn enter_game(&mut self) { self.game.close(); self.home.close_all(); }
     /// A sheet (New World, My Worlds, Settings...) covers most of the Home backdrop.
     pub fn sheet_open(&self) -> bool { self.home.screen().is_some() }
+    /// The first-run card is on screen.
+    pub fn greeting(&self) -> bool { self.data.first_run && self.home.greeting() }
     pub fn take_copy(&mut self) -> Option<String> { self.copy.take() }
     pub fn draw(&self) -> Option<&DrawList> { self.drawn.then(|| self.ui.draw_list()) }
     pub fn atlas(&self) -> &[u8] { self.ui.atlas() }

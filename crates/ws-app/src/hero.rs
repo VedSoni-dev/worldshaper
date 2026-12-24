@@ -1,7 +1,6 @@
 //! The live cinematic behind the Home menu: a director that walks a list of shots over the real world.
 //! It only decides (camera, sky, who is on stage, what forms); terrain, light, creatures and effects are drawn by the
 //! ordinary renderer from the ordinary data. Hook-in and tuning: docs/build/hero.md.
-#![allow(dead_code)] // until `game.rs` calls it (docs/build/hero.md)
 #[path = "hero_cast.rs"] pub mod cast;
 #[path = "hero_shots.rs"] pub mod shots;
 #[path = "hero_title.rs"] pub mod title;
@@ -35,7 +34,8 @@ const MIST_PEAK: f32 = 0.10;
 const FADE_IN: f32 = 1.6;
 /// Never keep the menu on a blank cover longer than this, whatever the meshing says.
 const LOAD_LIMIT: f32 = 9.0;
-const INK: [u8; 3] = [9, 11, 15];
+/// The launch cover: the dawn haze the first shot opens in, high sky over horizon. Never black.
+const DAWN: [[u8; 3]; 2] = [[199, 193, 216], [234, 214, 178]];
 const SPARK: u32 = 0xF6C56A;
 
 pub struct HeroIn<'a> {
@@ -53,6 +53,8 @@ pub struct HeroIn<'a> {
     pub staged: bool,
     /// A sheet hides most of the scene.
     pub covered: bool,
+    /// The first-run card stands in the lower left.
+    pub greeting: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -88,7 +90,7 @@ impl Hero {
     pub fn new() -> Hero {
         Hero { phase: Phase::Idle, world: 0, stage: None, cast: Cast::empty(), builds: [None, None], stash: FxHashMap::default(),
             at: 0, t: 0.0, clock: 0.0, load_t: 0.0, fade: 0.0, entered: 0, came_by_cut: false, cue_at: 0, site_at: 0, emit_acc: Vec::with_capacity(8),
-            snap: Snapshot::default(), draws: Vec::with_capacity(4), cover: 1.0, cut_cover: 0.0, cover_rgb: [INK; 2], sampled: false,
+            snap: Snapshot::default(), draws: Vec::with_capacity(4), cover: 1.0, cut_cover: 0.0, cover_rgb: DAWN, sampled: false,
             par: Vec2::ZERO, lift: 0.0, flash: 0.0, tint: (Vec3::ONE, Vec3::ONE, 1.0, 1.0), seed: 0x5EED,
             cam: Camera { pos: Vec3::new(0.0, 120.0, 0.0), yaw: 0.0, pitch: 0.0, fov_deg: 50.0, third_person: false },
             fx_shock: Sym::new("shock"), fx_spark: Sym::new("spark"), fx_motes: Sym::new("glow_motes"), people_sent: false }
@@ -111,10 +113,9 @@ impl Hero {
     }
 
     /// Home is on screen but there is no world yet: only the cover.
-    pub fn waiting(&mut self, _dt: f32) {
+    pub fn waiting(&mut self, size: [f32; 2]) {
         self.cover = 1.0; self.cut_cover = 0.0;
-        self.draws.clear();
-        self.draws.push(flat(Rect::new(-16.0, -16.0, 1.0e5, 1.0e5), INK, 1.0));
+        self.draws.clear(); self.draws.push(haze(size, 1.0));
     }
 
     /// Home is being left for the world: take everything the hero built out of the mesh data. Safe to call twice.
@@ -250,6 +251,8 @@ impl Hero {
         eye += right * (self.par.x * amp) - Vec3::Y * (self.par.y * amp * 0.5);
         let (yaw, pitch) = aim(eye, look);
         let off = (shot.frame_x * (fov.to_radians() * 0.5).tan() * aspect).atan();
+        // The very first launch has a card in the lower left: the word stands above and beside it.
+        let (off, pitch) = if i.greeting { let th = (fov.to_radians() * 0.5).tan(); (((shot.frame_x + 0.10) * th * aspect).atan(), pitch - (0.30 * th).atan()) } else { (off, pitch) };
         let cam = Camera { pos: eye, yaw: crate::camera::wrap_angle(yaw - off), pitch, fov_deg: fov, third_person: false };
         self.cam = cam;
 
@@ -258,9 +261,10 @@ impl Hero {
         if !running {
             for b in self.builds.iter_mut().flatten() { b.update(0.0, meshes, now); }
             let col = BlockPos::from_vec(eye).column();
-            let meshed = meshes.progress(col) >= 0.985 && renderer.pending_uploads() < 6;
+            // the first moments are in mist, so the near land is enough
+            let meshed = meshes.progress_within(col, 2) >= 0.98 && renderer.pending_uploads() < 24;
             let built = self.builds[0].as_ref().is_none_or(|b| b.ready()) || self.load_t > 4.0;
-            if (meshed && built && self.load_t > 0.15) || self.load_t > LOAD_LIMIT { self.phase = Phase::Running; }
+            if (meshed && built && self.load_t > 0.15) || self.load_t > LOAD_LIMIT { log::info!("home scene ready after {:.2} s (land {meshed}, word {built})", self.load_t); self.phase = Phase::Running; }
         }
 
         // ---- the mist of a cut ----
@@ -389,7 +393,7 @@ impl Hero {
             let a = (self.cut_cover * 255.0) as u8; let [c0, c1] = self.cover_rgb;
             self.draws.push(Draw::Box { r: full, radius: 0.0, fill: [c0[0], c0[1], c0[2], a], fill2: [c1[0], c1[1], c1[2], a], border: [0; 4], border_w: 0.0, clip: Rect::EVERYTHING });
         }
-        if self.cover > 0.003 { self.draws.push(flat(full, INK, self.cover)); }
+        if self.cover > 0.003 { self.draws.push(haze(i.size, self.cover)); }
         HeroOut { cam, focus, cut }
     }
 
@@ -434,9 +438,9 @@ impl Hero {
     }
 }
 
-fn flat(r: Rect, c: [u8; 3], a: f32) -> Draw {
-    let c = [c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8];
-    Draw::Box { r, radius: 0.0, fill: c, fill2: c, border: [0; 4], border_w: 0.0, clip: Rect::EVERYTHING }
+fn haze(size: [f32; 2], a: f32) -> Draw {
+    let a = (a.clamp(0.0, 1.0) * 255.0) as u8; let [t, b] = DAWN;
+    Draw::Box { r: Rect::new(-2.0, -2.0, size[0] + 4.0, size[1] + 4.0), radius: 0.0, fill: [t[0], t[1], t[2], a], fill2: [b[0], b[1], b[2], a], border: [0; 4], border_w: 0.0, clip: Rect::EVERYTHING }
 }
 
 /// Average colour of the upper and the lower half of the right side of the last frame (the menu is on the left).

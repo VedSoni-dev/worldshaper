@@ -49,13 +49,14 @@ impl Grid {
 }
 
 /// The plan of a building: which cells are rooms, where their floor is, what is missing.
-pub struct Plan { pub g: Grid, pub k: Vec<Kind>, /** thin lamps do not stop a walker */ lamp_thin: Vec<bool>, /** passable cells walled on at least three sides */ pub walled: Vec<(i32, i32, i32)>, /** walled cells someone can stand in */ pub stand: Vec<(i32, i32, i32)> }
+pub struct Plan { pub g: Grid, pub k: Vec<Kind>, /** thin lamps do not stop a walker */ lamp_thin: Vec<bool>, /** a fence bars the way but makes no room */ fence: Vec<bool>, /** passable cells walled on at least three sides */ pub walled: Vec<(i32, i32, i32)>, /** walled cells someone can stand in */ pub stand: Vec<(i32, i32, i32)> }
 impl Plan {
     pub fn of(d: &StructureDef, reg: &Registry) -> Plan { Plan::read(Grid::of(d), reg) }
     fn read(g: Grid, reg: &Registry) -> Plan {
         let k = g.kinds(reg);
         let lamp_thin: Vec<bool> = g.pal.iter().map(|key| reg.block_by_key(*key).is_some_and(|b| matches!(b.shape, Shape::Torch | Shape::Hanging) || b.props.get(Prop::Solid) < 50)).collect();
-        let mut p = Plan { g, k, lamp_thin, walled: vec![], stand: vec![] };
+        let fence: Vec<bool> = g.pal.iter().map(|key| reg.block_by_key(*key).is_some_and(|b| b.shape == Shape::Fence)).collect();
+        let mut p = Plan { g, k, lamp_thin, fence, walled: vec![], stand: vec![] };
         p.scan(); p
     }
     fn kind(&self, x: i32, y: i32, z: i32) -> Kind { self.k.get(self.g.at(x, y, z) as usize).copied().unwrap_or(Kind::Empty) }
@@ -64,7 +65,7 @@ impl Plan {
     pub fn open(&self, x: i32, y: i32, z: i32) -> bool { !self.solid(x, y, z) && self.kind(x, y, z) != Kind::Fluid }
     /// Something to stand on under this cell: a block of the building, or the ground it sits on.
     fn footing(&self, x: i32, y: i32, z: i32) -> bool { self.solid(x, y - 1, z) || y == self.g.sink as i32 }
-    fn ray(&self, x: i32, y: i32, z: i32, dx: i32, dz: i32) -> bool { let (mut cx, mut cz) = (x + dx, z + dz); while self.g.inb(cx, y, cz) { if self.solid(cx, y, cz) || self.kind(cx, y, cz) == Kind::Door { return true; } cx += dx; cz += dz; } false }
+    fn ray(&self, x: i32, y: i32, z: i32, dx: i32, dz: i32) -> bool { let (mut cx, mut cz) = (x + dx, z + dz); while self.g.inb(cx, y, cz) { if (self.solid(cx, y, cz) && !self.fence.get(self.g.at(cx, y, cz) as usize).copied().unwrap_or(false)) || self.kind(cx, y, cz) == Kind::Door { return true; } cx += dx; cz += dz; } false }
     fn scan(&mut self) {
         self.walled.clear(); self.stand.clear();
         let g = &self.g;
@@ -79,7 +80,10 @@ impl Plan {
         let mut keep: Vec<(i32, i32, i32)> = Vec::new();
         let mut levels: Vec<i32> = self.stand.iter().map(|c| c.1).collect(); levels.sort_unstable(); levels.dedup();
         for y in levels { let n = self.stand.iter().filter(|c| c.1 == y).count(); if n >= 4 { keep.extend(self.stand.iter().filter(|c| c.1 == y)); } }
-        self.stand = keep;
+        // the ledge along the top of a wall, under the slope of a roof, is nobody's room
+        let floor = keep.iter().map(|c| c.1).min().unwrap_or(0);
+        let low: Vec<(i32, i32, i32)> = keep.iter().copied().filter(|c| c.1 == floor || self.open(c.0, c.1 + 1, c.2)).collect();
+        self.stand = low;
         let stand = &self.stand;
         self.walled.retain(|c| stand.iter().any(|s| s.0 == c.0 && s.2 == c.2 && c.1 >= s.1 && c.1 <= s.1 + 3));
     }
@@ -123,9 +127,11 @@ impl Plan {
                 if n * 100 >= total * 88 { Verdict::Kept } else { broken("part of it hangs in the air") }
             }
             _ if !self.has_room() => Verdict::Untested,
-            Facet::Floor => { let n = self.stand.iter().filter(|c| self.solid(c.0, c.1 - 1, c.2)).count(); if n * 10 >= self.stand.len() * 8 { Verdict::Kept } else { broken("the room has bare earth for a floor") } }
-            Facet::Roof => { let n = self.stand.iter().filter(|c| self.covered(c.0, c.1, c.2)).count(); if n * 10 >= self.stand.len() * 9 { Verdict::Kept } else { broken("rain comes straight in") } }
-            Facet::Headroom => { let n = self.stand.iter().filter(|c| self.open(c.0, c.1 + 1, c.2)).count(); if n * 10 >= self.stand.len() * 8 { Verdict::Kept } else { broken("you would have to crawl") } }
+            Facet::Floor => { let inside: Vec<_> = self.stand.iter().filter(|c| self.covered(c.0, c.1, c.2)).collect(); let of = if inside.len() >= 4 { inside } else { self.stand.iter().collect() }; let n = of.iter().filter(|c| self.solid(c.0, c.1 - 1, c.2)).count(); if n * 10 >= of.len() * 8 { Verdict::Kept } else { broken("the room has bare earth for a floor") } }
+            // a yard inside the walls may be open to the sky as long as there are rooms beside it
+            Facet::Roof => { let n = self.stand.iter().filter(|c| self.covered(c.0, c.1, c.2)).count(); if n * 10 >= self.stand.len() * 9 || (self.stand.len() >= 60 && n >= 16) { Verdict::Kept } else { broken("rain comes straight in") } }
+            // low eaves are fine where there is a middle to stand up in
+            Facet::Headroom => { let n = self.stand.iter().filter(|c| self.open(c.0, c.1 + 1, c.2)).count(); if n * 10 >= self.stand.len() * 8 || (n >= 3 && n * 10 >= self.stand.len() * 3) { Verdict::Kept } else { broken("you would have to crawl") } }
             Facet::Lit => { let lit = self.walled.iter().any(|c| { (-2..=2).any(|dx| (-1..=2).any(|dy| (-2..=2).any(|dz| self.kind(c.0 + dx, c.1 + dy, c.2 + dz) == Kind::Glow))) }); if lit { Verdict::Kept } else { broken("it is pitch dark inside at night") } }
             Facet::Door => { let seen = self.reach(); let (sx, sz) = (g.sx as i32, g.sz as i32); if self.stand.iter().any(|c| seen[(c.0 + sx * (c.2 + sz * c.1)) as usize]) { Verdict::Kept } else { broken("there is no way in") } }
             _ => Verdict::Untested,
@@ -212,13 +218,92 @@ pub fn fix_facet(d: &mut StructureDef, f: Facet, reg: &Registry) -> Option<Strin
     Some(note.to_string())
 }
 
-/// Add or take away a named part ("with a chimney", "no door").
+/// How a named part shows in the plan. None = `promise::building_part` has the answer.
+pub fn has_part(d: &StructureDef, part: PartKind, reg: &Registry) -> Option<bool> {
+    let p = Plan::of(d, reg);
+    match part { PartKind::Roof if p.has_room() => Some(p.check(Facet::Roof).kept()), PartKind::Floor if p.has_room() => Some(p.check(Facet::Floor).kept()), PartKind::Wall => Some(p.solids() > 0), _ => None }
+}
+fn glassy(b: &BlockDef) -> bool { b.tags.iter().any(|t| t.as_str() == "glass") || b.shape == Shape::Pane || (b.props.get(Prop::Opaque) < 40 && b.props.get(Prop::Solid) >= 50 && b.shape == Shape::Cube) }
+impl Plan {
+    /// Free corners of the room at floor level, best first: walls on two sides, away from the way in, not already used.
+    fn corners(&self) -> Vec<(i32, i32, i32)> {
+        let way = self.way_in().map(|w| w.1); let floor = self.stand.iter().map(|c| c.1).min().unwrap_or(0);
+        let mut v: Vec<((i32, i32, i32), i32)> = self.stand.iter().copied().filter(|c| c.1 == floor && self.k.get(self.g.at(c.0, c.1, c.2) as usize) == Some(&Kind::Empty) && self.open(c.0, c.1 + 1, c.2) && Some(*c) != way)
+            .map(|c| (c, 20 * [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter(|dd| self.solid(c.0 + dd.0, c.1, c.2 + dd.1)).count() as i32 - 30 * [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter(|dd| self.kind(c.0 + dd.0, c.1, c.2 + dd.1) == Kind::Door).count() as i32 + way.map(|w| (w.0 - c.0).abs() + (w.2 - c.2).abs()).unwrap_or(0))).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0))); v.into_iter().map(|x| x.0).collect()
+    }
+    /// The highest solid cell nearest the middle: where a flag, a bell or a chimney goes.
+    fn summit(&self) -> Option<(i32, i32, i32)> {
+        let g = &self.g; let (cx, cz) = (g.sx as i32 / 2, g.sz as i32 / 2);
+        (0..g.sz as i32).flat_map(|z| (0..g.sx as i32).map(move |x| (x, z))).filter_map(|(x, z)| (0..g.sy as i32).rev().find(|y| self.solid(x, *y, z)).map(|y| (x, y, z))).max_by_key(|c| (c.1, -((c.0 - cx).abs() + (c.2 - cz).abs()), c.0, c.2))
+    }
+}
+impl Grid {
+    /// `n` cells of untouched ground on every side.
+    pub fn grow_out(&mut self, n: usize) -> bool {
+        if self.sx + 2 * n > 40 || self.sz + 2 * n > 40 { return false; }
+        let (nx, nz) = (self.sx + 2 * n, self.sz + 2 * n); let mut v = vec![0u8; nx * self.sy * nz];
+        for y in 0..self.sy { for z in 0..self.sz { for x in 0..self.sx { v[x + n + nx * (z + n + nz * y)] = self.v[x + self.sx * (z + self.sz * y)]; } } }
+        self.sx = nx; self.sz = nz; self.v = v; true
+    }
+}
+
+/// Add or take away a named part ("with a chimney", "no door", "no windows").
 pub fn fix_part(d: &mut StructureDef, part: PartKind, wanted: bool, reg: &Registry) -> Option<String> {
+    let mut p = Plan::of(d, reg);
+    let done = |p: Plan, d: &mut StructureDef, s: &str| { p.g.write(d); Some(s.to_string()) };
     match (part, wanted) {
         (PartKind::Door, true) => fix_facet(d, Facet::Door, reg),
-        (PartKind::Light, true) => { let mut p = Plan::of(d, reg); if p.has_room() { return fix_facet(d, Facet::Lit, reg); } let lamp = first(reg, &["lantern", "torch", "lumen"])?; let slot = p.g.slot(lamp, reg)?; let (x, z) = (p.g.sx as i32 / 2, p.g.sz as i32 / 2); let y = (0..p.g.sy as i32).rev().find(|y| p.solid(x, *y, z))? + 1; if y as usize >= p.g.sy && !p.g.grow_up() { return None; } p.g.set(x, y, z, slot); p.g.write(d); Some("a lamp was set on top".into()) }
+        (PartKind::Light, true) => { if p.has_room() { return fix_facet(d, Facet::Lit, reg); } let lamp = first(reg, &["lantern", "torch", "lumen"])?; let slot = p.g.slot(lamp, reg)?; let (x, y, z) = p.summit()?; if y + 1 >= p.g.sy as i32 && !p.g.grow_up() { return None; } p.g.set(x, y + 1, z, slot); done(p, d, "a lamp was set on top") }
         (PartKind::Roof, true) => fix_facet(d, Facet::Roof, reg), (PartKind::Floor, true) => fix_facet(d, Facet::Floor, reg),
-        (PartKind::Door, false) => { let mut g = Grid::of(d); let k = g.kinds(reg); let wall = wall_block(&Plan::of(d, reg))?; let slot = g.slot(wall, reg)?; let mut any = false; for i in g.v.iter_mut() { if k.get(*i as usize) == Some(&Kind::Door) { *i = slot; any = true; } } if !any { return None; } g.write(d); Some("the door was walled up".into()) }
+        (PartKind::Door, false) => { let wall = wall_block(&p)?; let slot = p.g.slot(wall, reg)?; let mut any = false; let k = p.k.clone(); for i in p.g.v.iter_mut() { if k.get(*i as usize) == Some(&Kind::Door) { *i = slot; any = true; } } if !any { return None; } done(p, d, "the door was walled up") }
+        // take a part away: its blocks become wall (windows) or nothing
+        (_, false) => {
+            let gone: Vec<bool> = p.g.pal.iter().map(|k| reg.block_by_key(*k).is_some_and(|b| match part { PartKind::Window => glassy(b), PartKind::Bell => b.role == BlockRole::Bell, PartKind::Bed => b.role == BlockRole::Bed, PartKind::Fence => b.shape == Shape::Fence, PartKind::Hearth => b.station == StationKind::Hearth, PartKind::Crate => b.role == BlockRole::Crate, PartKind::Moat => b.props.get(Prop::Fluid) > 0, PartKind::Garden => b.tags.iter().any(|t| matches!(t.as_str(), "plant" | "flower" | "crop")), PartKind::Light => b.props.get(Prop::Glow) >= 30, _ => false })).collect();
+            let to = if part == PartKind::Window { let plain: Vec<u8> = p.g.v.iter().copied().filter(|i| p.k.get(*i as usize) == Some(&Kind::Solid) && !gone[*i as usize]).collect(); let mut n = [0u32; 64]; for i in plain { n[i as usize & 63] += 1; } let best = (0..64).max_by_key(|i| (n[*i], std::cmp::Reverse(*i)))?; if n[best] == 0 { return None; } best as u8 } else { p.g.slot(Sym::new("air"), reg)? };
+            let mut any = false; for i in p.g.v.iter_mut() { if gone.get(*i as usize) == Some(&true) { *i = to; any = true; } }
+            if !any { return None; }
+            // the palette keeps no trace of it
+            for (i, g) in gone.iter().enumerate() { if *g && i != to as usize { p.g.pal[i] = p.g.pal[to as usize]; } }
+            done(p, d, if part == PartKind::Window { "the windows were walled up" } else { "it was taken out" })
+        }
+        (PartKind::Window, true) => {
+            let glass = first(reg, &["clearpane", "saltglass", "glasstone"])?; let slot = p.g.slot(glass, reg)?; let mut n = 0;
+            for c in p.stand.clone() { for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { let (x, y, z) = (c.0 + dx, c.1 + 1, c.2 + dz); if n < 8 && (c.0 + c.2) % 2 == 0 && p.solid(x, y, z) && p.solid(x, y - 1, z) && p.open(x + dx, y, z + dz) && !p.stand.contains(&(x + dx, y - 1, z + dz)) { p.g.set(x, y, z, slot); n += 1; } } }
+            if n == 0 { None } else { done(p, d, "windows were let into the walls") }
+        }
+        (PartKind::Bed | PartKind::Hearth | PartKind::Crate, true) => { let key = match part { PartKind::Bed => &["bedroll"][..], PartKind::Hearth => &["hearth"], _ => &["crate"] }; let slot = p.g.slot(first(reg, key)?, reg)?; let c = *p.corners().first()?; p.g.set(c.0, c.1, c.2, slot); done(p, d, "it was put in a corner of the room") }
+        (PartKind::Bell | PartKind::Flag | PartKind::Chimney | PartKind::Turret, true) => {
+            let (x, y, z) = p.summit()?; let need = match part { PartKind::Bell => 1, PartKind::Flag => 5, _ => 3 };
+            while (p.g.sy as i32) < y + 1 + need { if !p.g.grow_up() { return None; } }
+            match part {
+                PartKind::Bell => { let s = p.g.slot(first(reg, &["bell"])?, reg)?; p.g.set(x, y + 1, z, s); }
+                PartKind::Flag => { let post = p.g.slot(first(reg, &["paleleaf_log", "pine_log", "plank"])?, reg)?; let cloth = p.g.slot(first(reg, &["wool", "dyed_wool", "thatch"])?, reg)?; for i in 1..=5 { p.g.set(x, y + i, z, post); } let dx = if x + 3 <= p.g.sx as i32 { 1 } else { -1 }; for i in 1..=2 { for j in 4..=5 { p.g.set(x + dx * i, y + j, z, cloth); } } }
+                _ => { let s = p.g.slot(first(reg, &["brick", "stonework", "stone"])?, reg)?; for i in 1..=3 { p.g.set(x, y + i, z, s); } }
+            }
+            done(p, d, "it was set on the highest point")
+        }
+        (PartKind::Fence | PartKind::Garden | PartKind::Moat, true) => {
+            let way = p.way_in().map(|w| w.0); let ring = if part == PartKind::Moat { 3 } else { 2 };
+            if !p.g.grow_out(ring) { return None; }
+            let (sx, sz, s) = (p.g.sx as i32, p.g.sz as i32, p.g.sink as i32); let r = ring as i32;
+            // the way in, carried on to the new edge: left free, or bridged
+            let gate = way.map(|w| { let (x, z) = (w.0 + r, w.2 + r); if z <= r { (x, -1) } else if z >= sz - 1 - r { (x, 1) } else if x <= r { (-1, z) } else { (1, z) } });
+            let free = |x: i32, z: i32| match (gate, way) { (Some((gx, -1)), Some(_)) => (x - gx).abs() <= 1 && z < sz / 2, (Some((gx, 1)), Some(w)) if w.2 + r >= sz - 1 - r => (x - gx).abs() <= 1 && z > sz / 2, (Some((-1, gz)), _) => (z - gz).abs() <= 1 && x < sx / 2, (Some((1, gz)), _) => (z - gz).abs() <= 1 && x > sx / 2, _ => z < r && (x - sx / 2).abs() <= 1 };
+            if part == PartKind::Moat {
+                if p.g.sink == 0 && !p.g.grow_down() { return None; }
+                let y = p.g.sink as i32 - 1; let water = p.g.slot(first(reg, &["water"])?, reg)?; let plank = p.g.slot(first(reg, &["plank", "stonework"])?, reg)?; let bank = p.g.slot(first(reg, &["stonework", "stone"])?, reg)?;
+                for z in 0..sz { for x in 0..sx { let e = x.min(z).min(sx - 1 - x).min(sz - 1 - z); if e >= r { continue; } p.g.set(x, y, z, if e == 0 || e == r - 1 && r > 3 { bank } else if free(x, z) { plank } else { water }); } }
+                if y > 0 { for z in 0..sz { for x in 0..sx { let e = x.min(z).min(sx - 1 - x).min(sz - 1 - z); if e > 0 && e < r { p.g.set(x, y - 1, z, bank); } } } }
+                return done(p, d, "a moat was dug around it");
+            }
+            let keys: &[&str] = if part == PartKind::Fence { &["fence"] } else { &["daisy", "poppy", "bluebell"] };
+            let slots: Vec<u8> = keys.iter().filter_map(|k| p.g.slot(first(reg, &[k])?, reg)).collect(); if slots.is_empty() { return None; }
+            let soil = p.g.slot(first(reg, &["meadow_turf", "loam"])?, reg)?;
+            if p.g.sink == 0 && !p.g.grow_down() { return None; } let s = s.max(p.g.sink as i32);
+            for z in 0..sz { for x in 0..sx { let e = x.min(z).min(sx - 1 - x).min(sz - 1 - z); let at_ring = if part == PartKind::Fence { e == 0 } else { e == 1 && (x + z) % 2 == 0 }; if !at_ring || free(x, z) { continue; } p.g.set(x, s - 1, z, soil); p.g.set(x, s, z, slots[(x * 7 + z * 3) as usize % slots.len()]); } }
+            done(p, d, if part == PartKind::Fence { "a fence was put round it" } else { "flowers were planted round it" })
+        }
         _ => None,
     }
 }

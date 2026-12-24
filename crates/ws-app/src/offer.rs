@@ -18,10 +18,10 @@ impl Offers {
         let idea = ui.idea(snap);
         if idea.is_none() && self.idea.is_none() { return; }
         let hud = &snap.hud;
-        let held = hud.slots.get(hud.selected as usize).copied().unwrap_or_default();
+        let held = hud.slots.get(hud.selected as usize).cloned().unwrap_or_default();
         if idea != self.idea || held != self.held || hud.wonder != self.wonder {
             if idea.is_none() { ui.set_offer(None, None); }
-            self.idea = idea; self.held = held; self.wonder = hud.wonder; self.due = now_s() + 0.2;
+            self.idea = idea; self.held = held.clone(); self.wonder = hud.wonder; self.due = now_s() + 0.2;
         }
         if let Some(rx) = &self.busy {
             let Ok((for_idea, offer, words)) = rx.try_recv() else { return };

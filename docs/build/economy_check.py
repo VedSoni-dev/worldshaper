@@ -103,6 +103,7 @@ for f, r in folder("creatures"):
     k = first(r'key: "(\w+)"', r); d, b, s = rule_makes(r)
     CREATURES[k] = dict(file=f, tags=tags(r), drops=drop_list(top(r)), rule_drops=d, rule_blocks=b, rule_spawns=s,
                         hp=int(first(r"\bhp: (\d+)", top(r), "0")), weight=int(first(r"habitat: \([^)]*?weight: (\d+)", r, "0")), biomes=re.findall(r'"(\w+)"', first(r"habitat: \([^)]*?biomes: \[(.*?)\]", r, "")))
+BOSSES = {first(r'key: "(\w+)"', r) for f, r in folder("bosses")}
 for f, r in folder("recipes"):
     ins = [(("b:" if k == "Block" else "") + key, int(n)) for k, key, n in re.findall(r'Exact\(\(kind: (\w+), key: "(\w+)"\)\), (\d+)\)', r)]
     ins += [("#" + t, int(n)) for t, n in re.findall(r'Tag\("(\w+)"\), (\d+)\)', r)]
@@ -199,7 +200,8 @@ def play(tier, log=None):
             if tier["stations"] is None and CRATES & set(pal):
                 for kind, key in loot_of(sk): got(("b:" if kind == "Block" else "") + key, f"crate of structure {sk}")
     put("water", "sea level")
-    alive = {k for k, c in CREATURES.items() if c["weight"] > 0 and tier["creature"](k, c)}
+    # a boss with weight 0 stands in its own arena (content/bosses), placed once per world
+    alive = {k for k, c in CREATURES.items() if (c["weight"] > 0 or k in BOSSES) and tier["creature"](k, c)}
     def host_rules(d, why):
         ch = False
         for i in d["rule_drops"]: ch |= got(i if i in ITEMS else "b:" + i, f"rule on {why}")

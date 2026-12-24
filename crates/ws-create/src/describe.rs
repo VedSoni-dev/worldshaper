@@ -144,7 +144,7 @@ pub fn parse(words: &[String], lx: &'static Lexicon) -> Parsed {
                 let part = t.hit.participle; let n = neg ^ t.hit.negated;
                 let pre = !clause_mode && fill == Fill::Head && matches!(next(i), Some(Class::Noun | Class::Kind)) && ((part && p.head.group.is_none()) || (p.head.nouns.is_empty() && p.head.group.is_none() && p.kind.is_none()));
                 // "knocks enemies into the air": the second phrase finishes the first verb.
-                let finishes = e.act == Some(Act::Launch) && surface.contains(' ') && cur.as_ref().is_some_and(|c| c.verb.is_some_and(|v| v.act == Some(Act::Push)));
+                let finishes = e.act == Some(Act::Launch) && surface.contains(' ') && cur.as_ref().is_some_and(|c| c.verb.is_some_and(|v| matches!(v.act, Some(Act::Push | Act::Launch | Act::Mod(P::Levity | P::Flying, _)))));
                 if finishes { let c = cur.as_mut().unwrap(); c.verb = Some(e); fill = Fill::None; }
                 else if pre || fill == Fill::Material { p.clauses.push(ClauseP { verb: Some(e), said: surface, participle: part && pre, neg: n, mult, ..Default::default() }); }
                 else if cur.as_ref().is_some_and(|c| c.causative && c.verb.is_none() && c.result.is_none() && c.result_noun.is_none()) { let c = cur.as_mut().unwrap(); c.verb = Some(e); c.said = surface; c.neg |= n; fill = Fill::Into; }
@@ -167,6 +167,8 @@ pub fn parse(words: &[String], lx: &'static Lexicon) -> Parsed {
     if !pend_whens.is_empty() { if let Some(c) = p.clauses.first_mut() { c.whens.append(&mut pend_whens); } else { p.loose_whens = pend_whens; } }
     // "healing rain", "fire rain": weather with nothing else to be is a rain spell.
     if p.kind.is_none() && p.head.nouns.is_empty() && p.clauses.len() == 1 && p.clauses[0].verb.is_some_and(|v| v.act == Some(Act::Rain)) && p.clauses[0].target.is_empty() && !p.clauses[0].causative && (!p.head.adjs.is_empty() || !p.materials.is_empty()) && let Some(k) = lx.exact("rain of") { p.kind = Some(k); p.clauses.clear(); }
+    // "freezes water nearby", "heals everyone nearby": where, not when
+    for c in p.clauses.iter_mut().filter(|c| c.verb.is_some() || c.causative) { c.whens.retain(|w| !(w.0 == When::Near && w.1.is_empty() && !c.target.is_empty())); }
     p.toks = toks; for (t, u) in p.toks.iter_mut().zip(used) { t.used = u; }
     p
 }
@@ -360,6 +362,12 @@ fn run_clean(w: &[String], name: Option<String>, reg0: &Registry, deep: bool, to
     }
     if let Creation::Spell(s) = &mut d.c {
         if let Some(f) = p.kind.and_then(|k| k.form) { s.form = f; }
+        else if head.is_none() && !p.clauses.is_empty() {
+            // "heals everyone nearby" goes off around you, "makes me jump" stays with you, the rest flies where you look
+            let who: Vec<Option<Target>> = p.clauses.iter().filter(|c| c.verb.is_some_and(|v| v.act.is_some_and(|a| a.style() == Style::Directed)) || c.causative).map(|c| target_of(&c.target, lx, reg)).collect();
+            if !who.is_empty() && who.iter().all(|t| t.as_ref().is_some_and(|t| t.who == Some(Who::Owner))) { s.form = SpellForm::Self_; }
+            else if p.toks.iter().any(|t| matches!(t.text.as_str(), "everyone" | "everybody" | "everything" | "all" | "nearby" | "around" | "around me" | "everything nearby" | "animals" | "villagers" | "wolves" | "beasts" | "everyone nearby")) || p.clauses.iter().any(|c| c.whens.iter().any(|w| w.0 == When::Near)) { s.form = SpellForm::Burst; }
+        }
         s.radius = match s.form { SpellForm::Rain => 6, SpellForm::Burst | SpellForm::Aura => 4, SpellForm::Wall => 5, _ => 3 };
         if head.is_none() { let stem = p.kind.filter(|k| k.form.is_some()).map(|k| k.stem().0).unwrap_or("spell"); d.head = Stem::one(stem); d.plain = naming::title(stem); }
     }
@@ -444,6 +452,7 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         if !c.adjs.is_empty() {
             let timed = !whens.is_empty() && c.verb.is_none() && !c.causative;
             for u in &c.adjs {
+                if timed && kind == ThingKind::Creature && u.e.d.iter().any(|x| x.0 == P::Jump && x.1 > 0) { let mut cl = Clause::of(Act::Hop, 60); cl.whens = whens.clone(); if d.behave(&cl, reg, true) { let (a, b) = u.e.stem(); d.mods.push((2, 75, Stem::new(a, b))); continue; } }
                 if timed && matches!(kind, ThingKind::Creature | ThingKind::Item) && !u.neg && let Some((prop, dv)) = u.e.d.iter().copied().max_by_key(|x| x.1.abs()) {
                     let mut ok = false;
                     for (w, t) in &whens { if let Some(r) = self_mod(*w, t.as_ref().map(|t| t.sel.clone()), prop, (dv as f32 * u.mult) as i16, kind, reg) { d.explicit.push(r); ok = true; conditional.push(format!("is {} only {}", u.e.word(), w.label(t.as_ref().map(|t| t.label.as_str()).unwrap_or(""), kind))); } }
@@ -457,6 +466,7 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
             let victim = target_of(&c.target, lx, reg);
             let (act, base): (Option<Act>, i16) = if let Some(u) = &c.result { (cause_act(u), (50.0 * u.mult) as i16) } else if let Some(v) = c.verb { (v.act.or_else(|| v.d.iter().copied().max_by_key(|x| x.1.abs()).map(|(k, dv)| Act::Mod(k, dv.clamp(-100, 100) as i8))), v.x) } else if let Some(n) = c.result_noun { (weather_act(n), 50) } else if things[ci].is_some() { (Some(if things[ci].unwrap().kind == ThingKind::Creature { Act::Spawn } else { Act::Drop }), 50) } else { (c.target.nouns.last().and_then(|n| weather_act(n).or_else(|| element(n, lx, reg))), 50) };
             let Some(act) = act else { d.notes.push(format!("I could not tell what it should make {} do.", if c.target.is_empty() { "things".to_string() } else { c.target.label() })); continue };
+            let act = if c.target.is_empty() { act } else { acts::caused(act) };
             let mut cl = Clause::of(act, pw(base, c.mult)); cl.whens = whens; cl.chance = c.chance;
             match act {
                 Act::Spawn | Act::Drop => cl.target = things[ci].map(|t| Target { thing: Some(t), label: reg.name(t).to_lowercase(), ..Default::default() }),
@@ -477,6 +487,8 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
             let stem = v.act.map(|act| negate(d, act, reg)).unwrap_or("ever");
             d.does.push(if c.said.is_empty() || c.said.ends_with("ing") { format!("does not {}", v.word()) } else if c.said.split(' ').next().is_some_and(|f| f.ends_with('s')) { format!("never {}", c.said) } else { format!("does not {}", c.said) }); d.mods.push((4, 40, Stem::one(stem))); continue;
         }
+        // "jumps when hit": a leap at that moment
+        if v.act.is_none() && kind == ThingKind::Creature && !whens.is_empty() && v.d.iter().any(|x| x.0 == P::Jump && x.1 > 0) { let mut cl = Clause::of(Act::Hop, 60); cl.whens = whens; cl.chance = c.chance; if d.behave(&cl, reg, true) { d.mods.push((2, 80, Stem::new(a, b))); } continue; }
         for (k, dv) in &v.d { d.add(*k, (*dv as f32 * if c.mult > 0.0 { c.mult } else { 1.0 }) as i16); }
         let Some(mut act) = v.act else { d.mods.push((2, 50, Stem::new(a, b))); if v.d.iter().all(|x| !make::legal(kind, x.0)) && !v.d.is_empty() { d.notes.push(format!("{} cannot {}.", capital(&acts::article(&kname)), v.word())); } continue };
         let tnoun = c.target.nouns.last().copied();
@@ -616,7 +628,7 @@ fn building_from(p: &Parsed, head: Option<(&'static Lex, &str)>, mods: &[(&'stat
     let name = match (&p.name, &mat_word, &label) { (Some(n), _, _) => n.clone(), (None, Some(m), Some(l)) if tpl == Tpl::Statue => naming::title(&format!("{m} {l} {tword}")), (None, Some(m), _) => naming::title(&format!("{m} {tword}")), (None, None, Some(l)) => naming::title(&format!("{l} {tword}")), _ => naming::title(tword) };
     let words = tokens(text, 48).join(" ");
     let (name, key) = naming::unique(&name, |k| match reg.structure(k) { Some(st) => !matches!(&st.origin, Origin::Player { words: w2, .. } if *w2 == words), None => false });
-    let mut def = b.def; def.key = key; def.name = name; def.tags = vec![Sym::new("built")]; def.origin = Origin::Player { parents: vec![], words };
+    let mut def = b.def; def.key = key; def.name = name; def.tags.push(Sym::new("built")); def.origin = Origin::Player { parents: vec![], words };
     let (x, y, z) = def.size;
     let mut out = vec![format!("Building: {} {x} wide, {y} tall, {z} deep, about {} blocks.", article(tword), b.blocks), format!("Made of {}{}.", reg.name(Thing::block(b.wall)).to_lowercase(), if b.roof != b.wall && matches!(tpl, Tpl::House | Tpl::Hut | Tpl::Barn | Tpl::Well | Tpl::Temple | Tpl::Lighthouse | Tpl::Windmill) { format!(", with a roof of {}", reg.name(Thing::block(b.roof)).to_lowercase()) } else { String::new() })];
     if !b.features.is_empty() { out.push(format!("It has {}.", b.features.join(", "))); }

@@ -1,0 +1,109 @@
+// The six who stand in front of the Leaves (fights: content/bosses/story.ron, arenas: `arena_<key>`). None of them spawns by
+// itself (weight 0): each stands in its arena once per world. They are what is left when a kind law is torn out: the law's
+// shape, still doing its job for nobody. No key is a name a player would type; keys are named in docs/INTEGRATION.md.
+[
+(
+    key: "echo", name: "The Answer", plural: "Answers",
+    lore: "It lives where seven households used to sing a law and now nobody does. It has no words of its own. It is doing its best with yours.",
+    tags: ["giant", "spirit", "story"],
+    props: {Alive: 100, Mass: 20, Size: 60, Speed: 46, Levity: 20, Armor: 35, Strength: 70, Loud: 100, Aggressive: 60, Smart: 60, Senses: 100, Magic: 70, Dread: 40},
+    hp: 460, damage: 24,
+    look: (base: 0xC8C6D6, accent: 0x5E5A78, pattern: Rings, contrast: 45, top: 0xE4E2EE),
+    body: (plan: Shade, arm_pct: 130, heads: 2, mouth: 3, veil: 70, twitch: 30, eyes: 0, hover: 4, ears: 0),
+    drops: [(item: (kind: Item, key: "answer_shell"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "singing_sliver"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 3, max: 3, chance_pct: 100)],
+    habitat: (weight: 0, group_min: 1, group_max: 1, y_min: 1, y_max: 250, light_min: 0, light_max: 15),
+    voice: "voice_mid",
+    rules: [
+        // It says your footsteps back to you, late.
+        (on: Hears(min_r: 3), do: [Fx(fx: "ripple", sound: "step_stone")], cooldown: 30),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_echo_slain"), delta: 1), Record(kind: "echo_slain"), Fx(fx: "ripple", sound: "voice_high")]),
+    ],
+),
+(
+    key: "reflection", name: "The Late One", plural: "Late Ones",
+    lore: "Everything you do, a moment after you do it. It is not mocking you. It thinks this is how one gets to be a person.",
+    tags: ["giant", "spirit", "story"],
+    props: {Alive: 100, Mass: 30, Size: 44, Speed: 54, Jump: 31, Armor: 35, Strength: 70, Sharp: 30, Glow: 20, Aggressive: 70, Smart: 80, Senses: 90, Magic: 60, Brittle: 20, Dread: 35},
+    hp: 380, damage: 22,
+    look: (base: 0xD5DCDD, accent: 0x7F97A6, pattern: Facets, contrast: 40, top: 0xF3F7F6),
+    body: (plan: Person, eyes: 0, ears: 0, twitch: 20),
+    drops: [(item: (kind: Item, key: "late_glass"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "lumen_dust"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 3, max: 3, chance_pct: 100)],
+    habitat: (weight: 0, group_min: 1, group_max: 1, y_min: 1, y_max: 250, light_min: 0, light_max: 15),
+    voice: "shiver",
+    rules: [
+        // Hit it and you feel it, a little, a moment late.
+        (on: Hurt, do: [Damage(who: Other, amount: 2, kind: Magic), Fx(fx: "spark", sound: "break_stone")], cooldown: 60),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_reflection_slain"), delta: 1), Record(kind: "reflection_slain"), Fx(fx: "spark", sound: "break_stone")]),
+    ],
+),
+(
+    key: "weight", name: "The Weight", plural: "Weights",
+    lore: "No one shall fall, said the law, and for a while no one did. All that falling had to go somewhere. It has been kept here, on account.",
+    tags: ["giant", "spirit", "story"],
+    props: {Alive: 100, Mass: 100, Size: 95, Speed: 22, Armor: 60, Strength: 100, Aggressive: 60, Smart: 40, Senses: 80, Magic: 50, Dread: 60, Loud: 60},
+    hp: 560, damage: 30,
+    look: (base: 0x4E4C58, accent: 0xB8845A, pattern: Tiles, contrast: 45, top: 0x5E5C6A),
+    body: (plan: Golem, arm_pct: 140, girth_pct: 120, head_pct: 60, carry: "chains", eyes: 1, glow_eyes: true),
+    drops: [(item: (kind: Item, key: "plumb_bob"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "harrow_nugget"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 3, max: 3, chance_pct: 100)],
+    habitat: (weight: 0, group_min: 1, group_max: 1, y_min: 1, y_max: 250, light_min: 0, light_max: 15),
+    voice: "voice_low",
+    rules: [
+        // Its blow makes you as heavy as you feel.
+        (on: Strikes(what: (kinds: 12)), do: [ModProp(who: Other, prop: Mass, op: Add, v: 40, dur: 100), ModProp(who: Other, prop: Jump, op: Sub, v: 15, dur: 100), Fx(fx: "dust", sound: "hit")], cooldown: 60),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_weight_slain"), delta: 1), Record(kind: "weight_slain"), Fx(fx: "crumble", sound: "explode")]),
+    ],
+),
+(
+    key: "hour", name: "The Hour", plural: "Hours",
+    lore: "One hour, taken out of a woman's life by somebody who loved her. It has been walking round this dial ever since, looking for the day it came from.",
+    tags: ["giant", "spirit", "story"],
+    props: {Alive: 100, Mass: 60, Size: 88, Speed: 34, Armor: 50, Strength: 80, Glow: 20, Conductive: 20, Aggressive: 60, Smart: 70, Senses: 90, Magic: 80, Dread: 50, Loud: 50},
+    hp: 520, damage: 26,
+    look: (base: 0xC9AB66, accent: 0x3A3440, pattern: Rings, contrast: 55, top: 0xE0C98A),
+    body: (plan: Stalker, arm_pct: 170, leg_pct: 110, head_pct: 130, girth_pct: 80, eyes: 1, twitch: 100, ears: 0, carry: "scythe"),
+    drops: [(item: (kind: Item, key: "late_watch"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "bellmetal"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 3, max: 3, chance_pct: 100)],
+    habitat: (weight: 0, group_min: 1, group_max: 1, y_min: 1, y_max: 250, light_min: 0, light_max: 15),
+    voice: "click",
+    rules: [
+        (on: Every(ticks: 20), do: [Fx(fx: "dust", sound: "click")]),
+        (on: Strikes(what: (kinds: 12)), do: [ModProp(who: Other, prop: Speed, op: Sub, v: 25, dur: 60), Fx(fx: "stars", sound: "click")], cooldown: 60),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_hour_slain"), delta: 1), Record(kind: "hour_slain"), Fx(fx: "stars", sound: "bell")]),
+    ],
+),
+(
+    key: "tide", name: "The Tide Kept In", plural: "Tides Kept In",
+    lore: "Water where it is wanted, the law said. Nobody asked the water. It has been in this lock for forty years being wanted.",
+    tags: ["giant", "spirit", "story"],
+    props: {Alive: 100, Mass: 70, Size: 90, Speed: 34, Swimming: 100, Armor: 45, Strength: 90, Wet: 60, Cold: 20, Aggressive: 65, Smart: 40, Senses: 80, Magic: 60, Dread: 45, Loud: 50},
+    hp: 520, damage: 26,
+    look: (base: 0x4C8FB5, accent: 0xBFD8E8, pattern: Ripples, contrast: 45, top: 0x7FB7D9),
+    body: (plan: Tentacled, arm_pct: 150, girth_pct: 120, eyes: 3, mouth: 5, ears: 0, veil: 30),
+    drops: [(item: (kind: Item, key: "held_tide"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "shell"), min: 4, max: 6, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 3, max: 3, chance_pct: 100)],
+    habitat: (weight: 0, group_min: 1, group_max: 1, y_min: 1, y_max: 250, light_min: 0, light_max: 15),
+    voice: "splash",
+    rules: [
+        // In the wet it closes up its cuts; off the wet it cannot.
+        (on: Every(ticks: 40), when: [(c: Adjacent(what: (kinds: 1, id: "water"), dirs: 0)), (c: Health(who: Me, cmp: Lt, pct: 100))], do: [Heal(who: Me, amount: 5), Fx(fx: "ripple", sound: "splash")]),
+        (on: Strikes(what: (kinds: 14)), do: [SetFlag(at: Other, flag: Wet, on: true), SetFlag(at: Other, flag: Burning, on: false), Push(who: Other, dir: Away, force: 60), Fx(fx: "splash", sound: "splash")], cooldown: 60),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_tide_slain"), delta: 1), Record(kind: "tide_slain"), Fx(fx: "splash", sound: "rain")]),
+    ],
+),
+(
+    key: "author", name: "The Red Line", plural: "Red Lines",
+    lore: "Not the First Shaper. Not anyone. It is the line they drew through their own name, and it has had forty years with nothing else to cross out.",
+    tags: ["giant", "spirit", "story"],
+    props: {Alive: 100, Mass: 40, Size: 84, Speed: 44, Levity: 20, Armor: 55, Strength: 90, Sharp: 40, Aggressive: 60, Smart: 100, Senses: 100, Magic: 90, Dread: 80},
+    hp: 600, damage: 28,
+    look: (base: 0x26222B, accent: 0xB0302A, pattern: Veins, contrast: 70, top: 0x1C1920),
+    body: (plan: Stalker, arm_pct: 190, leg_pct: 130, head_pct: 90, girth_pct: 70, eyes: 0, mouth: 4, veil: 50, twitch: 60, ears: 0, hover: 3),
+    drops: [(item: (kind: Item, key: "red_nib"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 6, max: 6, chance_pct: 100), (item: (kind: Item, key: "lumen_dust"), min: 6, max: 8, chance_pct: 100)],
+    habitat: (weight: 0, group_min: 1, group_max: 1, y_min: 1, y_max: 250, light_min: 0, light_max: 15),
+    voice: "whisper",
+    rules: [
+        (on: Every(ticks: 60), do: [Fx(fx: "ink", sound: "whisper")], chance: 5000),
+        // What it strikes is struck: weaker in the arm for a while.
+        (on: Strikes(what: (kinds: 12)), do: [ModProp(who: Other, prop: Armor, op: Sub, v: 20, dur: 100), Fx(fx: "ink", sound: "whoosh")], cooldown: 60),
+        (on: Died(by: (kinds: 8)), do: [Count(key: (scope: World, id: "c_author_slain"), delta: 1), Record(kind: "author_slain"), Fx(fx: "ink", sound: "book_close")]),
+    ],
+),
+]

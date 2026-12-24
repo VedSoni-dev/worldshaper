@@ -40,7 +40,7 @@ impl EchoState {
         let carried = |id: EntityId, key: Sym| seed.carriers.iter().any(|c| (!id.is_none() && c.1.id == id) || (key.is_some() && c.1.key == key && matches!(c.0, Slot::Pack | Slot::Young | Slot::Beast | Slot::Item | Slot::Subject | Slot::Tale)));
         match t.when {
             When::Dawn | When::Dusk | When::Night | When::Rain | When::Storm | When::Sleep | When::Died | When::Law | When::Cast => true,
-            When::Talk => carried(t.who, Sym::NONE) || seed.witnesses.contains(&t.who),
+            When::Talk => carried(t.who, Sym::NONE) || seed.witnesses.contains(&t.who) || matches!(seed.deed, Deed::MadePower | Deed::UsedPower | Deed::CastAway | Deed::SlewGiant),
             When::Trade | When::Gift | When::Hurt | When::Kill | When::Death | When::Feed | When::Tame | When::Theft => carried(t.who, t.key),
             When::Birth | When::Use | When::Drop => carried(EntityId::NONE, t.key),
             When::Fire | When::Plant | When::Build => flat2(seed.at, t.at) <= 48 * 48,
@@ -51,12 +51,14 @@ impl EchoState {
         let near = |s: Slot| self.draw(w, seed, s).is_some_and(|r| r.alive && !r.id.is_none() && flat2(r.at, self.player) <= 32 * 32);
         match sign { Sign::Say(s, _) | Sign::Mood(s, _) | Sign::Watch(s) | Sign::Avoid(s) => near(*s), Sign::Visit(s, to) => self.draw(w, seed, *s).is_some_and(|r| !r.id.is_none()) && self.draw(w, seed, *to).is_some(), Sign::Leave(s, b) => w.registry().block_ix.contains_key(b) && self.draw(w, seed, *s).is_some_and(|r| w.surface_y(r.at.x, r.at.z).is_some()), Sign::Fx(s, ..) => self.draw(w, seed, *s).is_some(), Sign::Give(i) => w.registry().item_ix.contains_key(i) || w.registry().block_ix.contains_key(i) }
     }
+    /// A new carrier. A tale can always be told; anything else has to exist.
+    fn take_on(&self, w: &dyn WorldRead, seed: &Seed, slot: Slot) -> Option<Ref> { if slot == Slot::Tale { Some(Ref { key: Sym::slug(&format!("echo tale {}", seed.id)), at: seed.at, alive: true, ..Default::default() }) } else { self.draw(w, seed, slot) } }
     fn fits(&self, w: &dyn WorldRead, seed: &Seed, st: &Step, tick: u64) -> bool {
         if !st.deeds.is_empty() && !st.deeds.contains(&seed.deed) { return false; }
         if st.secret.is_some_and(|s| s != seed.secret) || st.good.is_some_and(|g| g != seed.good) || seed.ripe < st.min_ripe || (st.max_ripe > 0 && seed.ripe > st.max_ripe) { return false; }
         if seed.done.iter().find(|d| d.0 == st.id).is_some_and(|d| d.1 >= st.times.max(1)) || seed.done.is_full() { return false; }
         if st.has.iter().any(|s| !self.draw(w, seed, *s).is_some_and(|r| r.alive)) || st.lacks.iter().any(|s| seed.carriers.iter().any(|c| c.0 == *s && c.1.alive)) { return false; }
-        if let Some(a) = st.adds && (seed.carriers.is_full() || seed.carriers.iter().any(|c| c.0 == a) || self.draw(w, seed, a).is_none()) { return false; }
+        if let Some(a) = st.adds && (seed.carriers.is_full() || seed.carriers.iter().any(|c| c.0 == a) || self.take_on(w, seed, a).is_none()) { return false; }
         if let Some(s) = &st.sign && (seed.signs >= 5 || (seed.last_sign != 0 && tick.saturating_sub(seed.last_sign) < 1200) || !self.sign_ok(w, seed, s)) { return false; }
         st.chance == 0 || Rng::new(w.seed(), tick / BEAT, ENTITY, rng::hash2(seed.id as u64, st.id.stable_hash())).below(100) < st.chance as u32
     }
@@ -92,10 +94,10 @@ impl EchoState {
             for t in &local {
                 if applied >= 2 { break; }
                 let Some(st) = lib.steps.iter().find(|st| st.when == t.when && self.fits(w, &seed, st, tick)) else { continue };
-                if let Some(a) = st.adds && let Some(r) = self.draw(w, &seed, a) { seed.carriers.push((a, r)); }
+                if let Some(a) = st.adds && let Some(r) = self.take_on(w, &seed, a) { seed.carriers.push((a, r)); }
                 seed.ripe = (seed.ripe as i32 + st.ripen as i32).clamp(0, 100) as u8;
                 if let Some(s) = &st.sign { self.show(w, &seed, s, ops, tick); seed.signs += 1; seed.last_sign = tick; }
-                let note = self.fill(w, &seed, &st.note); seed.thread.push(Line { tick, text: note });
+                if !st.note.is_empty() { let v: Vec<&str> = st.note.split(" | ").collect(); let note = self.fill(w, &seed, v[(rng::hash2(seed.id as u64, st.id.stable_hash()) % v.len() as u64) as usize]); seed.thread.push(Line { tick, text: note }); }
                 match seed.done.iter_mut().find(|d| d.0 == st.id) { Some(d) => d.1 += 1, None => seed.done.push((st.id, 1)) }
                 applied += 1;
             }
@@ -118,19 +120,27 @@ impl EchoState {
         (b.deeds.is_empty() || b.deeds.contains(&seed.deed)) && seed.ripe >= b.ripe() && seed.signs >= b.signs() && !b.secret.is_some_and(|s| s != seed.secret) && !b.good.is_some_and(|g| g != seed.good)
             && (b.role.is_none() || super::graph::villager(seed.subject.key).is_some_and(|v| v.job == b.role))
             && b.has.iter().all(|s| self.draw(w, seed, *s).is_some_and(|r| r.alive)) && !b.lacks.iter().any(|s| seed.carriers.iter().any(|c| c.0 == *s && c.1.alive))
-            && self.hour_ok(b.hour) && self.place_ok(w, seed, b)
+            && self.hour_ok(b.hour) && (b.hour != Hour::Any || self.phase != 2 || matches!(b.place, Place::Anywhere | Place::Wild | Place::AtPlace)) && self.place_ok(w, seed, b)
     }
     pub(super) fn bloom_beat(&mut self, w: &dyn WorldRead, mind: &MindView, ops: &mut Vec<Op>) {
         let lib = library(); let tick = w.tick();
+        // Those who were sent for and have arrived now say what they came to say.
+        for (id, d, until) in std::mem::take(&mut self.late) {
+            let Some(i) = self.seeds.iter().position(|s| s.id == id) else { continue };
+            if self.seeds[i].carriers.iter().any(|c| c.0 == Slot::Stranger && !c.1.id.is_none()) { let mut seed = std::mem::take(&mut self.seeds[i]); self.act(w, mind, &mut seed, &d, ops); self.seeds[i] = seed; } else if tick < until { self.late.push((id, d, until)); }
+        }
         if self.run.is_some() { self.wait(w, mind, ops); return; }
         if tick < FIRST { return; }
         let big_ok = self.last_big == 0 || tick.saturating_sub(self.last_big) >= BIG_GAP; let small_ok = self.last_small == 0 || tick.saturating_sub(self.last_small) >= SMALL_GAP;
         if !big_ok && !small_ok { return; }
+        let day = w.settings().ticks_per_day().max(1);
         // Good deeds bloom as often as bad ones: whichever side is behind goes first.
         let lean = |good: bool| if (good && self.good_n < self.bad_n) || (!good && self.bad_n < self.good_n) { 40 } else { 0 };
         let mut best: Option<(u32, usize, usize)> = None;
         for (si, seed) in self.seeds.iter().enumerate().filter(|(_, s)| s.state == SeedState::Growing) {
             for (bi, b) in lib.blooms.iter().enumerate() {
+                // a deed needs time to become something: days for a large one, half a day for a small
+                let age = tick.saturating_sub(seed.tick); if age < if b.big { 2 * day } else { day / 2 } { continue; }
                 if (b.big && !big_ok) || (!b.big && !small_ok) || self.used.contains(&b.id) || !self.shape_fits(w, seed, b) { continue; }
                 let score = seed.ripe as u32 + seed.weight as u32 / 2 + b.weight as u32 + lean(seed.good) + (rng::hash2(rng::hash2(w.seed(), seed.id as u64), b.id.stable_hash()) % 16) as u32 + if b.big { 10 } else { 0 };
                 if best.is_none_or(|x| score > x.0) { best = Some((score, si, bi)); }
@@ -143,12 +153,12 @@ impl EchoState {
         if let Some(it) = self.items.iter().find(|i| seed.carriers.iter().any(|c| c.0 == Slot::Item && c.1.key == i.thing.key)) && it.holder != Holder::Player { run.bits |= 128; }
         for d in &b.open { self.act(w, mind, &mut seed, d, ops); }
         let title = self.fill(w, &seed, &b.title); let text = self.fill(w, &seed, &b.text[(rng::hash2(w.seed(), seed.id as u64) % b.text.len() as u64) as usize]);
-        ops.push(Op::Toast { title: title.clone(), text: text.clone(), icon: sym!("page") });
+        ops.push(Op::Toast { title: title.clone(), text: crate::story::opening(&text, 238), icon: sym!("page") });
         ops.push(Op::Emit(Box::new(Event { tick, pos: self.player, actor: EntityId::NONE, kind: EventKind::SignalFired { signal: sym!("echo_bloom") } })));
-        seed.thread.push(Line { tick, text: format!("{title}. {text}") });
+        seed.thread.push(Line { tick, text: if title.ends_with(['?', '!', '.']) { format!("{title} {text}") } else { format!("{title}. {text}") } });
         if b.big { self.last_big = tick; } else { self.last_small = tick; }
         if seed.good { self.good_n += 1; } else { self.bad_n += 1; }
-        self.used.push(b.id); self.run = Some(run); self.seeds[si] = seed;
+        if self.used.len() >= 48 { self.used.remove(0); } self.used.push(b.id); self.run = Some(run); self.seeds[si] = seed;
     }
     /// How far one event carries each way out of the bloom the player is in.
     pub(super) fn answer(&mut self, w: &dyn WorldRead, _mind: &MindView, ev: &Event) {
@@ -197,7 +207,7 @@ impl EchoState {
         let text = self.fill(w, &seed, &out.text);
         for d in &out.then { self.act(w, mind, &mut seed, d, ops); }
         seed.thread.push(Line { tick, text: text.clone() }); seed.out = if out.id.is_some() { out.id } else { sym!("silence") }; seed.state = SeedState::Done;
-        ops.push(Op::Toast { title: self.fill(w, &seed, &b.title), text, icon: sym!("page") });
+        ops.push(Op::Toast { title: self.fill(w, &seed, &b.title), text: crate::story::opening(&text, 238), icon: sym!("page") });
         ops.push(Op::Emit(Box::new(Event { tick, pos: self.player, actor: EntityId::PLAYER, kind: EventKind::SignalFired { signal: sym!("echo_out") } })));
         self.write(w, &mut seed, b, ops);
         self.seeds[si] = seed;
@@ -224,6 +234,7 @@ impl EchoState {
     fn act(&mut self, w: &dyn WorldRead, mind: &MindView, seed: &mut Seed, d: &Do, ops: &mut Vec<Op>) {
         let reg = w.registry(); let tick = w.tick(); let lib = library();
         let r = |me: &Self, seed: &Seed, s: Slot| me.draw(w, seed, s).filter(|r| r.alive);
+        if matches!(d, Do::Come(Slot::Stranger) | Do::Say(Slot::Stranger, _) | Do::Mood(Slot::Stranger, ..)) && seed.carriers.iter().any(|c| c.0 == Slot::Stranger && c.1.id.is_none()) { if self.late.len() < 16 { self.late.push((seed.id, d.clone(), tick + 1200)); } return; }
         match d {
             Do::Come(s) => if let Some(x) = r(self, seed, *s).filter(|x| !x.id.is_none()) { ops.push(Op::Goal { who: x.id, goal: GoalKind::Follow, target: EntityId::PLAYER, at: self.player, ticks: 1200, speed_pct: 110 }); if !seed.carriers.iter().any(|c| c.0 == *s) && !seed.carriers.is_full() { seed.carriers.push((*s, x)); } },
             Do::Say(s, t) => if let Some(x) = r(self, seed, *s).filter(|x| !x.id.is_none()) { if !seed.carriers.iter().any(|c| c.0 == *s) && !seed.carriers.is_full() { seed.carriers.push((*s, x)); } ops.push(Op::Speech { who: x.id, text: self.fill(w, seed, t), mood: Mood::Content, reply: true }); },
@@ -262,7 +273,8 @@ impl EchoState {
                 if !seed.carriers.is_full() { seed.carriers.push((Slot::Young, Ref { key, at: seed.at, alive: true, ..Default::default() })); }
             }
             Do::Plant(deed, s, good) => if let Some(x) = self.draw(w, seed, *s) { let mut carriers: ArrayVec<(Slot, Ref), 4> = ArrayVec::new(); for c in seed.carriers.iter().filter(|c| matches!(c.0, Slot::Item | Slot::Pack | Slot::Place | Slot::Tale)).take(3) { carriers.push(*c); } self.plant(w, *deed, *good, 50, x, x.at, ArrayVec::new(), &carriers, seed.id); },
-            Do::Tale(t) => { let topic = Sym::slug(&format!("echo tale {}", seed.id)); ops.push(Op::Emit(Box::new(Event { tick, pos: self.player, actor: EntityId::NONE, kind: EventKind::ClaimMade { topic, text: self.fill(w, seed, t), believed: 3 } }))); if !seed.carriers.iter().any(|c| c.0 == Slot::Tale) && !seed.carriers.is_full() { seed.carriers.push((Slot::Tale, Ref { key: topic, at: seed.at, alive: true, ..Default::default() })); } }
+            Do::Tale(t) => { let teller = self.people.iter().filter(|p| p.alive && !p.id.is_none() && flat2(p.at, self.player) <= 24 * 24).min_by_key(|p| (flat2(p.at, self.player), p.id)).map(|p| p.id); if let Some(who) = teller { ops.push(Op::Speech { who, text: self.fill(w, seed, t), mood: Mood::Content, reply: false }); }
+                let topic = Sym::slug(&format!("echo tale {}", seed.id)); ops.push(Op::Emit(Box::new(Event { tick, pos: self.player, actor: EntityId::NONE, kind: EventKind::ClaimMade { topic, text: self.fill(w, seed, t), believed: 3 } }))); if !seed.carriers.iter().any(|c| c.0 == Slot::Tale) && !seed.carriers.is_full() { seed.carriers.push((Slot::Tale, Ref { key: topic, at: seed.at, alive: true, ..Default::default() })); } }
             Do::Fx(s, fx, sound) => if let Some(x) = self.draw(w, seed, *s) { ops.push(Op::Fx { at: x.at.up(), fx: *fx, color: 0xD9C7A0, sound: *sound }); },
             Do::Name => { const A: [&str; 8] = ["Old", "Long", "Quiet", "Red", "Patient", "Hungry", "Last", "Kind"]; const B: [&str; 8] = ["Tooth", "Word", "Promise", "Answer", "Neighbour", "Winter", "Debt", "Mercy"]; if let Some(key) = seed.carriers.iter().find(|c| c.0 == Slot::Item).map(|c| c.1.key) && let Some(it) = self.items.iter_mut().find(|i| i.thing.key == key && i.name.is_empty()) { let h = rng::hash2(w.seed(), key.stable_hash()); it.name = format!("{} {}", A[(h % 8) as usize], B[((h >> 8) % 8) as usize]); } }
             Do::Cost => {
@@ -276,8 +288,10 @@ impl EchoState {
         }
         let _ = lib;
     }
-    fn law(&self, w: &dyn WorldRead, seed: &Seed, key: Sym, ticks: u32, ops: &mut Vec<Op>) {
-        let Some(src) = library().law(key) else { return }; let tick = w.tick(); let mut l = src.clone();
+    fn law(&mut self, w: &dyn WorldRead, seed: &Seed, key: Sym, ticks: u32, ops: &mut Vec<Op>) {
+        let Some(src) = library().law(key) else { return }; let tick = w.tick();
+        // the same air does not come over the valley twice in three days
+        if self.airs.iter().any(|a| a.0 == key && tick < a.1 + 72_000) { return; } self.airs.retain(|a| a.0 != key); if self.airs.is_full() { self.airs.remove(0); } self.airs.push((key, tick)); let mut l = src.clone();
         let pack = seed.carriers.iter().find(|c| matches!(c.0, Slot::Pack | Slot::Young | Slot::Beast)).map(|c| c.1.key).unwrap_or(Sym::NONE); let item = seed.carriers.iter().find(|c| c.0 == Slot::Item).map(|c| c.1.key).unwrap_or(Sym::NONE);
         crate::director::compose::bind_law(&mut l, pack, item);
         l.id = LawId(0); l.status = LawStatus::Active; l.born = tick; l.strength = 60; l.expires = (ticks > 0).then(|| tick + ticks.min(12_000) as u64);

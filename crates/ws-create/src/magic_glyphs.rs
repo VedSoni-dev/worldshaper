@@ -271,6 +271,7 @@ pub fn sentence(g: &Glyphs) -> String { format!("{} {} {}", g.form.label(), g.ve
 
 /// Fill in everything derived: key, name, cost, reach and the rules, and the subject's colour unless the data gives the spell its own. Idempotent.
 pub fn compile(d: &mut SpellDef) {
+    if super::words::is(d) { super::words::compile(d); return; }
     let g = Glyphs::of(d); let f = form_info(g.form);
     d.subject = Some(g.subject); d.power = g.power;
     if d.name.is_empty() { d.name = sentence(&g); }

@@ -681,6 +681,10 @@ pub fn finish(mut d: Draft, reg: &Registry) -> Result<Made, String> {
     identify(&mut d.c, key, name, text::clean(lore.trim(), limits::LORE_LEN), Origin::Player { parents: d.parents.clone(), words: d.words.clone() });
     // Marks of the reactions it came through stay readable by later fusions.
     { let tags = tags_mut(&mut d.c); let marks: Vec<Sym> = tags.iter().copied().filter(|t| t.as_str().starts_with("x_")).take(3).collect(); tags.retain(|t| !t.as_str().starts_with("x_")); tags.truncate(8 - marks.len()); tags.extend(marks); }
+    // a spell with rules of its own is cast by them, not by three glyphs (magic_words.rs)
+    // ... and one the words gave nothing to do lets loose what it is made of, or at least shows
+    if matches!(d.c, Creation::Spell(_)) && rules(&d.c).is_empty() && let Some(note) = crate::repair::fix_facet(&mut d.c, crate::promise::Facet::Casts, reg) { let _ = note; notes.push("The words named nothing it could do, so it does what comes naturally.".into()); }
+    if let Creation::Spell(s) = &mut d.c && !s.rules.is_empty() && !s.tags.contains(&crate::magic::words::mark()) { s.tags.truncate(7); s.tags.push(crate::magic::words::mark()); }
     validate::creation(&mut d.c, reg).map_err(|e| e.0)?;
     let color = look(&d.c).base;
     Ok(Made { creation: d.c, instability: inst, color, notes, words: vec![], found: f.found })

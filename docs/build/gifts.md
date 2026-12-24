@@ -57,7 +57,7 @@ Targets asserted by the test: first gift inside 18 to 40 minutes, third inside 2
 ## Known gaps
 - The playstyle table is a model. Real numbers need recorded play; the first-night assumption (people read the hint and try the Oak, The Count or the magician between minute 15 and 50) carries the "first gift" row.
 - Differences from the examples in GIFTS.md: Weathering 1 is three storms, not five (five takes 8.6 hours at the natural storm rate even standing in every one); "wake the altar" is keeping midnight among the stones; "a magician teaches you" is giving any villager two magical things (the sim does not say who is a magician); the chronicler's page is two ruins found plus 40 kinds seen.
-- Lawspeaking 2 (strengthen or weaken a law) has no Command; Voice and Kinship 2 are numbers nobody reads yet (`voice`, `obeys`). Dismantling and turning have functions and tests but no Command or spell calls them.
+- `Command::NudgeLaw` (Lawspeaking 2: 10 points of strength, 2 Wonder, never a locked law) and `Command::Dismantle` (one of a slot; Joining 1 for things made by words or fusion) are wired: `gifts::nudge_law`, `gifts::take_apart`. Voice and Kinship 2 are numbers nobody reads yet (`voice`, `obeys`). Turning has a function and tests but no spell calls it.
 - Villagers gossip about a gift for twenty minutes (one bubble a minute within 10 m); ws-mind does not yet remember `GiftEarned`.
 - ws-mind's prices move with belief and friendship (a believer credits up to three times Value), so buying low and selling high between villagers is possible without making anything. That is trade, not creation; worth keeps makings from adding Value to it.
 - Worth reads base definitions, so a law that changes Value changes prices but not what a making costs.

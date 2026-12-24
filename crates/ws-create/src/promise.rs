@@ -45,7 +45,7 @@ pub fn kin(act: Act) -> &'static [Act] {
         Sing => &[Chime, Howl, Squeak], Howl => &[Sing, Squeak], Squeak => &[Sing, Chime], Chime => &[Sing, Squeak], Drop => &[Spawn, Trail], Spawn => &[Drop, Split], Split => &[Spawn], Trail => &[Ooze, Drop], Ooze => &[Trail, Soak],
         Hunt => &[Harm, Eat], Eat => &[Break, Hunt, Absorb], Break => &[Corrode, Eat, Explode], Corrode => &[Break], Fertilize => &[Bloom, Drop, Spread], Bloom => &[Fertilize, Spread], Spread => &[Bloom], Scare => &[Haunt, Flee], Haunt => &[Scare],
         Awe => &[Halo, Worship], Halo => &[Awe], Harm => &[Thorn, Hunt], Thorn => &[Harm], Douse => &[Soak, Absorb], Soak => &[Douse, Ooze], Absorb => &[Douse], Ignite => &[Melt, Smoke], Melt => &[Ignite], Smoke => &[Ignite, Steam], Steam => &[Smoke],
-        Vanish => &[Teleport, Die], Teleport => &[Vanish], Befriend => &[Follow, Cheer], Cheer => &[Befriend, Sing], Sleep => &[Mod(P::Speed, -40)], Pull => &[Follow], Die => &[Vanish], Sparkle => &[Mod(P::Glow, 40)], _ => &[],
+        Vanish => &[Teleport, Die], Steal => &[Heal, Harm], Transform => &[Spawn], Heal => &[Fertilize], Teleport => &[Vanish], Befriend => &[Follow, Cheer], Cheer => &[Befriend, Sing], Sleep => &[Mod(P::Speed, -40)], Pull => &[Follow], Die => &[Vanish], Sparkle => &[Mod(P::Glow, 40)], _ => &[],
     }
 }
 
@@ -92,6 +92,7 @@ fn clause_promises(c: &ClauseP, kind: ThingKind, lx: &Lexicon, reg: &Registry, o
     // "is fast at night", "is not hot"
     for u in &c.adjs {
         let timed = !whens.is_empty() && c.verb.is_none() && !c.causative && matches!(kind, ThingKind::Creature | ThingKind::Item) && !u.neg;
+        if timed && kind == ThingKind::Creature && u.e.d.iter().any(|x| x.0 == P::Jump && x.1 > 0) { out.push(Promise::new(joined(&["jumps", &wt]), Check::Deed(Deed { act: Act::Hop, alt: kin(Act::Hop).to_vec(), whens: whens.clone(), whom: Whom::Itself, not: false }), Src::Words)); continue; }
         if timed && let Some((p, dv)) = u.e.d.iter().copied().max_by_key(|x| x.1.abs()) {
             out.push(Promise::new(joined(&["is", word(u.e), &wt]), Check::Deed(Deed { act: Act::Mod(p, dv.clamp(-100, 100) as i8), alt: vec![], whens: whens.clone(), whom: Whom::Itself, not: false }), Src::Words));
         } else { adj_promise(u, kind, "is", out); }
@@ -102,7 +103,7 @@ fn clause_promises(c: &ClauseP, kind: ThingKind, lx: &Lexicon, reg: &Registry, o
             else if let Some(v) = c.verb { (v.act.or_else(|| v.d.iter().copied().max_by_key(|x| x.1.abs()).map(|(k, dv)| Act::Mod(k, dv.clamp(-100, 100) as i8))), if c.said.is_empty() { word(v).to_string() } else { c.said.clone() }) }
             else if let Some(n) = c.result_noun { (weather_act(n), word(n).to_string()) }
             else { (c.target.nouns.last().and_then(|n| weather_act(n).or_else(|| element(n, lx, reg))), String::new()) };
-        let Some(act) = act else { return };
+        let Some(act) = act else { return }; let act = if c.target.is_empty() { act } else { crate::acts::caused(act) };
         let mut whom = whom_of(&c.target, lx, reg);
         if whom == Whom::Any && kind == ThingKind::Item && !matches!(act, Act::Rain | Act::Storm | Act::Snow | Act::Fog | Act::Clear) { whom = Whom::You; }
         let text = if said.is_empty() { joined(&["makes", &target, &wt]) } else { joined(&["makes", if target.is_empty() { "it" } else { &target }, &said, &wt]) };
@@ -117,6 +118,8 @@ fn clause_promises(c: &ClauseP, kind: ThingKind, lx: &Lexicon, reg: &Registry, o
     let into = c.into.label();
     let text = if c.neg { joined(&["never", &said, &target, &wt]) } else if into.is_empty() { joined(&[&said_is, &target, &wt]) } else { joined(&[&said_is, &target, "into", &into, &wt]) };
     let Some(mut act) = v.act else {
+        // "jumps when hit" is something it does, not how springy it is
+        if kind == ThingKind::Creature && !whens.is_empty() && !c.neg && v.d.iter().any(|x| x.0 == P::Jump && x.1 > 0) { out.push(Promise::new(text, Check::Deed(Deed { act: Act::Hop, alt: kin(Act::Hop).to_vec(), whens, whom: Whom::Itself, not: false }), Src::Words)); return; }
         // a doing word that is really a property ("floats", "glows")
         if let Some((p, dv)) = v.d.iter().copied().filter(|x| make::legal(kind, x.0) || carried(kind, x.0).is_some()).max_by_key(|x| x.1.abs()) {
             let want = if (dv > 0) != c.neg { Want::AtLeast((dv.abs() / 2).clamp(8, 30) as u8) } else { Want::AtMost(12) };
@@ -126,6 +129,7 @@ fn clause_promises(c: &ClauseP, kind: ThingKind, lx: &Lexicon, reg: &Registry, o
         return;
     };
     let mut whom = whom_of(&c.target, lx, reg); let mut whens = whens; let mut alt: Vec<Act> = Vec::new();
+    if kind == ThingKind::Item && act == Act::Steal { whom = Whom::Any; }
     let tnoun = c.target.nouns.last().copied();
     // "fears the dark", "howls at the moon": the noun is an hour or a weather
     if (matches!(act.style(), crate::acts::Style::Seeker) || matches!(act, Act::Sing | Act::Howl)) && let Some(w) = tnoun.and_then(|n| n.when) { whens.push(w); whom = Whom::Any; }
@@ -137,6 +141,7 @@ fn clause_promises(c: &ClauseP, kind: ThingKind, lx: &Lexicon, reg: &Registry, o
         out.push(Promise::new(text, Check::Prop(p, if (dv > 0) != c.neg { Want::AtLeast(15) } else { Want::AtMost(25) }), Src::Words)); return;
     }
     if matches!(act, Act::Mod(..)) && whom == Whom::Any && kind == ThingKind::Item { whom = Whom::You; }
+    if act == Act::Storm && whens.contains(&When::Storm) { alt.push(act); act = Act::Shock; }
     for a in kin(act) { if !alt.contains(a) { alt.push(*a); } }
     out.push(Promise::new(text, Check::Deed(Deed { act, alt, whens, whom, not: c.neg }), Src::Words));
 }
@@ -273,6 +278,7 @@ pub fn implied(c: &Creation) -> Vec<Promise> {
         Creation::Item(d) => match d.role { ItemRole::Weapon | ItemRole::Ammo | ItemRole::Bow => vec![f("hits what you strike", Facet::Hits)], ItemRole::Tool => vec![f("digs", Facet::Digs)], ItemRole::Food => vec![f("can be eaten", Facet::Feeds)], ItemRole::Armor | ItemRole::Shield => vec![f("guards you when worn", Facet::Shields)], _ => vec![] },
         Creation::Block(_) => vec![f("can be placed", Facet::Places)],
         Creation::Spell(_) => vec![f("does something you can see", Facet::Casts)],
+        Creation::Building(d) if d.tags.iter().any(|t| t.as_str() == crate::building::OPEN_AIR) => vec![f("stands on the ground", Facet::Stands)],
         Creation::Building(_) => vec![f("stands on the ground", Facet::Stands), f("has a floor", Facet::Floor), f("has a door you can walk through", Facet::Door), f("has light inside", Facet::Lit), f("has headroom", Facet::Headroom), f("has a roof", Facet::Roof)],
     }
 }
@@ -314,7 +320,7 @@ pub fn holds(check: &Check, c: &Creation, reg: &Registry) -> Option<Verdict> {
                 Want::About(n) => if v.abs_diff(*n) <= 22 || (*n >= 65 && v >= 60) || (*n <= 30 && v <= 30) { Verdict::Kept } else { Verdict::Broken(format!("it came out at {v}, not {n}")) },
             }
         }
-        Check::Colour(col) => { let l = make::look(c); if let Creation::Building(d) = c { return Some(if d.palette.iter().skip(1).any(|k| reg.block_by_key(*k).is_some_and(|b| color::dist(b.look.base, *col) < 0.24)) { Verdict::Kept } else { Verdict::Broken("no block of that colour went into it".into()) }); }
+        Check::Colour(col) => { let l = make::look(c); if let Creation::Building(d) = c { return Some(if used(d).iter().any(|k| reg.block_by_key(*k).is_some_and(|b| color::dist(b.look.base, *col) < 0.24)) { Verdict::Kept } else { Verdict::Broken("no block of that colour went into it".into()) }); }
             let d = color::dist(l.base, *col).min(color::dist(l.accent, *col) + 0.04).min(if l.top != 0 { color::dist(l.top, *col) + 0.04 } else { 9.0 });
             if d < 0.2 || hue_near(l.base, *col) { Verdict::Kept } else { Verdict::Broken("the colour drifted".into()) } }
         Check::Part(part, wanted, n) => match c {
@@ -325,12 +331,14 @@ pub fn holds(check: &Check, c: &Creation, reg: &Registry) -> Option<Verdict> {
             _ => Verdict::Untested,
         },
         Check::Stuff { props, colour, key } => {
-            if let Creation::Building(d) = c { return Some(if d.palette.iter().skip(1).any(|k| *k == *key || reg.block_by_key(*k).is_some_and(|b| color::dist(b.look.base, *colour) < 0.16)) { Verdict::Kept } else { Verdict::Broken("it was built of something else".into()) }); }
+            if let Creation::Building(d) = c { return Some(if used(d).iter().any(|k| *k == *key || reg.block_by_key(*k).is_some_and(|b| color::dist(b.look.base, *colour) < 0.16)) { Verdict::Kept } else { Verdict::Broken("it was built of something else".into()) }); }
             let hits = props.iter().filter(|(k, v)| val(*k) as u32 * 100 >= *v as u32 * 40).count();
             let l = make::look(c); let near = color::dist(l.base, *colour).min(color::dist(l.accent, *colour)) < 0.16;
             if (props.is_empty() && near) || (!props.is_empty() && hits * 2 >= props.len()) || (near && hits > 0) || (props.is_empty() && color::dist(l.base, *colour) < 0.3) { Verdict::Kept } else { Verdict::Broken("little of it shows".into()) }
         }
         // a property change on the thing itself with no condition is just a property
+        // a thing that always gives light gives light at night
+        Check::Deed(Deed { act: Act::Mod(P::Glow, 1..), whens, not: false, .. }) if !whens.is_empty() && whens.iter().all(|w| matches!(w, When::Night | When::Dark | When::Dusk | When::Midnight | When::Moonrise)) && p.get(P::Glow) >= 20 => Verdict::Kept,
         Check::Deed(d) if d.whens.is_empty() && d.whom == Whom::Itself && !d.not => if let Act::Mod(k, dv) = d.act { if (dv > 0 && val(k) >= 15) || (dv < 0 && p.get(k) <= 30) { Verdict::Kept } else { return None } } else { return None },
         _ => return None,
     })
@@ -343,15 +351,18 @@ fn hue_near(a: u32, b: u32) -> bool {
     let cos = (x.a * y.a + x.b * y.b) / (cx * cy);
     cos > 0.86 && (x.l - y.l).abs() < 0.4
 }
+/// Blocks a plan really uses (a palette may list more).
+fn used(d: &StructureDef) -> Vec<Sym> { let mut n = [false; 64]; for b in d.layers.iter().flat_map(|l| l.iter()).flat_map(|r| r.bytes()) { if let Some(i) = validate::palette_index(b) { n[i & 63] = true; } } d.palette.iter().enumerate().skip(1).filter(|(i, _)| n[i & 63]).map(|x| *x.1).collect() }
 fn building_part(d: &StructureDef, part: PartKind, wanted: bool, reg: &Registry) -> Verdict {
-    let blocks: Vec<&BlockDef> = d.palette.iter().skip(1).filter_map(|k| reg.block_by_key(*k)).collect();
+    if let Some(h) = crate::repair::build::has_part(d, part, reg) { return if h == wanted { Verdict::Kept } else if wanted { Verdict::Broken("it was left out".into()) } else { Verdict::Broken("it is still there".into()) }; }
+    let blocks: Vec<&BlockDef> = used(d).iter().filter_map(|k| reg.block_by_key(*k)).collect();
     let any = |f: &dyn Fn(&BlockDef) -> bool| blocks.iter().any(|b| f(b));
     let tag = |b: &BlockDef, t: &str| b.tags.iter().any(|x| x.as_str() == t);
     let has = match part {
-        PartKind::Door => any(&|b| b.role == BlockRole::Door || b.shape == Shape::Door), PartKind::Window => any(&|b| tag(b, "glass") || b.shape == Shape::Pane || b.props.get(P::Opaque) < 40 && b.props.get(P::Solid) >= 50),
+        PartKind::Door => any(&|b| b.role == BlockRole::Door || b.shape == Shape::Door), PartKind::Window => any(&|b| tag(b, "glass") || b.shape == Shape::Pane || b.props.get(P::Opaque) < 40 && b.props.get(P::Solid) >= 50 && b.shape == Shape::Cube),
         PartKind::Light => any(&|b| b.props.get(P::Glow) >= 30), PartKind::Bell => any(&|b| b.role == BlockRole::Bell), PartKind::Bed => any(&|b| b.role == BlockRole::Bed), PartKind::Fence => any(&|b| b.shape == Shape::Fence),
         PartKind::Hearth => any(&|b| b.station == StationKind::Hearth || b.props.get(P::Heat) >= 40), PartKind::Crate => any(&|b| b.role == BlockRole::Crate), PartKind::Garden => any(&|b| tag(b, "plant") || tag(b, "flower") || tag(b, "crop")),
-        PartKind::Moat => any(&|b| b.props.get(P::Fluid) > 0), PartKind::Flag => any(&|b| tag(b, "cloth")),
+        PartKind::Moat => any(&|b| b.props.get(P::Fluid) > 0), PartKind::Flag => any(&|b| tag(b, "cloth") && b.role == BlockRole::None),
         PartKind::Chimney | PartKind::Turret => { let foot = d.size.0 as usize * d.size.2 as usize; d.layers.last().is_some_and(|l| { let n: usize = l.iter().map(|r| r.bytes().filter(|b| *b != b'.').count()).sum(); n > 0 && n * 3 <= foot }) }
         _ => return Verdict::Untested,
     };

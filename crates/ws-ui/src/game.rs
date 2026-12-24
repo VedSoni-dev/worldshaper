@@ -76,7 +76,7 @@ pub struct GameUi {
     pub(crate) death_line: String,
     // valley style and gifts
     pub(crate) book_page: usize, pub(crate) page_cool: f32, pub(crate) gifts_seen: [u8; 9], pub(crate) gifts_init: bool, pub(crate) bloom: Option<(Gift, u8, f32)>, pub(crate) wonder_seen: u16, pub(crate) wonder_age: f32,
-    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) spell_turned: usize, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) title: Option<crate::valley_story::TitleCard>, pub(crate) thread_from: Sym, pub(crate) thread_try: (Sym, Sym, f32), pub(crate) clue_sel: Sym, pub(crate) quest_sel: Sym, pub(crate) met_sel: Option<Thing>, pub(crate) met_kind_sel: usize, pub(crate) tweak: String, pub(crate) tweaks: u8, pub(crate) making_seen: u64,
+    pub(crate) talk_sig: u32, pub(crate) talk_age: f32, pub(crate) talk_anchor: Option<[f32; 2]>, pub(crate) spell_turned: usize, /** the last finished making stays on the page after the sim has put it away */ pub(crate) made_page: Option<MakingView>, pub(crate) cat_search: String, pub(crate) cat_kind: usize, pub(crate) cat_page: usize, pub(crate) law_words: String, pub(crate) offer: Option<Offer>, pub(crate) title: Option<crate::valley_story::TitleCard>, pub(crate) thread_from: Sym, pub(crate) thread_try: (Sym, Sym, f32), pub(crate) clue_sel: Sym, pub(crate) quest_sel: Sym, pub(crate) met_sel: Option<Thing>, pub(crate) met_kind_sel: usize, pub(crate) tweak: String, pub(crate) tweaks: u8, pub(crate) making_seen: u64,
     /// Help for beginners: margin notes, "What can I do?", the recipe helper (guide.rs; docs/build/ui-api.md, "Guide").
     pub guide: crate::guide::Guide,
 }
@@ -91,7 +91,7 @@ impl GameUi {
             held: None, inspect: 255, craft_search: String::new(), craft_sel: Sym::NONE, craft_n: 1, craft_can: false, craft_material: 255, fuse: [255; 3], made_seen: usize::MAX, made: None, waiting: 0.0,
             describe: String::new(), describe_kind: 0, describe_words: Vec::new(), describe_for: String::new(), spell_sel: 0, spell_tab: 0, comp: [0, 0, 0], comp_power: 40.0, comp_name: String::new(),
             say: String::new(), talk_mode: 0, book_tab: 0, book_sel: EntryId(0), book_law: LawId(0), book_search: String::new(), book_filter: 0, book_rows: Vec::new(), book_key: (usize::MAX, 0, 0, 0), confirm: None, also: 0, pressure_sel: 0,
-            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, spell_turned: 0, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None, thread_from: Sym::NONE, thread_try: (Sym::NONE, Sym::NONE, 0.0), clue_sel: Sym::NONE, quest_sel: Sym::NONE, met_sel: None, met_kind_sel: 0, tweak: String::new(), tweaks: 0, making_seen: 0,
+            map_zoom: 0, map_image: None, opts: None, opts_tab: 0, app_edit: None, set_tab: 0, death_line: String::new(), book_page: 0, page_cool: 0.0, gifts_seen: [0; 9], gifts_init: false, bloom: None, wonder_seen: 0, wonder_age: 9.0, talk_sig: 0, talk_age: 0.0, talk_anchor: None, spell_turned: 0, made_page: None, cat_search: String::new(), cat_kind: 0, cat_page: 0, law_words: String::new(), offer: None, title: None, thread_from: Sym::NONE, thread_try: (Sym::NONE, Sym::NONE, 0.0), clue_sel: Sym::NONE, quest_sel: Sym::NONE, met_sel: None, met_kind_sel: 0, tweak: String::new(), tweaks: 0, making_seen: 0,
         }
     }
     /// Call on `RenderEvent::Registry`.
@@ -116,7 +116,7 @@ impl GameUi {
     }
     pub fn set_map_image(&mut self, image: Option<(u64, [f32; 2], f32)>) { self.map_image = image; }
     pub fn overlay(&self) -> Overlay { self.overlay }
-    pub fn open(&mut self, o: Overlay) { if self.overlay != o { self.held = None; } self.overlay = o; }
+    pub fn open(&mut self, o: Overlay) { if self.overlay != o { self.held = None; } if self.overlay == Overlay::None { self.made_page = None; self.made = None; } self.overlay = o; }
     pub fn close(&mut self) { self.overlay = Overlay::None; self.held = None; }
     /// The pointer should be free (not steering the camera).
     pub fn wants_cursor(&self) -> bool { self.overlay != Overlay::None || self.guide.is_open() }
@@ -148,7 +148,7 @@ impl GameUi {
             _ => {}
         }
     }
-    pub(crate) fn whisper(&mut self, text: &str, kind: Option<CauseKind>) { if self.whispers.len() >= 4 { self.whispers.remove(0); } self.whispers.push(Whisper { text: ws_types::text::clean(text, 120), kind, age: 0.0 }); }
+    pub(crate) fn whisper(&mut self, text: &str, kind: Option<CauseKind>) { if self.whispers.len() >= 4 { self.whispers.remove(0); } self.whispers.push(Whisper { text: brief(text), kind, age: 0.0 }); }
 
     pub fn frame(&mut self, ui: &mut Ui, snap: &Snapshot, app: &AppSettings) -> Vec<UiAction> {
         let hud = snap.hud.clone(); let dt = ui.dt();
@@ -176,7 +176,7 @@ impl GameUi {
 
     fn tick(&mut self, dt: f32, hud: &HudView, snap: &Snapshot) {
         if let Some(b) = self.banners.front_mut() { b.age += dt; if b.age > b.hold + 0.75 { self.banners.pop_front(); } }
-        for w in &mut self.whispers { w.age += dt; } self.whispers.retain(|w| w.age < 4.3);
+        for w in &mut self.whispers { w.age += dt; } self.whispers.retain(|w| w.age < crate::valley_hud::whisper_life(&w.text));
         for c in &mut self.captions { c.age += dt; } self.captions.retain(|c| c.age < 4.0 + c.text.len() as f32 * 0.04);
         for f in &mut self.forming { f.left -= dt; } self.forming.retain(|f| f.left > 0.0);
         if hud.selected != self.sel_seen { self.sel_seen = hud.selected; self.sel_age = 0.0; } else { self.sel_age += dt; }
@@ -194,7 +194,7 @@ impl GameUi {
         if hud.wonder != self.wonder_seen { if self.gifts_init { self.wonder_age = 0.0; } self.wonder_seen = hud.wonder; } self.wonder_age += dt;
         for g in hud.gifts.iter() { let i = (g.gift as usize).min(8); if g.level > self.gifts_seen[i] { if self.gifts_init && self.bloom.is_none() { self.bloom = Some((g.gift, g.level, 0.0)); } self.gifts_seen[i] = g.level; } }
         if let Some(t) = &mut self.title { t.age += dt; if t.age > t.life() { self.title = None; } } if self.thread_try.0.is_some() { self.thread_try.2 += dt; }
-        if hud.making.as_ref().is_some_and(|m| !m.done) { self.waiting = 0.0; }
+        if let Some(m) = &hud.making { if !m.done { self.waiting = 0.0; self.made_page = None; } else if self.made_page.as_ref() != Some(m) { self.made_page = Some(m.clone()); } }
         self.gifts_init = true; if let Some(b) = &mut self.bloom { b.2 += dt; if b.2 > 6.0 { self.bloom = None; } }
         if hud.creations.len() > self.made_seen { self.made = hud.creations.last().copied(); self.waiting = 0.0; } self.made_seen = hud.creations.len();
         if snap.player.dead && !matches!(self.overlay, Overlay::Death | Overlay::History) { self.open(Overlay::Death); }
@@ -376,6 +376,12 @@ impl GameUi {
     }
 }
 
+/// A passing line: whole sentences, as many as can be read in passing. The rest is in the book.
+fn brief(s: &str) -> String {
+    let t = ws_types::text::clean(s, 400); if t.chars().count() <= 190 { return t; }
+    let cut = t.char_indices().take(190).filter(|(i, c)| matches!(c, '.' | '!' | '?') && t[i + 1..].starts_with([' ', '\'', '\u{2019}'])).map(|(i, _)| i + 1).last();
+    match cut { Some(i) if i > 60 => t[..i].to_owned(), _ => { let end = t.char_indices().take(186).filter(|(_, c)| *c == ' ').map(|x| x.0).last().unwrap_or(0); format!("{}\u{2026}", &t[..end]) } }
+}
 pub(crate) fn cap(s: &str) -> String { let mut c = s.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }
 /// "E Talk to Maren" -> ("E", "Talk to Maren"). A hint without a leading key is shown whole.
 pub(crate) fn split_hint(h: &str) -> (&str, &str) {

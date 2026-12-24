@@ -1,0 +1,10 @@
+// Laws lent for a while as thanks. They fade by themselves and never take a place among the world's own laws.
+[
+(ticks: 48000, law: (key: "favour.seed", name: "Brannoc's Best Seed", icon: "hullgrain_crop", tags: ["folk"], text: "Brannoc has let you have the seed he keeps for himself. Crops come on faster for two days.", dials: [(dial: GrowthRate, v: 140)])),
+(ticks: 48000, law: (key: "favour.table", name: "A Bowl at Sela's Table", icon: "bread", tags: ["folk"], text: "Sela sets you a bowl without being asked. You go hungry more slowly for two days, and the village is easier company.", dials: [(dial: HungerRate, v: 65), (dial: VillagerJoy, v: 110)])),
+(ticks: 48000, law: (key: "favour.watch", name: "Maro Keeps Watch", icon: "wool", tags: ["folk"], text: "Maro has told the herd you are all right, and sits up two nights. Hunters keep further off.", dials: [(dial: PredatorRate, v: 60)])),
+(ticks: 48000, law: (key: "favour.blessing", name: "Tam's Blessing", icon: "candle", tags: ["folk"], text: "Tam said a word over you. He is not sure who heard it. Spells go wrong less often for two days.", dials: [(dial: MiscastRate, v: 60), (dial: DarkRate, v: 80)])),
+(ticks: 72000, law: (key: "favour.discount", name: "Between Us", icon: "scales", tags: ["folk"], text: "Wessa charges you what things are worth. For three days. She would like it known that it hurts.", dials: [(dial: TradePrice, v: 75)])),
+(ticks: 24000, law: (key: "favour.lamps", name: "Lamps Left Lit", icon: "lantern", tags: ["folk"], text: "They have left their lamps burning for you tonight, all down the row. Fewer things come out of the dark.", dials: [(dial: DarkRate, v: 55)])),
+(ticks: 24000, law: (key: "favour.word", name: "A Good Word", icon: "bell", tags: ["folk"], text: "Somebody has been speaking well of you. News travels faster for a day, and for once it is kind.", dials: [(dial: GossipSpeed, v: 140), (dial: VillagerJoy, v: 112)])),
+]

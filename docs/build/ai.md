@@ -109,3 +109,6 @@ They get short instructions, a trimmed draft and less to do (`Style::Small`): En
 - The first Claude or ChatGPT start downloads the adapter with npx and needs the network; up to 3 minutes are allowed.
 - Models other than Claude Haiku 5.5 through ApiKey must support `output_config.effort` and structured output.
 - `AiReply` has no slot for dialogue intent/claims or Director prop deltas, so those parts of villagers.md 11 and director.md 10 are not produced.
+
+## Mods on demand (`pack.rs`)
+`Ai::request_pack(PackRequest)` answers with one `AiReply::Pack` per finished draft, each holding all drafts so far; laws carry `draft_tag(i)`. Leave `promises` empty and they are read off `words` on the AI thread. `Ai::repair_pack(id, failed)` is the one second attempt; the first draft is remembered as soon as it is written. The model's own rules push out inherited ones when a thing is full (8). What a breeding thing or an endless rule hands out is marked down to common stuff (`worth::gives_without_end`, `mark_down`). A small local model only names the draft and picks behaviours from the menu. Nothing here is trusted: every draft goes through the Proving Ground (docs/build/proving.md). Tested against the mock server only.

@@ -49,11 +49,11 @@ impl GameUi {
         for i in 0..4u8 {
             let sr = Rect::new(strip.x + 8.0 + i as f32 * 43.0, strip.y + 10.0, 40.0, 42.0); let idx = ARMOR_AT as u8 + i; let st = hud.slots.get(idx as usize); let view = self.slot_view(st, idx, false, 0); let empty = st.is_none_or(|s| s.is_empty());
             let resp = ui.put(sr).slot(&tmp!("armor{i}"), &view);
-            if empty { ui.write_in(sr, ["head", "chest", "legs", "feet"][i as usize], Typeface::TextItalic, 12.5, rgba(INK, 0.4), Align::Center); }
+            if empty { ui.write_in(sr, ["head", "chest", "legs", "feet"][i as usize], Typeface::TextItalic, 13.5, rgba(INK, 0.85), Align::Center); }
             if resp.hovered && !empty { self.inspect = idx; }
             if resp.clicked { if let Some((from, _)) = self.held.take() { ui.emit(UiAction::Command(Command::Equip { slot: from })); } else if !empty { ui.emit(UiAction::Command(Command::Equip { slot: idx })); } }
         }
-        if hud.mode == GameMode::Survival { ui.with_text_shadow(|ui| { ui.hand(strip.x + 4.0, strip.bottom() + 6.0, &tmp!("health {} of {}, food {} of {}", hud.hp, hud.hp_max, hud.food, hud.food_max), Typeface::Hand, 14.5, rgb(CREAM), 0.8, 2); }); }
+        if hud.mode == GameMode::Survival { ui.with_text_shadow(|ui| { ui.hand(strip.x + 4.0, strip.bottom() + 6.0, &tmp!("health {}, food {}", hud.hp, hud.food), Typeface::Hand, 16.0, rgb(CREAM), 0.8, 2); }); }
     }
     /// The bag: thirty-six stitched pockets.
     fn v_pockets(&mut self, ui: &mut Ui, g: Rect, hud: &HudView) {
@@ -211,7 +211,7 @@ impl GameUi {
         }
         let rx = s.x + 300.0; let rw = s.right() - rx - 18.0;
         if level == 0 { let hint = self.gift_hint(hud, Gift::Joining, "The standing stones have an altar. It is asleep. So is this."); self.v_quiet(ui, [rx, s.y + 40.0], rw, hint, true); return; }
-        if let Some(m) = self.making_shown(hud) { let c = Rect::new(rx - 8.0, s.y + 8.0, rw + 18.0, s.h - 18.0); ui.with_rot(-0.01, c.center(), |ui| ui.stuff(c, Stuff::Paper).edge(Edge::Deckle).lift(5.0).curl(0.6).seed(33).draw()); self.v_making(ui, c.inset_xy(14.0, 14.0), m, true); return; }
+        if let Some(m) = self.making_shown(hud) { let c = Rect::new(rx - 8.0, s.y + 8.0, rw + 18.0, s.h - 18.0); ui.with_rot(-0.01, c.center(), |ui| ui.stuff(c, Stuff::Paper).edge(Edge::Deckle).lift(5.0).curl(0.6).seed(33).draw()); self.v_making(ui, c.inset_xy(14.0, 14.0), &m, true); return; }
         if let Some(t) = self.made { self.v_made(ui, Rect::new(rx - 6.0, s.y + 10.0, rw + 14.0, s.h - 22.0), t); return; }
         let (Some(a), Some(c)) = (things[0], things[1]) else { ui.write_wrap(Rect::new(rx, s.y + 26.0, rw, 0.0), "Lay two things in the hollows. Shift-click them in your pack. The same pair always joins the same way here.", Typeface::TextItalic, 16.0, 21.0, rgba(CREAM, 0.8), 5, 1.0); return; };
         ui.carve(rx, s.y + 16.0, &tmp!("{} and {}", reg.name(a), reg.name(c).to_lowercase()), Typeface::Fell, 20.0, rgb(0x23272B), rgba(0xE4EAEE, 0.55));
@@ -219,7 +219,7 @@ impl GameUi {
         v.sort_by(|x, y| (y.2 as u16 + y.1 as u16).cmp(&(x.2 as u16 + x.1 as u16)).then(x.0.cmp(&y.0)));
         let mut mix_line = crate::game::Tmp::new(); for (i, (p, lo, hi)) in v.iter().take(3).enumerate() { if i > 0 { let _ = mix_line.try_push_str(", "); } let _ = if lo == hi { write!(mix_line, "{} {}", p.name().to_lowercase(), hi) } else { write!(mix_line, "{} {} to {}", p.name().to_lowercase(), lo, hi) }; }
         let mh = ui.write_wrap(Rect::new(rx, s.y + 44.0, rw, 0.0), &mix_line, Typeface::TextItalic, 15.0, 19.0, rgba(CREAM, 0.82), 2, 1.0); let _ = cream;
-        let py = s.y + 50.0 + mh; self.v_price(ui, rx, py, rw, true, s.bottom() - 10.0 - py);
+        let py = s.y + 50.0 + mh; if hud.mode != GameMode::Creative { self.v_price(ui, rx, py, rw, true, s.bottom() - 10.0 - py); }
         if self.waiting > 0.0 { ui.write(s.x + 206.0, s.bottom() - 46.0, "Joining\u{2026}", Typeface::Note, 22.0, rgba(0xE9E2F4, 0.95)); return; }
         let full = hud.creations.len() >= limits::RUNTIME_BLOCKS; let same = a == c; let living = [a, c].iter().any(|t| t.kind == ThingKind::Creature) && level < 3; let items = [a, c].iter().any(|t| t.kind == ThingKind::Item) && level < 2;
         let reason = if full { "This world holds as many creations as it can" } else if same { "Two different things" } else if living { "Living essence is beyond you yet" } else { "Only blocks will join for you yet" };
@@ -240,14 +240,15 @@ impl GameUi {
         for i in 0..6 { let t = i as f32 / 6.0; let a = [q[0] + 32.0 + 18.0 * t, q[1] + 110.0 - 86.0 * t]; ui.stroke_line(&Pen::new(InkKind::Ink, 0.8, rgba(CREAM, 0.7)).seed(i), a, [a[0] - 14.0 + 4.0 * t, a[1] - 14.0]); ui.stroke_line(&Pen::new(InkKind::Ink, 0.8, rgba(CREAM, 0.7)).seed(i + 9), a, [a[0] + 12.0 - 2.0 * t, a[1] - 4.0]); }
         let a = p.inset_xy(34.0, 26.0);
         if level == 0 { let hint = self.gift_hint(hud, Gift::Imagining, "Not yet. See more of the world first. Then sleep under the oldest tree."); self.v_quiet(ui, [a.x + 20.0, a.y + 120.0], a.w - 60.0, hint, false); ui.sketch(Rect::new(a.right() - 130.0, a.y + 230.0, 110.0, 100.0), &Sketch::Tree(TreeShape::Round), &Pen::pencil(1.1).progress(0.6).color(rgba(GRAPHITE, 0.5))); return; }
-        if let Some(m) = self.making_shown(hud) { self.v_making(ui, a, m, false); return; }
+        if let Some(m) = self.making_shown(hud) { self.v_making(ui, a, &m, false); return; }
         if let Some(t) = self.made { self.v_made(ui, a.inset_xy(20.0, 30.0), t); return; }
         ui.write(a.x, a.y - 6.0, "Describe it", Typeface::Fell, 28.0, ink);
         let scope = match level { 1 => "A plant or a simple block, for now.", 2 => "Plants, blocks, items and tools.", _ => "Anything small enough to carry or tame." }; ui.hand(a.x + 150.0, a.y + 2.0, scope, Typeface::Note, 20.0, rgba(NOTE_INK, 0.9), 1.0, 5);
         ui.put(Rect::new(a.x - 6.0, a.y + 34.0, a.w - 130.0, 34.0)).segmented("", &mut self.describe_kind, &KINDS);
         // The words, written by hand; the ones the world knows turn from grey to ink.
         let field = Rect::new(a.x, a.y + 78.0, a.w - 140.0, 100.0); let old = ui.th; ui.th.ink1 = rgba(GRAPHITE, 0.6); ui.hand_text = true;
-        ui.put(field).text_area("describe", &mut self.describe, "a glass wolf that glows at night and fears fire", 280, 4);
+        // One sentence, not a letter: Return asks for it, as in every other field.
+        let asked = ui.put(field).text_area("describe", &mut self.describe, "a glass wolf that glows at night and fears fire", 280, 4).submitted;
         let exact = self.describe_for == self.describe && !self.describe_words.is_empty(); let words = &self.describe_words; let mut known_n = 0usize; let mut all_n = 0usize;
         if !self.describe.trim().is_empty() { ui.text_marked(Rect::new(field.x + 12.0, field.y + 8.0, field.w - 24.0, 0.0), &self.describe, crate::text::TextStyle::Body, |w, i| { all_n += 1; let k = if exact { words.get(i).map(|x| x.1).unwrap_or_else(|| words.iter().any(|x| x.1 && x.0.eq_ignore_ascii_case(w))) } else { knows_word(&reg, w) }; if k { known_n += 1; (ink, None) } else { (CLEAR, None) } }); }
         ui.th = old; ui.hand_text = false;
@@ -260,12 +261,12 @@ impl GameUi {
             let names: arrayvec::ArrayVec<&str, 2> = hud.slots.iter().filter(|s| !s.is_empty()).map(|s| self.reg.name(s.thing)).take(2).collect();
             let ex = [format!("a {} that floats", names.first().copied().unwrap_or("stone").to_lowercase()), format!("a shy bird made of {}", names.get(1).copied().unwrap_or("glass").to_lowercase()), "a lantern that hums when wolves are near".to_owned()]; let mut pick = None;
             ui.area(Rect::new(a.x, y, a.w, 110.0), |ui| for e in &ex { if ui.chip(e, None, false).clicked { pick = Some(e.clone()); } }); if let Some(p) = pick { self.describe = p; }
-        } else { ui.write(a.x, y, "What it takes", Typeface::FellSc, 13.5, rgba(INK, 0.72)); y += 22.0; let room = a.bottom() - 46.0 - y; self.v_price(ui, a.x, y, a.w - 150.0, false, room); }
+        } else if hud.mode == GameMode::Creative { ui.hand(a.x, y, "Creative asks nothing for it.", Typeface::Note, 20.0, rgba(NOTE_INK, 0.85), 1.0, 9); } else { ui.write(a.x, y, "What it takes", Typeface::FellSc, 13.5, rgba(INK, 0.72)); y += 22.0; let room = a.bottom() - 46.0 - y; self.v_price(ui, a.x, y, a.w - 150.0, false, room); }
         let by = a.bottom() - 40.0; let full = hud.creations.len() >= limits::RUNTIME_BLOCKS;
         if self.waiting > 0.0 { ui.hand(a.right() - 130.0, by + 4.0, "Forming\u{2026}", Typeface::Note, 24.0, rgba(NOTE_INK, 0.95), 1.0, 7); return; }
         let empty = self.describe.trim().chars().count() < 3;
         ui.enabled_if(!empty && !full, if full { "This world holds as many creations as it can" } else { "Write a few words first" }, |ui| {
-            if ui.put(Rect::new(a.right() - 128.0, by, 124.0, 36.0)).button("Make it", ButtonKind::Primary).clicked { let words = if self.describe_kind == 0 { self.describe.trim().to_owned() } else { format!("{} {}", KINDS[self.describe_kind].to_lowercase(), self.describe.trim()) }; ui.emit(UiAction::Command(Command::Describe { words })); self.waiting = 4.0; ui.sound("forming_start"); }
+            if ui.put(Rect::new(a.right() - 128.0, by, 124.0, 36.0)).button("Make it", ButtonKind::Primary).clicked || asked { let words = if self.describe_kind == 0 { self.describe.trim().to_owned() } else { format!("{} {}", KINDS[self.describe_kind].to_lowercase(), self.describe.trim()) }; ui.emit(UiAction::Command(Command::Describe { words })); self.waiting = 4.0; ui.sound("forming_start"); }
         });
     }
 

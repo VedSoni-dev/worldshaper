@@ -223,7 +223,7 @@ pub fn env_mood(sky: &SkyState, m: &Mood) -> Env {
         let hz = horizon.max_element().max(0.02);
         let glowing = sstep(0.22, 0.45, 1.0 - m.fog.min_element() / m.fog.max_element().max(1e-4));
         let own = m.fog / m.fog.max_element().max(1e-4) * (0.030 + 0.12 * LUMA.dot(m.fog)) / hz;
-        fog_tint = fog_tint.lerp((fog_tint * 0.05).lerp(own.min(Vec3::splat(4.0)), glowing), cave);
+        fog_tint = fog_tint.lerp((fog_tint * 0.042).lerp(own.min(Vec3::splat(4.0)), glowing), cave);
     }
     // the eye opens up a little when the sun is on the horizon
     let low = 1.0 - sstep(0.0, 0.24, e.abs());

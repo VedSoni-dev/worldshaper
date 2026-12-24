@@ -168,7 +168,10 @@ pub fn on_column(w: &mut World, c: ColumnPos, loaded: bool) { with(w, |e, w| e.c
 fn ent_ref(w: &World, e: &crate::world::Entity) -> EntRef {
     let kind = e.kinds();
     let (def, key) = if kind == Kinds::ITEM { (if e.stack.thing.kind == ThingKind::Item { w.reg.item_ix.get(&e.stack.thing.key).copied().unwrap_or(u16::MAX) } else { u16::MAX }, e.stack.thing.key) } else { (e.def, e.species) };
-    EntRef { id: e.id, kind, def, key, pos: e.pos, facing: crate::entity::dir_of(e.yaw), props: e.props, flags: e.flags, hp: e.hp, hp_max: e.hp_max, owner: e.owner, target: e.target, holding: Thing::default() }
+    // a dropped thing is what it is made of (plus whatever a rule changed on this one); a creature holds what it carries
+    let props = if kind == Kinds::ITEM { let mut p = w.reg.props(e.stack.thing); for (k, v) in e.props.iter() { p.set(k, v); } p } else { e.props };
+    let holding = if kind != Kinds::ITEM && !e.stack.is_empty() { e.stack.thing } else { Thing::default() };
+    EntRef { id: e.id, kind, def, key, pos: e.pos, facing: crate::entity::dir_of(e.yaw), props, flags: e.flags, hp: e.hp, hp_max: e.hp_max, owner: e.owner, target: e.target, holding }
 }
 fn words(line: Sym) -> String {
     let s = line.as_str().replace('_', " ");

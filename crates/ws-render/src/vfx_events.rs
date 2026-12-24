@@ -87,7 +87,7 @@ impl Vfx {
             // it bursts: shards with weight, an ink pop, chips by the particle recipe
             self.bits.shards(at, col, darken(col, 0.25), (4 + n as usize / 4).min(9), now);
             self.add(Fx::burst(at, 0.75, 8.0).col(INK, lighten(col, 0.5)).life(0.1).at(now));
-            self.add(Fx::ring(at, self.ev.basis.1 * 0.2, self.ev.basis.2 * 0.2, 0.3).col(PAPER, lighten(col, 0.5)).life(0.18).grow(1.0, 4.2).fade(0.3).at(now));
+            self.add(Fx::ring(at, self.ev.basis.1 * 0.2, self.ev.basis.2 * 0.2, 0.1).col(PAPER, lighten(col, 0.5)).life(0.16).grow(1.0, 3.2).fade(0.3).at(now));
         } else if key.contains("door") || key == "open" || key == "close" {
             // a door swings: the quarter circle a draughtsman draws for it, inked on the floor for a moment
             let away = Vec3::new(at.x - self.ev.player.x, 0.0, at.z - self.ev.player.z).normalize_or(Vec3::Z);
@@ -105,7 +105,7 @@ impl Vfx {
             for k in 0..4 { let a = k as f32 * 1.7 + self.rnd(); let o = Vec3::new(a.cos(), 0.0, a.sin()) * 0.22;
                 self.add(Fx::curve(P_WAVE, at + o + Vec3::Y * 0.5, at + o * 1.8 + Vec3::Y * (1.3 + 0.2 * k as f32), Vec3::ZERO, 0.1, 1.2, 0.035).col(gold, 0xFFF8E2).life(0.9 + 0.1 * k as f32).head(0.55).tail(0.35, 1.0).fl(ADD).at(now + 0.05 * k as f32)); }
             for _ in 0..6 { let d = self.dir(); parts.spawn(Pt { pos: at + Vec3::Y * 0.5 + d * 0.15, vel: Vec3::new(d.x * 0.4, 0.7 + d.y.abs() * 0.6, d.z * 0.4), life: 0.9, size: 0.06, size_end: 0.02, col: 0xFFF0C0, col_end: gold, shape: pt::GLINT, flags: pt::ADD, gravity: -0.4, drag: 0.9, ..Pt::default() }); }
-        } else if key.contains("cook") || key == "steam" {
+        } else if key.contains("cook") || (key == "steam" && n <= 8) {
             // steam: three brushed curls that climb and thin
             for k in 0..3 { let o = Vec3::new((k as f32 - 1.0) * 0.14, 0.0, (self.rnd() - 0.5) * 0.2); let rise = 1.1 + 0.25 * self.rnd();
                 self.add(Fx::curve(P_WAVE, at + o + Vec3::Y * 0.2, at + o * 1.6 + Vec3::Y * rise, Vec3::ZERO, 0.12, 1.6, 0.045).col(0xF4F1EA, 0xFFFFFF).life(1.3 + 0.2 * k as f32).head(0.6).tail(0.3, 1.0).fade(0.4).alpha(0.7).at(now + 0.12 * k as f32)); }
@@ -177,7 +177,7 @@ impl Vfx {
             // the last blow: a second, wider star in ink, and a ring standing in the air where the body was
             let (r, u) = (self.ev.basis.1, self.ev.basis.2);
             self.add(Fx::burst(at, 1.1 + 1.6 * p, 19.0).col(INK, c1).life(0.22).at(release + 0.02));
-            self.add(Fx::ring(feet + Vec3::Y * tall * 0.5, r * tall * 0.5, u * tall * 0.5, 0.2).col(PAPER, c1).life(0.3).grow(0.6, 2.4).fade(0.35).at(release));
+            self.add(Fx::ring(feet + Vec3::Y * tall * 0.5, r * tall * 0.5, u * tall * 0.5, 0.09).col(PAPER, c1).life(0.28).grow(0.6, 1.9).fade(0.35).at(release));
         }
         // the camera takes it too, less with distance
         let k = p * if who == EntityId::PLAYER { 1.0 } else if by == EntityId::PLAYER { 0.75 } else { 0.5 } / (1.0 + near * 0.1);
@@ -280,7 +280,7 @@ impl Vfx {
             if is(&["summon", "blink", "burrow"]) { self.add(Fx::ground(D_SIGIL, at, r * 0.8).p(0, if mv.contains("summon") { 6.0 } else { 7.0 }).p(1, 2.0).p(2, (hash(ticks as u32) % 20) as f32).col(INK, col).life(life).head(head * 0.9).fade(0.9).spin(0.4).at(now)); }
         }
         // the moment it lands the mark snaps outward
-        if !is(&["shield", "enrage"]) { self.add(Fx::ground(D_WAVE, at, r.max(1.0) * 1.15).col(INK, col).life(0.3).grow(0.6, 1.0).fade(0.4).p(0, 0.16).p(1, 1.0).at(now + secs)); }
+        if !is(&["shield", "enrage"]) { self.add(Fx::ground(D_WAVE, at, r.max(1.0) * 1.15).col(INK, col).life(0.24).grow(0.7, 1.0).fade(0.35).alpha(0.7).p(0, (0.22 / r.max(1.0)).clamp(0.025, 0.14)).p(1, 1.0).at(now + secs)); }
     }
 
     /// Once a frame, after the entities are built: take what they queued, run timers, and write the instances.

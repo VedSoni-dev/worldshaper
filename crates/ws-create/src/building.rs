@@ -9,6 +9,8 @@ pub struct Built { pub def: StructureDef, pub wall: Sym, pub roof: Sym, pub bloc
 
 /// Room kept around and under what a template draws, for a porch and for footings: templates draw from (0, 0, 0)
 /// and may reach `-EDGE` sideways and `-FOOT` down.
+/// Tag of a building with no inside.
+pub const OPEN_AIR: &str = "open_air";
 const EDGE: i32 = 2; const FOOT: i32 = 3;
 struct Canvas { /** what the template draws in */ x: i32, y: i32, z: i32, /** what is stored */ sx: i32, sy: i32, sz: i32, v: Vec<u8>, pal: Vec<Sym> }
 impl Canvas {
@@ -167,6 +169,7 @@ pub fn construct(s: &Spec, reg: &Registry) -> Built {
             c.fill((x0, 2, z0), (x1, 2, z1), floor);
             for x in (x0..=x1).step_by(2) { for z in [z0, z1] { c.fill((x, 3, z), (x, 2 + h, z), wall); } } for z in (z0..=z1).step_by(2) { for x in [x0, x1] { c.fill((x, 3, z), (x, 2 + h, z), wall); } }
             c.fill((x0 - 1, 3 + h, z0 - 1), (x1 + 1, 3 + h, z1 + 1), roof); c.fill((x0, 4 + h, z0 + 1), (x1, 4 + h, z1 - 1), roof); if d >= 9 { c.fill((x0, 5 + h, z0 + 3), (x1, 5 + h, z1 - 3), roof); }
+            if has(PartKind::Window) { for z in (z0 + 1..z1).step_by(2) { for x in [x0, x1] { c.fill((x, 3, z), (x, 3, z), wall); c.fill((x, 4, z), (x, 2 + h, z), glass); } } feats.push("windows between the pillars"); }
             let altar = c.ix(first(reg, &["altar", "shrine", "stonework"])); c.set(x0 + w / 2, 3, z0 + d / 2 + 1, altar);
             if lit { for (x, z) in [(x0 + 1, z0 + 1), (x1 - 1, z0 + 1), (x0 + 1, z1 - 1), (x1 - 1, z1 - 1)] { c.set(x, 3, z, light); } }
             doors.push((x0 + w / 2, 1, 0, 1)); foot = FOOT;
@@ -273,5 +276,7 @@ pub fn construct(s: &Spec, reg: &Registry) -> Built {
     for (x, y, z, half) in &back_doors { c.porch(*x, *y, *z, *half, 1, found, air); }
     if foot > 0 { let water = c.pal.iter().position(|k| k.as_str() == "water").map_or(255, |i| i as u8); c.footing(foot, found, air, &[water]); }
     let (mut def, blocks) = c.finish(); def.sink = def.sink + sink + u8::from(flush);
+    // places that are meant to have the sky over them (promise.rs asks for no roof, lamp or door there)
+    if matches!(s.tpl, Wall | Bridge | Well | Fountain | Statue | Pillar | Arch | Stairs | Circle | Maze | Garden | Ship) { def.tags.push(Sym::new(OPEN_AIR)); }
     Built { def, wall: wall_k, roof: roof_k, blocks, features: feats, missing }
 }

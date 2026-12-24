@@ -61,47 +61,53 @@ impl Drop for Prover { fn drop(&mut self) { let _ = self.tx.send(Job::Stop); if 
 
 fn run(jobs: mpsc::Receiver<Job>, out: mpsc::Sender<Command>, retry: mpsc::Sender<Retry>, busy: Arc<AtomicU32>, stats: Arc<Mutex<ProverStats>>) {
     let mut ground: Option<Ground> = None; let mut known: Vec<Known> = Vec::new();
-    let done = |o: &Outcome| { if let Ok(mut s) = stats.lock() { s.proofs += 1; if o.main.refused.is_some() { s.refused += 1; } s.last_ms = o.ms; s.worst_ms = s.worst_ms.max(o.ms); s.total_ms += o.ms; } };
     while let Ok(job) = jobs.recv() {
-        match job {
-            Job::Stop => break,
-            Job::World(reg, laws) => { ground = Some(Ground::new(reg, laws)); }
-            Job::Ask { id, words, draft } => {
-                // with no world yet, answer with the draft as it is rather than leave the forming job waiting
-                let Some(g) = ground.as_mut() else { let _ = out.send(Command::Ai(Box::new(AiReply::Pack { id, drafts: vec![vec![*draft]], laws: vec![], note: "! The proving ground was not ready: only its looks and properties were checked.\n".into() }))); busy.fetch_sub(1, Ordering::Relaxed); continue };
-                let o = if id & MINE != 0 {
-                    if let Some(w) = words.strip_prefix("tweak:") { g.gate_tweak(id, &draft, w) } else { match g.gate_drafts(id, "", &[vec![(*draft).clone()]], &[], None) { Some(o) => o, None => { busy.fetch_sub(1, Ordering::Relaxed); continue } } }
-                } else {
-                    let fused = matches!(ws_create::make::origin(&draft), Origin::Player { parents, .. } if !parents.is_empty());
-                    let o = if fused { g.gate_drafts(id, "", &[vec![(*draft).clone()]], &[], Some(&draft)) } else { g.gate_words(id, &words, Some(&draft)).ok().or_else(|| g.gate_drafts(id, &words, &[vec![(*draft).clone()]], &[], Some(&draft))) };
-                    let Some(o) = o else { busy.fetch_sub(1, Ordering::Relaxed); continue };
-                    if known.len() >= 32 { known.remove(0); }
-                    known.push(Known { id, words: words.clone(), paid: (*draft).clone(), score: o.score(), seen: 0, retried: false });
-                    o
-                };
+        if matches!(job, Job::Stop) { break; }
+        // a draft that brings the trial down must not take the thread with it: the forming job falls back to the quick check
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| one(job, &mut ground, &mut known, &out, &retry, &busy, &stats)));
+        if r.is_err() { busy.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1))).ok(); }
+    }
+}
+fn one(job: Job, ground: &mut Option<Ground>, known: &mut Vec<Known>, out: &mpsc::Sender<Command>, retry: &mpsc::Sender<Retry>, busy: &AtomicU32, stats: &Mutex<ProverStats>) {
+    let done = |o: &Outcome| { if let Ok(mut s) = stats.lock() { s.proofs += 1; if o.main.refused.is_some() { s.refused += 1; } s.last_ms = o.ms; s.worst_ms = s.worst_ms.max(o.ms); s.total_ms += o.ms; } };
+    match job {
+        Job::Stop => {}
+        Job::World(reg, laws) => match ground.as_mut() { Some(g) => g.renew(reg, laws), None => *ground = Some(Ground::new(reg, laws)) },
+        Job::Ask { id, words, draft } => {
+            // with no world yet, answer with the draft as it is rather than leave the forming job waiting
+            let Some(g) = ground.as_mut() else { let _ = out.send(Command::Ai(Box::new(AiReply::Pack { id, drafts: vec![vec![*draft]], laws: vec![], note: "! The proving ground was not ready: only its looks and properties were checked.\n".into() }))); busy.fetch_sub(1, Ordering::Relaxed); return };
+            let o = if id & MINE != 0 {
+                if let Some(w) = words.strip_prefix("tweak:") { g.gate_tweak(id, &draft, w) } else { match g.gate_drafts(id, "", &[vec![(*draft).clone()]], &[], None) { Some(o) => o, None => { busy.fetch_sub(1, Ordering::Relaxed); return } } }
+            } else {
+                let fused = matches!(ws_create::make::origin(&draft), Origin::Player { parents, .. } if !parents.is_empty());
+                let o = if fused { g.gate_drafts(id, "", &[vec![(*draft).clone()]], &[], Some(&draft)) } else { g.gate_words(id, &words, Some(&draft)).ok().or_else(|| g.gate_drafts(id, &words, &[vec![(*draft).clone()]], &[], Some(&draft))) };
+                let Some(o) = o else { busy.fetch_sub(1, Ordering::Relaxed); return };
+                if known.len() >= 32 { known.remove(0); }
+                known.push(Known { id, words: words.clone(), paid: (*draft).clone(), score: o.score(), seen: 0, retried: false });
+                o
+            };
+            done(&o);
+            let _ = out.send(o.command());
+            busy.fetch_sub(1, Ordering::Relaxed);
+        }
+        Job::Drafts { id, drafts, laws } => {
+            let (Some(g), Some(k)) = (ground.as_mut(), known.iter_mut().find(|k| k.id == id)) else { busy.fetch_sub(1, Ordering::Relaxed); return };
+            // answers grow draft by draft: only what has not been tried yet is put on trial, with the law that came with it.
+            // An answer no longer than the last one is the second attempt: a mended first draft.
+            let from = if drafts.len() > k.seen { k.seen } else { 0 };
+            let tag = |l: &Law, i: usize| !l.tags.iter().any(|t| t.as_str().starts_with("draft_")) || l.tags.contains(&Sym::new(&format!("draft_{i}")));
+            let mended = from == 0 && k.seen > 0;
+            k.seen = k.seen.max(drafts.len());
+            for (i, d) in drafts.iter().enumerate().skip(from).take(3) {
+                let own: Vec<Law> = laws.iter().filter(|l| tag(l, i)).cloned().collect();
+                let Some(o) = g.gate_drafts(id, &k.words, std::slice::from_ref(d), &own, Some(&k.paid)) else { continue };
                 done(&o);
-                let _ = out.send(o.command());
-                busy.fetch_sub(1, Ordering::Relaxed);
+                let failed: Vec<String> = o.main.rows.iter().filter(|r| r.promise.asked()).filter_map(|r| if let ws_create::promise::Verdict::Broken(why) = &r.first { Some(format!("{}: {why}", r.promise.text)) } else { None }).collect();
+                // a richer draft replaces the built-in one only when it keeps at least as much
+                if o.main.refused.is_none() && o.score() >= k.score { k.score = o.score(); let _ = out.send(o.command()); }
+                if i == 0 && !mended && !failed.is_empty() && !k.retried { k.retried = true; let _ = retry.send(Retry { id, failed }); }
             }
-            Job::Drafts { id, drafts, laws } => {
-                let (Some(g), Some(k)) = (ground.as_mut(), known.iter_mut().find(|k| k.id == id)) else { busy.fetch_sub(1, Ordering::Relaxed); continue };
-                // answers grow draft by draft: only what has not been tried yet is put on trial, with the law that came with it.
-                // An answer no longer than the last one is the second attempt: a mended first draft.
-                let from = if drafts.len() > k.seen { k.seen } else { 0 };
-                let tag = |l: &Law, i: usize| !l.tags.iter().any(|t| t.as_str().starts_with("draft_")) || l.tags.contains(&Sym::new(&format!("draft_{i}")));
-                let mended = from == 0 && k.seen > 0;
-                k.seen = k.seen.max(drafts.len());
-                for (i, d) in drafts.iter().enumerate().skip(from).take(3) {
-                    let own: Vec<Law> = laws.iter().filter(|l| tag(l, i)).cloned().collect();
-                    let Some(o) = g.gate_drafts(id, &k.words, std::slice::from_ref(d), &own, Some(&k.paid)) else { continue };
-                    done(&o);
-                    let failed: Vec<String> = o.main.rows.iter().filter(|r| r.promise.asked()).filter_map(|r| if let ws_create::promise::Verdict::Broken(why) = &r.first { Some(format!("{}: {why}", r.promise.text)) } else { None }).collect();
-                    // a richer draft replaces the built-in one only when it keeps at least as much
-                    if o.main.refused.is_none() && o.score() >= k.score { k.score = o.score(); let _ = out.send(o.command()); }
-                    if i == 0 && !mended && !failed.is_empty() && !k.retried { k.retried = true; let _ = retry.send(Retry { id, failed }); }
-                }
-                busy.fetch_sub(1, Ordering::Relaxed);
-            }
+            busy.fetch_sub(1, Ordering::Relaxed);
         }
     }
 }

@@ -117,7 +117,7 @@ fn pack(shared: &Shared, stop: &Receiver<()>, r: &Arc<PackRequest>, again: Optio
     let Some(style) = style_of(&route) else { let _ = shared.replies.send(AiReply::Failed { id: r.id }); return };
     let who = match &route { Route::Agent { provider, .. } if *provider != AiProvider::Agent => provider.label().to_owned(), Route::Agent { .. } => lock(&shared.agent).as_ref().map(|a| a.name.clone()).unwrap_or_else(|| "your agent".to_owned()), Route::ApiKey { model } | Route::Local { model } | Route::Server { model, .. } => model.clone(), Route::Off => String::new() };
     let wanted = if style == Style::Small || again.is_some() { 1 } else { r.limits.drafts.clamp(1, 3) as usize };
-    let (mut drafts, mut laws, mut avoid, mut first_text): (Vec<Vec<Creation>>, Vec<Law>, Vec<String>, Option<String>) = (Vec::new(), Vec::new(), Vec::new(), None);
+    let (mut drafts, mut laws, mut avoid): (Vec<Vec<Creation>>, Vec<Law>, Vec<String>) = (Vec::new(), Vec::new(), Vec::new());
     let previous = again.and_then(|(text, _)| parse::first_object(text)).and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok());
     for angle in 0..wanted {
         let repair = match (&previous, again) { (Some(v), Some((_, failed))) => Some((v, failed)), _ => None };
@@ -125,7 +125,13 @@ fn pack(shared: &Shared, stop: &Receiver<()>, r: &Arc<PackRequest>, again: Optio
         let mut built = None;
         let text = fetch(shared, stop, &route, &p, again.is_none(), &mut |text| { built = pack::build(r, style, text, drafts.len()); built.is_some() });
         let (Some(text), Some(b)) = (text, built) else { if shared.closing.load(Relaxed) { break } else { continue } };
-        if first_text.is_none() { first_text = Some(text); }
+        if again.is_none() && drafts.is_empty() {
+            // remembered at once: the game may find fault with the first draft while the next is still being written
+            let mut kept = lock(&shared.packs);
+            kept.retain(|k| k.request.id != r.id);
+            if kept.len() >= 4 { kept.remove(0); }
+            kept.push(pack::Remembered { request: r.clone(), first_text: text });
+        }
         avoid.extend(b.things.first().map(|c| c.name().to_owned()));
         drafts.push(b.things);
         laws.extend(b.law);
@@ -134,12 +140,6 @@ fn pack(shared: &Shared, stop: &Receiver<()>, r: &Arc<PackRequest>, again: Optio
         let _ = shared.replies.send(AiReply::Pack { id: r.id, drafts: drafts.clone(), laws: laws.clone(), note: note.trim().to_owned() });
     }
     if drafts.is_empty() { shared.failed.fetch_add(1, Relaxed); let _ = shared.replies.send(AiReply::Failed { id: r.id }); }
-    else if again.is_none() && let Some(first_text) = first_text {
-        let mut kept = lock(&shared.packs);
-        kept.retain(|k| k.request.id != r.id);
-        if kept.len() >= 4 { kept.remove(0); }
-        kept.push(pack::Remembered { request: r.clone(), first_text });
-    }
 }
 
 /// One validated answer for a prepared request: from the cache, or from the provider in use with its retries.

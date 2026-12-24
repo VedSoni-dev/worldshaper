@@ -333,7 +333,7 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
                     BlockRef::Me => if let Subject::Cell(_) = cx.host { cx.cell.block() } else { continue },
                     BlockRef::Id(k) => match reg.block_ix.get(k) { Some(b) => *b, None => continue },
                 };
-                if nb == cur.block() || !w.loaded(p) || (t != cx.host && e.props(ix, w, p, cur.block()).get(Prop::Hard) >= 100) { continue; }
+                if nb == cur.block() || !w.loaded(p) || (t != cx.host && { let q = e.props(ix, w, p, cur.block()); q.get(Prop::Hard) >= 100 && !q.has(Prop::Fluid) }) { continue; } // nothing breaks bedrock; water may freeze or be drunk up
                 if nb.0 >= FIRST_RUNTIME_BLOCK && e.census.get(nb.0 as usize).copied().unwrap_or(0) >= l::RUNTIME_BLOCK_CELLS { continue; }
                 if e.edits_full() || !e.charge(cr, p, Lane::Rule, 1) { return Out::Denied; }
                 if e.edit(w, p, EditOp::Block(nb), cx.host) { out = Out::Done; }
@@ -513,7 +513,7 @@ fn effect<W: Sim>(e: &mut Engine, ix: &RuleIndex, w: &mut W, cx: &Ctx, cr: Optio
             if e.emitted.len() < 64 { e.emitted.push((*signal, cx.pos)); w.emit(cx.pos, by, EventKind::SignalFired { signal: *signal }); }
             out = Out::Done;
         }
-        Effect::Weather { kind, dur } => { if !e.charge(cr, cx.pos, Lane::Rule, 50) { return Out::Denied; } w.set_weather(*kind, (*dur).max(200)); out = Out::Done; }
+        Effect::Weather { kind, dur } => { if !e.charge(cr, cx.pos, Lane::Rule, if matches!(cx.host, Subject::Cell(_)) { 50 } else { 24 }) { return Out::Denied; } w.set_weather(*kind, (*dur).max(200)); out = Out::Done; }
         Effect::Fx { fx, sound } => { w.fx(cx.pos, *fx, *sound); out = Out::Done; }
         Effect::Say { line } => { w.say(cx.host, cx.pos, *line); out = Out::Done; }
         Effect::Record { kind } => { w.emit(cx.pos, by, EventKind::Recorded { kind: *kind }); out = Out::Done; }

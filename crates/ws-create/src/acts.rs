@@ -34,6 +34,8 @@ pub struct Out { pub rules: Vec<Rule>, pub props: Vec<(Prop, i16)>, pub drops: V
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] enum Ctr { Other, Target, Owner, Me, None }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] enum Mode { Direct(Who), Area }
 
+/// What "makes them X" does: the doing is theirs, the cause is ours ("makes animals follow me").
+pub fn caused(a: Act) -> Act { match a { Act::Follow => Act::Befriend, Act::Flee => Act::Scare, Act::Hunt => Act::Anger, Act::Worship => Act::Awe, a => a } }
 pub fn living() -> Sel { Sel::kind(Kinds::LIVING) }
 pub fn beings() -> Sel { Sel::kind(Kinds(6)) }
 pub fn blocks() -> Sel { Sel::kind(Kinds::BLOCK) }
@@ -174,7 +176,7 @@ fn default_trigger(c: &Clause, h: &Host, tsel: &Option<Sel>, t_living: Option<bo
             (K::Creature, Flee) => (Trigger::Sees { what: s(living().needs(Prop::Aggressive, Cmp::Ge, 30)) }, Ctr::Other),
             (K::Creature, Follow | Guard | Worship) => (Trigger::Sees { what: s(Sel::kind(Kinds::PLAYER)) }, Ctr::Other),
             (K::Block, Hunt) => (Trigger::Touched { by: s(living()) }, Ctr::Other),
-            (K::Item, Hunt) => (Trigger::Strikes { what: s(Sel::default()) }, Ctr::Other),
+            (K::Item, Hunt | Steal) => (Trigger::Strikes { what: s(Sel::default()) }, Ctr::Other),
             _ => return None,
         },
         Style::Ambient => match (h.kind, c.act) {
@@ -224,13 +226,13 @@ fn effects(c: &Clause, mode: Mode, h: &Host, near: Option<Sel>) -> Option<Vec<Ef
         (Poison, Mode::Direct(w)) => vec![E::Damage { who: w, amount: 2 + p / 10, kind: DamageKind::Poison }, E::ModProp { who: w, prop: P::Speed, op: Math::Sub, v: 15, dur: 300 }, fx("poison", "hurt")],
         (Heal, Mode::Direct(w)) => vec![E::Heal { who: w, amount: 4 + p / 4 }, fx("heal", "levelup")],
         (Harm, Mode::Direct(w)) => vec![E::Damage { who: w, amount: (4 + p / 2).min(60), kind: if p >= 90 { DamageKind::Magic } else { DamageKind::Pierce } }, fx("crumble", "hit")],
-        (Push, Mode::Direct(w)) => vec![E::Push { who: w, dir: PushDir::Away, force: 30 + p / 2 }, fx("dust", "hit")],
-        (Launch | Thump, Mode::Direct(w)) => vec![E::Push { who: w, dir: PushDir::Up, force: 40 + p / 2 }, fx("dust", "flap")],
+        (Push, Mode::Direct(w)) => vec![E::Push { who: w, dir: PushDir::Away, force: (50 + p / 2).min(100) }, fx("dust", "hit")],
+        (Launch | Thump, Mode::Direct(w)) => vec![E::Push { who: w, dir: PushDir::Up, force: if c.act == Launch { (75 + p / 3).min(100) } else { 40 + p / 2 } }, fx("dust", "flap")],
         (Thump, Mode::Area) => vec![E::Push { who: Who::Me, dir: PushDir::Up, force: 40 }, fx("dust", "hit")],
-        (Pull, Mode::Direct(w)) => vec![E::Push { who: w, dir: PushDir::Toward, force: 25 + p / 2 }, E::Goal { who: w, goal: GoalKind::Follow, toward: Who::Me, dur: 200 }, fx("ripple", "hum")],
+        (Pull, Mode::Direct(w)) => vec![E::Push { who: w, dir: PushDir::Toward, force: (45 + p / 2).min(100) }, E::Goal { who: w, goal: GoalKind::Follow, toward: Who::Me, dur: 200 }, fx("ripple", "hum")],
         (Teleport, Mode::Direct(w)) => vec![fx("stars", "ripple"), E::Teleport { who: w, r: 4 + p / 5 }],
         (Teleport, Mode::Area) => vec![fx("stars", "ripple"), E::Teleport { who: Who::Me, r: 4 + p / 5 }],
-        (Sleep, Mode::Direct(w)) => vec![E::Goal { who: w, goal: GoalKind::Sleep, toward: w, dur: 200 + p as u16 * 4 }, fx("stars", "hum")],
+        (Sleep, Mode::Direct(w)) => vec![E::Goal { who: w, goal: GoalKind::Sleep, toward: w, dur: 200 + p as u16 * 4 }, E::ModProp { who: w, prop: P::Speed, op: Math::Sub, v: 35, dur: 200 }, fx("stars", "hum")],
         (Befriend, Mode::Direct(w)) => vec![E::Goal { who: w, goal: GoalKind::Follow, toward: Who::Me, dur: 600 }, E::Feel { at: at_of(w), mood: Mood::Joy, delta: 10 }, fx("hearts", "chirp")],
         (Thorn, Mode::Direct(w)) => vec![E::Damage { who: w, amount: 1 + p / 12, kind: DamageKind::Pierce }, fx("leaves", "hit")],
         (Mod(prop, v), Mode::Direct(w)) => vec![E::ModProp { who: w, prop, op: if v >= 0 { Math::Add } else { Math::Sub }, v: ((v.unsigned_abs() as u16 * (50 + p as u16) / 100) as u8).clamp(5, 100), dur: if h.role == ItemRole::Armor || h.role == ItemRole::Shield { 60 } else { 600 } }, fx(if c.act.harmful() { "fizzle" } else { "glow_motes" }, "ripple")],
@@ -241,6 +243,8 @@ fn effects(c: &Clause, mode: Mode, h: &Host, near: Option<Sel>) -> Option<Vec<Ef
         (Guard, Mode::Direct(w)) => if c.target.as_ref().is_some_and(|t| t.block) { vec![E::Goal { who: Who::Me, goal: GoalKind::Attack, toward: w, dur: 200 }, fx("anger", "growl")] } else { vec![E::Goal { who: Who::Me, goal: GoalKind::Guard, toward: w, dur: 600 }] },
         (Flee, Mode::Area) => vec![E::Goal { who: Who::Me, goal: GoalKind::Flee, toward: Who::Me, dur: 100 }, fx("tears", "squeak")],
         (Absorb, _) => if tlabel_fire(c) { vec![E::SetFlag { at: ring(r + 1, Sel::default(), 16), flag: Flag::Burning, on: false }, fx("steam", "fizzle")] } else { vec![E::SetBlock { at: ring(r, n(blocks().needs(P::Fluid, Cmp::Ge, 1)), 6), to: BlockRef::Air }, fx("splash", "splash")] },
+        // a weapon that steals takes life: what it cuts out of them mends you
+        (Steal, Mode::Direct(w)) if h.kind == ThingKind::Item => vec![E::Damage { who: w, amount: 1 + p / 25, kind: DamageKind::Magic }, E::Heal { who: Who::Owner, amount: 2 + p / 20 }, fx("heal", "hurt")],
         (Steal, Mode::Direct(w)) => vec![E::Goal { who: Who::Me, goal: GoalKind::Take, toward: w, dur: 200 }],
         (Worship, Mode::Direct(w)) => vec![E::Goal { who: Who::Me, goal: GoalKind::Worship, toward: w, dur: 600 }, fx("glow_motes", "hum")],
         (Worship, Mode::Area) => vec![E::Goal { who: Who::Me, goal: GoalKind::Worship, toward: Who::Me, dur: 600 }, fx("glow_motes", "hum")],
@@ -272,6 +276,7 @@ fn effects(c: &Clause, mode: Mode, h: &Host, near: Option<Sel>) -> Option<Vec<Ef
         (Douse, _) => vec![E::SetFlag { at: ring(r + 1, Sel::default(), 16), flag: Flag::Burning, on: false }, fx("steam", "splash")],
         (Wither, _) => vec![E::SetBlock { at: ring(r, n(blocks().needs(P::Alive, Cmp::Ge, 1)), 3 + p / 16), to: BlockRef::Form(Form::Withered) }, fx("smoke", "wind")],
         (Transform, m) => { let to = into?; match (to.kind, m) {
+            (ThingKind::Block, _) if being && c.target.is_none() => vec![E::SetBlock { at: Where::Here, to: BlockRef::Id(to.key) }, fx("stars", "ripple"), E::Consume],
             (ThingKind::Block, _) => vec![E::SetBlock { at: if c.target.is_some() { Where::RandomNear { r: 2, sel: n(blocks()) } } else { Where::Here }, to: BlockRef::Id(to.key) }, fx("stars", "ripple")],
             (_, Mode::Direct(w)) if c.target.is_some() => vec![fx("stars", "ripple"), E::Transform { who: w, into: to.key }],
             _ => vec![fx("stars", "ripple"), E::Transform { who: Who::Me, into: to.key }] } }
@@ -290,16 +295,19 @@ fn effects(c: &Clause, mode: Mode, h: &Host, near: Option<Sel>) -> Option<Vec<Ef
     })
 }
 
+fn t_living_other(c: &Clause) -> bool { c.target.as_ref().is_some_and(|t| t.living && t.who != Some(Who::Owner)) }
 fn tlabel_fire(c: &Clause) -> bool { c.target.as_ref().is_some_and(|t| ["fire", "flame", "heat", "blaze", "ember"].iter().any(|k| t.label.contains(k))) }
 /// (chance per 10_000, cooldown ticks, budget cap, regen per minute)
 fn tuning(act: Act, on: &Trigger) -> (u16, u16, u8, u8) {
     use Act::*;
     let slow = matches!(on, Trigger::RandomTick);
+    // done on purpose, or once in a life: then it happens
+    let sure = matches!(on, Trigger::Used | Trigger::Eaten | Trigger::Died { .. } | Trigger::Broken { .. } | Trigger::Placed | Trigger::Born);
     match act {
-        Explode => (10_000, 200, 2, 1), Spawn => (if slow { 500 } else { 2000 }, 400, 2, 1), Drop => (if slow { 1500 } else { 3000 }, 0, 4, 1), Split => (10_000, 200, 4, 1), Spread | Bloom => (if slow { 1500 } else { 10_000 }, 40, 4, 2),
-        Rain | Storm | Snow | Fog | Clear => (if matches!(on, Trigger::Every { .. }) { 2000 } else { 10_000 }, 6000, 64, 10), Trail | Ooze => (5000, 0, 6, 6), Eat | Break | Corrode | Absorb => (if slow { 2500 } else { 5000 }, 40, 6, 3),
+        Explode => (10_000, 200, 2, 1), Spawn => (if slow { 500 } else if sure { 10_000 } else { 2000 }, 400, 2, 1), Drop => (if slow { 1500 } else if sure { 10_000 } else { 3000 }, if matches!(on, Trigger::Used) { 200 } else { 0 }, 4, 1), Split => (10_000, 200, 4, 1), Spread | Bloom => (if slow { 1500 } else { 10_000 }, 40, 4, 2),
+        Rain | Storm | Snow | Fog | Clear => (if matches!(on, Trigger::Every { .. }) { 2000 } else { 10_000 }, 6000, 64, 10), Trail | Ooze => (5000, 0, 6, 6), Eat | Break | Corrode | Absorb => (if slow { 2500 } else if sure { 10_000 } else { 5000 }, 40, 6, 3),
         Ignite => (if slow { 1000 } else if matches!(on, Trigger::Every { .. }) { 3000 } else { 10_000 }, 20, 6, 3), Melt | Freeze | Wither | Fertilize | Soak | Transform => (if slow { 2500 } else { 10_000 }, 40, 8, 4),
-        Sing | Howl => (5000, 100, 8, 4), Cheer | Scare | Anger | Sadden | Awe | Haunt | Halo => (10_000, 200, 8, 4), Heal | Befriend => (10_000, 100, 8, 4), Teleport => (10_000, 60, 8, 4), Sleep => (10_000, 400, 8, 4),
+        Sing | Howl => (if sure { 10_000 } else { 5000 }, 100, 8, 4), Cheer | Scare | Anger | Sadden | Awe | Haunt | Halo => (10_000, 200, 8, 4), Heal | Befriend => (10_000, 100, 8, 4), Teleport => (10_000, 60, 8, 4), Sleep => (10_000, 400, 8, 4),
         Sparkle | Smoke | Steam => (4000, 0, 8, 4), Hop => (3000, 0, 8, 4), Mod(..) => (10_000, 40, 8, 6), Vanish | Die => (10_000, 0, 8, 4), Pack => (10_000, 200, 4, 2),
         _ => (10_000, 20, 8, 4),
     }
@@ -323,6 +331,19 @@ pub fn compile(c: &Clause, h: &Host) -> Out {
     if h.kind == ThingKind::Building { out.fail = "Buildings cannot do things themselves".into(); return out; }
     let t_block = c.target.as_ref().is_some_and(|t| t.block);
     // Things that cannot be seen or carried off are broken instead.
+    if h.kind == ThingKind::Item && c.act == Act::Steal && c.target.is_some() { let mut c2 = c.clone(); c2.target = None; return compile(&c2, h); }
+    // a worn or carried charm that makes people love you works on whoever is around
+    if matches!(h.kind, ThingKind::Item | ThingKind::Block) && c.act == Act::Befriend && !matches!(h.role, ItemRole::Weapon | ItemRole::Tool | ItemRole::Ammo | ItemRole::Bow | ItemRole::Food) && t_living_other(c) { let mut c2 = c.clone(); c2.act = Act::Cheer; c2.ambient = true; return compile(&c2, h); }
+    // lightning in a storm is lightning, not more storm
+    if c.act == Act::Storm && c.whens.iter().any(|w| w.0 == When::Storm) { let mut c2 = c.clone(); c2.act = Act::Shock; c2.target = None; c2.ambient = true; return compile(&c2, h); }
+    // healing what cannot bleed is making it grow
+    if t_block && c.act == Act::Heal { let mut c2 = c.clone(); c2.act = Act::Fertilize; c2.ambient = true; return compile(&c2, h); }
+    // an egg or a seed that turns into a creature lets it out and is used up
+    if h.kind == ThingKind::Item && c.act == Act::Transform && let Some(t) = c.into.as_ref().filter(|t| t.thing.is_some_and(|t| t.kind == ThingKind::Creature)) {
+        let mut c2 = c.clone(); c2.act = Act::Spawn; c2.target = Some(t.clone()); c2.into = None; c2.chance = 10_000; let mut o = compile(&c2, h);
+        for r in &mut o.rules { let _ = r.effects.try_push(Effect::Consume); r.cooldown = 20; let _ = validate::rule(r, h.kind, h.reg); }
+        return o;
+    }
     if t_block && matches!(c.act, Act::Hunt | Act::Steal) { let mut c2 = c.clone(); c2.act = Act::Break; return compile(&c2, h); }
     let st = if c.ambient && c.act.has_area() { Style::Ambient } else { c.act.style() };
     let tsel = c.target.as_ref().map(|t| t.sel.clone()); let t_living = c.target.as_ref().map(|t| t.living);

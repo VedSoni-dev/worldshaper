@@ -521,6 +521,7 @@ pub(crate) fn cast(w: &mut World, key: Sym) {
     crate::gifts::spend(w, wonder);
     show_cast(w, EntityId::PLAYER, &def, eye + dir * 0.6 - Vec3::Y * 0.25, at, &plan);
     for h in &plan.hits { rules::run(w, &plan.rules, Fire::new(&Trigger::Used, Host::Spell { caster: EntityId::PLAYER, spell: key }, me).by(EntityId::PLAYER).aim(h.who, h.at), plan.power); }
+    if !plan.once.is_empty() { rules::run(w, &plan.once, Fire::new(&Trigger::Used, Host::Spell { caster: EntityId::PLAYER, spell: key }, me).by(EntityId::PLAYER).aim(target, at), plan.power); }
     w.ops.extend(plan.ops);
     w.player.spell_cd = def.cooldown.max(10); w.player.swing = w.player.swing.wrapping_add(1);
     w.sound(eye, if plan.clean { sym!("cast") } else { sym!("miscast") }, 0.9, 1.0);
@@ -543,7 +544,7 @@ fn show_cast(w: &mut World, by: EntityId, d: &SpellDef, from: Vec3, at: BlockPos
 /// Casts magicians made during `magic.step`: their ops are already queued, the rules run here.
 pub(crate) fn npc_casts(w: &mut World) {
     let casts = w.magic.take_npc_casts();
-    for c in casts { let Some(p) = w.pos_of(c.caster) else { continue }; show_cast(w, c.caster, &c.spell, p + Vec3::Y * 1.25, c.at, &c.plan); let me = BlockPos::from_vec(p); for h in &c.plan.hits { rules::run(w, &c.plan.rules, Fire::new(&Trigger::Used, Host::Spell { caster: c.caster, spell: Sym::NONE }, me).by(c.caster).aim(h.who, h.at), c.plan.power); } }
+    for c in casts { let Some(p) = w.pos_of(c.caster) else { continue }; show_cast(w, c.caster, &c.spell, p + Vec3::Y * 1.25, c.at, &c.plan); let me = BlockPos::from_vec(p); if !c.plan.once.is_empty() { rules::run(w, &c.plan.once, Fire::new(&Trigger::Used, Host::Spell { caster: c.caster, spell: Sym::NONE }, me).by(c.caster).aim(EntityId::NONE, c.at), c.plan.power); } for h in &c.plan.hits { rules::run(w, &c.plan.rules, Fire::new(&Trigger::Used, Host::Spell { caster: c.caster, spell: Sym::NONE }, me).by(c.caster).aim(h.who, h.at), c.plan.power); } }
 }
 
 // ------------------------------------------------------------------ dropped items

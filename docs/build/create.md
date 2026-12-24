@@ -45,6 +45,7 @@ One pipeline, `make.rs`: a `Draft` (a definition plus working properties) is fil
 - Area effects on beings are limited to what `Where::Ring` supports (flags, moods); "heals everyone nearby" falls back to touch.
 - `Who::Owner` is used for wearer/holder/eater-of-own-item and for Self spells; the sim must resolve it that way.
 - Design names differ in two places: whole-word compounds up to 12 letters win ("Boomchicken", not "Boomken"), and "Grimsheep"/"Goldapple Tree"-style picks depend on which word weighs most.
+- Every draft is a starting point: the sim proves and mends it (docs/build/proving.md).
 - AI enrichment (fusion.md 7) is not here; `Made.creation` is the draft an enricher would start from.
 
 ## Check

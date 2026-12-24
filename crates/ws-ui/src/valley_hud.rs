@@ -12,11 +12,16 @@ use crate::widgets::*;
 use std::fmt::Write;
 use ws_types::*;
 
+/// Seconds a whisper stays: long lines need longer to read.
+pub(crate) fn whisper_life(s: &str) -> f32 { 4.3 + (s.len() as f32 - 40.0).max(0.0) * 0.045 }
 fn mood_of(word: &str) -> Mood { struct W<'a>(&'a str); impl W<'_> { fn contains(&self, n: &str) -> bool { crate::sketch::find_ci(self.0, n).is_some() } } let w = W(word); if w.contains("ang") || w.contains("furious") { Mood::Anger } else if w.contains("fear") || w.contains("afraid") || w.contains("scared") { Mood::Fear } else if w.contains("sad") || w.contains("sorrow") || w.contains("grie") { Mood::Sorrow } else if w.contains("joy") || w.contains("happy") || w.contains("glad") { Mood::Joy } else if w.contains("awe") || w.contains("devout") || w.contains("rever") { Mood::Awe } else if w.contains("curious") { Mood::Curiosity } else if w.contains("disgust") { Mood::Disgust } else { Mood::Content } }
 
 impl GameUi {
     /// Cream words written straight onto the world, with a soft shadow so they read on anything.
     fn over_world(ui: &mut Ui, x: f32, y: f32, s: &str, face: Typeface, size: f32, alpha: f32) -> f32 { let mut w = 0.0; ui.with_alpha(alpha, |ui| ui.with_text_shadow(|ui| { let room = (ui.canvas().w - x - 12.0).clamp(40.0, 700.0); w = ui.write_max(x, y, s, face, size, rgb(CREAM), room); })); w }
+
+    /// A torn strip of paper under a line, so ink reads over snow, noon sky and leaves alike.
+    pub(crate) fn scrap_under(ui: &mut Ui, r: Rect, seed: u32, alpha: f32) { ui.with_alpha(alpha, |ui| ui.with_rot(-0.006, r.center(), |ui| ui.stuff(r, Stuff::Paper).edge(Edge::Torn).sides(SIDE_LEFT | SIDE_RIGHT).lift(2.0).seed(seed).tint(rgb(0xF4ECDA)).draw())); }
 
     pub(crate) fn v_hud(&mut self, ui: &mut Ui, snap: &Snapshot, hud: &HudView, app: &AppSettings) {
         let l = layout::hud(ui.canvas()); let quiet = self.overlay != Overlay::None; let reg = self.reg.clone(); let cream = rgb(CREAM);
@@ -35,9 +40,13 @@ impl GameUi {
             }
             // What the key does: a wooden key and a word.
             if !hud.hint.is_empty() {
-                let (capk, rest) = crate::game::split_hint(&hud.hint); let cw = if capk.is_empty() { 0.0 } else { ui.key_cap_w(capk) + 8.0 }; let tw = ui.face_measure(rest, Typeface::Fell, 18.5).min(300.0); let x = (l.prompt.center()[0] - (cw + tw) * 0.5).round();
-                if !capk.is_empty() { ui.key_cap_at(Rect::new(x, l.prompt.y + 4.0, cw - 8.0, 21.0), capk); }
-                Self::over_world(ui, x + cw, l.prompt.y + 1.0, rest, Typeface::Fell, 18.5, 1.0);
+                let (capk, rest) = crate::game::split_hint(&hud.hint); let cw = if capk.is_empty() { 0.0 } else { ui.key_cap_w(capk) + 8.0 }; let room = 300.0 - cw;
+                ui.face_lines(rest, Typeface::Fell, 18.5, room); let lines = std::mem::take(&mut ui.lines); let n = lines.len().min(3); let mut tw = 0.0f32; for (a, b) in lines.iter().take(n) { tw = tw.max(ui.face_measure(&rest[*a as usize..*b as usize], Typeface::Fell, 18.5)); }
+                let tw = tw.min(room); let x = (l.prompt.center()[0] - (cw + tw) * 0.5).round();
+                Self::scrap_under(ui, Rect::new(x - 14.0, l.prompt.y - 1.0, cw + tw + 28.0, 9.0 + 21.0 * n as f32), 61, 1.0);
+                if !capk.is_empty() { ui.key_cap_at(Rect::new(x, l.prompt.y + 3.5, cw - 8.0, 21.0), capk); }
+                for (i, (a, b)) in lines.iter().take(n).enumerate() { ui.write_max(x + cw, l.prompt.y + 1.0 + 21.0 * i as f32, &rest[*a as usize..*b as usize], Typeface::Fell, 18.5, rgb(INK), room + 2.0); }
+                ui.lines = lines;
             }
         }
         if !matches!(self.overlay, Overlay::Talk | Overlay::Death) {
@@ -80,15 +89,20 @@ impl GameUi {
                 let k = crate::guide::key_of(app, Action::History); let kw = ui.key_cap_w(k); ui.key_cap_at(Rect::new(r.right() - 62.0 - kw, r.bottom() - 40.0, kw, 20.0), k);
             }));
         }
-        // Whispers: one handwritten line each, no box.
+        // Whispers: a handwritten line each on a torn strip, wrapped so it never reaches the belt. The newest is lowest.
         if !quiet || self.overlay.is_bench() {
-            let n = self.whispers.len();
-            for (i, w) in self.whispers.iter().enumerate() {
-                let a = (w.age / 0.25).min(1.0) * ((4.3 - w.age) / 0.4).clamp(0.0, 1.0); let y = l.whisper.y + 4.0 - (n - 1 - i) as f32 * 30.0; let mut x = l.whisper.x;
-                if let Some(k) = w.kind { let (icon, _) = ui.th.cause(k); ui.with_alpha(a, |ui| { ui.icon(Rect::new(x + 0.6, y + 4.8, 17.0, 17.0), icon, rgba(0x1A120A, 0.5)); ui.icon(Rect::new(x, y + 4.0, 17.0, 17.0), icon, cream); }); x += 24.0; }
-                ui.with_alpha(a, |ui| ui.with_text_shadow(|ui| { ui.hand(x, y, &w.text, Typeface::Hand, 17.5, cream, 0.8, i as u32 + 3); }));
-                // The shadow copy of a hand-set line.
-                let _ = &w.text;
+            let mut bottom = l.whisper.bottom() + 2.0;
+            for (i, w) in self.whispers.iter().enumerate().rev() {
+                let hold = whisper_life(&w.text); let a = (w.age / 0.25).min(1.0) * ((hold - w.age) / 0.4).clamp(0.0, 1.0); let lead = if w.kind.is_some() { 24.0 } else { 0.0 }; let room = l.whisper.w - 34.0 - lead;
+                ui.face_lines(&w.text, Typeface::Hand, 17.0, room); let lines = std::mem::take(&mut ui.lines); let n = lines.len().min(6); let h = n as f32 * 21.0 + 9.0;
+                let mut wide = 0.0f32; for (s, e) in lines.iter().take(n) { wide = wide.max(ui.face_measure(&w.text[*s as usize..*e as usize], Typeface::Hand, 17.0)); }
+                let r = Rect::new(l.whisper.x - 10.0, bottom - h, wide.min(room) + lead + 32.0, h); bottom -= h + 5.0;
+                Self::scrap_under(ui, r, w.text.len() as u32 + 7, a);
+                ui.with_alpha(a, |ui| {
+                    if let Some(k) = w.kind { let (icon, _) = ui.th.cause(k); ui.icon(Rect::new(r.x + 13.0, r.y + 6.0, 17.0, 17.0), icon, rgba(INK, 0.8)); }
+                    for (j, (s, e)) in lines.iter().take(n).enumerate() { ui.hand(r.x + 14.0 + lead, r.y + 3.0 + j as f32 * 21.0, &w.text[*s as usize..*e as usize], Typeface::Hand, 17.0, rgb(INK), 0.7, i as u32 * 5 + j as u32 + 3); }
+                });
+                ui.lines = lines;
             }
         }
         // Captions: a plain strip, for those who need the words.

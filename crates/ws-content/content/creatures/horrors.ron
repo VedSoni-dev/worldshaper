@@ -1,0 +1,588 @@
+// Thirty things that behave wrongly. Dread, not gore: a sound, then a shape, then a rule you can learn (docs/MONSTERS.md).
+// Each has one promise (the lore), one habit (moves/d_horrors.ron), a tell, a counter that is not "hit it harder", something it wants,
+// a reason it exists, and a place. Weights are low on purpose: one strange thing a night is frightening, five are a crowd.
+// Words as in deep.ron: salt = held or dropped Sacred >= 10; a note = signal `chime` or `bell_rung`; a flame = held Glow >= 60.
+// Signals raised here: sexton_toll. Counters are per creature (`c_` on Me). In daylight most of them go home.
+[
+// ---------------------------------------------------------------- the night, above ground
+(
+    // Habit: cannot move while you look at it (moves.rs Habit::Unwatched). Wants to stand where you are standing.
+    key: "tallwait", name: "Tallwait", plural: "Tallwaits",
+    lore: "It does not move while you are looking. It has never once been seen to arrive. It would like to stand where you are standing, that is all.",
+    tags: ["dark", "spirit", "horror"],
+    props: {Alive: 60, Mass: 30, Size: 58, Speed: 88, Armor: 30, Strength: 80, Aging: 86, Aggressive: 90, Senses: 90, Nocturnal: 100, Stealth: 20, Dread: 60},
+    hp: 60, damage: 20,
+    look: (base: 0x2E2C31, accent: 0x5A5560, pattern: Grain, contrast: 25, top: 0x232126),
+    body: (plan: Stalker, arm_pct: 160, leg_pct: 130, neck_pct: 130, girth_pct: 70, head_pct: 80, eyes: 0, ears: 0),
+    drops: [(item: (kind: Item, key: "held_breath"), min: 1, max: 1, chance_pct: 70), (item: (kind: Item, key: "gloam_dust"), min: 1, max: 2, chance_pct: 60)],
+    habitat: (biomes: ["paleleaf_wood", "pinehold", "mistwood", "heather_moor", "bone_orchard"], weight: 2, group_min: 1, group_max: 1, y_min: 88, y_max: 200, light_min: 0, light_max: 4),
+    voice: "creak",
+    rules: [
+        // The only warning: a floorboard sound, where there is no floor.
+        (on: Every(ticks: 60), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [Fx(fx: "dust", sound: "creak")], chance: 5000),
+        (on: Strikes(what: (kinds: 12)), do: [Push(who: Other, dir: Away, force: 70), Teleport(who: Me, r: 14), Fx(fx: "smoke", sound: "creak")], cooldown: 60),
+        (on: DayPhase(Dawn), do: [Fx(fx: "smoke", sound: "creak"), Consume]),
+    ],
+),
+(
+    // Counts footsteps. Tell: a click for each. Counter: crouch, or stand; it loses count when it hears nothing.
+    key: "tallyman", name: "Tallyman", plural: "Tallymen",
+    lore: "It is only counting your footsteps. It clicks for each one. Nobody has walked forty and come home to say what happens at forty.",
+    tags: ["dark", "undead", "horror"],
+    props: {Alive: 50, Mass: 40, Size: 32, Speed: 40, Armor: 30, Strength: 70, Sharp: 20, Aging: 86, Senses: 100, Nocturnal: 100, Smart: 60, Dread: 45},
+    hp: 55, damage: 16,
+    look: (base: 0xCFC8B4, accent: 0x4A3F36, pattern: Dots, contrast: 45, top: 0xB9B19C),
+    body: (plan: Skeletal, bones: true, arm_pct: 120, veil: 30, eyes: 1, ears: 0, carry: "lantern"),
+    drops: [(item: (kind: Item, key: "tally_bead"), min: 1, max: 2, chance_pct: 80), (item: (kind: Item, key: "bone"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["dry_steppe", "chalk_downs", "bone_orchard", "heather_moor", "saltflat"], weight: 2, group_min: 1, group_max: 1, y_min: 88, y_max: 180, light_min: 0, light_max: 5),
+    voice: "click",
+    rules: [
+        (on: Hears(min_r: 0), do: [Count(key: (scope: Me, id: "c_steps"), delta: 1), Fx(fx: "chips", sound: "click")], cooldown: 20),
+        // Quiet for a while and it loses its place.
+        (on: Every(ticks: 100), when: [(c: Counter(key: (scope: Me, id: "c_steps"), cmp: Ge, v: 3))], do: [Count(key: (scope: Me, id: "c_steps"), delta: -2)]),
+        (on: Counter(key: (scope: Me, id: "c_steps"), cmp: Ge, v: 14), do: [Fx(fx: "anger", sound: "bell"), ModProp(who: Me, prop: Aggressive, op: Set, v: 95, dur: 400), ModProp(who: Me, prop: Speed, op: Set, v: 80, dur: 400), Count(key: (scope: Me, id: "c_steps"), delta: -14)]),
+        (on: DayPhase(Dawn), do: [Drop(item: "tally_bead", count: 1), Fx(fx: "dust", sound: "click"), Consume], budget: (cap: 1, regen: 1)),
+    ],
+),
+(
+    // Polite. Knocks. Wants supper and a doorstep. Counter: feed it, or do not be rude (it only fights whoever strikes it).
+    key: "late_caller", name: "Late caller", plural: "Late callers",
+    lore: "It knocks, waits a decent interval, and knocks again. It will not come in unless asked. It has been asked. That is all anyone knows about the last house.",
+    tags: ["dark", "spirit", "horror"],
+    props: {Alive: 70, Mass: 40, Size: 40, Speed: 36, Armor: 60, Strength: 90, Aging: 88, Smart: 70, Curious: 60, Senses: 70, Nocturnal: 100, Dread: 40, Charm: 10},
+    hp: 90, damage: 24,
+    look: (base: 0x3A3440, accent: 0x7A5650, pattern: Weave, contrast: 25, top: 0x2A2530),
+    body: (plan: Stalker, arm_pct: 110, leg_pct: 110, head_pct: 100, mouth: 2, veil: 40, eyes: 2, ears: 0, carry: "umbrella"),
+    drops: [(item: (kind: Item, key: "calling_card"), min: 1, max: 1, chance_pct: 100)],
+    habitat: (biomes: ["home_valley", "paleleaf_wood", "chalk_downs", "heather_moor"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 160, light_min: 0, light_max: 6),
+    voice: "voice_low",
+    rules: [
+        // Three polite knocks at any door it stands by.
+        (on: Every(ticks: 160), when: [(c: Near(what: (kinds: 1, tag: "door"), r: 3, cmp: Ge, n: 1))], do: [Fx(fx: "dust", sound: "step_wood")]),
+        (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Follow, toward: Other, dur: 200)], cooldown: 240),
+        // Supper, held out: it leaves its card and a little something, and goes on to the next house.
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, tag: "food"))), (c: Near(what: (kinds: 8), r: 3, cmp: Ge, n: 1))], do: [Drop(item: "calling_card", count: 1), Drop(item: "salt_pinch", count: 2), Fx(fx: "stars", sound: "bell"), Consume], budget: (cap: 3, regen: 1)),
+        (on: Hurt, do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 100, dur: 1200), ModProp(who: Me, prop: Speed, op: Set, v: 74, dur: 1200), Fx(fx: "smoke", sound: "break_wood")], cooldown: 600),
+        (on: DayPhase(Dawn), do: [Fx(fx: "smoke", sound: "door_close"), Consume]),
+    ],
+),
+(
+    // Wears your voice. Tell: it is slightly behind you, and never says anything new. Counter: a flame shows there is nothing behind the face.
+    key: "halloo", name: "Halloo", plural: "Halloos",
+    lore: "You hear yourself call from over by the trees. You have not called. It will keep this up until one of you goes to look.",
+    tags: ["dark", "spirit", "horror"],
+    props: {Alive: 30, Mass: 4, Size: 24, Speed: 60, Flying: 20, Levity: 40, Strength: 50, Aging: 87, Smart: 50, Senses: 90, Nocturnal: 100, Stealth: 50, Magic: 40, Dread: 45},
+    hp: 30, damage: 12,
+    look: (base: 0xE3D6C4, accent: 0x6A4F46, pattern: Cracks, contrast: 30),
+    body: (plan: Mask, mouth: 3, eyes: 0, ears: 0, twitch: 40, hover: 14),
+    drops: [(item: (kind: Item, key: "borrowed_tongue"), min: 1, max: 1, chance_pct: 60)],
+    habitat: (biomes: ["paleleaf_wood", "mistwood", "fen", "amber_grove", "whorl_wood"], weight: 2, group_min: 1, group_max: 1, y_min: 88, y_max: 180, light_min: 0, light_max: 4),
+    voice: "voice_mid",
+    rules: [
+        // Your own steps and your own shout, from the wrong side.
+        (on: Hears(min_r: 6), do: [Fx(fx: "ripple", sound: "voice_mid"), Goal(who: Me, goal: Wander, toward: Me, dur: 80)], cooldown: 120),
+        // Come to look, then.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 5, cmp: Ge, n: 1)), (not: true, c: Holding(who: Other, what: (need: [(Glow, Ge, 60)])))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 160), Fx(fx: "anger", sound: "voice_high")], cooldown: 120),
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (need: [(Glow, Ge, 60)])))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 120), Fx(fx: "fizzle", sound: "squeak")], cooldown: 80),
+        (on: DayPhase(Dawn), do: [Fx(fx: "smoke", sound: "voice_mid"), Consume]),
+    ],
+),
+(
+    // A camp light that is not a camp. Tell: a real fire flickers. Counter: rain or thrown water, or do not go to it.
+    key: "kindlight", name: "Kindlight", plural: "Kindlights",
+    lore: "Somebody has a lamp lit in a window, far out, where there is no window. A real fire flickers. Look for the flicker before you go and say hello.",
+    tags: ["dark", "spirit", "horror"],
+    props: {Alive: 50, Mass: 20, Size: 48, Speed: 20, Strength: 75, Armor: 20, Glow: 90, Aging: 87, Senses: 40, Nocturnal: 100, Charm: 60, Dread: 5},
+    hp: 48, damage: 18,
+    look: (base: 0x1F1D22, accent: 0xF2C46A, pattern: Flat, contrast: 15),
+    body: (plan: Stalker, arm_pct: 180, girth_pct: 60, head_pct: 70, eyes: 0, ears: 0, carry: "lantern"),
+    drops: [(item: (kind: Item, key: "snuffer"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "lumen_dust"), min: 1, max: 2, chance_pct: 70)],
+    habitat: (biomes: ["heather_moor", "dry_steppe", "fen", "lichen_barrens", "snowfell"], weight: 2, group_min: 1, group_max: 1, y_min: 88, y_max: 200, light_min: 0, light_max: 5),
+    voice: "hum",
+    rules: [
+        // Within five paces the lamp goes out, and it can move after all.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 5, cmp: Ge, n: 1)), (c: Prop(who: Me, prop: Glow, cmp: Ge, v: 50))], do: [ModProp(who: Me, prop: Glow, op: Set, v: 0, dur: 500), ModProp(who: Me, prop: Aggressive, op: Set, v: 95, dur: 500), ModProp(who: Me, prop: Speed, op: Set, v: 70, dur: 500), Fx(fx: "smoke", sound: "fizzle")], cooldown: 500),
+        // Water puts it out for good: it stands there, embarrassed.
+        (on: FlagSet(Wet), do: [ModProp(who: Me, prop: Speed, op: Set, v: 0, dur: 300), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 300), Fx(fx: "steam", sound: "fizzle")], cooldown: 200),
+        (on: DayPhase(Dawn), do: [Fx(fx: "smoke", sound: "fizzle"), Consume]),
+    ],
+),
+(
+    // The dead walk to the bell. Tell: the toll. Counter: salt, or stop the bell first.
+    key: "grave_sexton", name: "Grave sexton", plural: "Grave sextons",
+    lore: "It rings for the ones already buried, and they are very good about coming when called. Stop the bell and everybody goes back to bed.",
+    tags: ["dark", "undead", "horror"],
+    props: {Alive: 70, Mass: 60, Size: 38, Speed: 26, Armor: 45, Strength: 70, Aging: 86, Senses: 70, Nocturnal: 100, Smart: 40, Dread: 55, Loud: 90, Aggressive: 60},
+    hp: 80, damage: 16,
+    look: (base: 0x4B4F55, accent: 0xC9AB66, pattern: Weave, contrast: 35, top: 0x383B40),
+    body: (plan: Skeletal, bones: true, veil: 80, girth_pct: 110, eyes: 2, glow_eyes: true, ears: 0, carry: "bell"),
+    drops: [(item: (kind: Item, key: "bell_tongue"), min: 1, max: 1, chance_pct: 70), (item: (kind: Item, key: "grave_salt"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["bone_orchard", "dry_steppe", "paleleaf_wood"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 180, light_min: 0, light_max: 4),
+    voice: "bell",
+    rules: [
+        // `night_cry` is what the shipped dead already answer (deep.ron).
+        (on: Every(ticks: 240), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1)), (not: true, c: Near(what: (kinds: 16, need: [(Sacred, Ge, 10)]), r: 4, cmp: Ge, n: 1))], do: [Emit(signal: "night_cry", r: 16), Fx(fx: "ripple", sound: "bell")], budget: (cap: 4, regen: 4)),
+        (on: Born, do: [Spawn(what: Species("barrowwight"), count: 1, r: 6, inherit: false), Fx(fx: "smoke", sound: "bell")], cooldown: 200, budget: (cap: 8, regen: 2)),
+        (on: Signal("crown_call"), do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 1200), Goal(who: Me, goal: Seek, toward: Other, dur: 400)]),
+        (on: DayPhase(Dawn), do: [Fx(fx: "smoke", sound: "bell"), Consume]),
+    ],
+),
+(
+    // Always the same distance away. Tell: it is smiling. Counter: walk toward it. It is far more frightened of being met.
+    key: "far_smile", name: "Far smile", plural: "Far smiles",
+    lore: "A face at the edge of the light, exactly as far away as it was before. It keeps up. It has never been known to do anything. That is what is wrong with it.",
+    tags: ["dark", "spirit", "horror"],
+    props: {Alive: 24, Mass: 2, Size: 30, Speed: 72, Flying: 20, Levity: 40, Aging: 88, Fearful: 30, Senses: 100, Nocturnal: 100, Glow: 12, Dread: 30, Magic: 30},
+    hp: 20, damage: 0,
+    look: (base: 0xF0E9DA, accent: 0x2B2B33, pattern: Flat, contrast: 60),
+    body: (plan: Mask, mouth: 3, eyes: 2, glow_eyes: true, ears: 0, hover: 16),
+    drops: [(item: (kind: Item, key: "pale_grin"), min: 1, max: 1, chance_pct: 100)],
+    habitat: (biomes: [], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 200, light_min: 0, light_max: 3),
+    voice: "whisper",
+    rules: [
+        (on: Sees(what: (kinds: 8)), when: [(not: true, c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Follow, toward: Other, dur: 60)], cooldown: 40),
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 7, cmp: Ge, n: 1)), (not: true, c: Near(what: (kinds: 8), r: 3, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 40)], cooldown: 20),
+        // Met, face to face, it hands over the smile and is nobody.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 2, cmp: Ge, n: 1))], do: [Drop(item: "pale_grin", count: 1), Fx(fx: "tears", sound: "whisper"), Consume], budget: (cap: 1, regen: 1)),
+        (on: DayPhase(Dawn), do: [Consume]),
+    ],
+),
+(
+    // Silence walks with it. Tell: no birds, no steps. It goes ahead of deaths and is not the cause. Counter: leave it be; sit, and it lets you by.
+    key: "hushhart", name: "Hushhart", plural: "Hushharts",
+    lore: "First the crickets stop. Then you notice your boots have stopped. Then it walks past, with a tree on its head and candles in the tree, on its way to somebody else.",
+    tags: ["dark", "spirit", "horror"],
+    props: {Alive: 100, Mass: 60, Size: 72, Speed: 30, Armor: 50, Strength: 90, Levity: 10, Glow: 25, Aging: 88, Senses: 60, Nocturnal: 100, Sacred: 30, Magic: 60, Dread: 45, Charm: 30},
+    hp: 160, damage: 26,
+    look: (base: 0x33363A, accent: 0xE8DDBA, pattern: Swirl, contrast: 25, top: 0x2A2C30),
+    body: (plan: Centaur, leg_pct: 120, veil: 60, head_pct: 90, eyes: 0, ears: 0, carry: "antler_tree"),
+    drops: [(item: (kind: Item, key: "quiet_tine"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 1, max: 1, chance_pct: 100)],
+    habitat: (biomes: ["pinehold", "mistwood", "snowfell", "amber_grove"], weight: 1, group_min: 1, group_max: 1, y_min: 92, y_max: 220, light_min: 0, light_max: 4),
+    voice: "wind",
+    rules: [
+        (on: Sees(what: (kinds: 8)), do: [ModProp(who: Other, prop: Loud, op: Set, v: 0, dur: 120), ModProp(who: Other, prop: Stealth, op: Add, v: 20, dur: 120)], cooldown: 100),
+        (on: Every(ticks: 200), do: [Feel(at: Ring(r: 8, sel: (kinds: 12), max: 8), mood: Awe, delta: 5), Fx(fx: "petals", sound: "wind")], chance: 5000),
+        (on: Hurt, do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 95, dur: 1200), ModProp(who: Me, prop: Speed, op: Set, v: 72, dur: 1200), SetFlag(at: Other, flag: Hexed, on: true), Fx(fx: "smoke", sound: "wind")], cooldown: 600),
+        (on: DayPhase(Dawn), do: [Fx(fx: "petals", sound: "wind"), Consume]),
+    ],
+),
+(
+    // Herds the dead. Tell: a whistle, and boneherds going the same way. Counter: scatter the flock; without it, it has nothing to be.
+    key: "pale_drover", name: "Pale drover", plural: "Pale drovers",
+    lore: "It takes the flocks that kept grazing somewhere better. It is not particular about what counts as a flock. How many of you are there?",
+    tags: ["dark", "undead", "horror"],
+    props: {Alive: 80, Mass: 60, Size: 56, Speed: 58, Jump: 40, Armor: 35, Strength: 85, Sharp: 30, Aging: 86, Aggressive: 65, Smart: 50, Senses: 80, Nocturnal: 100, Dread: 55},
+    hp: 100, damage: 20,
+    look: (base: 0xDAD6C8, accent: 0x5B5F5A, pattern: Cracks, contrast: 35, top: 0xC6C1B0),
+    body: (plan: Centaur, bones: true, leg_pct: 110, veil: 50, eyes: 2, glow_eyes: true, ears: 0, carry: "scythe"),
+    drops: [(item: (kind: Item, key: "bone"), min: 3, max: 5, chance_pct: 100), (item: (kind: Item, key: "grave_salt"), min: 1, max: 2, chance_pct: 60), (item: (kind: Item, key: "essence"), min: 1, max: 1, chance_pct: 40)],
+    habitat: (biomes: ["bone_orchard", "chalk_downs", "dry_steppe"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 180, light_min: 0, light_max: 4),
+    voice: "howl",
+    rules: [
+        (on: Born, do: [Spawn(what: Species("boneherd"), count: 3, r: 6, inherit: false), Fx(fx: "dust", sound: "howl")], cooldown: 200, budget: (cap: 24, regen: 2)),
+        // With a flock it is brave. Alone it goes home.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 2, id: "boneherd"), r: 8, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 160), Fx(fx: "anger", sound: "howl")], cooldown: 120),
+        (on: Sees(what: (kinds: 8)), when: [(not: true, c: Near(what: (kinds: 2, id: "boneherd"), r: 8, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 160)], cooldown: 120),
+        (on: Signal("crown_call"), do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 1200), Goal(who: Me, goal: Seek, toward: Other, dur: 400)]),
+        (on: DayPhase(Dawn), do: [Fx(fx: "smoke", sound: "howl"), Consume]),
+    ],
+),
+(
+    // Carries what it has caught. Tell: the cage swings. Counter: open the cage (kill it) or trade it something shiny.
+    key: "cagewright", name: "Cagewright", plural: "Cagewrights",
+    lore: "It collects one of everything and is very gentle with them. It has a fenhen, a longear and an empty cage about your size.",
+    tags: ["dark", "horror"],
+    props: {Alive: 70, Mass: 70, Size: 52, Speed: 38, Armor: 30, Strength: 90, Aging: 85, Aggressive: 80, Curious: 40, Smart: 40, Senses: 70, Nocturnal: 100, Dread: 45},
+    hp: 85, damage: 14,
+    look: (base: 0x4A4438, accent: 0x8E7F6A, pattern: Weave, contrast: 35, top: 0x3A3630),
+    body: (plan: Stalker, arm_pct: 200, girth_pct: 90, head_pct: 60, neck_pct: 60, eyes: 4, ears: 0, veil: 30, carry: "cage"),
+    drops: [(item: (kind: Item, key: "cord"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "feather"), min: 1, max: 3, chance_pct: 70)],
+    habitat: (biomes: ["fen", "mistwood", "fig_jungle", "black_mire"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 150, light_min: 0, light_max: 5),
+    voice: "creak",
+    rules: [
+        // Something shiny on the ground is worth more than you are.
+        (on: Sees(what: (kinds: 16, need: [(Value, Ge, 20)])), do: [Goal(who: Me, goal: Take, toward: Other, dur: 200), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 900), Fx(fx: "hearts", sound: "chirp")], cooldown: 200),
+        (on: Strikes(what: (kinds: 12)), do: [ModProp(who: Other, prop: Speed, op: Sub, v: 25, dur: 60), Fx(fx: "dust", sound: "creak")], cooldown: 60),
+        (on: Died(by: (kinds: 0)), do: [Spawn(what: Species("longear"), count: 1, r: 2, inherit: false), Spawn(what: Species("fenhen"), count: 1, r: 2, inherit: false), Fx(fx: "hearts", sound: "break_wood")], cooldown: 200, budget: (cap: 16, regen: 4)),
+        (on: DayPhase(Dawn), do: [Fx(fx: "smoke", sound: "creak"), Consume]),
+    ],
+),
+(
+    // Paper: thin enough for any gap. Tell: rustling. Counter: fire, rain, or not writing things down about it.
+    key: "foldling", name: "Foldling", plural: "Foldlings",
+    lore: "It comes under the door flat and stands up inside. It is made of letters nobody sent. It would like one of them delivered.",
+    tags: ["dark", "spirit", "horror"],
+    props: {Alive: 14, Mass: 1, Size: 26, Speed: 56, Levity: 30, Strength: 40, Sharp: 40, Flammable: 100, Fuel: 10, Aging: 88, Aggressive: 78, Senses: 60, Nocturnal: 100, Stealth: 50, Dread: 30},
+    hp: 14, damage: 8,
+    look: (base: 0xEFE8D6, accent: 0x5A5560, pattern: Weave, contrast: 40),
+    body: (plan: Shade, girth_pct: 30, arm_pct: 120, veil: 90, eyes: 0, ears: 0, twitch: 70),
+    drops: [(item: (kind: Item, key: "unsent_letter"), min: 1, max: 1, chance_pct: 80)],
+    habitat: (biomes: ["home_valley", "chalk_downs", "heather_moor", "blossom_terraces"], weight: 2, group_min: 1, group_max: 3, y_min: 88, y_max: 170, light_min: 0, light_max: 4),
+    voice: "leaves",
+    rules: [
+        (on: FlagSet(Wet), do: [ModProp(who: Me, prop: Speed, op: Set, v: 5, dur: 400), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 400), Fx(fx: "splash", sound: "squeak")]),
+        (on: Every(ticks: 80), do: [Fx(fx: "leaves", sound: "leaves")], chance: 4000),
+        (on: FlagSet(Burning), do: [Damage(who: Me, amount: 14, kind: Fire), Fx(fx: "flame", sound: "fire")]),
+        (on: DayPhase(Dawn), do: [Fx(fx: "leaves", sound: "leaves"), Consume]),
+    ],
+),
+(
+    // A music box, and the wish to lie down. Tell: the tune. Counter: any louder noise breaks it (a note, a bell).
+    key: "lullwife", name: "Lullwife", plural: "Lullwives",
+    lore: "She winds the box, and it plays, and your eyes are so heavy. She means it kindly. She has a great many people asleep and nobody to talk to.",
+    tags: ["dark", "spirit", "horror"],
+    props: {Alive: 40, Mass: 6, Size: 34, Speed: 24, Levity: 30, Strength: 40, Cold: 20, Aging: 88, Senses: 50, Nocturnal: 100, Magic: 60, Charm: 40, Dread: 20, Loud: 40},
+    hp: 40, damage: 8,
+    look: (base: 0x9A8FB0, accent: 0xE6D5B8, pattern: Swirl, contrast: 30, top: 0xB8AECB),
+    body: (plan: Shade, veil: 100, head_pct: 110, eyes: 0, ears: 0, hover: 5, carry: "music_box"),
+    drops: [(item: (kind: Item, key: "lullaby_comb"), min: 1, max: 1, chance_pct: 80)],
+    habitat: (biomes: ["paleleaf_wood", "blossom_terraces", "lantern_marsh", "home_valley"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 170, light_min: 0, light_max: 5),
+    voice: "voice_high",
+    rules: [
+        (on: Sees(what: (kinds: 12)), when: [(c: Near(what: (kinds: 12), r: 8, cmp: Ge, n: 1)), (not: true, c: Flag(who: Me, flag: Hexed))], do: [ModProp(who: Other, prop: Speed, op: Sub, v: 12, dur: 80), Fx(fx: "glow_motes", sound: "song")], cooldown: 60),
+        // Close enough, she tucks you in. It is cold in there.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 3, cmp: Ge, n: 1)), (not: true, c: Flag(who: Me, flag: Hexed))], do: [Damage(who: Other, amount: 6, kind: Cold), Fx(fx: "frost", sound: "song")], cooldown: 60),
+        (on: Signal("bell_rung"), do: [SetFlag(at: Here, flag: Hexed, on: true), Goal(who: Me, goal: Flee, toward: Other, dur: 200), Fx(fx: "tears", sound: "voice_high")], cooldown: 100),
+        (on: Signal("chime"), do: [SetFlag(at: Here, flag: Hexed, on: true), Goal(who: Me, goal: Flee, toward: Other, dur: 200), Fx(fx: "tears", sound: "voice_high")], cooldown: 100),
+        (on: DayPhase(Dawn), do: [Fx(fx: "smoke", sound: "voice_high"), Consume]),
+    ],
+),
+(
+    // Many small ones that agree on a shape. Tell: the outline buzzes. Counter: smoke and flame; it cannot agree about fire.
+    key: "quorum", name: "Quorum", plural: "Quorums",
+    lore: "Several thousand moths have voted to be a person tonight. The motion passed. Fire is out of order and always starts an argument.",
+    tags: ["dark", "insect", "horror"],
+    props: {Alive: 36, Mass: 2, Size: 36, Speed: 60, Flying: 20, Levity: 30, Strength: 40, Flammable: 80, Aging: 86, Aggressive: 78, Social: 20, Senses: 60, Nocturnal: 100, Dread: 30},
+    hp: 36, damage: 7,
+    look: (base: 0x6A5F55, accent: 0xC9B48E, pattern: Speckle, contrast: 50),
+    body: (plan: Swarm, eyes: 2, glow_eyes: true, ears: 0),
+    drops: [(item: (kind: Item, key: "gloam_dust"), min: 1, max: 2, chance_pct: 80), (item: (kind: Item, key: "fiber"), min: 1, max: 3, chance_pct: 60)],
+    habitat: (biomes: ["paleleaf_wood", "heather_moor", "amber_grove", "fig_jungle"], weight: 2, group_min: 1, group_max: 1, y_min: 88, y_max: 180, light_min: 0, light_max: 4),
+    voice: "buzz",
+    rules: [
+        // Struck by a hand or a blade, the shape simply opens round it, now and then.
+        (on: Hurt, do: [Teleport(who: Me, r: 5), Fx(fx: "leaves", sound: "flap")], chance: 5000, cooldown: 60),
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (need: [(Glow, Ge, 60)])))], do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 80), Goal(who: Me, goal: Wander, toward: Me, dur: 80), Fx(fx: "leaves", sound: "buzz")], cooldown: 60),
+        (on: DayPhase(Dawn), do: [Spawn(what: Species("silkwing"), count: 1, r: 2, inherit: false), Fx(fx: "leaves", sound: "flap"), Consume], cooldown: 200, budget: (cap: 8, regen: 2)),
+    ],
+),
+(
+    // A tree that was not there. Tell: no birds land on it. By day it is a tree. Counter: an axe in the hand; it has seen axes.
+    key: "nearer_tree", name: "Nearer tree", plural: "Nearer trees",
+    lore: "Count the trees round your house in the evening. Count them again in the morning. It is not a bad tree. It is only lonely, and heavy.",
+    tags: ["dark", "horror", "wood"],
+    props: {Alive: 100, Mass: 90, Size: 70, Speed: 46, Armor: 45, Strength: 95, Flammable: 60, Fuel: 50, Aging: 80, Aggressive: 88, Senses: 80, Nocturnal: 100, Dread: 25, Climbable: 0},
+    hp: 130, damage: 22,
+    look: (base: 0x5A4A3C, accent: 0x6F7A4A, pattern: Bark, contrast: 45, top: 0x4C5A38),
+    body: (plan: Treant, arm_pct: 130, head_pct: 90, eyes: 0, ears: 0, veil: 40),
+    drops: [(item: (kind: Item, key: "stick"), min: 3, max: 6, chance_pct: 100), (item: (kind: Item, key: "resin"), min: 1, max: 3, chance_pct: 80), (item: (kind: Item, key: "heartwood"), min: 1, max: 1, chance_pct: 40)],
+    habitat: (biomes: ["paleleaf_wood", "mistwood", "whorl_wood", "amber_grove"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 180, light_min: 0, light_max: 5),
+    voice: "creak",
+    rules: [
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, id: "axe")))], do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 120), Goal(who: Me, goal: Flee, toward: Other, dur: 100), Fx(fx: "leaves", sound: "creak")], cooldown: 100),
+        (on: Strikes(what: (kinds: 12)), do: [ModProp(who: Other, prop: Speed, op: Sub, v: 25, dur: 80), Fx(fx: "leaves", sound: "creak")], cooldown: 60),
+        // Dawn catches it wherever it got to, and there it stays: one more sapling.
+        (on: DayPhase(Dawn), when: [(c: Near(what: (kinds: 1, need: [(Fertile, Ge, 20)]), r: 1, cmp: Ge, n: 1))], do: [SetBlock(at: Here, to: Id("paleleaf_sapling")), Fx(fx: "leaves", sound: "leaves"), Consume], budget: (cap: 2, regen: 1)),
+        (on: DayPhase(Dawn), do: [Fx(fx: "leaves", sound: "leaves"), Consume]),
+    ],
+),
+// ---------------------------------------------------------------- by day, which is worse
+(
+    // Only at noon. Tell: your shadow has company. Counter: stand under anything.
+    key: "sunstare", name: "Sunstare", plural: "Sunstares",
+    lore: "There are two suns at noon out here and one of them is looking at you. Get under something. It cannot abide a hat.",
+    tags: ["spirit", "horror"],
+    props: {Alive: 60, Mass: 10, Size: 60, Speed: 40, Flying: 70, Levity: 40, Strength: 60, Heat: 45, Glow: 100, Aging: 80, Senses: 100, Magic: 40, Dread: 35},
+    hp: 50, damage: 12,
+    look: (base: 0xF6E2A0, accent: 0xB0402E, pattern: Rings, contrast: 55),
+    body: (plan: Mask, eyes: 1, mouth: 0, ears: 0, glow_eyes: true, hover: 30),
+    drops: [(item: (kind: Item, key: "noon_lash"), min: 1, max: 1, chance_pct: 80)],
+    habitat: (biomes: ["glass_dunes", "saltflat", "singing_mesa", "ember_steppe"], weight: 2, group_min: 1, group_max: 1, y_min: 88, y_max: 220, light_min: 13, light_max: 15),
+    voice: "hum",
+    rules: [
+        // In the open it looks at you, and you catch. In the shade it has nothing to look at.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1)), (c: Light(cmp: Ge, v: 12))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 80), Fx(fx: "steam", sound: "hum")], cooldown: 80),
+        (on: Every(ticks: 40), when: [(c: Light(cmp: Lt, v: 11))], do: [Goal(who: Me, goal: Wander, toward: Me, dur: 80), Damage(who: Me, amount: 4, kind: Magic)]),
+        (on: DayPhase(Dusk), do: [Fx(fx: "flame", sound: "hum"), Consume]),
+    ],
+),
+(
+    // Stands in a field in full daylight. Tell: it is where the scarecrow was. Counter: take its hat off (hit it once) and it is only straw. Harmless until dusk.
+    key: "wrong_scarecrow", name: "Wrong scarecrow", plural: "Wrong scarecrows",
+    lore: "You did not build that one. It faces the house. The others face the field.",
+    tags: ["horror", "scarecrow"],
+    props: {Alive: 30, Mass: 10, Size: 34, Speed: 0, Strength: 60, Sharp: 20, Flammable: 100, Fuel: 20, Aging: 84, Senses: 80, Dread: 30},
+    hp: 30, damage: 12,
+    look: (base: 0xCEB670, accent: 0x6E3F34, pattern: Weave, contrast: 45, top: 0x9C8450),
+    body: (plan: Stalker, arm_pct: 120, girth_pct: 110, head_pct: 130, mouth: 4, veil: 40, eyes: 2, ears: 0),
+    drops: [(item: (kind: Item, key: "fiber"), min: 2, max: 4, chance_pct: 100), (item: (kind: Item, key: "hullgrain"), min: 1, max: 3, chance_pct: 80), (item: (kind: Item, key: "cloth"), min: 1, max: 1, chance_pct: 40)],
+    habitat: (biomes: ["home_valley", "chalk_downs", "dry_steppe", "blossom_terraces"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 160, light_min: 8, light_max: 15),
+    voice: "leaves",
+    rules: [
+        // At dusk it stops pretending.
+        (on: Every(ticks: 100), when: [(c: Light(cmp: Lt, v: 5)), (c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 60, dur: 200), ModProp(who: Me, prop: Aggressive, op: Set, v: 95, dur: 200), Fx(fx: "leaves", sound: "creak")]),
+        (on: Hurt, when: [(c: Light(cmp: Ge, v: 8))], do: [Damage(who: Me, amount: 30, kind: Blunt), Fx(fx: "leaves", sound: "break_wood")]),
+        (on: DayPhase(Midnight), do: [Fx(fx: "leaves", sound: "creak"), Consume]),
+    ],
+),
+(
+    // Water with arms. Tell: no ripples round it. Wants what is dropped in wells. Counter: pay it.
+    key: "wellwife", name: "Wellwife", plural: "Wellwives",
+    lore: "Something at the bottom has kept every wish and most of the coins. Drop something in. If it is good enough she lets go of your ankle.",
+    tags: ["horror", "spirit"],
+    props: {Alive: 80, Mass: 50, Size: 44, Speed: 40, Swimming: 100, Armor: 20, Strength: 85, Wet: 80, Cold: 20, Aging: 82, Aggressive: 80, Senses: 44, Stealth: 70, Dread: 40},
+    hp: 70, damage: 14,
+    look: (base: 0x3E5A5E, accent: 0xA9C4BC, pattern: Ripples, contrast: 35, top: 0x2F474B),
+    body: (plan: Tentacled, arm_pct: 160, eyes: 2, glow_eyes: true, mouth: 2, veil: 60, ears: 0),
+    drops: [(item: (kind: Item, key: "wishing_coin"), min: 1, max: 3, chance_pct: 100), (item: (kind: Item, key: "shell"), min: 1, max: 2, chance_pct: 60)],
+    habitat: (biomes: ["fen", "black_mire", "lantern_marsh", "home_valley"], weight: 1, group_min: 1, group_max: 1, y_min: 70, y_max: 110, light_min: 0, light_max: 10, in_water: true),
+    voice: "splash",
+    rules: [
+        (on: Sees(what: (kinds: 16, need: [(Value, Ge, 10)])), do: [Goal(who: Me, goal: Take, toward: Other, dur: 200), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 1200), Fx(fx: "ripple", sound: "splash")], cooldown: 100),
+        (on: Strikes(what: (kinds: 12)), do: [Push(who: Other, dir: Toward, force: 50), Push(who: Other, dir: Down, force: 40), Fx(fx: "splash", sound: "splash")], cooldown: 60),
+    ],
+),
+// ---------------------------------------------------------------- caves and cellars
+(
+    // Only ever on the ceiling. Tell: grit falls. Counter: light 8 brings it down on its back.
+    key: "overwalker", name: "Overwalker", plural: "Overwalkers",
+    lore: "It lives on the ceiling and considers you a sort of chandelier. A little grit falls just before. Light confuses it about which of you is upside down.",
+    tags: ["deep", "insect", "horror"],
+    props: {Alive: 45, Mass: 15, Size: 38, Speed: 60, Levity: 70, Armor: 30, Strength: 65, Sharp: 30, Aging: 75, Aggressive: 82, Senses: 60, Stealth: 60, Dread: 45},
+    hp: 45, damage: 14,
+    look: (base: 0x3B3A44, accent: 0x9C8FB0, pattern: Scales, contrast: 35, top: 0x2A2932),
+    body: (plan: Spider, leg_pct: 160, eyes: 6, glow_eyes: true, ears: 0, twitch: 60),
+    drops: [(item: (kind: Item, key: "ceiling_silk"), min: 1, max: 2, chance_pct: 90)],
+    habitat: (biomes: [], weight: 2, group_min: 1, group_max: 1, y_min: 10, y_max: 100, light_min: 0, light_max: 3, in_caves: true),
+    voice: "click",
+    rules: [
+        (on: Every(ticks: 60), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [Fx(fx: "chips", sound: "dig_sand")], chance: 6000),
+        (on: Every(ticks: 20), when: [(c: Light(cmp: Ge, v: 8))], do: [ModProp(who: Me, prop: Levity, op: Set, v: 0, dur: 30), ModProp(who: Me, prop: Speed, op: Set, v: 10, dur: 30), ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 30)]),
+    ],
+),
+(
+    // Under the floor. Tell: three knocks from below, then one. Counter: stand on stone too hard for it, or stand still.
+    key: "undertenant", name: "Undertenant", plural: "Undertenants",
+    lore: "Three knocks, from underneath. It wants to know if anyone is home. Do not knock back. It counts that as yes.",
+    tags: ["deep", "horror"],
+    props: {Alive: 60, Mass: 60, Size: 42, Speed: 50, Burrow: 45, Armor: 35, Strength: 80, Aging: 78, Senses: 90, Dread: 40, Loud: 30},
+    hp: 65, damage: 17,
+    look: (base: 0x8C7A6A, accent: 0xC9B8A6, pattern: Rings, contrast: 35, top: 0x74645A),
+    body: (plan: Worm, mouth: 3, eyes: 0, ears: 0, girth_pct: 110),
+    drops: [(item: (kind: Item, key: "jaw_plate"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "hide"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: [], weight: 2, group_min: 1, group_max: 1, y_min: 20, y_max: 100, light_min: 0, light_max: 6, in_caves: true),
+    voice: "thunk",
+    rules: [
+        (on: Every(ticks: 120), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [Fx(fx: "dust", sound: "thunk")]),
+        // Footsteps are an answer.
+        (on: Hears(min_r: 0), do: [Goal(who: Me, goal: Attack, toward: Other, dur: 100), Fx(fx: "crumble", sound: "thunk")], cooldown: 160),
+    ],
+),
+(
+    // Sews. Tell: threads across the passage. Counter: a flame clears thread and she will not cross the ash.
+    key: "needlewife", name: "Needlewife", plural: "Needlewives",
+    lore: "She mends things. She has noticed you come apart at the elbows and the knees, and she has the thread, and it will not take a minute if you stop pulling.",
+    tags: ["deep", "insect", "horror"],
+    props: {Alive: 60, Mass: 25, Size: 44, Speed: 48, Jump: 40, Armor: 25, Strength: 65, Sharp: 50, Aging: 76, Aggressive: 80, Smart: 40, Senses: 60, Dread: 40, Flammable: 40},
+    hp: 60, damage: 14,
+    look: (base: 0x8E6F7A, accent: 0xE6E0D2, pattern: Weave, contrast: 40, top: 0x74586A),
+    body: (plan: Spider, leg_pct: 130, mouth: 5, eyes: 8, ears: 0, veil: 30, twitch: 30),
+    drops: [(item: (kind: Item, key: "mending_needle"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "cord"), min: 1, max: 3, chance_pct: 100)],
+    habitat: (biomes: [], weight: 2, group_min: 1, group_max: 1, y_min: 15, y_max: 95, light_min: 0, light_max: 5, in_caves: true),
+    voice: "click",
+    rules: [
+        // Two or three threads about her and no more.
+        (on: Every(ticks: 200), when: [(c: Near(what: (kinds: 1, id: "cobweb"), r: 4, cmp: Lt, n: 3))], do: [SetBlock(at: Here, to: Id("cobweb")), Fx(fx: "dust", sound: "click")], chance: 5000, budget: (cap: 2, regen: 2)),
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (need: [(Heat, Ge, 1), (Glow, Ge, 60)])))], do: [Goal(who: Me, goal: Flee, toward: Other, dur: 100), Fx(fx: "fizzle", sound: "squeak")], cooldown: 80),
+    ],
+),
+(
+    // Too many hands. Tell: small tidy sounds. It takes what is in yours. Counter: it cannot hold and hit: drop something for it to tidy.
+    key: "hundredhand", name: "Hundredhand", plural: "Hundredhands",
+    lore: "It is tidying up. It has been tidying up since the mine closed. Everything has a place, and it has started looking at you as though you are out of yours.",
+    tags: ["deep", "horror"],
+    props: {Alive: 70, Mass: 50, Size: 46, Speed: 62, Armor: 40, Strength: 75, Aging: 76, Aggressive: 60, Smart: 40, Senses: 70, Dread: 45},
+    hp: 80, damage: 11,
+    look: (base: 0xCDB9A6, accent: 0x7A5E50, pattern: Rings, contrast: 35, top: 0xB7A28E),
+    body: (plan: Centipede, arm_pct: 150, head_pct: 80, eyes: 0, ears: 0, mouth: 1, twitch: 40),
+    drops: [(item: (kind: Item, key: "spare_hand"), min: 1, max: 2, chance_pct: 80)],
+    habitat: (biomes: [], weight: 2, group_min: 1, group_max: 1, y_min: 12, y_max: 90, light_min: 0, light_max: 5, in_caves: true),
+    voice: "click",
+    rules: [
+        (on: Sees(what: (kinds: 16)), do: [Goal(who: Me, goal: Take, toward: Other, dur: 200), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 300), Fx(fx: "dust", sound: "click")], cooldown: 200),
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 6, cmp: Ge, n: 1)), (not: true, c: Holding(who: Me, what: (kinds: 16)))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 160), Fx(fx: "anger", sound: "click")], cooldown: 140),
+    ],
+),
+(
+    // The skin comes first. Tell: an empty one on the floor ahead of you. Counter: salt; it is always freshly peeled.
+    key: "shedder", name: "Shedder", plural: "Shedders",
+    lore: "You find the skin first. Then a newer one. Then one that is still warm. It is getting better at the shape each time.",
+    tags: ["deep", "horror"],
+    props: {Alive: 50, Mass: 30, Size: 34, Speed: 52, Armor: 0, Strength: 65, Sharp: 25, Aging: 78, Aggressive: 80, Senses: 60, Stealth: 40, Dread: 45},
+    hp: 50, damage: 13,
+    look: (base: 0xD9B9AE, accent: 0x8E4F4A, pattern: Veins, contrast: 30, top: 0xC9A69A),
+    body: (plan: Skeletal, bones: true, arm_pct: 140, mouth: 4, eyes: 2, ears: 0, twitch: 90),
+    drops: [(item: (kind: Item, key: "hide"), min: 1, max: 3, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 1, max: 1, chance_pct: 60)],
+    habitat: (biomes: [], weight: 2, group_min: 1, group_max: 2, y_min: 12, y_max: 90, light_min: 0, light_max: 4, in_caves: true),
+    voice: "squeak",
+    rules: [
+        // Badly hurt it leaves the hurt behind, once, and is new.
+        (on: Hurt, when: [(c: Health(who: Me, cmp: Lt, pct: 50)), (c: Prop(who: Me, prop: Value, cmp: Lt, v: 20))], do: [ModProp(who: Me, prop: Value, op: Add, v: 20, dur: 0), Heal(who: Me, amount: 25), Drop(item: "hide", count: 1), Fx(fx: "steam", sound: "squeak")], budget: (cap: 2, regen: 2)),
+        (on: Every(ticks: 40), when: [(c: Near(what: (kinds: 16, need: [(Sacred, Ge, 10)]), r: 3, cmp: Ge, n: 1))], do: [Damage(who: Me, amount: 6, kind: Magic), Goal(who: Me, goal: Flee, toward: Me, dur: 60), Fx(fx: "fizzle", sound: "squeak")]),
+    ],
+),
+(
+    // A choir with no lungs. Tell: a chord when you hold your breath. Counter: a note of your own; out of tune, it sinks.
+    key: "drowned_choir", name: "Drowned choir", plural: "Drowned choirs",
+    lore: "It drifts along the cave roof, holding one chord between forty of it. There is a part missing. It is about your range.",
+    tags: ["deep", "spirit", "horror"],
+    props: {Alive: 50, Mass: 6, Size: 50, Speed: 24, Flying: 25, Levity: 40, Strength: 50, Glow: 35, Wet: 60, Charged: 0, Aging: 80, Senses: 50, Aggressive: 78, Magic: 40, Dread: 30, Loud: 50},
+    hp: 48, damage: 10,
+    look: (base: 0x9FC4C9, accent: 0x5E6E9A, pattern: Swirl, contrast: 30, top: 0xC6DDE0),
+    body: (plan: Jelly, eyes: 0, mouth: 1, heads: 2, ears: 0, veil: 70, hover: 12),
+    drops: [(item: (kind: Item, key: "singing_sliver"), min: 1, max: 1, chance_pct: 50), (item: (kind: Item, key: "lumen_dust"), min: 1, max: 2, chance_pct: 80)],
+    habitat: (biomes: [], weight: 2, group_min: 1, group_max: 2, y_min: 10, y_max: 80, light_min: 0, light_max: 6, in_caves: true),
+    voice: "voice_high",
+    rules: [
+        (on: Every(ticks: 120), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [Fx(fx: "ripple", sound: "voice_high")]),
+        (on: Signal("chime"), do: [ModProp(who: Me, prop: Flying, op: Set, v: 0, dur: 200), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 200), Damage(who: Me, amount: 15, kind: Magic), Fx(fx: "splash", sound: "voice_high")], cooldown: 100),
+        (on: Signal("bell_rung"), do: [ModProp(who: Me, prop: Flying, op: Set, v: 0, dur: 200), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 200), Damage(who: Me, amount: 15, kind: Magic), Fx(fx: "splash", sound: "voice_high")], cooldown: 100),
+    ],
+),
+(
+    // The dark, but only this bit of it. Tell: the torch does not light that corner. Counter: two lights; it can only be in one shadow.
+    key: "thick_dark", name: "Thick dark", plural: "Thick darks",
+    lore: "Your lamp lights the whole passage except for one piece, about as tall as you. The piece has its hands folded. It is waiting for the lamp to go out.",
+    tags: ["deep", "spirit", "horror"],
+    props: {Alive: 60, Mass: 1, Size: 40, Speed: 44, Levity: 20, Armor: 90, Strength: 70, Cold: 30, Aging: 84, Aggressive: 86, Senses: 60, Stealth: 80, Magic: 50, Dread: 60},
+    hp: 55, damage: 18,
+    look: (base: 0x141318, accent: 0x221F2A, pattern: Swirl, contrast: 10),
+    body: (plan: Shade, veil: 100, eyes: 0, ears: 0, arm_pct: 110),
+    drops: [(item: (kind: Item, key: "gloom_pelt"), min: 1, max: 1, chance_pct: 60), (item: (kind: Item, key: "gloam_dust"), min: 2, max: 3, chance_pct: 100)],
+    habitat: (biomes: [], weight: 2, group_min: 1, group_max: 1, y_min: 6, y_max: 60, light_min: 0, light_max: 2, in_caves: true),
+    voice: "whisper",
+    rules: [
+        // Light where it stands: it is thin, slow and can be hit.
+        (on: Every(ticks: 20), when: [(c: Light(cmp: Ge, v: 7))], do: [ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 30), ModProp(who: Me, prop: Speed, op: Set, v: 14, dur: 30), Damage(who: Me, amount: 3, kind: Fire)]),
+        // It leans on torches until they give up.
+        (on: Every(ticks: 200), when: [(c: Near(what: (kinds: 1, id: "torch"), r: 2, cmp: Ge, n: 1))], do: [Break(at: RandomNear(r: 2, sel: (kinds: 1, id: "torch")), drop: true), Fx(fx: "smoke", sound: "fizzle")], budget: (cap: 2, regen: 2)),
+    ],
+),
+(
+    // Repeats the last thing that died here. Tell: the wrong animal noise underground. Counter: keep the pick out of sight.
+    key: "canary", name: "Canary", plural: "Canaries",
+    lore: "The miners kept a small yellow bird. When it stops singing, you leave. This one stopped singing a very long time ago, and nobody has left.",
+    tags: ["deep", "undead", "bird", "horror"],
+    props: {Alive: 20, Mass: 3, Size: 14, Speed: 60, Flying: 40, Levity: 30, Strength: 20, Glow: 20, Toxic: 25, Aging: 86, Curious: 50, Senses: 70, Magic: 30, Dread: 20, Loud: 60},
+    hp: 14, damage: 4,
+    look: (base: 0xD9C46A, accent: 0x4A4650, pattern: Speckle, contrast: 45),
+    body: (plan: Dragon, bones: true, neck_pct: 60, tail_pct: 60, wings: true, head_pct: 130, eyes: 0, ears: 0),
+    drops: [(item: (kind: Item, key: "feather"), min: 1, max: 2, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 1, max: 1, chance_pct: 50)],
+    habitat: (biomes: [], weight: 2, group_min: 1, group_max: 1, y_min: 10, y_max: 80, light_min: 0, light_max: 6, in_caves: true),
+    voice: "chirp",
+    rules: [
+        // It sings while the air is good. When it goes quiet, something is within eight paces.
+        (on: Every(ticks: 60), when: [(not: true, c: Near(what: (kinds: 2, tag: "horror"), r: 8, cmp: Ge, n: 1))], do: [Fx(fx: "ripple", sound: "chirp")], chance: 7000),
+        (on: Sees(what: (kinds: 8)), do: [Goal(who: Me, goal: Follow, toward: Other, dur: 300)], cooldown: 300),
+        (on: Hurt, do: [Goal(who: Me, goal: Flee, toward: Other, dur: 200), SetFlag(at: Other, flag: Hexed, on: true), Fx(fx: "tears", sound: "chirp")], cooldown: 60),
+    ],
+),
+(
+    // Old bones, and a hoard of names. Tell: scraping, very large, very slow. Counter: it guards; take nothing and walk on.
+    key: "ossuary_drake", name: "Ossuary drake", plural: "Ossuary drakes",
+    lore: "It died on its hoard and did not think that was a reason to stop. It is made of everyone who came to argue about it.",
+    tags: ["deep", "undead", "horror"],
+    props: {Alive: 100, Mass: 90, Size: 78, Speed: 46, Armor: 55, Strength: 95, Sharp: 40, Cold: 30, Aging: 60, Aggressive: 70, Smart: 40, Senses: 60, Dread: 75, Loud: 60},
+    hp: 220, damage: 24,
+    look: (base: 0xD9D2C0, accent: 0x6E6A5C, pattern: Cracks, contrast: 40, top: 0xC4BCA6),
+    body: (plan: Dragon, bones: true, neck_pct: 130, tail_pct: 140, wings: true, head_pct: 120, spikes: true, eyes: 2, glow_eyes: true, ears: 0),
+    drops: [(item: (kind: Item, key: "name_bone"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 4, max: 8, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 1, max: 2, chance_pct: 100)],
+    habitat: (biomes: ["bone_orchard", "rime_spires", "highcrag"], weight: 1, group_min: 1, group_max: 1, y_min: 8, y_max: 70, light_min: 0, light_max: 6, in_caves: true),
+    voice: "roar",
+    rules: [
+        // It minds within seven paces, and it minds a pick.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 7, cmp: Ge, n: 1))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 160), Fx(fx: "anger", sound: "roar")], cooldown: 140),
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, id: "pick")))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 200)], cooldown: 140),
+        // Salt takes the names out of it, one rib at a time.
+        (on: Every(ticks: 40), when: [(c: Near(what: (kinds: 16, need: [(Sacred, Ge, 10)]), r: 4, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Armor, op: Set, v: 0, dur: 60), Fx(fx: "fizzle", sound: "shiver")]),
+        (on: Signal("crown_call"), do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 1200), Goal(who: Me, goal: Seek, toward: Other, dur: 400)]),
+    ],
+),
+// ---------------------------------------------------------------- houses that have been empty too long
+(
+    // A coat on a hook. Tell: there was no hook. Counter: put the light on. Wants to be worn.
+    key: "coat_on_the_door", name: "Coat on the door", plural: "Coats on the door",
+    lore: "In the dark it is a man. With the lamp lit it is a coat. The trick is that there are nights when it is a man with the lamp lit, too.",
+    tags: ["dark", "spirit", "horror"],
+    props: {Alive: 24, Mass: 4, Size: 32, Speed: 0, Strength: 55, Flammable: 60, Aging: 88, Senses: 40, Nocturnal: 100, Stealth: 40, Dread: 35},
+    hp: 26, damage: 12,
+    look: (base: 0x4A3F36, accent: 0x2E2822, pattern: Weave, contrast: 25),
+    body: (plan: Shade, veil: 100, head_pct: 60, arm_pct: 100, eyes: 0, ears: 0),
+    drops: [(item: (kind: Item, key: "cloth"), min: 2, max: 3, chance_pct: 100), (item: (kind: Item, key: "calling_card"), min: 1, max: 1, chance_pct: 20)],
+    habitat: (biomes: ["home_valley", "chalk_downs", "paleleaf_wood", "blossom_terraces", "heather_moor"], weight: 1, group_min: 1, group_max: 1, y_min: 88, y_max: 170, light_min: 0, light_max: 4),
+    voice: "creak",
+    rules: [
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 3, cmp: Ge, n: 1)), (c: Light(cmp: Lt, v: 6)), (not: true, c: Holding(who: Other, what: (need: [(Glow, Ge, 60)])))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 62, dur: 240), ModProp(who: Me, prop: Aggressive, op: Set, v: 95, dur: 240), Fx(fx: "smoke", sound: "creak")], cooldown: 240),
+        // Light, and it is a coat again.
+        (on: Every(ticks: 20), when: [(c: Light(cmp: Ge, v: 8))], do: [ModProp(who: Me, prop: Speed, op: Set, v: 0, dur: 30), ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 30)]),
+        (on: DayPhase(Dawn), do: [Drop(item: "cloth", count: 1), Fx(fx: "dust", sound: "creak"), Consume], budget: (cap: 1, regen: 1)),
+    ],
+),
+(
+    // A crown, a chair and no head. Tell: every chair is pulled out. It thinks you are at its table. Counter: bow (crouch and be quiet) or bring a dish.
+    key: "last_host", name: "Last host", plural: "Last hosts",
+    lore: "The table has been laid for eleven hundred years. It would be very rude to leave before the soup. It would be ruder to be the soup.",
+    tags: ["deep", "undead", "horror"],
+    props: {Alive: 90, Mass: 60, Size: 52, Speed: 40, Armor: 50, Strength: 85, Cold: 20, Aging: 80, Smart: 60, Senses: 60, Dread: 60, Aggressive: 50},
+    hp: 120, damage: 20,
+    look: (base: 0x5A3A44, accent: 0xC9B36A, pattern: Runes, contrast: 45, top: 0x46303A),
+    body: (plan: Skeletal, bones: true, veil: 60, arm_pct: 130, girth_pct: 110, head_pct: 100, eyes: 2, glow_eyes: true, ears: 0, carry: "crown"),
+    drops: [(item: (kind: Item, key: "host_spoon"), min: 1, max: 1, chance_pct: 100), (item: (kind: Item, key: "bone"), min: 2, max: 4, chance_pct: 100), (item: (kind: Item, key: "essence"), min: 1, max: 1, chance_pct: 60)],
+    habitat: (biomes: [], weight: 1, group_min: 1, group_max: 1, y_min: 14, y_max: 80, light_min: 0, light_max: 6, in_caves: true),
+    voice: "voice_low",
+    rules: [
+        (on: Sees(what: (kinds: 8)), when: [(c: Holding(who: Other, what: (kinds: 16, tag: "food"))), (c: Near(what: (kinds: 8), r: 4, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 1200), Drop(item: "host_spoon", count: 1), Goal(who: Me, goal: Sleep, toward: Me, dur: 1200), Fx(fx: "hearts", sound: "voice_low")], cooldown: 2400, budget: (cap: 1, regen: 1)),
+        // Clatter at table is an insult.
+        (on: Hears(min_r: 0), when: [(c: Near(what: (kinds: 8), r: 7, cmp: Ge, n: 1)), (c: Prop(who: Me, prop: Aggressive, cmp: Ge, v: 10))], do: [Goal(who: Me, goal: Attack, toward: Other, dur: 160), Fx(fx: "anger", sound: "voice_low")], cooldown: 140),
+        (on: Signal("crown_call"), do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 0, dur: 1200), Goal(who: Me, goal: Seek, toward: Other, dur: 400)]),
+    ],
+),
+(
+    // Things put away and forgotten. Tell: a rattle in the walls. Harmless, until you laugh. Wants to be found.
+    key: "hide_and_seek", name: "Ninety-nine", plural: "Ninety-nines",
+    lore: "It has been hiding since a game a long time ago, and it is very good at it, and nobody ever called out that it was over. Find it. Please find it.",
+    tags: ["deep", "spirit", "horror"],
+    props: {Alive: 16, Mass: 2, Size: 16, Speed: 66, Levity: 20, Glow: 20, Aging: 88, Fearful: 60, Curious: 60, Senses: 80, Stealth: 60, Magic: 30, Charm: 30, Dread: 10},
+    hp: 12, damage: 0,
+    look: (base: 0xBFC9D9, accent: 0x7A86A0, pattern: Dots, contrast: 30),
+    body: (plan: Shade, veil: 30, head_pct: 140, arm_pct: 80, eyes: 2, ears: 0, hover: 2),
+    drops: [],
+    habitat: (biomes: [], weight: 1, group_min: 1, group_max: 1, y_min: 20, y_max: 100, light_min: 0, light_max: 6, in_caves: true),
+    voice: "laugh",
+    rules: [
+        (on: Every(ticks: 200), when: [(c: Near(what: (kinds: 8), r: 8, cmp: Ge, n: 1))], do: [Fx(fx: "dust", sound: "laugh")], chance: 6000),
+        // Get within two paces and it is found. It has kept the prize all this time.
+        (on: Sees(what: (kinds: 8)), when: [(c: Near(what: (kinds: 8), r: 2, cmp: Ge, n: 1))], do: [Drop(item: "found_marble", count: 1), Feel(at: Other, mood: Joy, delta: 10), Fx(fx: "hearts", sound: "laugh"), Consume], budget: (cap: 1, regen: 1)),
+        (on: Hurt, do: [SetFlag(at: Other, flag: Hexed, on: true), Fx(fx: "tears", sound: "voice_high"), Teleport(who: Me, r: 16)], cooldown: 40),
+    ],
+),
+(
+    // The step that is not a step. Tell: count them. Counter: skip it, or a pick. It wants company at the bottom.
+    key: "tenth_step", name: "Tenth step", plural: "Tenth steps",
+    lore: "There are nine steps down to the cellar. You have counted them all your life. Tonight, in the dark, your foot is reaching for the tenth.",
+    tags: ["deep", "horror", "stone"],
+    props: {Alive: 80, Mass: 100, Size: 34, Speed: 0, Armor: 70, Strength: 90, Aging: 40, Senses: 30, Stealth: 90, Dread: 10},
+    hp: 60, damage: 18,
+    look: (base: 0x8A857D, accent: 0x5E5A57, pattern: Bricks, contrast: 40, top: 0x9A958C),
+    body: (plan: Golem, leg_pct: 40, girth_pct: 150, head_pct: 40, mouth: 2, eyes: 0, ears: 0),
+    drops: [(item: (kind: Item, key: "knapped_chert"), min: 1, max: 3, chance_pct: 100), (item: (kind: Item, key: "husk_core"), min: 1, max: 1, chance_pct: 25)],
+    habitat: (biomes: [], weight: 2, group_min: 1, group_max: 1, y_min: 15, y_max: 95, light_min: 0, light_max: 5, in_caves: true),
+    voice: "step_stone",
+    rules: [
+        // Within a pace and a half it gives way under you, and then it does not.
+        (on: Sees(what: (kinds: 12)), when: [(c: Near(what: (kinds: 12), r: 2, cmp: Ge, n: 1))], do: [ModProp(who: Me, prop: Aggressive, op: Set, v: 95, dur: 160), Goal(who: Me, goal: Attack, toward: Other, dur: 160), Fx(fx: "crumble", sound: "step_stone")], cooldown: 160),
+        // Stone, so a pick is a conversation it understands.
+        (on: Hurt, when: [(c: Holding(who: Other, what: (kinds: 16, id: "pick")))], do: [Damage(who: Me, amount: 12, kind: Blunt), Fx(fx: "crumble", sound: "dig_stone")], cooldown: 10),
+    ],
+),
+]

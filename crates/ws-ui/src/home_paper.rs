@@ -109,8 +109,8 @@ fn signpost_body(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppSettings
 pub(super) fn first_run(h: &mut HomeUi, ui: &mut Ui, _data: &HomeData, app: &mut AppSettings) {
     let c = ui.canvas();
     let p = &mut app.profile;
-    // You, standing in the valley. Drag to turn.
-    let stage = Rect::new(c.w * 0.5 - 380.0, c.h * 0.5 - 250.0, 320.0, 500.0);
+    // You, standing in the valley. Drag to turn. All of it keeps to the lower left: the word stands above and beside it.
+    let stage = Rect::new((c.w * 0.03).round(), c.h - 404.0, 236.0, 392.0);
     let id = ui.id("first_turn");
     let resp = ui.interact_r(id, stage, 12.0);
     let mut yaw = ui.value(id, 0.5);
@@ -121,7 +121,7 @@ pub(super) fn first_run(h: &mut HomeUi, ui: &mut Ui, _data: &HomeData, app: &mut
     if resp.hovered { ui.cursor = Cursor::Grab; }
     ui.person(stage, &p.look, yaw);
     // One scrap of paper with one question.
-    let note = Rect::new(c.w * 0.5 - 10.0, c.h * 0.5 - 150.0, 400.0, 300.0);
+    let note = Rect::new(stage.right() + 4.0, c.h - 326.0, 392.0, 296.0);
     ui.with_rot(0.012, note.center(), |ui| {
         paper(ui, note, 91);
         pin(ui, note.x + note.w * 0.5, note.y + 12.0);

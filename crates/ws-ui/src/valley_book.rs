@@ -77,7 +77,7 @@ impl GameUi {
             let entry = hud.history.iter().rev().find(|e| e.id == self.book_sel).or_else(|| rows.iter().find(|x| x.0 == 0).map(|x| &hud.history[x.1 as usize]));
             let law = if self.book_law.0 != 0 { hud.laws.iter().find(|x| x.id == self.book_law) } else { entry.and_then(|e| e.law).and_then(|id| hud.laws.iter().find(|x| x.id == id)) }; (entry, law) };
         let (cur_entry, cur_law) = (entry.map(|e| e.id).unwrap_or(EntryId(0)), law.map(|x| x.id).unwrap_or(LawId(0)));
-        if total == 0 { ui.write_wrap(Rect::new(l.x, l.y + 84.0, l.w, 0.0), if hud.history.is_empty() { "Nothing has been written yet. The world is as it began." } else { "Nothing by that name." }, Typeface::TextItalic, 17.0, 23.0, ink2, 3, 1.0); }
+        if total == 0 { ui.write_wrap(Rect::new(l.x, l.y + 84.0, l.w, 0.0), if hud.history.is_empty() { "Nothing has been written yet. The world is as it began." } else if !self.book_search.trim().is_empty() { "Nothing by that name." } else if self.book_tab == 1 { "No laws yet. Do one thing often enough, or say it to enough people, and the world will make it a rule." } else if self.book_tab == 3 { "Nothing of yours is written yet. It will be." } else { "Nothing here yet." }, Typeface::TextItalic, 17.0, 23.0, ink2, 3, 1.0); }
         let mut last_day = u64::MAX;
         ui.with_alpha(turn, |ui| for (shown, (kind, ix)) in rows.iter().filter(|x| x.0 != HEADER).skip(self.book_page * PER).take(PER).enumerate() {
             let row = Rect::new(l.x - 6.0, l.y + 66.0 + shown as f32 * 53.0, l.w + 12.0, 51.0);
@@ -137,13 +137,13 @@ impl GameUi {
         y = y.max(rr.y + 104.0);
         let text = law.map(|x| x.text.as_str()).filter(|t| !t.is_empty()).or(entry.map(|e| e.text.as_str())).unwrap_or("");
         if !text.is_empty() { y += ui.write_wrap(Rect::new(rr.x, y, rr.w, 0.0), text, Typeface::Text, 17.5, 23.0, ink, 4, 1.0) + 10.0; }
-        if y < limit - 60.0 {
+        if y < limit - 84.0 {
             let w = ui.write(rr.x, y, "Because", Typeface::FellSc, 13.5, ink2); ui.stroke_line(&Pen::ink(0.8).color(rgba(INK, 0.3)).wobble(0.0), [rr.x + w + 8.0, y + 10.0], [rr.x + w + 60.0, y + 10.0]); y += 22.0;
             if !cause.line.is_empty() { y += ui.write_wrap(Rect::new(rr.x, y, rr.w, 0.0), &cause.line, Typeface::Text, 17.5, 23.0, ink, 3, 1.0); }
-            // The chronicler's margin.
+            // Who and where, then the chronicler's margin under it.
+            y += 2.0; ui.write_max(rr.x, y, &tmp!("{}, at {}, {}", cap(if cause.actor.is_empty() { "the world" } else { cause.actor.as_str() }), cause.at.x, cause.at.z), Typeface::TextItalic, 13.5, rgba(INK, 0.62), rr.w); y += 24.0;
             let note = margin_note(cause); let nw = ui.face_measure(&note, Typeface::Note, 22.0); let nx = (rr.right() - nw - 4.0).max(rr.x + 20.0);
-            ui.with_rot(-0.035, [nx + nw * 0.5, y + 14.0], |ui| { ui.hand(nx, y + 2.0, &note, Typeface::Note, 22.0, rgba(NOTE_INK, 0.92), 1.0, key + 11); }); y += 32.0;
-            ui.write(rr.x, y - 26.0, &tmp!("{}, at {}, {}", cap(if cause.actor.is_empty() { "the world" } else { cause.actor.as_str() }), cause.at.x, cause.at.z), Typeface::TextItalic, 13.5, rgba(INK, 0.5));
+            ui.with_rot(-0.035, [nx + nw * 0.5, y + 14.0], |ui| { ui.hand(nx, y + 2.0, &note, Typeface::Note, 22.0, rgba(NOTE_INK, 0.92), 1.0, key + 11); }); y += 40.0;
         }
         let mut jump = None;
         for from in cause.from.iter().take(2) { if y > limit - 26.0 { break; }

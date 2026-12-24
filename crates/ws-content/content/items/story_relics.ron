@@ -1,0 +1,25 @@
+// What the six story bosses leave behind (creatures/story_bosses.ron). One each, and each does a small, true piece of the law it was.
+// In a `Used` rule, Other is the user and Target what they aim at. Notes: docs/build/moves.md.
+[
+(key: "answer_shell", name: "Answer shell", lore: "Hold it to your ear and it says the last thing you said, kindly, with better timing. Things that hunt by ear find this confusing.", tags: ["treasure", "instrument"], props: {Hard: 40, Mass: 4, Loud: 40, Magic: 60, Value: 95}, look: (base: 0xC8C6D6, accent: 0x5E5A78, pattern: Rings, contrast: 45), icon: "shell", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Used, do: [Emit(signal: "chime", r: 14), ModProp(who: Other, prop: Stealth, op: Add, v: 50, dur: 200), Fx(fx: "ripple", sound: "voice_mid")], cooldown: 300)]),
+(key: "late_glass", name: "Late glass", lore: "A hand mirror that is a moment behind. Point it at something and that is where it still is.", tags: ["treasure"], props: {Hard: 30, Mass: 4, Brittle: 10, Glow: 20, Magic: 70, Value: 95}, look: (base: 0xD5DCDD, accent: 0x7F97A6, pattern: Facets, contrast: 40), icon: "mirror", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Used, when: [(c: Is(who: Target, sel: (kinds: 14)))], do: [ModProp(who: Target, prop: Speed, op: Set, v: 0, dur: 60), Fx(fx: "spark", sound: "shiver")], cooldown: 240)]),
+(key: "plumb_bob", name: "The plumb bob", lore: "It hangs straight down, always, and will not discuss it. While you hold it, so do you.", tags: ["treasure", "tool"], props: {Hard: 70, Mass: 90, Magic: 40, Value: 95}, look: (base: 0x4E4C58, accent: 0xB8845A, pattern: Rings, contrast: 45), icon: "drop", stack: 1, role: Curio, cooldown: 40,
+ rules: [
+  // Brings down whatever will not come down, you included, and a hill if you have one.
+  (on: Used, when: [(c: Is(who: Target, sel: (kinds: 14)))], do: [ModProp(who: Target, prop: Levity, op: Set, v: 0, dur: 300), ModProp(who: Target, prop: Flying, op: Set, v: 0, dur: 300), Push(who: Target, dir: Down, force: 80), Fx(fx: "dust", sound: "thunk")], cooldown: 100),
+  (on: Every(ticks: 100), do: [ModProp(who: Owner, prop: Mass, op: Add, v: 30, dur: 110)]),
+ ]),
+(key: "late_watch", name: "The late watch", lore: "It is right once a day, and that is when you use it. For five seconds you are the only one who is not late.", tags: ["treasure"], props: {Hard: 50, Mass: 4, Magic: 80, Value: 98}, look: (base: 0xC9AB66, accent: 0x3A3440, pattern: Rings, contrast: 55), icon: "compass", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Used, do: [ModProp(who: Other, prop: Speed, op: Add, v: 35, dur: 100), Fx(fx: "stars", sound: "click")], cooldown: 900)]),
+(key: "held_tide", name: "A held tide", lore: "One wave, folded. It opens the way a wave does: all at once and away from you.", tags: ["treasure", "reagent"], props: {Mass: 20, Wet: 80, Magic: 60, Value: 95}, look: (base: 0x4C8FB5, accent: 0xBFD8E8, pattern: Ripples, contrast: 45), icon: "orb", stack: 1, role: Curio, cooldown: 40,
+ rules: [(on: Used, when: [(c: Is(who: Target, sel: (kinds: 14)))], do: [Push(who: Target, dir: Away, force: 100), SetFlag(at: Target, flag: Wet, on: true), SetFlag(at: Target, flag: Burning, on: false), Fx(fx: "splash", sound: "splash")], cooldown: 80),
+  (on: Used, do: [SetFlag(at: Here, flag: Burning, on: false), Fx(fx: "splash", sound: "splash")], cooldown: 80)]),
+(key: "red_nib", name: "The red nib", lore: "It only crosses out. Use it carefully. Better, keep it somewhere you would have to think about first.", tags: ["treasure", "weapon"], props: {Hard: 95, Sharp: 90, Mass: 4, Magic: 80, Dread: 30, Value: 100}, look: (base: 0x26222B, accent: 0xB0302A, pattern: Veins, contrast: 70), icon: "dagger", stack: 1, role: Weapon, damage_pct: 80, cooldown: 7, reach_dm: 26,
+ rules: [
+  // What it writes through loses its armour and its magic for a while. Blocks it simply strikes out, a few a minute.
+  (on: Strikes(what: (kinds: 14)), do: [ModProp(who: Other, prop: Armor, op: Set, v: 0, dur: 80), ModProp(who: Other, prop: Magic, op: Set, v: 0, dur: 80), Fx(fx: "ink", sound: "quill")], cooldown: 60),
+  (on: Used, when: [(c: Is(who: Target, sel: (kinds: 1, need: [(Hard, Le, 60)])))], do: [Break(at: Target, drop: true), Fx(fx: "ink", sound: "quill")], cooldown: 40, budget: (cap: 6, regen: 6)),
+ ]),
+]

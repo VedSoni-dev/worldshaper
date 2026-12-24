@@ -279,7 +279,7 @@ fn first_run_asks_one_thing_and_plays() {
     r.idle(3);
     assert_eq!(r.home.screen(), None);
     // Enter in the name field with nothing typed still goes: the default name is filled in.
-    let c = [640.0 - 10.0 + 60.0, 360.0 - 150.0 + 34.0 + 74.0 + 20.0];
+    let c = [38.0 + 236.0 + 4.0 + 32.0 + 60.0, 720.0 - 326.0 + 34.0 + 74.0 + 20.0];
     r.click(c); r.frame(c, false, false, false, &[], "Vesper"); r.key(UiKey::Enter); r.idle(2);
     let a = r.take();
     assert!(a.iter().any(|x| matches!(x, UiAction::Play)), "{a:?}");

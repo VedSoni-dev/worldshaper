@@ -52,7 +52,8 @@ fn vnoise(p: vec2<f32>) -> f32 {
 fn to_lin(c: vec3<f32>) -> vec3<f32> { return pow(c, vec3<f32>(2.2)); }
 // Scene value that the tonemap curve turns back into `c` (linear display), so paint keeps its colour at any exposure.
 fn paint(c: vec3<f32>) -> vec3<f32> {
-    let y = clamp(c, vec3<f32>(0.0), vec3<f32>(0.9));
+    // paper stays paper: above this it would feed the bloom and glow
+    let y = clamp(c, vec3<f32>(0.0), vec3<f32>(0.72));
     let qa = vec3<f32>(2.51) - y * 2.43; let qb = vec3<f32>(0.03) - y * 0.59;
     let x = (-qb + sqrt(qb * qb + 4.0 * qa * y * 0.14)) / (2.0 * qa);
     return x * u.cam_up.w * u.tone.x;

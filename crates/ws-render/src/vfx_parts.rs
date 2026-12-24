@@ -68,7 +68,7 @@ impl Bits {
         if self.trees.len() >= MAX_TREES { self.trees.remove(0); }
         let d = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::X);
         let seed = hash((at.x * 31.0 + at.z * 17.0) as i32 as u32 ^ height as u32);
-        self.trees.push(Tree { at, dir: d, height: (height as f32).clamp(2.0, 40.0), trunk, leaf, t0: now, ang: 0.0, vel: 0.0, bounces: 0, rest: 0.0, seed, swoosh: false });
+        self.trees.push(Tree { at, dir: d, height: (height as f32).clamp(2.0, 40.0), trunk, leaf, t0: now, ang: 0.0, vel: 0.1, bounces: 0, rest: 0.0, seed, swoosh: false });
     }
     /// The pop of a block set in place.
     pub fn pop(&mut self, at: Vec3, col: u32, col2: u32, now: f32) { if self.pops.len() >= MAX_POPS { self.pops.remove(0); } self.pops.push(Pop { at, col, col2, t0: now }); }
@@ -183,7 +183,7 @@ impl Bits {
             for k in 0..n {
                 let j = hash01(tr.seed ^ (k as u32 * 13)) - 0.5;
                 let wdt = 0.9 - 0.25 * (k as f32 / n as f32);
-                b.put(bx([j * 0.06, (k as f32 + 0.5) * seg, -j * 0.05], [wdt, seg * 1.02, wdt], tr.trunk.base).r(0.12).pat(tr.trunk.pattern, tr.trunk.accent, tr.trunk.contrast));
+                b.put(bx([j * 0.06, (k as f32 + 0.5) * seg, -j * 0.05], [wdt, seg * 1.02, wdt], mix(tr.trunk.base, tr.trunk.accent, 0.4)).r(0.12).pat(tr.trunk.pattern, tr.trunk.accent, tr.trunk.contrast));
             }
             // the cut end, pale
             b.put(bx([0.0, 0.03, 0.0], [0.8, 0.06, 0.8], crate::entities::lighten(tr.trunk.base, 0.55)).r(0.2));
@@ -244,6 +244,7 @@ mod tests {
         let (mut swooshes, mut thuds, mut t, mut top_at_crack, mut lay) = (0, 0, 0.0f32, 0.0, false);
         while t < 8.0 && !b.trees.is_empty() {
             b.update(t, 1.0 / 60.0, &mut p, &mut |_, _, _, _| swooshes += 1); thuds += b.thuds.len();
+            if b.trees.is_empty() { break; }
             out.clear(); b.build(&mut out, 4096, Vec3::ZERO, t); assert!(out.len() >= 8);
             if t < 0.25 { top_at_crack = b.trees[0].ang; }
             if b.trees[0].ang >= 1.49 { lay = true; }

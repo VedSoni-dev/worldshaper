@@ -171,6 +171,8 @@ impl HomeUi {
     }
 
     /// The sheet on top, None on the Home menu.
+    /// The first-run card has not been answered yet and nothing covers it.
+    pub fn greeting(&self) -> bool { !self.met && self.stack.is_empty() }
     pub fn screen(&self) -> Option<Screen> { self.stack.last().copied() }
     /// Open a sheet on top of whatever is showing (max depth 4; opening one that is already in the stack returns to it).
     pub fn open(&mut self, s: Screen) {

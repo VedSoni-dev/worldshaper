@@ -76,3 +76,6 @@ How it behaves:
 
 ## Measured (Apple M6, release)
 `step` with 48 bends and 40 magicians: mean 0.9 us per tick, worst 85 us (the tick a bookshelf or request scan lands on), mock world included. 22 tests. `cargo test --release -p ws-create magic::tests::session_log -- --nocapture` prints a village day.
+
+## Worded spells (`magic_words.rs`)
+A spell made by describing, fusing or an AI has rules of its own and the tag `worded` (or rules and no subject). `glyphs::compile` leaves its rules alone and only sets cost (6 to 20 sway), reach and colour. `MagicState::cast` runs `plan.rules` on everyone it lands on and `plan.once` once. Rank asked for: 0 up to power 60, then 1, 2, 3. It can fizzle, half work or turn on the caster; it never bends a law, starts a rite or teaches a glyph. A spell without its own rules is still Form + Verb + Subject.

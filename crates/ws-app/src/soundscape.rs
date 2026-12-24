@@ -533,10 +533,11 @@ mod tests {
             s.frame(audio, &FrameIn { snap: &snap, reg: Some(reg()), cam_pos: pos + Vec3::Y * 1.6, cam_forward: Vec3::NEG_Z, dt: 1.0 / 60.0, menu: false, paused: false, mood: 100.0, biome: Sym::new("home_valley") }, &world); } };
         run(&mut s, &mut audio, Vec3::new(0.0, 100.0, 0.5), Vec3::new(0.0, 100.0, 0.5), 1.0, true);
         assert_eq!(s.counts.steps, 0, "standing still is silent");
+        assert!(s.surroundings().1 >= 1, "the weir six blocks off should be heard");
         run(&mut s, &mut audio, Vec3::new(0.0, 100.0, 0.5), Vec3::new(8.6, 100.0, 0.5), 2.0, true);
         assert!((4..=8).contains(&s.counts.steps), "{} steps in two seconds at walking pace", s.counts.steps);
-        let (around, sources) = s.surroundings();
-        assert!(around.enclosed < 0.2, "open meadow: {around:?}"); assert!(sources >= 1, "the weir should be heard");
+        let (around, _) = s.surroundings();
+        assert!(around.enclosed < 0.2, "open meadow: {around:?}");
         run(&mut s, &mut audio, Vec3::new(8.6, 104.0, 0.5), Vec3::new(8.6, 100.2, 0.5), 0.5, false);
         run(&mut s, &mut audio, Vec3::new(8.6, 100.0, 0.5), Vec3::new(8.6, 100.0, 0.5), 0.1, true);
         assert_eq!(s.counts.landings, 1);

@@ -11,6 +11,7 @@ use ws_types::*;
 #[path = "magic_glyphs.rs"] pub mod glyphs;
 #[path = "magic_miscast.rs"] pub mod miscast;
 #[path = "magic_npc.rs"] mod npc;
+#[path = "magic_words.rs"] pub mod words;
 #[path = "magic_learn.rs"] pub mod learn;
 #[path = "magic_deals.rs"] pub mod deals;
 #[cfg(test)] #[path = "magic_tests.rs"] mod tests;
@@ -137,7 +138,7 @@ pub struct Hit { pub who: EntityId, pub at: BlockPos }
 /// Run every rule once per entry of `hits` as `Who::Target` / `Where::Target`; `Who::Me` is the caster. `hits` is already capped and filtered.
 /// `ops` carries everything else: lasting laws, weather, the health paid for missing sway, particles, and the Cast / Miscast events (do not emit them again).
 #[derive(Clone, Debug)]
-pub struct CastPlan { pub rules: Vec<Rule>, /** sway spent */ pub sway: u16, pub clean: bool, pub ops: Vec<Op>, pub hits: Vec<Hit>, /** effective power 0..=100 after settings, belief and null ground */ pub power: u8, /** the risk it was cast at, percent */ pub miss: u8, pub outcome: Outcome, /** what happened, in one or two plain sentences */ pub line: String }
+pub struct CastPlan { pub rules: Vec<Rule>, /** rules that run once per cast, whoever it lands on (worded spells) */ pub once: Vec<Rule>, /** sway spent */ pub sway: u16, pub clean: bool, pub ops: Vec<Op>, pub hits: Vec<Hit>, /** effective power 0..=100 after settings, belief and null ground */ pub power: u8, /** the risk it was cast at, percent */ pub miss: u8, pub outcome: Outcome, /** what happened, in one or two plain sentences */ pub line: String }
 /// A cast a magician made during `step`.
 #[derive(Clone, Debug)]
 pub struct NpcCast { pub caster: EntityId, /** what was cast; an experiment is in no registry */ pub spell: SpellDef, pub at: BlockPos, pub plan: CastPlan }
@@ -218,12 +219,16 @@ impl MagicState {
     pub fn add_magician(&mut self, w: &dyn WorldRead, id: EntityId, kind: CasterKind, name: &str) { if let Some(e) = w.entity(id) { self.casters.remove(&id.0); self.enroll_npc(w, &e, kind); self.set_name(id, name); } }
     /// A scroll, a lesson, a described spell: it goes in the book and its three glyphs are known from now on.
     pub fn learn(&mut self, w: &dyn WorldRead, id: EntityId, spell: &SpellDef) -> bool {
-        self.enroll(w, id); let mut s = spell.clone(); glyphs::compile(&mut s); let g = Glyphs::of(&s);
+        self.enroll(w, id); if words::is(spell) { return id == EntityId::PLAYER; } let mut s = spell.clone(); glyphs::compile(&mut s); let g = Glyphs::of(&s);
         let Some(c) = self.casters.get_mut(&id.0) else { return false }; c.learn_glyphs(&g);
         if c.knows_spell(g.hash()) || c.book.len() >= tune::BOOK { return false; }
         if id == EntityId::PLAYER { let l = self.lore.entry(s.key).or_default(); l.known = true; l.tick = w.tick(); if l.source == Source::Start && !s.tags.contains(&sym!("start")) { l.source = Source::Made; } }
         c.book.push(s); true
     }
+    /// Full rank, full sway, a steady hand: the visitor of the Proving Ground, where the spell is on trial and not the caster.
+    pub fn master(&mut self, w: &dyn WorldRead, id: EntityId) { self.enroll(w, id); if let Some(c) = self.casters.get_mut(&id.0) { c.rank = 5; c.sway = c.sway_max(); c.focus = 15; c.ready = 0; }
+        // three casts in one place are a rite, and a rite bends a law: that is the caster's doing, not the spell's
+        for c in self.cells.values_mut() { c.rites = Default::default(); c.strain = 0; } }
     /// Study a thing: learn the subject glyph of its strongest property (60 or more) not yet known.
     pub fn study(&mut self, w: &dyn WorldRead, id: EntityId, thing: Thing) -> Option<Prop> {
         self.enroll(w, id); let props = w.registry().props(thing); let c = self.casters.get_mut(&id.0)?;
@@ -323,9 +328,10 @@ impl MagicState {
     // ----- the cast -----
     fn refuse(&mut self, w: &dyn WorldRead, who: &str, spell: &str, loud: bool, why: String) -> CastPlan {
         let line = format!("{who} tried {spell}: {why}"); if loud { self.note(w, line.clone()); }
-        CastPlan { rules: vec![], sway: 0, clean: false, ops: vec![], hits: vec![], power: 0, miss: 0, outcome: Outcome::Refused, line }
+        CastPlan { rules: vec![], once: vec![], sway: 0, clean: false, ops: vec![], hits: vec![], power: 0, miss: 0, outcome: Outcome::Refused, line }
     }
     pub(crate) fn resolve(&mut self, w: &dyn WorldRead, caster: EntityId, spell: &SpellDef, at: BlockPos, target: EntityId, mode: Mode) -> CastPlan {
+        if words::is(spell) { return self.resolve_words(w, caster, spell, at, target); }
         use SpellForm as F; use SpellVerb as V;
         let (tick, set, reg) = (w.tick(), w.settings(), w.registry());
         let g = Glyphs::of(spell); let finfo = glyphs::form_info(g.form);
@@ -377,7 +383,7 @@ impl MagicState {
         let null = Self::null_pct(w, at, tinfo.as_ref());
         let power = (g.power as u32 * magic * (100 + credence + belief) * (100 - null) / 1_000_000).min(100) as u8;
 
-        let mut plan = CastPlan { rules: vec![], sway: if free { 0 } else { cost.min(sway) }, clean: !miscast, ops: vec![], hits: vec![], power, miss: miss as u8, outcome: Outcome::Clean, line: String::new() };
+        let mut plan = CastPlan { rules: vec![], once: vec![], sway: if free { 0 } else { cost.min(sway) }, clean: !miscast, ops: vec![], hits: vec![], power, miss: miss as u8, outcome: Outcome::Clean, line: String::new() };
         let (mut g2, mut p) = (g, power); let mut tail = String::new();
         let (mut back, mut drift, mut swell, mut more_strain) = (false, 0u16, 1u16, 0u16);
         let (mut sev, mut row): (u8, Option<&'static MiscastRow>) = (0, None);

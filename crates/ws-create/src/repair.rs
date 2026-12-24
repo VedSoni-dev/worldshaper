@@ -30,6 +30,12 @@ pub fn eager(c: &Creation) -> Creation {
     if let Some(rules) = make::rules_mut(&mut c) { for r in rules { r.chance = 10_000; r.cooldown = r.cooldown.min(20); if let Trigger::Every { ticks } = &mut r.on { *ticks = (*ticks).min(40); } r.budget = Budget { cap: 64, regen: 60 }; } }
     c
 }
+/// The same thing living four times as fast, with its real budgets: what the wild run lets loose for a while.
+pub fn brisk(c: &Creation) -> Creation {
+    let mut c = c.clone();
+    if let Some(rules) = make::rules_mut(&mut c) { for r in rules { let slow = matches!(r.on, Trigger::Every { .. } | Trigger::RandomTick | Trigger::DayPhase(_)); if slow { r.chance = (r.chance as u32 * 4).min(10_000) as u16; if let Trigger::Every { ticks } = &mut r.on { *ticks = (*ticks / 2).max((*ticks).min(40)); } } r.cooldown = (r.cooldown / 4).max(r.cooldown.min(20)); } }
+    c
+}
 /// Ticks between two showings of a rule left to itself, as an order of magnitude. None = it waits for someone.
 pub fn rarity(r: &Rule, block: bool) -> Option<u32> {
     let per = match r.on { Trigger::Every { ticks } => ticks as u32, Trigger::RandomTick => if block { 2048 } else { 64 }, Trigger::DayPhase(_) => 24_000, _ => return None };
@@ -47,8 +53,10 @@ pub fn fix_static(c: &mut Creation, check: &Check, reg: &Registry) -> Option<Str
             if !make::legal(kind, k2) { return None; }
             let cur = get(c, k2);
             let to = match want { Want::AtLeast(n) => cur.max(n.saturating_add(8)).min(100), Want::AtMost(n) => cur.min(n / 2), Want::About(n) => *n };
-            if to == cur && k2 == *k { return None; }
+            if to == cur && k2 == *k && k2 != P::Flying { return None; }
             set_prop(c, k2, to);
+            // wings are no use to a stone
+            if k2 == P::Flying && kind == ThingKind::Creature && matches!(want, Want::AtLeast(_)) { set_prop(c, P::Flying, to.max(65)); set_prop(c, P::Mass, get(c, P::Mass).min(45)); set_prop(c, P::Alive, get(c, P::Alive).max(15)); if let Creation::Species(d) = c { d.body.wings = true; } }
             if let Want::AtMost(_) = want && let Some(o) = carried(kind, *k) { set_prop(c, o, get(c, o).min(to)); }
             if k2 == P::Size && let Creation::Species(d) = c && d.hp > 0 { d.hp = d.hp.clamp(1, 600); }
             Some(format!("{} set to {to}", k2.name()))
@@ -188,6 +196,8 @@ pub fn fix_deed(c: &mut Creation, d: &Deed, miss: Miss, attempt: u8, reg: &Regis
         }
         if mine.is_empty() { return None; }
     }
+    // something that should shine at night and does not is simply given light
+    if attempt >= 2 && let Act::Mod(P::Glow, 1..) = d.act && d.whom == Whom::Itself { let cur = get(c, P::Glow); return if cur < 45 && set_prop(c, P::Glow, 45) { Some("it was given a light of its own".into()) } else { None }; }
     // the rule is there but its moment never comes: move it to one the world raises
     let ladder = live_triggers(kind, d.whens.first().copied());
     let step = (attempt as usize).saturating_sub(1);
@@ -246,8 +256,24 @@ pub fn fix_facet(c: &mut Creation, f: Facet, reg: &Registry) -> Option<String> {
 fn near_built() -> Cond { Cond::Near { what: Sel::tagged(Kinds::BLOCK, sym!("built")), r: 6, cmp: Cmp::Le, n: 0 } }
 fn harms_blocks(e: &Effect) -> bool { matches!(e, Effect::Explode { .. } | Effect::Break { .. } | Effect::SetBlock { .. } | Effect::Spread { .. } | Effect::SetFlag { flag: Flag::Burning, on: true, .. }) }
 
+/// A rule that hurts, burns, blows up or multiplies.
+fn dangerous(r: &Rule) -> bool { r.effects.iter().any(|e| harms_blocks(e) || matches!(e, Effect::Damage { .. } | Effect::Spawn { .. })) }
+/// From the second try on, a dangerous thing answers to people only: animals brushing past do not set it off.
+fn people_only(r: &mut Rule) -> bool {
+    let mut hit = false;
+    if let Trigger::Touched { by: s } | Trigger::Hit { by: s } | Trigger::Broken { by: s } | Trigger::Sees { what: s } = &mut r.on && s.id.is_none() && (s.kinds == Kinds::LIVING || s.kinds == Kinds(0)) { *s = Sel::kind(Kinds::PLAYER); hit = true; }
+    hit
+}
 pub fn fix_risk(c: &mut Creation, risk: Risk, pass: u8, reg: &Registry) -> Option<String> {
     let kind = c.thing().kind;
+    // an explosive block is used up by its own blast, and small enough to live beside
+    if matches!(risk, Risk::FoodWeb | Risk::Houses | Risk::Budget) && let Some(rules) = make::rules_mut(c) {
+        for r in rules.iter_mut().filter(|r| r.effects.iter().any(|e| matches!(e, Effect::Explode { .. }))) {
+            for e in r.effects.iter_mut() { if let Effect::Explode { r, power } = e { *r = (*r).min(if pass == 0 { 2 } else { 1 }); *power = (*power).min(if pass == 0 { 45 } else { 30 }); } }
+            if kind == ThingKind::Block && !r.effects.iter().any(|e| matches!(e, Effect::Consume)) { let _ = r.effects.try_push(Effect::Consume); }
+        }
+        if pass >= 1 && matches!(kind, ThingKind::Block | ThingKind::Creature) { for r in rules.iter_mut().filter(|r| dangerous(r)) { if people_only(r) { let _ = validate::rule(r, kind, reg); } } }
+    }
     match risk {
         Risk::Budget => {
             let rules = make::rules_mut(c)?; if rules.is_empty() { return None; }
@@ -276,7 +302,7 @@ pub fn fix_risk(c: &mut Creation, risk: Risk, pass: u8, reg: &Registry) -> Optio
             Some("it was made gentler on the animals around it".into())
         }
         Risk::Houses => {
-            if let Some(p) = make::props_mut(c) { p.set(P::Corrosive, p.get(P::Corrosive).min(20)); p.set(P::Explosive, p.get(P::Explosive).min(if pass == 0 { 45 } else { 0 })); if kind == ThingKind::Block || pass > 0 { p.set(P::Heat, p.get(P::Heat).min(if pass == 0 { 55 } else { 35 })); }
+            if let Some(p) = make::props_mut(c) { p.set(P::Corrosive, p.get(P::Corrosive).min(20)); p.set(P::Explosive, p.get(P::Explosive).min(if pass == 0 { 25 } else { 0 })); if kind == ThingKind::Block || pass > 0 { p.set(P::Heat, p.get(P::Heat).min(if pass == 0 { 55 } else { 35 })); }
                 if kind == ThingKind::Creature { p.set(P::Burrow, p.get(P::Burrow).min(30)); } }
             let cond = near_built();
             if let Some(rules) = make::rules_mut(c) { for r in rules.iter_mut() { if r.effects.iter().any(harms_blocks) {

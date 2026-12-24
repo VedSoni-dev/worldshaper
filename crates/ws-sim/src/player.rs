@@ -848,7 +848,7 @@ fn surroundings(w: &mut World) {
     // landmarks are looked up only after the player has moved (no work, no allocation while standing still)
     if w.tick % 100 == 7 && w.player.marks_at.dist2(at) >= 64 {
         w.player.marks_at = at;
-        let marks = w.generator.landmarks(at.x, at.z, 96);
+        let marks = if w.pocket { Vec::new() } else { w.generator.landmarks(at.x, at.z, 96) };
         for m in marks { if m.key.is_some() && m.at.dist2(at) <= (m.r as i64 + 6) * (m.r as i64 + 6) && let Err(i) = w.player.landmarks.binary_search(&m.key) { w.player.landmarks.insert(i, m.key); w.emit(m.at, EntityId::PLAYER, EventKind::Landmark { key: m.key }); } }
     }
     if w.tick % 200 == 13 && w.player.placed_total != w.player.bases_total { w.player.bases_total = w.player.placed_total; bases(w); }

@@ -46,6 +46,8 @@ mod tests {
         });
         let mut last = 0;
         loop {
+            // asked before looking: nothing can be published after it says yes
+            let done = t.is_finished();
             if r.update() {
                 let v = r.get();
                 assert_eq!(v.len(), 16);
@@ -53,9 +55,9 @@ mod tests {
                 assert!(v[0] > last, "went backwards");
                 last = v[0];
                 if last == 20_000 { break; }
-            } else if t.is_finished() && !r.update() { break; }
+            } else if done { break; }
         }
         t.join().unwrap();
-        assert!(r.update() || last == 20_000);
+        assert_eq!(last, 20_000);
     }
 }

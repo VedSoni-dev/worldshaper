@@ -1,0 +1,26 @@
+// What an echo leaves in the air for a while. Always bound to a sphere round the place, always fading unless a bloom says 0 ticks.
+// `bind` = the animals the echo lives in, `bind2` = the made thing. Texts use the echo words (echo_graph.rs WORDS).
+[
+// ------------------------------------------------------------------ what a made thing costs (Do::Cost)
+(key: "cost_long_winter", name: "The Cold It Is Owed", icon: "ice", tags: ["cold"], text: "{item} has been drinking fire. The warmth it took is missing from round here.", dials: [(dial: Warmth, v: 45), (dial: GrowthRate, v: 70)]),
+(key: "cost_thaw", name: "The Heat It Put Off", icon: "water", tags: ["heat"], text: "{item} has been keeping things cold. The heat it held off has come all at once.", dials: [(dial: Warmth, v: 170), (dial: DecayRate, v: 160)]),
+(key: "cost_heavy_hands", name: "The Weight of {item}", icon: "stone", tags: ["craft"], text: "Since {item} came into the world there is a little less give in everything near it.", dials: [(dial: DropRate, v: 80), (dial: Gravity, v: 115)]),
+// ------------------------------------------------------------------ holes
+(key: "echo_fever", name: "Nobody to Ask", icon: "mendwort", tags: ["folk", "hole"], text: "There is a fever in {village}, the kind {subject} would have known at the door. Nobody else does.", dials: [(dial: VillagerJoy, v: 65), (dial: HungerRate, v: 115)]),
+(key: "echo_no_bread", name: "The Cold Oven", icon: "bread", tags: ["folk", "hole"], text: "Nobody is up at three in the morning any more. The smell that used to get {village} out of bed is not there.", dials: [(dial: VillagerJoy, v: 75), (dial: TradePrice, v: 125)]),
+(key: "echo_dull_edges", name: "Nobody at the Forge", icon: "forge", tags: ["craft", "hole"], text: "The forge is out. Every edge in {village} is a little duller than last week, and nobody can say whose job that is.", dials: [(dial: DropRate, v: 80), (dial: TradePrice, v: 120)]),
+(key: "echo_shut_doors", name: "Doors, in Order of Age", icon: "door", tags: ["folk"], text: "{village} shuts its doors when you come up the path, one after another. They leave the lamps on.", dials: [(dial: VillagerJoy, v: 80), (dial: TradePrice, v: 135), (dial: GossipSpeed, v: 150)]),
+(key: "echo_hard_song", name: "The Song Gets the Name Wrong", icon: "moth_flute", tags: ["folk"], text: "There is a song about it now. It gets one thing wrong, and that is the thing everyone will remember.", dials: [(dial: GossipSpeed, v: 170)]),
+// ------------------------------------------------------------------ the woods
+(key: "echo_hunted_ground", name: "They Know Your Step", icon: "fang", tags: ["fauna"], text: "The {pack} round {place} have learned the sound of you. They do not run. They wait to see which way you go.", dials: [(dial: PredatorRate, v: 160)], mods: [(sel: (kinds: 2, id: "bind"), prop: Aggressive, op: Add, v: 20), (sel: (kinds: 2, id: "bind"), prop: Senses, op: Add, v: 20)]),
+(key: "echo_safe_passage", name: "Let Through", icon: "wool", tags: ["fauna"], text: "The {pack} round {place} step aside for you. It is not friendship. It is a debt, and they keep better books than we do.", dials: [(dial: PredatorRate, v: 45)], mods: [(sel: (kinds: 2, id: "bind"), prop: Aggressive, op: Sub, v: 40)]),
+(key: "echo_empty_wood", name: "Too Quiet", icon: "tall_grass", tags: ["fauna"], text: "There are not enough {pack} left round {place} to keep anything else away.", dials: [(dial: DarkRate, v: 170), (dial: CreatureRate, v: 70)]),
+(key: "echo_no_giants", name: "Room Where It Stood", icon: "standing_stone", tags: ["fauna"], text: "{subject} kept things out of this country merely by being in it. They have noticed.", dials: [(dial: DarkRate, v: 150), (dial: PredatorRate, v: 140)]),
+// ------------------------------------------------------------------ kindnesses
+(key: "echo_kept_doors", name: "Never Locked", icon: "door", tags: ["folk", "kind"], text: "Nobody in {village} locks up against you. They would be embarrassed to be asked about it.", dials: [(dial: VillagerJoy, v: 125), (dial: TradePrice, v: 80)]),
+(key: "echo_soft_ground", name: "The Ground Remembers Better", icon: "daisy", tags: ["flora", "kind"], text: "Things grow at {place} as though to show you they can.", dials: [(dial: GrowthRate, v: 180)]),
+(key: "echo_lamps", name: "A Lamp in Every Window", icon: "lantern", tags: ["folk", "kind"], text: "They leave a lamp in every window that faces your road. It began with one.", dials: [(dial: DarkRate, v: 50), (dial: VillagerJoy, v: 115)]),
+(key: "echo_steady_hands", name: "Steady Hands", icon: "essence", tags: ["craft", "kind"], text: "{item} was made well and used well. Other things made near it come out a little truer.", dials: [(dial: MiscastRate, v: 60), (dial: DropRate, v: 115)]),
+(key: "echo_quick_fingers", name: "Everybody Knows How Now", icon: "bench", tags: ["craft", "kind"], text: "What one person worked out, every pair of hands in {village} knows by the end of the week.", dials: [(dial: DropRate, v: 115), (dial: VillagerJoy, v: 110)]),
+(key: "echo_new_custom", name: "How It Is Done Now", icon: "bell", tags: ["folk", "faith"], text: "You said it once. {village} does it every evening now and could not tell you why.", dials: [(dial: VillagerJoy, v: 115), (dial: GossipSpeed, v: 120)]),
+]

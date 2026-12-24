@@ -9,12 +9,13 @@ use ws_types::*;
 
 /// Which moments a trial has to stage, from the promises and from the thing's own rules.
 #[derive(Clone, Default, Debug)]
-pub struct Needs { pub whens: Vec<When>, pub folk: bool }
+pub struct Needs { pub whens: Vec<When>, pub folk: bool, /** something happens when it strikes */ pub strikes: bool }
 impl Needs {
     pub fn of(c: &Creation, promises: &[Promise]) -> Needs {
         let mut n = Needs::default();
         let mut add = |w: When| if !n.whens.contains(&w) { n.whens.push(w); };
         for p in promises { if let Check::Deed(d) = &p.check { for w in &d.whens { add(*w); } if d.whom == Whom::Folk || matches!(d.act, Act::Cheer | Act::Scare | Act::Anger | Act::Sadden | Act::Awe | Act::Halo | Act::Haunt | Act::Sing | Act::Howl) { n.folk = true; } } }
+        n.strikes = make::rules(c).iter().any(|r| matches!(r.on, Trigger::Strikes { .. }));
         for r in make::rules(c) { if let Some(d) = ws_create::promise::deed_of(r) { for w in d.whens { add(w); } } if r.effects.iter().any(|e| matches!(e, Effect::Feel { .. })) { n.folk = true; } }
         n
     }
@@ -37,19 +38,20 @@ fn feet(p: BlockPos) -> Vec3 { Vec3::new(p.x as f32 + 0.5, p.y as f32, p.z as f3
 
 /// Touch, use, strike: the part of a tour that repeats by night and in weather.
 fn hands_on(lab: &mut Lab, kind: ThingKind, short: bool) {
+    lab.revive(); lab.wound(); lab.rest();
     match kind {
         ThingKind::Creature => {
             lab.ctx.stim = Stim::Touch; for _ in 0..if short { 10 } else { 16 } { let p = lab.sub_pos() + Vec3::new(0.12, 0.0, 0.08); lab.stand(p, None); lab.tick(); }
-            lab.ctx.stim = Stim::Use; for _ in 0..if short { 1 } else { 2 } { lab.face(1.9); lab.tick(); lab.face(1.9); lab.act(Command::Use); lab.run(5); }
-            lab.ctx.stim = Stim::Hit; for _ in 0..if short { 1 } else { 3 } { lab.face(1.8); lab.tick(); lab.face(1.8); lab.act(Command::Attack); lab.run(9); }
+            lab.revive(); lab.rest(); lab.ctx.stim = Stim::Use; for _ in 0..if short { 1 } else { 2 } { lab.face(1.9); lab.tick(); lab.face(1.9); lab.act(Command::Use); lab.run(5); }
+            lab.rest(); lab.ctx.stim = Stim::Hit; for _ in 0..if short { 1 } else { 3 } { lab.face(1.8); lab.tick(); lab.face(1.8); lab.act(Command::Attack); lab.run(9); if lab.sub().is_none_or(|e| e.brain.state == crate::entity::State::Dead) { break; } }
         }
         ThingKind::Block => {
             let solid = lab.cells.first().is_some_and(|c| lab.w.solid(*c));
             lab.ctx.stim = Stim::Touch; let top = feet(at(0, if solid { 1 } else { 0 }, 0)); for _ in 0..if short { 10 } else { 16 } { lab.stand(top, None); lab.tick(); }
             lab.heal_you();
             let look = at(1, 0, 0).center(); let from = feet(at(3, 0, 0)) + Vec3::new(0.2, 0.0, 0.0);
-            lab.ctx.stim = Stim::Use; lab.stand(from, Some(look)); lab.tick(); lab.act(Command::Use); lab.run(5);
-            lab.ctx.stim = Stim::Hit; lab.stand(from, Some(look)); lab.tick(); lab.act(Command::Dig(true)); lab.run(if short { 4 } else { 8 }); lab.act(Command::Dig(false)); lab.run(4);
+            lab.rest(); lab.ctx.stim = Stim::Use; lab.stand(from, Some(look)); lab.tick(); lab.act(Command::Use); lab.run(5);
+            lab.rest(); lab.ctx.stim = Stim::Hit; lab.stand(from, Some(look)); lab.tick(); lab.act(Command::Dig(true)); lab.run(if short { 4 } else { 8 }); lab.act(Command::Dig(false)); lab.run(4);
         }
         _ => {}
     }
@@ -59,14 +61,14 @@ fn hands_on(lab: &mut Lab, kind: ThingKind, short: bool) {
 fn night_and_weather(lab: &mut Lab, n: &Needs, kind: ThingKind) {
     if n.dark() {
         lab.ctx.stim = Stim::Idle;
-        for ph in [Phase::Dusk, Phase::Night, Phase::Moonrise, Phase::Midnight] { lab.pass(ph, if ph == Phase::Night { 45 } else { 8 }); }
+        for ph in [Phase::Dusk, Phase::Night, Phase::Moonrise, Phase::Midnight] { lab.rest(); lab.pass(ph, if ph == Phase::Night { 45 } else { 8 }); }
         hands_on(lab, kind, true);
         lab.ctx.stim = Stim::Idle; lab.run(20);
     }
-    if n.dark() || n.day_marks() { lab.ctx.stim = Stim::Idle; for ph in [Phase::Dawn, Phase::Day, Phase::Noon] { if n.day_marks() || ph == Phase::Dawn { lab.pass(ph, 10); } } lab.morning(); }
+    if n.dark() || n.day_marks() { lab.ctx.stim = Stim::Idle; for ph in [Phase::Dawn, Phase::Day, Phase::Noon] { lab.rest(); lab.revive(); if n.day_marks() || ph == Phase::Dawn { lab.pass(ph, 10); } } lab.morning(); }
     for (w, k) in [(When::Rain, WeatherKind::Rain), (When::Storm, WeatherKind::Storm), (When::Snow, WeatherKind::Snow), (When::Fog, WeatherKind::Fog)] {
         if !n.has(&[w]) && !(w == When::Rain && n.has(&[When::Wet])) { continue; }
-        lab.ctx.stim = Stim::Idle; lab.weather(k, 45); hands_on(lab, kind, true); lab.ctx.stim = Stim::Idle; lab.run(10);
+        lab.rest(); lab.ctx.stim = Stim::Idle; lab.weather(k, 45); hands_on(lab, kind, true); lab.ctx.stim = Stim::Idle; lab.run(10);
     }
     if lab.ctx.weather != WeatherKind::Clear { lab.weather(WeatherKind::Clear, 4); }
 }
@@ -80,16 +82,19 @@ pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
             lab.ctx.stim = Stim::Made;
             if !lab.place_creature(d.key, 1) { f.ran = false; return f; }
             lab.park(); lab.run(8);
-            lab.ctx.stim = Stim::Idle; lab.run(if n.has(&[When::Alone]) { 90 } else { 70 });
+            lab.ctx.stim = Stim::Idle; lab.run(if n.has(&[When::Alone]) { 90 } else { 70 }); lab.rest();
             let hp0 = lab.sub().map(|e| (e.hp, e.hp_max));
             f.lived = hp0.is_some_and(|(hp, max)| hp * 2 >= max);
             if !f.lived { f.died_of = lab.log.iter().rev().find_map(|o| if let Seen::Hurt { who: Role::Subject, kind, .. } = o.seen { Some(kind) } else { None }); }
             lab.ctx.stim = Stim::Seen; for _ in 0..9 { lab.face(4.5); lab.run(5); }
+            // it may have been busy eating or asleep: then it is told to go somewhere
+            if lab.walked < 1.0 && lab.air < 10 && let Some(id) = lab.subs.first().copied() { for d in [(5, 0), (-2, 2)] { lab.revive(); let to = BlockPos::from_vec(lab.sub_pos()).offset(d.0, 0, d.1); crate::creatures::set_goal(&mut lab.w, id, GoalKind::Seek, EntityId::NONE, to, 60, 100); lab.park(); lab.run(45); if lab.walked >= 1.0 { break; } } }
             let walked_free = lab.walked;
             hands_on(lab, ThingKind::Creature, false);
             f.was_hurt = lab.log.iter().any(|o| o.ctx.stim == Stim::Hit && matches!(o.seen, Seen::Hurt { who: Role::Subject, .. }));
             let moved_after = lab.walked - walked_free;
             f.reacted = moved_after > 1.0 || lab.log.iter().any(|o| o.ctx.stim == Stim::Hit && matches!(o.seen, Seen::Goal { who: Role::Subject, goal: GoalKind::Flee | GoalKind::Attack, .. } | Seen::Hurt { who: Role::You, .. } | Seen::Jumped { who: Role::Subject } | Seen::Exploded | Seen::Born { .. }));
+            lab.revive();
             if n.has(&[When::Weak]) && let Some(id) = lab.subs.first().copied() { if let Some(e) = lab.w.ents.get_mut(id) { e.hp = (e.hp_max / 4).max(1); } lab.ctx.stim = Stim::Hit; lab.face(1.8); lab.tick(); lab.face(1.8); lab.act(Command::Attack); lab.run(12); lab.heal_you(); lab.park(); }
             night_and_weather(lab, n, ThingKind::Creature);
             for (w, flag, stim) in [(When::Wet, Flag::Wet, Stim::Wet), (When::Burning, Flag::Burning, Stim::Burning), (When::Charged, Flag::Charged, Stim::Charged)] {
@@ -98,11 +103,13 @@ pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
                 if let Some(id) = lab.subs.first().copied() { let pos = lab.w.ents.get(id).map(|e| e.block_pos()); if let (Some(e), Some(p)) = (lab.w.ents.get_mut(id), pos) { e.flags |= flag as u8; crate::rules::fire(&mut lab.w, crate::rules::Fire::new(&Trigger::FlagSet(flag), crate::rules::Host::Entity(id), p)); } }
                 lab.run(24);
             }
-            lab.ctx.stim = Stim::Company; lab.park();
+            lab.revive(); lab.ctx.stim = Stim::Company; lab.park();
             let s = lab.sub_pos(); let near = (((s.x - C.0 as f32) as i32).clamp(-6, 6), ((s.z - C.1 as f32) as i32).clamp(-6, 6));
             lab.bring_beast((near.0 + 2, near.1 - 2)); if n.folk { lab.bring_folk((near.0 - 2, near.1 + 3)); }
             if let Some(gem) = ["wen", "bellmetal", "keening"].iter().map(|k| Thing::item(Sym::new(k))).find(|t| lab.w.reg.exists(*t)) { lab.w.drop_item(s + Vec3::new(1.5, 0.3, 1.5), ItemStack::new(gem, 1), Vec3::ZERO); }
-            lab.run(80);
+            lab.wound(); lab.rest(); lab.run(80); lab.revive();
+            // one that does something with its bite or blow gets to land one
+            if n.strikes && let Some(id) = lab.subs.first().copied() { lab.rest(); let b = lab.bring_beast((near.0 + 1, near.1)); let bp = lab.w.ents.get(b).map(|e| e.block_pos()).unwrap_or_default(); lab.wound(); crate::creatures::set_goal(&mut lab.w, id, GoalKind::Attack, b, bp, 200, 120); for _ in 0..90 { lab.tick(); if lab.w.ents.get(b).is_none_or(|e| e.hp * 10 < e.hp_max * 5) { break; } } lab.run(4); }
             if n.has(&[When::Kills]) && let (Some(id), true) = (lab.subs.first().copied(), !lab.beast.is_none()) {
                 lab.ctx.stim = Stim::Kill; let b = lab.beast; if let Some(e) = lab.w.ents.get_mut(b) { e.hp = 1; }
                 let bp = lab.w.ents.get(b).map(|e| e.block_pos()).unwrap_or_default();
@@ -111,9 +118,9 @@ pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
                 lab.run(12);
             }
             f.walked = lab.walked; f.air = lab.air;
-            lab.ctx.stim = Stim::Death;
-            if let Some(id) = lab.subs.first().copied() && lab.w.ents.get(id).is_some_and(|e| e.alive) { lab.w.hurt(id, 30_000, DamageKind::Blunt, EntityId::PLAYER); }
-            lab.run(30);
+            lab.revive(); lab.rest(); lab.ctx.stim = Stim::Death;
+            for _ in 0..3 { let Some(id) = lab.subs.first().copied().filter(|id| lab.w.ents.get(*id).is_some_and(|e| e.brain.state != crate::entity::State::Dead)) else { break }; lab.w.hurt(id, 30_000, DamageKind::Blunt, EntityId::PLAYER); lab.run(12); }
+            lab.run(18);
             f.killed = lab.log.iter().any(|o| matches!(o.seen, Seen::Died { who: Role::Subject } | Seen::Gone { who: Role::Subject } | Seen::Turned { who: Role::Subject })) || lab.sub().is_none();
         }
         Creation::Block(d) => {
@@ -140,8 +147,8 @@ pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
             lab.ctx.stim = Stim::Company; let solid = d.props.get(Prop::Solid) >= 50;
             let b = lab.bring_beast((0, 0)); if let Some(e) = lab.w.ents.get_mut(b) { let p = feet(at(0, if solid { 1 } else { 0 }, 0)); e.pos = p; e.prev = p; }
             if n.folk { lab.bring_folk((-2, 3)); }
-            lab.run(60);
-            lab.ctx.stim = Stim::Break;
+            lab.wound(); lab.rest(); lab.run(60);
+            lab.rest(); lab.ctx.stim = Stim::Break;
             let target = [at(2, 0, 0), at(1, 0, 1), at(0, 0, 0)].into_iter().find(|p| lab.w.block(*p) == id);
             if let Some(p) = target { crate::player::break_block(&mut lab.w, p, true, EntityId::PLAYER); }
             lab.run(24);
@@ -154,10 +161,10 @@ pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
             lab.hold(t, 6);
             let me = feet(at(0, 0, 0)); let b = lab.bring_beast((0, -2));
             let aim = |lab: &mut Lab| { if let Some(e) = lab.w.ents.get_mut(b) { let p = feet(at(0, 0, -2)); e.pos = p; e.prev = p; e.vel = Vec3::ZERO; } let tp = lab.w.ents.get(b).map(|e| e.center()).unwrap_or(me); lab.stand(me, Some(tp)); };
-            lab.ctx.stim = Stim::Idle; aim(lab); lab.run(50);
-            lab.ctx.stim = Stim::Use; aim(lab); lab.tick(); aim(lab); lab.act(Command::Use); lab.run(8);
+            lab.ctx.stim = Stim::Idle; aim(lab); lab.wound(); lab.run(50);
+            lab.rest(); lab.ctx.stim = Stim::Use; aim(lab); lab.tick(); aim(lab); lab.act(Command::Use); lab.run(8);
             lab.stand(me, Some(at(1, -1, 1).center())); lab.tick(); lab.act(Command::Use); lab.run(8);
-            lab.ctx.stim = Stim::Strike;
+            lab.rest(); lab.wound(); lab.ctx.stim = Stim::Strike;
             let hp0 = lab.w.ents.get(b).map(|e| e.hp).unwrap_or(0);
             for _ in 0..3 { aim(lab); lab.tick(); aim(lab); lab.act(Command::Attack); lab.run(9); }
             f.struck = lab.log.iter().any(|o| o.ctx.stim == Stim::Strike && matches!(o.seen, Seen::Hurt { who: Role::Beast, .. })) || lab.w.ents.get(b).is_none_or(|e| e.hp < hp0);
@@ -166,14 +173,14 @@ pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
             let with = |w: &World, k: &str| crate::player::dig_ticks(w, w.reg.block_id(Sym::new(k)), Some(&st)).map(|x| x.0).unwrap_or(u16::MAX);
             f.digs = ["stone", "loam", "paleleaf_log", "tall_grass"].iter().any(|k| with(&lab.w, k) < bare(&lab.w, k));
             if d.role == ItemRole::Food || d.props.get(Prop::Edible) > 0 || d.props.get(Prop::Healing) > 0 {
-                lab.ctx.stim = Stim::Eat; lab.w.player.food = crate::player::FULL / 2; lab.w.player.hp = lab.w.player.hp_max / 2;
+                lab.rest(); lab.ctx.stim = Stim::Eat; lab.w.player.food = crate::player::FULL / 2; lab.w.player.hp = lab.w.player.hp_max / 2;
                 let (food0, hp0) = (lab.w.player.food, lab.w.player.hp);
                 lab.tick(); lab.act(Command::Eat { slot: 0 }); lab.run(34);
                 f.fed = lab.w.player.food > food0 || lab.w.player.hp > hp0 || lab.w.inv.slots[0].count < 6;
                 lab.heal_you();
             }
             if d.slot != ArmorSlot::None || matches!(d.role, ItemRole::Armor | ItemRole::Shield) {
-                lab.ctx.stim = Stim::Wear; let g0 = crate::player::guard(&lab.w);
+                lab.rest(); lab.ctx.stim = Stim::Wear; let g0 = { let was = std::mem::take(&mut lab.w.inv.slots[0]); let g = crate::player::guard(&lab.w); lab.w.inv.slots[0] = was; g };
                 lab.act(Command::Equip { slot: 0 }); lab.run(50);
                 f.guard = crate::player::guard(&lab.w) > g0;
                 if lab.w.inv.slots[0].is_empty() { lab.w.inv.slots[0] = ItemStack::new(t, 1); lab.w.inv.touch(); }
@@ -189,6 +196,7 @@ pub fn tour(lab: &mut Lab, c: &Creation, n: &Needs) -> Facts {
             lab.ctx.stim = Stim::Cast;
             let before = lab.log.len();
             for round in 0..3 {
+                lab.master(); lab.wound(); lab.rest();
                 if let Some(e) = lab.w.ents.get_mut(b) { let p = feet(at(0, 0, -4)); e.pos = p; e.prev = p; e.vel = Vec3::ZERO; }
                 let tp = if round == 1 { at(-3, 0, 1).center() } else { lab.w.ents.get(b).map(|e| e.center()).unwrap_or(me) };
                 lab.stand(me, Some(tp)); lab.tick(); lab.stand(me, Some(tp));
@@ -212,7 +220,7 @@ fn when_ok(w: When, c: &Ctx) -> bool {
     use When::*;
     let weather_stim = c.weather != WeatherKind::Clear;
     match w {
-        Touched => matches!(c.stim, Stim::Touch | Stim::Company), Hit | Hurt | Weak => matches!(c.stim, Stim::Hit | Stim::Strike), Used => matches!(c.stim, Stim::Use | Stim::Cast | Stim::Strike), Eaten => c.stim == Stim::Eat,
+        Touched => matches!(c.stim, Stim::Touch | Stim::Company), Hit | Hurt | Weak => matches!(c.stim, Stim::Hit | Stim::Strike), Used => matches!(c.stim, Stim::Use | Stim::Cast | Stim::Strike), Eaten => matches!(c.stim, Stim::Eat | Stim::Use),
         Dies => matches!(c.stim, Stim::Death | Stim::Break), Made => c.stim == Stim::Made, Kills => c.stim == Stim::Kill, Sees | Near => matches!(c.stim, Stim::Seen | Stim::Touch | Stim::Use | Stim::Hit | Stim::Company | Stim::Kill | Stim::Strike | Stim::Cast),
         Night | Dark => c.night, Dusk => c.phase == Some(Phase::Dusk), Dawn => c.phase == Some(Phase::Dawn), Noon => c.phase == Some(Phase::Noon), Midnight => c.phase == Some(Phase::Midnight), Moonrise => c.phase == Some(Phase::Moonrise) || c.night,
         Day | Lit => !c.night, Rain => c.weather == WeatherKind::Rain, Storm => c.weather == WeatherKind::Storm, Snow => c.weather == WeatherKind::Snow, Fog => c.weather == WeatherKind::Fog, Clear => !weather_stim,
@@ -266,7 +274,7 @@ fn shows(act: Act, s: &Seen, whom: Whom, subject: Thing, reg: &Registry) -> bool
         Scare | Haunt => matches!(s, Seen::Mood { who, mood: Mood::Fear } | Seen::Goal { who, goal: GoalKind::Flee, .. } if ok(*who)),
         Sleep => matches!(s, Seen::Goal { who, goal: GoalKind::Sleep, .. } if ok(*who)),
         Befriend => matches!(s, Seen::Goal { who, goal: GoalKind::Follow, .. } | Seen::Mood { who, mood: Mood::Joy } if ok(*who)),
-        Transform => matches!(s, Seen::Turned { .. }) || matches!(s, Seen::Cell { from, to } if (*from == me || whom != Whom::Itself) && !to.is_air() && from != to && !from.is_air() && *to != me),
+        Transform => matches!(s, Seen::Turned { .. }) || (subject.kind == ThingKind::Creature && whom != Whom::You && matches!(s, Seen::Gone { who: Role::Subject })) || matches!(s, Seen::Cell { from, to } if (*from == me || whom != Whom::Itself) && !to.is_air() && from != to && !from.is_air() && *to != me),
         Rain => matches!(s, Seen::Weather(WeatherKind::Rain)), Storm => matches!(s, Seen::Weather(WeatherKind::Storm)), Snow => matches!(s, Seen::Weather(WeatherKind::Snow)), Fog => matches!(s, Seen::Weather(WeatherKind::Fog)), Clear => matches!(s, Seen::Weather(WeatherKind::Clear)),
         Trail => matches!(s, Seen::Cell { to, .. } if !to.is_air()) || matches!(s, Seen::Ignited | Seen::CellFlag { flag: Flag::Burning, on: true }), Ooze => matches!(s, Seen::CellFlag { flag: Flag::Wet, on: true }) || fx(&["splash"]),
         Vanish => matches!(s, Seen::Gone { who: Role::Subject }) || (subject.kind == ThingKind::Block && matches!(s, Seen::Cell { from, to } if *from == me && to.is_air())) || fx(&["fizzle"]),
@@ -283,8 +291,11 @@ pub fn judge_deed(lab: &Lab, d: &Deed, c: &Creation) -> (Verdict, Option<repair:
     // an act on a named kind of victim also counts when it reached anyone of that sort
     let seen = lab.log.iter().any(|o| hit(o, true));
     if d.not { return if lab.log.iter().any(|o| shows(d.act, &o.seen, d.whom, subject, reg)) && !repair::rules_for(c, d).is_empty() { (Verdict::Broken("it still did".into()), Some(repair::Miss::Forbidden)) } else { (Verdict::Kept, None) }; }
-    if seen { return (Verdict::Kept, None); }
     let has_rule = !repair::rules_for(c, d).is_empty();
+    // a sound or a sparkle may be anybody's: it only counts for a thing that has a rule for it
+    let showy = matches!(d.act, Act::Sing | Act::Howl | Act::Chime | Act::Squeak | Act::Sparkle | Act::Smoke | Act::Steam | Act::Hop);
+    let shows_off = make::rules(c).iter().any(|r| r.effects.iter().any(|e| matches!(e, Effect::Fx { .. } | Effect::Push { who: Who::Me, .. })));
+    if seen && (has_rule || shows_off || !showy) { return (Verdict::Kept, None); }
     let elsewhen = !d.whens.is_empty() && lab.log.iter().any(|o| hit(o, false));
     let why = if elsewhen { "it does it, but not at that moment".to_string() } else if has_rule { "its moment never came in the trial".to_string() } else { "nothing in it does that".to_string() };
     (Verdict::Broken(why), Some(if has_rule { repair::Miss::Silent } else { repair::Miss::NoRule }))
@@ -302,7 +313,7 @@ pub fn judge_facet(f: Facet, facts: &Facts, c: &Creation) -> Verdict {
         Facet::Feeds => if facts.fed { Verdict::Kept } else { broken("it cannot be eaten") },
         Facet::Shields => if facts.guard { Verdict::Kept } else { broken("wearing it guards nothing") },
         Facet::Casts => if !facts.cast { broken("it would not cast") } else if facts.cast_seen { Verdict::Kept } else { broken("the cast showed nothing") },
-        Facet::Places => if !facts.placed { broken("it would not go down") } else if facts.stayed || make::props(c).get(Prop::Decay) > 0 { Verdict::Kept } else { broken("it was gone again within moments") },
+        Facet::Places => if !facts.placed { broken("it would not go down") } else if facts.stayed || make::props(c).get(Prop::Decay) > 0 || make::rules(c).iter().any(|r| r.effects.iter().any(|e| matches!(e, Effect::Consume | Effect::Explode { .. } | Effect::Transform { who: Who::Me, .. }))) { Verdict::Kept } else { broken("it was gone again within moments") },
         _ => Verdict::Untested,
     }
 }
@@ -417,6 +428,7 @@ pub fn wild(reg: &Arc<Registry>, laws: &[Law], with: &[Creation], ticks: u32) ->
     // someone uses it by the hut, as a careless owner would
     if caster.is_some() || item.is_some() {
         for round in 0..4 {
+            if caster.is_some() { lab.master(); }
             lab.stand(stand, Some(wall)); lab.tick(); lab.stand(stand, Some(wall));
             if let Some(k) = caster { lab.act(Command::Cast { spell: k }); } else { lab.act(if round % 2 == 0 { Command::Use } else { Command::Attack }); }
             lab.run(30); let mut wait = 0; while lab.w.player.spell_cd > 0 && wait < 80 { lab.tick(); wait += 1; }
@@ -446,7 +458,7 @@ pub fn judge_risk(r: Risk, c: &Creation, got: &Wild, base: &Wild, paid: Option<&
     let broken = |s: String| Verdict::Broken(s);
     match r {
         Risk::Budget => { let load = load_per_minute(c); if load > limits::SECTION_RULE_UNITS * 2 { broken(format!("it would use {load} of the {} rule units a place has each minute", limits::SECTION_RULE_UNITS)) } else if got.ran && (got.dropped > base.dropped || got.peak_evals > limits::RULE_EVALS_PER_TICK / 2 || got.ents > base.ents + 40) { broken("the trial ground could not keep up with it".into()) } else { Verdict::Kept } }
-        Risk::Stops => { let cap = match c { Creation::Block(_) => got.own_start + 30, _ => got.own_start.max(3) + 6 }; if !got.ran { Verdict::Untested } else if got.own > cap { broken(format!("{} became {} in half a minute and showed no sign of stopping", got.own_start, got.own)) } else { Verdict::Kept } }
+        Risk::Stops => { let cap = match c { Creation::Block(d) if d.props.get(Prop::Fluid) > 0 => got.own_start * 24 + 60, Creation::Block(_) => got.own_start + 30, _ => got.own_start.max(3) + 6 }; if !got.ran { Verdict::Untested } else if got.own > cap { broken(format!("{} became {} in half a minute and showed no sign of stopping", got.own_start, got.own)) } else { Verdict::Kept } }
         Risk::FoodWeb => if !got.ran { Verdict::Untested } else if got.prey + 2 < base.prey && got.prey * 3 < base.prey * 2 { broken(format!("only {} of {} animals were left", got.prey, base.prey)) } else if got.crops * 10 < base.crops * 6 { broken(format!("only {} of {} crops were left", got.crops, base.crops)) } else { Verdict::Kept },
         Risk::Houses => { let lim = if matches!(c, Creation::Item(_) | Creation::Spell(_)) { base.house.saturating_sub(12) } else { base.house * 97 / 100 }; if !got.ran { Verdict::Untested } else if got.house < lim { broken(format!("{} blocks of a hut were gone", base.house - got.house)) } else if got.burning > base.burning + 6 && !matches!(c, Creation::Item(_) | Creation::Spell(_)) { broken("it left the place on fire".into()) } else { Verdict::Kept } }
         Risk::Fair => {

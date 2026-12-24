@@ -140,9 +140,10 @@ impl MeshDirector {
     }
 
     /// Share of the sections around `center` (radius 3 columns) that are on screen. 1.0 = playable.
-    pub fn progress(&self, center: ColumnPos) -> f32 {
+    pub fn progress(&self, center: ColumnPos) -> f32 { self.progress_within(center, 3) }
+    pub fn progress_within(&self, center: ColumnPos, r: i32) -> f32 {
         let (mut have, mut total) = (0u32, 0u32);
-        for dz in -3..=3 { for dx in -3..=3 { for y in 0..COLUMN_SECTIONS {
+        for dz in -r..=r { for dx in -r..=r { for y in 0..COLUMN_SECTIONS {
             total += 1;
             if self.secs.get(&SectionPos::new(center.x + dx, y, center.z + dz)).is_some_and(|s| s.air || s.has_mesh) { have += 1; }
         } } }

@@ -2,6 +2,8 @@
 //! How it fits together and how to tune it: docs/build/law.md.
 pub mod director;
 pub mod echo;
+pub mod quests;
+pub mod story;
 mod book;
 mod customs;
 mod deeds;

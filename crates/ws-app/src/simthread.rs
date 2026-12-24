@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use ws_gen::Generator;
 use ws_save::{Notice, SaveStatus, Store, Thumb, WorldMeta, WorldParts};
-use ws_sim::{ws_save_parts::SimParts, VoxelEvent, World};
+use ws_sim::{proving::{Prover, Retry}, ws_save_parts::SimParts, VoxelEvent, World};
 use ws_types::*;
 use ws_voxel::{Column, Section};
 
@@ -56,6 +56,8 @@ pub enum MainMsg {
     Note(String),
     Exported(Result<(PathBuf, u64), String>),
     Forked(Result<WorldMeta, String>),
+    /// The Proving Ground found fault with an AI's first draft: ask it once more, with what failed.
+    AiRetry(Retry),
     Stopped,
 }
 
@@ -264,6 +266,10 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
             (world, Some(Arc::new(store)), id, name)
         }
     };
+    // everything made here is tried in a pocket world first, on a thread of its own (docs/build/proving.md)
+    let prover = Prover::start();
+    prover.set_world(world.registry().clone(), world.laws_view.clone());
+    world.proving.live = true;
     let mut registry = world.registry().clone();
     let generator = Arc::new(Generator::new(world.settings(), registry.clone()));
     let (_, spawn_yaw) = generator.spawn();
@@ -371,7 +377,8 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
         sh.ready.store(ready, Relaxed);
 
         // ---- events that do not need a tick (columns arriving while paused still reach the renderer) ----
-        forward(&mut world, &mut vox, &mut rev, &mut out, &mut registry, &mut saver, &mut loaded);
+        forward(&mut world, &mut vox, &mut rev, &mut out, &mut registry, &mut saver, &mut loaded, &prover);
+        while let Some(r) = prover.retry() { out.push(MainMsg::AiRetry(r)); }
         sh.cols_loaded.store(loaded, Relaxed);
         out.flush();
         sh.backlog.store(out.q.len(), Relaxed);
@@ -402,8 +409,9 @@ fn run(start: Start, pool: Arc<Pool>, cmd_rx: Receiver<Command>, ctl_rx: Receive
         cmds.append(&mut first_cmds);
         let mut moved = None;
         while cmds.len() < CMDS_PER_TICK {
-            match cmd_rx.try_recv() { Ok(Command::Move(m)) => moved = Some(m), Ok(c) => cmds.push(c), Err(_) => break }
+            match cmd_rx.try_recv() { Ok(Command::Move(m)) => moved = Some(m), Ok(Command::Ai(r)) => if let Some(r) = prover.ai_reply(*r) { cmds.push(Command::Ai(Box::new(r))); }, Ok(c) => cmds.push(c), Err(_) => break }
         }
+        while cmds.len() < CMDS_PER_TICK { match prover.poll() { Some(c) => cmds.push(c), None => break } }
         if let Some(m) = moved { held_move = Some(m); }
         if let Some(m) = held_move { cmds.insert(0, Command::Move(m)); }
         let t0 = now_ns();
@@ -452,7 +460,7 @@ fn publish(world: &World, snap: &mut Writer<Snapshot>, paused: bool, player_col:
     tick
 }
 
-fn forward(world: &mut World, vox: &mut Vec<VoxelEvent>, rev: &mut Vec<RenderEvent>, out: &mut Out, registry: &mut Arc<Registry>, saver: &mut Saver, loaded: &mut usize) {
+fn forward(world: &mut World, vox: &mut Vec<VoxelEvent>, rev: &mut Vec<RenderEvent>, out: &mut Out, registry: &mut Arc<Registry>, saver: &mut Saver, loaded: &mut usize, prover: &Prover) {
     vox.clear(); world.voxel_events(vox);
     let mut gone = false;
     for e in vox.drain(..) {
@@ -463,7 +471,9 @@ fn forward(world: &mut World, vox: &mut Vec<VoxelEvent>, rev: &mut Vec<RenderEve
     if gone { saver.absorb(world); }
     rev.clear(); world.render_events(rev);
     for e in rev.drain(..) {
-        if let RenderEvent::Registry(r) = &e { *registry = r.clone(); }
+        if let RenderEvent::Registry(r) = &e { *registry = r.clone(); prover.set_world(r.clone(), world.laws_view.clone()); }
+        // a making goes on trial; the AI (when there is one) is asked by the main thread and proven the same way
+        if let RenderEvent::Ai(req) = &e && prover.request(req) && matches!(&**req, AiRequest::Enrich { id, .. } if id & ws_sim::proving::MINE != 0) { continue; }
         out.push(MainMsg::Render(e));
     }
 }

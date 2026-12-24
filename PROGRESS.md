@@ -11,8 +11,8 @@ Rules: `docs/BRIEF.md`, `docs/DECISIONS.md`. Use `scripts/cargo-lock.sh` and `sc
   - 2026-12-23 22:45 FIRST PLAYABLE: `scripts/bundle.sh` -> dist/Worldshaper.app, installed to /Applications. Bot run OK (0.75 ms median frame offscreen, M6).
   - Second rounds running for: sim core (gifts hooks), rules, creatures, minds, Director, renderer, valley art, UI v2 theme, audio, structures+loot, machines, laws. New: D1 gifts (docs/GIFTS.md), B1 hero, B2 Windows.
   - Then: integrate, clippy, test, bench baseline, Wave 5 playtest (24 personas), Wave 6 polish x3.
-- Repo: https://github.com/VedSoni-dev/worldshaper (private). Push after each integration.
-- When everything is done: put Windows zip and Mac app in a GitHub release, then email the user (their own Gmail address) the Windows .exe download link. Gmail blocks .exe attachments, even zipped, so send a link.
+- Repo: https://github.com/VedSoni-dev/worldshaper Push after each integration.
+- When everything is done: put Windows zip and Mac app in a GitHub release.
 - Windows zip builds (scripts/windows-build.sh); never run on Windows. GitHub Actions gives startup_failure on all the user's private repos (billing?): workflow .github/workflows/windows-smoke.yml is ready (`gh workflow run windows-smoke.yml -f tag=<release>`). Do not make the repo public without asking.
 - Running squads: E1 story, E2 guide, E3 vfx/impact, E4 bosses, E5 proving ground (docs/PEAK.md) + round 2-4 of the others.
 
@@ -25,4 +25,4 @@ Rules: `docs/BRIEF.md`, `docs/DECISIONS.md`. Use `scripts/cargo-lock.sh` and `sc
 ## 2026-12-24 10:45: PHASE 1 SHIPPED
 - Public downloads (no source): https://github.com/VedSoni-dev/worldshaper-releases/releases/tag/phase-1 (Mac arm64 zip and Windows x64 zip). Source stays private; tag `phase-1` here.
 - Windows was never run: Actions on this account are locked by billing, the public repo too. The smoke workflow is in worldshaper-releases, ready to run (`gh workflow run windows-smoke.yml -R VedSoni-dev/worldshaper-releases -f tag=phase-1`).
-- AI: the user's TAMU gateway (Gemma 4 31B) through "Any compatible server"; in-game Settings > AI shows the activity.
+- AI: any OpenAI-compatible server works (tested with Gemma 4 31B); in-game Settings > AI shows the activity.

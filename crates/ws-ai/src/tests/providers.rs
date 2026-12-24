@@ -412,14 +412,14 @@ fn real_claude_smoke() {
     assert!(!failed(&reply));
 }
 
-/// GAME_AI_SERVER_KEY=... scripts/cargo-lock.sh test --release -p ws-ai -- --ignored --nocapture real_gateway
-/// The player's OpenAI-compatible gateway (default: the TAMU AI Gateway with Gemma 4), through the "Any compatible server" provider.
+/// GATEWAY_URL=https://... GATEWAY_MODEL=... GAME_AI_SERVER_KEY=... scripts/cargo-lock.sh test --release -p ws-ai -- --ignored --nocapture real_gateway
+/// Any OpenAI-compatible server, through the "Any compatible server" provider.
 #[test]
 #[ignore]
 fn real_gateway() {
     let d = tmp("real-gateway");
-    let target = std::env::var("GATEWAY_URL").unwrap_or_else(|_| "https://gateway.api.tamu.ai/v1".into());
-    let model = std::env::var("GATEWAY_MODEL").unwrap_or_else(|_| "google/gemma-4-31B-it".into());
+    let target = std::env::var("GATEWAY_URL").expect("set GATEWAY_URL");
+    let model = std::env::var("GATEWAY_MODEL").unwrap_or_default();
     let ai = Ai::start_cfg(Config { store: Box::new(MemStore::default()), ..Config::from_env(AiProvider::Server, &model, &target, d.to_path_buf(), &real_env) });
     let t = Instant::now();
     while ai.status() != AiStatus::Ready { assert!(t.elapsed() < Duration::from_secs(60), "{:?} {:?}", ai.status(), row(&ai, AiProvider::Server)); std::thread::sleep(Duration::from_millis(50)); }

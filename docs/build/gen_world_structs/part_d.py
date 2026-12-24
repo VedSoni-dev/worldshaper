@@ -53,7 +53,7 @@ def kings_barrow():
 ........#_#..........
 ........#_#..........
 """)
-    s.set(4, 3, 12, 'bell'); s.set(14, 1, 12, 'wool'); s.set(15, 1, 12, 'wool'); s.set(15, 2, 12, 'wool'); s.set(13, 1, 9, 'wool')
+    s.set(12, 1, 4, 'strongbox'); s.set(4, 3, 12, 'bell'); s.set(14, 1, 12, 'wool'); s.set(15, 1, 12, 'wool'); s.set(15, 2, 12, 'wool'); s.set(13, 1, 9, 'wool')
     s.box(9, 0, 6, 11, 0, 7, 'stonework'); s.box(9, 1, 6, 11, 1, 7, 'stonework'); s.box(9, 2, 6, 11, 2, 7, 'slab')                 # the bier
     s.set(10, 1, 6, 'harrow_ore'); s.set(10, 1, 7, 'harrow_ore'); s.set(9, 1, 6, 'wen_ore'); s.set(11, 1, 7, 'russet_ore')        # under the lid
     s.set(10, 2, 3, 'lumen'); s.set(10, 2, 2, 'emberflow'); s.set(10, 3, 2, 'emberflow')
@@ -96,7 +96,7 @@ def twins_barrow():
 ....#_#....
 ....#_#....
 """, h=2)
-    s.set(3, 2, 3, 'chert'); s.set(3, 2, 4, 'chert'); s.set(7, 2, 3, 'chert'); s.set(7, 2, 4, 'chert'); s.set(5, 1, 2, 'shrine')
+    s.set(3, 2, 3, 'chert'); s.set(3, 2, 4, 'chert'); s.set(7, 2, 3, 'chert'); s.set(7, 2, 4, 'chert'); s.set(5, 1, 2, 'shrine'); s.set(5, 1, 5, 'clay_pot')
     for i, z in enumerate((9, 10, 11)):
         s.box(4, 0, z, 6, i, z, 'stonework'); s.set(5, 1 + i, z, 'stairs'); s.box(5, 2 + i, z, 5, g + 2, z, 'air'); s.box(4, 1 + i, z, 4, g, z, 'stonework'); s.box(6, 1 + i, z, 6, g, z, 'stonework')
     s.set(5, 1, 9, 'stairs'); s.set(5, 0, 9, 'stonework')
@@ -160,6 +160,7 @@ def frost_tomb():
 """, h=4, wall='ice', floor='ice', ceil='ice')
     s.box(2, f, 2, 10, f, 5, 'stonework'); s.box(4, f + 1, 2, 8, f + 1, 3, 'stonework')                          # the dais: honest stone
     s.set(6, f + 2, 2, 'keening_shard'); s.set(6, f + 3, 2, 'ice'); s.set(5, f + 2, 2, 'ice'); s.set(7, f + 2, 2, 'ice'); s.set(6, f + 2, 3, 'ice')
+    s.set(8, f + 2, 3, 'strongbox')
     for x in (3, 9): s.box(x, f + 1, 4, x, f + 3, 4, 'standing_stone')
     s.set(1, f + 2, 3, 'lumen'); s.set(11, f + 2, 3, 'lumen'); s.set(6, f + 3, 1, 'lumen')
     for z in (9, 14): s.set(3, f + 3, z, 'lumen'); s.set(9, f + 3, z, 'lumen')                                   # lights behind the wall ice

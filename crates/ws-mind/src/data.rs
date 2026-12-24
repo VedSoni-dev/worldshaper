@@ -66,7 +66,7 @@ pub struct LineDef {
 pub enum TicAt { #[default] Start, End, Action, Trail }
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct TicDef { pub text: String, pub at: TicAt, pub pct: u8 }
+pub struct TicDef { pub text: String, /** other ways the same habit comes out */ pub alts: Vec<String>, pub at: TicAt, pub pct: u8 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -106,6 +106,8 @@ pub struct SecretDef {
 pub struct PersonaDef {
     pub key: Sym, pub nick: Vec<String>, pub tic: TicDef,
     pub lines: Vec<LineDef>, pub memories: Vec<MemDef>, pub secret: Option<SecretDef>,
+    /// The free cell outside their front door, for barring it at night.
+    pub door: Option<(i32, i32, i32)>,
     /// Template for invented people: `{victim}` in facts is replaced by a neighbour.
     pub pool: bool,
 }

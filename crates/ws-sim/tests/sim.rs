@@ -2,11 +2,12 @@
 use ws_sim::{script, World};
 use ws_types::*;
 
-fn new_world() -> World { World::new(WorldSettings::default(), &PlayerProfile::default()) }
+/// Survival with every power given, so that the scripted player's describing, fusing and casting really happen.
+fn new_world() -> World { World::new(WorldSettings { powers: Powers::Given, ..Default::default() }, &PlayerProfile::default()) }
 fn settle(w: &mut World) { while !w.ready() { w.pump_sync(); } }
 fn run(w: &mut World, ticks: u64) { let mut c = Vec::new(); for _ in 0..ticks { settle(w); script::scripted(w, &mut c); w.advance(&c); } }
 /// A quiet world with the player standing still, for exact number checks.
-fn still_world() -> World { let s = WorldSettings { villager_count: 0, creature_pct: 0, weather: WeatherMode::Off, ai_enabled: false, ..Default::default() }; let mut w = World::new(s, &PlayerProfile::default()); settle(&mut w); w.advance(&[]); w }
+fn still_world() -> World { let s = WorldSettings { villager_count: 0, creature_pct: 0, weather: WeatherMode::Off, ai_enabled: false, powers: Powers::Given, ..Default::default() }; let mut w = World::new(s, &PlayerProfile::default()); settle(&mut w); w.advance(&[]); w }
 
 #[test]
 fn two_runs_give_the_same_hash() {
@@ -335,5 +336,70 @@ fn shapes_collide_and_are_aimed_at_as_drawn() {
         w.set_cell(o.offset(5, 0, -1), Cell::new(carpet));
         stand(&mut w, 5.5, -0.5);
         assert!((w.player.pos.y - 200.0625).abs() < 0.01 || (w.player.pos.y - 200.0).abs() < 0.01);
+    }
+}
+
+
+#[test]
+fn powers_are_earned_in_survival_and_whole_in_creative() {
+    let s = WorldSettings { villager_count: 0, creature_pct: 0, weather: WeatherMode::Off, ai_enabled: false, ..Default::default() };
+    let mut w = World::new(s, &PlayerProfile::default()); settle(&mut w); w.advance(&[]);
+    assert_eq!(w.settings().powers, Powers::Earned);
+    let mut ren = Vec::new(); w.render_events(&mut ren); ren.clear();
+    // a beginner cannot imagine, fly, call rain or write laws; each try says so
+    w.advance(&[Command::Describe { words: "a glowing blue mushroom".into() }, Command::SetFly(true), Command::SetWeather(WeatherKind::Rain), Command::WriteLaw { words: "nothing dies here".into() }]);
+    assert!(w.forming.is_empty() && !w.player.flying && w.time.weather != WeatherKind::Rain && w.ops.is_empty());
+    w.render_events(&mut ren);
+    assert!(ren.iter().any(|e| matches!(e, RenderEvent::Toast { .. })), "a refusal explains itself");
+    // Creative: all of it, at once and free
+    let c = WorldSettings { mode: GameMode::Creative, ..w.settings().clone() };
+    w.advance(&[Command::SetOptions(Box::new(c))]);
+    w.advance(&[Command::SetFly(true), Command::SetWeather(WeatherKind::Rain)]);
+    assert!(w.player.flying && w.time.weather == WeatherKind::Rain);
+    if ws_create::describe("a glowing blue mushroom", w.registry()).is_ok() {
+        w.advance(&[Command::Describe { words: "a glowing blue mushroom".into() }]);
+        for _ in 0..4 { w.advance(&[]); }
+        assert!(w.forming.is_empty() && w.creations.len() == 1, "Creative makes things at once");
+    }
+    let mut snap = Snapshot::default(); w.snapshot(&mut snap);
+    assert_eq!(snap.hud.spells.len(), w.registry().spells.len(), "Creative holds every spell");
+    if ws_create::truth_to_law("nothing dies here", w.registry()).is_some() {
+        let before = w.law.laws.len();
+        w.advance(&[Command::WriteLaw { words: "nothing dies here".into() }]);
+        for _ in 0..3 { w.advance(&[]); }
+        assert!(w.law.laws.len() > before || w.events_this_tick().iter().chain(w.last_events()).any(|e| matches!(e.kind, EventKind::LawBorn { .. })), "a written law is enacted or queued");
+    }
+}
+
+#[test]
+fn a_sickle_takes_plants_whole_and_signs_keep_their_words() {
+    let mut w = still_world();
+    let reg = w.registry().clone();
+    let plant = reg.blocks.iter().enumerate().find(|(i, b)| *i > 0 && b.tags.contains(&Sym::new("plant")) && !b.tags.contains(&Sym::new("crop")) && !b.drops.is_empty() && b.drops.iter().all(|d| d.item != Thing::block(b.key))).map(|(i, b)| (BlockId(i as u16), b.key));
+    let sickle = reg.items.iter().find(|d| d.tool == ToolClass::Cut);
+    if let (Some((plant, key)), Some(sickle)) = (plant, sickle) {
+        let yaw = w.player.yaw;
+        let look = Command::Move(MoveInput { yaw, pitch: -0.6, ..Default::default() });
+        for with_sickle in [false, true] {
+            w.advance(std::slice::from_ref(&look));
+            let (hit, face) = w.player.target.expect("ground ahead");
+            let at = hit.step(face);
+            w.set_cell(at, Cell::new(plant));
+            w.inv.slots[0] = if with_sickle { ItemStack { material: Sym::new("knapped_chert"), ..ItemStack::new(Thing::item(sickle.key), 1) } } else { ItemStack::default() };
+            for _ in 0..80 { w.advance(&[look.clone(), Command::SelectSlot(0), Command::Dig(true)]); if w.get_cell(at).is_air() { break; } }
+            assert!(w.get_cell(at).is_air(), "the plant was cut");
+            w.advance(&[look.clone(), Command::Dig(false)]);
+            let whole = w.ents.list.iter().any(|e| e.stack.thing == Thing::block(key)) || w.inv.count(Thing::block(key)) > 0;
+            assert_eq!(whole, with_sickle, "{key}: by hand its drop list, with a sickle the plant itself");
+        }
+    }
+    if let Some(sign) = reg.blocks.iter().position(|b| b.role == BlockRole::Sign) {
+        let at = BlockPos::from_vec(w.player.pos).offset(1, 0, 1);
+        w.set_cell(at, Cell::new(BlockId(sign as u16)));
+        assert!(w.set_sign(at, "  Wrenfold,\u{202E} half a day  "));
+        assert_eq!(w.signs.get(&at).map(|s| s.as_str()), Some("Wrenfold, half a day"));
+        let b = World::load(w.save()).expect("load");
+        assert_eq!(b.signs.get(&at).map(|s| s.as_str()), Some("Wrenfold, half a day"));
+        assert!(!w.set_sign(at.up(), "nothing here"));
     }
 }

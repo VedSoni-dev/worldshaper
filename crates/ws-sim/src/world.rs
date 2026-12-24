@@ -264,11 +264,15 @@ pub struct World {
     // ---- systems
     pub time: TimeState,
     pub law: ws_law::LawState, pub mind: ws_mind::MindState, pub magic: ws_create::magic::MagicState, pub director: ws_law::director::Director,
-    pub rules: RuleState, pub creatures: CreatureState,
+    pub rules: RuleState, pub creatures: CreatureState, pub gifts: crate::gifts::GiftState,
     // ---- derived, refreshed when laws change
     pub dials: [u32; Dial::ALL.len()],
     pub laws_view: Vec<Law>,
     pub(crate) law_sig: u64,
+    /// Changes when the gifts shown in the HUD may have changed (bump it from gifts.rs).
+    pub gifts_sig: u64,
+    /// Every spell of the registry, compiled: the Creative spell book.
+    pub(crate) all_spells: Vec<SpellDef>,
     /// Some active law changes properties only inside a region or sphere.
     pub has_scoped: bool,
     pub bases: Vec<(BlockPos, u16, u32)>,

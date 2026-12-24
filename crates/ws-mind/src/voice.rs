@@ -22,7 +22,7 @@ pub struct Slots<'a> {
 }
 impl Default for Slots<'_> { fn default() -> Self { Slots { claim: NO_CLAIM, subj: Term::NONE, obj: Term::NONE, who: Term::NONE, mem: None, belief: NO_CLAIM, src: NOBODY, thing: Term::NONE, n: 0, price: 0, to: PLAYER, extra: &[] } } }
 
-pub struct Said { pub text: String, pub hash: u32 }
+pub struct Said { pub text: String, pub hash: u32, /** every line for the moment had been used today */ pub repeat: bool, pub tic: bool, /** opener and closer, so those rest too */ pub more: [u32; 2] }
 
 pub fn cap(s: &str) -> String { let mut c = s.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }
 fn gerund(name: &str) -> String {
@@ -179,7 +179,7 @@ impl MindState {
     /// A memory as a clause in the rememberer's words: "you hit me", "a wolf took three of my flock".
     pub(crate) fn mem_text(&self, v: Vid, m: &Memory, listener: Vid) -> Option<String> {
         let p = &self.people[v as usize];
-        if m.text > 0 && let Some(pi) = data().persona(p.key) && let Some(md) = data().personas[pi as usize].memories.get(m.text as usize - 1) { return Some(md.text.clone()); }
+        if m.text > 0 && let Some(per) = data().personas.get(p.persona as usize) && let Some(md) = per.memories.get(m.text as usize - 1) { return Some(md.text.clone()); }
         if m.kind == MemKind::Robbed && m.who != Term::YOU && let Some(loss) = self.loss_text(v) { return Some(loss); }
         if m.who == Term::YOU { return self.deed_text(m, v).map(|d| if listener == PLAYER { format!("you {d}") } else { format!("{} {d}", self.np(Term::YOU, false, v, listener, false).0) }); }
         let (who, _) = self.np(m.who, false, v, listener, false);
@@ -267,64 +267,97 @@ impl MindState {
     }
 
     /// Pick and fill a line for an act. `dress` adds the voice's opener, closer and the speaker's tic.
+    /// Nobody says the same line twice in a day: lines they used are passed over, and when every line for the moment has
+    /// been used the one said longest ago comes back (`Said::repeat`; barks then stay silent instead).
     pub(crate) fn say(&self, v: Vid, act: &str, why: &str, s: &Slots, tick: u64, salt: u64, dress: bool) -> Option<Said> {
         let d = data(); let p = self.people.get(v as usize)?;
         let (act_s, why_s) = (Sym::try_new(act)?, Sym::try_new(why)?);
-        let persona = d.persona(p.key).map(|i| &d.personas[i as usize]);
+        let persona = d.personas.get(p.persona as usize);
         let mut rng = Rng::new(self.seed, tick, p.id.0 as u64, hash_str(act) ^ salt);
         let hash = |t: &str| (hash_str(t) & 0xFFFF_FFFF) as u32;
         let voice = &d.voices[d.voice(p.voice) as usize];
+        let day = self.hticks.max(1) * 24; let now = self.now;
+        let said_at = |h: u32| p.said.iter().find(|x| x.0 == h && now.saturating_sub(x.1) < day).map(|x| x.1);
+        let in_the_air = |h: u32| self.recent.iter().any(|x| x.0 == h && now.saturating_sub(x.1) < 1200);
         // Their own lines weigh most, then their voice's, then anyone's. Word swaps of the voice only touch shared lines:
         // a line written for one person is already in their voice.
-        let mut pick = |why_s: Sym, allow_repeat: bool| -> Option<(String, u32, bool, bool)> {
-            let mut cand: ArrayVec<(&str, u32), 24> = ArrayVec::new();
+        let mut pick = |why_s: Sym, allow_repeat: bool| -> Option<(String, u32, bool, bool, bool)> {
+            let mut cand: ArrayVec<(&str, u32), 32> = ArrayVec::new();
             if let Some(per) = persona { for l in &per.lines { if l.a == act_s && l.w == why_s { let _ = cand.try_push((&l.t, 8)); } } }
             for &i in d.lines_for(act_s, why_s) { let l = &d.lines[i as usize]; if l.v.is_none() { let _ = cand.try_push((&l.t, 1)); } else if l.v == p.voice { let _ = cand.try_push((&l.t, 2)); } }
-            let mut ok: ArrayVec<(String, u32, u32, bool), 24> = ArrayVec::new();
+            let mut ok: ArrayVec<(String, u32, u32, bool, u32), 32> = ArrayVec::new();
             for (t, w) in cand {
-                let h = hash(t); if !allow_repeat && p.last_lines.contains(&h) { continue; }
+                let h = hash(t); let used = said_at(h);
+                if !allow_repeat && (used.is_some() || (w != 8 && in_the_air(h))) { continue; }
                 let own = w == 8;
                 let swapped; let tt: &str = if w == 1 { swapped = swap_words(t, &voice.swaps); &swapped } else { t };
                 let lower_ok = !t.starts_with(['{', '*', '\'', '…']) && !t.starts_with("I ") && !t.starts_with("I'");
-                if let Some(f) = self.fill(v, s, tt, salt ^ tick) { ok.push((f, h, w, own || !lower_ok)); }
+                if let Some(f) = self.fill(v, s, tt, salt ^ tick) { ok.push((f, h, w, own || !lower_ok, used.unwrap_or(0))); }
+            }
+            if allow_repeat {
+                // Everything has been said today: the stalest line is the least tiresome.
+                let i = (0..ok.len()).min_by_key(|i| (ok[*i].4, *i))?;
+                let (f, h, w, keep_case, used) = ok.swap_remove(i); return Some((f, h, w == 8, keep_case, used != 0));
             }
             // Four times in five, someone with a line of their own for the moment uses it.
             if ok.iter().any(|o| o.2 == 8) && ok.iter().any(|o| o.2 != 8) && rng.below(5) != 0 { ok.retain(|o| o.2 == 8); }
-            let ws: ArrayVec<u32, 24> = ok.iter().map(|o| o.2).collect();
+            let ws: ArrayVec<u32, 32> = ok.iter().map(|o| o.2).collect();
             let i = rng.weighted(&ws)?;
-            let (f, h, w, keep_case) = ok.swap_remove(i); Some((f, h, w == 8, keep_case))
+            let (f, h, w, keep_case, _) = ok.swap_remove(i); Some((f, h, w == 8, keep_case, false))
         };
-        let (mut text, hash, own, keep_case) = pick(why_s, false).or_else(|| if why.is_empty() { None } else { pick(Sym::NONE, false) }).or_else(|| pick(why_s, true)).or_else(|| pick(Sym::NONE, true))?;
+        let (mut text, hash0, own, keep_case, repeat) = pick(why_s, false).or_else(|| if why.is_empty() { None } else { pick(Sym::NONE, false) }).or_else(|| pick(why_s, true)).or_else(|| pick(Sym::NONE, true))?;
         let mut rng = Rng::new(self.seed, tick, p.id.0 as u64, salt ^ 0x51);
         let tic = persona.map(|x| &x.tic).filter(|t| !t.text.is_empty());
-        let mut led = false;
+        let mut led = false; let mut ticced = false; let mut more = [0u32; 2];
         let calm = !matches!(act, "threatened" | "scold" | "deny" | "confess" | "cb") && !matches!(why, "afraid" | "beast" | "caught" | "caught_out" | "doors" | "hit_me" | "lied" | "proved" | "statue" | "sick");
-        if let Some(t) = tic && calm && (dress || why == "work") && rng.below(100) < t.pct as u32 {
+        // A tic is a habit, not a hiccup: never on two lines running, and each person has a few ways of doing it.
+        if let Some(t) = tic && calm && (dress || why == "work") && p.tic_gap >= 2 && rng.below(100) < t.pct as u32 && !text.contains('*') {
+            let n = 1 + t.alts.len() as u32; let k = rng.below(n) as usize;
+            let word: &str = if k == 0 { &t.text } else { &t.alts[k - 1] };
+            ticced = true;
             match t.at {
-                TicAt::Start => { text = format!("{} {}", t.text, text); led = true; }
-                TicAt::End => { if let Some(st) = text.strip_suffix('.') { text = format!("{st}, {}.", t.text); } else { text = format!("{text} {}.", cap(&t.text)); } }
-                TicAt::Action => { if rng.below(2) == 0 { text = format!("{} {}", t.text, text); led = true; } else { text = format!("{text} {}", t.text); } }
-                TicAt::Trail => { if let Some(st) = text.strip_suffix('.') { text = format!("{st}{}", t.text); } }
+                TicAt::Start => { text = format!("{word} {text}"); led = true; }
+                TicAt::End => { if let Some(st) = text.strip_suffix('.') { text = format!("{st}, {word}."); } else { text = format!("{text} {}.", cap(word)); } }
+                TicAt::Action => { if rng.below(2) == 0 { text = format!("{word} {text}"); led = true; } else { text = format!("{text} {word}"); } }
+                TicAt::Trail => { if let Some(st) = text.strip_suffix('.') { text = format!("{st}{word}"); } else { ticced = false; } }
             }
         }
         if dress && calm && !own && text.len() < 150 {
             let r = rng.below(100);
             if r < 28 && !led && !voice.openers.is_empty() {
                 let o = &voice.openers[rng.below(voice.openers.len() as u32) as usize];
-                if !text.starts_with(o.trim_end_matches([',', '.', ':', '…'])) {
+                let oh = hash(o) ^ 0x6f70;
+                if !text.starts_with(o.trim_end_matches([',', '.', ':', '…'])) && said_at(oh).is_none() {
                     // "Oh, you're the one..." not "Oh, You're the one...". Names keep their capital.
                     let first = text.split([' ', ',', '.', '!', '?', '\'']).next().unwrap_or("");
                     let name = first == self.village || self.people.iter().any(|x| x.first == first) || d.terms.iter().any(|t| t.name.starts_with(first) && first.len() > 2 && first.starts_with(|c: char| c.is_uppercase()) && t.name.starts_with(|c: char| c.is_uppercase()));
                     if o.ends_with(',') && !keep_case && !name { let mut c = text.chars(); if let Some(f) = c.next() { text = f.to_lowercase().collect::<String>() + c.as_str(); } }
-                    text = format!("{o} {text}");
+                    text = format!("{o} {text}"); more[0] = oh;
                 }
             }
-            else if (28..50).contains(&r) && !voice.closers.is_empty() && !text.ends_with('…') { let c = &voice.closers[rng.below(voice.closers.len() as u32) as usize]; text = format!("{text} {c}"); }
+            else if (28..50).contains(&r) && !voice.closers.is_empty() && !text.ends_with('…') {
+                let c = &voice.closers[rng.below(voice.closers.len() as u32) as usize];
+                let ch = hash(c) ^ 0x636c;
+                if said_at(ch).is_none() { text = format!("{text} {c}"); more[1] = ch; }
+            }
         }
-        Some(Said { text: tidy(&text), hash })
+        Some(Said { text: tidy(&text), hash: hash0, repeat, tic: ticced, more })
     }
 
-    pub(crate) fn remember_line(&mut self, v: Vid, hash: u32) { if let Some(p) = self.people.get_mut(v as usize) { p.last_lines.rotate_right(1); p.last_lines[0] = hash; } }
+    /// Note that a line was said, so neither they nor anyone near repeats it soon.
+    pub(crate) fn remember_line(&mut self, v: Vid, said: &Said) {
+        let now = self.now;
+        if self.recent.is_full() { let i = (0..self.recent.len()).min_by_key(|i| self.recent[*i].1).unwrap_or(0); self.recent.swap_remove(i); }
+        self.recent.push((said.hash, now));
+        let Some(p) = self.people.get_mut(v as usize) else { return; };
+        for h in [said.hash, said.more[0], said.more[1]] {
+            if h == 0 { continue; }
+            if let Some(x) = p.said.iter_mut().find(|x| x.0 == h) { x.1 = now; continue; }
+            if p.said.is_full() { let i = (0..p.said.len()).min_by_key(|i| p.said[*i].1).unwrap_or(0); p.said.swap_remove(i); }
+            p.said.push((h, now));
+        }
+        p.tic_gap = if said.tic { 0 } else { p.tic_gap.saturating_add(1) };
+    }
 }
 
 /// Whole-word swaps of the voice on a line template (slots are filled afterwards, so names and claims are never touched).

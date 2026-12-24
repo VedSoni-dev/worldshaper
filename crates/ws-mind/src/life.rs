@@ -40,7 +40,7 @@ impl MindState {
     /// Say a line as a bubble (or as the reply in the talk box). False when no line fits.
     pub(crate) fn speak(&mut self, v: Vid, act: &str, why: &str, s: &Slots, tick: u64, salt: u64, reply: bool, ops: &mut Vec<Op>) -> bool {
         let Some(said) = self.say(v, act, why, s, tick, salt, reply) else { return false; };
-        self.remember_line(v, said.hash);
+        self.remember_line(v, &said);
         self.utter(v, said.text, reply, ops);
         true
     }
@@ -56,8 +56,8 @@ impl MindState {
         let mut s2 = s.clone(); if s2.to == PLAYER && !p.near_player { s2.to = NOBODY; }
         // A bark they have used lately is not worth the breath.
         let Some(said) = self.say(v, "bark", why, &s2, tick, 0xba, false) else { return false; };
-        if self.people[v as usize].last_lines.contains(&said.hash) { return false; }
-        self.remember_line(v, said.hash); self.utter(v, said.text, false, ops);
+        if said.repeat { return false; }
+        self.remember_line(v, &said); self.utter(v, said.text, false, ops);
         self.bark_tick = self.now; self.people[v as usize].bark_cd = self.now + 400;
         true
     }

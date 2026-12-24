@@ -1,7 +1,6 @@
 //! The menus as things from the valley (docs/ART_UI.md): the signpost on Home, the traveller's journal for
 //! New World and Settings, and the Player sheet beside the live person. Behaviour and data are the v1 ones.
 use super::{craft::*, main::{pick_grid, player_tab, tile, HomeUi, NewWorld, Screen, Start}, model::*, options::*, settings};
-use crate::scribe::Face;
 use crate::*;
 use ws_types::*;
 
@@ -16,7 +15,7 @@ pub fn signpost_boards(canvas: Rect) -> [Rect; 7] {
     let y0 = (canvas.h * 0.215).round();
     // Hand-built: no two boards the same length or sticking out the same way.
     let b = |x: f32, y: f32, w: f32, h: f32| Rect::new(x, y0 + y, w, h);
-    [b(60.0, 0.0, 388.0, 82.0), b(96.0, 104.0, 258.0, 46.0), b(70.0, 160.0, 246.0, 46.0), b(102.0, 216.0, 286.0, 46.0), b(78.0, 272.0, 232.0, 46.0), b(104.0, 328.0, 214.0, 46.0), b(92.0, 400.0, 118.0, 34.0)]
+    [b(60.0, 0.0, 388.0, 82.0), b(96.0, 104.0, 258.0, 46.0), b(70.0, 160.0, 246.0, 46.0), b(102.0, 216.0, 286.0, 46.0), b(78.0, 272.0, 232.0, 46.0), b(104.0, 328.0, 214.0, 46.0), b(88.0, 400.0, 142.0, 36.0)]
 }
 /// The post the boards hang on.
 pub fn signpost_post(canvas: Rect) -> Rect { let y0 = (canvas.h * 0.215).round(); Rect::new(122.0, y0 - 34.0, 22.0, canvas.h - y0 + 40.0) }
@@ -121,7 +120,7 @@ pub(super) fn new_world(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
         let th = ui.th;
         // Left page: how it begins, and what it all adds up to in the chronicler's words.
         ui.text(lp.x, lp.y, "A new world", TextStyle::BookTitle, th.ink1);
-        ui.write(lp.x, lp.y + 36.0, "How does it begin?", Face::Hand, HAND_PT, th.ink2);
+        ui.write(lp.x, lp.y + 36.0, "How does it begin?", Typeface::Hand, HAND_PT, th.ink2);
         const STARTS: [(Start, &str, &str); 3] = [
             (Start::Classic, "Classic", "The same valley everyone starts in."),
             (Start::Truth, "A strange truth", "The valley, with one thing true only here."),
@@ -255,7 +254,7 @@ pub(super) fn settings(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &mut A
         let th = ui.th;
         // Left page: the contents.
         ui.text(lp.x, lp.y, "Settings", TextStyle::BookTitle, th.ink1);
-        ui.write(lp.x, lp.y + 36.0, "Changes take hold as you make them.", Face::Hand, HAND_PT, th.ink2);
+        ui.write(lp.x, lp.y + 36.0, "Changes take hold as you make them.", Typeface::Hand, HAND_PT, th.ink2);
         ui.push_id("contents", |ui| {
             for (i, (label, _)) in settings::TABS.iter().enumerate() {
                 let w = (ui.measure(label, TextStyle::BookEm) + 30.0).ceil();

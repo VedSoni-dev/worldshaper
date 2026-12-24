@@ -98,7 +98,7 @@ pub fn world_from_words(words: &str) -> (WorldSettings, String) {
     while i < b.len() {
         if matches!(b[i], b',' | b'.' | b';' | b'!' | b'?' | b':') { frags.push((std::mem::take(&mut cur), touched)); touched = false; i += 1; continue; }
         if let Some(sep) = seps.iter().find(|sp| text[i..].starts_with(**sp)) { frags.push((std::mem::take(&mut cur), touched)); touched = false; i += sep.len(); continue; }
-        if text.is_char_boundary(i) { let ch = text[i..].chars().next().unwrap_or(' '); cur.push(ch); touched |= used[i]; i += ch.len_utf8(); } else { i += 1; }
+        if text.is_char_boundary(i) { let ch = text[i..].chars().next().unwrap_or(' '); if used[i] { touched = true; } else { cur.push(ch); } i += ch.len_utf8(); } else { i += 1; }
     }
     frags.push((cur, touched));
     let reg = &ws_content::content().registry;
@@ -106,7 +106,8 @@ pub fn world_from_words(words: &str) -> (WorldSettings, String) {
     for (f, touched) in frags {
         let f = f.trim(); if f.is_empty() { continue; }
         let bare: String = f.split(' ').filter(|w| !matches!(*w, "a" | "an" | "the" | "world" | "land" | "place" | "realm" | "planet")).collect::<Vec<_>>().join(" ");
-        if bare.is_empty() || touched && bare.split(' ').count() <= 2 { continue; }
+        let bare = bare.split_whitespace().collect::<Vec<_>>().join(" "); let _ = touched;
+        if bare.is_empty() { continue; }
         if truth::truth_to_law(&bare, reg).is_some() { truths.push(bare); }
     }
     let mut truth = truths.join(", "); if truth.len() > 200 { truth = truths.into_iter().next().unwrap_or_default(); }

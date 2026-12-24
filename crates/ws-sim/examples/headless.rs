@@ -10,7 +10,7 @@ fn main() {
     let quiet = args.iter().any(|a| a == "--quiet"); let all = args.iter().any(|a| a == "--all");
     let ticks = minutes * 60 * TPS as u64;
     let t0 = Instant::now();
-    let mut w = World::new(WorldSettings::default(), &PlayerProfile::default());
+    let mut w = World::new(WorldSettings { powers: Powers::Given, ..Default::default() }, &PlayerProfile::default());
     let mut cmds = Vec::new(); let mut vox = Vec::new(); let mut ren = Vec::new(); let mut snap = Snapshot::default();
     let mut times: Vec<u32> = Vec::with_capacity(ticks as usize);
     let (mut gen_ns, mut columns, mut sections, mut effects) = (0u128, 0usize, 0usize, 0usize);

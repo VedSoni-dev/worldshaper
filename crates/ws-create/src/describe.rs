@@ -92,7 +92,9 @@ pub fn parse(words: &[String], lx: &'static Lexicon) -> Parsed {
                     Fill::Material => p.of_adjs.push(u),
                     Fill::Target | Fill::Into => { if let Some(c) = cur.as_mut() { if c.causative && c.result.is_none() && (!c.target.is_empty() || fill == Fill::Into || next(i) != Some(Class::Noun) && next(i) != Some(Class::Group)) { c.result = Some(u); fill = Fill::None; } else if let Some(n) = np!(c) { n.adjs.push(u); n.text.push(surface); } } }
                     Fill::WhenObj => { if let Some(l) = when_np!() { l.1.adjs.push(u); l.1.text.push(surface); } }
-                    _ => if clause_mode { cur.get_or_insert_with(|| ClauseP { mult: 1.0, ..Default::default() }).adjs.push(u) } else if next(i) == Some(Class::Part) && !p.head.nouns.is_empty() { pend_adjs.push(u) } else { p.head.adjs.push(u) },
+                    // A describing word after the thing it describes says what the thing is or does: "a fox glows in the dark".
+                    _ => { if !clause_mode && fill == Fill::Head && (!p.head.nouns.is_empty() || p.head.group.is_some()) && !matches!(next(i), Some(Class::Noun | Class::Part | Class::Kind)) { clause_mode = true; fill = Fill::None; }
+                        if clause_mode { cur.get_or_insert_with(|| ClauseP { mult: 1.0, ..Default::default() }).adjs.push(u) } else if next(i) == Some(Class::Part) && !p.head.nouns.is_empty() { pend_adjs.push(u) } else { p.head.adjs.push(u) } }
                 }
             }
             Class::Noun | Class::Group => {
@@ -217,7 +219,7 @@ fn typed(e: &'static Lex, surface: &str, lx: &Lexicon) -> Option<String> {
         else { [surface.strip_suffix("ies").map(|s| format!("{s}y")), surface.strip_suffix("ves").map(|s| format!("{s}f")), surface.strip_suffix("es").map(String::from), surface.strip_suffix('s').map(String::from)].into_iter().flatten().find(|w| same(w)) };
     sing.filter(|w| naming::clean_word(w))
 }
-fn stem_for(e: &'static Lex, surface: &str, lx: &Lexicon) -> Stem { match typed(e, surface, lx) { Some(w) => Stem::one(&w), None => { let (a, b) = e.stem(); Stem::new(a, b) } } }
+fn stem_for(e: &'static Lex, surface: &str, lx: &Lexicon) -> Stem { match typed(e, surface, lx) { Some(w) if e.s.is_empty() || !(w.starts_with(e.s.as_str()) || w.ends_with(e.s.as_str())) => Stem::one(&w), _ => { let (a, b) = e.stem(); Stem::new(a, b) } } }
 
 fn apply_adj(d: &mut Draft, u: &AdjUse, strength: f32) -> bool {
     let kind = d.kind(); let e = u.e; let m = u.mult * strength; let mut any = false; let mut weight = 0u32;
@@ -290,7 +292,7 @@ fn run(words: &str, reg0: &Registry, deep: bool) -> Result<(Made, Vec<Made>), St
     let body_part = p.parts.iter().any(|x| matches!(x.e.part, Some(PartKind::Wings | PartKind::Legs | PartKind::Tail | PartKind::Eyes | PartKind::Fangs | PartKind::Fur | PartKind::Fins | PartKind::Head | PartKind::Ears)));
     let kind = forced.or(head.as_ref().map(|h| lx.kind_of(h.0))).unwrap_or(if animate || body_part { ThingKind::Creature } else { ThingKind::Block });
     let mut notes: Vec<String> = Vec::new();
-    if kind == ThingKind::Building { return building_from(&p, head.as_ref().map(|h| h.0), &mods, &text, seed, reg0, lx).map(|m| (m, vec![])); }
+    if kind == ThingKind::Building { return building_from(&p, head.as_ref().map(|h| (h.0, h.1.as_str())), &mods, &text, seed, reg0, lx).map(|m| (m, vec![])); }
 
     // Things the sentence invents on the way become their own creations first.
     let mut parts: Vec<Made> = Vec::new(); let mut ext: Option<Registry> = None; let mut things: Vec<Option<Thing>> = vec![None; p.clauses.len()];
@@ -352,8 +354,9 @@ fn run(words: &str, reg0: &Registry, deep: bool) -> Result<(Made, Vec<Made>), St
     let fuzzy: Vec<String> = p.toks.iter().filter(|t| t.hit.fuzzy).map(|t| format!("\"{}\" as \"{}\"", t.text, t.lex.map(|e| e.word()).unwrap_or(""))).collect();
     if !fuzzy.is_empty() { d.notes.push(format!("I read {}.", fuzzy.join(", "))); }
     let a_or_plain = |s: &str| if kind == ThingKind::Block { s.to_string() } else { article(s) };
-    let lead = match &head { Some((h, surf)) => format!("{}: {}.", kind.label(), if from_world { format!("it starts as {}", a_or_plain(&base_name)) } else { format!("my idea of {}", a_or_plain(&typed(h, surf, lx).unwrap_or_else(|| h.word().to_string()))) }), None => format!("{}: no known thing was named, so it starts from nothing.", kind.label()) };
+    let lead = match &head { None if kind == ThingKind::Spell => String::new(), Some((h, surf)) => format!("{}: {}.", kind.label(), if from_world { format!("it starts as {}", a_or_plain(&base_name)) } else { format!("my idea of {}", a_or_plain(&typed(h, surf, lx).unwrap_or_else(|| h.word().to_string()))) }), None => format!("{}: no known thing was named, so it starts from nothing.", kind.label()) };
     let mut m = make::finish(d, reg)?;
+    let lead = if let (true, Creation::Spell(s)) = (lead.is_empty(), &m.creation) { format!("Spell: cast as {}.", match s.form { SpellForm::Touch => "a touch", SpellForm::Bolt => "a bolt", SpellForm::Burst => "a burst around you", SpellForm::Aura => "an aura that stays", SpellForm::Rain => "a rain from the sky", SpellForm::Wall => "a wall", SpellForm::Self_ => "a charm on yourself", SpellForm::Kind => "a spell on a whole kind" }) } else { lead };
     if m.creation.thing().key.as_str() != "dross" { m.notes.insert(0, lead); }
     m.words = p.toks.iter().filter(|t| !t.comma).map(|t| (t.text.clone(), t.used)).collect();
     Ok((m, parts))
@@ -373,7 +376,7 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         for u in &pu.adjs { if (u.e.x == 0 || !u.e.d.is_empty()) && part != PartKind::Eyes { let before = d.mods.len(); let mut u2 = u.clone(); u2.neg = false; apply_adj(d, &u2, 0.4); d.mods.truncate(before); } }
         if let Some(c) = pu.colour { if d.colours.is_empty() { d.colours.push(make::look(&d.c).base); } d.colours.push(c); }
         let (a, b) = e.stem(); d.mods.push((1, 60, Stem::new(a, b)));
-        if kind == ThingKind::Creature { d.notes.push(format!("It has {}{}.", match pu.num { Some(n) if n != 1 => format!("{n} "), _ => String::new() }, e.word())); }
+        if kind == ThingKind::Creature { let w = e.word(); d.notes.push(match pu.num { Some(n) if n != 1 => format!("It has {n} {w}."), _ if w.ends_with('s') => format!("It has {w}."), _ => format!("It has {}.", acts::article(w)) }); }
     }
 
     // Describing words.
@@ -438,7 +441,7 @@ pub fn dress(d: &mut Draft, p: &Parsed, things: &[Option<Thing>], kind: ThingKin
         if c.neg {
             for (k, dv) in &v.d { if *dv > 0 { d.zero(*k); } }
             let stem = v.act.map(|act| negate(d, act, reg)).unwrap_or("ever");
-            d.does.push(if c.said.is_empty() || c.said.ends_with("ing") { format!("does not {}", v.word()) } else if c.said.ends_with('s') { format!("never {}", c.said) } else { format!("does not {}", c.said) }); d.mods.push((3, 40, Stem::one(stem))); continue;
+            d.does.push(if c.said.is_empty() || c.said.ends_with("ing") { format!("does not {}", v.word()) } else if c.said.split(' ').next().is_some_and(|f| f.ends_with('s')) { format!("never {}", c.said) } else { format!("does not {}", c.said) }); d.mods.push((3, 40, Stem::one(stem))); continue;
         }
         for (k, dv) in &v.d { d.add(*k, (*dv as f32 * if c.mult > 0.0 { c.mult } else { 1.0 }) as i16); }
         let Some(mut act) = v.act else { d.mods.push((3, 50, Stem::new(a, b))); if v.d.iter().all(|x| !make::legal(kind, x.0)) && !v.d.is_empty() { d.notes.push(format!("{} cannot {}.", capital(&acts::article(&kname)), v.word())); } continue };
@@ -528,7 +531,8 @@ fn negate(d: &mut Draft, act: Act, reg: &Registry) -> &'static str {
     }
 }
 
-fn building_from(p: &Parsed, head: Option<&'static Lex>, mods: &[(&'static Lex, String)], text: &str, seed: u64, reg: &Registry, lx: &'static Lexicon) -> Result<Made, String> {
+fn building_from(p: &Parsed, head: Option<(&'static Lex, &str)>, mods: &[(&'static Lex, String)], text: &str, seed: u64, reg: &Registry, lx: &'static Lexicon) -> Result<Made, String> {
+    let (head, typed_head) = (head.map(|h| h.0), head.map(|h| h.1));
     let tpl = head.and_then(|h| h.tpl.or(lx.root(h).tpl)).unwrap_or(Tpl::House);
     let mut s = building::Spec::new(tpl); s.seed = seed;
     let mut notes: Vec<String> = Vec::new(); let mut label: Option<String> = None; let mut mat_word: Option<String> = None;
@@ -561,7 +565,8 @@ fn building_from(p: &Parsed, head: Option<&'static Lex>, mods: &[(&'static Lex, 
     }
     if !p.clauses.is_empty() { notes.push("A building just stands there: what it should do was left out. Describe a block or creature to put inside it.".into()); }
     let b = building::construct(&s, reg);
-    let tword = head.map(|h| h.word()).unwrap_or("house");
+    let tword = typed_head.filter(|t| !t.ends_with('s') || t.ends_with("ss")).or(head.map(|h| h.word())).unwrap_or("house");
+    if tpl == Tpl::Garden && mat_word.as_deref().is_some_and(|m| m.contains("fence") || m.contains("hedge")) { mat_word = None; }
     let name = match (&p.name, &mat_word, &label) { (Some(n), _, _) => n.clone(), (None, Some(m), Some(l)) if tpl == Tpl::Statue => naming::title(&format!("{m} {l} {tword}")), (None, Some(m), _) => naming::title(&format!("{m} {tword}")), (None, None, Some(l)) => naming::title(&format!("{l} {tword}")), _ => naming::title(tword) };
     let words = tokens(text, 48).join(" ");
     let (name, key) = naming::unique(&name, |k| match reg.structure(k) { Some(st) => !matches!(&st.origin, Origin::Player { words: w2, .. } if *w2 == words), None => false });

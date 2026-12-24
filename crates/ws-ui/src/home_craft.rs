@@ -1,7 +1,6 @@
 //! Things from the valley the menus are made of (docs/ART_UI.md): planks, paper, a leather-bound journal, stamped
 //! tags, ink rings, brass pins, picture frames. Each is a few `Sheet`s of a material plus ink (docs/build/ui-materials.md).
 //! Light comes from the upper left, like the world's.
-use crate::scribe::Face;
 use crate::*;
 
 pub const PAPER: u32 = 0xEFE6D2;
@@ -23,13 +22,13 @@ pub const LINEN: u32 = 0xCFC3A6;
 /// The size people write at in notes and on scraps.
 pub const HAND_PT: f32 = 16.0;
 /// One line in someone's hand inside `r` (cut with an ellipsis rather than spilling).
-pub fn hand_in(ui: &mut Ui, r: Rect, s: &str, color: Color, align: Align) { ui.write_in(r, s, Face::Hand, HAND_PT, color, align); }
-pub fn hand_w(ui: &mut Ui, s: &str) -> f32 { ui.face_measure(s, Face::Hand, HAND_PT) }
+pub fn hand_in(ui: &mut Ui, r: Rect, s: &str, color: Color, align: Align) { ui.write_in(r, s, Typeface::Hand, HAND_PT, color, align); }
+pub fn hand_w(ui: &mut Ui, s: &str) -> f32 { ui.face_measure(s, Typeface::Hand, HAND_PT) }
 /// A handwritten line taking space from the layout.
 pub fn hand_label(ui: &mut Ui, s: &str, color: Color) { let r = ui.alloc(0.0, 22.0); hand_in(ui, r, s, color, Align::Left); }
-pub fn hand_h(ui: &mut Ui, s: &str, w: f32) -> f32 { ui.face_wrap_height(s, Face::Hand, HAND_PT, 21.0, w) }
+pub fn hand_h(ui: &mut Ui, s: &str, w: f32) -> f32 { ui.face_wrap_height(s, Typeface::Hand, HAND_PT, 21.0, w) }
 /// Handwriting wrapped inside `r`.
-pub fn hand_wrap(ui: &mut Ui, r: Rect, s: &str, color: Color, max_lines: u32) -> f32 { ui.write_wrap(r, s, Face::Hand, HAND_PT, 21.0, color, max_lines, 1.0) }
+pub fn hand_wrap(ui: &mut Ui, r: Rect, s: &str, color: Color, max_lines: u32) -> f32 { ui.write_wrap(r, s, Typeface::Hand, HAND_PT, 21.0, color, max_lines, 1.0) }
 /// A handwritten paragraph taking space from the layout.
 pub fn hand_par(ui: &mut Ui, s: &str, color: Color) { let w = ui.avail().w; let h = hand_h(ui, s, w); let r = ui.alloc(0.0, h); hand_wrap(ui, r, s, color, 1000); }
 
@@ -132,7 +131,7 @@ pub fn tag(ui: &mut Ui, label: &str, r: Rect, kind: Tag) -> Response {
     let seed = id.0 as u32;
     ui.with_scale(1.0 - 0.03 * press, r.center(), |ui| match kind {
         Tag::Quiet => {
-            ui.write_in(r, label, Face::Fell, 19.0, rgba(INK, if hot { 1.0 } else { 0.74 }), Align::Center);
+            ui.write_in(r, label, Typeface::Fell, 19.0, rgba(INK, if hot { 1.0 } else { 0.74 }), Align::Center);
             if hot { rule(ui, r.x + 10.0, r.bottom() - 8.0, r.w - 20.0); }
         }
         Tag::Stamp => {
@@ -141,15 +140,15 @@ pub fn tag(ui: &mut Ui, label: &str, r: Rect, kind: Tag) -> Response {
             let red = rgba(RED_INK, 0.94);
             ui.stroke_rect(&Pen::ink(2.2).color(red).seed(seed).wobble(0.3), r.inset(5.0));
             ui.stroke_rect(&Pen::ink(0.9).color(rgba(RED_INK, 0.6)).seed(seed + 5).wobble(0.3), r.inset(9.0));
-            let size = if ui.face_measure(label, Face::FellSc, 21.0) <= r.w - 34.0 { 21.0 } else { 17.0 };
-            ui.write_in(r.inset_xy(14.0, 0.0), label, Face::FellSc, size, red, Align::Center);
+            let size = if ui.face_measure(label, Typeface::FellSc, 21.0) <= r.w - 34.0 { 21.0 } else { 17.0 };
+            ui.write_in(r.inset_xy(14.0, 0.0), label, Typeface::FellSc, size, red, Align::Center);
         }
         _ => {
             scrap(ui, r, seed, if off { 0.5 } else { 2.5 - 2.0 * press + if hot { 1.0 } else { 0.0 } });
             let hole = r.w > 90.0;
             if hole { ui.fill(Rect::new(r.x + 8.0, r.y + r.h * 0.5 - 2.5, 5.0, 5.0), 2.5, rgba(0x2A1E12, 0.55)); }
             let tr = if hole { Rect::new(r.x + 18.0, r.y, r.w - 26.0, r.h) } else { r.inset_xy(10.0, 0.0) };
-            ui.write_in(tr, label, Face::Fell, 19.0, rgb(if kind == Tag::Red { RED_INK } else { INK }), Align::Center);
+            ui.write_in(tr, label, Typeface::Fell, 19.0, rgb(if kind == Tag::Red { RED_INK } else { INK }), Align::Center);
         }
     });
     if resp.hovered { ui.cursor = Cursor::Pointer; }

@@ -8,6 +8,8 @@ use ws_voxel::{LightSection, Section};
 pub mod world; pub mod physics; pub mod light; pub mod stream; pub mod time; pub mod player; pub mod inventory; pub mod ops; pub mod commands; pub mod snapshot; pub mod save; pub mod script;
 // rule engine agent
 pub mod rules; pub mod natives; pub mod fluids; pub mod fire; pub mod growth;
+// gifts agent
+pub mod gifts;
 // creatures agent
 pub mod entity; pub mod creatures; pub mod path; pub mod spawn; pub mod combat; pub mod villager_body;
 
@@ -35,8 +37,8 @@ impl World {
             events: Vec::new(), events_prev: Vec::new(), carry: 0, carry_prev: 0, think_mark: 0, ops: Vec::new(), render: Vec::new(),
             time: time::TimeState::default(),
             law: ws_law::LawState::new(&settings), mind: ws_mind::MindState::new(&settings), magic: ws_create::magic::MagicState::new(&settings), director: ws_law::director::Director::new(&settings),
-            rules: Default::default(), creatures: Default::default(),
-            dials: [100; Dial::ALL.len()], laws_view: Vec::new(), law_sig: 0, has_scoped: false, bases: Vec::new(),
+            rules: Default::default(), creatures: Default::default(), gifts: Default::default(),
+            dials: [100; Dial::ALL.len()], laws_view: Vec::new(), law_sig: 0, gifts_sig: 0, all_spells: Vec::new(), has_scoped: false, bases: Vec::new(),
             forming: Vec::new(), forming_serial: 0, stamps: Vec::new(), chests: BTreeMap::new(), packs: BTreeMap::new(), signs: BTreeMap::new(), retired: Vec::new(), skip: 0,
             stations: vec![StationKind::Hand], pressures: Vec::new(), pressures_at: 0, pressures_sig: 0, settings_ver: 1, settings_arc: Arc::new(settings.clone()),
             history_arc: Arc::new(Vec::new()), history_len: 0, history_sig: 0,
@@ -100,6 +102,7 @@ impl World {
         natives::step(self);
         if self.settings.rules.plants_grow { growth::step(self); }
         light::step(self);
+        gifts::step(self);
         inventory::step(self);
         ops::forming_step(self);
         ops::stamp_step(self);
@@ -115,6 +118,8 @@ impl World {
         if !self.ops.is_empty() { ops.append(&mut self.ops); }
         self.ops = ops;
         ops::npc_casts(self);
+        // spells the player just came by (watching, a page, a lucky sentence)
+        for sp in self.magic.take_learned() { ops::learn_spell(self, sp); }
         ops::apply_ops(self);
         ops::refresh_laws(self, false);
 

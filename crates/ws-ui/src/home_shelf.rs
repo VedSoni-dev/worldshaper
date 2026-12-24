@@ -1,7 +1,6 @@
 //! My Worlds as small framed paintings on shelves, Creations as specimens pinned to a cloth board, Import as a
 //! letter being checked (docs/ART_UI.md). Selection, filtering and actions are the v1 ones in home_library.rs.
 use super::{craft::*, library::{fact, KINDS}, main::{HomeUi, Screen}, model::*, paper::object_rect};
-use crate::scribe::Face;
 use crate::*;
 use ws_types::*;
 
@@ -20,7 +19,7 @@ fn note(ui: &mut Ui, key: &str, r: Rect, seed: u32, body: impl FnOnce(&mut Ui, f
 /// The ink drawing of a creation: of the thing itself when this game knows it, else of what its name and origin suggest.
 fn specimen(ui: &mut Ui, r: Rect, c: &CreationCard, seed: u32) {
     let reg = &ws_content::content().registry;
-    let mut sk = if reg.exists(c.thing) { Sketch::of_thing(c.thing, reg) } else { Sketch::of_words(&c.name, reg) };
+    let mut sk = if reg.exists(c.thing) || matches!(c.thing.kind, ThingKind::Spell | ThingKind::Building) { Sketch::of_thing(c.thing, reg) } else { Sketch::of_words(&c.name, reg) };
     if matches!(sk, Sketch::Unknown) { sk = Sketch::of_words(&c.made_from, reg); }
     if matches!(sk, Sketch::Unknown) { sk = match c.thing.kind { ThingKind::Creature => Sketch::Person, ThingKind::Block => Sketch::Block(Shape::Cube), ThingKind::Item => Sketch::Item(ItemRole::Material, ToolClass::None), ThingKind::Spell => Sketch::Spell, ThingKind::Building => Sketch::House }; }
     ui.sketch(r, &sk, &Pen::ink(1.3).seed(seed).wobble(0.5));
@@ -334,7 +333,7 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
                 if !c.behaviours.is_empty() { heading(ui, "What it does"); for s in c.behaviours.iter().take(3) { let s = safe(s, 160); hand_par(ui, &s, th.ink1); } }
                 if !c.limits.is_empty() { heading(ui, "Limits"); for s in c.limits.iter().take(4) { let s = safe(s, 120); hand_par(ui, &s, th.warn); } }
             });
-            let bring = Rect::new(foot.right() - 172.0, foot.y - 6.0, 172.0, 44.0);
+            let bring = Rect::new(foot.right() - 166.0, foot.y - 6.0, 166.0, 44.0);
             on_paper(ui, |ui| match last_world {
                 Some(w) if !data.in_game => {
                     if tag(ui, "Bring into World", bring, Tag::Stamp).clicked {
@@ -348,8 +347,8 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
                 _ if data.in_game => { if tag(ui, "Bring into World", bring, Tag::Stamp).clicked { ui.emit(UiAction::BringCreation(c.thing)); } }
                 _ => ui.disabled("Make a world first", |ui| { tag(ui, "Bring into World", bring, Tag::Stamp); }),
             });
-            if tag(ui, "Export", Rect::new(foot.x - 8.0, foot.y, 70.0, 36.0), Tag::Quiet).clicked { ui.emit(UiAction::ExportCreation(c.thing)); }
-            if tag(ui, "Unpin", Rect::new(foot.x + 58.0, foot.y, 60.0, 36.0), Tag::Quiet).clicked { lib.confirm_cdelete = true; }
+            if tag(ui, "Export", Rect::new(foot.x - 10.0, foot.y, 62.0, 36.0), Tag::Quiet).clicked { ui.emit(UiAction::ExportCreation(c.thing)); }
+            if tag(ui, "Unpin", Rect::new(foot.x + 52.0, foot.y, 54.0, 36.0), Tag::Quiet).clicked { lib.confirm_cdelete = true; }
             ui.tooltip("Remove it from your library");
         }
     });

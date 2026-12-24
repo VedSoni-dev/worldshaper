@@ -411,7 +411,7 @@ fn say(c: &Clause, tlabel: &str, when: &str, mode: Mode, on: &Trigger, kind: Thi
         Fertilize => if t.is_empty() { "makes plants grow".into() } else { format!("makes {t} grow") },
         Spread => if t.is_empty() { "spreads".into() } else { format!("spreads over {t}") },
         Absorb => format!("soaks up {}", who("water")),
-        Flee if matches!(mode, Mode::Area) => format!("panics near {}", who("it")),
+        Flee if matches!(mode, Mode::Area) => if t.is_empty() { "panics".into() } else { format!("panics near {t}") },
         Guard if c.target.as_ref().is_some_and(|x| x.block) => { quiet = true; format!("guards {t}, attacking creatures that come close") }
         Eat | Break | Melt | Corrode | Wither | Soak | Steal | Spawn | Drop | Trail | Worship | Follow | Flee | Hunt | Guard => { quiet = false; format!("{} {}", c.act.verb(), who(match c.act { Eat => "plants", Break => "soft blocks", Melt => "what can melt", Corrode => "soft blocks", Wither => "plants", Soak => "what is near", Steal => "valuables", Follow | Guard | Worship => "you", Flee => "danger", Hunt => "prey", _ => "things" })) }
         Cheer | Scare | Anger | Sadden | Awe | Halo => format!("{} {}", c.act.verb(), who(if matches!(mode, Mode::Area) { "those nearby" } else { victim })),

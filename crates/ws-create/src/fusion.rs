@@ -41,7 +41,7 @@ pub fn fuse(a: Thing, b: Thing, binder: Option<Thing>, reg: &Registry) -> Result
     }
     if let Some(bt) = binder {
         let bp = reg.props(bt); let stable = reg.tags(bt).contains(&Sym::new("stable"));
-        d.binder = if stable { 60 } else { ((bp.get(P::Hard) as u32 + bp.get(P::Mass) as u32) / 5 + bp.get(P::Sacred) as u32 / 3).min(40) as u8 };
+        d.binder = if stable { 60 } else if reg.tags(bt).contains(&Sym::new("reagent")) { 30 + bp.get(P::Sacred).min(20) } else { ((bp.get(P::Hard) as u32 + bp.get(P::Mass) as u32) / 5 + bp.get(P::Sacred) as u32 / 3).min(40) as u8 };
         d.notes.push(if d.binder >= 20 { format!("Bound with {}: steadier by {}.", reg.name(bt).to_lowercase(), d.binder / 2) } else { format!("{} is not steady enough to bind much.", reg.name(bt)) });
     }
     let mut m = make::finish(d, reg)?;

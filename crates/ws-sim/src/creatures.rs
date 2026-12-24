@@ -233,7 +233,8 @@ fn think(w: &mut World, e: &mut Entity, k: &Kind, pl: &Pl) {
             if o.id != foe && d > r * (1.0 - o.props.get(Prop::Stealth) as f32 / 125.0) { return; }
             match o.kind {
                 EntKind::Creature => {
-                    if o.def == my_def { s.herd_n += 1; s.herd_c += o.pos; if !o.brain.has(bit::BABY) { nearer(&mut s.adult, d, o.id); } if o.brain.state == State::Flee && o.target.0 != 0 && s.alarm.is_none() { s.alarm = o.target; } return; }
+                    if o.def == my_def { s.herd_n += 1; s.herd_c += o.pos; if !o.brain.has(bit::BABY) { nearer(&mut s.adult, d, o.id); }
+                        if o.brain.state == State::Flee && o.target.0 != 0 && s.alarm.is_none() { s.alarm = o.target; } return; }
                     if s.seen.len() < 4 { s.seen.push(o.id); }
                     if o.id == foe { s.foe_seen = true; }
                     if owner.0 != 0 && o.owner == owner { return; }

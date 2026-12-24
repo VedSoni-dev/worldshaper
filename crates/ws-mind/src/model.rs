@@ -232,7 +232,10 @@ pub struct Villager {
     pub activity: Activity, pub act_until: u32, pub goal_tick: u32, pub goal: GoalKind, pub goal_at: BlockPos, pub goal_target: EntityId,
     pub pos: BlockPos, pub loaded: bool, pub near_player: bool,
     pub last_think: u32, pub talk_cd: u32, pub bark_cd: u32, pub last_partner: Vid,
-    pub last_lines: [u32; 6],
+    /// Lines said lately: (hash, tick). Nothing in here is said again within a day.
+    pub said: ArrayVec<(u32, u32), 32>,
+    /// Lines since their verbal tic last showed.
+    pub tic_gap: u8,
     /// Claim they are burning to pass on.
     pub eager: u16,
     pub follow_until: u32, pub request: Option<Request>, pub promise: Option<Promise>, pub request_day: u32,

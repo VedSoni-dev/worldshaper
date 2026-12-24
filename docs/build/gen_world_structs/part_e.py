@@ -37,7 +37,7 @@ def counting_vault():
     s.set(4, 1, 7, 'air'); s.set(4, 2, 7, 'air'); s.set(4, 3, 7, 'brick'); s.set(3, 1, 6, 'rubble'); s.set(4, 1, 6, 'slab'); s.set(5, 1, 6, 'rubble') if False else None                     # the hole, and the stool
     s.box(3, 3, 8, 5, 4, 12, 'stone'); s.box(4, 3, 8, 4, 3, 12, 'stone'); s.swap('brick', 'stone', 1.0, (3, 0, 8, 5, 4, 12))                                                             # robbers dig in plain rock
     s.set(4, 2, 10, 'air'); s.set(4, 1, 10, 'rubble'); s.set(4, 1, 12, 'torch'); s.set(3, 2, 2, 'air') if False else None
-    s.set(8, 2, 6, 'crate'); s.set(10, 1, 2, 'bench'); s.set(9, 1, 5, 'bench'); s.set(13, 1, 4, 'cobweb')
+    s.set(2, 1, 5, 'strongbox'); s.set(8, 2, 6, 'crate'); s.set(10, 1, 2, 'bench'); s.set(9, 1, 5, 'bench'); s.set(13, 1, 4, 'cobweb')
     return s
 
 @reg(1200, 80, 40, 80)
@@ -51,7 +51,7 @@ def drowned_hall():
     s.box(0, 1, 6, 0, 6, 8, 'stonework'); s.set(0, 4, 7, 'wen_ore'); s.set(0, 5, 7, 'wen_ore'); s.set(0, 4, 6, 'wen_ore'); s.set(0, 3, 8, 'wen_ore'); s.set(1, 3, 7, 'air'); s.box(1, 3, 6, 1, 3, 8, 'air')
     s.set(2, 6, 7, 'bell'); s.box(2, 7, 6, 2, 7, 8, 'stonework'); s.box(2, 3, 6, 2, 6, 6, 'stonework'); s.box(2, 3, 8, 2, 6, 8, 'stonework'); s.set(2, 6, 7, 'bell')
     for i, x in enumerate(range(5, 19, 2)): s.box(x, 1, 7 + (1 if i % 3 == 1 else 0), x, 2, 7 + (1 if i % 3 == 1 else 0), 'stonework')       # stepping stones
-    s.set(11, 2, 8, 'water'); s.set(11, 1, 8, 'rubble')                                                                                 # one has gone
+    s.set(3, 3, 9, 'strongbox'); s.set(11, 2, 8, 'water'); s.set(11, 1, 8, 'rubble')                                                                                 # one has gone
     s.box(19, 1, 6, 22, 2, 8, 'stonework'); s.box(20, 0, 5, 22, 6, 9, 'stonework'); s.box(19, 3, 6, 22, 5, 8, 'air'); s.box(20, 3, 7, 22, 4, 7, 'air'); s.box(20, 3, 6, 22, 5, 6, 'stonework'); s.box(20, 3, 8, 22, 5, 8, 'stonework'); s.box(20, 5, 7, 22, 5, 7, 'stonework')
     for (x, z) in ((6, 4), (9, 10), (14, 5), (15, 12), (3, 12), (10, 2), (17, 9)): s.set(x, 3, z, 'lily')
     for (x, z) in ((7, 12), (13, 2), (18, 3)): s.set(x, 1, z, 'kelp'); s.set(x, 2, z, 'kelp')
@@ -88,16 +88,16 @@ def sunken_library():
     for z in range(18):                                            # shelves three high: boxes of scrolls between boards
         for x in range(25):
             if s.g[f + 1][z][x] == 'crate' and not (15 <= z):
-                s.set(x, f + 2, z, 'plank'); s.set(x, f + 3, z, 'crate')
+                s.set(x, f + 1, z, 'bookshelf'); s.set(x, f + 2, z, 'bookshelf'); s.set(x, f + 3, z, 'bookshelf')
                 if (x * 3 + z) % 7 == 0: s.set(x, f + 3, z, 'cobweb');
     for x in range(2, 23):                                         # gallery along the north and south walls, with a rail
         for z in (2, 3, 13, 14):
             if s.g[f + 1][z][x] is not None and s.g[f][z][x] == 'plank' and not (10 <= x <= 14) and not (z > 11 and x > 14): s.set(x, f + 4, z, 'plank') if s.g[f + 4][z][x] == 'air' else None
     for x in range(2, 23):
         for z in (4, 12):
-            if s.g[f + 3][z][x] in ('crate', 'cobweb') : s.set(x, f + 4, z, 'plank')
+            if s.g[f + 3][z][x] in ('bookshelf', 'cobweb') : s.set(x, f + 4, z, 'plank')
             elif s.g[f + 4][z][x] == 'air' and s.g[f + 4][z - (1 if z == 4 else -1)][x] == 'plank': s.set(x, f + 5, z, 'fence') if False else None
-    for (x, z) in ((2, 2), (4, 3), (6, 2), (8, 3), (16, 2), (18, 3), (2, 13), (6, 14), (8, 13)): s.set(x, f + 5, z, 'crate')
+    for (x, z) in ((2, 2), (4, 3), (6, 2), (8, 3), (16, 2), (18, 3), (2, 13), (6, 14), (8, 13)): s.set(x, f + 5, z, 'bookshelf')
     for y in range(f + 1, f + 5): s.set(9, y, 6, 'ladder')
     s.box(9, f + 1, 5, 9, f + 4, 5, 'brick'); s.set(9, f + 4, 6, 'ladder'); s.set(9, f + 4, 4, 'plank') ; s.set(8, f + 4, 5, 'plank') if False else None
     for y in range(f + 1, f + 5): s.set(9, y, 11, 'ladder')
@@ -108,7 +108,7 @@ def sunken_library():
     # the restricted alcove (north, x 11..13): saltglass over a four-deep drop, and what it guards
     s.box(10, 0, 1, 14, f, 5, 'brick'); s.box(11, 1, 2, 13, f, 3, 'air'); s.box(11, f, 2, 13, f, 3, 'saltglass'); s.set(12, f, 4, 'plank'); s.box(11, f, 4, 13, f, 4, 'plank')
     s.ok.update((x, f, z) for x in (11, 12, 13) for z in (2, 3))
-    s.set(12, f + 1, 2, 'keening_shard'); s.set(11, 1, 2, 'cairn'); s.set(13, 1, 3, 'wool'); s.set(12, 1, 3, 'ladder'); s.set(12, 2, 3, 'ladder'); s.set(12, 3, 3, 'ladder'); s.box(12, 1, 4, 12, 3, 4, 'brick')
+    s.set(12, f + 1, 2, 'keening_shard'); s.set(11, 1, 2, 'cairn'); s.set(13, 1, 3, 'wool'); s.set(13, 1, 2, 'strongbox'); s.set(12, 1, 3, 'ladder'); s.set(12, 2, 3, 'ladder'); s.set(12, 3, 3, 'ladder'); s.box(12, 1, 4, 12, 3, 4, 'brick')
     s.set(12, f + 1, 5, 'door'); s.set(12, f + 2, 5, 'door'); s.box(11, f + 1, 5, 11, f + 2, 5, 'brick'); s.box(13, f + 1, 5, 13, f + 2, 5, 'brick'); s.box(11, f + 3, 5, 13, f + 7, 5, 'brick')
     # the fallen east wing
     for (x, z, h) in ((22, 3, 3), (22, 4, 4), (21, 4, 2), (22, 5, 5), (21, 5, 3), (22, 7, 3), (21, 7, 1), (22, 8, 2), (20, 4, 1)): s.box(x, f + 1, z, x, f + h, z, 'rubble')
@@ -184,7 +184,7 @@ def ember_crypt():
     s.box(7, 1, 10, 7, 1, 12, 'saltglass'); s.ok.update((7, 1, z) for z in (10, 11, 12)); s.set(7, 1, 9, 'glasstone'); s.set(7, 1, 13, 'glasstone')                # the plank, a step up at each kerb
     for x in (4, 10):                                              # two biers with their anvils
         s.set(x, 1, 4, 'stonework'); s.set(x, 1, 5, 'stonework'); s.set(x, 2, 4, 'slab'); s.set(x, 2, 5, 'slab'); s.set(x + (1 if x == 4 else -1), 1, 6, 'harrow_ore')
-    s.set(2, 2, 2, 'harrow_ore'); s.set(12, 2, 2, 'lumen'); s.set(7, 1, 5, 'lumen'); s.set(7, 0, 5, 'harrow_ore'); s.set(7, 1, 3, 'shrine'); s.set(7, 1, 2, 'forge'); s.set(6, 1, 2, 'char_seam'); s.set(8, 1, 2, 'char_seam')
+    s.set(12, 1, 3, 'strongbox'); s.set(2, 2, 2, 'harrow_ore'); s.set(12, 2, 2, 'lumen'); s.set(7, 1, 5, 'lumen'); s.set(7, 0, 5, 'harrow_ore'); s.set(7, 1, 3, 'shrine'); s.set(7, 1, 2, 'forge'); s.set(6, 1, 2, 'char_seam'); s.set(8, 1, 2, 'char_seam')
     s.set(3, 1, 16, 'forge'); s.set(2, 1, 16, 'char_seam'); s.set(11, 1, 16, 'bench'); s.set(12, 1, 17, 'russet_ore'); s.set(12, 1, 15, 'crate'); s.set(7, 4, 15, 'lantern'); s.set(7, 4, 6, 'lantern')
     return s
 
@@ -327,7 +327,7 @@ def singing_vault():
     for z in range(21):
         for x in range(19):
             if s.g[0][z][x] == 'quicksilt': s.ok_loose.add((x, 0, z)); s.set(x, 1, z, 'air')
-    s.set(cx, 1, cz, 'resonator'); s.set(cx - 1, 1, cz - 1, 'glowcap'); s.set(cx + 1, 1, cz + 1, 'glowcap')
+    s.set(cx, 1, cz, 'resonator'); s.set(cx + 1, 1, cz - 1, 'strongbox'); s.set(cx - 1, 1, cz - 1, 'glowcap'); s.set(cx + 1, 1, cz + 1, 'glowcap')
     for z in range(cz + 3, cz + 5): s.set(cx, 1, z, 'saltglass'); s.ok.add((cx, 1, z))
     s.set(cx, 1, cz + 5, 'deepstone'); s.set(cx, 1, cz + 2, 'glasstone')
     for i in range(5):
@@ -361,6 +361,6 @@ def stone_labyrinth():
     s.set(far[0], 1, far[1], 'bedroll'); pv = clew[1]; s.set(pv[0], 1, pv[1], 'cairn')
     for k, p in enumerate(d for d in dead if d != far):
         s.set(p[0], 1, p[1], ('bramble', 'cobweb', 'bramble', 'mushroom', 'bramble', 'rubble', 'cobweb', 'crate', 'bramble', 'chert')[k % 10])
-    s.set(16, 1, 16, 'waystone'); s.set(16, 0, 16, 'deepstone'); s.box(15, 0, 15, 17, 0, 17, 'deepstone'); s.set(14, 1, 14, 'lumen'); s.set(18, 1, 18, 'lumen'); s.set(14, 1, 18, 'bench'); s.set(18, 1, 14, 'crate')
+    s.set(16, 1, 16, 'waystone'); s.set(16, 0, 16, 'deepstone'); s.box(15, 0, 15, 17, 0, 17, 'deepstone'); s.set(14, 1, 14, 'lumen'); s.set(18, 1, 18, 'lumen'); s.set(14, 1, 18, 'bench'); s.set(18, 1, 14, 'strongbox')
     s.set(15, 1, 33, 'torch') if False else None
     return s

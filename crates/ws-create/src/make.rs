@@ -13,7 +13,9 @@ const HEAVY: &[Prop] = &[P::Heat, P::Cold, P::Toxic, P::Sharp, P::Aggressive, P:
 const MID: &[Prop] = &[P::Alive, P::Speed, P::Glow, P::Fluid, P::Flying, P::Size, P::Growth];
 
 pub fn legal(kind: ThingKind, p: Prop) -> bool {
-    match kind { ThingKind::Block => !CREATURE_ONLY.contains(&p), ThingKind::Item => !CREATURE_ONLY.contains(&p) && !BLOCK_ONLY.contains(&p), ThingKind::Creature => !BLOCK_ONLY.contains(&p) && !matches!(p, P::Hard | P::Brittle), _ => true }
+    match kind { ThingKind::Block => !CREATURE_ONLY.contains(&p), ThingKind::Item => !CREATURE_ONLY.contains(&p) && !BLOCK_ONLY.contains(&p), ThingKind::Creature => !BLOCK_ONLY.contains(&p) && !matches!(p, P::Hard | P::Brittle),
+        // A spell keeps only what it can throw.
+        ThingKind::Spell => matches!(p, P::Magic | P::Heat | P::Cold | P::Wet | P::Charged | P::Toxic | P::Glow | P::Healing | P::Sacred | P::Dread | P::Charm | P::Levity | P::Explosive | P::Corrosive | P::Growth | P::Decay | P::Sticky | P::Loud | P::Stealth), ThingKind::Building => true }
 }
 pub fn power(p: &Props) -> u32 { p.iter().map(|(k, v)| v as u32 * if HEAVY.contains(&k) { 3 } else if MID.contains(&k) { 2 } else { 1 }).sum::<u32>() / 100 }
 
@@ -195,7 +197,7 @@ impl Draft {
             self.raw.set(p, v as u8);
         }
         // A block keeps the build of its dominant parent: a solid stays solid, a liquid stays liquid.
-        if dk == ThingKind::Block { for p in [P::Solid, P::Loose] { self.raw.set(p, d0.get(p)); } if d0.get(P::Fluid) > 0 { self.raw.set(P::Solid, 0); } }
+        if dk == ThingKind::Block { for p in [P::Solid, P::Loose, P::Fluid] { self.raw.set(p, d0.get(p)); } if d0.get(P::Fluid) > 0 { self.raw.set(P::Solid, 0); } }
         if dk == ThingKind::Block && mk == ThingKind::Creature && d0.get(P::Alive) == 0 && mp.get(P::Alive) >= 40 { self.wake = Some(match m { Creation::Species(s) if s.voice.is_some() => s.voice, _ => Sym::new("squeak") }); }
         if dk == ThingKind::Item && mk == ThingKind::Creature && mp.get(P::Alive) >= 40 { self.wake = Some(Sym::new("squeak")); }
         let mut l = look(&self.c); l.base = color::mix(l.base, ml.base, if dk == ThingKind::Spell && mk != ThingKind::Spell { 0.75 } else { 0.4 }); l.accent = color::mix(l.accent, ml.accent, 0.5);

@@ -41,13 +41,14 @@ fn one(w: &mut World, c: &Command) {
             }
         }
         Command::Eat { slot } => if !dead { player::eat(w, *slot) },
-        Command::SetFly(on) => { if w.settings.mode == GameMode::Creative || w.player.eff.get(Prop::Flying) > 0 { w.player.flying = *on; if *on { w.player.vel.y = w.player.vel.y.max(0.0); } } }
+        Command::SetFly(on) => { if !*on { w.player.flying = false; } else if w.settings.mode != GameMode::Creative && w.player.eff.get(Prop::Flying) == 0 && crate::gifts::level(w, Gift::Lightness) < 3 { ops::refuse(w, Gift::Lightness, 3); } else { w.player.flying = *on; if *on { w.player.vel.y = w.player.vel.y.max(0.0); } } }
         Command::Craft { recipe, count, material } => if !dead { inventory::craft(w, *recipe, *count, *material); },
         Command::Fuse { a, b, binder } => if !dead { fuse(w, *a, *b, *binder) },
         Command::Describe { words } => if !dead {
             let words = ws_types::text::clean(words, limits::DESCRIBE_LEN); if words.is_empty() { return; }
             let reg = w.reg.clone();
-            match ws_create::describe(&words, &reg) { Ok(made) => ops::begin_forming(w, made, Verb::Describe, words, Vec::new(), Vec::new()), Err(e) => inventory::deny(w, &e) }
+            if crate::gifts::level(w, Gift::Imagining) < 1 { ops::refuse(w, Gift::Imagining, 1); return; }
+            match ws_create::describe(&words, &reg) { Ok(made) => { if ops::may_make(w, &made.creation, false, &[]) { ops::begin_forming(w, made, Verb::Describe, words, Vec::new(), Vec::new()); } } Err(e) => inventory::deny(w, &e) }
         },
         Command::CreativeGive { thing, count } => {
             if w.settings.mode != GameMode::Creative || !w.reg.exists(*thing) { return; }
@@ -108,7 +109,20 @@ fn one(w: &mut World, c: &Command) {
             w.time.lapse = 1;
         }
         Command::SkipTicks(n) => { w.skip = w.skip.saturating_add(*n).min(200_000); }
-        Command::SetTime(t) => crate::time::set_clock(w, *t),
+        Command::SetTime(t) => { if crate::gifts::level(w, Gift::Weathering) >= 3 { crate::time::set_clock(w, *t); } else { ops::refuse(w, Gift::Weathering, 3); } }
+        Command::SetWeather(k) => { if crate::gifts::level(w, Gift::Weathering) >= 2 { crate::time::set_weather(w, *k, 6000); let p = w.player.pos; w.sound(p, sym!("wind"), 0.8, 1.0); } else { ops::refuse(w, Gift::Weathering, 2); } }
+        Command::WriteLaw { words } => {
+            let words = ws_types::text::clean(words, limits::DESCRIBE_LEN); if words.is_empty() { return; }
+            if crate::gifts::level(w, Gift::Lawspeaking) < 3 { ops::refuse(w, Gift::Lawspeaking, 3); return; }
+            match ws_create::truth_to_law(&words, &w.reg) {
+                Some(mut law) => {
+                    let at = BlockPos::from_vec(w.player.pos);
+                    law.cause = Cause { kind: CauseKind::Words, actor: "you".into(), actor_id: EntityId::PLAYER, line: format!("Your word: {words}"), at, ..Default::default() };
+                    w.ops.push(Op::ProposeLaw(Box::new(law)));
+                }
+                None => inventory::deny(w, "The world does not know how to make that true."),
+            }
+        }
     }
 }
 
@@ -132,6 +146,11 @@ fn fuse(w: &mut World, a: u8, b: u8, binder: u8) {
     let reg = w.reg.clone();
     match ws_create::fuse(sa.thing, sb.thing, bind.as_ref().map(|s| s.thing), &reg) {
         Ok(made) => {
+            let living = [&sa, &sb].iter().any(|s| s.thing.kind == ThingKind::Item && reg.item(s.thing.key).is_some_and(|d| d.role == ItemRole::Essence));
+            let need = if living { 3 } else if sa.thing.kind == ThingKind::Item || sb.thing.kind == ThingKind::Item { 2 } else { 1 };
+            if crate::gifts::level(w, Gift::Joining) < need { ops::refuse(w, Gift::Joining, need); return; }
+            let offered: Vec<ItemStack> = [Some(&sa), Some(&sb), bind.as_ref()].into_iter().flatten().map(|s| ItemStack { count: 1, ..s.clone() }).collect();
+            if !ops::may_make(w, &made.creation, true, &offered) { return; }
             let mut inputs = Vec::new();
             if w.settings.mode != GameMode::Creative { inputs.push(w.inv.take_slot(a, 1)); inputs.push(w.inv.take_slot(b, 1)); if bind.is_some() { inputs.push(w.inv.take_slot(binder, 1)); } }
             let words = format!("{} + {}", reg.name(sa.thing), reg.name(sb.thing));
@@ -142,6 +161,19 @@ fn fuse(w: &mut World, a: u8, b: u8, binder: u8) {
 }
 
 fn trade(w: &mut World, with: EntityId, offer: u8, count: u16, want: Thing) {
+    // a spell as the thing wanted is a lesson; with no offer slot (255) it is a hire: the magician casts it on
+    // what you look at, or on you
+    if want.kind == ThingKind::Spell {
+        if w.ents.get(with).is_none_or(|e| e.pos.distance(w.player.pos) > 8.0) { return; }
+        let fee = w.magic.lessons(&*w, with).first().map(|l| l.price.0).unwrap_or(Thing::item(sym!("essence")));
+        let has = w.inv.count(fee).min(u16::MAX as u32) as u16;
+        let mut magic = std::mem::take(&mut w.magic); let mut ops = std::mem::take(&mut w.ops);
+        let line = if offer == 255 { let t = if w.player.target_entity.is_none() || w.player.target_entity == with { EntityId::PLAYER } else { w.player.target_entity }; magic.hire(&*w, with, want.key, t, has, &mut ops).err() }
+            else { match magic.buy_lesson(&*w, with, want.key, has, &mut ops) { Ok(sp) => { w.magic = std::mem::take(&mut magic); w.ops = std::mem::take(&mut ops); ops::learn_spell(w, sp); magic = std::mem::take(&mut w.magic); ops = std::mem::take(&mut w.ops); None } Err(e) => Some(e) } };
+        w.magic = magic; w.ops = ops;
+        if let Some(e) = line { inventory::deny(w, &e); } else { w.hud_dirty = true; }
+        return;
+    }
     let Some(pos) = w.ents.get(with).filter(|e| e.kind == EntKind::Villager).map(|e| e.pos) else { return };
     if pos.distance(w.player.pos) > 8.0 || !w.reg.exists(want) || !matches!(want.kind, ThingKind::Block | ThingKind::Item) { return; }
     let Some(st) = w.inv.get(offer).cloned() else { return };

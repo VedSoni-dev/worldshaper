@@ -74,6 +74,7 @@ pub(crate) fn hud_refresh(w: &mut World) {
     h = mix(h, w.law_sig ^ (w.law.history.len() as u64) << 20 ^ (w.creations.len() as u64) << 44 ^ (w.retired.len() as u64) << 54);
     for pr in &w.pressures { h = mix(h, pr.pct as u64 ^ (pr.title.len() as u64) << 8); }
     h = mix(h, p.biome.stable_hash());
+    h = mix(h, crate::gifts::wonder(w) as u64 ^ w.gifts_sig);
     if w.settings.rules.show_coordinates { let b = BlockPos::from_vec(p.pos); h = mix(h, rng::hash_pos(2, b.x, b.y, b.z)); }
     h = mix(h, if p.hint_until > w.tick { p.hint.len() as u64 + 1 } else { 0 });
     if h == w.hud_sig && !w.hud_dirty { return; }
@@ -90,13 +91,14 @@ pub(crate) fn hud_refresh(w: &mut World) {
     let hud = HudView {
         hp: (p.hp.max(0) / 1000) as u16, hp_max: (p.hp_max / 1000) as u16, food: (p.food.max(0) / 1000) as u16, food_max: 100, stamina: (p.stamina.max(0) / 1000) as u16, sway, sway_max,
         breath: if p.breath < 300 { Some((p.breath.max(0) / 3) as u16) } else { None },
-        slots: w.inv.slots.clone(), selected: p.selected, target_name, target_note, mode: w.settings.mode, spells: p.spells.clone(), spell: p.spell, strain: w.magic.strain(BlockPos::from_vec(p.pos)),
+        slots: w.inv.slots.clone(), selected: p.selected, target_name, target_note, mode: w.settings.mode, spells: if w.settings.mode == GameMode::Creative { w.all_spells.clone() } else { p.spells.clone() }, spell: p.spell, strain: w.magic.strain(BlockPos::from_vec(p.pos)),
         known_recipes: w.inv.known.clone(), stations: w.stations.clone(),
         crafting: w.inv.jobs.first().map(|j| (j.recipe, 1.0 - j.ticks_left as f32 / j.total.max(1) as f32)),
         crate_open, talk, laws: w.laws_view.clone(), history: w.history_arc.clone(), pressures: w.pressures.clone(), settings: w.settings_arc.clone(),
         biome: reg.biome(p.biome).map(|b| b.name.clone()).unwrap_or_default(), pos: BlockPos::from_vec(p.pos), creations,
         hint: if p.hint_until > w.tick { p.hint.clone() } else { String::new() },
-    };
+        gifts: crate::gifts::views(w), wonder: crate::gifts::wonder(w),
+        };
     w.hud = Arc::new(hud);
 }
 

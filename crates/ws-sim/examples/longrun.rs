@@ -17,7 +17,7 @@ fn main() {
     let log_min: u64 = args.iter().position(|a| a == "--log-minutes").and_then(|i| args.get(i + 1)).and_then(|a| a.parse().ok()).unwrap_or(10);
     let saving = !args.iter().any(|a| a == "--no-save");
     let ticks = (hours * 3600.0 * TPS as f64) as u64; let window = log_min * 60 * TPS as u64;
-    let mut w = World::new(WorldSettings::default(), &PlayerProfile::default());
+    let mut w = World::new(WorldSettings { powers: Powers::Given, ..Default::default() }, &PlayerProfile::default());
     let mut me = script::Wanderer::default();
     let (mut cmds, mut vox, mut ren, mut want) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut snap = Snapshot::default();

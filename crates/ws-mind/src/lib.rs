@@ -32,6 +32,8 @@ pub struct MindState {
     primed: bool, started: bool, bark_tick: u32, ai_id: u32, died_tick: u32,
     new_feud: Option<u8>, seen_near: ArrayVec<Term, 12>, poke: Option<Vid>, copy_job: Option<(Vid, BlockPos, Sym, u32)>, first_word: Option<(Vid, String, u32)>,
     hit_name: String, gift_name: String,
+    /// Lines anyone said in the last minute: (hash, tick). Shared lines in here are passed over so the square does not echo.
+    recent: ArrayVec<(u32, u32), 24>,
     /// Authored relations and beliefs waiting for everyone to exist.
     setup: Vec<(Vid, Vec<(Sym, i8, String)>, Vec<(Sym, u8)>)>,
     #[serde(skip)] cache: Cache,
@@ -61,7 +63,7 @@ impl MindState {
         self.people.push(Villager {
             id, key, name, first, clan_name, age: v.age, job: if v.job.is_some() { v.job } else { Sym::new("villager") }, voice: if d.voices.iter().any(|x| x.key == v.voice) { v.voice } else { d.voices[(h % d.voices.len() as u64) as usize].key },
             look: v.look.clone(), home, work, bio: ws_types::text::clean(&v.bio, limits::LORE_LEN), secret_text: ws_types::text::clean(&v.secret, limits::LORE_LEN), traits: v.traits.map(|t| t.min(100)), needs,
-            clan: 255, faith: 255, stock: [4; 4], pos: home, eager: NO_CLAIM, watch: NOBODY, last_partner: NOBODY, persona, victim, convo: Convo { last_claim: NO_CLAIM, ..Default::default() }, ..Default::default()
+            clan: 255, faith: 255, stock: [4; 4], tic_gap: 2, pos: home, eager: NO_CLAIM, watch: NOBODY, last_partner: NOBODY, persona, victim, convo: Convo { last_claim: NO_CLAIM, ..Default::default() }, ..Default::default()
         });
         let at = self.ids.partition_point(|x| x.0 < id); self.ids.insert(at, (id, vid));
         self.setup.push((vid, v.relations.clone(), v.beliefs.clone()));
@@ -343,7 +345,7 @@ impl MindState {
         let v = self.vid(who)?;
         let s = voice::Slots::default();
         match self.say(v, "law", key.as_str(), &s, tick, key.stable_hash(), false) {
-            Some(said) => { self.remember_line(v, said.hash); Some(said.text) }
+            Some(said) => { self.remember_line(v, &said); Some(said.text) }
             None => Some(voice::tidy(&format!("{}.", key.as_str().replace('_', " ")))),
         }
     }

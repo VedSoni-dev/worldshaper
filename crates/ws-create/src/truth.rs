@@ -154,7 +154,7 @@ fn thing_truth(w: &[String], lx: &'static Lexicon, reg: &Registry, o: &mut Out) 
     }
     if !said.is_empty() { o.says.push(format!("{label}: {}.", said.join(", "))); }
     for r in d.explicit { let mut r = r; if r.budget.cap < 24 { r.budget = Budget { cap: 24, regen: 12 }; } if o.rule(sel.clone(), r) { did = true; } }
-    for s in &d.does { o.says.push(format!("{label} {}.", plural_verb(s))); }
+    for s in &d.does { o.says.push(format!("{label} {}.", if is_plural(&label) { plural_verb(s) } else { s.clone() })); }
     if d.notes.iter().any(|n| n.starts_with("A block cannot change with the hour")) { o.says.push("It holds at every hour: only living things can follow the clock.".into()); }
     did
 }
@@ -188,10 +188,11 @@ fn weather_truth(w: &[String], lx: &'static Lexicon, reg: &Registry, o: &mut Out
             Act::Wither | Act::Poison => (vec![Effect::SetBlock { at: Where::Here, to: BlockRef::Form(Form::Withered) }], "withers".into()), Act::Corrode | Act::Break | Act::Harm => (vec![Effect::Break { at: Where::Here, drop: false }, fx("crumble", "")], "crumbles".into()),
             Act::Soak => (vec![Effect::SetFlag { at: Where::Here, flag: Flag::Wet, on: true }], "is soaked".into()), _ => continue } };
         let mut r = Rule::new(if living { Trigger::Every { ticks: 100 } } else { Trigger::RandomTick }, std::slice::from_ref(&cond), &eff); r.budget = Budget { cap: 32, regen: 20 }; if !living { r.chance = 2500; }
-        if o.rule(sel, r) { o.says.push(format!("{}, {} {}.", capital(&when.label("", ThingKind::Creature)), if label.is_empty() { "everything alive".to_string() } else { label }, text)); did = true; }
+        if o.rule(sel, r) { let label = if label.is_empty() { "everything alive".to_string() } else { label }; o.says.push(format!("{}, {} {}.", capital(&when.label("", ThingKind::Creature)), label, if is_plural(&label) { plural_verb(&text) } else { text })); did = true; }
     }
     did
 }
+fn is_plural(label: &str) -> bool { let l = label.to_lowercase(); (l.ends_with('s') && !l.ends_with("ss") && !l.ends_with("grass")) || matches!(l.as_str(), "sheep" | "fish" | "deer" | "people" | "folk" | "mice" | "geese" | "children" | "cattle") }
 /// "explodes when touched" -> "explode when touched", for plural subjects.
 fn plural_verb(s: &str) -> String {
     let mut it = s.splitn(2, ' '); let v = it.next().unwrap_or(""); let rest = it.next().unwrap_or("");

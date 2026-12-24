@@ -73,9 +73,11 @@ Then `fluids::step`, `fire::step`, `natives::step` (loose blocks, charge, explos
   section lane refills too slowly for something that must go off now. `Effect::Explode` pays r^3 like any effect.
 - Spread crowding: chance x (cap - n)^2 / cap^2 with n = copies in the target section, cap 16 384 (4096 for
   blocks created in the world, which also stop at 150 000 cells). At a cap it fails before paying.
-- Per tick: 8000 rule evaluations (the event queue stops ~64 short so no trigger is cut half way; random
-  ticks then skip, starting next tick where they stopped), 4096 triggers taken (8192 kept, `NeighborChanged`,
-  `Touched`, `Sees` dropped first), 2048 voxel edits, 40 000 cell reads for `Near`/`Ring`/`RandomNear`/signal
+- Per tick: 8000 rule evaluations. Queued triggers may use 6000 of them (and stop ~64 short so no trigger
+  is cut half way); the rest is for `Every`, random-tick rules and entity ticks. When the cap is reached,
+  random-tick **rules** are skipped (next tick starts at the section that was cut) but **natives always
+  run**: growth, fire and water never stall because rules are busy. 4096 triggers taken per tick (8192
+  kept, `NeighborChanged`, `Touched`, `Sees` dropped first), 2048 voxel edits, 40 000 cell reads for `Near`/`Ring`/`RandomNear`/signal
   scans. A `Near` that runs out of reads does not know: its rule does not fire this time (so a felled tree
   sheds its leaves over a few seconds, not in one tick).
 - `w.rules.stats()` has the counters of the last tick and running totals (`denied_*`, `dropped_events`...).
@@ -116,6 +118,17 @@ Growth speed is only ever tuned through properties: a cell gets a random tick ab
 `scripts/cargo-lock.sh test --release -p ws-sim rules::` runs the ten tests of properties.md section 10
 (`t01`..`t10`), one test per native, and two in the real world (`real_world_*`: full load timing; fire,
 water and a sapling on generated terrain). They print their measured numbers with `-- --nocapture`.
+
+## Measured (release, M-series Mac mini, other builds running)
+| | |
+|---|---|
+| Test world, 648 ticking sections, 600 creatures, 256 laws / 2048 rules, 80 triggers per tick | rule phase p50 0.73 ms, p99 1.12 ms, max 1.43 ms; 8000 evaluations (the cap), 331 rules fired per tick |
+| Real `World` (Classic terrain, shipped content, 300 of 648 sections ticking), same laws and creatures | rule phase p50 0.42 ms, p99 0.73 ms, max 1.15 ms; 8000 evaluations, 1227 rules fired per tick |
+| 32^3 of Flammable 100 / Fuel 100, one cell lit | at most 239 ignitions per section per 1200 ticks, slowest whole tick 0.09 ms |
+| Spread 100 on fertile ground, 200 000 ticks | stock block 13 222 of 16 384 in its fullest section; created block 3272 of 4096 per section, exactly 150 000 in all |
+| Shipped content (626 blocks, 160 species, 80 law templates as laws) | 1652 rules compile, none rejected, busiest tick 424 evaluations |
+| Fuzz, 100 000 mutated definitions | 8406 accepted, 775 looping signal rules dropped at compile, no panic |
+| Saved rule state | under 4 KB in the tests |
 
 ## Known gaps
 - Fluids spread evenly; they do not seek the nearest drop. A source displaced by a sinking block stays a source.

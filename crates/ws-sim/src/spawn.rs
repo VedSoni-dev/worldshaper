@@ -48,7 +48,8 @@ pub(crate) fn make(w: &mut World, def: u16, at: Vec3, baby: bool, bred: bool) ->
             if o.kind != EntKind::Creature || o.brain.state == State::Dead { return; }
             let same_cell = cell_of_pos(o.pos) == cell;
             if same_cell && kinds.get(o.def as usize).is_some_and(|x| x.cat == k.cat) { cat_in_cell += 1; }
-            if o.def == def { if o.block_pos().section() == sec { in_sec += 1; } if same_cell { in_cell += 1; } }
+            if o.def == def { if o.block_pos().section() == sec { in_sec += 1; }
+                if same_cell { in_cell += 1; } }
         });
     }
     // births stop when the land is full: the same caps that limit spawning limit breeding

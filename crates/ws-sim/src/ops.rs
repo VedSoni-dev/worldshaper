@@ -90,6 +90,7 @@ pub(crate) fn refresh_ids(w: &mut World) {
     let reg = &w.reg;
     w.ids.cairn = reg.blocks.iter().position(|b| b.role == BlockRole::Cairn).map(|i| BlockId(i as u16)).unwrap_or(BlockId::AIR);
     w.ids.shape = physics::shape_lut(reg);
+    w.all_spells = reg.spells.iter().map(|d| { let mut d = d.clone(); ws_create::magic::compile(&mut d); d }).collect();
 }
 
 fn is_core(reg: &Registry, t: Thing) -> bool {
@@ -256,8 +257,9 @@ pub(crate) fn begin_forming(w: &mut World, made: ws_create::Made, how: Verb, wor
     let known = w.reg.exists(thing);
     let (eye, dir) = (w.player.eye_pos(), w.player.look());
     let at = match physics::raycast(w, eye, dir, 3.0, false) { Some(h) => h.pos.step(h.face), None => BlockPos::from_vec(eye + dir * 2.5) };
-    let ticks: u64 = if known { 17 } else { 51 };
-    let ai = !known && w.settings.ai_enabled;
+    let creative = w.settings.mode == GameMode::Creative;
+    let ticks: u64 = if creative { 2 } else if known { 17 } else { 51 };
+    let ai = !known && !creative && w.settings.ai_enabled;
     w.forming_serial = w.forming_serial.wrapping_add(1);
     let id = w.forming_serial;
     let count = match thing.kind { ThingKind::Block => 4, _ => 1 };
@@ -396,10 +398,35 @@ pub(crate) fn stamp_step(w: &mut World) {
     }
 }
 
+/// A power the player may not use yet: say so, once, with the way toward it.
+pub(crate) fn refuse(w: &mut World, g: Gift, need: u8) {
+    let line = crate::gifts::hint(w, g, need);
+    inventory::deny(w, &line);
+    if w.tick >= w.player.refused_at + 100 { w.player.refused_at = w.tick; w.render.push(RenderEvent::Toast { title: g.label().to_string(), text: line, icon: sym!("stars"), entry: EntryId(0) }); }
+}
+/// Level of a gift needed to bring this kind of thing into being by words or fusion, and which gift it is.
+pub(crate) fn making_needs(c: &Creation, fused: bool) -> [(Gift, u8); 2] {
+    let first = if fused { Gift::Joining } else { Gift::Imagining };
+    match c {
+        Creation::Block(d) => [(first, if !fused && !d.tags.iter().any(|t| *t == sym!("plant") || *t == sym!("natural") || *t == sym!("soil") || *t == sym!("stone")) { 2 } else { 1 }), (first, 0)],
+        Creation::Item(_) => [(first, 2), (first, 0)],
+        Creation::Species(_) => [(first, 3), (Gift::Kinship, 1)],
+        Creation::Spell(_) => [(first, 2), (Gift::Spellcraft, 2)],
+        Creation::Building(_) => [(first, 1), (Gift::Raising, 1)],
+    }
+}
+/// Gate a creation in Survival: the gifts it needs, then the offering (worth and Wonder). True = go ahead.
+pub(crate) fn may_make(w: &mut World, c: &Creation, fused: bool, offered: &[ItemStack]) -> bool {
+    if w.settings.mode == GameMode::Creative { return true; }
+    for (g, need) in making_needs(c, fused) { if need > 0 && crate::gifts::level(w, g) < need { refuse(w, g, need); return false; } }
+    match crate::gifts::offer(w, c, offered) { Ok(()) => true, Err(line) => { inventory::deny(w, &line); w.render.push(RenderEvent::Toast { title: "Not enough".into(), text: line, icon: sym!("stars"), entry: EntryId(0) }); false } }
+}
+
 // ------------------------------------------------------------------ casting
 
 pub(crate) fn cast(w: &mut World, key: Sym) {
     if w.player.dead || w.player.spell_cd > 0 { return; }
+    if crate::gifts::level(w, Gift::Spellcraft) < 1 { refuse(w, Gift::Spellcraft, 1); return; }
     let Some(def) = w.player.spells.iter().find(|s| s.key == key).cloned().or_else(|| w.reg.spell(key).cloned().map(|mut s| { ws_create::magic::compile(&mut s); s })) else { return };
     let (eye, dir) = (w.player.eye_pos(), w.player.look());
     let range = (def.range as f32).max(4.0);

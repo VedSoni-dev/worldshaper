@@ -8,7 +8,7 @@ impl MindState {
     pub(crate) fn reply(&mut self, v: Vid, act: &str, why: &str, s: &Slots, salt: u64, ops: &mut Vec<Op>) -> bool {
         let tick = self.now as u64;
         let Some(said) = self.say(v, act, why, s, tick, salt, true) else { return false; };
-        self.remember_line(v, said.hash);
+        self.remember_line(v, &said);
         let mut text = said.text;
         let p = &self.people[v as usize];
         let mut rng = Rng::new(self.seed, tick, p.id.0 as u64, 0xcb ^ salt);

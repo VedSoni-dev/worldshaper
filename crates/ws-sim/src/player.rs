@@ -53,6 +53,8 @@ pub struct Player {
     pub talk: EntityId, pub crate_open: Option<BlockPos>, pub mounted: EntityId,
     /// The pack animal whose bags are open, and metres swum since the last swim event.
     pub pack_open: EntityId, pub swum_cm: u32,
+    /// Tick of the last "not yet" toast, so that it is not repeated every click.
+    pub refused_at: u64,
     pub hint: String, pub hint_until: u64,
     /// Logs still to topple, top first.
     pub felling: Vec<BlockPos>,
@@ -71,7 +73,7 @@ impl Default for Player {
             dead: false, bed: None, spawn: Vec3::new(0.5, 100.0, 0.5), spawn_yaw: 0.0, invuln: 0, hurt_at: 0, hurt_flash: 0, input: MoveInput::default(),
             coyote: 0, jump_buf: 0, jump_was: false, air_peak: 0.0, still_ticks: 0, idle_ticks: 0, step_acc: 0.0, digging: false, dig_at: None, dig_progress: 0, dig_need: 0, dig_idle: 0, swing: 0, attack_cd: 0, hold_ticks: 0, use_cd: 0,
             target: None, target_entity: EntityId::NONE, selected: 0, eating: None, sleeping: false, winded: 0, queasy: 0, poison: 0, spells: Vec::new(), spell: 0, spell_cd: 0, cairns: Vec::new(),
-            moved_cm: 0, biome: Sym::NONE, biome_wait: 0, landmarks: Vec::new(), talk: EntityId::NONE, crate_open: None, mounted: EntityId::NONE, pack_open: EntityId::NONE, swum_cm: 0, hint: String::new(), hint_until: 0, felling: Vec::new(), placed: BTreeMap::new(), placed_total: 0, bases_total: 0, marks_at: BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1), populated: false }
+            moved_cm: 0, biome: Sym::NONE, biome_wait: 0, landmarks: Vec::new(), talk: EntityId::NONE, crate_open: None, mounted: EntityId::NONE, pack_open: EntityId::NONE, swum_cm: 0, refused_at: 0, hint: String::new(), hint_until: 0, felling: Vec::new(), placed: BTreeMap::new(), placed_total: 0, bases_total: 0, marks_at: BlockPos::new(WORLD_LIMIT - 1, 0, WORLD_LIMIT - 1), populated: false }
     }
 }
 /// What a person is before gear, food and magic: walks 4.3 m/s (Speed 54), jumps 1.25 m (Jump 31).
@@ -186,7 +188,9 @@ pub fn step(w: &mut World) {
     let height = w.player.height();
     let target_eye = (if w.player.crouching { EYE_CROUCH } else { EYE }) * w.player.scale;
     w.player.eye += (target_eye - w.player.eye) * 0.5;
-    if !creative && w.player.flying && eff.get(Prop::Flying) == 0 { w.player.flying = false; }
+    let light = if creative { 0 } else { crate::gifts::level(w, Gift::Lightness) };
+    // true flight is a gift (or a thing worn): the gift alone spends breath for it
+    if !creative && w.player.flying && eff.get(Prop::Flying) == 0 { if light >= 3 && w.player.stamina > 300 { w.player.stamina -= 300; } else { w.player.flying = false; } }
 
     let fwd = physics::look_dir(inp.yaw, 0.0); let right = Vec3::new(-fwd.z, 0.0, fwd.x);
     let mut wish = right * inp.dir[0].clamp(-1.0, 1.0) + fwd * inp.dir[1].clamp(-1.0, 1.0);
@@ -226,7 +230,9 @@ pub fn step(w: &mut World) {
         let a = if w.player.on_ground { 0.55 * (1.0 - 0.9 * slick) } else { 0.09 };
         body.vel.x += (target.x - body.vel.x) * a; body.vel.z += (target.z - body.vel.z) * a;
         let lev = eff.get(Prop::Levity) as f32;
-        body.vel.y = (body.vel.y - g * (1.0 - lev / 50.0) * TICK_DT).max(-physics::TERMINAL);
+        // Lightness 2: holding jump in the air turns a fall into a glide
+        let glide = if light >= 2 && inp.jump && !w.player.on_ground && body.vel.y < 0.0 { 0.35 } else { 1.0 };
+        body.vel.y = (body.vel.y - g * (1.0 - lev / 50.0) * glide * TICK_DT).max(-physics::TERMINAL * glide);
         w.player.sprinting = can_sprint && w.player.on_ground && wish.length_squared() > 0.01;
         // feet in shallow fluid: holding jump lifts you out onto the bank
         if k.fluid != BlockId::AIR && inp.jump { body.vel.y = body.vel.y.max(3.4); }
@@ -256,7 +262,7 @@ pub fn step(w: &mut World) {
         let gb = reg.bprops(body.ground);
         let b2 = gb.get(Prop::Bouncy) as f32 / 100.0;
         if h > 3.5 && !swimming && !w.player.flying && w.settings.rules.fall_damage {
-            let dmg = (h - 3.5) * 8.0 * (1.0 - b2) * (1.0 + eff.get(Prop::Mass) as f32 / 100.0);
+            let dmg = (h - 3.5 - if light >= 1 { 4.0 } else { 0.0 }).max(0.0) * 8.0 * (1.0 - b2) * (1.0 + eff.get(Prop::Mass) as f32 / 100.0) * if light >= 1 { 0.5 } else { 1.0 };
             if dmg >= 1.0 { hurt(w, dmg as u16, DamageKind::Fall, EntityId::NONE); }
         }
         if b2.max(bouncy) >= 0.3 && !inp.crouch && body.fall > 4.0 { body.vel.y = body.fall * b2.max(bouncy); body.on_ground = false; }

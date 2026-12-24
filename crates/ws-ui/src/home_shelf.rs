@@ -16,12 +16,16 @@ fn note(ui: &mut Ui, key: &str, r: Rect, seed: u32, body: impl FnOnce(&mut Ui, f
     foot
 }
 
-/// The ink drawing of a creation: of the thing itself when this game knows it, else of what its name and origin suggest.
-fn specimen(ui: &mut Ui, r: Rect, c: &CreationCard, seed: u32) {
-    let reg = &ws_content::content().registry;
+/// Which ink drawing stands for a creation: the thing itself when this game knows it, else what its name and origin suggest.
+fn sketch_for(c: &CreationCard) -> Sketch<'static> {
+    let reg: &'static Registry = &ws_content::content().registry;
     let mut sk = if reg.exists(c.thing) || matches!(c.thing.kind, ThingKind::Spell | ThingKind::Building) { Sketch::of_thing(c.thing, reg) } else { Sketch::of_words(&c.name, reg) };
     if matches!(sk, Sketch::Unknown) { sk = Sketch::of_words(&c.made_from, reg); }
     if matches!(sk, Sketch::Unknown) { sk = match c.thing.kind { ThingKind::Creature => Sketch::Person, ThingKind::Block => Sketch::Block(Shape::Cube), ThingKind::Item => Sketch::Item(ItemRole::Material, ToolClass::None), ThingKind::Spell => Sketch::Spell, ThingKind::Building => Sketch::House }; }
+    sk
+}
+fn specimen(ui: &mut Ui, r: Rect, slot: &mut Option<Sketch<'static>>, c: &CreationCard, seed: u32) {
+    let sk = *slot.get_or_insert_with(|| sketch_for(c));
     ui.sketch(r, &sk, &Pen::ink(1.3).seed(seed).wobble(0.5));
 }
 
@@ -300,7 +304,7 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
                             let turn = (h01(seed, 9) - 0.5) * 0.07;
                             ui.with_rot(turn, [card.x + card.w * 0.5, card.y + 7.0], |ui| {
                             scrap(ui, card, seed, 2.0 + 3.0 * lift);
-                            specimen(ui, Rect::new(card.x + (card.w - 74.0) * 0.5, card.y + 14.0, 74.0, 74.0), c, seed);
+                            specimen(ui, Rect::new(card.x + (card.w - 74.0) * 0.5, card.y + 14.0, 74.0, 74.0), &mut lib.csketch[i], c, seed);
                             let name = safe(&c.name, 48);
                             let nr = Rect::new(card.x + 8.0, card.y + 90.0, card.w - 16.0, 24.0);
                             hand_in(ui, nr, &name, th.ink1, Align::Center);
@@ -325,7 +329,7 @@ pub(super) fn creations(h: &mut HomeUi, ui: &mut Ui, data: &HomeData, app: &AppS
             let foot = note(ui, "specimen_note", nr, 33, |ui, aw| {
                 let th = ui.th;
                 let t = ui.alloc(aw, 108.0);
-                specimen(ui, Rect::new(t.x + (t.w - 104.0) * 0.5, t.y + 2.0, 104.0, 104.0), c, 7);
+                let mut slot = None; specimen(ui, Rect::new(t.x + (t.w - 104.0) * 0.5, t.y + 2.0, 104.0, 104.0), &mut slot, c, 7);
                 let name = safe(&c.name, 48);
                 ui.label(&name, TextStyle::BookTitle, th.ink1);
                 lib.buf.clear(); lib.buf.push_str(c.thing.kind.label());

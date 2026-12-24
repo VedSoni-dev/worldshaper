@@ -35,9 +35,11 @@ pub struct TimeState {
     pub cloud: u8,
     /// 0..=1000 smoothed "how far underground is the player" for the renderer.
     pub cave: u16,
+    /// Ticks of this night so far, and how many of them the player was awake under the open sky.
+    pub night_ticks: u32, pub night_out: u32,
 }
 impl Default for TimeState {
-    fn default() -> Self { TimeState { clock: 0, day_half: 12_000, night_half: 12_000, day: 0, phase: Phase::Dawn, sky_light: 15, weather: WeatherKind::Clear, weather_left: 3600, weather_strength: 0, wetness: 0, snow: 0, season: 0, warmth: 55, lightning: 0, lapse: 1, wind: [40, 10], cloud: 30, cave: 0 } }
+    fn default() -> Self { TimeState { clock: 0, day_half: 12_000, night_half: 12_000, day: 0, phase: Phase::Dawn, sky_light: 15, weather: WeatherKind::Clear, weather_left: 3600, weather_strength: 0, wetness: 0, snow: 0, season: 0, warmth: 55, lightning: 0, lapse: 1, wind: [40, 10], cloud: 30, cave: 0, night_ticks: 0, night_out: 0 } }
 }
 
 /// Points of the day at which `EventKind::DayPhase` fires, as per-mille of the cycle (0 = sunrise, 500 = sunset).
@@ -66,7 +68,10 @@ impl TimeState {
 fn season_warmth(season: u8) -> u32 { [55, 75, 45, 20][(season & 3) as usize] }
 
 /// Start-of-world values that depend on settings.
-pub fn init(w: &mut World) { refresh_lengths(w); let p = w.time.permille(); w.time.phase = TimeState::broad(p); w.time.sky_light = TimeState::daylight(p) as u8; w.time.warmth = season_warmth(0) as u8; }
+pub fn init(w: &mut World) { refresh_lengths(w);
+    // a new world wakes a little after sunrise: the sun is up, the light is full and warm, the shadows long
+    w.time.clock = w.time.day_len() * 45 / 1000;
+    let p = w.time.permille(); w.time.phase = TimeState::broad(p); w.time.sky_light = TimeState::daylight(p) as u8; w.time.warmth = season_warmth(0) as u8; }
 
 fn refresh_lengths(w: &mut World) {
     let base = w.settings.ticks_per_day() as u32 / 2;
@@ -107,6 +112,12 @@ pub fn step(w: &mut World) {
             if season != w.time.season { w.time.season = season; w.emit(at, EntityId::NONE, EventKind::SeasonStarted(season)); }
         }
         w.time.phase = TimeState::broad(after);
+        // a night spent awake under the sky is a deed of its own
+        if (550..970).contains(&after) { w.time.night_ticks += 1; let eye = BlockPos::from_vec(w.player.pos + Vec3::new(0.0, w.player.eye, 0.0)); if !w.player.dead && !w.player.sleeping && w.light_raw(eye) >> 4 >= 12 { w.time.night_out += 1; } }
+        else if w.time.night_ticks > 0 {
+            if w.time.night_out * 10 >= w.time.night_ticks * 6 && w.time.night_ticks >= 600 { w.emit(at, EntityId::PLAYER, EventKind::Recorded { kind: sym!("night_awake") }); }
+            w.time.night_ticks = 0; w.time.night_out = 0;
+        }
     }
     let p = w.time.permille();
     // ---- weather

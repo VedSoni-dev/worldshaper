@@ -20,6 +20,8 @@ pub struct Library {
     pub(super) confirm_cdelete: bool,
     pub(super) corder: Vec<usize>,
     pub(super) csig: Option<(usize, usize, u64)>,
+    /// The ink drawing chosen for each creation (by index in `HomeData::creations`), worked out once.
+    pub(super) csketch: Vec<Option<crate::Sketch<'static>>>,
     pub(super) buf: String,
 }
 
@@ -54,11 +56,13 @@ impl Library {
     let sig = (cs.len(), lib.kind, cs.iter().map(|c| c.name.len() as u64 * 31 + c.thing.kind as u64).sum::<u64>() ^ rng::hash_str(&lib.cquery));
     if lib.csig != Some(sig) {
         lib.csig = Some(sig);
+        lib.csketch.clear();
         lib.corder.clear();
         lib.corder.extend((0..cs.len()).filter(|&i| kind.is_none_or(|k| cs[i].thing.kind == k) && (lib.cquery.is_empty() || matches(&cs[i].name, &lib.cquery))));
         lib.corder.sort_by_cached_key(|&i| (cs[i].name.to_lowercase(), i));
     }
     lib.corder.retain(|&i| i < cs.len());
+    lib.csketch.resize(cs.len(), None);
     if !lib.corder.iter().any(|&i| Some(cs[i].thing) == lib.cselected) { if lib.cselected.is_some() || lib.corder.is_empty() { lib.confirm_cdelete = false; } lib.cselected = lib.corder.first().map(|&i| cs[i].thing); }
     }
     pub(super) fn stage_delete(&mut self, creation: bool) { if creation { self.confirm_cdelete = true } else { self.confirm_delete = true } }

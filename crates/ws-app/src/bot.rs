@@ -27,7 +27,10 @@ pub fn run(args: &Args) -> i32 {
         match (c[0].as_str(), c.get(1).map(|s| s.as_str()), c.get(2)) {
             ("size", Some(a), Some(b)) => { w = a.parse().unwrap_or(w).clamp(320, 3840); h = b.parse().unwrap_or(h).clamp(200, 2160); }
             ("home", Some(d), _) => home = PathBuf::from(d),
-            ("ai", Some(p), _) => ai = AiProvider::ALL.iter().find(|x| format!("{x:?}").eq_ignore_ascii_case(p)).map(|x| (*x, rest(c, 2))),
+            ("ai", Some(p), _) => ai = AiProvider::ALL.iter().find(|x| format!("{x:?}").eq_ignore_ascii_case(p)).map(|x| {
+                // `ai Server <url> [model]`: the model is optional; without one the server's first model is used.
+                if *x == AiProvider::Server { (*x, c.get(2).cloned().unwrap_or_default(), c.get(3).cloned().unwrap_or_default()) } else { (*x, rest(c, 2), String::new()) }
+            }),
             ("world", Some("home"), _) => start = StartMode::Home,
             ("world", Some("new"), _) => start = StartMode::New { name: "Bot World".into(), settings: Box::default(), persist: true },
             ("world", Some("classic"), _) => {}

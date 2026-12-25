@@ -62,7 +62,8 @@ pub struct GameOpts {
     /// Hold quality at its best (benchmarks, captures).
     pub lock_quality: bool,
     /// An AI provider for an automated run that asks for one by name (bot script line `ai`); otherwise automation has none.
-    pub ai: Option<(AiProvider, String)>,
+    /// Provider, target and model (an empty model keeps the settings' own).
+    pub ai: Option<(AiProvider, String, String)>,
 }
 impl Default for GameOpts { fn default() -> Self { GameOpts { start: StartMode::Home, automation: false, workers: None, job_delay_ms: 0, lock_quality: false, ai: None } } }
 
@@ -141,7 +142,7 @@ impl Game {
     pub fn new(window: Option<Arc<winit::window::Window>>, w: u32, h: u32, scale_factor: f32, opts: GameOpts) -> Result<Game, String> {
         let mut settings = if opts.automation { AppSettings::default() } else { std::panic::catch_unwind(ws_save::load_settings).unwrap_or_default() };
         if opts.automation { settings.ai_provider = AiProvider::Off; }
-        if let Some((p, target)) = &opts.ai { settings.ai_provider = *p; settings.ai_target.clone_from(target); }
+        if let Some((p, target, model)) = &opts.ai { settings.ai_provider = *p; settings.ai_target.clone_from(target); if !model.is_empty() { settings.ai_model.clone_from(model); } }
         let renderer = Renderer::new(window, w.max(1), h.max(1), &settings)?;
         let audio = Audio::start(&settings);
         let (hot, cold) = opts.workers.unwrap_or_else(crate::pool::default_layout);

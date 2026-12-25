@@ -152,6 +152,10 @@ pub struct HomeUi {
     pub(super) met: bool,
     /// First run: the name is given and the how-to-play page is up.
     pub(super) briefed: bool,
+    /// First launch: the intro has been answered (or skipped) in this run.
+    pub(super) intro_done: bool,
+    /// Seconds the intro has been on screen; drives its lines and button.
+    pub(super) intro_t: f32,
 }
 
 impl Default for HomeUi { fn default() -> Self { Self::new() } }
@@ -168,13 +172,14 @@ impl HomeUi {
         let mut s = HomeUi {
             stack: Vec::with_capacity(4), alive: [false; 6], entropy,
             nw: NewWorld { start: Start::Classic, name: String::new(), settings: WorldSettings::default(), editor: OptionEditor::default(), deal: 0, pick: None, own_truth: String::new(), words: String::new(), read_words: String::new(), chips: Vec::new(), names: 0, naming: false, bundle_name: String::new(), more: false },
-            player: PlayerEd { tab: 0, rolls: 0 }, lib: Library::default(), set: SettingsEd::default(), biomes, summary: String::new(), summary_for: None, last_app: None, last_import: String::new(), buf: String::new(), met: false, briefed: false,
+            player: PlayerEd { tab: 0, rolls: 0 }, lib: Library::default(), set: SettingsEd::default(), biomes, summary: String::new(), summary_for: None, last_app: None, last_import: String::new(), buf: String::new(), met: false, briefed: false, intro_done: false, intro_t: 0.0,
         };
         s.reset_new_world();
         s
     }
 
     /// The sheet on top, None on the Home menu.
+    pub fn intro_done(&self) -> bool { self.intro_done }
     /// The first-run card has not been answered yet and nothing covers it.
     pub fn greeting(&self) -> bool { !self.met && self.stack.is_empty() }
     pub fn screen(&self) -> Option<Screen> { self.stack.last().copied() }
@@ -201,6 +206,7 @@ impl HomeUi {
         match name {
             "first" => { self.met = false; self.briefed = false; }
             "howto" => { self.met = false; self.briefed = true; }
+            "intro" => { self.met = false; self.briefed = false; self.intro_done = false; self.intro_t = 0.0; }
             "new_bundle" => { self.open(Screen::NewWorld); self.nw.more = true; self.nw.name = "Far Crossing".into(); self.nw.settings.gravity_pct = 60; self.nw.settings.day_minutes = 40; self.nw.naming = true; self.nw.bundle_name = "Slow moon".into(); }
             "creations_bring" => { self.open(Screen::Creations); self.lib.bring = true; }
             "new" => { self.open(Screen::NewWorld); self.nw.name = "Hollow Vale".into(); }
@@ -238,6 +244,7 @@ impl HomeUi {
         let plain = ui.style() == UiStyle::Plain;
         if !data.in_game {
             if plain { self.home(ui, data, app); }
+            else if data.first_run && !self.met && self.stack.is_empty() && !self.intro_done { super::intro::intro(self, ui); }
             else if data.first_run && !self.met && self.stack.is_empty() { super::paper::first_run(self, ui, data, app); }
             else { super::paper::signpost(self, ui, data, app); }
         }

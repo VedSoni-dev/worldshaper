@@ -278,6 +278,8 @@ fn first_run_asks_one_thing_and_plays() {
     r.data.first_run = true; r.data.worlds.clear(); r.app.profile.name.clear();
     r.idle(3);
     assert_eq!(r.home.screen(), None);
+    // First launch shows the intro; skip it to reach the character creator.
+    r.key(UiKey::Escape); r.idle(2);
     // Enter in the name field with nothing typed still goes: the default name is filled in.
     let c = [38.0 + 236.0 + 4.0 + 32.0 + 60.0, 720.0 - 326.0 + 34.0 + 74.0 + 20.0];
     r.click(c); r.frame(c, false, false, false, &[], "Vesper"); r.key(UiKey::Enter); r.idle(2);
@@ -288,6 +290,37 @@ fn first_run_asks_one_thing_and_plays() {
     // Asked once: afterwards Home is the signpost even while the flag is still set.
     let b = paper::signpost_boards(Rect::new(0.0, 0.0, 1280.0, 720.0));
     r.click(b[5].center()); assert_eq!(r.home.screen(), Some(Screen::Settings));
+}
+
+#[test]
+fn first_launch_shows_the_intro_then_skips_to_the_creator() {
+    let mut r = Rig::valley([1280.0, 720.0]);
+    r.data.first_run = true; r.data.worlds.clear(); r.app.profile.name.clear();
+    r.idle(3);
+    // The intro is running; the character creator is not up yet, nothing covers it.
+    assert!(r.home.intro_t > 0.0, "the clock runs while the intro is shown");
+    assert!(!r.home.intro_done);
+    assert_eq!(r.home.screen(), None);
+    // Skip leaves the intro and brings up the character creator next frame.
+    r.key(UiKey::Escape); r.idle(2);
+    assert!(r.home.intro_done, "skipping marks the intro done");
+    // The intro is never replayed: the creator is up and the flag stays set.
+    r.idle(2);
+    assert!(r.home.intro_done && r.home.intro_t > 0.0);
+}
+
+#[test]
+fn start_tutorial_button_leaves_the_intro() {
+    let mut r = Rig::valley([1280.0, 720.0]);
+    r.data.first_run = true; r.data.worlds.clear(); r.app.profile.name.clear();
+    // Let the lines play until the button is on screen.
+    r.idle(800);
+    assert!(r.home.intro_t > 11.0, "the intro has reached its button");
+    r.click(intro::button_rect(Rect::new(0.0, 0.0, 1280.0, 720.0)).center());
+    assert!(r.home.intro_done, "Start Tutorial marks the intro done");
+    // Next frame the character creator is up, not the intro again.
+    r.idle(2);
+    assert!(r.home.intro_done && r.home.intro_t > 11.0);
 }
 
 #[test]

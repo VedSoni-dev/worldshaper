@@ -159,10 +159,14 @@ pub(super) fn first_run(h: &mut HomeUi, ui: &mut Ui, _data: &HomeData, app: &mut
             ui.text(b.x, b.y, "Who goes there?", TextStyle::BookTitle, th.ink1);
             hand_in(ui, Rect::new(b.x, b.y + 40.0, b.w, 24.0), "A name the valley can call you by.", th.ink2, Align::Left);
             let f = ui.put(Rect::new(b.x, b.y + 74.0, b.w, 40.0)).text_field("first_name", &mut p.name, "Your name", 24, false);
-            if tag(ui, "Roll the dice", Rect::new(b.x, b.y + 132.0, 150.0, 36.0), Tag::Plain).clicked { h.player.rolls += 1; p.look = random_look(h.entropy ^ h.player.rolls.wrapping_mul(0x9E37)); }
+            let dice = tag(ui, "Roll the dice", Rect::new(b.x, b.y + 132.0, 150.0, 36.0), Tag::Plain).clicked;
+            if dice { h.player.rolls += 1; p.look = random_look(h.entropy ^ h.player.rolls.wrapping_mul(0x9E37)); }
             hand_in(ui, Rect::new(b.x + 162.0, b.y + 132.0, b.w - 162.0, 36.0), "until it looks like you", th.ink2, Align::Left);
             let go = tag(ui, "Into the valley", Rect::new(b.right() - 196.0, b.bottom() - 44.0, 196.0, 46.0), Tag::Stamp).clicked || f.submitted;
-            if tag(ui, "Other roads", Rect::new(b.x - 8.0, b.bottom() - 40.0, 112.0, 36.0), Tag::Quiet).clicked { h.met = true; }
+            let other = tag(ui, "Other roads", Rect::new(b.x - 8.0, b.bottom() - 40.0, 112.0, 36.0), Tag::Quiet).clicked;
+            if other { h.met = true; }
+            // Return goes on from anywhere on the card, unless it just pressed one of the other two.
+            let go = go || (ui.key(UiKey::Enter) && !dice && !other);
             ui.tooltip("New worlds, settings and the rest: the signpost");
             if go {
                 if ws_types::text::clean(&p.name, 24).is_empty() { p.name = PlayerProfile::default().name; }

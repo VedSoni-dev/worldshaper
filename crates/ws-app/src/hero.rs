@@ -58,6 +58,8 @@ pub struct HeroIn<'a> {
     pub covered: bool,
     /// The first-run card stands in the lower left.
     pub greeting: bool,
+    /// The first-launch intro is up: shorter shots, so it shows more of the valley.
+    pub brisk: bool,
     /// Share of the width the signpost takes on the left.
     pub left: f32,
 }
@@ -81,7 +83,7 @@ pub struct Hero {
     cue_at: usize, site_at: usize, emit_acc: Vec<f32>,
     snap: Snapshot, draws: Vec<Draw>,
     cover: f32, cut_cover: f32, cover_rgb: [[u8; 3]; 2], sampled: bool,
-    par: Vec2, lift: f32, flash: f32, tint: (Vec3, Vec3, f32, f32), seed: u64,
+    par: Vec2, lift: f32, flash: f32, tint: (Vec3, Vec3, f32, f32), seed: u64, /** `brisk`, latched when the shot began */ brisk: bool,
     cam: Camera, fx_shock: Sym, fx_spark: Sym, fx_motes: Sym, people_sent: bool, /** which HudView and biome `snap.hud` was made from */ land: (usize, u8),
 }
 
@@ -91,12 +93,15 @@ impl Default for Hero { fn default() -> Self { Self::new() } }
 #[inline] fn rgb_vec(c: u32) -> Vec3 { Vec3::new((c >> 16 & 255) as f32, (c >> 8 & 255) as f32, (c & 255) as f32) / 255.0 }
 #[inline] fn vec_rgb(v: Vec3) -> u32 { let c = (v.clamp(Vec3::ZERO, Vec3::ONE) * 255.0).round(); (c.x as u32) << 16 | (c.y as u32) << 8 | c.z as u32 }
 
+/// When a shot is cut. The camera keeps its own pace either way.
+fn shot_end(s: &Shot, brisk: bool) -> f32 { if brisk { s.secs.min(if s.title { 7.0 } else { 6.0 }) } else { s.secs } }
+
 impl Hero {
     pub fn new() -> Hero {
         Hero { phase: Phase::Idle, world: 0, stage: None, cast: Cast::empty(), builds: [None, None], stash: FxHashMap::default(),
             at: 0, t: 0.0, clock: 0.0, load_t: 0.0, fade: 0.0, entered: 0, came_by_cut: false, cue_at: 0, site_at: 0, emit_acc: Vec::with_capacity(8),
             snap: Snapshot::default(), draws: Vec::with_capacity(4), cover: 1.0, cut_cover: 0.0, cover_rgb: DAWN, sampled: false,
-            par: Vec2::ZERO, lift: 0.0, flash: 0.0, tint: (Vec3::ONE, Vec3::ONE, 1.0, 1.0), seed: 0x5EED,
+            par: Vec2::ZERO, lift: 0.0, flash: 0.0, tint: (Vec3::ONE, Vec3::ONE, 1.0, 1.0), seed: 0x5EED, brisk: false,
             cam: Camera { pos: Vec3::new(0.0, 120.0, 0.0), yaw: 0.0, pitch: 0.0, fov_deg: 50.0, third_person: false },
             fx_shock: Sym::new("shock"), fx_spark: Sym::new("spark"), fx_motes: Sym::new("glow_motes"), people_sent: false, land: (0, 255) }
     }
@@ -206,10 +211,11 @@ impl Hero {
         let mut cut = false;
 
         // ---- time ----
+        if self.t == 0.0 { self.brisk = i.brisk; }
         if self.phase == Phase::Running {
             self.t += dt; self.clock += dt;
             self.fade = (self.fade + dt / FADE_IN).min(1.0);
-            let secs = self.stage.as_ref().map_or(1.0, |s| s.shots[self.at].secs);
+            let secs = self.stage.as_ref().map_or(1.0, |s| shot_end(&s.shots[self.at], self.brisk));
             if self.t >= secs {
                 let next = self.next_shot(self.at);
                 if next != self.at { self.at = next; self.t = 0.0; self.lift = 0.0; cut = true; self.came_by_cut = true; self.arm();
@@ -225,6 +231,7 @@ impl Hero {
         let shot: &Shot = &stage.shots[self.at];
         let running = self.phase == Phase::Running;
         let t = self.t;
+        let end = shot_end(shot, self.brisk);
 
         // ---- camera ----
         let u = if i.reduce_motion { if shot.once { 1.0 } else { 0.6 } } else { t / shot.secs };
@@ -276,16 +283,16 @@ impl Hero {
         }
 
         // ---- the mist of a cut ----
-        let out = smooth((t - (shot.secs - MIST_OUT)) / MIST_OUT);
+        let out = smooth((t - (end - MIST_OUT)) / MIST_OUT);
         let inn = if self.came_by_cut { 1.0 - smooth(t / MIST_IN) } else { 1.0 - smooth(self.fade * 1.4) };
         let mist = if running { out.max(inn) } else { 1.0 };
-        let leaving = running && t > shot.secs - MIST_OUT;
+        let leaving = running && t > end - MIST_OUT;
         if leaving {
             // Meshes near the next camera start early, behind the fog.
             let n = self.next_shot(self.at);
-            if n != self.at && t > shot.secs - MIST_OUT * 0.6 { focus = stage.shots[n].eye.at(if i.reduce_motion { 0.6 } else { 0.0 }); }
+            if n != self.at && t > end - MIST_OUT * 0.6 { focus = stage.shots[n].eye.at(if i.reduce_motion { 0.6 } else { 0.0 }); }
         }
-        let cover_out = smooth((t - (shot.secs - COVER_OUT)) / COVER_OUT);
+        let cover_out = smooth((t - (end - COVER_OUT)) / COVER_OUT);
         let cover_in = if self.came_by_cut { 1.0 - smooth(t / COVER_IN) } else { 0.0 };
         self.cut_cover = if running { cover_out.max(cover_in) } else { 0.0 };
         self.cover = if running { 1.0 - smooth(self.fade) } else { 1.0 };
@@ -305,7 +312,7 @@ impl Hero {
         sky.grass_tint = if (tint - Vec3::ONE).abs().max_element() < 0.004 { 0 } else { vec_rgb(tint) };
 
         // ---- the colour of the cover, taken from the picture just before it is needed ----
-        if leaving && !self.sampled && t > shot.secs - COVER_OUT - 0.12 {
+        if leaving && !self.sampled && t > end - COVER_OUT - 0.12 {
             self.sampled = true;
             let guess = sky_guess(&sky);
             self.cover_rgb = if i.covered { guess } else { sample(renderer).unwrap_or(guess) };

@@ -69,7 +69,7 @@ impl Rig {
         self.time += dt;
         let size = self.points();
         let mouse = if self.mouse[0].is_nan() { [size[0] * 0.5, size[1] * 0.5] } else { self.mouse };
-        let out = self.hero.frame(&HeroIn { dt, snap: &self.snap, registry: &self.registry, generator: &self.generator, mouse, size, reduce_motion: self.reduce, staged: self.staged, covered: false, greeting: false, left: 0.35 }, &mut self.meshes, &mut self.r);
+        let out = self.hero.frame(&HeroIn { dt, snap: &self.snap, registry: &self.registry, generator: &self.generator, mouse, size, reduce_motion: self.reduce, staged: self.staged, covered: false, greeting: false, brisk: false, left: 0.35 }, &mut self.meshes, &mut self.r);
         self.last = Some(out);
         let t = now_ns();
         self.meshes.drain(&mut self.r, t);

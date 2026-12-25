@@ -408,7 +408,7 @@ impl Game {
             } }
             else if self.mode == Mode::Home && started && snap.publish_ns != 0 && let (Some(registry), Some(generator)) = (reg, generator) {
                 // The menu's backdrop is a directed tour of the paused world (docs/build/hero.md).
-                let out = self.hero.frame(&crate::hero::HeroIn { dt, snap, registry, generator, mouse: self.ui_in.mouse, size: [wpt, hpt], reduce_motion: self.settings.reduce_motion, staged, covered: self.ui.sheet_open(), greeting: self.ui.greeting(), left: self.ui.signpost_right() }, &mut self.meshes, &mut self.renderer);
+                let out = self.hero.frame(&crate::hero::HeroIn { dt, snap, registry, generator, mouse: self.ui_in.mouse, size: [wpt, hpt], reduce_motion: self.settings.reduce_motion, staged, covered: self.ui.sheet_open(), greeting: self.ui.greeting(), brisk: self.ui.in_intro(), left: self.ui.signpost_right() }, &mut self.meshes, &mut self.renderer);
                 hero_focus = Some(out.focus);
                 out.cam
             } else {

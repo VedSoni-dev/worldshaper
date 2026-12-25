@@ -53,6 +53,7 @@ impl UiHost {
     /// Right edge of the signpost's longest board, as a share of the width.
     pub fn signpost_right(&self) -> f32 { let c = self.ui.canvas(); if c.w < 1.0 { 0.35 } else { ws_ui::home::signpost_boards(c).iter().map(|b| b.right()).fold(0.0, f32::max) / c.w } }
     /// The first-run card is on screen.
+    pub fn in_intro(&self) -> bool { self.greeting() && !self.home.intro_done() }
     pub fn greeting(&self) -> bool { self.data.first_run && self.home.greeting() }
     pub fn take_copy(&mut self) -> Option<String> { self.copy.take() }
     pub fn draw(&self) -> Option<&DrawList> { self.drawn.then(|| self.ui.draw_list()) }

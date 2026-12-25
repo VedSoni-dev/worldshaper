@@ -215,6 +215,7 @@ fn fetch_once(shared: &Shared, stop: &Receiver<()>, route: &Route, p: &Prepared,
                 shared.online();
                 if !accept(&text) {
                     shared.set_error(AiError::BadReply);
+                    if let Some(sv) = lock(&shared.server).as_ref().filter(|_| matches!(route, Route::Server { .. })) { crate::server::dump("reply failed the game's checks", &sv.1.host, &text); }
                     // A server's model is whatever the player picked; one that slips on a long reply often gets it right when asked again.
                     if matches!(route, Route::Server { .. }) && n + 1 < attempts && started.elapsed() + timeout <= timeout * 3 {
                         if let Some(sv) = lock(&shared.server).as_ref().map(|s| s.1.clone()) { sv.loosen(); }

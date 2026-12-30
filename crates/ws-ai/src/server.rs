@@ -66,7 +66,9 @@ impl Server {
                 return Err(Fail::Status { code, retry_after });
             }
             let raw = resp.body_mut().with_config().limit(RESPONSE_MAX).read_to_string().map_err(|e| fail_of(&e))?;
-            return text_of(&raw);
+            let text = text_of(&raw);
+            if text.is_err() { dump("unreadable response body", &self.host, &raw); }
+            return text;
         }
     }
 
@@ -76,6 +78,13 @@ impl Server {
 
     #[cfg(test)]
     pub fn level(&self) -> u8 { self.level.load(Relaxed) }
+}
+
+/// Dev only: with WS_AI_DUMP=1 the raw text of a reply the game rejected goes to stderr, so a `BadReply` can be diagnosed.
+/// Only the reply text and the host are printed: never the key, the request or any header.
+pub(crate) fn dump(what: &str, host: &str, text: &str) {
+    if !std::env::var("WS_AI_DUMP").is_ok_and(|v| !matches!(v.trim(), "" | "0")) { return; }
+    eprintln!("WS_AI_DUMP [{host}] {what} ({} bytes):\n{text}\nWS_AI_DUMP end", text.len());
 }
 
 pub(crate) fn text_of(raw: &str) -> Result<String, Fail> {

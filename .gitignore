@@ -4,3 +4,5 @@ dist/
 shots/
 .DS_Store
 *.world
+__pycache__/
+*.pyc
